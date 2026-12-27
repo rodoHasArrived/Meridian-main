@@ -65,8 +65,9 @@
                 AutomationProperties.Name="Workspace Page Header">
             <Grid>
                 <Grid.ColumnDefinitions>
+                    <!-- An Auto column would measure the actions on one endless line, so they would be cut off instead of wrapping. -->
                     <ColumnDefinition Width="*" MinWidth="220" />
-                    <ColumnDefinition Width="Auto" MaxWidth="520" />
+                    <ColumnDefinition Width="1.4*" MaxWidth="520" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
@@ -121,30 +122,35 @@
                             Style="{StaticResource WarningBadgeInlineStyle}"
                             AutomationProperties.AutomationId="ContextSelectionHint"
                             AutomationProperties.Name="Context Selection Hint">
-                        <DockPanel LastChildFill="False">
-                            <StackPanel Orientation="Horizontal">
+                        <!-- The button moves below the hint when both do not fit on one line. -->
+                        <WrapPanel>
+                            <Grid VerticalAlignment="Center" Margin="0,0,12,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
                                 <TextBlock Text="&#xE7BA;"
                                            FontFamily="{StaticResource SymbolThemeFontFamily}"
                                            FontSize="12"
                                            VerticalAlignment="Center"
                                            Foreground="{StaticResource WarningColorBrush}" />
                                 <TextBlock x:Name="ContextSelectionHintTextBlock"
+                                           Grid.Column="1"
                                            Margin="8,0,0,0"
                                            Text="{Binding ContextSelectionHintText}"
+                                           TextWrapping="Wrap"
                                            VerticalAlignment="Center"
                                            Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                            AutomationProperties.AutomationId="ContextSelectionHintText" />
-                            </StackPanel>
+                            </Grid>
                             <Button x:Name="ContextSelectionHintButton"
-                                    DockPanel.Dock="Right"
-                                    Margin="12,0,0,0"
                                     Style="{StaticResource SubtleButtonStyle}"
                                     Command="{Binding SwitchFundCommand}"
                                     AutomationProperties.AutomationId="ContextSelectionHintButton"
                                     AutomationProperties.Name="Choose Operating Context">
                                 <TextBlock Text="Choose Context" />
                             </Button>
-                        </DockPanel>
+                        </WrapPanel>
                     </Border>
                 </StackPanel>
 
@@ -223,7 +229,7 @@
                     <WrapPanel HorizontalAlignment="Right">
                         <Button Style="{StaticResource SecondaryButtonStyle}"
                                 ToolTip="Choose operating context"
-                                Margin="0,0,8,0"
+                                Margin="0,0,8,8"
                                 Command="{Binding SwitchFundCommand}"
                                 AutomationProperties.AutomationId="SwitchContextButton"
                                 AutomationProperties.Name="Switch Operating Context">
@@ -241,7 +247,7 @@
                                 Style="{StaticResource GhostButtonStyle}"
                                 ToolTip="Refresh (F5)"
                                 Command="{Binding RefreshPageCommand}"
-                                Margin="0,0,8,0"
+                                Margin="0,0,8,8"
                                 AutomationProperties.AutomationId="{Binding ElementName=Root, Path=RefreshButtonAutomationId}"
                                 AutomationProperties.Name="Refresh Current Page">
                             <StackPanel Orientation="Horizontal">
@@ -259,7 +265,7 @@
                                 Style="{StaticResource GhostButtonStyle}"
                                 ToolTip="{Binding ShellDensityToggleTooltip}"
                                 Command="{Binding ToggleShellDensityCommand}"
-                                Margin="0,0,8,0"
+                                Margin="0,0,8,8"
                                 AutomationProperties.AutomationId="ShellDensityToggleButton"
                                 AutomationProperties.Name="Toggle Shell Density">
                             <StackPanel Orientation="Horizontal">
@@ -279,7 +285,7 @@
                                 Style="{StaticResource GhostButtonStyle}"
                                 ToolTip="{Binding OperatorInboxSummary}"
                                 Command="{Binding OpenOperatorInboxCommand}"
-                                Margin="0,0,8,0"
+                                Margin="0,0,8,8"
                                 AutomationProperties.AutomationId="OperatorInboxButton"
                                 AutomationProperties.Name="Operator Queue">
                             <StackPanel Orientation="Horizontal">
@@ -318,7 +324,7 @@
                         <Button x:Name="NotificationsButton"
                                 Style="{StaticResource GhostButtonStyle}"
                                 ToolTip="Notifications"
-                                Margin="0,0,8,0"
+                                Margin="0,0,8,8"
                                 Command="{Binding OpenNotificationsCommand}"
                                 AutomationProperties.AutomationId="{Binding ElementName=Root, Path=NotificationsButtonAutomationId}"
                                 AutomationProperties.Name="Open Notifications">
@@ -334,6 +340,7 @@
                         </Button>
 
                         <Button x:Name="CommandPaletteButton"
+                                Margin="0,0,8,8"
                                 Style="{StaticResource PrimaryButtonStyle}"
                                 ToolTip="Command Palette (Ctrl+K)"
                                 Command="{Binding ShowCommandPaletteCommand}"

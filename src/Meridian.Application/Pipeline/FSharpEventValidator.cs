@@ -89,7 +89,9 @@ public sealed class FSharpEventValidator : IEventValidator
         var fsharpTrade = FSharpTradeEventWrapper.Create(
             trade.Symbol,
             trade.Price,
-            trade.Size,
+            // The legacy validator takes whole-share bounds. Round up for the bound
+            // check only. Never use this integer in a financial calculation.
+            trade.ExactSize is { } exact ? checked((long)decimal.Ceiling(exact)) : trade.Size,
             (int)trade.Aggressor,   // AggressorSide: Unknown=0, Buy=1, Sell=2 maps 1:1 to F# enum
             trade.SequenceNumber,
             evt.Timestamp
@@ -121,6 +123,22 @@ public sealed class FSharpEventValidator : IEventValidator
             return ValidationResult.Valid;
 
         var isRelaxed = _relaxedSymbols.Contains(evt.EffectiveSymbol);
+
+        // The stock NBBO feed can explicitly withdraw either side. The original
+        // validator requires two prices, so validate this separate contract directly.
+        if (quote.Origin is not null && (!quote.HasBid || !quote.HasAsk))
+        {
+            var maxPrice = isRelaxed ? 10_000_000m : 1_000_000m;
+            var maxSize = isRelaxed ? 1_000_000_000L : 100_000_000L;
+            ValidationMetrics.RecordValidated("quote");
+            if (string.IsNullOrWhiteSpace(quote.Symbol) || quote.Symbol.Length > 20 ||
+                quote.BidPrice < 0 || quote.AskPrice < 0 || quote.BidPrice > maxPrice || quote.AskPrice > maxPrice ||
+                quote.BidSize < 0 || quote.AskSize < 0 || quote.BidSize > maxSize || quote.AskSize > maxSize ||
+                !quote.HasBid && quote.BidSize != 0 || !quote.HasAsk && quote.AskSize != 0 ||
+                quote.MidPrice != null || quote.Spread != null)
+                return ValidationResult.Failed(["Invalid one-sided quote or withdrawal."]);
+            return ValidationResult.Valid;
+        }
 
         var fsharpQuote = FSharpQuoteEventWrapper.Create(
             quote.Symbol,

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.Storage.Ledger;
 using static Meridian.Contracts.Text.TextPrimitives;
 
@@ -17,11 +18,37 @@ public sealed partial class ManualJournalEntryWorkbenchService
     private IManualJournalMutationSession? _mutationSession;
 
     internal static IManualJournalMutationRecoveryStore DefaultMutationRecoveryFor(IManualJournalEntryDraftStore store)
-        => store is FileManualJournalEntryDraftStore fileStore
-            ? new FileManualJournalMutationRecoveryStore(fileStore.MutationRecoveryDirectory)
-            : EphemeralRecoveryStores.GetValue(store, static _ => new InMemoryManualJournalMutationRecoveryStore());
+        => store switch
+        {
+            FileManualJournalEntryDraftStore fileStore => new FileManualJournalMutationRecoveryStore(fileStore.MutationRecoveryDirectory),
+            PostgresManualJournalEntryDraftStore postgresStore => new PostgresManualJournalMutationRecoveryStore(postgresStore.Options),
+            _ => EphemeralRecoveryStores.GetValue(store, static _ => new InMemoryManualJournalMutationRecoveryStore())
+        };
 
     private sealed record MutationCommand(string Key, string RequestHash, string ScopeKey, Guid JournalEntryId, bool OperationIsLifecycle);
+
+    // The final ledger mutation shares the same lease as draft saves, lifecycle changes
+    // and crash recovery. Do not run a lifecycle command while this lease is held.
+    internal async Task<IAsyncDisposable> FreezeForPeriodCloseAsync(LedgerPeriodDto period, string fund,
+        string? tenant, string? company, CancellationToken ct)
+    {
+        var session = await _mutationRecovery.OpenSessionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var scope = RecoveryScope(fund, tenant, company);
+            var pending = await session.ListPendingAsync(ct).ConfigureAwait(false);
+            if (pending.Any(intent => intent.ScopeKey == scope &&
+                (intent.After.Any(d => LedgerPeriodCloseControl.BelongsToPeriod(d, period))
+                 || intent.Before.Any(d => d is not null && LedgerPeriodCloseControl.BelongsToPeriod(d, period)))))
+                throw new InvalidOperationException("Recover pending journal work for this period before ledger lock.");
+            return session;
+        }
+        catch
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
 
     private static string RecoveryScope(string fund, string? tenant, string? company)
         => JsonSerializer.Serialize(new[]
@@ -74,6 +101,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
         }
         key = command.Key;
         await ValidateConsolidationMutationAsync(operation, fund, journalEntryId,
+            resolved.Tenant, resolved.Company, pendingIntents, retained, ct).ConfigureAwait(false);
+        await ValidateAgreementMutationAsync(operation, fund, journalEntryId,
             resolved.Tenant, resolved.Company, pendingIntents, retained, ct).ConfigureAwait(false);
 
         foreach (var pending in pendingIntents)
@@ -161,6 +190,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
         var resolved = await ResolveMutationScopeAsync(fund, journalEntryId, tenant, company, pending, ct).ConfigureAwait(false);
         await ValidateConsolidationMutationAsync("recover", fund, journalEntryId,
             resolved.Tenant, resolved.Company, pending, null, ct).ConfigureAwait(false);
+        await ValidateAgreementMutationAsync("recover", fund, journalEntryId,
+            resolved.Tenant, resolved.Company, pending, null, ct).ConfigureAwait(false);
         foreach (var intent in pending.Where(intent => PendingMatchesScope(intent,
                      RecoveryScope(fund, resolved.Tenant, resolved.Company), journalEntryId)))
             if (!await RecoverMutationAsync(intent, session, ct).ConfigureAwait(false))
@@ -217,7 +248,12 @@ public sealed partial class ManualJournalEntryWorkbenchService
             var prior = await _draftStore.GetAsync(draft.FundProfileId, draft.JournalEntryId, ct,
                 draft.TenantId, draft.CompanyId).ConfigureAwait(false);
             if (posting is not null)
+            {
+                if (ClassificationEvidence.IsProtected(draft) || ClassificationEvidence.IsProtected(prior))
+                    await ValidateStatementAccountingAsync(draft, ct).ConfigureAwait(false);
                 await ValidateCurrentConsolidationDraftAsync(prior ?? draft, ct).ConfigureAwait(false);
+                await ValidateCurrentAgreementDraftAsync(prior ?? draft, ct).ConfigureAwait(false);
+            }
             before.Add(prior);
             audits.Add(new AccountingActionAuditEventDto(
                 CreateDeterministicGuid("manual-je-mutation-audit", command.Key, index.ToString(System.Globalization.CultureInfo.InvariantCulture)),

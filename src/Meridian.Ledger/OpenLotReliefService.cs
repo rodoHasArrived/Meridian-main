@@ -1,4 +1,6 @@
 using Meridian.Contracts.Accounting.Lots;
+using LotReliefOrder = Meridian.FSharp.Ledger.LotReliefOrder;
+using LotReliefOrdering = Meridian.FSharp.Ledger.LotReliefOrdering;
 
 namespace Meridian.Ledger;
 
@@ -25,10 +27,9 @@ public sealed class OpenLotReliefService : IOpenLotReliefService
         var open = lots.Where(l => l.OpenQuantity > 0).ToArray();
         IEnumerable<OpenLotDto> ordered = method switch
         {
-            OpenLotReliefMethod.Fifo or OpenLotReliefMethod.AverageCost => open.OrderBy(l => l.AcquiredDate).ThenBy(l => l.TaxLotRecordId),
-            OpenLotReliefMethod.Lifo => open.OrderByDescending(l => l.AcquiredDate).ThenBy(l => l.TaxLotRecordId),
-            OpenLotReliefMethod.Hifo => open.OrderByDescending(l => l.OpenFunctionalCostBasis / l.OpenQuantity)
-                .ThenBy(l => l.AcquiredDate).ThenBy(l => l.TaxLotRecordId),
+            OpenLotReliefMethod.Fifo or OpenLotReliefMethod.AverageCost => Ordered(LotReliefOrder.Fifo),
+            OpenLotReliefMethod.Lifo => Ordered(LotReliefOrder.Lifo),
+            OpenLotReliefMethod.Hifo => Ordered(LotReliefOrder.Hifo),
             OpenLotReliefMethod.SpecificId => SelectSpecific(open, specificLotIds),
             _ => throw new ArgumentOutOfRangeException(nameof(method))
         };
@@ -48,6 +49,10 @@ public sealed class OpenLotReliefService : IOpenLotReliefService
             slice.Lot.TaxLotRecordId, slice.Lot.LotId, slice.Lot.Version, slice.Quantity,
             slice.CostBasis, functional[index].CostBasis)).ToArray();
         return new(selections, quantity, selections.Sum(s => s.TransactionCostBasis), selections.Sum(s => s.FunctionalCostBasis));
+
+        IEnumerable<OpenLotDto> Ordered(LotReliefOrder order) => LotReliefOrdering.ByDurableIdentity(
+            open, order, static l => l.AcquiredDate, static l => l.OpenFunctionalCostBasis / l.OpenQuantity,
+            static l => l.TaxLotRecordId, Comparer<Guid>.Default);
     }
 
     private static IReadOnlyList<OpenLotDto> SelectSpecific(OpenLotDto[] lots, IReadOnlyList<Guid>? ids)

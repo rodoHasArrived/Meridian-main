@@ -9,6 +9,7 @@ export type SettingsRouteViewId =
   | "preferences"
   | "access"
   | "operations"
+  | "backtest-costs"
   | "providers"
   | "provider-setup"
   | "provider-advanced"
@@ -18,11 +19,12 @@ export type SettingsRouteViewId =
 export interface SettingsRouteState {
   view: SettingsRouteViewId;
   providerId: string | null;
+  connectionId?: string;
   legacyAlias: boolean;
 }
 
 export interface SettingsRouteTab {
-  id: "chooser" | "preferences" | "access" | "operations" | "providers" | "diagnostics";
+  id: "chooser" | "preferences" | "access" | "operations" | "backtest-costs" | "providers" | "diagnostics";
   label: string;
   route: string;
   views: readonly SettingsRouteViewId[];
@@ -33,6 +35,7 @@ export const SETTINGS_ROUTE_TABS: readonly SettingsRouteTab[] = [
   { id: "preferences", label: "Preferences", route: WORKSTATION_ROUTE_CATALOG.settingsPreferences, views: ["preferences"] },
   { id: "access", label: "Access", route: WORKSTATION_ROUTE_CATALOG.settingsAccess, views: ["access"] },
   { id: "operations", label: "Accounting Systems", route: WORKSTATION_ROUTE_CATALOG.settingsAccountingSystems, views: ["operations"] },
+  { id: "backtest-costs", label: "Backtest Costs", route: WORKSTATION_ROUTE_CATALOG.settingsBacktestCosts, views: ["backtest-costs"] },
   {
     id: "providers",
     label: "Provider Connections",
@@ -49,47 +52,56 @@ export const SETTINGS_ROUTE_TABS: readonly SettingsRouteTab[] = [
 
 export const SETTINGS_ROUTE_VIEW_COPY: Readonly<Record<SettingsRouteViewId, { title: string; description: string }>> = {
   chooser: {
-    title: "Settings",
-    description: "Choose the operator task you need without loading unrelated administration controls."
+    title: "Settings overview",
+    description: "Pick the setup task you need."
   },
   preferences: {
-    title: "Preferences",
-    description: "Personalize this browser workstation without changing authority or service configuration."
+    title: "Workstation preferences",
+    description: "Set how the workstation looks. Your choices follow you to other browsers and the desktop app."
   },
   access: {
-    title: "Access",
-    description: "Review authentication posture and manage scoped authority with retained audit evidence."
+    title: "Access and authority",
+    description: "Review who is signed in and what they are allowed to do."
   },
   operations: {
-    title: "Accounting systems",
-    description: "External general-ledger connections and asset-profile governance."
+    title: "External ledger connections",
+    description: "Connect external general ledgers, manage asset profiles and set statement reconciliation tolerances."
+  },
+  "backtest-costs": {
+    title: "Backtest costs",
+    description: "Set the commission, slippage, and fill presets simulated runs use on this host."
   },
   providers: {
     title: "Provider connections",
-    description: "Review provider health and choose guided setup or advanced runtime evidence."
+    description: "Check provider health and set up or adjust a connection."
   },
   "provider-setup": {
     title: "Guided provider setup",
-    description: "Configure and verify one provider connection before reviewing advanced runtime evidence."
+    description: "Set up one provider connection and verify that it works."
   },
   "provider-advanced": {
     title: "Advanced provider controls",
-    description: "Inspect provider integration manifests, sync evidence, quarantine, and activation controls."
+    description: "Inspect a provider's sync history and turn its connection on or off."
   },
   diagnostics: {
-    title: "Diagnostics",
+    title: "Current failures and events",
     description: "Start with current failures and recent events that need operator attention."
   },
   "diagnostics-advanced": {
     title: "Advanced diagnostics",
-    description: "Inspect the complete endpoint inventory, runtime capabilities, and backend coverage."
+    description: "Inspect effective host configuration, the complete endpoint inventory, runtime capabilities, and backend coverage."
   }
 };
 
-export function resolveSettingsRouteState(pathname: string, hash = ""): SettingsRouteState | null {
+export function resolveSettingsRouteState(pathname: string, hash = "", search = pathname.split("?")[1] ?? ""): SettingsRouteState | null {
   const normalizedPath = normalizeSettingsPath(pathname);
   const providerRoute = matchProviderRoute(normalizedPath);
   if (providerRoute) {
+    const ids = new URLSearchParams(search).getAll("connectionId");
+    // Preserve malformed or duplicate targets as invalid. Never fall back to an unscoped editor.
+    if (providerRoute.view === "provider-setup" && ids.length) {
+      return { ...providerRoute, connectionId: ids.length === 1 ? ids[0] : "" };
+    }
     return providerRoute;
   }
 
@@ -101,6 +113,9 @@ export function resolveSettingsRouteState(pathname: string, hash = ""): Settings
   }
   if (normalizedPath.endsWith("/settings/accounting-systems")) {
     return routeState("operations");
+  }
+  if (normalizedPath.endsWith("/settings/backtest-costs")) {
+    return routeState("backtest-costs");
   }
   if (normalizedPath.endsWith("/settings/integrations")) {
     return routeState("operations", null, true);
@@ -140,7 +155,10 @@ export function resolveLegacySettingsHash(hash: string): SettingsRouteState | nu
     return routeState("provider-setup", "data", true);
   }
 
-  const providerConnectionMatch = normalizedHash.match(/^provider-(.+)-connection$/);
+  if (normalizedHash === "provider-connection-center") {
+    return routeState("providers", null, true);
+  }
+  const providerConnectionMatch = normalizedHash.match(/^provider-([a-z0-9._%-]+?)(?:-connection)?$/);
   if (providerConnectionMatch?.[1]) {
     return routeState("provider-setup", safeDecodeProviderId(providerConnectionMatch[1]), true);
   }
@@ -148,10 +166,13 @@ export function resolveLegacySettingsHash(hash: string): SettingsRouteState | nu
   if (normalizedHash === "diagnostic-endpoints") {
     return routeState("diagnostics-advanced", null, true);
   }
+  if (normalizedHash === "effective-configuration") {
+    return routeState("diagnostics-advanced", null, true);
+  }
   if (normalizedHash === "runtime-feature-capabilities" || normalizedHash === "backend-capability-coverage") {
     return routeState("diagnostics-advanced", null, true);
   }
-  if (normalizedHash === "settings-appearance") {
+  if (normalizedHash === "settings-appearance" || normalizedHash === "settings-notifications") {
     return routeState("preferences", null, true);
   }
   if (normalizedHash === "settings-overview" || normalizedHash === "profile-authentication" || normalizedHash === "scoped-access-control") {
@@ -160,14 +181,10 @@ export function resolveLegacySettingsHash(hash: string): SettingsRouteState | nu
   if (normalizedHash === "fund-operations-control-center" || normalizedHash === "asset-profile-accounting") {
     return routeState("operations", null, true);
   }
-  if (normalizedHash === "provider-connection-center") {
-    return routeState("providers", null, true);
-  }
-
   return null;
 }
 
-export function canonicalSettingsRouteForState(state: Pick<SettingsRouteState, "view" | "providerId">): string {
+export function canonicalSettingsRouteForState(state: Pick<SettingsRouteState, "view" | "providerId" | "connectionId">): string {
   switch (state.view) {
     case "chooser":
       return WORKSTATION_ROUTE_CATALOG.settings;
@@ -177,10 +194,13 @@ export function canonicalSettingsRouteForState(state: Pick<SettingsRouteState, "
       return WORKSTATION_ROUTE_CATALOG.settingsAccess;
     case "operations":
       return WORKSTATION_ROUTE_CATALOG.settingsAccountingSystems;
+    case "backtest-costs":
+      return WORKSTATION_ROUTE_CATALOG.settingsBacktestCosts;
     case "providers":
       return WORKSTATION_ROUTE_CATALOG.settingsProviders;
     case "provider-setup":
-      return settingsProviderSetupRoute(state.providerId ?? "provider");
+      return settingsProviderSetupRoute(state.providerId ?? "provider") +
+        (state.connectionId === undefined ? "" : `?connectionId=${encodeURIComponent(state.connectionId)}`);
     case "provider-advanced":
       return settingsProviderAdvancedRoute(state.providerId ?? "provider");
     case "diagnostics":

@@ -19,6 +19,47 @@ public sealed class CsvStatementConnectorTests : IDisposable
     }
 
     [Fact]
+    public async Task AccountingProfileRetainsClassificationEvidenceWithoutChangingTheLegacyShape()
+    {
+        var csv = System.Text.Encoding.UTF8.GetBytes(
+            "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,description\n"
+            + "cash,,0,0,15.20,interest,2026-05-01,USD,id-1,Credit Interest");
+        var result = await _connector.ParseAsync(new("activity.csv", csv, StatementBuiltInProfiles.ClassifiedCsvV1ProfileId));
+        result.HasErrors.Should().BeFalse();
+        result.Records.Single().Should().BeEquivalentTo(new
+        {
+            ProviderActivityCode = "interest",
+            Description = "Credit Interest",
+            CashAmount = 15.20m,
+            ExternalTransactionId = "id-1"
+        });
+        var legacy = await _connector.ParseAsync(new("legacy.csv", csv));
+        legacy.Records.Single().Description.Should().BeNull();
+        legacy.ExecutedMappingFingerprint.Should().NotBe(result.ExecutedMappingFingerprint);
+    }
+
+    [Theory]
+    [InlineData("commission", StatementRecordKind.Fee)]
+    [InlineData("borrow-fee", StatementRecordKind.Fee)]
+    [InlineData("withholding-tax", StatementRecordKind.Fee)]
+    [InlineData("payment-in-lieu", StatementRecordKind.Dividend)]
+    [InlineData("dividend-receipt", StatementRecordKind.Dividend)]
+    [InlineData("dividend-declaration", StatementRecordKind.Dividend)]
+    [InlineData("transfer", StatementRecordKind.Transaction)]
+    public async Task AccountingActivityPreservesTypeAndRequiresNarrative(string code, StatementRecordKind kind)
+    {
+        async Task<StatementParseResult> Parse(string memo) => await _connector.ParseAsync(new("activity.csv", Encoding.UTF8.GetBytes(
+            "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,description\n"
+            + $"broker,,0,0,-75,{code},2026-05-01,USD,id-1,{memo}"), StatementBuiltInProfiles.ClassifiedCsvV1ProfileId));
+
+        var activity = await Parse("Reviewed terms");
+        activity.HasErrors.Should().BeFalse();
+        activity.Records.Single().Kind.Should().Be(kind);
+        activity.Records.Single().ProviderActivityCode.Should().Be(code);
+        (await Parse(" ")).HasErrors.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Executed_mapping_proof_tracks_semantics_but_not_display_metadata()
     {
         var profile = (await _catalog.FindAsync(StatementMappingProfileRegistry.CanonicalCsvV1ProfileId))!;
@@ -85,6 +126,24 @@ public sealed class CsvStatementConnectorTests : IDisposable
         result.Records[0].Quantity.Should().Be(1000m);
         result.Records[1].Kind.Should().Be(StatementRecordKind.Position);
         result.DetectedColumns[0].Should().Be("account", "the UTF-8 BOM must not corrupt the first header");
+    }
+
+    [Fact]
+    public async Task Parse_QuotedUnmappedFieldWithEmbeddedNewline_KeepsOneLogicalRecord()
+    {
+        var content = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,memo\n" +
+                      "FUND-A,AAPL,1,10,-10,BUY,2026-06-01,USD,T-1,\"first line\nsecond line\"\n";
+        var document = new StatementSourceDocument("embedded-newline.csv", Encoding.UTF8.GetBytes(content));
+
+        var result = await _connector.ParseAsync(document);
+
+        result.Issues.Where(issue => issue.Severity == StatementParseIssue.ErrorSeverity)
+            .Select(issue => $"{issue.Code}: {issue.Message}")
+            .Should().BeEmpty();
+        result.HasErrors.Should().BeFalse();
+        result.Records.Should().ContainSingle();
+        result.Records[0].Symbol.Should().Be("AAPL");
+        result.Issues.Should().NotContain(issue => issue.Code == "COLUMN_COUNT_MISMATCH");
     }
 
     [Fact]

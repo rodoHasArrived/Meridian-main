@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using FluentAssertions;
 using Meridian.Storage.Archival;
 using Meridian.Tests.Infrastructure;
@@ -38,6 +39,54 @@ public sealed class WriteAheadLogTests : TempDirectoryAsyncTestBase
         var r2 = await wal.AppendAsync(new { Symbol = "AAPL", Price = 180.0 }, "trade");
 
         r2.Sequence.Should().BeGreaterThan(r1.Sequence);
+    }
+
+    [Theory]
+    [InlineData("trade|fill")]
+    [InlineData("trade\nfill")]
+    [InlineData("trade\r")]
+    public async Task AppendAsync_RecordTypeThatCannotBeReadBack_IsRefusedBeforeItIsWritten(string recordType)
+    {
+        await using var wal = new WriteAheadLog(TestDataRoot, new WalOptions { SyncMode = WalSyncMode.NoSync });
+        await wal.InitializeAsync();
+        var before = await wal.AppendAsync(new { Symbol = "SPY", Price = 450.0 }, "trade");
+
+        var append = () => wal.AppendAsync(new { Symbol = "SPY", Price = 451.0 }, recordType);
+
+        await append.Should().ThrowAsync<ArgumentException>().WithMessage("*record type*");
+        var after = await wal.AppendAsync(new { Symbol = "SPY", Price = 452.0 }, "trade");
+        after.Sequence.Should().Be(before.Sequence + 1, "a refused record consumes no sequence number");
+    }
+
+    [Fact]
+    public async Task RepairAndTruncate_RunConcurrently_CommittedRecordsNeverReplayAndNothingUncommittedIsLost()
+    {
+        // Small segments so truncation has several closed files to delete while repair scans
+        // and rewrites them. Repair holds the truncate lock, so the two never interleave.
+        var options = new WalOptions { SyncMode = WalSyncMode.NoSync, MaxWalFileSizeBytes = 400 };
+        await using (var wal = new WriteAheadLog(TestDataRoot, options))
+        {
+            await wal.InitializeAsync();
+            for (var i = 0; i < 60; i++)
+                await wal.AppendAsync(new { Symbol = "SPY", Price = 400.0 + i }, "trade");
+
+            await wal.CommitAsync(40);
+            Directory.GetFiles(TestDataRoot, "*.wal").Should().HaveCountGreaterThan(3);
+
+            await Task.WhenAll(
+                Task.Run(() => wal.TruncateAsync(40)),
+                Task.Run(() => wal.RepairAsync()),
+                Task.Run(() => wal.RepairAsync()));
+        }
+
+        await using var restarted = new WriteAheadLog(TestDataRoot, options);
+        await restarted.InitializeAsync();
+        var replay = new List<long>();
+        await foreach (var record in restarted.GetUncommittedRecordsAsync())
+            replay.Add(record.Sequence);
+
+        replay.Should().Equal(Enumerable.Range(41, 20).Select(sequence => (long)sequence),
+            "committed records must not replay and every uncommitted record must survive repair");
     }
 
     [Fact]
@@ -408,16 +457,28 @@ public sealed class WriteAheadLogTests : TempDirectoryAsyncTestBase
         await wal.InitializeAsync();
 
         await wal.AppendAsync(new { marker = "idle-single-append" }, "TEST");
-        await Task.Delay(TimeSpan.FromMilliseconds(250));
 
+        // No further append or explicit flush: only the delayed flush loop can put the record on
+        // disk. Poll to a generous deadline instead of sleeping a fixed multiple of MaxFlushDelay,
+        // because a loaded CI runner can delay the 50 ms timer tick well past 250 ms.
         var walPath = Directory.GetFiles(root, "*.wal").Should().ContainSingle().Subject;
-        await using var stream = new FileStream(
-            walPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        (await reader.ReadToEndAsync()).Should().Contain("idle-single-append");
+        var deadline = Stopwatch.StartNew();
+        string contents;
+        do
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(25));
+            await using var stream = new FileStream(
+                walPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            contents = await reader.ReadToEndAsync();
+        }
+        while (!contents.Contains("idle-single-append", StringComparison.Ordinal) &&
+               deadline.Elapsed < TimeSpan.FromSeconds(10));
+
+        contents.Should().Contain("idle-single-append");
     }
 
     private async Task Scenario_WalReplay_GeneratedUncommittedStreamsReplayOnceInSequenceAsync(

@@ -93,7 +93,7 @@ public static class CanonicalDisposalHistoryProjector
         var salePrice = disposal.SalePrice / scale ?? (disposal.ProceedsAllocationVersion is null
             ? decimal.Round(proceeds / quantity, 10, MidpointRounding.AwayFromZero) : proceeds / quantity);
         if (disposal.SalePrice is not null &&
-            Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(quantity * salePrice) != proceeds)
+            LedgerTaxLotReliefProjector.RoundProceeds(quantity * salePrice, disposal.ProceedsDecimals) != proceeds)
             throw new LedgerValidationException("Retained canonical disposal quote differs from journal proceeds.");
         var saleDate = entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(entry.Timestamp.UtcDateTime);
         var lots = history.Select((lot, index) => new LedgerTaxLot(lot.LotId, lot.AcquiredDate,
@@ -107,7 +107,8 @@ public static class CanonicalDisposalHistoryProjector
         var input = new LedgerTaxLotReliefInput(disposal.Account, saleDate, quantity, salePrice,
             disposal.ReliefMethod, lots, financialAccountId: disposal.Account.FinancialAccountId,
             specificLotIds: disposal.ReliefMethod == LedgerTaxLotReliefMethod.SpecificId
-                ? history.Select(static lot => lot.LotId).ToArray() : null);
+                ? history.Select(static lot => lot.LotId).ToArray() : null)
+        { ProceedsDecimals = disposal.ProceedsDecimals };
         var selections = new List<LedgerTaxLotReliefSelection>(history.Count);
         var remainingProceeds = proceeds;
         var economicResult = recognized - disallowed;
@@ -135,8 +136,8 @@ public static class CanonicalDisposalHistoryProjector
                 // loss parcels inside a gain-producing pool (or proceeds below zero).
                 remainingBasis -= retained.CostBasis;
                 var result = index == history.Count - 1 ? remainingResult
-                    : Math.Min(remainingResult, Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(
-                        Math.Abs(economicResult) * (retained.Quantity / quantity)));
+                    : Math.Min(remainingResult, LedgerTaxLotReliefProjector.RoundProceeds(
+                        Math.Abs(economicResult) * (retained.Quantity / quantity), disposal.ProceedsDecimals));
                 if (economicResult < 0m)
                     result = Math.Clamp(result, Math.Max(0m, remainingResult - remainingBasis),
                         Math.Min(remainingResult, retained.CostBasis));
@@ -150,15 +151,15 @@ public static class CanonicalDisposalHistoryProjector
                 remainingMaximum -= maximums[index];
                 var lower = Math.Max(minimums[index], remainingProceeds - remainingMaximum);
                 var upper = Math.Min(maximums[index], remainingProceeds - remainingMinimum);
-                parcelProceeds = Math.Clamp(Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(
-                    retained.Quantity * salePrice), lower, upper);
+                parcelProceeds = Math.Clamp(LedgerTaxLotReliefProjector.RoundProceeds(
+                    retained.Quantity * salePrice, disposal.ProceedsDecimals), lower, upper);
                 parcelResult = parcelProceeds - retained.CostBasis;
             }
             else
             {
                 parcelProceeds = index == history.Count - 1 ? remainingProceeds
-                    : Math.Min(remainingProceeds, Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(
-                        retained.Quantity * salePrice));
+                    : Math.Min(remainingProceeds, LedgerTaxLotReliefProjector.RoundProceeds(
+                        retained.Quantity * salePrice, disposal.ProceedsDecimals));
                 parcelResult = parcelProceeds - retained.CostBasis;
             }
             if (index == history.Count - 1)

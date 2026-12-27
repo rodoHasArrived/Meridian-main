@@ -1,18 +1,8 @@
 using System.Windows;
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
-
-/// <summary>
-/// Credential display information for the settings page credential list.
-/// </summary>
-public sealed class CredentialDisplayInfo
-{
-    public string Name { get; set; } = string.Empty;
-    public string Status { get; set; } = string.Empty;
-    public string Resource { get; set; } = string.Empty;
-    public SolidColorBrush TestStatusColor { get; set; } = new(Color.FromRgb(139, 148, 158));
-}
 
 /// <summary>
 /// Activity item for the recent activity list on the settings page.
@@ -20,7 +10,7 @@ public sealed class CredentialDisplayInfo
 public sealed class SettingsActivityItem
 {
     public string Icon { get; set; } = string.Empty;
-    public SolidColorBrush IconColor { get; set; } = new(Color.FromRgb(139, 148, 158));
+    public SolidColorBrush IconColor { get; set; } = BrushRegistry.MutedText;
     public string Message { get; set; } = string.Empty;
     public string Time { get; set; } = string.Empty;
 }
@@ -33,6 +23,6 @@ public sealed class CredentialVaultItem
     public string ProviderId { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public string StatusMessage { get; set; } = string.Empty;
-    public SolidColorBrush StatusBrush { get; set; } = new(Color.FromRgb(139, 148, 158));
+    public SolidColorBrush StatusBrush { get; set; } = BrushRegistry.MutedText;
     public Visibility ConfigureVisibility { get; set; } = Visibility.Collapsed;
 }

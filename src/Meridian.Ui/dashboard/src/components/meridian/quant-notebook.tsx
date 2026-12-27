@@ -21,8 +21,12 @@ import type {
   QuantNotebookDataResultViewModel,
   QuantNotebookViewModel
 } from "@/components/meridian/quant-notebook.view-model";
-import { QuantPlotChart } from "@/components/meridian/quant-plot";
+import { QuantPlotChart, QuantPlotSource } from "@/components/meridian/quant-plot";
+import type { ChartEvidenceProof } from "@/components/charts/chart-evidence";
 import type { CellKind, CellOutput, QuantTrade } from "@/types";
+import { usesTrackedCaps } from "@/design-system/label-case";
+import { TextArea } from "@/components/ui/text-area";
+import { TimeText } from "@/components/ui/time-text";
 
 /** Map a `Badge` variant onto a Concrete operator-severity status string so notebook cell
  * execution states resolve to the right severity color through the shared `SeverityBadge`
@@ -75,7 +79,7 @@ const dataResultColumns: DenseDataTableColumn<QuantNotebookDataResultRowViewMode
 ];
 
 const tradeColumns: DenseDataTableColumn<QuantTrade & { id: string }>[] = [
-  { id: "timestamp", label: "Timestamp", render: (trade) => trade.timestamp },
+  { id: "timestamp", label: "Timestamp", render: (trade) => <TimeText value={trade.timestamp} fallback={trade.timestamp} precision="second" /> },
   { id: "symbol", label: "Symbol", render: (trade) => trade.symbol },
   { id: "side", label: "Side", render: (trade) => trade.side },
   { id: "quantity", label: "Quantity", align: "right", render: (trade) => trade.quantity.toString() },
@@ -223,7 +227,7 @@ function DataFetchPanel({ vm }: { vm: QuantNotebookViewModel }) {
           onChange={(value) => vm.setContext({ to: value })}
         />
         <div className="grid gap-1">
-          <label htmlFor={panel.fields.interval.id} className="text-[0.65rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          <label htmlFor={panel.fields.interval.id} className={cn("text-xs font-semibold text-muted-foreground", usesTrackedCaps(panel.fields.interval.label) && "type-label--caps")}>
             {panel.fields.interval.label}
           </label>
             <Select
@@ -300,7 +304,7 @@ function DataContextInput({
 }) {
   return (
     <div className="grid gap-1">
-      <label htmlFor={field.id} className="text-[0.65rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+      <label htmlFor={field.id} className={cn("text-xs font-semibold text-muted-foreground", usesTrackedCaps(field.label) && "type-label--caps")}>
         {field.label}
       </label>
       <Input
@@ -411,7 +415,7 @@ function NotebookCellItem({
       {!cell.collapsed && (
         <>
           <div className="border-t border-border/60 px-3 py-2">
-            <textarea
+            <TextArea
               className={cn(
                 "w-full resize-none rounded-md border border-border/60 bg-secondary/30 px-3 py-2",
                 isMarkdown ? "text-sm" : "font-mono text-xs",
@@ -441,7 +445,7 @@ function NotebookCellItem({
           )}
 
           {!isMarkdown && cell.output.length > 0 && (
-            <CellOutputPanel output={cell.output} />
+            <CellOutputPanel output={cell.output} source={cell.outputSource} />
           )}
         </>
       )}
@@ -547,24 +551,26 @@ function CellHeader({
 
 // ── Cell output ────────────────────────────────────────────────────────────────
 
-function CellOutputPanel({ output }: { output: CellOutput[] }) {
+function CellOutputPanel({ output, source }: { output: CellOutput[]; source?: string }) {
   return (
     <div className="border-t border-border/60 px-3 py-2">
       <div className="rounded-md border border-border/60 bg-background/60 px-3 py-2 font-mono text-xs">
-        {output.map((line, index) => (
-          <CellOutputLine key={`${line.kind}-${index}`} line={line} />
-        ))}
+        <QuantPlotSource source={output.some((line) => line.kind === "plot") ? source : undefined}>
+          {(proof) => output.map((line, index) => (
+            <CellOutputLine key={`${line.kind}-${index}`} line={line} proof={proof} />
+          ))}
+        </QuantPlotSource>
       </div>
     </div>
   );
 }
 
-function CellOutputLine({ line }: { line: CellOutput }) {
+function CellOutputLine({ line, proof }: { line: CellOutput; proof?: ChartEvidenceProof }) {
   if (line.kind === "plot") {
     return (
       <section className="my-2" aria-label={line.text}>
         <h3 className="mb-1 font-semibold">{line.text}</h3>
-        <QuantPlotChart plot={line.plot} />
+        <QuantPlotChart plot={line.plot} proof={proof} />
       </section>
     );
   }
@@ -593,7 +599,7 @@ function CellOutputLine({ line }: { line: CellOutput }) {
       {prefix && <span className="opacity-60">{prefix}</span>}
       {line.text}
       {line.timestamp && (
-        <span className="ml-2 text-muted-foreground opacity-50">{line.timestamp}</span>
+        <span className="ml-2 text-muted-foreground opacity-50"><TimeText value={line.timestamp} fallback={line.timestamp} precision="second" /></span>
       )}
     </div>
   );

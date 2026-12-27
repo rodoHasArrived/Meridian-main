@@ -6,6 +6,7 @@ using Meridian.Execution.Models;
 using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.FSharp.Trading;
 using Meridian.Risk;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
@@ -42,6 +43,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     private readonly Func<ILiveFeedAdapter?>? _liveFeedAccessor;
     private readonly Func<bool> _paperMatchingIsAuthoritative;
     private readonly Func<LiveBrokeragePortfolioSyncService?>? _livePortfolioAccessor;
+    private readonly PaperObservationFreshnessPolicy _paperObservationFreshness;
 
     /// <summary>
     /// How old a quote or trade may be and still price an order. A stalled feed keeps
@@ -61,8 +63,12 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         Func<DateTimeOffset>? clock = null,
         Func<ILiveFeedAdapter?>? liveFeedAccessor = null,
         Func<bool>? paperMatchingIsAuthoritative = null,
-        Func<LiveBrokeragePortfolioSyncService?>? livePortfolioAccessor = null)
+        Func<LiveBrokeragePortfolioSyncService?>? livePortfolioAccessor = null,
+        PaperObservationFreshnessPolicy? paperObservationFreshness = null)
     {
+        // Must be the policy the paper gateways were composed with: this provider predicts what
+        // the matcher will do, so it has to drop exactly the observations the matcher drops.
+        _paperObservationFreshness = paperObservationFreshness ?? PaperObservationFreshnessPolicy.Disabled;
         _aggregatePortfolio = aggregatePortfolio ?? throw new ArgumentNullException(nameof(aggregatePortfolio));
         _portfolioState = portfolioState;
         _registry = registry;
@@ -96,6 +102,9 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     /// <inheritdoc />
     public decimal? TryGetExecutablePrice(string symbol, OrderSide side)
     {
+        if (!PriceSelection.ValidSide(side))
+            return null;
+
         var executable = ResolveMark(symbol, side);
         return executable > 0m ? executable : null;
     }
@@ -103,7 +112,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     /// <inheritdoc />
     public decimal? TryGetTouchPrice(string symbol, OrderSide side)
     {
-        if (string.IsNullOrWhiteSpace(symbol))
+        if (string.IsNullOrWhiteSpace(symbol) || !PriceSelection.ValidSide(side))
         {
             return null;
         }
@@ -114,110 +123,42 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         // would otherwise be refused as unmeasurable while the engine evaluates it normally.
         if (_paperMatchingIsAuthoritative() && _liveFeedAccessor?.Invoke() is { } feed)
         {
-            var observed = PaperMarketObservation.Capture(feed, symbol).ResolveAggressiveReferencePrice(side);
-            if (observed is > 0m)
-            {
-                return observed;
-            }
+            // A missing side or a stalled observation is authoritative too.
+            // Falling back to the collector can resurrect a discarded tick.
+            return _paperObservationFreshness.Capture(feed, symbol).ResolveAggressiveReferencePrice(side);
         }
 
-        // The raw crossing price, with none of ResolveMark's max-with-mid conservatism: that
-        // rule exists so a sell never under-measures the short it creates, but it puts a sell
-        // reference at the midpoint, which is not a price any sell can trade at.
-        if (TryGetFreshQuote(symbol, out var bbo))
-        {
-            var touch = side switch
-            {
-                OrderSide.Buy when bbo.AskPrice > 0m => bbo.AskPrice,
-                OrderSide.Sell when bbo.BidPrice > 0m => bbo.BidPrice,
-                _ => (decimal?)null
-            };
-
-            if (touch is { } crossed)
-            {
-                return crossed;
-            }
-        }
-
-        // One-sided or absent book: there is no crossing price, so the last print is the closest
-        // thing to one.
-        var lastTrade = TryGetLastTradePrice(symbol);
-        if (lastTrade is > 0m)
-        {
-            return lastTrade;
-        }
-
-        // Nothing traded and nothing crossable, so this order genuinely cannot be measured, and
-        // saying so is the correct answer rather than a shortcoming. The valuation accessor must
-        // NOT be reached for here: with a bid missing it answers with the ask — the side this
-        // order would never cross — so a sell on an ask-only 100 book reads a limit of 90 as 10%
-        // through the market. That is not merely wrong, it is wrong in the expensive direction:
-        // the rule would record a measured FAT_FINGER breach rather than FAT_FINGER_UNMEASURABLE,
-        // holding the rule Constrained and the readiness gate closed for an hour over a book that
-        // never had a bid. Null routes to the unmeasurable outcome, which is exactly the
-        // fail-closed-but-not-a-breach verdict that distinction exists for.
-        return null;
+        var asOf = _clock();
+        return CrossingQuoteAt(symbol, side, asOf) ?? LastTradeAt(symbol, asOf);
     }
 
+    // The opposite side can value a position but cannot execute this order.
+    private decimal? CrossingQuoteAt(string symbol, OrderSide side, DateTimeOffset asOf) =>
+        TryGetFreshQuote(symbol, asOf, out var bbo)
+            ? PriceSelection.Touch(side, bbo.BidPrice, bbo.AskPrice, null, null).Price
+            : null;
+
     /// <summary>
-    /// Resolves the stop-trigger reference from <b>the same observation the matcher will
-    /// consume</b>, rather than reconstructing it here.
-    /// <para>
-    /// Reconstruction was the bug. Every accessor above filters its sources through
-    /// <see cref="DefaultMarkMaxAge"/>, because valuing risk off a stalled feed is how a symbol
-    /// cached before an outage measures a 1,000-share order at a price the market left behind.
-    /// The matcher applies no such filter: <see cref="PaperMarketObservation.Capture"/> takes the
-    /// feed's cached last trade, bar, and quote as they are. So a six-minute-old print at 130 with
-    /// a fresh 100 ask fires a buy stop at 125 immediately, while an age-filtered reconstruction
-    /// drops that print, falls to the 100 ask, and approves the order as resting. Reconstructing
-    /// the precedence <i>and</i> the freshness policy correctly is not something to get right
-    /// twice — so this reads the matcher's observation directly and resolves through the matcher's
-    /// own <see cref="PaperMarketObservation.ResolveStopTriggerPrice"/>.
-    /// </para>
-    /// <para>
-    /// The question this accessor answers is not "what is this worth" but "will the engine fire
-    /// this", and where the two disagree the engine is the authority. That is also why the age
-    /// filter is deliberately absent here and deliberately present everywhere else on this class.
-    /// Against a live broker the same resolution is the best available proxy, and it errs toward
-    /// the most recent print — the conservative direction for catching a wrong-side stop.
-    /// </para>
-    /// <para>
-    /// With no feed composed there is no matcher observation to share, so this falls back to the
-    /// interface default: last trade, then bar close, then touch, from the collectors.
-    /// </para>
+    /// The paper matcher owns trigger precedence and the optional tick
+    /// window, including the decision that nothing can trigger. Without
+    /// an authoritative matcher, only current collector data is eligible.
     /// </summary>
     public decimal? TryGetTriggerReferencePrice(string symbol, OrderSide side)
     {
-        if (string.IsNullOrWhiteSpace(symbol))
-        {
+        if (string.IsNullOrWhiteSpace(symbol) || !PriceSelection.ValidSide(side))
             return null;
-        }
 
-        // The unfiltered, trade-preferred observation is right only where the paper matcher is the
-        // engine. Against a live broker nobody here decides whether a stop fires, and the feed
-        // cache retains prints indefinitely, so "prefer the print" turns into "prefer a price the
-        // market may have left hours ago": a stale $50 print beside a fresh $100 ask makes a buy
-        // stop at $60 look comfortably resting while the broker sees it already crossed and routes
-        // it unbounded. Agreeing with an engine that is not running is not a safety property.
         if (_paperMatchingIsAuthoritative() && _liveFeedAccessor?.Invoke() is { } feed)
-        {
-            var observed = PaperMarketObservation.Capture(feed, symbol).ResolveStopTriggerPrice(side);
-            if (observed is > 0m)
-            {
-                return observed;
-            }
-        }
+            return _paperObservationFreshness.Capture(feed, symbol).ResolveStopTriggerPrice(side);
 
-        // Live posture, or no feed at all: the same precedence, but only over observations still
-        // current. A stale print loses to a fresh quote here, which is the opposite of the paper
-        // rule above and deliberately so. Bars arrive only through a feed, so with none composed
-        // the resolution is print then touch — what the matcher would resolve from the same
-        // absence.
-        return TryGetLastTradePrice(symbol) ?? TryGetTouchPrice(symbol, side);
+        var asOf = _clock();
+        return LastTradeAt(symbol, asOf) ?? CrossingQuoteAt(symbol, side, asOf);
     }
 
     /// <inheritdoc />
-    public decimal? TryGetLastTradePrice(string symbol)
+    public decimal? TryGetLastTradePrice(string symbol) => LastTradeAt(symbol, _clock());
+
+    private decimal? LastTradeAt(string symbol, DateTimeOffset asOf)
     {
         if (string.IsNullOrWhiteSpace(symbol) || _trades is null)
         {
@@ -226,12 +167,10 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
 
         // Same freshness window as every other accessor here: a timestamp far in the future is as
         // untrustworthy as a stale one, so a bad clock cannot hold a print live indefinitely.
-        var asOf = _clock();
         var recent = _trades.GetRecentTrades(symbol, 1);
         if (recent.Count > 0 &&
             recent[0].Price > 0m &&
-            recent[0].Timestamp >= asOf - _markMaxAge &&
-            recent[0].Timestamp <= asOf + _markMaxAge)
+            PriceFreshness.IsCurrent(recent[0].Timestamp, asOf, _markMaxAge))
         {
             return recent[0].Price;
         }
@@ -245,14 +184,12 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     /// future is as untrustworthy as a stale one, since a bad clock or a malformed feed record
     /// must not hold a quote live indefinitely.
     /// </summary>
-    private bool TryGetFreshQuote(string symbol, [NotNullWhen(true)] out BboQuotePayload? quote)
+    private bool TryGetFreshQuote(string symbol, DateTimeOffset asOf, [NotNullWhen(true)] out BboQuotePayload? quote)
     {
-        var asOf = _clock();
         if (_quotes is not null &&
             _quotes.TryGet(symbol, out var bbo) &&
             bbo is not null &&
-            bbo.Timestamp >= asOf - _markMaxAge &&
-            bbo.Timestamp <= asOf + _markMaxAge)
+            PriceFreshness.IsCurrent(bbo.Timestamp, asOf, _markMaxAge))
         {
             quote = bbo;
             return true;
@@ -270,58 +207,16 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         }
 
         var asOf = _clock();
-        var earliest = asOf - _markMaxAge;
-        // A timestamp far in the future is as untrustworthy as a stale one: a bad clock or
-        // a malformed feed record must not hold a mark live indefinitely.
-        var latest = asOf + _markMaxAge;
-
-        if (TryGetFreshQuote(symbol, out var bbo))
+        if (TryGetFreshQuote(symbol, asOf, out var bbo))
         {
-            // Valuing an ORDER never goes below the mark, and rises to the touch it will
-            // cross. A buy pays the ask, so on a bid $1 / ask $100 book a market buy is
-            // $100, not the $50.50 mid it would otherwise slip through the limits at. A
-            // sell receives the bid, but the short it creates is marked at the mid and must
-            // be covered at the ask — valuing it at the $1 bid would let a 1,000-share sell
-            // book ~$50.5k of short exposure as a $1k increment. Taking the larger of mark
-            // and touch is right on both sides: it never under-measures new exposure and
-            // never over-credits a reduction.
-            var touch = side switch
-            {
-                OrderSide.Buy when bbo.AskPrice > 0m => bbo.AskPrice,
-                OrderSide.Sell when bbo.BidPrice > 0m => bbo.BidPrice,
-                _ => (decimal?)null
-            };
-            if (bbo.MidPrice is { } midOrTouch && midOrTouch > 0m)
-            {
-                return touch is { } crossed ? Math.Max(midOrTouch, crossed) : midOrTouch;
-            }
-            if (touch is { } executable)
-            {
-                return executable;
-            }
-            if (bbo.AskPrice > 0m)
-            {
-                return bbo.AskPrice;
-            }
-            if (bbo.BidPrice > 0m)
-            {
-                return bbo.BidPrice;
-            }
+            // An order's risk mark must cover both its crossing price and
+            // the midpoint exposure (especially when opening a short).
+            var mark = PriceSelection.RiskQuote(side, bbo.BidPrice, bbo.AskPrice, bbo.MidPrice);
+            if (mark.Price is { } price)
+                return price;
         }
 
-        if (_trades is not null)
-        {
-            var recent = _trades.GetRecentTrades(symbol, 1);
-            if (recent.Count > 0 &&
-                recent[0].Price > 0m &&
-                recent[0].Timestamp >= earliest &&
-                recent[0].Timestamp <= latest)
-            {
-                return recent[0].Price;
-            }
-        }
-
-        return null;
+        return LastTradeAt(symbol, asOf);
     }
 
     /// <summary>
@@ -388,7 +283,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             // the first is still executable. A combination reserves the sum of its legs'
             // ratios for the same reason the gate charged them that way — its top-level
             // price is the net package debit, not what any leg is worth.
-            var multiplier = order.ContractMultiplier > 0m ? order.ContractMultiplier : 1m;
+            var multiplier = ContractSizing.MultiplierOrOne(order.ContractMultiplier);
             var legRatioTotal = order.Legs is { Count: > 0 } legs
                 ? legs.Sum(leg => Math.Abs(leg.RatioQuantity))
                 : 1m;
@@ -575,14 +470,24 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             // contribution an order changes, since offsetting books across accounts make
             // the aggregate net useless for deciding whether an order adds or reduces risk.
             var accountNet = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            // The live mark is a market quote; cost basis is money per unit of quantity. A
+            // face-value bond is quoted as a percentage of par, so 100,000 face marked at 98.60
+            // is $98,600 — multiplying the raw quote by face would book $9,860,000 and trip the
+            // gross and concentration rails on a single bond fill. Any face-value contribution
+            // makes the symbol a percent-of-par symbol: the quote feed is per symbol, not per run.
+            var quotation = position.Contributions.Any(static c => c.MarkQuotation == PositionPriceQuotation.PercentOfPar)
+                ? PositionPriceQuotation.PercentOfPar
+                : PositionPriceQuotation.PerUnit;
             foreach (var contribution in position.Contributions)
             {
                 // The contract multiplier is part of the price of one unit of quantity: an
                 // option position of 100 contracts at a $5 premium is $50k of exposure, not
                 // $500. Ignoring it would let every check after the first option fill run
                 // against exposure understated by the multiplier.
-                var unitPrice = liveMark is { } mark && mark > 0m ? mark : Math.Abs(contribution.CostBasis);
-                var price = unitPrice * (contribution.ContractMultiplier > 0m ? contribution.ContractMultiplier : 1m);
+                var unitPrice = liveMark is { } mark && mark > 0m
+                    ? PositionPriceQuotations.ToUnitPrice(mark, quotation)
+                    : Math.Abs(contribution.CostBasis);
+                var price = unitPrice * ContractSizing.MultiplierOrOne(contribution.ContractMultiplier);
                 symbolGross += Math.Abs(contribution.Quantity) * price;
                 symbolUnitGross += Math.Abs(contribution.Quantity) * unitPrice;
                 symbolNet += contribution.Quantity * price;
@@ -599,10 +504,15 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
                 GrossExposure: symbolGross,
                 NetQuantity: position.TotalQuantity,
                 // Per contract, never per contract-times-multiplier: every consumer
-                // applies the multiplier itself.
+                // applies the multiplier itself. Always in the symbol's market quotation,
+                // because OrderNotionalResolver scales a percent-of-par order price itself: a
+                // cost fallback held per unit of face must go back to percent of par, or a bond
+                // order would be measured at a hundredth of its notional.
                 ReferencePrice: liveMark is { } markPrice && markPrice > 0m
                     ? markPrice
-                    : absoluteQuantity > 0m ? symbolUnitGross / absoluteQuantity : 0m,
+                    : absoluteQuantity > 0m
+                        ? PositionPriceQuotations.ToQuote(symbolUnitGross / absoluteQuantity, quotation)
+                        : 0m,
                 NetNotional: symbolNet,
                 AccountNetNotional: accountNet);
         }
@@ -656,6 +566,61 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             ? BuildBrokerageSnapshot(live, fundAccountId)
             : GetSnapshot();
 
+    /// <summary>
+    /// Held shares still free for a covered sale after every working sell takes its share, and each
+    /// working sell's coverage by order ID: the shares it took plus the shares it has already sold.
+    /// </summary>
+    internal static (Dictionary<string, decimal> Available, Dictionary<string, decimal> CoverageByOrderId) BuildCoveredSaleAvailability(
+        IReadOnlyDictionary<string, decimal> heldQuantities,
+        IEnumerable<OrderState> workingOrders)
+    {
+        var availableCoveredSales = heldQuantities.ToDictionary(pair => pair.Key,
+            pair => Math.Max(0m, pair.Value), StringComparer.OrdinalIgnoreCase);
+        var coverage = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var order in workingOrders.Where(order => order.Side == OrderSide.Sell))
+        {
+            var available = availableCoveredSales.GetValueOrDefault(order.Symbol);
+            // Dollar-sized sell orders cannot be measured as shares. Until the next broker
+            // observation, do not let their placeholder quantity free shares for another sell.
+            var reserved = Math.Min(available, order.RoutedNotional is > 0m ? available : OrderQuantities.Unfilled(order.Quantity, order.FilledQuantity));
+            availableCoveredSales[order.Symbol] = available - reserved;
+            if (!string.IsNullOrWhiteSpace(order.OrderId))
+                coverage[order.OrderId] = coverage.GetValueOrDefault(order.OrderId) + reserved + Math.Max(0m, order.FilledQuantity);
+        }
+
+        return (availableCoveredSales, coverage);
+    }
+
+    private static BrokerageAccountEntitlements? BuildEntitlements(BrokerageAccountSnapshotDto? account, bool isFresh)
+    {
+        if (account is null)
+            return null;
+
+        // Only an explicit paper report downgrades the account; a missing environment is treated as live.
+        var isPaper = account.SourceAttributes is { } attributes &&
+                      attributes.TryGetValue("environment", out var environment) &&
+                      string.Equals(environment?.Trim(), "paper", StringComparison.OrdinalIgnoreCase);
+        return new BrokerageAccountEntitlements(
+            account.AsOf,
+            isFresh,
+            IsLiveAccount: !isPaper,
+            account.MarginRegime,
+            account.ShortingEnabled,
+            EffectiveOptionsLevel(account.OptionsApprovedLevel, account.OptionsTradingLevel),
+            account.TradingBlocked == true || account.AccountBlocked,
+            account.Cash,
+            account.SettledCash);
+    }
+
+    /// <summary>
+    /// The options level the account can trade at: Alpaca's trading level is the lower of the approved
+    /// level and the account's configured maximum, so take the lower of the two when both are reported.
+    /// </summary>
+    internal static int? EffectiveOptionsLevel(int? approvedLevel, int? tradingLevel)
+        => approvedLevel is { } approved && tradingLevel is { } trading
+            ? Math.Min(approved, trading)
+            : tradingLevel ?? approvedLevel;
+
     private PortfolioExposureSnapshot BuildBrokerageSnapshot(LiveBrokeragePortfolioSyncService live, Guid? fundAccountId)
     {
         var status = fundAccountId is { } accountId ? live.GetStatus(accountId) : null;
@@ -687,16 +652,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         ApplyWorkingOrderExposure(symbols, ref gross, ref netExposure, fundAccountId, workingOrders);
         var heldQuantities = broker.Positions.GroupBy(p => p.Symbol, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity), StringComparer.OrdinalIgnoreCase);
-        var availableCoveredSales = heldQuantities.ToDictionary(pair => pair.Key,
-            pair => Math.Max(0m, pair.Value), StringComparer.OrdinalIgnoreCase);
-        foreach (var order in workingOrders.Where(order => order.Side == OrderSide.Sell))
-        {
-            var available = availableCoveredSales.GetValueOrDefault(order.Symbol);
-            // Dollar-sized sell orders cannot be measured as shares. Until the next broker
-            // observation, do not let their placeholder quantity free shares for another sell.
-            var reserved = order.RoutedNotional is > 0m ? available : Math.Max(0m, order.Quantity - order.FilledQuantity);
-            availableCoveredSales[order.Symbol] = available - Math.Min(available, reserved);
-        }
+        var (availableCoveredSales, workingSellCoverage) = BuildCoveredSaleAvailability(heldQuantities, workingOrders);
         return new PortfolioExposureSnapshot(gross, netExposure, broker.Balance.Equity, symbols, broker.RetrievedAt)
         {
             IsBrokerageSnapshot = true,
@@ -707,7 +663,9 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             Currency = broker.Balance.Currency,
             BrokerHeldQuantities = heldQuantities,
             BrokerAvailableCoveredSaleQuantities = availableCoveredSales,
-            BlockingReasons = status.BlockingReasons
+            BrokerWorkingSellCoverageByOrderId = workingSellCoverage,
+            BlockingReasons = status.BlockingReasons,
+            Entitlements = BuildEntitlements(broker.AccountSnapshot, status.IsFresh)
         };
     }
 }

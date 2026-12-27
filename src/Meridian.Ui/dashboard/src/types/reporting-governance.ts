@@ -79,7 +79,20 @@ export interface ReportingGovernanceReadiness {
 export interface ReportingGovernanceApproval {
   authority: ReportingGovernanceAuthority;
   approvedAtUtc: string;
+  /** The retained note verbatim, including any server-appended review-evidence receipt line. */
   decisionNote: string;
+  /** The approver's own words without the receipt line; absent from servers that predate it. */
+  operatorNote?: string | null;
+  /** The retained comparison this approval was bound to, or null when none was bound. */
+  reviewEvidence?: ReportingGovernanceReviewEvidence | null;
+}
+
+/** Mirrors ReportingGovernanceReviewEvidenceDto: the review an approver verified before approving. */
+export interface ReportingGovernanceReviewEvidence {
+  reviewId: string;
+  reviewedVersion: number;
+  materialityOutcome: string;
+  materialityPolicy: string;
 }
 
 export interface ReportingGovernanceArtifact {

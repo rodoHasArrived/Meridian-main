@@ -1,3 +1,6 @@
+import { openBreaksHref } from "@/lib/reconciliation-break-links";
+import { buildCloseBoard } from "@/lib/close-board";
+import { buildCloseIssueNaming, lateAdjustmentName, reportPackageName } from "./accounting-screen.close-record-names";
 import { accountingCloseReadinessBlockReason, accountingCloseScopeKey } from "./accounting-screen.close-scope";
 import type { CloseWorkflowQuery } from "./accounting-screen.close-sources";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -10,6 +13,7 @@ import {
   getLedgerCloseManagementPeriodPlan,
   listLedgerAccountingReportPackages,
   lockLedgerCloseManagementPeriod,
+  reopenLedgerCloseManagementPeriod,
   reviewLedgerCloseManagementEvidence,
   reviewLedgerCloseManagementLateAdjustment,
   signOffLedgerCloseManagementTask,
@@ -23,11 +27,11 @@ import {
 } from "./accounting-screen.task-mode-view-model";
 import {
   formatCount,
-  formatCurrencyWithCode,
   formatDateOnly,
   formatDateTimeLabel,
 } from "./accounting-screen.formatting";
 import { isOpenAccountingBreakStatus } from "./accounting-screen.close-cockpit-presenters";
+import { useAccountingClosePeriodReopenViewModel } from "./accounting-screen.close-cockpit.reopen";
 import {
   buildClosePlanTaskRow,
   buildCloseTaskSignOffDetail,
@@ -82,7 +86,6 @@ import type {
 } from "./accounting-screen.view-model";
 import type {
   AccountingReportPackageBundle,
-  AccountingReportPackageRequest,
   AccountingWorkspaceResponse,
   CertifyAccountingReportPackageRequest,
   CloseCalendarMilestone,
@@ -98,6 +101,9 @@ import type {
   UpsertClosePeriodPlanConfigurationRequest,
   AccountingCertificationState,
 } from "@/types";
+import { formatCount as formatCountValue, formatCountOfTotal, formatCurrencyWithCode, VALUE_STATE_LABELS } from "@/lib/format";
+import { buildAccountingReportPackageRequest, collectAccountingCloseEvidenceLinks } from "./accounting-screen.close-cockpit.report-package-request";
+export { buildAccountingReportPackageRequest, type AccountingReportPackageRequestResult } from "./accounting-screen.close-cockpit.report-package-request";
 
 const defaultAccountingCloseReportPackageServices: AccountingCloseReportPackageServices = {
   getClosePlan: (workflowId) => getLedgerCloseManagementPeriodPlan(workflowId),
@@ -107,6 +113,7 @@ const defaultAccountingCloseReportPackageServices: AccountingCloseReportPackageS
   reviewCloseEvidence: (request) => reviewLedgerCloseManagementEvidence(request),
   configureClosePlan: (request) => configureLedgerCloseManagementPeriodPlan(request),
   lockClosePeriod: (request) => lockLedgerCloseManagementPeriod(request),
+  reopenClosePeriod: (request) => reopenLedgerCloseManagementPeriod(request),
   buildPackage: (request) => buildLedgerAccountingReportPackage(request),
   certifyPackage: (request) => certifyLedgerAccountingReportPackage(request),
   getExportManifest: (packageId, artifactId) => getLedgerAccountingReportPackageExport(packageId, artifactId),
@@ -239,15 +246,20 @@ export function useAccountingCloseReportPackageViewModel(
     setBuildStatusText(null);
     setBuildStatusTone("neutral");
     try {
-      const request = buildAccountingReportPackageRequest(workflow, closePlan, packages[0] ?? null);
-      const bundle = await services.buildPackage(request);
+      const built = buildAccountingReportPackageRequest(workflow, closePlan, packages[0] ?? null);
+      if (built.ok === false) {
+        setBuildStatusText(built.message);
+        setBuildStatusTone("danger");
+        return;
+      }
+      const bundle = await services.buildPackage(built.request);
       setPackages((current) => [
         bundle,
         ...current.filter((item) => item.financialStatements.packageId !== bundle.financialStatements.packageId)
       ]);
       setSelectedPackageId(bundle.financialStatements.packageId);
       setExportManifest(null);
-      setBuildStatusText(`Built report package ${bundle.financialStatements.packageId}.`);
+      setBuildStatusText(`Built: ${reportPackageName(bundle)}.`);
       setBuildStatusTone("success");
     } catch (error) {
       setBuildStatusText(formatAccountingWorkflowError(error, "Report package could not be built."));
@@ -277,7 +289,7 @@ export function useAccountingCloseReportPackageViewModel(
       ]);
       setSelectedPackageId(certified.financialStatements.packageId);
       setExportManifest(null);
-      setCertifyStatusText(`Certified report package ${certified.financialStatements.packageId}.`);
+      setCertifyStatusText(`Certified: ${reportPackageName(certified)}.`);
       setCertifyStatusTone("success");
     } catch (error) {
       setCertifyStatusText(formatAccountingWorkflowError(error, "Report package could not be certified."));
@@ -356,7 +368,7 @@ export function useAccountingCloseReportPackageViewModel(
     if (closePlan.closingEntriesGate?.state !== "Required") {
       const stateLabel = closePlan.closingEntriesGate
         ? formatClosePostingGateState(closePlan.closingEntriesGate.state).label
-        : "Not supplied";
+        : VALUE_STATE_LABELS.unavailable;
       setQueueClosingEntriesStatusText(`Closing entries can only be queued from Required state; current state is ${stateLabel}.`);
       setQueueClosingEntriesStatusTone("danger");
       return;
@@ -417,7 +429,7 @@ export function useAccountingCloseReportPackageViewModel(
     if (!isClosePostingGateReadyForHardLock(closePlan.closingEntriesGate ?? null)) {
       const stateLabel = closePlan.closingEntriesGate
         ? formatClosePostingGateState(closePlan.closingEntriesGate.state).label
-        : "Not supplied";
+        : VALUE_STATE_LABELS.unavailable;
       setLockClosePeriodStatusText(`Closing entries are not ready for period lock; current state is ${stateLabel}.`);
       setLockClosePeriodStatusTone("danger");
       return;
@@ -432,7 +444,7 @@ export function useAccountingCloseReportPackageViewModel(
 
     if (!lockClosePeriodArmed) {
       setLockClosePeriodArmed(true);
-      setLockClosePeriodStatusText(`Locking close period ${closePlan.periodId} blocks further posting until a governed reopen. Select Confirm lock period to proceed.`);
+      setLockClosePeriodStatusText(`Locking close period ${closePlan.periodId} blocks further posting until an approved reopen. Select Confirm lock period to proceed.`);
       setLockClosePeriodStatusTone("neutral");
       return;
     }
@@ -480,7 +492,7 @@ export function useAccountingCloseReportPackageViewModel(
     }
 
     if (closePlan.isPeriodLocked) {
-      setConfigureClosePlanStatusText("The period is locked; close-plan setup changes require a governed reopen workflow.");
+      setConfigureClosePlanStatusText("The period is locked; close-plan setup changes require an approved reopen workflow.");
       setConfigureClosePlanStatusTone("danger");
       return;
     }
@@ -616,7 +628,7 @@ export function useAccountingCloseReportPackageViewModel(
     }
 
     if (closePlan.isPeriodLocked) {
-      setCreateLateAdjustmentStatusText("The period is locked; late adjustments must use governed reopen or remediation.");
+      setCreateLateAdjustmentStatusText("The period is locked; late adjustments must use approved reopen or remediation.");
       setCreateLateAdjustmentStatusTone("danger");
       return;
     }
@@ -624,8 +636,9 @@ export function useAccountingCloseReportPackageViewModel(
     const journalEntryId = lateAdjustmentDraft.journalEntryId.trim();
     const reason = lateAdjustmentDraft.reason.trim();
     const amount = Number(lateAdjustmentDraft.amount);
-    const currency = (lateAdjustmentDraft.currency.trim() || closePlan.materialityPolicy.currency || "USD").toUpperCase();
-    if (!journalEntryId || !reason || !Number.isFinite(amount) || amount === 0) {
+    // The draft or the plan's materiality policy names the currency; neither present is refused below.
+    const currency = (lateAdjustmentDraft.currency.trim() || closePlan.materialityPolicy.currency || "").toUpperCase();
+    if (!journalEntryId || !reason || !Number.isFinite(amount) || amount === 0 || !currency) {
       setCreateLateAdjustmentStatusText("Journal entry, non-zero amount, currency, and reason are required before requesting a late adjustment.");
       setCreateLateAdjustmentStatusTone("danger");
       return;
@@ -669,13 +682,13 @@ export function useAccountingCloseReportPackageViewModel(
 
     const adjustment = closePlan.lateAdjustments.find((item) => item.requestId === requestId) ?? null;
     if (!adjustment) {
-      setReviewLateAdjustmentStatusText(`Late adjustment ${requestId} is no longer loaded.`);
+      setReviewLateAdjustmentStatusText("That late adjustment is no longer loaded.");
       setReviewLateAdjustmentStatusTone("danger");
       return;
     }
 
     if (adjustment.approvalState === "Approved" || adjustment.approvalState === "Rejected") {
-      setReviewLateAdjustmentStatusText(`Late adjustment ${requestId} is already ${adjustment.approvalState.toLowerCase()}.`);
+      setReviewLateAdjustmentStatusText(`${lateAdjustmentName(adjustment)} is already ${adjustment.approvalState.toLowerCase()}.`);
       setReviewLateAdjustmentStatusTone("danger");
       return;
     }
@@ -698,7 +711,7 @@ export function useAccountingCloseReportPackageViewModel(
         correlationId: `browser-late-adjustment-review-${workflow.workflowId}-${requestId}-${decision.toLowerCase()}`
       });
       setClosePlan(nextPlan);
-      setReviewLateAdjustmentStatusText(`Late adjustment ${requestId} ${action}.`);
+      setReviewLateAdjustmentStatusText(`${lateAdjustmentName(adjustment)} ${action}.`);
       setReviewLateAdjustmentStatusTone("success");
     } catch (error) {
       setReviewLateAdjustmentStatusText(formatAccountingWorkflowError(error, "Late adjustment review could not be retained."));
@@ -716,7 +729,7 @@ export function useAccountingCloseReportPackageViewModel(
     }
 
     if (closePlan.isPeriodLocked) {
-      setReviewCloseEvidenceStatusText("The period is locked; evidence review changes require a governed reopen workflow.");
+      setReviewCloseEvidenceStatusText("The period is locked; evidence review changes require an approved reopen workflow.");
       setReviewCloseEvidenceStatusTone("danger");
       return;
     }
@@ -784,7 +797,9 @@ export function useAccountingCloseReportPackageViewModel(
     }
   }, [packages, selectedPackageId, services]);
 
-  return useMemo(
+  const reopen = useAccountingClosePeriodReopenViewModel({ workflow, closePlan, setClosePlan, reopenClosePeriod: services.reopenClosePeriod,
+    otherActionBusy: loading || buildBusy || certifyBusy || signOffBusy || lockClosePeriodBusy || queueClosingEntriesBusy });
+  const viewState = useMemo(
     () => buildAccountingCloseReportPackageViewState({
       workflow,
       closePlan,
@@ -915,6 +930,7 @@ export function useAccountingCloseReportPackageViewModel(
       workflow
     ]
   );
+  return useMemo(() => ({ ...viewState, reopen, closePlanLedgerBookId: closePlan?.ledgerBookId ?? null }), [closePlan, reopen, viewState]);
 }
 
 export function buildAccountingWorkflowLaunchViewState({
@@ -930,6 +946,7 @@ export function buildAccountingWorkflowLaunchViewState({
 }): AccountingWorkflowLaunchViewState {
   const openBreakCount = data.breakQueue.filter((item) => isOpenAccountingBreakStatus(item.status)).length;
   const totalBreakCount = data.breakQueue.length;
+  const reviewBreaksHref = openBreaksHref(data.breakQueue);
   const metricRows = closeCommandCenter?.metricRows ?? [];
   const pendingAdjustmentMetric = metricRows.find((item) => item.id === "adjustments") ?? null;
   const providerMetric = metricRows.find((item) => item.id === "providers") ?? null;
@@ -973,7 +990,7 @@ export function buildAccountingWorkflowLaunchViewState({
       caption: "Investor evidence, allocation rules, statements, and audit support.",
       href: WORKSTATION_ROUTE_CATALOG.accountingCapitalAccounts,
       metricLabel: "Investor rows",
-      metricValue: data.manualJournalWorkbench?.privateCapitalActivity?.capitalAccountCount.toLocaleString() ?? "0",
+      metricValue: formatCountValue(data.manualJournalWorkbench?.privateCapitalActivity?.capitalAccountCount) ?? "0",
       statusLabel: (data.manualJournalWorkbench?.privateCapitalActivity?.capitalAccountCount ?? 0) > 0 ? "Evidence ready" : "No activity",
       tone: (data.manualJournalWorkbench?.privateCapitalActivity?.capitalAccountCount ?? 0) > 0 ? "success" : "warning",
       workstream
@@ -995,7 +1012,7 @@ export function buildAccountingWorkflowLaunchViewState({
       id: "reconciliation",
       label: "Reconciliation Casework",
       caption: "Statement runs, trial balance, and open break review.",
-      href: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
+      href: reviewBreaksHref,
       metricLabel: "Open breaks",
       metricValue: String(openBreakCount),
       statusLabel: openBreakCount > 0 ? "Review breaks" : "Balanced queue",
@@ -1005,7 +1022,7 @@ export function buildAccountingWorkflowLaunchViewState({
     buildAccountingWorkflowStep({
       id: "exceptions",
       label: "Exception Casework",
-      caption: "Casework, comments, evidence, and sign-off handoffs.",
+      caption: "Review cases, comments, and evidence, then send for sign-off.",
       href: WORKSTATION_ROUTE_CATALOG.accountingExceptions,
       metricLabel: "Cases",
       metricValue: String(totalBreakCount),
@@ -1052,7 +1069,7 @@ export function buildAccountingWorkflowLaunchViewState({
       id: "reconcile",
       label: openBreakCount > 0 ? "Reconcile breaks" : "Review reconciliation",
       detail: openBreakCount > 0 ? `${formatCount(openBreakCount, "open break")} require operator review.` : "Statement and run reconciliation are ready for inspection.",
-      href: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
+      href: reviewBreaksHref,
       ariaLabel: "Open Accounting reconciliation workflow",
       tone: openBreakCount > 0 ? "warning" : "success"
     },
@@ -1084,7 +1101,7 @@ export function buildAccountingWorkflowLaunchViewState({
 
   return {
     title: "Accounting workflow",
-    description: "Books-before-broker accounting, reconciliation, approvals, and retained report evidence are grouped in one operator lane.",
+    description: "Books-before-broker accounting, reconciliation, approvals, and retained report evidence are grouped in one operator workflow.",
     ariaLabel: "Accounting workflow launch paths",
     taskMode: activeTaskMode,
     activeLabel: `${activeStepLabel} active`,
@@ -1129,7 +1146,7 @@ function buildAccountingWorkflowStep({
     statusLabel,
     tone,
     isActive,
-    ariaLabel: `${label}: ${statusLabel}${isActive ? ", current Accounting workstream" : ""}`
+    ariaLabel: `${label}: ${statusLabel}${isActive ? ", current Accounting area" : ""}`
   };
 }
 
@@ -1295,14 +1312,17 @@ function buildAccountingCloseReportPackageViewState({
   const blockedCalendarCount = closeCalendar.filter((item) => item.statusTone === "danger").length;
   const closeValidationIssues = closePlan?.validationIssues ?? [];
   const packageValidationIssues = selectedBundle?.validationIssues ?? [];
+  const issueNaming = buildCloseIssueNaming(closePlan, packages);
   const validationIssues = [
     ...closeValidationIssues,
     ...packageValidationIssues
   ].map<AccountingConfigurationIssueViewModel>((issue, index) => ({
     id: `${issue.code}-${issue.targetId ?? index}`,
     label: `${issue.severity} | ${issue.code}`,
-    message: issue.message,
+    message: issueNaming.message(issue.message),
     detail: issue.targetId ?? "No target",
+    targetId: issue.targetId ?? null,
+    targetLabel: issueNaming.targetLabel(issue.targetId),
     tone: issue.severity === "Critical" ? "danger" : issue.severity === "Warning" ? "warning" : "default"
   }));
   const evidenceReviewRows = buildCloseEvidenceReviewRows(closePlan, selectedBundle, validationIssues, locked);
@@ -1398,7 +1418,7 @@ function buildAccountingCloseReportPackageViewState({
     : !closePlan
       ? "A close plan must be loaded before configuring close setup."
       : locked
-        ? "The period is locked; close setup changes require a governed reopen workflow."
+        ? "The period is locked; close setup changes require an approved reopen workflow."
         : validateCloseSetupMaterialityDraft(closeSetupDraft)
           ?? validateCloseSetupTaskSelection(closePlan, closeSetupDraft)
           ?? validateCloseSetupSignOffDraft(closeSetupDraft)
@@ -1437,7 +1457,7 @@ function buildAccountingCloseReportPackageViewState({
     : !closePlan
       ? "A close plan must be loaded before retaining blocker review."
       : locked
-        ? "The period is locked; evidence review changes require a governed reopen workflow."
+        ? "The period is locked; evidence review changes require an approved reopen workflow."
         : !evidenceReviewRows.some((row) => row.issueCode && !row.reviewDisabledReason)
           ? "No active close blocker is ready for evidence review."
           : loading || buildBusy || certifyBusy || signOffBusy || lockClosePeriodBusy || queueClosingEntriesBusy || reviewCloseEvidenceBusy
@@ -1572,7 +1592,7 @@ function buildAccountingCloseReportPackageViewState({
         id: "packages",
         label: "Packages",
         value: String(packageRows.length),
-        detail: selectedPackage ? `${selectedPackage.packageId} is selected.` : "No certified package history is available.",
+        detail: selectedPackage ? `${selectedPackage.name} is selected.` : "No certified package history is available.",
         tone: packageRows.length > 0 ? certificationTone : "default"
       },
       {
@@ -1584,6 +1604,7 @@ function buildAccountingCloseReportPackageViewState({
       }
     ],
     closeCalendar,
+    closeBoard: buildCloseBoard(closePlan, new Date().toISOString().slice(0, 10)),
     tasks,
     dependencyGraphRows,
     signOffMatrixRows,
@@ -1653,7 +1674,7 @@ function buildAccountingReportCertificationSafeguards(
     {
       id: "checklist-signoff",
       label: "Checklist sign-off",
-      value: closePlan ? `${signedOffTaskCount}/${tasks.length}` : "Not loaded",
+      value: closePlan ? formatCountOfTotal(signedOffTaskCount, tasks.length, "close task") : "Not loaded",
       detail: closePlan
         ? openTaskCount > 0
           ? `${formatCount(openTaskCount, "close task")} still requires retained sign-off evidence.`
@@ -1673,7 +1694,7 @@ function buildAccountingReportCertificationSafeguards(
         ? closePlan.isPeriodLocked
           ? "Close lock is retained; posted entries require reversal or rebook workflows."
           : "Period remains open, so late adjustments can still change the package evidence set."
-        : "Load the close plan before evaluating period-lock posture.",
+        : "Load the close plan before evaluating period-lock status.",
       tone: closePlan?.isPeriodLocked ? "success" : closePlan ? "warning" : "default"
     },
     {
@@ -1690,7 +1711,7 @@ function buildAccountingReportCertificationSafeguards(
       label: "Export certification",
       value: bundle
         ? exportArtifacts.length > 0
-          ? `${certifiedExportCount}/${exportArtifacts.length}`
+          ? formatCountOfTotal(certifiedExportCount, exportArtifacts.length, "export")
           : "No artifacts"
         : "Not loaded",
       detail: bundle
@@ -1813,7 +1834,7 @@ function buildAccountingCloseWorkflowSteps({
       detail: tasks.length === 0
         ? "Shared checklist tasks have not loaded."
         : openTaskCount === 0
-          ? "All loaded checklist tasks report retained sign-off posture."
+          ? "All loaded checklist tasks report retained sign-off status."
           : "Retain the next ready checklist task decision through close management.",
       evidenceLabel: tasks.length === 0
         ? "No checklist rows"
@@ -1884,7 +1905,7 @@ function buildAccountingCloseWorkflowSteps({
         ? "The selected report package is certified with retained certification evidence."
         : readyPackage
           ? "The selected report package is ready for certification once remaining close blockers are acceptable to the service."
-          : "Certification waits for a ready report package and service-owned validation posture.",
+          : "Certification waits for a ready report package and service-owned validation status.",
       evidenceLabel: selectedBundle
         ? formatCount(selectedBundle.certification.evidenceLinks.length, "certification evidence link")
         : "No certification evidence",
@@ -1898,7 +1919,7 @@ function buildAccountingCloseWorkflowSteps({
       label: "Export manifest",
       statusLabel: selectedExportArtifact ? formatAccountingCertificationState(selectedExportArtifact.certificationState) : "Pending",
       detail: selectedExportArtifact
-        ? "Inspect the retained export manifest before period lock or downstream GL handoff."
+        ? "Inspect the retained export manifest before period lock or downstream GL delivery."
         : "The selected package has no retained export artifact to inspect.",
       evidenceLabel: selectedExportArtifact
         ? selectedExportArtifact.artifactId
@@ -1913,7 +1934,7 @@ function buildAccountingCloseWorkflowSteps({
       label: "Period lock",
       statusLabel: locked ? "Locked" : closePlan ? "Open" : "Pending",
       detail: locked
-        ? "The close period is locked; new close mutations require a governed reopen workflow."
+        ? "The close period is locked; new close changes require an approved reopen workflow."
         : closePlan
           ? "Period lock submits workflow version, report package, checklist approvals, manifest route, and ledger-book evidence to the shared service."
           : "Load a close plan before period-lock review.",
@@ -1978,6 +1999,8 @@ function buildCloseCalendarMilestoneRow(milestone: CloseCalendarMilestone): Acco
     displayName: milestone.displayName,
     ownerLabel: milestone.owner || "Unassigned",
     dueDateLabel: formatDateOnly(milestone.dueDate),
+    dueDate: milestone.dueDate ?? null,
+    dueDone: milestone.isSatisfied,
     statusLabel: formatCloseTaskStatus(milestone.status),
     statusTone: milestone.isBlocked ? "danger" : milestone.isSatisfied ? "success" : statusTone,
     dependencyLabel: milestone.dependencyCount > 0
@@ -2082,7 +2105,7 @@ function buildClosePostingGateViewModel(closePlan: ClosePeriodPlan): AccountingC
       ? `${balance.accountName} (${balance.symbol.trim()})`
       : balance.accountName,
     accountTypeLabel: balance.accountType,
-    balanceLabel: formatCurrencyWithCode(balance.balance, currency, true),
+    balanceLabel: formatCurrencyWithCode(balance.balance, currency, { signed: true }),
     scopeLabel: formatClosePostingBalanceScope(balance.dimensions),
     financialAccountLabel: balance.financialAccountId?.trim() || "No financial-account id"
   }));
@@ -2093,7 +2116,7 @@ function buildClosePostingGateViewModel(closePlan: ClosePeriodPlan): AccountingC
     statusLabel,
     statusTone,
     isReadyForLock: isClosePostingGateReadyForHardLock(gate),
-    netIncomeRollLabel: formatCurrencyWithCode(gate.netIncomeRoll, currency, true),
+    netIncomeRollLabel: formatCurrencyWithCode(gate.netIncomeRoll, currency, { signed: true }),
     temporaryAccountBalanceLabel: formatCount(gate.temporaryAccountBalanceCount, "temporary-account balance"),
     detail: gate.detail,
     draftLabel: gate.draftJournalEntryId
@@ -2143,6 +2166,7 @@ function formatClosePostingGateState(state: ClosePostingGateState): { label: str
       return { label: "Blocked", tone: "danger" };
     case "Unavailable":
     default:
+      // placeholder-vocabulary-ignore: the display name of the server gate state "Unavailable".
       return { label: "Unavailable", tone: "danger" };
   }
 }
@@ -2160,6 +2184,8 @@ function formatClosePostingBalanceScope(dimensions: LedgerDimensionSet | null | 
     ["Tax lot", dimensions?.taxLotId],
     ["Cost center", dimensions?.costCenterId],
     ["Counterparty", dimensions?.counterpartyId],
+    ["Agreement", dimensions?.intercompanyAgreementId],
+    ["Agreement version", dimensions?.intercompanyAgreementVersion == null ? null : String(dimensions.intercompanyAgreementVersion)],
     ["Organization", dimensions?.organizationId],
     ["Portfolio", dimensions?.portfolioId],
     ["Book", dimensions?.bookId],
@@ -2206,7 +2232,7 @@ function buildCloseEvidenceReviewRows(
       rowId: `late-adjustment-evidence-${adjustment.requestId}`,
       issueCode: null,
       targetId: adjustment.requestId,
-      label: adjustment.journalEntryId,
+      label: lateAdjustmentName(adjustment),
       categoryLabel: "Late adjustment",
       evidenceLabel: formatCount(adjustment.evidenceLinks.length, "evidence link"),
       statusLabel: adjustment.approvalState,
@@ -2227,7 +2253,7 @@ function buildCloseEvidenceReviewRows(
       rowId: `report-package-evidence-${bundle.financialStatements.packageId}`,
       issueCode: null,
       targetId: bundle.financialStatements.packageId,
-      label: bundle.financialStatements.packageId,
+      label: reportPackageName(bundle),
       categoryLabel: "Report package",
       evidenceLabel: formatCount(evidenceCount, "evidence link"),
       statusLabel: formatAccountingCertificationState(bundle.certification.state),
@@ -2254,7 +2280,7 @@ function buildCloseEvidenceReviewRows(
       categoryLabel: "Blocker review",
       evidenceLabel: latestReview
         ? `${formatCount(latestReview.evidenceLinks.length, "review evidence link")} retained`
-        : issue.detail,
+        : issue.targetLabel ?? issue.detail,
       statusLabel: latestReview ? "Review retained" : "Review required",
       statusTone: latestReview ? "success" : issue.tone,
       detailLabel: issue.message,
@@ -2262,7 +2288,7 @@ function buildCloseEvidenceReviewRows(
         ? `${latestReview.reviewedBy} on ${formatDateTimeLabel(latestReview.reviewedAtUtc)} | ${latestReview.notes}`
         : null,
       reviewDisabledReason: periodLocked
-        ? "The period is locked; evidence review changes require a governed reopen workflow."
+        ? "The period is locked; evidence review changes require an approved reopen workflow."
         : latestReview
           ? "Close evidence review is already retained for this issue."
           : null
@@ -2290,9 +2316,10 @@ function buildLateAdjustmentRow(
       : null;
 
   return {
+    name: lateAdjustmentName(adjustment),
     requestId: adjustment.requestId,
     journalEntryId: adjustment.journalEntryId,
-    amountLabel: formatCurrencyWithCode(adjustment.amount, adjustment.currency, true),
+    amountLabel: formatCurrencyWithCode(adjustment.amount, adjustment.currency, { signed: true }),
     requestedByLabel: `${adjustment.requestedBy} on ${formatDateTimeLabel(adjustment.requestedAtUtc)}`,
     statusLabel: adjustment.approvalState,
     decisionLabel: adjustment.decidedBy
@@ -2325,17 +2352,14 @@ function buildAccountingReportPackageRow(
   ]).size;
 
   return {
+    name: reportPackageName(bundle),
     packageId,
     periodLabel: bundle.financialStatements.periodId,
     certificationLabel: formatAccountingCertificationState(certificationState),
     certificationTone: accountingCertificationTone(certificationState),
     navLabel: formatCurrencyWithCode(bundle.navPackage.nav, bundle.navPackage.currency),
     investorStatementLabel: formatCount(bundle.investorCapitalStatements.length, "investor statement"),
-    realizedGainLossLabel: formatCurrencyWithCode(
-      bundle.realizedGainLoss.realizedGainLoss,
-      bundle.realizedGainLoss.currency,
-      true
-    ),
+    realizedGainLossLabel: formatCurrencyWithCode(bundle.realizedGainLoss.realizedGainLoss, bundle.realizedGainLoss.currency, { signed: true }),
     restatementLabel: restatement
       ? `${restatement.reasonCode} | ${restatement.approvalState}`
       : "No restatement",
@@ -2350,32 +2374,6 @@ function buildAccountingReportPackageRow(
     evidenceLabel: formatCount(evidenceCount, "evidence link"),
     validationLabel: formatCount(bundle.validationIssues.length, "validation issue"),
     selected: packageId === selectedPackageId
-  };
-}
-
-function buildAccountingReportPackageRequest(
-  workflow: OperationsContinuityWorkflow,
-  closePlan: ClosePeriodPlan | null,
-  seedPackage: AccountingReportPackageBundle | null
-): AccountingReportPackageRequest {
-  const investorStatement = seedPackage?.investorCapitalStatements[0] ?? null;
-
-  return {
-    fundProfileId: closePlan?.fundProfileId ?? workflow.fundAccountId,
-    ledgerBookId: closePlan?.ledgerBookId ?? seedPackage?.financialStatements.ledgerBookId ?? null,
-    periodId: closePlan?.periodId ?? workflow.periodId,
-    actor: "browser-accounting-operator",
-    closeWorkflowId: workflow.workflowId,
-    capitalAccountId: investorStatement?.capitalAccountId ?? null,
-    investorId: investorStatement?.investorId ?? null,
-    beginningCapital: investorStatement?.beginningCapital ?? 0,
-    contributions: investorStatement?.contributions ?? 0,
-    distributions: investorStatement?.distributions ?? 0,
-    realizedGainLoss: seedPackage?.realizedGainLoss.realizedGainLoss ?? investorStatement?.realizedGainLoss ?? 0,
-    nav: seedPackage?.navPackage.nav ?? investorStatement?.endingCapital ?? 0,
-    currency: seedPackage?.navPackage.currency ?? investorStatement?.currency ?? "USD",
-    evidenceLinks: collectAccountingCloseEvidenceLinks(workflow, closePlan),
-    correlationId: `browser-close-report-${workflow.workflowId}`
   };
 }
 
@@ -2487,7 +2485,7 @@ function buildClosePlanConfigurationRequest(
       percentThreshold: Number.isFinite(percentThreshold) && percentThreshold >= 0
         ? percentThreshold
         : closePlan.materialityPolicy.percentThreshold,
-      currency: (setupDraft.currency.trim() || closePlan.materialityPolicy.currency || "USD").toUpperCase(),
+      currency: (setupDraft.currency.trim() || closePlan.materialityPolicy.currency || "").toUpperCase(),
       reviewRole: setupDraft.reviewRole.trim() || closePlan.materialityPolicy.reviewRole,
       requiresLateAdjustmentApproval: setupDraft.requiresLateAdjustmentApproval
     },
@@ -2565,37 +2563,6 @@ function buildCertifyAccountingReportPackageRequest(
     evidenceLinks: collectAccountingReportPackageEvidenceLinks(bundle),
     correlationId: `browser-certify-report-${bundle.financialStatements.packageId}`
   };
-}
-
-function collectAccountingCloseEvidenceLinks(
-  workflow: OperationsContinuityWorkflow,
-  closePlan: ClosePeriodPlan | null
-): string[] {
-  const links = new Set<string>();
-  const add = (value: string | null | undefined) => {
-    const normalized = value?.trim();
-    if (normalized) {
-      links.add(normalized);
-    }
-  };
-  const addOperationsEvidence = (evidence: Array<{ evidenceId: string; route: string | null }> | null | undefined) => {
-    evidence?.forEach((item) => {
-      add(item.route);
-      add(item.evidenceId);
-    });
-  };
-
-  addOperationsEvidence(workflow.evidenceLinks);
-  addOperationsEvidence(workflow.reportPackReadiness.evidenceLinks);
-  addOperationsEvidence(workflow.accountingRecordSummary?.evidenceLinks);
-  workflow.accountingRecordSummary?.evidenceCategories.forEach((category) => addOperationsEvidence(category.evidenceLinks));
-  addOperationsEvidence(workflow.closePackage?.evidenceLinks);
-  add(workflow.closePackage?.retainedManifestRoute);
-  add(workflow.closePackage?.evidenceHash);
-  closePlan?.tasks.forEach((task) => task.evidenceLinks.forEach(add));
-  closePlan?.lateAdjustments.forEach((adjustment) => adjustment.evidenceLinks.forEach(add));
-
-  return [...links];
 }
 
 function collectAccountingReportPackageEvidenceLinks(bundle: AccountingReportPackageBundle): string[] {

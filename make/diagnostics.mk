@@ -2,15 +2,17 @@
 # Diagnostics & Observability
 # =============================================================================
 
-.PHONY: doctor doctor-ci doctor-quick doctor-fix verify-setup \
+.PHONY: doctor doctor-ci doctor-quick verify-setup \
         doctor-unit-test doctor-browser doctor-desktop doctor-full-quality-gate \
-        diagnose diagnose-build \
-        collect-debug collect-debug-minimal \
+        diagnose \
+        collect-debug \
         build-profile build-binlog \
         validate-data analyze-errors \
         build-graph fingerprint \
         env-capture env-diff impact bisect \
         metrics history \
+        dev-db-up dev-db-down dev-db-status fixtures defects gated-tests first-ring \
+        worktrees worktree-add clean-generated ci-failures \
         health status app-metrics version
 
 doctor: ## Run environment health check (PROFILE selects workflow prerequisites)
@@ -33,10 +35,6 @@ doctor-desktop: ## Check desktop workstation prerequisites without restoring or 
 
 doctor-full-quality-gate: ## Check full CI quality-gate prerequisites without restoring or building
 	@$(BUILDCTL) doctor --profile full-quality-gate
-
-doctor-fix: ## Run environment check and auto-fix issues
-	@echo "$(YELLOW)Auto-fix not yet implemented in buildctl doctor$(NC)"
-	@$(BUILDCTL) doctor $(if $(PROFILE),--profile $(PROFILE),)
 
 verify-setup: ## Verify the development environment is correctly set up
 	@echo ""
@@ -70,16 +68,10 @@ verify-setup: ## Verify the development environment is correctly set up
 		exit 1; \
 	fi
 
-diagnose: ## Run build diagnostics (alias)
-	@$(BUILDCTL) build --project $(PROJECT) --configuration Release
-
-diagnose-build: ## Run full build diagnostics
+diagnose: ## Run Release build diagnostics for PROJECT
 	@$(BUILDCTL) build --project $(PROJECT) --configuration Release
 
 collect-debug: ## Collect debug bundle for issue reporting
-	@$(BUILDCTL) collect-debug --project $(PROJECT) --configuration Release
-
-collect-debug-minimal: ## Collect minimal debug bundle (no config/logs)
 	@$(BUILDCTL) collect-debug --project $(PROJECT) --configuration Release
 
 build-profile: ## Build with timing information
@@ -113,8 +105,8 @@ env-capture: ## Capture environment snapshot (NAME required)
 env-diff: ## Compare two environment snapshots
 	@$(BUILDCTL) env-diff $(ENV1) $(ENV2)
 
-impact: ## Analyze build impact for a file (FILE required)
-	@$(BUILDCTL) impact --file $(FILE)
+impact: ## Consumers, compile ring and review lanes of a change ([FILE=path] [BASE=origin/main] [VERBOSE=1])
+	@$(BUILDCTL) impact $(if $(FILE),--file $(FILE),) $(if $(BASE),--base $(BASE),$(if $(FILE),,--from-git)) $(if $(VERBOSE),--verbose,)
 
 bisect: ## Run build bisect (GOOD and BAD required)
 	@$(BUILDCTL) bisect --good $(GOOD) --bad $(BAD)
@@ -138,3 +130,40 @@ version: ## Show version information
 	@echo "Meridian v1.6.2"
 	@dotnet --version 2>/dev/null && echo ".NET SDK: $$(dotnet --version)" || echo ".NET SDK: Not installed"
 	@docker --version 2>/dev/null || echo "Docker: Not installed"
+
+# ---------------------------------------------------------------------------
+# Local development tools (docs/development/local-dev-tools.md)
+# ---------------------------------------------------------------------------
+
+dev-db-up: ## Start the isolated loopback PostgreSQL test cluster (no Docker)
+	@$(BUILDCTL) dev-db up
+
+dev-db-down: ## Stop the isolated PostgreSQL test cluster and keep its data
+	@$(BUILDCTL) dev-db down
+
+dev-db-status: ## Show isolated PostgreSQL test clusters (password redacted)
+	@$(BUILDCTL) dev-db status --all
+
+fixtures: ## Search synthetic fixture sets: make fixtures Q="accrual 30/360"
+	@$(BUILDCTL) fixtures $(Q)
+
+defects: ## List pinned KnownDefect tests: make defects Q=SCH-DEF-007
+	@$(BUILDCTL) defects $(Q)
+
+gated-tests: ## Database/Docker-gated tests covering your branch and whether they run here: make gated-tests BASE=origin/main
+	@$(BUILDCTL) gated-tests $(if $(BASE),--base $(BASE),)
+
+first-ring: ## Filtered runs of the test classes that name a changed type (fast feedback, not proof): make first-ring [BASE=origin/main] [RUN=1]
+	@$(BUILDCTL) first-ring --explain $(if $(BASE),--base $(BASE),--from-git) $(if $(RUN),--run,)
+
+worktrees: ## Linked worktrees: changes, base position, locks, dev-db; SIZES=1 adds reclaimable output (read-only)
+	@$(BUILDCTL) worktrees $(if $(SIZES),--sizes,)
+
+worktree-add: ## New task worktree beside this checkout: make worktree-add TOPIC=ledger-fix [PREFIX=codex]
+	@$(BUILDCTL) worktrees add $(TOPIC) $(if $(PREFIX),--prefix $(PREFIX),)
+
+ci-failures: ## Failing tests of the latest Meridian CI run for HEAD (or PR=N / RUN=ID) with focused rerun commands; LOCAL=1 reruns them, COMPARE=1 looks for them on main and other branches
+	@$(BUILDCTL) ci-failures $(if $(PR),--pr $(PR),) $(if $(RUN),--run $(RUN),) $(if $(LOCAL),--run-local,) $(if $(FIND_PRS),--find-prs,) $(if $(COMPARE),--compare,)
+
+clean-generated: ## Preview regenerable build output; EXECUTE=1 removes it (refused during a build/test run)
+	@$(BUILDCTL) clean $(if $(EXECUTE),--execute,)

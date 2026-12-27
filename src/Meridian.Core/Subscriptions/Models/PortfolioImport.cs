@@ -75,7 +75,9 @@ public sealed record PortfolioImportOptions(
 
     bool SubscribeDepth = true,
 
-    bool SkipExisting = true
+    bool SkipExisting = true,
+
+    string? BrokerAccountId = null
 );
 
 /// <summary>
@@ -111,15 +113,3 @@ public sealed record ManualPortfolioEntry(
 
     string? AssetClass = null
 );
-
-/// <summary>
-/// Supported broker types.
-/// </summary>
-public enum BrokerType : byte
-{
-    Alpaca,
-
-    InteractiveBrokers,
-
-    Manual
-}

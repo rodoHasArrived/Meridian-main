@@ -7,7 +7,6 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels.SecurityMaster;
-using Moq;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -23,12 +22,12 @@ public sealed class BondReferenceLadderViewModelTests
     [Fact]
     public async Task IssuerLadder_PagesByCursor_AppendsWithoutDuplicates_AndRestartsOnQueryChange()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client.Setup(c => c.GetBondIssuerLadderPageAsync("ACME", BondReferenceLadderViewModel.PageSize, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<BondReferencePageDto>.Ok(new([Row(A, "ACME 5 2030", new(2030, 1, 31)), Row(B, "ACME 4 2031", new(2031, 1, 31))], "cursor-1")));
-        client.Setup(c => c.GetBondIssuerLadderPageAsync("ACME", BondReferenceLadderViewModel.PageSize, "cursor-1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<BondReferencePageDto>.Ok(new([Row(B, "ACME 4 2031", new(2031, 1, 31)), Row(C, "ACME 3 2032", new(2032, 1, 31))], null)));
-        var view = new BondReferenceLadderViewModel(client.Object);
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.GetBondIssuerLadderPageAsync("ACME", BondReferenceLadderViewModel.PageSize, null, Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondReferencePageDto>.Ok(new([Row(A, "ACME 5 2030", new(2030, 1, 31)), Row(B, "ACME 4 2031", new(2031, 1, 31))], "cursor-1")));
+        client.GetBondIssuerLadderPageAsync("ACME", BondReferenceLadderViewModel.PageSize, "cursor-1", Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondReferencePageDto>.Ok(new([Row(B, "ACME 4 2031", new(2031, 1, 31)), Row(C, "ACME 3 2032", new(2032, 1, 31))], null)));
+        var view = new BondReferenceLadderViewModel(client);
 
         view.LoadMoreCommand.CanExecute(null).Should().BeFalse();
         await view.LoadCommand.ExecuteAsync(null);
@@ -53,10 +52,10 @@ public sealed class BondReferenceLadderViewModelTests
     [Fact]
     public async Task MaturityLadder_RequiresWindow_AndSurfacesRefusals()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client.Setup(c => c.GetBondMaturityLadderPageAsync(new DateOnly(2029, 1, 1), new DateOnly(2029, 12, 31), BondReferenceLadderViewModel.PageSize, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<BondReferencePageDto>.Fail("Cursor does not belong to this query.", 400));
-        var view = new BondReferenceLadderViewModel(client.Object) { Mode = "Maturity window" };
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.GetBondMaturityLadderPageAsync(new DateOnly(2029, 1, 1), new DateOnly(2029, 12, 31), BondReferenceLadderViewModel.PageSize, null, Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondReferencePageDto>.Fail("Cursor does not belong to this query.", 400));
+        var view = new BondReferenceLadderViewModel(client) { Mode = "Maturity window" };
 
         await view.LoadCommand.ExecuteAsync(null);
         view.StatusText.Should().Be("Enter the maturity window start and end dates.");

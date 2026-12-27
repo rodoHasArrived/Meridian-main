@@ -18,6 +18,7 @@ public sealed class SettingsFeatureModuleTests
             "SystemHealth",
             "LifecycleControl",
             "Diagnostics",
+            "StatementToleranceProfiles",
             "ServiceManager",
             "AdminMaintenance",
             "EnvironmentDesigner",
@@ -28,6 +29,7 @@ public sealed class SettingsFeatureModuleTests
             "Help",
             "SetupWizard",
             "Workspaces",
+            "Investigations",
             "WorkflowLibrary",
             "Welcome");
     }
@@ -50,7 +52,8 @@ public sealed class SettingsFeatureModuleTests
             new SettingsFeatureModule(),
             "desktop.settings.workspace",
             "desktop.settings.capabilities",
-            "desktop.settings.workflow-library");
+            "desktop.settings.workflow-library",
+            "desktop.settings.provider-connection-center-inline-management");
     }
 
     [Fact]

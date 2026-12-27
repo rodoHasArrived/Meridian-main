@@ -3,7 +3,7 @@ using Meridian.Application.ProviderRouting;
 using Meridian.Application.UI;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.ProviderRouting;
 
@@ -24,15 +24,15 @@ public sealed class ProviderSetupRuntimeBindingTests : IDisposable
             RuntimeCredentials = [new(providerId, "tenant-a", "removed-owner")]
         }), timeout.Token);
         var before = await File.ReadAllBytesAsync(config.ConfigPath, timeout.Token);
-        var vault = new Mock<IProviderCredentialStore>(MockBehavior.Strict);
-        var setup = new ProviderSetupService(config, vault.Object, new ProviderSetupRegistry(DefaultProviderSetupHandlers.Create()));
+        var vault = Substitute.For<IProviderCredentialStore>();
+        var setup = new ProviderSetupService(config, vault, new ProviderSetupRegistry(DefaultProviderSetupHandlers.Create()));
 
         var result = await setup.ConfigureAsync(new("alpaca", "Recovered provider", "new-key", "new-secret", null,
             ["streaming"], "paper"), timeout.Token, "operator-a");
 
         result.Success.Should().BeFalse();
         result.Error.Should().Contain("authorized connection");
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
         (await File.ReadAllBytesAsync(config.ConfigPath, timeout.Token)).Should().Equal(before);
     }
 

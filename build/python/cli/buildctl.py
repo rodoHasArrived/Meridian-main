@@ -19,10 +19,11 @@ Usage:
     python3 build/python/cli/buildctl.py fingerprint --configuration <cfg>
     python3 build/python/cli/buildctl.py env-capture <name>
     python3 build/python/cli/buildctl.py env-diff <env1> <env2>
-    python3 build/python/cli/buildctl.py impact --file <path>
+    python3 build/python/cli/buildctl.py impact [--file <path>]... [--from-git] [--base <ref>]
     python3 build/python/cli/buildctl.py bisect --good <ref> --bad <ref>
     python3 build/python/cli/buildctl.py metrics
     python3 build/python/cli/buildctl.py history
+    python3 build/python/cli/buildctl.py regen [--fix] [--docs-only]
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_profiles import prepare_profile, mark_profile_built, mark_profile_build_started, normalize_properties
+import run_console
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from prerequisites import PROFILE_NAMES, check_node, check_prerequisites, check_python
@@ -64,6 +66,8 @@ FAIL = f"{RED}✗ FAIL{NC}"
 _DEFAULT_ISOLATION_RETENTION_DAYS = 14
 _DEFAULT_ISOLATION_RETAIN_LATEST = 10
 _DEFAULT_ISOLATION_MAX_ROOT_SIZE_MB = 4096
+# `dotnet test` exits 0 when no test ran; buildctl reports that as this distinct failure.
+NO_TESTS_EXECUTED_EXIT_CODE = 3
 _ISOLATED_BUILD_ARTIFACT_ROOTS = ("artifacts/bin", "artifacts/obj")
 _VALIDATION_LOCK_RELATIVE_PATH = ".ai/locks/validation.lock"
 _VALIDATION_RUNS_RELATIVE_PATH = ".ai/validation-runs"
@@ -135,6 +139,12 @@ def _build_serialized_msbuild_args(args: argparse.Namespace) -> list[str]:
         "/p:BuildInParallel=false",
         "/p:UseSharedCompilation=false",
     ]
+
+
+def _console_verbosity(args: argparse.Namespace) -> tuple[str, bool]:
+    """(dotnet verbosity, concise). An explicit --verbosity or BUILD_VERBOSITY streams dotnet's own output."""
+    chosen = getattr(args, "verbosity", None) or os.environ.get("BUILD_VERBOSITY") or None
+    return (chosen or "normal"), chosen is None
 
 
 def _have(tool: str) -> bool:
@@ -667,7 +677,8 @@ _PROVIDER_ENV_VARS: list[tuple[str, str, str]] = [
 _POSTGRES_DEFAULT_HOST = "localhost"
 _POSTGRES_DEFAULT_PORT = 5432
 _POSTGRES_DOCKER_FIX = (
-    "docker run --rm -p 5432:5432 -e POSTGRES_PASSWORD=secret postgres:16-alpine"
+    "python build/python/cli/buildctl.py dev-db up  # isolated loopback cluster, no Docker; then "
+    "`dev-db env` exports MERIDIAN_TEST_POSTGRES_CONNECTION_STRING (or start Docker for Testcontainers)"
 )
 
 
@@ -847,7 +858,7 @@ def _check_postgres() -> tuple[bool, bool, str, str | None]:
             True,
             (
                 f"{label} — UNAVAILABLE"
-                " (set MERIDIAN_SECURITY_MASTER_CONNECTION_STRING or start Docker)"
+                " (set MERIDIAN_SECURITY_MASTER_CONNECTION_STRING, run `buildctl dev-db up`, or start Docker)"
             ),
             fix,
         )
@@ -1173,7 +1184,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 def cmd_build(args: argparse.Namespace) -> int:
     project = getattr(args, "project", "Meridian.sln")
     configuration = getattr(args, "configuration", "Release")
-    verbosity = getattr(args, "verbosity", "normal")
+    verbosity, concise = _console_verbosity(args)
     run_id = _new_run_id(f"build-{Path(project).stem}")
     try:
         _validate_output_options(args)
@@ -1198,6 +1209,16 @@ def cmd_build(args: argparse.Namespace) -> int:
             return 3
         effective, profile = _prepare_outputs(args, run_id, command="build")
         msbuild_args = _build_serialized_msbuild_args(effective)
+        changed = run_console.changed_paths(REPO_ROOT) if concise else set()
+
+        def run_step(name: str, command: list[str]) -> int:
+            if not concise:
+                return _run_passthrough(command)
+            result = run_console.run_step(name, command, REPO_ROOT,
+                                          run_console.prepare_log(REPO_ROOT, run_id, name), changed=changed)
+            print("\n".join(run_console.render_build_step(name, result)))
+            return result.exit_code
+
         _prune_for_isolation(args, getattr(effective, "isolation_key", None))
         if profile:
             print(f"Build profile: {profile['profileName']} ({profile['isolationKey']})")
@@ -1207,13 +1228,13 @@ def cmd_build(args: argparse.Namespace) -> int:
             if code != 0:
                 return code
         if not getattr(args, "skip_restore", False):
-            code = _run_passthrough([
+            code = run_step("restore", [
                 "dotnet", "restore", project, "--verbosity", verbosity,
                 f"/p:Configuration={configuration}", *msbuild_args,
             ])
             if code != 0:
                 return code
-        code = _run_passthrough([
+        code = run_step("build", [
             "dotnet", "build", project, "-c", configuration,
             "--verbosity", verbosity, "-nologo", "--no-restore", *msbuild_args,
         ])
@@ -1223,6 +1244,8 @@ def cmd_build(args: argparse.Namespace) -> int:
     except (ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        return 130
     finally:
         _release_validation_lock(REPO_ROOT, run_id)
 
@@ -1303,7 +1326,7 @@ def cmd_test(args: argparse.Namespace) -> int:
     feedback_started = time.monotonic()
     project: str = getattr(args, "project", "tests/Meridian.Tests/Meridian.Tests.csproj")
     configuration: str = getattr(args, "configuration", "Release")
-    verbosity: str = getattr(args, "verbosity", os.environ.get("BUILD_VERBOSITY", "normal"))
+    verbosity, concise = _console_verbosity(args)
     no_build = getattr(args, "no_build", False)
     run_id = getattr(args, "run_id", None) or _new_run_id(f"test-{Path(project).stem}")
     try:
@@ -1432,28 +1455,38 @@ def cmd_test(args: argparse.Namespace) -> int:
             results_directory = REPO_ROOT / results_directory
         results_directory.mkdir(parents=True, exist_ok=False)
         _record_validation_run(run_path, run_payload, resultsDirectory=str(results_directory))
+        changed = run_console.changed_paths(REPO_ROOT) if concise and not no_build else set()
 
         step_results: list[dict[str, object]] = []
 
-        def run_step(name: str, command: list[str]) -> int:
+        def run_step(name: str, command: list[str], *, stream: bool = not concise) -> int:
             nonlocal phase
             phase = name
-            print(f"{name}: {' '.join(command)}")
             started = time.monotonic()
-            code = _run_passthrough(command)
+            log = None
+            if stream:
+                print(f"{name}: {' '.join(command)}")
+                code = _run_passthrough(command)
+            else:
+                log = run_console.prepare_log(REPO_ROOT, run_id, name)
+                result = run_console.run_step(name, command, REPO_ROOT, log, changed=changed)
+                code = result.exit_code
+                print("\n".join(run_console.render_test_step(result, results_directory, REPO_ROOT) if name == "test"
+                                else run_console.render_build_step(name, result)))
             step_results.append(
                 {
                     "name": name,
                     "command": command,
                     "exitCode": code,
                     "durationSeconds": round(time.monotonic() - started, 2),
+                    **({"log": str(log)} if log else {}),
                 }
             )
             _record_validation_run(run_path, run_payload, steps=step_results)
             return code
 
         if getattr(args, "shutdown_build_servers", False):
-            shutdown_code = run_step("shutdown-build-servers", ["dotnet", "build-server", "shutdown"])
+            shutdown_code = run_step("shutdown-build-servers", ["dotnet", "build-server", "shutdown"], stream=True)
             if shutdown_code != 0:
                 finish_run(status="failed", exitCode=shutdown_code)
                 return shutdown_code
@@ -1506,13 +1539,20 @@ def cmd_test(args: argparse.Namespace) -> int:
             test_command.extend(["--filter", getattr(args, "filter")])
         if getattr(args, "settings", None):
             test_command.extend(["--settings", getattr(args, "settings")])
-        for logger in getattr(args, "logger", None) or ["console;verbosity=normal"]:
+        loggers = list(getattr(args, "logger", None) or ["console;verbosity=normal"])
+        if not any(logger.split(";", 1)[0].strip().lower() == "trx" for logger in loggers):
+            # A TRX file lets the run report what was skipped and why (see gated_tests.summarize_trx).
+            from gated_tests import SUMMARY_TRX
+            loggers.append(f"trx;LogFileName={SUMMARY_TRX}")
+        for logger in loggers:
             test_command.extend(["--logger", logger])
         for collector in getattr(args, "collect", []) or []:
             test_command.extend(["--collect", collector])
         test_command.extend(msbuild_args)
 
-        test_code = run_step("test", test_command)
+        # A console logger the caller chose is output they asked to see.
+        own_console = any(logger.split(";", 1)[0].strip().lower() == "console" for logger in getattr(args, "logger", None) or [])
+        test_code = run_step("test", test_command, stream=not concise or own_console)
         if test_code != 0 and no_build:
             print(
                 "Tests failed while reusing outputs (--no-build --no-restore). "
@@ -1520,11 +1560,36 @@ def cmd_test(args: argparse.Namespace) -> int:
                 "project, configuration, framework, runtime, properties, and isolation selection.",
                 file=sys.stderr,
             )
+        test_results = None
+        try:
+            from gated_tests import render_trx_summary, summarize_trx
+            test_results = summarize_trx(results_directory)
+            if test_results:
+                print("\n".join(render_trx_summary(test_results)))
+        except (OSError, ValueError, ImportError) as exc:
+            print(f"WARN: could not summarize TRX results: {exc}", file=sys.stderr)
+        failure_reason = None
+        if test_code == 0 and test_results is not None and test_results.get("total") == 0:
+            # `dotnet test` exits 0 when nothing ran ("No test matches the given testcase filter").
+            # A run that executed no test is not evidence, so it is not recorded as passed.
+            test_code = NO_TESTS_EXECUTED_EXIT_CODE
+            failure_reason = "no-tests-executed"
+            test_filter = getattr(args, "filter", "")
+            print(
+                "No tests executed: "
+                + (f"the filter `{test_filter}` matched nothing in {project}. Check the class or method name "
+                   "(FullyQualifiedName~<TestClass>) and that the test lives in this project."
+                   if test_filter else f"{project} ran zero tests.")
+                + " This run is recorded as failed, not passed.",
+                file=sys.stderr,
+            )
         status = "passed" if test_code == 0 else "failed"
         finish_run(
             status=status,
             exitCode=test_code,
             resultsDirectory=str(results_directory),
+            testResults=test_results,
+            failureReason=failure_reason,
         )
         print(f"Validation run artifact: {run_path}")
         return test_code
@@ -1835,24 +1900,6 @@ def cmd_env_diff(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
-# impact command
-# ---------------------------------------------------------------------------
-
-
-def cmd_impact(args: argparse.Namespace) -> int:
-    file: str = args.file
-    print(f"Analysing build impact of {file}...")
-    result = _run(["git", "log", "--oneline", "-10", "--", file])
-    if result.returncode == 0 and result.stdout.strip():
-        print("Recent commits touching this file:")
-        for line in result.stdout.strip().splitlines():
-            print(f"  {line}")
-    else:
-        print("  No recent commits found for this file.")
-    return 0
-
-
-# ---------------------------------------------------------------------------
 # bisect command
 # ---------------------------------------------------------------------------
 
@@ -1882,10 +1929,18 @@ def cmd_metrics(_args: argparse.Namespace) -> int:
     commits = result.stdout.strip().splitlines() if result.returncode == 0 else []
     print(f"  Recent commits analysed : {len(commits)}")
 
-    src_files = list((REPO_ROOT / "src").rglob("*.cs")) if (REPO_ROOT / "src").is_dir() else []
-    test_files = list((REPO_ROOT / "tests").rglob("*.cs")) if (REPO_ROOT / "tests").is_dir() else []
-    print(f"  C# source files         : {len(src_files)}")
-    print(f"  C# test files           : {len(test_files)}")
+    def count_cs_files(base: Path) -> int:
+        # Prune before descending: src/ also holds the dashboard's node_modules tree.
+        count = 0
+        for _current, directories, files in base.walk():
+            directories[:] = [name for name in directories if name != "node_modules"]
+            count += sum(1 for name in files if name.endswith(".cs"))
+        return count
+
+    src_count = count_cs_files(REPO_ROOT / "src") if (REPO_ROOT / "src").is_dir() else 0
+    test_count = count_cs_files(REPO_ROOT / "tests") if (REPO_ROOT / "tests").is_dir() else 0
+    print(f"  C# source files         : {src_count}")
+    print(f"  C# test files           : {test_count}")
     return 0
 
 
@@ -1909,6 +1964,29 @@ def cmd_history(_args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 # Argument parser
 # ---------------------------------------------------------------------------
+
+
+def cmd_regen(args: argparse.Namespace) -> int:
+    """Use the maintained catalog without staging or blessing review baselines."""
+    unmerged = _run(["git", "ls-files", "--unmerged", "-z"])
+    if unmerged.returncode:
+        print("Could not inspect the merge state; regeneration was not started.", file=sys.stderr)
+        return 2
+    if unmerged.stdout:
+        print("Resolve source/prose conflicts with the generated merge recovery procedure before regeneration.", file=sys.stderr)
+        return 2
+    # Someone may be editing this checkout while generators run, above all from the post-merge hook.
+    command = [sys.executable, "build/scripts/run-maintained-generation.py", "--keep-unexpected"]
+    if args.docs_only:
+        command.append("--docs-only")
+    result = _run_passthrough(command)
+    if result or args.fix:
+        return result
+    return _run_passthrough([sys.executable, "build/scripts/ci/check-generated-output.py"])
+
+
+VERBOSITY_HELP = ("Stream dotnet's own output at this level. By default only errors, warnings in changed files, "
+                  "failed tests and progress are shown, and the full output is kept in .ai/build-logs/.")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1947,12 +2025,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # build
-    p_build = sub.add_parser("build", help="Restore once and build sequentially")
+    p_build = sub.add_parser("build", help="Restore once and build, showing errors and keeping the full log")
     p_build.add_argument("--project", default="Meridian.sln")
     p_build.add_argument("--configuration", default="Release")
     p_build.add_argument("--framework")
     p_build.add_argument("--runtime")
-    p_build.add_argument("--verbosity", default=os.environ.get("BUILD_VERBOSITY", "normal"))
+    p_build.add_argument("--verbosity", help=VERBOSITY_HELP)
     p_build.add_argument("--skip-restore", action="store_true")
     p_build.add_argument("--full-wpf-build", action="store_true")
     p_build.add_argument("--shutdown-build-servers", action="store_true")
@@ -1999,7 +2077,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_test.add_argument("--framework")
     p_test.add_argument("--runtime")
     p_test.add_argument("--filter", default="")
-    p_test.add_argument("--verbosity", default=os.environ.get("BUILD_VERBOSITY", "normal"))
+    p_test.add_argument("--verbosity", help=VERBOSITY_HELP)
     p_test.add_argument("--skip-restore", action="store_true")
     p_test.add_argument(
         "--no-build",
@@ -2043,6 +2121,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_test.add_argument("--property", action="append", default=[])
 
+    # regen
+    p_regen = sub.add_parser("regen", help="Regenerate maintained outputs and check committed review material freshness")
+    p_regen.add_argument("--fix", action="store_true", help="Keep regenerated outputs for review without requiring an already-fresh commit; never stage or commit")
+    p_regen.add_argument("--docs-only", action="store_true", help="Run documentation generation without the browser build")
+
     # validation-status
     p_status = sub.add_parser("validation-status", help="Show local validation lock and active build/test processes")
     p_status.add_argument("--summary", action="store_true")
@@ -2081,10 +2164,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ed.add_argument("env1")
     p_ed.add_argument("env2")
 
-    # impact
-    p_impact = sub.add_parser("impact", help="Analyse build impact for a file")
-    p_impact.add_argument("--file", required=True)
-
     # bisect
     p_bisect = sub.add_parser("bisect", help="Build bisect helper")
     p_bisect.add_argument("--good", required=True)
@@ -2098,8 +2177,32 @@ def build_parser() -> argparse.ArgumentParser:
 
     from dev_environment import add_parser as add_environment_parser
     from validation_metrics import add_parser as add_validation_metrics_parser
+    from dev_db import add_parser as add_dev_db_parser
+    from fixture_index import add_parser as add_fixtures_parser
+    from push_readiness import add_parser as add_push_readiness_parser
+    from landing import add_parser as add_landing_parser
+    from pr_overlap import add_parser as add_pr_overlap_parser
+    from integration_env import add_parser as add_integration_env_parser
+    from gated_tests import add_parser as add_gated_tests_parser
+    from worktrees import add_parser as add_worktrees_parser
+    from clean_generated import add_parser as add_clean_parser
+    from first_ring import add_parser as add_first_ring_parser
+    from consumer_impact import add_parser as add_impact_parser
+    from ci_failures import add_parser as add_ci_failures_parser
     add_environment_parser(sub)
+    add_integration_env_parser(sub)
+    add_push_readiness_parser(sub)
+    add_pr_overlap_parser(sub)
+    add_landing_parser(sub)
     add_validation_metrics_parser(sub)
+    add_dev_db_parser(sub)
+    add_fixtures_parser(sub)
+    add_gated_tests_parser(sub)
+    add_worktrees_parser(sub)
+    add_clean_parser(sub)
+    add_first_ring_parser(sub)
+    add_impact_parser(sub)
+    add_ci_failures_parser(sub)
 
     return parser
 
@@ -2114,6 +2217,7 @@ def cmd_recommend_validation(args: argparse.Namespace) -> int:
 
 
 _COMMANDS = {
+    "regen": cmd_regen,
     "recommend-validation": cmd_recommend_validation,
     "doctor": cmd_doctor,
     "build": cmd_build,
@@ -2127,7 +2231,6 @@ _COMMANDS = {
     "fingerprint": cmd_fingerprint,
     "env-capture": cmd_env_capture,
     "env-diff": cmd_env_diff,
-    "impact": cmd_impact,
     "bisect": cmd_bisect,
     "metrics": cmd_metrics,
     "history": cmd_history,
@@ -2140,9 +2243,48 @@ def main() -> int:
     if args.command == "environment":
         from dev_environment import cmd_environment
         return cmd_environment(args, REPO_ROOT)
+    if args.command == "push-readiness":
+        from push_readiness import cmd_push_readiness
+        return cmd_push_readiness(args, REPO_ROOT)
+    if args.command == "landing":
+        from landing import cmd_landing
+        return cmd_landing(args, REPO_ROOT)
+    if args.command == "pr-overlap":
+        from pr_overlap import cmd_pr_overlap
+        return cmd_pr_overlap(args, REPO_ROOT)
+    if args.command == "integration-env":
+        from integration_env import cmd_integration_env
+        return cmd_integration_env(args, REPO_ROOT)
     if args.command == "validation-metrics":
         from validation_metrics import cmd_validation_metrics
         return cmd_validation_metrics(args, REPO_ROOT)
+    if args.command == "dev-db":
+        from dev_db import cmd_dev_db
+        return cmd_dev_db(args, REPO_ROOT)
+    if args.command == "fixtures":
+        from fixture_index import cmd_fixtures
+        return cmd_fixtures(args, REPO_ROOT)
+    if args.command == "defects":
+        from fixture_index import cmd_defects
+        return cmd_defects(args, REPO_ROOT)
+    if args.command == "gated-tests":
+        from gated_tests import cmd_gated_tests
+        return cmd_gated_tests(args, REPO_ROOT)
+    if args.command == "worktrees":
+        from worktrees import cmd_worktrees
+        return cmd_worktrees(args, REPO_ROOT)
+    if args.command == "clean":
+        from clean_generated import cmd_clean
+        return cmd_clean(args, REPO_ROOT)
+    if args.command == "first-ring":
+        from first_ring import cmd_first_ring
+        return cmd_first_ring(args, REPO_ROOT)
+    if args.command == "impact":
+        from consumer_impact import cmd_impact
+        return cmd_impact(args, REPO_ROOT)
+    if args.command == "ci-failures":
+        from ci_failures import cmd_ci_failures
+        return cmd_ci_failures(args, REPO_ROOT)
     handler = _COMMANDS.get(args.command)
     if handler is None:
         print(f"Unknown command: {args.command}", file=sys.stderr)
@@ -2151,4 +2293,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    run_console.prepare_stdout()
     sys.exit(main())

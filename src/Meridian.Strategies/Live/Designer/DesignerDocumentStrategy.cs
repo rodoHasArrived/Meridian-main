@@ -1,8 +1,20 @@
+using System.Globalization;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.RuleEvaluation;
+using Meridian.Contracts.Workstation;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Strategies.Live.Designer;
+
+/// <summary>Read-only evidence for one designer replay, bounded independently of the event count.</summary>
+public interface IDesignerReplayStrategy : IBacktestStrategy
+{
+    long CompletedSelections { get; }
+    int UnresolvedOrders { get; }
+    IReadOnlyCollection<StrategyDesignRunTraceEntry> RecentOrders { get; }
+    IReadOnlyList<string> MissingSymbols { get; }
+}
 
 /// <summary>
 /// Executes a compiled <see cref="DesignerStrategyPlan"/> as an ordinary
@@ -27,7 +39,8 @@ namespace Meridian.Strategies.Live.Designer;
 /// not liquidate valid holdings while history warms.
 /// </para>
 /// </remarks>
-internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOutcomeObserver
+internal sealed class DesignerDocumentStrategy
+    : IDesignerReplayStrategy, ILiveOrderOutcomeObserver, IStrategyDecisionTraceSource
 {
     /// <summary>
     /// How long a submitted order may work before the strategy asks for it to be cancelled. This
@@ -46,30 +59,46 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
     private readonly HashSet<string> _planUniverse;
     private readonly bool _needsSessionFields;
     private readonly bool _readsSpotFields;
+    private readonly DesignerDecisionRecorder _decisions;
 
-    public DesignerDocumentStrategy(DesignerStrategyPlan plan, ILogger? logger = null)
+    private readonly Queue<StrategyDesignRunTraceEntry>? _replayOrders;
+
+    public long CompletedSelections { get; private set; }
+    public int UnresolvedOrders => _pendingOrders.Count;
+    public IReadOnlyCollection<StrategyDesignRunTraceEntry> RecentOrders => _replayOrders?.ToArray() ?? [];
+    public IReadOnlyList<string> MissingSymbols => _plan.Universe
+        .Where(symbol => !_windows.TryGetValue(symbol, out var window) || window.LastPrice <= 0m).ToArray();
+
+    public DesignerDocumentStrategy(DesignerStrategyPlan plan, ILogger? logger = null, bool replay = false)
     {
+        _replayOrders = replay ? new() : null;
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
         _logger = logger;
         _planUniverse = new HashSet<string>(plan.Universe, StringComparer.OrdinalIgnoreCase);
+        _decisions = new DesignerDecisionRecorder(plan, logger);
 
         // A plan reading only spot fields can decide on every event cheaply. One reading a session
         // window cannot change its answer until the session rolls, so re-running the full
         // cross-section per quote would be pure cost.
         _needsSessionFields = plan.RequiredFields.Any(static field =>
-            field.Equals(DesignerLiveFields.Momentum63D, StringComparison.OrdinalIgnoreCase)
+            field.ToUpperInvariant() is DesignerLiveFields.PreviousClose or DesignerLiveFields.Sma5D
+                or DesignerLiveFields.Return1D or DesignerLiveFields.Momentum63D
             || field.Equals(DesignerLiveFields.Volatility20D, StringComparison.OrdinalIgnoreCase));
 
         // A plan that also reads a spot field can change its answer between sessions, so coalescing
         // to the session boundary would hold a position open while its PRICE gate is already
         // failing. Only a purely session-window plan can safely wait for the session to roll.
         _readsSpotFields = plan.RequiredFields.Any(static field =>
-            field.Equals(DesignerLiveFields.Price, StringComparison.OrdinalIgnoreCase)
+            field.ToUpperInvariant() is DesignerLiveFields.Price or DesignerLiveFields.PositionOpen
+                or DesignerLiveFields.PositionReturn
             || field.Equals(DesignerLiveFields.PortfolioWeight, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <inheritdoc/>
     public string Name => $"Designer: {_plan.Name}";
+
+    /// <inheritdoc/>
+    public IReadOnlyList<StrategyDecisionRecord> DecisionTraces => _decisions.Records;
 
     /// <inheritdoc/>
     public void Initialize(IBacktestContext ctx) =>
@@ -284,6 +313,9 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
 
         var eligible = new List<(string Symbol, int Order, decimal Score, IReadOnlyDictionary<string, decimal> Fields)>();
         var indeterminate = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Every symbol that reached a determinate answer this pass, with the fields it was decided
+        // on, so a changed decision can be explained without re-reading market state.
+        var decided = new Dictionary<string, IReadOnlyDictionary<string, decimal>>(StringComparer.OrdinalIgnoreCase);
         // Seeded flags rather than "is the date null": a window with no completed session yet
         // reports null, and treating null as "not seeded" would let the next symbol seed instead,
         // silently skipping the comparison between the two.
@@ -379,6 +411,7 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
                 continue;
             }
 
+            decided[symbol] = fields;
             if (outcome == GateOutcome.Fail)
             {
                 continue;
@@ -420,13 +453,157 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
                 .Take(_plan.MaximumPositions ?? eligible.Count)
                 .ToArray();
 
+        if (indeterminate.Count == 0 && (_plan.Trade.SizingMethod != DesignerSizingMethod.VolatilityBudget
+            || targets.All(target => target.Fields.ContainsKey(DesignerLiveFields.Volatility20D))))
+        {
+            CompletedSelections++;
+        }
+
         var targetSet = new HashSet<string>(
             targets.Select(static candidate => candidate.Symbol),
             StringComparer.OrdinalIgnoreCase);
 
+        RecordDecisionChanges(ctx, decided, eligible, targetSet);
         CancelObsoletePendingOrders(ctx, targetSet, indeterminate);
         CloseUnwantedPositions(ctx, targetSet, indeterminate);
         OpenTargetPositions(ctx, targets);
+    }
+
+    /// <summary>
+    /// Writes a decision record for every symbol whose answer differs from its last recorded one.
+    /// </summary>
+    /// <remarks>
+    /// Only symbols decided this pass are considered. A symbol that was indeterminate, outside the
+    /// run's universe, or skipped is not a decision, so its last record stands.
+    /// </remarks>
+    private void RecordDecisionChanges(
+        IBacktestContext ctx,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, decimal>> decided,
+        IReadOnlyList<(string Symbol, int Order, decimal Score, IReadOnlyDictionary<string, decimal> Fields)> eligible,
+        IReadOnlySet<string> targetSet)
+    {
+        foreach (var symbol in _plan.Universe)
+        {
+            if (!decided.TryGetValue(symbol, out var fields))
+            {
+                continue;
+            }
+
+            var targeted = targetSet.Contains(symbol);
+            if (targeted == _decisions.IsTargeted(symbol))
+            {
+                continue;
+            }
+
+            var reasons = new List<DecisionReason>();
+            reasons.AddRange(DesignerDecisionRecorder.ExplainGates(_plan.EntryGates, fields, "ENTRY_GATE"));
+            reasons.AddRange(DesignerDecisionRecorder.ExplainGates(_plan.RiskGuards, fields, "RISK_GUARD"));
+            AddSelectionReasons(reasons, symbol, eligible, targeted);
+
+            var price = ResolvePrice(symbol, ctx);
+            long? quantity;
+            if (targeted)
+            {
+                quantity = price > 0m ? ResolveQuantity(symbol, fields, ctx) : null;
+                reasons.Add(ExplainSizing(price, quantity, ctx));
+            }
+            else
+            {
+                _ownedQuantities.TryGetValue(symbol, out var owned);
+                quantity = -owned;
+            }
+
+            _decisions.Record(
+                ctx.CurrentTime,
+                symbol,
+                targeted ? StrategyDecisionOutcome.Enter : StrategyDecisionOutcome.Exit,
+                reasons,
+                quantity,
+                price > 0m ? price : null);
+        }
+    }
+
+    private void AddSelectionReasons(
+        List<DecisionReason> reasons,
+        string symbol,
+        IReadOnlyList<(string Symbol, int Order, decimal Score, IReadOnlyDictionary<string, decimal> Fields)> eligible,
+        bool targeted)
+    {
+        var place = -1;
+        var ranked = eligible
+            .OrderByDescending(static candidate => candidate.Score)
+            .ThenBy(static candidate => candidate.Order)
+            .ToArray();
+        for (var index = 0; index < ranked.Length; index++)
+        {
+            if (string.Equals(ranked[index].Symbol, symbol, StringComparison.OrdinalIgnoreCase))
+            {
+                place = index;
+                break;
+            }
+        }
+
+        if (place < 0)
+        {
+            // Not eligible: the gate reasons already say which cell failed.
+            return;
+        }
+
+        if (_plan.RankExpression is not null)
+        {
+            reasons.Add(new DecisionReason(
+                RuleId: "rank",
+                Weight: 1.0,
+                ReasonCode: "RANKED",
+                HumanExplanation:
+                    $"Rank score {ranked[place].Score.ToString("0.######", CultureInfo.InvariantCulture)} placed "
+                    + $"#{place + 1} of {ranked.Length} eligible"));
+        }
+
+        if (_plan.MinimumUniverseSize is { } minimum && ranked.Length < minimum)
+        {
+            reasons.Add(new DecisionReason(
+                RuleId: "universe",
+                Weight: 1.0,
+                ReasonCode: "UNIVERSE_TOO_SMALL",
+                HumanExplanation: $"Only {ranked.Length} name(s) qualified; the document trades nothing below {minimum}"));
+        }
+        else if (!targeted && _plan.MaximumPositions is { } maximum)
+        {
+            reasons.Add(new DecisionReason(
+                RuleId: "universe",
+                Weight: 1.0,
+                ReasonCode: "NOT_SELECTED",
+                HumanExplanation: $"Placed #{place + 1}; the document holds at most {maximum} name(s)"));
+        }
+    }
+
+    private DecisionReason ExplainSizing(decimal price, long? quantity, IBacktestContext ctx)
+    {
+        var trade = _plan.Trade;
+        var priceText = price.ToString(CultureInfo.InvariantCulture);
+        var basis = trade.SizingMethod switch
+        {
+            DesignerSizingMethod.FixedShares =>
+                $"{trade.SizingValue.ToString(CultureInfo.InvariantCulture)} share(s) fixed",
+            DesignerSizingMethod.FixedNotional =>
+                $"{trade.SizingValue.ToString(CultureInfo.InvariantCulture)} notional at {priceText}",
+            DesignerSizingMethod.PercentAum =>
+                $"{(trade.SizingValue * 100m).ToString("0.####", CultureInfo.InvariantCulture)}% of equity "
+                + $"{ctx.PortfolioValue.ToString(CultureInfo.InvariantCulture)} at {priceText}",
+            DesignerSizingMethod.VolatilityBudget =>
+                $"{trade.SizingValue.ToString(CultureInfo.InvariantCulture)} annual volatility budget at {priceText}, capped at equity",
+            _ => trade.SizingMethod.ToString()
+        };
+        var result = quantity is { } shares
+            ? $"{Math.Abs(shares).ToString(CultureInfo.InvariantCulture)} share(s) {trade.Side.ToString().ToLowerInvariant()}"
+            : "unsized (no price yet)";
+
+        return new DecisionReason(
+            RuleId: trade.CellId,
+            Weight: 1.0,
+            ReasonCode: quantity is null or 0L ? "SIZED_TO_ZERO" : "SIZED",
+            HumanExplanation: $"{trade.Label}: size = {basis} -> {result}");
     }
 
     private void CloseUnwantedPositions(
@@ -485,6 +662,13 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
 
             if (_plan.MaximumPositions is { } cap && occupied >= cap)
             {
+                _decisions.AppendReason(symbol, new DecisionReason(
+                    RuleId: _plan.Trade.CellId,
+                    Weight: 0.0,
+                    ReasonCode: "POSITION_CAP_FULL",
+                    HumanExplanation:
+                        $"No order: {occupied} of {cap} position slot(s) are held or pending, and an exit still "
+                        + "working does not free one"));
                 _logger?.LogInformation(
                     "Designer document {DocumentId} is holding {Symbol} back: {Occupied} of {Cap} position slot(s) "
                     + "are held or pending, and an exit still working does not free one",
@@ -495,7 +679,7 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
                 continue;
             }
 
-            var quantity = ResolveQuantity(symbol, ctx);
+            var quantity = ResolveQuantity(symbol, fields, ctx);
             if (quantity == 0L || !RiskGuardsAllowEntry(symbol, quantity, fields, ctx))
             {
                 continue;
@@ -544,6 +728,16 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
             return true;
         }
 
+        _decisions.AppendReason(symbol, new DecisionReason(
+            RuleId: _plan.Trade.CellId,
+            Weight: 0.0,
+            ReasonCode: "RISK_GUARD_PROJECTED_BREACH",
+            HumanExplanation:
+                $"No order: {quantity} share(s) at {price.ToString(CultureInfo.InvariantCulture)} would put "
+                + $"{DesignerLiveFields.PortfolioWeight} at "
+                + $"{projected[DesignerLiveFields.PortfolioWeight].ToString("0.####", CultureInfo.InvariantCulture)}, "
+                + "which breaches a risk guard",
+            Severity: DecisionSeverity.Warning));
         _logger?.LogInformation(
             "Designer document {DocumentId} declined an entry in {Symbol}: the order would breach a risk guard "
             + "at the projected portfolio weight",
@@ -560,7 +754,19 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
         }
 
         var orderId = ctx.PlaceMarketOrder(symbol, quantity);
+        if (_replayOrders is not null)
+        {
+            if (_replayOrders.Count == 100)
+            {
+                _replayOrders.Dequeue();
+            }
+
+            _replayOrders.Enqueue(new StrategyDesignRunTraceEntry(
+                $"order-{CompletedSelections}-{symbol}", isEntry ? "Entry" : "Exit", "submitted",
+                $"{symbol} {quantity} shares at market", _plan.Trade.CellId, ctx.CurrentTime));
+        }
         _pendingOrders[symbol] = new PendingOrder(orderId, quantity, ctx.CurrentTime, isEntry, CancelRequested: false);
+        _decisions.LinkOrder(symbol, orderId, isEntry);
         _logger?.LogInformation(
             "Designer document {DocumentId} {Reason} for {Symbol} quantity {Quantity}",
             _plan.DocumentId,
@@ -644,6 +850,13 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
 
     private void CancelPending(IBacktestContext ctx, string symbol, PendingOrder pending, string reason)
     {
+        // Next-bar market orders have already left the replay context. They are committed
+        // to the next eligible event, not parked at a live gateway awaiting approval.
+        if (_replayOrders is not null)
+        {
+            return;
+        }
+
         _pendingOrders[symbol] = pending with { CancelRequested = true };
         try
         {
@@ -772,7 +985,7 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
         return ctx.GetLastPrice(symbol) ?? 0m;
     }
 
-    private long ResolveQuantity(string symbol, IBacktestContext ctx)
+    private long ResolveQuantity(string symbol, IReadOnlyDictionary<string, decimal> fields, IBacktestContext ctx)
     {
         var price = ResolvePrice(symbol, ctx);
         if (price <= 0m)
@@ -781,13 +994,23 @@ internal sealed class DesignerDocumentStrategy : IBacktestStrategy, ILiveOrderOu
         }
 
         var trade = _plan.Trade;
-        var magnitude = trade.SizingMethod switch
+        decimal magnitude;
+        try
         {
-            DesignerSizingMethod.FixedShares => trade.SizingValue,
-            DesignerSizingMethod.FixedNotional => decimal.Floor(trade.SizingValue / price),
-            DesignerSizingMethod.PercentAum => decimal.Floor(ctx.PortfolioValue * trade.SizingValue / price),
-            _ => 0m
-        };
+            magnitude = trade.SizingMethod switch
+            {
+                DesignerSizingMethod.FixedShares => trade.SizingValue,
+                DesignerSizingMethod.FixedNotional => decimal.Floor(trade.SizingValue / price),
+                DesignerSizingMethod.PercentAum => decimal.Floor(ctx.PortfolioValue * trade.SizingValue / price),
+                DesignerSizingMethod.VolatilityBudget when fields.TryGetValue(DesignerLiveFields.Volatility20D, out var vol)
+                    && vol > 0m => decimal.Floor(ctx.PortfolioValue * Math.Min(1m, trade.SizingValue / vol) / price),
+                _ => 0m
+            };
+        }
+        catch (OverflowException)
+        {
+            return 0L;
+        }
 
         // Portfolio-derived sizing is unbounded input at runtime, so the conversion is guarded
         // rather than allowed to throw OverflowException inside a market-event callback.

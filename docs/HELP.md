@@ -2,10 +2,10 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-05
+**Reviewed:** 2026-12-08
 
 This page keeps the high-traffic local operator and developer commands in one stable target for
-docs links. For roadmap status and product direction, start with
+docs links. The complete flag list, grouped by task, is the [CLI Reference](reference/cli-reference.md). For roadmap status and product direction, start with
 `docs/product/meridian-design-document.md`, then use
 [`docs/roadmap/README.md`](roadmap/README.md) and the registry-backed generated views.
 
@@ -60,11 +60,23 @@ Useful probes:
 ```bash
 dotnet run --project src/Meridian/Meridian.csproj -- --setup
 dotnet run --project src/Meridian/Meridian.csproj -- --show-config
-dotnet run --project src/Meridian/Meridian.csproj -- --check-config
+dotnet run --project src/Meridian/Meridian.csproj -- --dry-run --offline
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-config
 dotnet run --project src/Meridian/Meridian.csproj -- --detect-providers
-dotnet run --project src/Meridian/Meridian.csproj -- --recommend-providers
+dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --instrument-type Bond --capability historical
+dotnet run --project src/Meridian/Meridian.csproj -- --provider-capabilities --fixed-income-task ExecutableQuotes --json
 ```
+
+`--dry-run --offline` (alias `--check-config`) performs startup validation with provider
+connectivity checks disabled. See [dry-run precedence](reference/cli-reference.md#dry-run-precedence)
+for commands such as `--wal-repair` that have their own preview.
+`--quickstart`, `--setup` and `--first-run` always write `config/appsettings.json` under the current
+directory; they do not honor `--config` or `MDC_CONFIG_PATH`. Other configuration verbs
+(`--wizard`, `--auto-config`, `--generate-config`, `--generate-config-schema`, `--list-presets`,
+`--preset <name>`) are listed in the [CLI reference](reference/cli-reference.md).
+
+`--recommend-providers` is not implemented. It stops with guidance instead of starting the host;
+use `--detect-providers` or `--provider-capabilities`.
 
 `--setup` and `--first-run` are friendly aliases for the existing `--quickstart` path. They
 auto-detect provider credentials from the environment, generate a practical starter config, validate
@@ -85,6 +97,38 @@ dotnet run --project src/Meridian/Meridian.csproj -- --package --package-symbols
 dotnet run --project src/Meridian/Meridian.csproj -- --list-package ./packages/data.zip
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-package ./packages/data.zip
 ```
+
+To backtest symbols no configured provider covers, import daily OHLCV history from a CSV file. The
+file needs a header row with `date` and `close`; `open`, `high`, `low`, and `volume` are optional.
+The import is all-or-nothing, keeps zero-volume sessions, refuses to add a second set of bars for a
+symbol, and refreshes the storage catalog so the symbol is visible to backtests:
+
+```bash
+dotnet run --project src/Meridian/Meridian.csproj -- --import-bars-csv ./pcg-pa.csv --import-bars-symbol PCG-PA --import-bars-price-basis raw
+```
+
+Declare `--import-bars-price-basis raw` only for unadjusted prices; the default is `unknown`, which
+raw-price corporate-action replay will not accept. A `PriceBasis` column in the file (as written by
+Meridian's analysis export) is adopted when no basis is declared, and a declaration that disagrees
+with it rejects the file. A `symbol`/`ticker` column naming more than one symbol rejects the file.
+
+A plain import refuses a symbol that already has bars. To extend a stored series with a newer
+vendor download, preview and then append:
+
+```bash
+dotnet run --project src/Meridian/Meridian.csproj -- --import-bars-csv ./pcg-pa-feb.csv --import-bars-symbol PCG-PA --import-bars-price-basis raw --import-bars-preview
+dotnet run --project src/Meridian/Meridian.csproj -- --import-bars-csv ./pcg-pa-feb.csv --import-bars-symbol PCG-PA --import-bars-price-basis raw --import-bars-append --import-bars-plan-hash <plan hash>
+```
+
+The preview classifies each session as new, identical (skipped) or revised, and lists revisions
+with the stored and incoming values. Stored bars are never rewritten. An import with revisions is
+blocked unless `--import-bars-new-sessions-only` is given; the revisions are then kept in the
+receipt as unapplied. An adjusted series whose revisions all share one close ratio was re-based by
+the source, and appending is refused. A different price basis than the stored series is refused.
+The plan hash binds the file's bytes, the stored series and the options, so a changed file or
+store needs a new preview. Each append retains a receipt (`meridian.historical-bar-import/v1`) under
+`{DataRoot}/_import-receipts/historical-bars/{SYMBOL}/`. A retry after an interrupted append finds
+the written sessions identical and writes nothing.
 
 For ETL local-file workflows, use the `--etl-source-kind` and `--etl-source-path` arguments exposed
 by `src/Meridian.Application/Commands/EtlCommands.cs`.

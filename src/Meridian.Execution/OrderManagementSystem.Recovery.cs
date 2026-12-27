@@ -1,5 +1,6 @@
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
+using Meridian.FSharp.Trading;
 using static Meridian.Execution.OrderManagement.OrderAmendmentBook;
 
 namespace Meridian.Execution;
@@ -17,58 +18,45 @@ public sealed partial class OrderManagementSystem
         decimal? locallyAuthorizedModifiedQuantity = null,
         decimal? pendingExecutionLimit = null)
     {
-        ValidateBrokerAccountEvidence(current, report);
+        ValidateBrokerEvidence(current, report);
+        var change = BrokerOrderRules.Apply(current, report, locallyAuthorizedModifiedQuantity, pendingExecutionLimit);
+        if (change.IsIgnore)
+            return current;
+
         var brokerAccount = current.BrokerAccountId ?? report.BrokerAccountId;
-        var authorizedQuantity = report.ReportType is ExecutionReportType.Modified
-            && report.OrderStatus is not OrderStatus.Rejected
-            && locallyAuthorizedModifiedQuantity is > 0m
-            ? Math.Max(locallyAuthorizedModifiedQuantity.Value, current.FilledQuantity)
-            : current.Quantity;
+        if (change.IsBindAccount)
+            return current.BrokerAccountId == brokerAccount ? current : current with { BrokerAccountId = brokerAccount };
 
-        // Cancel/expiry can arrive ahead of an already executed fill. Preserve terminal
-        // state unless authoritative cumulative execution advances; never reopen or resize.
-        if (IsTerminal(current.Status))
-        {
-            if (!string.Equals(current.Symbol, report.Symbol, StringComparison.OrdinalIgnoreCase)
-                || current.Side != report.Side)
-                return current;
-            if (report.FilledQuantity <= current.FilledQuantity || report.FillPrice is not > 0m)
-            {
-                // IB may report the actual account only after a status-only terminal fill.
-                // Validated identity evidence can enrich ownership without reopening the
-                // order, changing its economics/timestamp, or publishing another fill.
-                return current.BrokerAccountId == brokerAccount
-                    ? current : current with { BrokerAccountId = brokerAccount };
-            }
-            var terminalQuantity = pendingExecutionLimit is > 0m
-                ? Math.Max(current.Quantity, Math.Min(pendingExecutionLimit.Value, report.FilledQuantity)) : current.Quantity;
-            var filled = Math.Min(terminalQuantity, report.FilledQuantity);
-            return current with
-            {
-                Quantity = terminalQuantity,
-                FilledQuantity = filled,
-                AverageFillPrice = ComputeAverageFillPrice(current, filled, report.FillPrice),
-                Status = filled >= terminalQuantity ? OrderStatus.Filled : current.Status,
-                BrokerAccountId = brokerAccount,
-                LastUpdatedAt = report.Timestamp
-            };
-        }
-
-        // Gateway-streamed modifications are not trusted to authorize a quantity change.
-        // A quantity may change only while applying the response to a locally initiated
-        // modification, and is capped to the local request rather than report data.
-        if (pendingExecutionLimit is > 0m && report.FillPrice is > 0m)
-            authorizedQuantity = Math.Max(authorizedQuantity, Math.Min(pendingExecutionLimit.Value, report.FilledQuantity));
         return current with
         {
-            Status = report.OrderStatus,
+            Status = change.Status,
             BrokerAccountId = brokerAccount,
-            Quantity = authorizedQuantity,
-            FilledQuantity = Math.Min(authorizedQuantity, Math.Max(report.FilledQuantity, current.FilledQuantity)),
-            AverageFillPrice = ComputeAverageFillPrice(current,
-                Math.Min(authorizedQuantity, Math.Max(report.FilledQuantity, current.FilledQuantity)), report.FillPrice),
+            Quantity = change.Quantity,
+            FilledQuantity = change.FilledQuantity,
+            AverageFillPrice = change.AverageFillPrice,
             LastUpdatedAt = report.Timestamp
         };
+    }
+
+    private static ExecutionReport ResolveIncrementPrice(OrderState prior, ExecutionReport report, bool isLookup = false)
+    {
+        var price = BrokerOrderRules.ResolveIncrementPrice(prior, report, isLookup);
+        if (price.IsMissingEconomics)
+            throw new InvalidDataException(isLookup
+                ? "Retained fills lack cumulative economics required for broker recovery."
+                : "Broker cumulative fill economics are incomplete.");
+        if (price.IsContradictoryEconomics)
+            throw new InvalidDataException(isLookup
+                ? "Broker recovery fill economics contradict retained executions."
+                : "Broker cumulative fill economics contradict prior executions.");
+        return price.IsDerived ? report with { FillPrice = price.Price, FillPriceIsCumulativeAverage = false } : report;
+    }
+
+    private static void ValidateBrokerEvidence(OrderState current, ExecutionReport report)
+    {
+        ValidateBrokerAccountEvidence(current, report);
+        if (!BrokerOrderRules.CanApplyAdvance(current, report))
+            throw new InvalidDataException("Broker execution identity or price does not support the reported fill advance.");
     }
 
     private static void ValidateBrokerAccountEvidence(OrderState current, ExecutionReport report)
@@ -78,26 +66,41 @@ public sealed partial class OrderManagementSystem
             throw new InvalidDataException("Broker order evidence names a different external account.");
     }
 
-    private static decimal? ComputeAverageFillPrice(OrderState current, decimal filledQuantity, decimal? incrementPrice)
-    {
-        var increment = filledQuantity - current.FilledQuantity;
-        if (increment <= 0m || incrementPrice is null)
-            return current.AverageFillPrice;
-        if (current.FilledQuantity == 0m || current.AverageFillPrice is null)
-            return incrementPrice;
-        return (current.FilledQuantity * current.AverageFillPrice.Value + increment * incrementPrice.Value) / filledQuantity;
-    }
-
     // Recovery lookups and the live report stream share the same cumulative-fill watermark.
     // Serial admission keeps both from booking the same missing increment concurrently.
     private readonly SemaphoreSlim _brokerageRecoveryReportGate = new(1, 1);
 
-    private async Task ProcessGatewayReportAsync(ExecutionReport report, CancellationToken ct, decimal? authorizedQuantity = null)
+    private TaskCompletionSource _paperProgress = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // A synchronous cancellation can overtake a partial already in the stream.
+    // Keep the remaining exposure reserved until the priced report has posted.
+    // Wait outside the recovery gate, which that report itself needs to enter.
+    private async Task AwaitPaperFillsAsync(ExecutionReport report, bool fromStream)
     {
-        await _brokerageRecoveryReportGate.WaitAsync(ct).ConfigureAwait(false);
+        if (_paperSubmissions.TryGetValue(report.OrderId, out var submission))
+            await submission.Task.ConfigureAwait(false);
+        while (!fromStream && report.FillPrice is null && report.FilledQuantity > 0)
+        {
+            var progress = Volatile.Read(ref _paperProgress).Task;
+            if (!_orders.TryGetValue(report.OrderId, out var state) || state.FilledQuantity >= report.FilledQuantity)
+                return;
+            if (await Task.WhenAny(progress, _lifecycle.ReportPumpCompletion).ConfigureAwait(false) != progress)
+                throw new InvalidOperationException("The paper report pump stopped before the pending fill was booked.");
+        }
+    }
+
+    private async Task ProcessGatewayReportAsync(ExecutionReport report, CancellationToken ct, decimal? authorizedQuantity = null,
+        bool completeAcceptedReport = false, bool cancellationAcknowledgement = false)
+    {
+        var shared = _gateway is PaperTradingGateway { SharesLiquidity: true };
+        if (shared)
+            await AwaitPaperFillsAsync(report, completeAcceptedReport).ConfigureAwait(false);
+        await _brokerageRecoveryReportGate.WaitAsync(completeAcceptedReport ? CancellationToken.None : ct).ConfigureAwait(false);
         try
         {
-            await ProcessGatewayReportCoreAsync(report, ct, authorizedQuantity).ConfigureAwait(false);
+            await ProcessGatewayReportCoreAsync(report, ct, authorizedQuantity, cancellationAcknowledgement).ConfigureAwait(false);
+            if (shared && report.FillPrice is > 0)
+                Interlocked.Exchange(ref _paperProgress, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         }
         finally
         {
@@ -109,6 +112,34 @@ public sealed partial class OrderManagementSystem
     /// <summary>Retained dispatches requiring authoritative broker evidence before resuming.</summary>
     public IReadOnlyList<OrderState> GetRecoveryOrders(Guid? fundAccountId = null) =>
         GetRetainedBrokerageOrders(fundAccountId).Where(order => _recoveryJournal.RequiresRecovery(order.OrderId)).ToArray();
+
+    /// <summary>
+    /// The same orders as <see cref="GetRecoveryOrders"/>, each with the broker identity and
+    /// amendment state retained for it, oldest first. A read for an operator who must decide what
+    /// to check at the broker; it changes nothing and resolves nothing.
+    /// </summary>
+    public IReadOnlyList<BrokerageOrderAwaitingEvidence> GetOrdersAwaitingBrokerEvidence(Guid? fundAccountId = null) =>
+        GetRecoveryOrders(fundAccountId)
+            .OrderBy(static order => order.CreatedAt)
+            .ThenBy(static order => order.OrderId, StringComparer.Ordinal)
+            .Select(order => new BrokerageOrderAwaitingEvidence(
+                order,
+                GetBrokerOrderChainForRecovery(order.OrderId).ActiveBrokerOrderId,
+                GetPendingAmendmentForRecovery(order.OrderId) is not null))
+            .ToArray();
+
+    /// <summary>
+    /// Broker identities retained for an order: the chain's current member, when an
+    /// acknowledgement was retained, and its earlier, replaced members.
+    /// </summary>
+    internal (string? ActiveBrokerOrderId, string[] PriorChainBrokerOrderIds) GetBrokerOrderChainForRecovery(string orderId)
+    {
+        var active = _brokerIdentities.TryGetActiveId(orderId, out var brokerOrderId) ? brokerOrderId : null;
+        return (active, _brokerIdentities.GetAliases(orderId)
+            .Where(alias => !string.Equals(alias, active, StringComparison.Ordinal)
+                && !string.Equals(alias, orderId, StringComparison.Ordinal))
+            .ToArray());
+    }
 
     /// <summary>Working and completed broker-dispatched identities retained for recovery.</summary>
     public IReadOnlyList<OrderState> GetRetainedBrokerageOrders(Guid? fundAccountId = null) =>
@@ -131,11 +162,6 @@ public sealed partial class OrderManagementSystem
             _orders[state.OrderId] = state;
             _amendmentBook.Restore(retained);
             _brokerIdentities.Restore(retained);
-            if (state.FundAccountId is { } accountId)
-                _orderFinancialAccountIds[state.OrderId] = accountId.ToString("D");
-            _orderContractMultipliers[state.OrderId] = state.ContractMultiplier;
-            if (state.UsesFaceValuePercentageOfPar)
-                _orderFaceValueSizing[state.OrderId] = true;
         }
         TrimRetainedOrdersIfNeeded();
     }
@@ -190,6 +216,12 @@ public sealed partial class OrderManagementSystem
     public async Task ReconcileRecoveryOrderAsync(ExecutionReport report, CancellationToken ct = default)
     {
         using var operation = EnterOperation();
+        await ReconcileRecoveryOrderCoreAsync(report, ct).ConfigureAwait(false);
+    }
+
+    private async Task ReconcileRecoveryOrderCoreAsync(ExecutionReport report, CancellationToken ct,
+        bool cancellationAcknowledgement = false)
+    {
         EnsureBrokerageRecoveryScope();
         await _brokerageRecoveryReportGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -224,7 +256,7 @@ public sealed partial class OrderManagementSystem
                     || report.FilledQuantity > maximumQuantity
                     || (report.FilledQuantity > pendingState.FilledQuantity && report.FillPrice is not > 0m))
                     throw new InvalidDataException("Broker recovery evidence does not match the retained order.");
-                await ProcessGatewayReportCoreAsync(report, ct).ConfigureAwait(false);
+                await ProcessGatewayReportCoreAsync(report, ct, cancellationAcknowledgement: cancellationAcknowledgement).ConfigureAwait(false);
                 MarkBrokerageRecoveryRequired(orderId);
                 return;
             }
@@ -243,32 +275,20 @@ public sealed partial class OrderManagementSystem
                 || report.FilledQuantity > confirmedQuantity
                 || (report.FilledQuantity > state.FilledQuantity && report.FillPrice is not > 0m)
                 || (report.OrderQuantity > 0m && report.OrderQuantity != confirmedQuantity && !rejectedSuccessor)
-                || (IsTerminalStatus(state.Status) && report.OrderStatus != state.Status
-                    && !(pending is not null && IsTerminalStatus(report.OrderStatus))
+                || (OrderStatusFacts.IsTerminal(state.Status) && report.OrderStatus != state.Status
+                    && !(pending is not null && OrderStatusFacts.IsTerminal(report.OrderStatus))
                     && !(report.FilledQuantity > state.FilledQuantity
                         && report.OrderStatus is OrderStatus.Filled or OrderStatus.PartiallyFilled)))
                 throw new InvalidDataException("Broker recovery evidence does not match the retained order.");
-            if (report.FilledQuantity > state.FilledQuantity && state.FilledQuantity > 0m)
-            {
-                if (state.AverageFillPrice is not > 0m)
-                    throw new InvalidDataException("Retained fills lack cumulative economics required for broker recovery.");
-                // Lookup snapshots quote the average across every fill, while the ordinary fill
-                // path consumes only the missing increment. Recover its actual notional first.
-                var increment = report.FilledQuantity - state.FilledQuantity;
-                var incrementPrice = (report.FilledQuantity * report.FillPrice!.Value
-                    - state.FilledQuantity * state.AverageFillPrice.Value) / increment;
-                if (incrementPrice <= 0m)
-                    throw new InvalidDataException("Broker recovery fill economics contradict retained executions.");
-                report = report with { FillPrice = incrementPrice, FillPriceIsCumulativeAverage = false };
-            }
+            report = ResolveIncrementPrice(state, report, isLookup: true);
             var recoveryVersion = GetBrokerageRecoveryVersion(orderId);
-            var canResolveAmendment = !IsTerminal(state.Status) || IsTerminal(report.OrderStatus);
+            var canResolveAmendment = !OrderStatusFacts.IsTerminal(state.Status) || OrderStatusFacts.IsTerminal(report.OrderStatus);
             if (selectedTerms is not null)
             {
                 if (canResolveAmendment)
                 {
                     var confirmed = ApplyAmendmentTerms(state, selectedTerms);
-                    if (IsTerminal(state.Status) && IsTerminal(report.OrderStatus)
+                    if (OrderStatusFacts.IsTerminal(state.Status) && OrderStatusFacts.IsTerminal(report.OrderStatus)
                         && selectedTerms == pending?.Proposed
                         && !(report.ReportType is ExecutionReportType.ModificationRejected
                             && report.GatewayOrderId == pending?.OriginalBrokerOrderId))
@@ -282,7 +302,7 @@ public sealed partial class OrderManagementSystem
                     _brokerIdentities.Confirm(orderId, confirmedBrokerId);
                 }
             }
-            await ProcessGatewayReportCoreAsync(report, ct).ConfigureAwait(false);
+            await ProcessGatewayReportCoreAsync(report, ct, cancellationAcknowledgement: cancellationAcknowledgement).ConfigureAwait(false);
             if (canResolveAmendment && _amendmentBook.Remove(orderId))
                 RetainProcessedBrokerageOrder(orderId, report, recoveryVersion);
         }
@@ -293,3 +313,12 @@ public sealed partial class OrderManagementSystem
         }
     }
 }
+
+/// <summary>
+/// A dispatched order whose outcome the broker has not yet established for this process.
+/// <see cref="State"/> is the last state fully processed here, not the broker's.
+/// </summary>
+/// <param name="State">Last locally processed state, including its cumulative fill.</param>
+/// <param name="BrokerOrderId">The broker's identity for the order when an acknowledgement was retained; null when none was.</param>
+/// <param name="HasPendingAmendment">Whether a replace was sent and its outcome is not established.</param>
+public sealed record BrokerageOrderAwaitingEvidence(OrderState State, string? BrokerOrderId, bool HasPendingAmendment);

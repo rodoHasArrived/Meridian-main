@@ -1,6 +1,8 @@
+import { humanizeIdentifiersInText } from "@/lib/display-labels";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import type { RiskGuardrail } from "@/types";
+import { formatDecimal } from "@/lib/format";
 
 // Status job: guardrail state drives the meter fill; state text and the percent value
 // always accompany the color so identity is never color-alone.
@@ -16,16 +18,18 @@ const guardrailStateTextTone: Record<RiskGuardrail["state"], string> = {
   Constrained: "text-danger"
 };
 
-const guardrailRuleLabel: Record<string, string> = {
+export const guardrailRuleLabel: Record<string, string> = {
   PositionLimit: "Position limit",
   DrawdownCircuitBreaker: "Drawdown circuit breaker",
   OrderRateThrottle: "Order rate throttle",
   GrossExposure: "Gross exposure ceiling",
   SymbolConcentration: "Single-name concentration",
-  OrderNotional: "Per-order notional"
+  OrderNotional: "Per-order notional",
+  FatFinger: "Order size and price check",
+  PriceCollar: "Price collar"
 };
 
-const guardrailSeverityLabel: Record<RiskGuardrail["severity"], string> = {
+export const guardrailSeverityLabel: Record<RiskGuardrail["severity"], string> = {
   Info: "flags",
   Warning: "flags",
   Error: "rejects",
@@ -52,7 +56,7 @@ export function GuardrailPanelBody({
     return (
       <ul className="list-disc space-y-1 pl-6 text-sm text-foreground">
         {activeGuardrails.map((guardrail) => (
-          <li key={guardrail}>{guardrail}</li>
+          <li key={guardrail}>{humanizeIdentifiersInText(guardrail)}</li>
         ))}
       </ul>
     );
@@ -88,7 +92,7 @@ export function GuardrailUtilizationList({ guardrails }: { guardrails: RiskGuard
               {" · "}
               <span className={cn("font-medium", guardrailStateTextTone[guardrail.state])}>
                 {guardrail.utilizationPercent != null
-                  ? `${guardrail.utilizationPercent.toFixed(0)}% · ${guardrail.state}`
+                  ? `${formatDecimal(guardrail.utilizationPercent, 0)}% · ${guardrail.state}`
                   : guardrail.state}
               </span>
             </span>
@@ -100,7 +104,7 @@ export function GuardrailUtilizationList({ guardrails }: { guardrails: RiskGuard
               aria-label={`${guardrailRuleLabel[guardrail.ruleName] ?? guardrail.ruleName} utilization`}
               // The bar fill caps at 100%, but assistive technology must hear the real
               // breached utilization, not the clamp.
-              aria-valuetext={`${guardrail.utilizationPercent.toFixed(0)}% · ${guardrail.state}`}
+              aria-valuetext={`${formatDecimal(guardrail.utilizationPercent, 0)}% · ${guardrail.state}`}
               indicatorClassName={guardrailBarTone[guardrail.state]}
             />
           ) : null}

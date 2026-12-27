@@ -15,9 +15,13 @@
 export interface ExecutionGatewayHealth {
   brokerName: string;
   mode: string;
+  /** A gateway is configured and answered; it does not say the broker is reachable. */
   isAvailable: boolean;
   asOf: string;
   selectedGatewayId?: string | null;
+  /** The routed broker gateway's own connection report; null or absent when there is none to report. */
+  isConnected?: boolean | null;
+  connectionDetail?: string | null;
 }
 
 /** `GET /api/execution/account` — headline account figures. */

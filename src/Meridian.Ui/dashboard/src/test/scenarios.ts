@@ -1,7 +1,10 @@
 import { afterEach, vi } from "vitest";
 import { createScenarioRuntime, getScenario, type ApiScenario, type ScenarioId } from "@/scenarios";
 
-type ScenarioOptions = Parameters<typeof createScenarioRuntime>[1];
+type ScenarioOptions = Parameters<typeof createScenarioRuntime>[1] & {
+  /** Required method/path pairs, including scope query parameters, in request order. */
+  expectedRequests?: readonly string[];
+};
 
 export type InstalledScenario = ReturnType<typeof createScenarioRuntime> & {
   /** Assert strict request coverage and restore only this installation's changes. */
@@ -41,6 +44,11 @@ export function installScenario(
       if (index !== -1) installations.splice(index, 1);
       try {
         runtime.assertNoUnexpectedRequests();
+        const expected = options.expectedRequests;
+        if (expected && (expected.length !== runtime.requests.length ||
+          expected.some((request, index) => request !== runtime.requests[index]))) {
+          throw new Error(`Scenario "${scenario.id}" expected ${JSON.stringify(expected)}, received ${JSON.stringify(runtime.requests)}.`);
+        }
       } finally {
         if (fetchDescriptor) {
           Object.defineProperty(globalThis, "fetch", fetchDescriptor);

@@ -68,9 +68,11 @@ public sealed partial class IBBrokerageGatewayTests
     public async Task GetPortfolioSnapshotAsync_FiltersAccountWithoutCollapsingItsContracts()
     {
         var client = CreateAcknowledgingClient();
+        client.ManagedAccounts = "DU1,DU2";
         client.OnRequestAccountSummary = (c, id) =>
         {
             c.RaiseAccountSummary(new IBAccountSummaryUpdate(id, "DU1", "NetLiquidation", "10000", "USD", DateTimeOffset.UtcNow));
+            c.RaiseAccountSummary(new IBAccountSummaryUpdate(id, "DU2", "NetLiquidation", "20000", "USD", DateTimeOffset.UtcNow));
             c.RaiseAccountSummaryCompleted(id);
         };
         client.OnRequestPositions = c =>
@@ -84,6 +86,13 @@ public sealed partial class IBBrokerageGatewayTests
         await sut.ConnectAsync();
 
         var portfolio = await sut.GetPortfolioSnapshotAsync("DU1");
+        portfolio.Account.AccountId.Should().Be("DU1");
+        portfolio.AccountSnapshot.Should().BeNull("IB did not report permissions for this account");
+
+        var second = await sut.GetPortfolioSnapshotAsync("DU2");
+        second.Account.AccountId.Should().Be("DU2");
+        second.AccountSnapshot.Should().BeNull();
+        second.Positions.Should().ContainSingle().Which.Quantity.Should().Be(3m);
 
         portfolio.Positions.Should().HaveCount(2);
         portfolio.Positions.Should().OnlyContain(p => p.PositionId!.StartsWith("DU1:", StringComparison.Ordinal));

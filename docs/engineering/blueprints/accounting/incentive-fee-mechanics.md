@@ -155,10 +155,10 @@ running accrual — a policy fork, not a requirement.
 ### 2.5 Persistence conventions
 
 - Migrations live in `src/Meridian.Storage/Ledger/Migrations/` as `V_ledger_###__name.sql`. Highest
-  current number is **`V_ledger_028__wash_sale_activation.sql`** (note two files share `008`; keep new
-  numbers unique). This blueprint's reserved range is **029–030** — see the
-  [register](../README.md#ledger-migration-ordinals); re-derive the next
-  free ordinal from disk at implementation time. Scripts use the `__SCHEMA__` placeholder, `create table if not exists`,
+  ordinal on disk is shown in the [register](../README.md#ledger-migration-ordinals) (two files share
+  `008`; keep new numbers unique). This blueprint was drafted against a 029–030 range that was never
+  entered in the reservation register and has since been used by other migrations; reserve or
+  scaffold its two ordinals at implementation time (see §7). Scripts use the `__SCHEMA__` placeholder, `create table if not exists`,
   `create index/unique index if not exists`, `ck_`/`ix_`/`ux_` naming, `numeric(38, 12)` for
   money/quantity precision, `timestamptz`, and `references __SCHEMA__.ledger_books(ledger_book_id)
   on delete cascade` (see `V_ledger_009__tax_lot_persistence.sql`).
@@ -933,9 +933,8 @@ current accrual path regresses.
 
 Follow `V_ledger_###__name.sql` with `__SCHEMA__`, `create table/index if not exists`, `numeric(38, 12)`
 money precision, `timestamptz`, and `references __SCHEMA__.ledger_books(ledger_book_id) on delete cascade`.
-The highest ordinal on disk is `V_ledger_028__wash_sale_activation.sql`; this blueprint's reserved
-range is **029–030** ([register](../README.md#ledger-migration-ordinals)).
-Re-derive from disk at implementation time and update the register if another lane lands first.
+Ordinals come from the [register](../README.md#ledger-migration-ordinals); the 029–030 range this
+blueprint was drafted against is now occupied (see the correction below).
 
 > **Enablement gate — the fund-level scope must exist before the first evaluation.**
 > Making `incentive_fee_state` the sole HWM owner creates a bootstrap problem for every book that
@@ -960,7 +959,14 @@ Re-derive from disk at implementation time and update the register if another la
 > 3. The enablement UI (§10) makes the opening HWM a required, operator-confirmed field, not a
 >    silent default. Test 23 in §13 asserts the fail-closed path.
 
-### 7.1 `V_ledger_029__incentive_fee_policy.sql`
+> **Ordinal correction (2026-12-08).** Earlier drafts named these files `V_ledger_029__…` and
+> `V_ledger_030__…`. Those ordinals were never reserved and now belong to
+> `V_ledger_029__journal_leg_currency_backfill.sql` and `V_ledger_030__journal_immutability.sql`.
+> Reserve two ordinals in `database/migration-reservations.json`, or scaffold with
+> `python build/scripts/schema-control.py new-migration --migration-set ledger --name <slug>`, before
+> implementing. `<next>` below stands for that assigned ordinal.
+
+### 7.1 `V_ledger_<next>__incentive_fee_policy.sql`
 
 ```sql
 create table if not exists __SCHEMA__.incentive_fee_policies (
@@ -1000,7 +1006,7 @@ create index if not exists ix_incentive_fee_policies_fund
     on __SCHEMA__.incentive_fee_policies (fund_profile_id, effective_date desc);
 ```
 
-### 7.2 `V_ledger_030__incentive_fee_state.sql`
+### 7.2 `V_ledger_<next+1>__incentive_fee_state.sql`
 
 ```sql
 create table if not exists __SCHEMA__.incentive_fee_state (
@@ -1078,7 +1084,7 @@ transaction** guarded by `version = expectedVersion` (increment on success), mir
 `SavePeriodAsync`'s optimistic-concurrency pattern so concurrent period runs cannot silently clobber the
 HWM series.
 
-### 7.3 `V_ledger_030` (same script) — enablement evidence
+### 7.3 `V_ledger_<next+1>` (same script) — enablement evidence
 
 The opening protected level is operator-asserted rather than derived, so it needs an audit record
 that outlives the state row it seeds. `incentive_fee_state` holds current state only, and its
@@ -1685,8 +1691,9 @@ Run targeted: `dotnet test tests/Meridian.Tests -c Release /p:EnableWindowsTarge
    `AutomatedJournalEventKind` and `AutomatedJournalDraftProjector.ProjectLines`; optional
    `IncentiveFeeCrystallizedPayableFor` in `LedgerAccounts.cs`.
 8. **Store interface** — add the five default-throwing methods and row records to `ILedgerJournalStore.cs`.
-9. **Migrations** — add `V_ledger_029__incentive_fee_policy.sql` and `V_ledger_030__incentive_fee_state.sql`
-   (reserved range; confirm against the highest ordinal on disk first).
+9. **Migrations** — add `V_ledger_<next>__incentive_fee_policy.sql` and
+   `V_ledger_<next+1>__incentive_fee_state.sql` at ordinals assigned by `schema-control.py new-migration`
+   (see the §7 ordinal correction).
 10. **Postgres store** — implement the new methods in `PostgresLedgerJournalStore.cs` with tenant stamping
     and transactional roll-forward (`expectedVersion`); store tests 23.
 11. **Orchestration service** — implement `IIncentiveFeeStateService` (`EvaluatePeriodAsync` pure preview,

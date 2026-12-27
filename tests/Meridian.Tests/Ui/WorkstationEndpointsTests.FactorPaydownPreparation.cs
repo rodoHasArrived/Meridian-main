@@ -334,6 +334,8 @@ public sealed partial class WorkstationEndpointsTests
         var ownerId = Guid.NewGuid();
         books.GetBookAsync(lot.LedgerBookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(lot.LedgerBookId,
             "fund-alpha", ownerId, FundStructureNodeKindDto.Fund, "GAAP", "USD", now, now, AccountingBasis: AccountingBasisKindDto.Gaap));
+        books.GetBookAsOfAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(call => books.GetBookAsync(call.ArgAt<Guid>(0), call.ArgAt<CancellationToken>(2)));
         periods.GetPeriodAsync(request.PeriodId, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(
             request.PeriodId, request.LedgerBookId, 2026, 6, "June", new(2026, 6, 1), new(2026, 6, 30), "Open", now, null, 1));
         var empty = JsonSerializer.SerializeToElement(new { });
@@ -358,8 +360,13 @@ public sealed partial class WorkstationEndpointsTests
             services.AddSingleton(Periods);
             services.AddSingleton(Service);
             var configuration = Substitute.For<IAccountingConfigurationService>();
-            var chart = new[] { "Assets:Cash", "Assets:Investment", "Income:Realized Gain", "Expense:Realized Loss" }
-                .Select(path => new ChartOfAccountsNodeDto(path, path, path, "Asset")).ToArray();
+            ChartOfAccountsNodeDto[] chart =
+            [
+                new("Assets:Cash", "Assets:Cash", "Assets:Cash", "Asset"),
+                new("Assets:Investment", "Assets:Investment", "Assets:Investment", "Asset"),
+                new("Income:Realized Gain", "Income:Realized Gain", "Income:Realized Gain", "Revenue"),
+                new("Expense:Realized Loss", "Expense:Realized Loss", "Expense:Realized Loss", "Expense")
+            ];
             configuration.GetWorkspaceAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>(), Arg.Any<string?>(), Arg.Any<string?>())
                 .Returns(new AccountingConfigurationWorkspaceDto(Request.FundProfileId, Request.LedgerBookId,
                     AccountingConfigurationStatusDto.Draft, "test", DateTimeOffset.UtcNow, [], chart, [], [], [], []));

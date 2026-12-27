@@ -56,7 +56,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         twice.Entry.Metadata.Tags.Should().BeEquivalentTo(normalized.Entry.Metadata.Tags);
         var retained = new List<LedgerJournalEntryRecord> { ToRecord(normalized) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("replay must not append"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         (await target.PostAsync(original)).WasAppended.Should().BeFalse();
         var differentActor = () => target.PostAsync(original with
         {

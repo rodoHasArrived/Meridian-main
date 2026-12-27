@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Json;
+using Meridian.Contracts.Api;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Services;
 
@@ -12,7 +14,7 @@ namespace Meridian.Wpf.Tests.Services;
 public sealed class RetentionAssuranceServiceTests
 {
     [Fact]
-    public async Task OfflineCleanup_SharedRootRetainsAgedEvidenceAndOnlyDeletesRecognizedMarketData()
+    public async Task OfflineCleanup_SharedRootPlansOnlyRecognizedMarketDataAndPreservesEveryFile()
     {
         var root = Path.Combine(Path.GetTempPath(), "meridian-offline-retention-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -36,16 +38,20 @@ public sealed class RetentionAssuranceServiceTests
                 File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddYears(-2));
             }
             using var api = new ApiClientService(new OfflineClientFactory());
-            var service = new RetentionAssuranceService(api);
+            var service = new RetentionAssuranceService(api, Path.Combine(root, "desktop-settings"));
 
             var dryRun = await service.PerformDryRunAsync(new RetentionPolicy(), root);
 
             dryRun.Errors.Should().BeEmpty();
             dryRun.FilesToDelete.Should().ContainSingle().Which.Path.Should().Be(market);
             dryRun.SkippedFiles.Select(file => file.Path).Should().BeEquivalentTo(retained);
+            dryRun.HasHostPreview.Should().BeFalse();
+            dryRun.CleanupBlockedReason.Should().Contain("planning only");
             var report = await service.ExecuteRetentionCleanupAsync(dryRun, verifyChecksums: true);
-            report.Status.Should().Be(CleanupStatus.Success);
-            File.Exists(market).Should().BeFalse();
+            report.Status.Should().Be(CleanupStatus.Failed);
+            report.DeletedFiles.Should().BeEmpty();
+            service.AuditReports.Should().ContainSingle().Which.Should().BeSameAs(report);
+            (await File.ReadAllTextAsync(market)).Should().Be("retained financial evidence");
             foreach (var path in retained)
                 (await File.ReadAllTextAsync(path)).Should().Be("retained financial evidence");
         }
@@ -71,7 +77,7 @@ public sealed class RetentionAssuranceServiceTests
             await File.WriteAllTextAsync(file, "market payload");
             File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddYears(-2));
             using var api = new ApiClientService(new OfflineClientFactory());
-            var service = new RetentionAssuranceService(api);
+            var service = new RetentionAssuranceService(api, Path.Combine(root, "desktop-settings"));
 
             var result = await service.PerformDryRunAsync(new RetentionPolicy(), root);
 
@@ -86,6 +92,141 @@ public sealed class RetentionAssuranceServiceTests
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("~415F42_Trade_2020-01-01.jsonl", "A_B")]
+    [InlineData("~415F42/Trade/2020-01-01.jsonl", "A_B")]
+    [InlineData("Trade/Quote/2020-01-01.jsonl", "QUOTE")]
+    public async Task AmbiguousDesktopIdentity_NeverStagesAFileThatCouldBeUnderALegacyHold(string path, string held)
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-ambiguous-");
+        try
+        {
+            var settings = root.CreateSubdirectory("settings");
+            await File.WriteAllTextAsync(Path.Combine(settings.FullName, "retention-settings.json"),
+                System.Text.Json.JsonSerializer.Serialize(new { legalHolds = new[] { new { symbols = new[] { held } } } }));
+            var market = Path.Combine(root.FullName, path.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(market)!);
+            await File.WriteAllTextAsync(market, "91.000125");
+            File.SetLastWriteTimeUtc(market, DateTime.UtcNow.AddYears(-2));
+
+            using var host = new ScopedHost();
+            using var api = new ApiClientService(host);
+            var service = new RetentionAssuranceService(api, settings.FullName);
+            await service.LoadConfigurationAsync();
+            service.GetSymbolsUnderLegalHold().Should().Contain(held);
+            var preview = await service.PerformDryRunAsync(new RetentionPolicy { CompressBeforeDelete = false }, root.FullName);
+
+            preview.Errors.Should().BeEmpty();
+            preview.FilesToDelete.Should().BeEmpty();
+            preview.SkippedFiles.Should().Contain(f => f.Path == market);
+            preview.HasHostPreview.Should().BeFalse();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("unchanged", CleanupStatus.Success, 1)]
+    [InlineData("desktop-settings", CleanupStatus.Failed, 0)]
+    [InlineData("host-hold", CleanupStatus.Failed, 0)]
+    public async Task Cleanup_UsesOnlyTheReviewedHostRequest_AndHonoursLateChanges(
+        string change, CleanupStatus status, int requests)
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-desktop-scope-");
+        try
+        {
+            var market = Path.Combine(root.FullName, "SPY_Trade_2020-01-01.jsonl");
+            var settings = root.CreateSubdirectory("settings");
+            await File.WriteAllTextAsync(market, "91.000125");
+            File.SetLastWriteTimeUtc(market, DateTime.UtcNow.AddYears(-2));
+
+            using var host = new ScopedHost();
+            using var api = new ApiClientService(host);
+            var service = new RetentionAssuranceService(api, settings.FullName);
+            var preview = await service.PerformDryRunAsync(new RetentionPolicy { CompressBeforeDelete = false }, root.FullName);
+            preview.HasHostPreview.Should().BeTrue();
+            host.Executions.Should().Be(0);
+
+            if (change == "desktop-settings")
+                await File.WriteAllTextAsync(Path.Combine(settings.FullName, "retention-settings.json"), "{}");
+            if (change == "host-hold")
+                host.Held = true;
+
+            var report = await service.ExecuteRetentionCleanupAsync(preview, verifyChecksums: false, currentRoot: root.FullName);
+            report.Status.Should().Be(status);
+            host.Executions.Should().Be(requests);
+            report.DeletedFiles.Should().HaveCount(requests);
+            if (requests > 0)
+            {
+                report.HostReceiptId.Should().Be("receipt");
+                report.ChecksumVerification!.VerifiedFiles.Should().ContainSingle();
+            }
+            (await File.ReadAllTextAsync(market)).Should().Be("91.000125", "only the real host may remove a file");
+            Directory.GetFiles(Path.Combine(settings.FullName, "RetentionAudits")).Should().ContainSingle();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DesktopHold_CamelCaseSettingsRemainProtectedUntilExplicitRelease()
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-desktop-holds-");
+        try
+        {
+            var settings = root.CreateSubdirectory("settings");
+            await File.WriteAllTextAsync(Path.Combine(settings.FullName, "retention-settings.json"),
+                """{"legalHolds":[{"id":"keep","isActive":true,"symbols":["SPY"],"expiresAt":"2000-01-01T00:00:00Z"}]}""");
+            var market = Path.Combine(root.FullName, "SPY_Trade_2020-01-01.jsonl");
+            await File.WriteAllTextAsync(market, "91.000125");
+            File.SetLastWriteTimeUtc(market, DateTime.UtcNow.AddYears(-2));
+            using var host = new ScopedHost();
+            using var api = new ApiClientService(host);
+            var service = new RetentionAssuranceService(api, settings.FullName);
+            await service.LoadConfigurationAsync();
+            var preview = await service.PerformDryRunAsync(new RetentionPolicy { CompressBeforeDelete = false }, root.FullName);
+            preview.Errors.Should().BeEmpty();
+            preview.FilesToDelete.Should().BeEmpty();
+            preview.SkippedFiles.Should().Contain(f => f.Path == market && f.Reason == "Legal hold active");
+            host.Executions.Should().Be(0);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private sealed class ScopedHost : HttpMessageHandler, IHttpClientFactory
+    {
+        public bool Held { get; set; }
+        public int Executions { get; private set; }
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == UiApiRoutes.StorageLifecycleHolds)
+            {
+                var register = new HostPreservationHoldRegister();
+                if (Held)
+                    register.Holds.Add(new HostPreservationHold { HoldId = "hold", Symbols = ["SPY"] });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(register) };
+            }
+
+            var selection = await request.Content!.ReadFromJsonAsync<RetentionScopeRequest>(cancellationToken);
+            var file = selection!.Files.Single();
+            var execute = request.RequestUri!.AbsolutePath == UiApiRoutes.StorageLifecycleScopeExecute;
+            if (execute)
+                Executions++;
+            var data = new RetentionScopeResponse(execute ? null : "temporary", execute ? "receipt" : null,
+                [new(file.RelativePath, execute ? "Deleted" : "Eligible", null)]);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(data) };
         }
     }
 

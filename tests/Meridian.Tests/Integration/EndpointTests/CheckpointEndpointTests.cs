@@ -11,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Meridian.Contracts.Backfill;
 using Meridian.Storage.Backfill;
-using BackfillCoordinator = Meridian.Ui.Shared.Services.BackfillCoordinator;
 
 namespace Meridian.Tests.Integration.EndpointTests;
 
@@ -376,14 +375,8 @@ public sealed class CheckpointEndpointTests : IClassFixture<EndpointTestFixture>
     private void SetCoordinatorLastRun(BackfillResult? result)
     {
         var backfill = _fixture.Services.GetRequiredService<BackfillCoordinator>();
-        var coreField = typeof(BackfillCoordinator).GetField("_core", BindingFlags.Instance | BindingFlags.NonPublic);
-        coreField.Should().NotBeNull();
-
-        var core = coreField!.GetValue(backfill);
-        core.Should().NotBeNull();
-
-        var lastRunField = core!.GetType().GetField("_lastRun", BindingFlags.Instance | BindingFlags.NonPublic);
+        var lastRunField = typeof(BackfillCoordinator).GetField("_lastRun", BindingFlags.Instance | BindingFlags.NonPublic);
         lastRunField.Should().NotBeNull();
-        lastRunField!.SetValue(core, result);
+        lastRunField!.SetValue(backfill, result);
     }
 }

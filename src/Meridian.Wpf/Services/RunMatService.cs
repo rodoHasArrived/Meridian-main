@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Meridian.ProcessIsolation;
 
 namespace Meridian.Wpf.Services;
 
@@ -238,10 +239,9 @@ public sealed class RunMatService
                 RedirectStandardError = true,
                 CreateNoWindow = true
             };
-            startInfo.Environment["MDC_RUNMAT_HOST"] = "Meridian";
 
-            using var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-            if (!process.Start())
+            using var process = WorkerProcessLauncher.Start(startInfo);
+            if (process is null)
             {
                 return RunMatExecutionResult.Failure("Failed to start the RunMat process.", scriptPath, workingDirectory, resolvedExecutablePath);
             }

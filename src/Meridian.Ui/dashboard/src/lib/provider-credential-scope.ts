@@ -66,7 +66,7 @@ const providerFamilyAliases = new Map<string, string>([
   ["qbo-fixture", "quickbooks-fixture"]
 ]);
 
-function canonicalCredentialProviderFamily(value: string | null | undefined): string {
+export function canonicalCredentialProviderFamily(value: string | null | undefined): string {
   const normalized = value?.trim().toLowerCase() ?? "";
   return providerFamilyAliases.get(normalized) ?? normalized;
 }
@@ -86,4 +86,17 @@ export function ownedCredentialConnections(rows: ProviderRoutingConnection[], pr
 
 export function credentialOwnershipKey(row: ProviderRoutingConnection): string {
   return JSON.stringify([row.providerFamilyId, row.connectionId, row.tenantId, row.externalAccountId, row.credentialEnvironment]);
+}
+export function supportsProviderDraft(providerId: string) {
+  return ["alpaca", "polygon", "tiingo", "finnhub"].includes(providerId.toLowerCase());
+}
+
+/** Providers whose account number the server can look up from credentials. */
+export function supportsAccountLookup(providerId: string) {
+  return canonicalCredentialProviderFamily(providerId) === "alpaca";
+}
+
+/** Providers Meridian reads brokerage accounts from. */
+export function hasBrokerageAccounts(providerId: string) {
+  return ["alpaca", "ibkr", "robinhood"].includes(canonicalCredentialProviderFamily(providerId));
 }

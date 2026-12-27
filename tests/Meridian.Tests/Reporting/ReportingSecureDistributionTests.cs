@@ -11,7 +11,7 @@ using Meridian.Ui.Shared.Services;
 
 namespace Meridian.Tests.Reporting;
 
-public sealed class ReportingSecureDistributionTests
+public sealed partial class ReportingSecureDistributionTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 7, 14, 16, 0, 0, TimeSpan.Zero);
 
@@ -471,6 +471,94 @@ public sealed class ReportingSecureDistributionTests
 
         await conflictingReplay.Should().ThrowAsync<InvalidDataException>()
             .WithMessage("*different immutable content*");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispatcher_ValidatesTheWinnerOfAConcurrentQueueInsert(bool changed)
+    {
+        var clock = new MutableTimeProvider(FixedNow);
+        var store = new InMemoryDeliveryStore
+        {
+            ConcurrentInsert = job => job with
+            {
+                JobId = "job-inserted-first",
+                Payload = changed ? job.Payload with { Destination = "different@example.test" } : job.Payload
+            }
+        };
+        var dispatcher = CreateDispatcher(store, [new SecurePortalReportingDeliveryTransport(clock)], clock);
+        var queue = () => dispatcher.QueueAsync(BuildQueueRequest("secure-portal"));
+        if (changed)
+            await queue.Should().ThrowAsync<InvalidOperationException>().WithMessage("*idempotency key*");
+        else
+            (await queue()).JobId.Should().Be("job-inserted-first");
+        store.Count.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("EXPIRED")]
+    [InlineData("REVOKED")]
+    [InlineData("ARTIFACT_MISMATCH")]
+    public async Task Dispatcher_RestartRechecksTheReleaseWithoutLosingApprovalOrAttempts(string rejection)
+    {
+        var clock = new MutableTimeProvider(FixedNow);
+        var store = new InMemoryDeliveryStore();
+        var transport = new SequencedTransport("relay",
+            ReportingDeliveryTransportResult.TransientFailure("HTTP_503"),
+            ReportingDeliveryTransportResult.Sent("ACCEPTED"));
+        var firstHost = CreateDispatcher(store, [transport], clock);
+        var request = BuildQueueRequest("relay");
+        var queued = await firstHost.QueueAsync(request);
+        var retry = (await firstHost.DispatchDueAsync("initial")).Single();
+        retry.State.Should().Be(ReportingDeliveryState.RetryScheduled);
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        var restarted = CreateDispatcher(store, [transport], clock,
+            new StaticReleaseAuthorizationVerifier(false, rejection));
+        var refused = (await restarted.DispatchDueAsync("after-restart")).Single();
+        refused.State.Should().Be(ReportingDeliveryState.Failed);
+        refused.LastErrorCode.Should().Be("RELEASE_" + rejection);
+        refused.IdempotencyKey.Should().Be(queued.IdempotencyKey);
+        refused.ReleaseAuthorization.Should().BeEquivalentTo(queued.ReleaseAuthorization);
+        refused.Receipts.Should().HaveCount(2);
+        refused.Receipts.First().Should().BeEquivalentTo(retry.Receipts.Single());
+        (await restarted.DispatchDueAsync("repeat")).Should().BeEmpty();
+        transport.CallCount.Should().Be(1);
+        store.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Dispatcher_ExpiredLeaseIsReclaimedWithoutASecondDistribution()
+    {
+        var clock = new MutableTimeProvider(FixedNow);
+        var store = new InMemoryDeliveryStore();
+        var transport = new SequencedTransport("relay", ReportingDeliveryTransportResult.Sent("ACCEPTED"));
+        var request = BuildQueueRequest("relay");
+        var host = CreateDispatcher(store, [transport], clock);
+        var queued = await host.QueueAsync(request);
+        var delayed = CreateDispatcher(store, [transport], clock, new SlowVerification(clock));
+        (await delayed.DispatchDueAsync("delayed")).Should().BeEmpty();
+        transport.CallCount.Should().Be(0);
+
+        var restarted = CreateDispatcher(store, [transport], clock);
+        var delivered = (await restarted.DispatchDueAsync("restarted")).Single();
+        delivered.JobId.Should().Be(queued.JobId);
+        delivered.Receipts.Should().ContainSingle();
+        var replay = await restarted.QueueAsync(request);
+        replay.Should().BeEquivalentTo(delivered);
+        (await restarted.DispatchDueAsync("repeat")).Should().BeEmpty();
+        transport.CallCount.Should().Be(1);
+    }
+
+    private sealed class SlowVerification(MutableTimeProvider clock) : IReportingReleaseAuthorizationVerifier
+    {
+        public Task<ReportingReleaseAuthorizationResult> VerifyAsync(
+            ReportingDeliveryReleaseAuthorization authorization, CancellationToken ct = default)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            return Task.FromResult(new ReportingReleaseAuthorizationResult(true, "VERIFIED"));
+        }
     }
 
     [Fact]
@@ -1460,19 +1548,20 @@ public sealed class ReportingSecureDistributionTests
             }
         }
 
-        public Task<bool> TryCreateAsync(ReportingAccessGrantRecord grant, CancellationToken ct = default)
+        public Func<Task>? AfterGrantCreated { get; init; }
+
+        public async Task<bool> TryCreateAsync(ReportingAccessGrantRecord grant, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
             lock (_gate)
             {
-                if (_records.ContainsKey(grant.GrantId))
-                {
-                    return Task.FromResult(false);
-                }
-
-                _records.Add(grant.GrantId, grant);
-                return Task.FromResult(true);
+                if (!_records.TryAdd(grant.GrantId, grant))
+                    return false;
             }
+
+            if (AfterGrantCreated is not null)
+                await AfterGrantCreated();
+            return true;
         }
 
         public Task<bool> TryUpdateAsync(
@@ -1599,6 +1688,7 @@ public sealed class ReportingSecureDistributionTests
             }
         }
 
+        public Func<ReportingDeliveryJobRecord, ReportingDeliveryJobRecord>? ConcurrentInsert { get; init; }
         public bool FailNextUpdate { get; set; }
 
         public Task<ReportingDeliveryJobRecord?> GetAsync(string jobId, CancellationToken ct = default)
@@ -1662,6 +1752,12 @@ public sealed class ReportingSecureDistributionTests
                     return Task.FromResult(false);
                 }
 
+                if (ConcurrentInsert is not null)
+                {
+                    var winner = ConcurrentInsert(job);
+                    _jobs.Add(winner.JobId, winner);
+                    return Task.FromResult(false);
+                }
                 _jobs.Add(job.JobId, job);
                 return Task.FromResult(true);
             }

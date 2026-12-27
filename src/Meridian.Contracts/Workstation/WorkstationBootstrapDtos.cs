@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
@@ -21,8 +22,26 @@ public sealed record WorkstationMetricCard(
     string Id,
     string Label,
     string Value,
-    string Delta = "0%",
-    string Tone = "default");
+    string Delta = "",
+    string Tone = "default",
+    string? ComparisonPeriod = null,
+    string? Basis = null,
+    string? AsOf = null,
+    string? Source = null,
+    NumberPassportReferenceDto? NumberPassport = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<WorkstationMetricHistoryPointDto>? History = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HistoryBasis = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkstationFinancialValueDto? FinancialValue = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AmountPassportReferenceDto? AmountPassport { get; init; }
+}
+
+/// <summary>
+/// One point of a metric's history, oldest first. <see cref="Value"/> is null when the retained source
+/// cannot establish the figure for that date; a consumer shows a gap, never an interpolated value.
+/// </summary>
+public sealed record WorkstationMetricHistoryPointDto(DateOnly Date, decimal? Value);
 /// <summary>
 /// Shared drill-in links attached to strategy, trading, and accounting run records.
 /// </summary>
@@ -89,7 +108,21 @@ public sealed record WorkstationStrategyRunCard(
     decimal? FinalEquity,
     WorkstationSecurityCoveragePayload SecurityCoverage,
     WorkstationRunDrillInLinks DrillIn,
-    BiasDisclosureDto? BiasDisclosure = null);
+    BiasDisclosureDto? BiasDisclosure = null,
+    decimal? MaxDrawdown = null,
+    IReadOnlyList<decimal>? TrendValues = null,
+    IReadOnlyList<string>? TrendDates = null,
+    string? SearchText = null)
+{
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SharpeMethodology { get; init; }
+
+    /// <summary>One of <see cref="StrategyRunReproducibility"/> for a backtest; null for paper and live runs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reproducibility { get; init; }
+}
 
 public sealed record WorkstationModeComparisonRun(
     string RunId,
@@ -97,7 +130,11 @@ public sealed record WorkstationModeComparisonRun(
     string Status,
     decimal? NetPnl,
     decimal? TotalReturn,
-    WorkstationRunDrillInLinks DrillIn);
+    WorkstationRunDrillInLinks DrillIn)
+{
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+}
 
 /// <summary>
 /// Minimal run digest attached to session and strategy payloads.
@@ -303,7 +340,8 @@ public sealed record WorkstationPlotToolPayload(
     WorkstationPlotToolStatisticsPayload Statistics,
     IReadOnlyList<WorkstationPlotToolStudyPayload> Studies,
     IReadOnlyList<WorkstationPlotToolTabState> Tabs,
-    string ActiveView = "workspace");
+    string ActiveView = "workspace",
+    string AnalyticsEvidenceStatus = "Unavailable");
 
 /// <summary>
 /// Typed payload returned by <c>GET /api/workstation/strategy</c>.
@@ -333,7 +371,17 @@ public sealed record WorkstationTradingPositionRow(
     string DayPnl,
     string UnrealizedPnl,
     string Exposure,
-    MarkFreshnessAssessmentDto? MarkFreshness = null);
+    MarkFreshnessAssessmentDto? MarkFreshness = null,
+    string? MarketValue = null,
+    string? Currency = null,
+    string? Weight = null,
+    string? WeightBasis = null,
+    string? AveragePriceExact = null,
+    string? MarkPriceExact = null,
+    string? UnrealizedPnlExact = null,
+    string? ExposureExact = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkstationFinancialValueDto? QuantityValue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkstationFinancialValueDto? ContractMultiplierValue = null);
 
 /// <summary>
 /// A single open-order row shown in the trading workstation orders table.
@@ -346,7 +394,19 @@ public sealed record WorkstationTradingOrderRow(
     string Quantity,
     string LimitPrice,
     string Status,
-    string SubmittedAt);
+    string SubmittedAt,
+    string? Origin = null);
+
+/// <summary>
+/// Whether the workstation may submit manual orders (tickets and position actions) on the active
+/// routing path, and if not, why. Live manual orders require a reviewed manual-intent authority
+/// contract, which does not exist yet, so the OMS refuses them; the order ticket shows this reason
+/// up front instead of after a refused submission.
+/// </summary>
+public sealed record WorkstationManualOrderEntry(
+    bool Available,
+    string? ReasonCode,
+    string? Reason);
 
 /// <summary>
 /// A single fill row shown in the trading workstation fills table.
@@ -422,7 +482,23 @@ public sealed record WorkstationTradingPayload(
     WorkstationTradingBrokerageState Brokerage,
     TradingOperatorReadinessDto Readiness,
     IReadOnlyList<WorkstationModeComparisonGroup> Comparisons,
-    WorkstationRunDrillInLinks? DrillIn);
+    WorkstationRunDrillInLinks? DrillIn,
+    WorkstationManualOrderEntry? ManualOrderEntry = null,
+    string? ScopedPaperOrderIntentKey = null)
+{
+    /// <summary>True only for an authorized position population, including a verified empty book.
+    /// A missing flag on a legacy payload does not establish availability.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PositionsAvailable { get; init; }
+
+    /// <summary>True only if the order manager supplied a readable order and fill population.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OrdersAvailable { get; init; }
+
+    /// <summary>Authorized account filter applied to each available population. Absent on unscoped reads.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? FundAccountId { get; init; }
+}
 
 // ---------------------------------------------------------------------------
 // /api/workstation/accounting and /api/workstation/reporting (legacy alias: /api/workstation/governance)
@@ -743,7 +819,8 @@ public sealed record WorkstationReportingPayload(
     IReadOnlyList<ReportingStarterKitDto>? StarterKits = null,
     ReportingStarterKitStateDto? StarterKitState = null,
     ReportingDeploymentCapabilityDto? DeploymentCapability = null,
-    IReadOnlyList<WorkstationReportingDeliveryPayload>? CanonicalDeliveries = null);
+    IReadOnlyList<WorkstationReportingDeliveryPayload>? CanonicalDeliveries = null,
+    string? RecordLimitWarning = null);
 
 /// <summary>
 /// Canonical tenant/company reporting history over durable run and delivery authorities.
@@ -779,7 +856,8 @@ public sealed record WorkstationAccountingRunCashFlowPayload(
     decimal CashBalance,
     decimal LedgerCashBalance,
     decimal CashVariance,
-    decimal Financing,
+    /// <summary>The run's financing, or <see langword="null"/> when its financing coverage is unavailable.</summary>
+    decimal? Financing,
     decimal RealizedPnl,
     decimal UnrealizedPnl,
     int JournalEntryCount,
@@ -790,7 +868,11 @@ public sealed record WorkstationAccountingCashFlowSummaryPayload(
     decimal TotalCash,
     decimal TotalLedgerCash,
     decimal NetVariance,
-    decimal TotalFinancing,
+    /// <summary>
+    /// Total financing across the runs, or <see langword="null"/> when any contributing run's
+    /// financing is unavailable: a partial sum would read as a complete total.
+    /// </summary>
+    decimal? TotalFinancing,
     int RunsWithCashSignals,
     int RunsWithCashVariance,
     string Tone,
@@ -931,7 +1013,17 @@ public sealed record WorkstationPortfolioRunRow(
     string Window,
     string LastUpdated,
     string Notes,
-    string? PromotionState);
+    string? PromotionState)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkstationFinancialValueDto? NetPnlValue { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkstationFinancialValueDto? TotalReturnValue { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SharpeMethodology { get; init; }
+}
 
 /// <summary>
 /// Unified payload returned by <c>GET /api/workstation/portfolio</c>.
@@ -944,9 +1036,12 @@ public sealed record WorkstationPortfolioPayload(
     WorkstationTradingRiskState Risk,
     WorkstationTradingBrokerageState Brokerage,
     IReadOnlyList<WorkstationPortfolioRunRow> Runs,
-    WorkstationAccountingCashFlowSummaryPayload? CashFlow);
-
-
+    WorkstationAccountingCashFlowSummaryPayload? CashFlow)
+{
+    /// <summary>Verified account owning the returned book. Omitted for unavailable and whole-book reads.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? FundAccountId { get; init; }
+}
 
 public sealed record WorkstationPortfolioSummaryTelemetry(
     long RefreshLatencyMs,
@@ -1117,7 +1212,10 @@ public sealed record WorkstationDataBackfillRecord(
     string Provider,
     string Status,
     string Progress,
-    string UpdatedAt);
+    string UpdatedAt)
+{
+    public Meridian.Contracts.Operations.ProviderProvenanceReceipt? ProviderProvenance { get; init; }
+}
 
 /// <summary>
 /// Export row returned by the Data workspace bootstrap payload.

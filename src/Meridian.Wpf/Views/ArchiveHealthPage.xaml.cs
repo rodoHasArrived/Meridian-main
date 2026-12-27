@@ -42,6 +42,9 @@ public sealed partial class ArchiveHealthPage : Page
     }
 
     private async void Page_Loaded(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => Page_LoadedCoreAsync(sender, e), nameof(Page_Loaded)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task Page_LoadedCoreAsync(object sender, RoutedEventArgs e)
     {
         SubscribeToHealthEvents();
         await LoadHealthStatusAsync();
@@ -76,8 +79,12 @@ public sealed partial class ArchiveHealthPage : Page
     {
         try
         {
-            var status = await _healthService.GetHealthStatusAsync();
+            var status = await _healthService.GetHealthStatusAsync(ct: ct);
             UpdateHealthDisplay(status);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Navigation away cancelled the load; nothing to report.
         }
         catch (Exception ex)
         {
@@ -92,17 +99,17 @@ public sealed partial class ArchiveHealthPage : Page
         HealthStatusText.Text = status.Status;
         HealthStatusBadge.Background = status.Status switch
         {
-            "Healthy" => new SolidColorBrush(Color.FromRgb(72, 187, 120)),
-            "Warning" => new SolidColorBrush(Color.FromRgb(237, 137, 54)),
-            "Critical" => new SolidColorBrush(Color.FromRgb(245, 101, 101)),
-            _ => new SolidColorBrush(Color.FromRgb(128, 128, 128))
+            "Healthy" => BrushRegistry.Success,
+            "Warning" => BrushRegistry.Warning,
+            "Critical" => BrushRegistry.Error,
+            _ => BrushRegistry.MutedText
         };
 
         var healthColor = status.OverallHealthScore switch
         {
-            >= 90 => new SolidColorBrush(Color.FromRgb(72, 187, 120)),
-            >= 70 => new SolidColorBrush(Color.FromRgb(237, 137, 54)),
-            _ => new SolidColorBrush(Color.FromRgb(245, 101, 101))
+            >= 90 => BrushRegistry.Success,
+            >= 70 => BrushRegistry.Warning,
+            _ => BrushRegistry.Error
         };
         HealthScoreText.Foreground = healthColor;
 
@@ -146,9 +153,9 @@ public sealed partial class ArchiveHealthPage : Page
 
             StorageUsageBar.Foreground = storage.UsedPercent switch
             {
-                >= 95 => new SolidColorBrush(Color.FromRgb(245, 101, 101)),
-                >= 85 => new SolidColorBrush(Color.FromRgb(237, 137, 54)),
-                _ => new SolidColorBrush(Color.FromRgb(72, 187, 120))
+                >= 95 => BrushRegistry.Error,
+                >= 85 => BrushRegistry.Warning,
+                _ => BrushRegistry.Success
             };
         }
 
@@ -191,6 +198,9 @@ public sealed partial class ArchiveHealthPage : Page
     }
 
     private async void VerifyAll_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => VerifyAll_ClickCoreAsync(sender, e), nameof(VerifyAll_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task VerifyAll_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         VerifyAllButton.IsEnabled = false;
         QuickCheckButton.IsEnabled = false;
@@ -241,6 +251,9 @@ public sealed partial class ArchiveHealthPage : Page
     }
 
     private async void QuickCheck_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => QuickCheck_ClickCoreAsync(sender, e), nameof(QuickCheck_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task QuickCheck_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         QuickCheckButton.IsEnabled = false;
         VerificationProgress.Visibility = Visibility.Visible;
@@ -272,10 +285,13 @@ public sealed partial class ArchiveHealthPage : Page
     }
 
     private async void VerifyAuditChain_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => VerifyAuditChain_ClickCoreAsync(sender, e), nameof(VerifyAuditChain_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task VerifyAuditChain_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         VerifyAuditChainButton.IsEnabled = false;
         AuditChainStatusText.Text = "Verifying audit chain...";
-        AuditChainIcon.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(237, 137, 54));
+        AuditChainIcon.Foreground = BrushRegistry.Warning;
 
         try
         {
@@ -284,15 +300,15 @@ public sealed partial class ArchiveHealthPage : Page
             if (result.IsValid)
             {
                 AuditChainStatusText.Text = $"✓ Audit chain valid ({result.EntriesChecked} entries verified)";
-                AuditChainStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(72, 187, 120));
-                AuditChainIcon.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(72, 187, 120));
+                AuditChainStatusText.Foreground = BrushRegistry.Success;
+                AuditChainIcon.Foreground = BrushRegistry.Success;
                 ShowInfoBar("Audit Chain Valid", $"✓ Compliance audit chain is intact. {result.EntriesChecked} entries verified.", isError: false);
             }
             else
             {
                 AuditChainStatusText.Text = $"⚠ TAMPER DETECTED at {result.FirstTamperPath ?? "unknown location"}";
-                AuditChainStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 101, 101));
-                AuditChainIcon.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 101, 101));
+                AuditChainStatusText.Foreground = BrushRegistry.Error;
+                AuditChainIcon.Foreground = BrushRegistry.Error;
                 ShowInfoBar("⚠ COMPLIANCE ALERT: Tampering Detected",
                     $"Audit chain integrity violation detected at: {result.FirstTamperPath ?? "unknown"}. " +
                     $"Detected at: {result.TamperedAt:O}. Immediate investigation required.",
@@ -302,8 +318,8 @@ public sealed partial class ArchiveHealthPage : Page
         catch (Exception ex)
         {
             AuditChainStatusText.Text = $"✗ Verification failed: {ex.Message}";
-            AuditChainStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 101, 101));
-            AuditChainIcon.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 101, 101));
+            AuditChainStatusText.Foreground = BrushRegistry.Error;
+            AuditChainIcon.Foreground = BrushRegistry.Error;
             ShowInfoBar("Audit Chain Verification Failed", ex.Message, isError: true);
         }
         finally
@@ -313,11 +329,17 @@ public sealed partial class ArchiveHealthPage : Page
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => Refresh_ClickCoreAsync(sender, e), nameof(Refresh_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task Refresh_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         await LoadHealthStatusAsync();
     }
 
     private async void ResolveIssue_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => ResolveIssue_ClickCoreAsync(sender, e), nameof(ResolveIssue_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task ResolveIssue_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (sender is Button button && button.DataContext is IssueDisplayItem item)
         {
@@ -334,6 +356,9 @@ public sealed partial class ArchiveHealthPage : Page
     }
 
     private async void GenerateDictionary_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => GenerateDictionary_ClickCoreAsync(sender, e), nameof(GenerateDictionary_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task GenerateDictionary_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         GenerateDictionaryButton.IsEnabled = false;
 
@@ -414,11 +439,11 @@ public sealed partial class ArchiveHealthPage : Page
     {
         StatusInfoBar.Visibility = Visibility.Visible;
         StatusInfoBar.Background = isError
-            ? new SolidColorBrush(Color.FromArgb(40, 245, 101, 101))
-            : new SolidColorBrush(Color.FromArgb(40, 72, 187, 120));
+            ? BrushRegistry.ErrorBackground
+            : BrushRegistry.SuccessBackground;
         StatusIcon.Foreground = isError
-            ? new SolidColorBrush(Color.FromRgb(245, 101, 101))
-            : new SolidColorBrush(Color.FromRgb(72, 187, 120));
+            ? BrushRegistry.Error
+            : BrushRegistry.Success;
         StatusIcon.Text = isError ? "\uE7BA" : "\uE73E";
         StatusTitle.Text = title;
         StatusMessage.Text = message;
@@ -465,9 +490,9 @@ public sealed class IssueDisplayItem
 
     public Brush SeverityColor => Severity switch
     {
-        "Critical" => new SolidColorBrush(Color.FromRgb(245, 101, 101)),
-        "Warning" => new SolidColorBrush(Color.FromRgb(237, 137, 54)),
-        _ => new SolidColorBrush(Color.FromRgb(128, 128, 128))
+        "Critical" => BrushRegistry.Error,
+        "Warning" => BrushRegistry.Warning,
+        _ => BrushRegistry.MutedText
     };
 
     public Visibility IsAutoFixableVisibility => IsAutoFixable ? Visibility.Visible : Visibility.Collapsed;

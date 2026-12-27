@@ -47,6 +47,7 @@ export interface ContractualCashFlowRequest {
   prepayments?: CashFlowPrepaymentAssumption[] | null;
   curvePins?: CashFlowCurvePin[] | null;
   engineVersion?: string;
+  calculationProfile?: "vanilla-irs-v1" | null;
 }
 
 export interface CashFlowCalculationBlocker {
@@ -63,6 +64,19 @@ export interface CashFlowExerciseEligibility {
   style: ExerciseStyle;
   dates: string[];
   businessDayCalendarId: string | null;
+}
+
+/** The retained call or put entry an eligibility window came from; `startDate` is its identity. */
+export interface ContractualExerciseEntry {
+  side: ExerciseSide;
+  startDate: string;
+  streamId: string;
+  cleanPrice: BondDecimal | null;
+  makeWhole?: unknown;
+  partialRedemption?: string | null;
+  minimumNoticeDays?: number | null;
+  maximumNoticeDays?: number | null;
+  noticeDayType?: string | null;
 }
 
 export interface CashFlowExerciseCalculation {
@@ -91,7 +105,7 @@ export interface ContractualCashFlowEvent {
   redemptionPremium: BondDecimal;
   prepaymentPenalty: BondDecimal;
   closingBalance: BondDecimal;
-  direction: "Receive" | "Pay";
+  direction: "Receive" | "Pay" | 0 | 1;
   netCash?: BondDecimal;
 }
 
@@ -111,6 +125,11 @@ export interface ContractualCashFlowEvidence {
 }
 
 export interface ContractualCashFlowResult {
+  /** Selected fields of the authoritative contract returned with calculated results. */
+  resolvedContract?: {
+    streams: Array<{ streamId: string; prepaymentAllowed: boolean }>;
+    exercises?: ContractualExerciseEntry[] | null;
+  } | null;
   events: ContractualCashFlowEvent[];
   exerciseEligibility: CashFlowExerciseEligibility[];
   exerciseCalculations: CashFlowExerciseCalculation[];
@@ -131,7 +150,66 @@ export interface ContractualCashFlowRun {
   actor: string;
 }
 
+/**
+ * One retained run of a subject as the server lists it, read from the retained packet. An unverifiable
+ * packet carries only its identity and failure; nothing is recalculated against current terms.
+ */
+export interface ContractualCashFlowRunSummary {
+  runId: string;
+  verified: boolean;
+  verificationFailure: string | null;
+  recordedAt?: string | null;
+  actor?: string | null;
+  valuationDate?: string | null;
+  knowledgeCutoff?: string | null;
+  horizon?: string | null;
+  rateScenario?: RateScenario | null;
+  calculationProfile?: string | null;
+  hypotheticalContract?: boolean | null;
+  exerciseCount?: number | null;
+  prepaymentCount?: number | null;
+  curvePinCount?: number | null;
+  currency?: string | null;
+  eventCount?: number | null;
+  /** Signed sum of retained net cash (receive positive, pay negative) in `currency`. */
+  totalNetCash?: BondDecimal | null;
+  outputHash?: string | null;
+  sourceTermsHash?: string | null;
+  sourceVersion?: string | null;
+}
+
 export interface CreateContractualCashFlowRunRequest {
   runId: string;
   projection: ContractualCashFlowRequest;
+}
+
+export interface CashFlowDateDelta {
+  date: string;
+  streamId: string;
+  leftNetCash: BondDecimal;
+  rightNetCash: BondDecimal;
+  delta: BondDecimal;
+}
+
+export interface CashFlowBlockerDelta {
+  side: "LeftOnly" | "RightOnly";
+  code: string;
+  message: string;
+  streamId: string | null;
+}
+
+/** Pure read over two retained packets of the same subject; nothing is recalculated against current terms. */
+export interface ContractualCashFlowRunComparison {
+  subjectKind: ContractualCashFlowSubjectKind;
+  subjectId: string;
+  leftRunId: string;
+  rightRunId: string;
+  leftReplayVerified: boolean;
+  rightReplayVerified: boolean;
+  sameRequest: boolean;
+  leftOutputHash: string;
+  rightOutputHash: string;
+  cashDeltas: CashFlowDateDelta[];
+  blockerDeltas: CashFlowBlockerDelta[];
+  totalDelta: BondDecimal;
 }

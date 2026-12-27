@@ -213,12 +213,20 @@ public sealed class ApiKeyMiddleware
 }
 
 /// <summary>
-/// Per-API-key rate limiting middleware.
-/// Tracks request counts per API key using a sliding window and returns 429 when exceeded.
+/// Per-caller rate limiting middleware for /api/* requests.
+/// Counts requests in a one-minute window and returns 429 when the caller's budget is exceeded.
+/// Signed-in users have their own budgets; API keys and unauthenticated addresses keep the smaller one.
 /// </summary>
 public sealed class ApiKeyRateLimitMiddleware
 {
     private const int MaxRequestsPerMinute = 120;
+
+    /// <summary>
+    /// Reads allowed per signed-in user. One workstation page load issues about 60 reads, so the
+    /// general budget is spent after two pages, or by two people behind the same address.
+    /// </summary>
+    private const int MaxSessionReadsPerMinute = 600;
+
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
     private const int CleanupThreshold = 1000;
@@ -251,10 +259,7 @@ public sealed class ApiKeyRateLimitMiddleware
             return;
         }
 
-        // Partition by API key if present, otherwise by IP
-        var partitionKey = context.Items.TryGetValue(ApiKeyMiddleware.ApiKeyRateLimitKey, out var apiKey) && apiKey is string key
-            ? $"key:{key}"
-            : $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+        var (partitionKey, limit) = ResolveBudget(context, path);
 
         var entry = _clients.GetOrAdd(partitionKey, _ => new RateLimitEntry());
 
@@ -273,9 +278,9 @@ public sealed class ApiKeyRateLimitMiddleware
             }
 
             entry.RequestCount++;
-            remaining = Math.Max(0, MaxRequestsPerMinute - entry.RequestCount);
+            remaining = Math.Max(0, limit - entry.RequestCount);
 
-            if (entry.RequestCount > MaxRequestsPerMinute)
+            if (entry.RequestCount > limit)
             {
                 retryAfter = (int)(Window - (now - entry.WindowStart)).TotalSeconds + 1;
                 rateLimited = true;
@@ -285,13 +290,13 @@ public sealed class ApiKeyRateLimitMiddleware
         if (rateLimited)
         {
             context.Response.Headers["Retry-After"] = retryAfter.ToString();
-            context.Response.Headers["X-RateLimit-Limit"] = MaxRequestsPerMinute.ToString();
+            context.Response.Headers["X-RateLimit-Limit"] = limit.ToString();
             context.Response.Headers["X-RateLimit-Remaining"] = "0";
 
             await ApiProblemDetails.TooManyRequests(
                     context,
                     retryAfter,
-                    MaxRequestsPerMinute)
+                    limit)
                 .ExecuteAsync(context);
             return;
         }
@@ -299,7 +304,7 @@ public sealed class ApiKeyRateLimitMiddleware
         // Add rate limit headers to successful responses
         context.Response.OnStarting(() =>
         {
-            context.Response.Headers["X-RateLimit-Limit"] = MaxRequestsPerMinute.ToString();
+            context.Response.Headers["X-RateLimit-Limit"] = limit.ToString();
             context.Response.Headers["X-RateLimit-Remaining"] = remaining.ToString();
             return Task.CompletedTask;
         });
@@ -312,6 +317,41 @@ public sealed class ApiKeyRateLimitMiddleware
         }
 
         await _next(context);
+    }
+
+    /// <summary>
+    /// Selects the caller's budget. Only a server-validated session earns the larger read budget:
+    /// an unverified cookie, an anonymous local principal, or an API key never does. Writes are
+    /// counted apart from reads, so browsing cannot use up the budget for saving work.
+    /// </summary>
+    private static (string PartitionKey, int Limit) ResolveBudget(HttpContext context, string path)
+    {
+        if (context.Items.TryGetValue(ApiKeyMiddleware.ApiKeyRateLimitKey, out var apiKey) && apiKey is string key)
+            return ($"key:{key}", MaxRequestsPerMinute);
+
+        var isRead = HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method);
+        if (ResolveSessionUser(context, path, isRead) is { } username)
+        {
+            return isRead
+                ? ($"session-read:{username}", MaxSessionReadsPerMinute)
+                : ($"session-write:{username}", MaxRequestsPerMinute);
+        }
+
+        return ($"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}", MaxRequestsPerMinute);
+    }
+
+    private static string? ResolveSessionUser(HttpContext context, string path, bool isRead)
+    {
+        if (context.User.Identity is { IsAuthenticated: true, AuthenticationType: LoginSessionMiddleware.SessionAuthenticationType } identity)
+            return identity.Name;
+
+        // The session middleware skips /api/auth, yet every page reads the current user from there.
+        // Validate the cookie here for those reads only; sign-in keeps its own per-address limiter.
+        return isRead &&
+               path.StartsWith("/api/auth/", StringComparison.OrdinalIgnoreCase) &&
+               context.Request.Cookies[LoginSessionMiddleware.SessionCookieName] is { Length: > 0 } token
+            ? context.RequestServices.GetService<LoginSessionService>()?.GetSessionProfile(token)?.Username
+            : null;
     }
 
     private void CleanupStaleEntries()

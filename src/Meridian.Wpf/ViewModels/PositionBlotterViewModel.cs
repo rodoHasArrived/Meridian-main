@@ -20,13 +20,13 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
     private const int MaxSelectionPreviewRows = 6;
 
     private static readonly Brush SelectionPositiveBrush =
-        new SolidColorBrush(Color.FromRgb(0x4C, 0xAF, 0x50));
+        BrushRegistry.Success;
 
     private static readonly Brush SelectionNegativeBrush =
-        new SolidColorBrush(Color.FromRgb(0xF4, 0x43, 0x36));
+        BrushRegistry.Error;
 
     private static readonly Brush SelectionNeutralBrush =
-        new SolidColorBrush(Color.FromRgb(0xA4, 0xAE, 0xBE));
+        BrushRegistry.MutedText;
 
     private readonly ApiClientService _apiClient;
     private readonly NavigationService _navigationService;
@@ -847,6 +847,8 @@ public sealed class PositionBlotterViewModel : BindableBase, IDisposable
             ProductDescription = pos.ProductDescription,
             TradeId = pos.TradeId ?? string.Empty,
             UnitPrice = pos.AverageCostBasis,
+            // The source reports zero when it has no mark; show that as "no value", not as 0.00.
+            MarketValue = pos.MarketPrice > 0m ? pos.MarketValue : null,
             Quantity = pos.Quantity,
             Side = pos.Side,
             Status = "Active",

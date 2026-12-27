@@ -34,7 +34,9 @@ public sealed class PrivateCapitalFundEventCommandCenterService : IPrivateCapita
         string? fundProfileId,
         Guid? ledgerBookId,
         string fundEventId,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? tenantId = null,
+        string? companyId = null)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -45,7 +47,7 @@ public sealed class PrivateCapitalFundEventCommandCenterService : IPrivateCapita
         }
 
         var activity = await _manualJournalEntryWorkbenchService
-            .GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct)
+            .GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct, tenantId, companyId)
             .ConfigureAwait(false);
 
         var record = activity.FundEventRecords

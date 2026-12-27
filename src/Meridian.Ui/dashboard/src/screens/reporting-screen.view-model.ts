@@ -5,6 +5,8 @@ import { describeApiError, isAbortError } from "@/lib/api-errors";
 import { ACTIVATION_OUTCOME_KEYS, recordActivationOutcome } from "@/lib/first-run/activation";
 import {
   buildReportingDetailField,
+  publicationEvidenceCoverage,
+  sectionEvidenceCoverage,
   exportStatusToneClass,
   formatBytes
 } from "./reporting-screen.presenters";
@@ -35,6 +37,7 @@ import {
   presentReportingAsOfDate
 } from "@/screens/reporting-screen.schedule-view-model";
 import type { ExportAnalysisResult, GovernanceReportingProfile, GovernanceReportingSummary, ReportWriterAggregateFunction, ReportWriterFilterOperator, ReportingRunStatusProjection, ReportingStarterKit, ReportingStarterSeedSchedule, ReportingTemplateGridMetadata, ReportingTemplateMetadata, ReportingWorkflowChangedLine, ReportingWorkflowEvidenceLink, ReportingWorkflowLineProvenance, ReportingWorkflowRecord } from "@/types";
+import { formatCount, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 
 export type ReportingProfileBadgeTone = "primary" | "success" | "warning" | "muted";
 export type ReportingBadgeVariant = "default" | "success" | "warning" | "outline";
@@ -159,15 +162,6 @@ export function presentReportingRunStatusLabel(
   return reportingRunRequiresPeriodConfirmation(status, asOfDate)
     ? "Period confirmation required"
     : presentReportingStatusLabel(status);
-}
-
-export function resolveReportingRunSeverityStatus(
-  status: string | null | undefined,
-  asOfDate: string | null | undefined
-): string {
-  return reportingRunRequiresPeriodConfirmation(status, asOfDate)
-    ? "ReviewRequired"
-    : status?.trim() || "StatusUnavailable";
 }
 
 export interface ReportingProfileBadge {
@@ -394,6 +388,13 @@ export interface ReportingWriterGridRow {
   sortLabel: string;
   filterSummary: string;
   ariaLabel: string;
+  /** True for a blank grid started in the browser that no saved template backs yet. */
+  isNew?: boolean;
+  /**
+   * Approved template a new grid's preview renders against. The render endpoint needs an
+   * approved template for access checks; the grid itself is always sent inline.
+   */
+  previewHost?: { templateId: string; templateVersion: string } | null;
 }
 
 export interface ReportingRunStatusRow {
@@ -432,6 +433,7 @@ export interface ReportingRunStatusRow {
   hasGeneratedGrids: boolean;
   datasetSourceLabel: string;
   lineageSummary: string;
+  evidenceCoverage: string;
   auditSummary: string;
   failureReason: string | null;
   drilldownLinks: ReportingRunLinkRow[];
@@ -494,6 +496,7 @@ export interface ReportingScheduleRow {
   releaseHandoffs: ReportingScheduledReleaseHandoffRow[];
   canPause: boolean;
   canResume: boolean;
+  canDisable: boolean;
   ariaLabel: string;
 }
 
@@ -644,6 +647,9 @@ export interface ReportingPublicationReviewPanel {
   summaryText: string;
   fields: ReportingDetailField[];
   evidenceSummary: string;
+  publicationScope: string;
+  publicationTime: string;
+  evidenceCoverage: string;
   evidenceLinksLabel: string;
   evidenceLinks: ReportingPublicationEvidenceRow[];
   hasEvidenceLinks: boolean;
@@ -929,7 +935,7 @@ export function useReportingScreenViewModel(
       statusDetail: "Reporting data is unavailable. Check the Reporting workspace API connection.",
       statusBadgeLabel: "Waiting",
       statusBadgeVariant: "outline",
-      nextAction: "—",
+      nextAction: VALUE_STATE_LABELS.unavailable,
       selectedProfile: null,
       packTargets: [],
       hasPackTargets: false,
@@ -939,7 +945,7 @@ export function useReportingScreenViewModel(
       workflowTaskPanel: null,
       loadingState: buildLoadingState(pathname),
       loadingTitle: "Loading Reporting",
-      loadingDetail: "Waiting for governed report-pack and export evidence.",
+      loadingDetail: "Waiting for report-pack and export evidence.",
       exportStatus,
       runningProfileId,
       runExport: runExportCommand,
@@ -1053,7 +1059,7 @@ export function useReportingScreenViewModel(
     hasRows: rows.length > 0,
     rows,
     emptyText:
-      "No export profiles are configured. Add a governed profile to restore reporting evidence.",
+      "No export profiles are configured. Add a profile to restore reporting evidence.",
     listLabel,
     visibleCountLabel,
     workbenchActions: buildWorkbenchActions(selectedProfileData),
@@ -1097,7 +1103,7 @@ export function useReportingScreenViewModel(
     workflowTaskPanel,
     loadingState: buildLoadingState(pathname),
     loadingTitle: "Loading Reporting",
-    loadingDetail: "Waiting for governed report-pack and export evidence.",
+    loadingDetail: "Waiting for report-pack and export evidence.",
     exportStatus,
     runningProfileId,
     runExport: runExportCommand,
@@ -1153,6 +1159,7 @@ export function buildPublicationReviewPanel(records: ReportingWorkflowRecord[] =
   const publication = selected?.publication ?? null;
   const evidenceCount = publication?.evidenceLinks?.length ?? 0;
   const lineProvenance = selected?.lineProvenance ?? [];
+  const { byId, coverage } = publicationEvidenceCoverage(selected);
   const signedOffBy = presentReportingPersonLabel(publication?.signedOffBy, "Signer pending");
   const signedOffRole = presentReportingIdentifier(publication?.signedOffRole, "Role pending");
   const signOffReason = publication?.signOffReason?.trim() || "No sign-off reason retained";
@@ -1185,12 +1192,15 @@ export function buildPublicationReviewPanel(records: ReportingWorkflowRecord[] =
       buildReportingDetailField("Line provenance", String(lineProvenance.length), lineProvenance.length > 0 ? "success" : "muted")
     ],
     evidenceSummary: `${evidenceCount} evidence link${evidenceCount === 1 ? "" : "s"} / ${lineProvenance.length} provenance line${lineProvenance.length === 1 ? "" : "s"}`,
+    publicationScope: selected ? `${selected.fundProfileId} · ${selected.fundAccountId} · ${selected.period} · v${selected.version}` : "Unavailable",
+    publicationTime: publication?.signedOffAt ? `Signed off ${formatTimestamp(publicationTime)}` : "Sign-off time unavailable",
+    evidenceCoverage: coverage,
     evidenceLinksLabel: "Publication evidence links",
     evidenceLinks: (publication?.evidenceLinks ?? []).map(buildPublicationEvidenceRow),
     hasEvidenceLinks: evidenceCount > 0,
     evidenceLinksEmptyText: "No retained publication evidence links are attached to the selected publication.",
     lineProvenanceLabel: "Report-line provenance drill-through",
-    lineProvenanceRows: lineProvenance.map((line, index) => buildLineProvenanceRow(line, publication?.evidenceLinks ?? [], index)),
+    lineProvenanceRows: lineProvenance.map((line, index) => buildLineProvenanceRow(line, byId, index)),
     hasLineProvenance: lineProvenance.length > 0,
     lineProvenanceEmptyText: "No retained report-line provenance is attached to the selected publication."
   };
@@ -1214,7 +1224,7 @@ function buildRestatementChangedLineRow(line: ReportingWorkflowChangedLine, inde
   return {
     id: `${line.lineKey || "line"}-${index}`,
     lineKey: line.lineKey,
-    valueBridge: `${line.previousValue} -> ${line.currentValue}`,
+    valueBridge: `${line.previousValue} → ${line.currentValue}`,
     evidenceLabel: `${evidenceCount} evidence link${evidenceCount === 1 ? "" : "s"}`,
     evidenceHref: firstEvidence?.route ?? null,
     ariaLabel: `${line.lineKey} changed from ${line.previousValue} to ${line.currentValue} with ${evidenceCount} evidence link${evidenceCount === 1 ? "" : "s"}`
@@ -1223,10 +1233,10 @@ function buildRestatementChangedLineRow(line: ReportingWorkflowChangedLine, inde
 
 function buildLineProvenanceRow(
   line: ReportingWorkflowLineProvenance,
-  publicationEvidenceLinks: ReportingWorkflowEvidenceLink[],
+  publicationEvidenceLinks: ReadonlyMap<string, ReportingWorkflowEvidenceLink | null>,
   index: number
 ): ReportingLineProvenanceRow {
-  const evidence = publicationEvidenceLinks.find((link) => link.evidenceId === line.evidenceId) ?? null;
+  const evidence = line.evidenceId ? publicationEvidenceLinks.get(line.evidenceId) : null;
   const explorerLabel = formatFinancialRecordExplorerLabel(line.financialRecordExplorerId);
   const sourceLabel = [
     line.sourceKind,
@@ -1240,7 +1250,7 @@ function buildLineProvenanceRow(
     lineKey: line.lineKey,
     sourceLabel,
     valueLabel: line.reportValue ? `value ${line.reportValue}` : "No report value",
-    evidenceLabel: evidence?.label ?? line.evidenceId ?? "No retained evidence",
+    evidenceLabel: evidence?.label ?? (line.evidenceId ? "Evidence unavailable · " + line.evidenceId : "No retained evidence"),
     evidenceHref: evidence?.route ?? null,
     financialRecordLabel: explorerLabel,
     financialRecordHref: line.financialRecordHref ?? null,
@@ -1669,7 +1679,24 @@ function buildFilterRows(grid: ReportingTemplateGridMetadata): ReportingWriterFi
   });
 }
 
-function buildSourceFieldTokens(
+export function buildReportWriterCatalogTokens(fields: NonNullable<ReportingTemplateGridMetadata["sourceFields"]>): ReportingWriterToken[] {
+  return fields.map((field) => ({
+    id: `source:${field.name}`,
+    label: field.label || field.name,
+    detail: `${field.dataset} · ${field.role} · ${field.dataType}${field.description ? ` · ${field.description}` : ""}`,
+    kind: field.role?.toLowerCase() === "generated" ? "formula" : field.role?.toLowerCase() === "metric" ? "metric" : "field",
+    fieldName: field.name,
+    sourceField: field.name,
+    name: field.name,
+    function: field.role?.toLowerCase() === "metric" ? "Sum" : null,
+    expression: field.role?.toLowerCase() === "generated" ? `{${field.name}}` : null,
+    dataType: field.dataType,
+    dataset: field.dataset,
+    role: field.role
+  }));
+}
+
+export function buildSourceFieldTokens(
   grid: ReportingTemplateGridMetadata,
   rowFields: ReportingWriterToken[],
   columnFields: ReportingWriterToken[],
@@ -1677,20 +1704,7 @@ function buildSourceFieldTokens(
   formulas: ReportingWriterToken[]
 ): ReportingWriterToken[] {
   if (grid.sourceFields && grid.sourceFields.length > 0) {
-    return grid.sourceFields.map((field) => ({
-      id: `source:${field.name}`,
-      label: field.label || field.name,
-      detail: `${field.dataset} · ${field.role} · ${field.dataType}${field.description ? ` · ${field.description}` : ""}`,
-      kind: field.role?.toLowerCase() === "generated" ? "formula" : field.role?.toLowerCase() === "metric" ? "metric" : "field",
-      fieldName: field.name,
-      sourceField: field.name,
-      name: field.name,
-      function: field.role?.toLowerCase() === "metric" ? "Sum" : null,
-      expression: field.role?.toLowerCase() === "generated" ? `{${field.name}}` : null,
-      dataType: field.dataType,
-      dataset: field.dataset,
-      role: field.role
-    }));
+    return buildReportWriterCatalogTokens(grid.sourceFields);
   }
 
   const names = new Set<string>();
@@ -1945,6 +1959,7 @@ export function buildRunStatusRows(
       generatedGridArtifacts: buildGeneratedGridArtifactRows(run),
       hasGeneratedGrids: (run.generatedReportWriterGrids?.length ?? 0) > 0,
       datasetSourceLabel: buildRunDatasetSourceLabel(run),
+      evidenceCoverage: sectionEvidenceCoverage(run.lineageLinkedSections, run.sectionCount),
       lineageSummary: `${run.lineageLinkedSections}/${run.sectionCount} sections linked`,
       auditSummary: run.auditActions.length > 0 ? run.auditActions.join(" → ") : "No audit actions",
       failureReason: run.failureReason,
@@ -2154,7 +2169,7 @@ function buildLoadingState(pathname: string): ReportingLoadingState {
     titleId: "reporting-loading-title",
     detailId: "reporting-loading-detail",
     title,
-    detail: "Waiting for governed report-pack and export evidence.",
+    detail: "Waiting for report-pack and export evidence.",
     badgeLabel: "Loading",
     routeLabel: taskMode.routeLabel
   };
@@ -2225,7 +2240,7 @@ function buildReportingAccessAudit(reporting: GovernanceReportingSummary | null)
   if (!audit) {
     return {
       isAvailable: false,
-      evaluationScope: "Unavailable",
+      evaluationScope: VALUE_STATE_LABELS.unavailable,
       summary: "Reporting access audit evidence is not available for this report view.",
       principalScopes: ["scope:unavailable"],
       scopeLabel: "scope:unavailable",
@@ -2326,7 +2341,7 @@ function buildWorkflowTaskPanel({
     eyebrow: "Workflow task",
     title: "Report-pack approval",
     description:
-      "Review report-pack recipients, pick the export profile that carries the packet evidence, then preview or run the governed export before approval.",
+      "Review report-pack recipients, pick the export profile that carries the packet evidence, then preview or run the export before approval.",
     statusLabel,
     statusTone,
     statusVariant: workflowStatusVariant(statusTone),
@@ -2376,7 +2391,7 @@ function buildWorkflowTaskPanel({
       };
     }),
     hasProfiles: rows.length > 0,
-    profilesEmptyText: "No export profiles are configured. Add a governed profile before report-pack approval.",
+    profilesEmptyText: "No export profiles are configured. Add a profile before report-pack approval.",
     profilesEmptyAriaLabel: "No report-pack export profiles",
     selectedSummary: selectedProfile
       ? `${selectedProfile.name} is selected for report-pack approval using ${selectedProfile.format} output to ${selectedProfile.targetTool}.`
@@ -2529,7 +2544,7 @@ function reportPackProfileScore(profile: GovernanceReportingProfile, recommended
 
 function buildProfileReadinessSummary(profile: GovernanceReportingProfile): string {
   if (profile.loaderScript && profile.dataDictionary) {
-    return "Loader and dictionary evidence are ready for governed packet generation.";
+    return "Loader and dictionary evidence are ready for packet generation.";
   }
 
   if (profile.loaderScript) {
@@ -2556,7 +2571,7 @@ function buildProfileActions(
     ? `${profile.name} export is running. Wait for the result before starting another export.`
     : evidenceDisabledReason
       ? evidenceDisabledReason
-      : "Runs the governed export service and reports generated artifacts here.";
+      : "Runs the export service and reports generated artifacts here.";
 
   return [
     {
@@ -2631,7 +2646,7 @@ function buildProfileExportEvidenceDisabledReason(profile: GovernanceReportingPr
   const missingLabel = missing.length === 1
     ? missing[0]
     : `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`;
-  return `${profile.name} export requires ${missingLabel} evidence before running governed export analysis. Preview remains available.`;
+  return `${profile.name} export requires ${missingLabel} evidence before running export analysis. Preview remains available.`;
 }
 
 export function buildExportStatusStarting(profileName: string): ReportingExportStatusState {
@@ -2689,26 +2704,50 @@ export function buildExportStatusFailure(profileName: string, error: unknown): R
 
 function buildExportResultFields(requestedProfileId: string, result: ExportAnalysisResult): ReportingDetailField[] {
   const byteLabel = formatBytes(result.totalBytes);
-  const durationLabel = `${result.durationSeconds.toLocaleString(undefined, { maximumFractionDigits: 2 })}s`;
+  const durationLabel = `${formatNumber(result.durationSeconds, { maximumFractionDigits: 2 })}s`;
   const symbolsLabel = result.symbols?.length ? result.symbols.join(", ") : "All configured symbols";
 
   return [
-    buildReportingDetailField("Job ID", result.jobId ?? "Unavailable", result.jobId ? "default" : "muted"),
+    buildReportingDetailField("Job ID", result.jobId ?? VALUE_STATE_LABELS.unavailable, result.jobId ? "default" : "muted"),
     buildReportingDetailField("Status", result.status, result.success ? "success" : "warning"),
     buildReportingDetailField("Requested", requestedProfileId, "default"),
     buildReportingDetailField("Profile", result.profileId, "default"),
     buildReportingDetailField("Symbols", symbolsLabel, result.symbols?.length ? "default" : "muted"),
-    buildReportingDetailField("Output", result.outputDirectory ?? "Unavailable", result.outputDirectory ? "default" : "muted"),
+    buildReportingDetailField("Output", result.outputDirectory ?? VALUE_STATE_LABELS.unavailable, result.outputDirectory ? "default" : "muted"),
     buildReportingDetailField("Files", String(result.filesGenerated), result.filesGenerated > 0 ? "success" : "warning"),
-    buildReportingDetailField("Records", result.totalRecords.toLocaleString(), result.totalRecords > 0 ? "default" : "muted"),
+    buildReportingDetailField("Records", formatCount(result.totalRecords), result.totalRecords > 0 ? "default" : "muted"),
     buildReportingDetailField("Bytes", byteLabel, result.totalBytes > 0 ? "default" : "muted"),
     buildReportingDetailField("Duration", durationLabel, "muted"),
-    buildReportingDetailField("Timestamp", result.timestamp, "muted")
+    buildReportingDetailField("Timestamp", result.timestamp, "muted"),
+    ...buildUsageRightsFields(result)
+  ];
+}
+
+function buildUsageRightsFields(result: ExportAnalysisResult): ReportingDetailField[] {
+  const rights = result.usageRights;
+  if (!rights) {
+    return [];
+  }
+
+  const statusTone = rights.status === "permitted" ? "success" : rights.isPermitted ? "default" : "warning";
+  return [
+    buildReportingDetailField("Intended use", rights.intendedUse, "default"),
+    buildReportingDetailField("Usage rights", rights.summary, statusTone),
+    ...rights.sources.map((source) =>
+      buildReportingDetailField(
+        `Rights · ${source.sourceId}`,
+        `${source.outcome} (${source.declarationBasis}) · ${source.detail}`,
+        source.blocking ? "warning" : "muted"
+      )
+    )
   ];
 }
 
 function buildExportResultWarnings(requestedProfileId: string, result: ExportAnalysisResult): string[] {
   const warnings = [...(result.warnings ?? [])];
+  if (result.usageRights && !result.usageRights.isPermitted && result.usageRights.remediation) {
+    warnings.unshift(result.usageRights.remediation);
+  }
   if (result.profileId && requestedProfileId && result.profileId !== requestedProfileId) {
     warnings.unshift(`Requested profile ${requestedProfileId} resolved as ${result.profileId}.`);
   }
@@ -2720,7 +2759,7 @@ function buildExportArtifactFields(result: ExportAnalysisResult): ReportingDetai
   return (result.files ?? []).map((file) =>
     buildReportingDetailField(
       file.symbol ? `${file.symbol} ${file.format ?? "file"}` : file.format ?? "File",
-      `${file.path} · ${file.recordCount.toLocaleString()} records · ${formatBytes(file.sizeBytes)}`,
+      `${file.path} · ${formatCount(file.recordCount)} records · ${formatBytes(file.sizeBytes)}`,
       file.recordCount > 0 ? "default" : "warning"
     )
   );

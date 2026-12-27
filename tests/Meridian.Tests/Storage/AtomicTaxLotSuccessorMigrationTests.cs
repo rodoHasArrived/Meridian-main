@@ -45,7 +45,7 @@ public sealed partial class AtomicTaxLotSuccessorMigrationTests
             $"order by mutation_batch_id)::text from {fixture.Schema}.atomic_tax_lot_posting_batches " +
             "where mutation_kind = 'CorporateAction'", ct);
 
-        // Reapply through the production drift policy, with only a test-local comment changed.
+        // Force a replay with a test-only policy; the production runner refuses an edited script.
         // Receipt update follows successful DDL; a fresh runner then exercises unchanged startup.
         var reapplySql = fixture.SuccessorSql + "\n-- test-local checksum drift for explicit 042 reapply\n";
         await fixture.WriteSuccessorAsync(reapplySql, ct);

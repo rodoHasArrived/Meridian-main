@@ -20,6 +20,7 @@ public sealed class AdaptivePartitionPlacementPlanner
         {
             RootPath = baseOptions.RootPath,
             Compress = baseOptions.Compress,
+            CompressWhenClosed = baseOptions.CompressWhenClosed,
             CompressionCodec = baseOptions.CompressionCodec,
             NamingConvention = SelectNamingConvention(baseOptions, recommendation),
             DatePartition = recommendation.Strategy.DateGranularity,
@@ -27,6 +28,8 @@ public sealed class AdaptivePartitionPlacementPlanner
             FilePrefix = filePrefix ?? baseOptions.FilePrefix,
             RetentionDays = baseOptions.RetentionDays,
             MaxTotalBytes = baseOptions.MaxTotalBytes,
+            WalArchiveRetentionDays = baseOptions.WalArchiveRetentionDays,
+            WalArchiveMaxBytes = baseOptions.WalArchiveMaxBytes,
             Tiering = baseOptions.Tiering,
             Quotas = baseOptions.Quotas,
             Policies = baseOptions.Policies,

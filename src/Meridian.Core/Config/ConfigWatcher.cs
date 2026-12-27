@@ -110,7 +110,7 @@ public sealed class ConfigWatcher : IDisposable, IAsyncDisposable
         try
         {
             // File writes can be non-atomic; retry briefly.
-            var cfg = await TryLoadWithRetriesAsync(_path, attempts: 5, delayMs: 120).ConfigureAwait(false);
+            var cfg = await TryLoadWithRetriesAsync(_path, attempts: 5, delayMs: 120, ct).ConfigureAwait(false);
             if (cfg is not null && !_disposed)
                 ConfigChanged?.Invoke(cfg);
         }

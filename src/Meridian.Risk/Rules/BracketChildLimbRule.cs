@@ -2,8 +2,8 @@ using System.Globalization;
 using Meridian.Execution;
 using Meridian.Execution.Logging;
 using Meridian.Execution.Sdk;
+using Meridian.FSharp.Risk;
 using Microsoft.Extensions.Logging;
-using Interop = Meridian.FSharp.Interop;
 
 namespace Meridian.Risk.Rules;
 
@@ -15,7 +15,7 @@ namespace Meridian.Risk.Rules;
 /// the parent's own typed prices.
 /// <para>
 /// Each limb is measured with exactly the machinery the parent's prices are measured with —
-/// <see cref="OrderPriceLimbs"/> resolves what each price is meaningful against, the shared F#
+/// <see cref="BracketRules"/> selects the reference and evaluation order, the shared F#
 /// band evaluates it, and the operator's one fat-finger deviation tolerance is the band. The
 /// limbs are the exit legs of the entry, so each is evaluated as the child order it becomes:
 /// the opposite side of the parent, the take-profit as a limit against the touch, the stop-loss
@@ -114,213 +114,63 @@ public sealed class BracketChildLimbRule : IRiskRule
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
 
-        var maxDeviationPercent = _thresholds().MaxPriceDeviationPercent;
-        if (maxDeviationPercent is not > 0m)
-        {
-            // Disarmed band (first-run defaults): the limbs pass exactly as the parent's own
-            // prices would under the disarmed fat-finger rule.
-            return Task.FromResult(RiskValidationResult.Approved());
-        }
-
-        // The same seam the gateway routes the child legs from, so the gate and the broker
-        // cannot disagree about which limbs exist or what they are priced at.
-        var takeProfitLimit = BracketOrderMetadata.TryReadTakeProfitLimit(request.Metadata);
-        var stopLossStop = BracketOrderMetadata.TryReadStopLossStop(request.Metadata);
-        var stopLossLimit = BracketOrderMetadata.TryReadStopLossLimit(request.Metadata);
-        if (takeProfitLimit is null && stopLossStop is null && stopLossLimit is null)
-        {
-            // Parent-only order: nothing here to measure, and nothing to fail closed over.
-            return Task.FromResult(RiskValidationResult.Approved());
-        }
-
-        if (request.Legs is { Count: > 0 })
-        {
-            // Same exclusion as OrderPriceLimbs.AppliesTo: a package's prices belong to the
-            // combination, not the top-level symbol, so there is no reference its child limbs
-            // are meaningful against — and the broker refuses bracket metadata on a package.
-            return Task.FromResult(RiskValidationResult.Approved());
-        }
-
-        // Boundary (deliberate): everything below is price sanity only. The child limbs
-        // reserve NO notional or gross-exposure capacity — they are contingent exit legs
-        // closing the parent's position, and under one-executes (OCO) semantics reserving
-        // both would double-count exposure the parent's reservation already carries.
-        // Reservation-aware OCO arithmetic remains future work for the pre-trade gate.
-
-        // Exit legs take the opposite side of the entry. Mirror maps every non-Buy parent to
-        // Buy children, matching how the gateway routes an undefined side as a sell.
+        var maximum = _thresholds().MaxPriceDeviationPercent.GetValueOrDefault();
         var childSide = OrderPriceLimbs.Mirror(request.Side);
-
-        // The pair's ordering is settled first and on its own, like the fat-finger quantity
-        // limb: it needs no market data, so a definitive structural breach must not be
-        // downgraded to a pricing-data gap when the reference happens to be missing.
-        if (takeProfitLimit is > 0m && stopLossStop is > 0m)
+        foreach (var check in BracketRules.Plan(request, maximum))
         {
-            var inverted = childSide is OrderSide.Sell
-                ? takeProfitLimit.Value <= stopLossStop.Value
-                : takeProfitLimit.Value >= stopLossStop.Value;
-            if (inverted)
+            if (check.IsInverted)
+                return Task.FromResult(Inverted(request, childSide, check.Profit, check.Stop));
+
+            // Request only the observation needed for this check. A definitive failure
+            // must not be hidden by a later missing quote or a failed provider call.
+            var reference = check.IsStopTrigger
+                ? _exposureProvider.TryGetTriggerReferencePrice(request.Symbol, childSide)
+                : check.IsStopLimit
+                    ? check.StopReference
+                    : _exposureProvider.TryGetTouchPrice(request.Symbol, childSide);
+            if (reference is not > 0m)
             {
+                var label = check.IsStopTrigger ? "the stop-loss trigger"
+                    : check.IsStopLimit ? "the stop-loss limit" : "the take-profit limit";
+                return Task.FromResult(Unmeasurable(request, label));
+            }
+
+            var band = BracketRules.Evaluate(check, request.Symbol, childSide, reference.Value, maximum);
+            if (band.IsBreach)
+            {
+                var leg = check.IsTakeProfit ? "take-profit" : "stop-loss";
                 _logger.LogWarning(
-                    "Bracket child-limb rule rejected an order on {Symbol}; its take-profit and stop-loss cannot bracket the market",
-                    LogSanitizer.Sanitize(request.Symbol));
-
-                var orientation = childSide is OrderSide.Sell ? "above" : "below";
-                var exit = childSide is OrderSide.Sell ? "long" : "short";
-                var takeProfitText = takeProfitLimit.Value.ToString("0.####", CultureInfo.InvariantCulture);
-                var stopLossText = stopLossStop.Value.ToString("0.####", CultureInfo.InvariantCulture);
-                return Task.FromResult(RiskValidationResult.Rejected(
-                    $"Bracket limbs inverted: {request.Symbol} take-profit at {takeProfitText} "
-                        + $"must sit {orientation} the stop-loss trigger at {stopLossText} "
-                        + $"for a {exit} exit; this pair can never bracket the market.") with
+                    "Bracket child-limb rule rejected an order on {Symbol}; its {LegName} leg is priced beyond the configured band",
+                    LogSanitizer.Sanitize(request.Symbol), leg);
+                return Task.FromResult(RiskValidationResult.Rejected($"Bracket {leg} leg: {band.Reason}") with
                 {
-                    Code = InvertedCode,
-                    ObservedValue = takeProfitLimit,
-                    LimitValue = stopLossStop
+                    Code = check.IsStopTrigger ? StopTriggerCode : PriceDeviationCode,
+                    ObservedValue = band.Deviation,
+                    LimitValue = maximum
                 });
-            }
-        }
-
-        // The stop-loss trigger is settled before the priced limbs, for the fat-finger rule's
-        // reason: a trigger on the wrong side fires the exit the moment the broker accepts the
-        // bracket, which is the mistake that would have cost the most.
-        if (stopLossStop is not null || stopLossLimit is not null)
-        {
-            // The stop-loss leg as the child order it becomes: a stop-market exit, or a
-            // stop-limit exit when a limit rides along. A limit with no trigger resolves
-            // unmeasurable through the shared limbs — there is nothing the limit is priced
-            // off — which is the fail-closed posture, and the broker refuses that shape too.
-            var stopLossChild = request with
-            {
-                Side = childSide,
-                Type = stopLossLimit is not null ? OrderType.StopLimit : OrderType.StopMarket,
-                StopPrice = stopLossStop,
-                LimitPrice = stopLossLimit,
-                TrailPrice = null,
-                TrailPercent = null,
-                Legs = null
-            };
-
-            var trigger = OrderPriceLimbs.ResolveTrigger(stopLossChild, _exposureProvider);
-            if (trigger.State is PriceLimbState.Unmeasurable)
-            {
-                return Task.FromResult(Unmeasurable(request, "the stop-loss trigger"));
-            }
-
-            if (trigger.State is PriceLimbState.Measured)
-            {
-                var triggerDecision = Interop.RiskInterop.EvaluateFatFingerStopTrigger(
-                    Interop.RiskInterop.CreateFatFingerContext(
-                        stopLossChild,
-                        referencePrice: trigger.Reference,
-                        orderPrice: trigger.Price,
-                        maxOrderQuantity: default(decimal?),
-                        maxPriceDeviationPercent: maxDeviationPercent));
-
-                if (!triggerDecision.Approved)
-                {
-                    _logger.LogWarning(
-                        "Bracket child-limb rule rejected an order on {Symbol}; its stop-loss trigger sits on the wrong side of the market and would fire immediately",
-                        LogSanitizer.Sanitize(request.Symbol));
-
-                    return Task.FromResult(RiskValidationResult.Rejected(
-                        "Bracket stop-loss leg: " + (triggerDecision.Reasons.FirstOrDefault()
-                            ?? "the stop-loss trigger is on the wrong side of the market.")) with
-                    {
-                        Code = StopTriggerCode,
-                        ObservedValue = OrderPriceLimbs.AggressiveDeviationPercent(
-                            trigger.Orientation, trigger.Price, trigger.Reference),
-                        LimitValue = maxDeviationPercent
-                    });
-                }
-            }
-
-            var stopLossLimitLimb = OrderPriceLimbs.ResolveLimit(stopLossChild, _exposureProvider);
-            if (stopLossLimitLimb.State is PriceLimbState.Unmeasurable)
-            {
-                return Task.FromResult(Unmeasurable(request, "the stop-loss limit"));
-            }
-
-            if (stopLossLimitLimb.State is PriceLimbState.Measured
-                && EvaluateBand(stopLossChild, stopLossLimitLimb, maxDeviationPercent, "stop-loss")
-                    is { } stopLossRefusal)
-            {
-                return Task.FromResult(stopLossRefusal);
-            }
-        }
-
-        if (takeProfitLimit is not null)
-        {
-            // The take-profit leg is a plain limit exit, measured against the touch its side
-            // would cross at, exactly as a parent limit is. The band stays directional: a
-            // distant take-profit on the passive side is the point of a take-profit and never
-            // breaches, while one through the market is the classic inverted typo.
-            var takeProfitChild = request with
-            {
-                Side = childSide,
-                Type = OrderType.Limit,
-                LimitPrice = takeProfitLimit,
-                StopPrice = null,
-                TrailPrice = null,
-                TrailPercent = null,
-                Legs = null
-            };
-
-            var limb = OrderPriceLimbs.ResolveLimit(takeProfitChild, _exposureProvider);
-            if (limb.State is PriceLimbState.Unmeasurable)
-            {
-                return Task.FromResult(Unmeasurable(request, "the take-profit limit"));
-            }
-
-            if (limb.State is PriceLimbState.Measured
-                && EvaluateBand(takeProfitChild, limb, maxDeviationPercent, "take-profit")
-                    is { } takeProfitRefusal)
-            {
-                return Task.FromResult(takeProfitRefusal);
             }
         }
 
         return Task.FromResult(RiskValidationResult.Approved());
     }
 
-    /// <summary>
-    /// Runs one measured child limb through the same F# band the fat-finger rule applies to the
-    /// parent's limit, returning the refusal when it breaches and <see langword="null"/> when it
-    /// passes. Reuses the shared evaluation rather than duplicating band math, so the two gates
-    /// cannot drift apart about how far is too far.
-    /// </summary>
-    private RiskValidationResult? EvaluateBand(
-        OrderRequest childRequest,
-        PriceLimb limb,
-        decimal? maxDeviationPercent,
-        string legName)
+    private RiskValidationResult Inverted(OrderRequest request, OrderSide childSide, decimal profit, decimal stop)
     {
-        var decision = Interop.RiskInterop.EvaluateFatFinger(
-            Interop.RiskInterop.CreateFatFingerContext(
-                childRequest,
-                referencePrice: limb.Reference,
-                orderPrice: limb.Price,
-                maxOrderQuantity: default(decimal?),
-                maxPriceDeviationPercent: maxDeviationPercent));
-
-        if (decision.Approved)
-        {
-            return null;
-        }
-
         _logger.LogWarning(
-            "Bracket child-limb rule rejected an order on {Symbol}; its {LegName} leg is priced beyond the configured band",
-            LogSanitizer.Sanitize(childRequest.Symbol),
-            legName);
-
+            "Bracket child-limb rule rejected an order on {Symbol}; its take-profit and stop-loss cannot bracket the market",
+            LogSanitizer.Sanitize(request.Symbol));
+        var orientation = childSide is OrderSide.Sell ? "above" : "below";
+        var exit = childSide is OrderSide.Sell ? "long" : "short";
+        var takeProfitText = profit.ToString("0.####", CultureInfo.InvariantCulture);
+        var stopLossText = stop.ToString("0.####", CultureInfo.InvariantCulture);
         return RiskValidationResult.Rejected(
-            $"Bracket {legName} leg: " + (decision.Reasons.FirstOrDefault()
-                ?? "the leg's price is beyond the configured band.")) with
+            $"Bracket limbs inverted: {request.Symbol} take-profit at {takeProfitText} "
+                + $"must sit {orientation} the stop-loss trigger at {stopLossText} "
+                + $"for a {exit} exit; this pair can never bracket the market.") with
         {
-            Code = PriceDeviationCode,
-            ObservedValue = OrderPriceLimbs.AggressiveDeviationPercent(
-                limb.Orientation, limb.Price, limb.Reference),
-            LimitValue = maxDeviationPercent
+            Code = InvertedCode,
+            ObservedValue = profit,
+            LimitValue = stop
         };
     }
 

@@ -7,14 +7,20 @@ export interface PortfolioPositionsTableState {
     columnId: "symbol" | "side" | "mark-readiness";
     direction: "asc" | "desc";
   } | null;
+  /** Figure columns the operator hid (C4); carried in the view link so saved views restore them. */
+  hiddenColumns: string[];
 }
+
+/** The positions table's hideable figure columns. */
+export const PORTFOLIO_POSITION_HIDEABLE_COLUMNS = ["quantity", "average", "mark", "unrealized-pnl", "exposure"] as const;
 
 export const PORTFOLIO_POSITION_SEARCH_MAX_LENGTH = 120;
 export const DEFAULT_PORTFOLIO_POSITIONS_TABLE_STATE: PortfolioPositionsTableState = {
   search: "",
   side: null,
   readiness: "all",
-  sort: null
+  sort: null,
+  hiddenColumns: []
 };
 
 interface PortfolioPositionTableRow {
@@ -37,7 +43,10 @@ export function normalizePortfolioPositionsTableState(input: unknown): Portfolio
     sort: validColumn && validDirection ? {
       columnId: sort.columnId as NonNullable<PortfolioPositionsTableState["sort"]>["columnId"],
       direction: sort.direction as "asc" | "desc"
-    } : null
+    } : null,
+    hiddenColumns: Array.isArray(source.hiddenColumns)
+      ? PORTFOLIO_POSITION_HIDEABLE_COLUMNS.filter((id) => (source.hiddenColumns as unknown[]).includes(id))
+      : []
   };
 }
 
@@ -51,12 +60,18 @@ export function selectPortfolioPositionRows<T extends PortfolioPositionTableRow>
   const sort = state.sort;
   if (sort) {
     const direction = sort.direction === "asc" ? 1 : -1;
-    matches.sort((left, right) => {
-      const comparison = sort.columnId === "mark-readiness"
-        ? Number(left.row.markFreshness.reviewRequired) - Number(right.row.markFreshness.reviewRequired)
-        : left.row[sort.columnId].localeCompare(right.row[sort.columnId], "en", { sensitivity: "base" });
-      return comparison * direction || left.sourceIndex - right.sourceIndex;
-    });
+    const { columnId } = sort;
+    if (columnId === "mark-readiness") {
+      matches.sort((left, right) =>
+        (Number(left.row.markFreshness.reviewRequired) - Number(right.row.markFreshness.reviewRequired)) * direction ||
+        left.sourceIndex - right.sourceIndex
+      );
+    } else {
+      const collator = new Intl.Collator("en", { sensitivity: "base" });
+      matches.sort((left, right) =>
+        collator.compare(left.row[columnId], right.row[columnId]) * direction || left.sourceIndex - right.sourceIndex
+      );
+    }
   }
   return matches.map(({ row }) => row);
 }
@@ -67,7 +82,7 @@ export function getPositionSideOptions(rows: readonly Pick<PortfolioPositionTabl
 }
 
 export function hasPortfolioPositionControls(state: PortfolioPositionsTableState): boolean {
-  return state.search !== "" || state.side !== null || state.readiness !== "all" || state.sort !== null;
+  return state.search !== "" || state.side !== null || state.readiness !== "all" || state.sort !== null || state.hiddenColumns.length > 0;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

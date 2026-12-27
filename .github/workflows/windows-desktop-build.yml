@@ -2,14 +2,18 @@ name: Windows Desktop Build
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # PRs run for WPF-facing projects, the sources of the Windows-only test projects and build
+    # inputs. The rest of WPF's ProjectReference graph (Contracts, Storage, Ledger, Risk, ...)
+    # is left to the nightly run: Linux CI compiles WPF only as a stub, so a library change
+    # that breaks WPF compilation or a W4Acceptance test is caught there, not on its PR.
     paths:
       - "**/Directory.Build.props"
+      - ".github/actions/setup-dotnet-nuget/**"
       - "**/Directory.Build.targets"
       - "**/Directory.Packages.props"
       - "**/packages.lock.json"
       - ".github/workflows/windows-desktop-build.yml"
-      - ".github/workflows/wpf-dev-validation.yml"
-      - ".github/workflows/wpf-route-validation.yml"
       - "Directory.Build.props"
       - "Directory.Build.targets"
       - "Directory.Packages.props"
@@ -25,97 +29,21 @@ on:
       - "scripts/dev/validate-operator-inbox-route.ps1"
       - "scripts/dev/validate-position-blotter-route.ps1"
       - "scripts/dev/validate-wpf-dev.ps1"
-      - "src/Meridian.Application/**"
-      - "src/Meridian.Audit/**"
-      - "src/Meridian.Backtesting.Sdk/**"
-      - "src/Meridian.Backtesting/**"
-      - "src/Meridian.Contracts/**"
-      - "src/Meridian.Core/**"
-      - "src/Meridian.DataIntegration/**"
-      - "src/Meridian.Entities/**"
-      - "src/Meridian.Execution/**"
-      - "src/Meridian.FSharp.Ledger/**"
-      - "src/Meridian.FSharp/**"
-      - "src/Meridian.FinancialOperations/**"
-      - "src/Meridian.Identity/**"
-      - "src/Meridian.Infrastructure/**"
-      - "src/Meridian.Instruments/**"
       - "src/Meridian.Launcher/**"
       - "src/Meridian.LifecycleSupervisor/**"
-      - "src/Meridian.Platform/**"
-      - "src/Meridian.PortfolioRecords/**"
-      - "src/Meridian.QuantScript/**"
-      - "src/Meridian.ReferenceData/**"
-      - "src/Meridian.Reporting/**"
       - "src/Meridian.Setup/**"
-      - "src/Meridian.Storage/**"
-      - "src/Meridian.Strategies/**"
       - "src/Meridian.Ui.Services/**"
       - "src/Meridian.Ui.Shared/**"
-      - "src/Meridian.Workflow/**"
+      - "src/Meridian.Workstation.Abstractions/**"
       - "src/Meridian.Wpf/**"
       - "tests/Meridian.LifecycleSupervisor.Tests/**"
       - "tests/Meridian.Setup.Tests/**"
       - "tests/Meridian.TestSupport/**"
       - "tests/Meridian.Wpf.Tests/**"
-  push:
-    branches: [main]
-    paths:
-      - "**/Directory.Build.props"
-      - "**/Directory.Build.targets"
-      - "**/Directory.Packages.props"
-      - "**/packages.lock.json"
-      - ".github/workflows/windows-desktop-build.yml"
-      - ".github/workflows/wpf-dev-validation.yml"
-      - ".github/workflows/wpf-route-validation.yml"
-      - "Directory.Build.props"
-      - "Directory.Build.targets"
-      - "Directory.Packages.props"
-      - "Meridian.sln"
-      - "NuGet.Config"
-      - "build/ci/windows-test-slices.json"
-      - "build/scripts/ci/**"
-      - "build/scripts/install/**"
-      - "build/scripts/publish/**"
-      - "global.json"
-      - "scripts/dev/SharedBuild.ps1"
-      - "scripts/dev/desktop-workflows.json"
-      - "scripts/dev/validate-operator-inbox-route.ps1"
-      - "scripts/dev/validate-position-blotter-route.ps1"
-      - "scripts/dev/validate-wpf-dev.ps1"
-      - "src/Meridian.Application/**"
-      - "src/Meridian.Audit/**"
-      - "src/Meridian.Backtesting.Sdk/**"
-      - "src/Meridian.Backtesting/**"
-      - "src/Meridian.Contracts/**"
-      - "src/Meridian.Core/**"
-      - "src/Meridian.DataIntegration/**"
-      - "src/Meridian.Entities/**"
-      - "src/Meridian.Execution/**"
-      - "src/Meridian.FSharp.Ledger/**"
-      - "src/Meridian.FSharp/**"
-      - "src/Meridian.FinancialOperations/**"
-      - "src/Meridian.Identity/**"
-      - "src/Meridian.Infrastructure/**"
-      - "src/Meridian.Instruments/**"
-      - "src/Meridian.Launcher/**"
-      - "src/Meridian.LifecycleSupervisor/**"
-      - "src/Meridian.Platform/**"
-      - "src/Meridian.PortfolioRecords/**"
-      - "src/Meridian.QuantScript/**"
-      - "src/Meridian.ReferenceData/**"
-      - "src/Meridian.Reporting/**"
-      - "src/Meridian.Setup/**"
-      - "src/Meridian.Storage/**"
-      - "src/Meridian.Strategies/**"
-      - "src/Meridian.Ui.Services/**"
-      - "src/Meridian.Ui.Shared/**"
-      - "src/Meridian.Workflow/**"
-      - "src/Meridian.Wpf/**"
-      - "tests/Meridian.LifecycleSupervisor.Tests/**"
-      - "tests/Meridian.Setup.Tests/**"
-      - "tests/Meridian.TestSupport/**"
-      - "tests/Meridian.Wpf.Tests/**"
+  # Main is validated nightly rather than on every merge: a burst of merges otherwise
+  # starts and cancels this workflow on each push, holding shared runners for no result.
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       run_smoke_publish:
@@ -141,6 +69,8 @@ env:
 
 jobs:
   desktop:
+    # Draft pull requests skip this job; marking the PR ready for review runs it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     name: verify-desktop (build/test WPF)
     runs-on: windows-latest
     timeout-minutes: 55
@@ -152,19 +82,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
 
-      - name: Set up .NET SDK
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
-        with:
-          global-json-file: global.json
-
-      - name: Cache NuGet packages
+      - name: Set up .NET SDK and NuGet cache
         id: nuget
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/setup-dotnet-nuget
         with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-v1-${{ hashFiles('**/*.csproj', '**/*.fsproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/*.packages.lock.json', '**/NuGet.Config', 'global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-v1-
+          # PR caches are scoped to their own branch, so no other PR can read them. Only the
+          # nightly main run saves; pull requests restore from it.
+          save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -185,7 +109,7 @@ jobs:
           MANUAL_SMOKE: ${{ inputs.run_smoke_publish }}
         run: |
           $runSmoke = $false
-          if ($env:EVENT_NAME -eq 'push') {
+          if ($env:EVENT_NAME -eq 'schedule') {
             $runSmoke = $true
           } elseif ($env:EVENT_NAME -eq 'workflow_dispatch' -and $env:MANUAL_SMOKE -eq 'true') {
             $runSmoke = $true
@@ -203,8 +127,10 @@ jobs:
               git fetch origin $env:BASE_REF --depth=100
               $changed = @(git diff --name-only "origin/$env:BASE_REF...HEAD")
             }
+            # The validation step already compiles every src/Meridian.Wpf/ change; a PR only
+            # repeats the win-x64 publish when publish-shaping inputs change.
             $publishPatterns = @(
-              '^src/Meridian\.Wpf/',
+              '^src/Meridian\.Wpf/[^/]+\.(csproj|props|targets)$',
               '^build/scripts/(publish|install)/',
               '^Directory\.Build\.(props|targets)$',
               '^Directory\.Packages\.props$',

@@ -18,14 +18,16 @@ class GenerateDk1PilotParityPacketTests(unittest.TestCase):
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             temp_path = Path(temp_dir)
             summary_path = temp_path / "wave1-validation-summary.json"
             signoff_path = temp_path / "dk1-operator-signoff.json"
 
             summary_path.write_text(json.dumps(_build_passing_summary()), encoding="utf-8")
             packet_review = _write_reviewed_packet(temp_path, summary_path)
-            signoff_path.write_text(json.dumps(_build_signed_signoff(packet_review)), encoding="utf-8")
+            signoff = _build_signed_signoff(packet_review)
+            signoff["approvals"][0]["signedAtUtc"] = "2026-04-26T15:58:00.1234567Z"
+            signoff_path.write_text(json.dumps(signoff), encoding="utf-8")
 
             subprocess.run(
                 [
@@ -68,7 +70,9 @@ class GenerateDk1PilotParityPacketTests(unittest.TestCase):
                 ["Data", "Provider Reliability", "Trading"],
                 packet["operatorSignoff"]["signedOwners"],
             )
-            self.assertEqual(3, len(packet["operatorSignoff"]["approvals"]))
+            approvals = packet["operatorSignoff"]["approvals"]
+            self.assertEqual(3, len(approvals))
+            self.assertEqual("2026-04-26T15:58:00.1234567+00:00", approvals[0]["signedAtUtc"])
 
 
     def test_single_run_writes_exactly_one_packet_with_restart_continuity_evidence(self) -> None:
@@ -76,7 +80,7 @@ class GenerateDk1PilotParityPacketTests(unittest.TestCase):
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             temp_path = Path(temp_dir)
             summary_path = temp_path / "wave1-validation-summary.json"
             signoff_path = temp_path / "dk1-operator-signoff.json"
@@ -142,12 +146,46 @@ class GenerateDk1PilotParityPacketTests(unittest.TestCase):
                 "Expected sample identifiers to remain linked for replay continuity verification.",
             )
 
+    def test_promotion_subject_is_retained_only_when_run_and_input_hash_are_given(self) -> None:
+        pwsh = shutil.which("pwsh")
+        if pwsh is None:
+            self.skipTest("pwsh is not available")
+
+        def generate(*subject: str) -> tuple[subprocess.CompletedProcess[str], dict | None]:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+                summary_path = Path(temp_dir) / "wave1-validation-summary.json"
+                summary_path.write_text(json.dumps(_build_passing_summary()), encoding="utf-8")
+                result = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(SCRIPT_PATH), "-SummaryJsonPath", str(summary_path), *subject],
+                    cwd=REPO_ROOT,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                packet_path = Path(temp_dir) / "dk1-pilot-parity-packet.json"
+                packet = json.loads(packet_path.read_text(encoding="utf-8")) if packet_path.exists() else None
+                return result, packet
+
+        bound, bound_packet = generate("-PromotionRunId", "paper-7", "-PromotionInputHashSha256", "AB" * 32)
+        unbound, unbound_packet = generate()
+        partial, partial_packet = generate("-PromotionRunId", "paper-7")
+        malformed, malformed_packet = generate("-PromotionRunId", "paper-7", "-PromotionInputHashSha256", "short")
+
+        self.assertEqual(0, bound.returncode, bound.stderr)
+        self.assertEqual({"runId": "paper-7", "inputHashSha256": "ab" * 32}, bound_packet["promotionSubject"])
+        self.assertEqual(0, unbound.returncode, unbound.stderr)
+        self.assertNotIn("promotionSubject", unbound_packet)
+        self.assertNotEqual(0, partial.returncode)
+        self.assertIsNone(partial_packet)
+        self.assertNotEqual(0, malformed.returncode)
+        self.assertIsNone(malformed_packet)
+
     def test_operator_signoff_path_rejects_stale_packet_binding(self) -> None:
         pwsh = shutil.which("pwsh")
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             temp_path = Path(temp_dir)
             summary_path = temp_path / "wave1-validation-summary.json"
             signoff_path = temp_path / "dk1-operator-signoff.json"
@@ -191,7 +229,7 @@ class GenerateDk1PilotParityPacketTests(unittest.TestCase):
         if pwsh is None:
             self.skipTest("pwsh is not available")
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             temp_path = Path(temp_dir)
             summary_path = temp_path / "wave1-validation-summary.json"
             signoff_path = temp_path / "dk1-operator-signoff.json"

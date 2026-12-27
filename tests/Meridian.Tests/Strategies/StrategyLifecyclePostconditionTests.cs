@@ -8,7 +8,7 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Strategies;
@@ -193,7 +193,7 @@ public sealed class StrategyLifecyclePostconditionTests
         (await repository.GetLatestRunAsync(strategy.StrategyId)).Should().BeNull();
     }
 
-    private static IExecutionContext Context() => Mock.Of<IExecutionContext>();
+    private static IExecutionContext Context() => Substitute.For<IExecutionContext>();
 
     private static StrategyLifecycleManager CreateManager(IStrategyRepository repository, ILiveStrategy strategy)
     {

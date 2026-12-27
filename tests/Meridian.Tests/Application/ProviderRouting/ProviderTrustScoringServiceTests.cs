@@ -133,7 +133,9 @@ public sealed class ProviderTrustScoringServiceTests : IDisposable
         scopedHealth.ProviderFamilyId.Should().Be("alpaca");
         scopedHealth.Status.Should().Be("unknown");
         scopedHealth.IsHealthy.Should().BeTrue();
-        scopedHealth.Score.Should().Be(100);
+        scopedHealth.Score.Should().BeNull("unknown health is not a perfect score");
+        scopedHealth.IsKnown.Should().BeFalse();
+        tenant.Single().Decision!.Reasons.Should().Contain(r => r.ReasonCode == "HEALTH_UNKNOWN");
     }
 
     private async Task SaveConfigAsync(AppConfig config)

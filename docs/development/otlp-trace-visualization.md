@@ -4,7 +4,7 @@ Meridian already emits OpenTelemetry-compatible traces and metrics in the market
 
 ## What Exists Today
 
-- `Meridian.Application.Tracing.OpenTelemetrySetup` exposes the shared `ActivitySource` named `Meridian`.
+- `Meridian.Platform.Tracing.OpenTelemetrySetup` exposes the shared `ActivitySource` named `Meridian`.
 - `MarketEventIngressTracing` starts collector-ingress spans for trade and quote publication.
 - `EventPipeline` preserves trace context across queueing and uses storage spans for append operations.
 - `TracedEventMetrics` emits OTLP-compatible counters and histograms from the `Meridian.Pipeline` meter.
@@ -24,10 +24,10 @@ That means operators can use OTLP now, but host startup must opt into it explici
 
 ## Minimal Configuration
 
-Use `OpenTelemetryConfiguration` from `Meridian.Application.Tracing`:
+Use `OpenTelemetryConfiguration` from `Meridian.Platform.Tracing`:
 
 ```csharp
-using Meridian.Application.Tracing;
+using Meridian.Platform.Tracing;
 
 var otel = new OpenTelemetryConfiguration
 {

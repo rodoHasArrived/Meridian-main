@@ -1,0 +1,70 @@
+<UserControl x:Class="Meridian.Wpf.Views.BondPositionValuationView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="Bond position valuation and accounting explanation">
+    <StackPanel>
+        <TextBlock Text="Bond position valuation" FontWeight="SemiBold" />
+        <TextBlock Text="Compare a retained clean price and settlement accrual with compatible principal and accrued book balances. Choose one position; currencies are kept separate."
+                   TextWrapping="Wrap" Opacity="0.8" Margin="0,4,0,8" />
+        <Button Content="Load retained book positions" Command="{Binding RefreshPositionsCommand}" HorizontalAlignment="Left" Padding="12,6" />
+        <TextBlock Text="Book position" Margin="0,8,0,2" />
+        <ComboBox ItemsSource="{Binding Positions}" SelectedItem="{Binding SelectedPosition}" DisplayMemberPath="Label"
+                  AutomationProperties.Name="Valuation book position" />
+        <TextBlock Text="{Binding ScopeText}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,8" />
+        <StackPanel Orientation="Horizontal">
+            <StackPanel Width="220" Margin="0,0,12,0">
+                <TextBlock Text="Valuation settlement date" />
+                <DatePicker SelectedDate="{Binding SettlementDate}" AutomationProperties.Name="Valuation settlement date" />
+            </StackPanel>
+            <Button Content="Calculate position valuation" Command="{Binding CalculateCommand}" VerticalAlignment="Bottom" Padding="12,6" />
+        </StackPanel>
+        <TextBlock Text="The valuation settlement is explicit. Acquisition settlement is a separate retained fact." Opacity="0.8" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,8" />
+        <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" AutomationProperties.Name="Position valuation status" />
+        <ItemsControl ItemsSource="{Binding Metrics}" Margin="0,8,0,0" AutomationProperties.Name="Bond position valuation metrics">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Grid Margin="0,3">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{DynamicResource MeridianDataFontFamily}" TextWrapping="Wrap" />
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding BasisText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+        <ItemsControl ItemsSource="{Binding Blockers}" Margin="0,8,0,0" AutomationProperties.Name="Position valuation blockers">
+            <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" /></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+            <Button Content="Retain calculation" Command="{Binding RetainCommand}" Padding="12,6" Margin="0,0,8,0" />
+            <Button Content="Load retained valuations" Command="{Binding LoadHistoryCommand}" Padding="12,6" />
+        </StackPanel>
+        <TextBlock Text="Retained valuation" Margin="0,8,0,2" />
+        <ComboBox ItemsSource="{Binding History}" SelectedItem="{Binding SelectedRetained}" DisplayMemberPath="Label"
+                  AutomationProperties.Name="Retained position valuations" />
+        <Button Content="Reopen retained valuation" Command="{Binding ReopenCommand}" HorizontalAlignment="Left" Padding="12,6" Margin="0,6,0,0" />
+        <TextBlock Text="{Binding RetainedText}" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="11" />
+        <Expander Header="Valuation calculation and source evidence" Margin="0,8,0,0">
+            <StackPanel>
+                <TextBlock Text="{Binding CalculationIdentity}" TextWrapping="Wrap" FontFamily="{DynamicResource MeridianDataFontFamily}" FontSize="11" />
+                <ItemsControl ItemsSource="{Binding Evidence}" Margin="0,6,0,0" AutomationProperties.Name="Position valuation evidence">
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,3" FontSize="11" /></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="Posted accounting contributions" FontWeight="SemiBold" Margin="0,8,0,3" />
+                <ItemsControl ItemsSource="{Binding AccountingContributions}" AutomationProperties.Name="Valuation accounting contributions">
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,3" FontSize="11" /></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Expander Header="Exact retained input snapshot" Margin="0,8,0,0">
+                    <TextBox Text="{Binding InputEvidenceText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                             MaxHeight="280" VerticalScrollBarVisibility="Auto" FontFamily="{DynamicResource MeridianDataFontFamily}"
+                             AutomationProperties.Name="Exact retained valuation input snapshot" />
+                </Expander>
+                <Expander Header="Exact accounting scope evidence" Margin="0,8,0,0">
+                    <TextBox Text="{Binding AccountingEvidenceText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                             MaxHeight="280" VerticalScrollBarVisibility="Auto" FontFamily="{DynamicResource MeridianDataFontFamily}"
+                             AutomationProperties.Name="Exact valuation accounting scope evidence" />
+                </Expander>
+            </StackPanel>
+        </Expander>
+    </StackPanel>
+</UserControl>

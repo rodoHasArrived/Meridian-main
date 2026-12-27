@@ -24,7 +24,7 @@ Use this reference when a blueprint needs concrete naming or implementation patt
 
 - ADR-001: provider abstraction contracts
 - ADR-004: async methods accept `CancellationToken`
-- ADR-011: use `IOptionsMonitor<T>` for mutable config
+- Mutable config: use `IOptionsMonitor<T>` (a convention with no ADR number)
 - ADR-013: use `EventPipelinePolicy.*.CreateChannel<T>()`
 - ADR-014: use source-generated JSON serialization
 

@@ -1,5 +1,16 @@
 # meridian-test-writer — Changelog
 
+## v1.3.0 (2026-11-29)
+
+### Changed — NSubstitute is the only mocking library
+
+- Moq was removed from every test project (ci-health-021). Moq 4.21 pulls Castle.Core 5.2.1,
+  whose proxies cannot call interface default members, and that broke the NSubstitute tests
+  that share the proxy graph. `tests/scripts/test_central_package_versions.py` keeps it out.
+- Replaced the Moq quick reference with an NSubstitute one: multi-interface substitutes,
+  faulted `Task`/`ValueTask`, argument capture, and exact "no other calls" accounting.
+- Removed the "check which mock library the project uses" step.
+
 ## v1.2.0 (2026-04-08)
 
 ### Changed — Scenario-First Testing Philosophy

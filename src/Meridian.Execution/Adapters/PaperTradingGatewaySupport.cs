@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
+using Meridian.FSharp.Trading;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Execution.Adapters;
@@ -44,36 +45,23 @@ internal sealed class PaperTradingGatewayTradingParameters
             : $"Order quantity {absQty} is not a valid multiple of the lot-size {lotSize} for {request.Symbol}.";
     }
 
+    public async Task<decimal?> LotSizeAsync(string symbol, CancellationToken ct) =>
+        (await TryGetTradingParamsAsync(symbol, ct).ConfigureAwait(false))?.LotSize;
+
     public async Task<decimal> ResolveFillPriceAsync(
         OrderRequest request, decimal price, PaperMarketObservation observation, CancellationToken ct)
     {
         var tradingParams = await TryGetTradingParamsAsync(request.Symbol, ct).ConfigureAwait(false);
-        var rounded = SnapToTickSize(price, tradingParams?.TickSize);
-        if (rounded == price)
-        {
-            return price;
-        }
-
-        // Tick snapping is best-effort: it must not undo the matcher's admission checks.
-        // Retain the admitted observed price when the tick grid cannot preserve its bounds.
-        if (rounded <= 0m
-            || (observation.EnvelopeLow is { } low && rounded < low)
-            || (observation.EnvelopeHigh is { } high && rounded > high))
-        {
-            return price;
-        }
-
-        if (request.Type is OrderType.Limit or OrderType.StopLimit
-            && request.LimitPrice is { } limit
-            && (request.Side == OrderSide.Buy ? rounded > limit : rounded < limit))
-        {
-            return price;
-        }
-
-        return rounded;
+        var bound = request.Type is OrderType.Limit or OrderType.StopLimit
+            ? PriceConstraint.NewLimit(request.LimitPrice.GetValueOrDefault())
+            : PriceConstraint.Market;
+        var decision = FillPricing.Paper(request.Side == OrderSide.Buy, bound, price,
+            tradingParams?.TickSize ?? 0m, observation.EnvelopeLow, observation.EnvelopeHigh);
+        return decision.ExecutablePrice
+            ?? throw new InvalidOperationException($"The matcher supplied an invalid paper fill ({decision.Issue}).");
     }
 
-    public async Task<(string AssetClass, SecurityLotUnitKind UnitKind, decimal Multiplier)?> ResolveLotConventionAsync(
+    public async Task<(string AssetClass, SecurityLotUnitKind UnitKind, decimal Multiplier, Guid SecurityId)?> ResolveLotConventionAsync(
         string symbol, CancellationToken ct)
     {
         if (_securityIdentity is null)
@@ -83,7 +71,7 @@ internal sealed class PaperTradingGatewayTradingParameters
         if (detail is null)
             return null;
         var (unitKind, multiplier) = LotQuantity.UnitFor(detail.AssetClass, detail.AssetSpecificTerms);
-        return (detail.AssetClass, unitKind, multiplier);
+        return (detail.AssetClass, unitKind, multiplier, detail.SecurityId);
     }
 
     private async Task<TradingParametersDto?> TryGetTradingParamsAsync(string symbol, CancellationToken ct)
@@ -112,9 +100,8 @@ internal sealed class PaperTradingGatewayTradingParameters
                 return null;
             }
 
-            var result = await _securityMaster.GetTradingParametersAsync(
+            var result = await _securityMaster.GetCurrentTradingParametersAsync(
                 detail.SecurityId,
-                DateTimeOffset.UtcNow,
                 ct).ConfigureAwait(false);
 
             TryCache(cacheKey, result);
@@ -150,16 +137,6 @@ internal sealed class PaperTradingGatewayTradingParameters
 
         var normalized = symbol.Trim().ToUpperInvariant();
         return normalized.Length <= MaxCacheableSymbolLength ? normalized : null;
-    }
-
-    private static decimal SnapToTickSize(decimal price, decimal? tickSize)
-    {
-        if (tickSize is not { } tick || tick <= 0m)
-        {
-            return price;
-        }
-
-        return Math.Round(price / tick, MidpointRounding.AwayFromZero) * tick;
     }
 }
 

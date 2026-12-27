@@ -39,14 +39,16 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
     items: [
       {
         id: "today",
-        label: "Today",
+        // Not "Today": that name belongs to the global front door (the Daily Control Tower).
+        label: "Close cockpit",
         route: WORKSTATION_ROUTE_CATALOG.accounting,
         match: "exact"
       },
       {
         id: "operations-continuity",
-        label: "Operations continuity",
-        route: WORKSTATION_ROUTE_CATALOG.accountingOperationsContinuity
+        label: "Close",
+        route: WORKSTATION_ROUTE_CATALOG.accountingClose,
+        activeRoutes: [{ route: WORKSTATION_ROUTE_CATALOG.accountingOperationsContinuity }]
       },
       {
         id: "close-calendar",
@@ -67,6 +69,26 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
           { route: WORKSTATION_ROUTE_CATALOG.accountingTrialBalanceLegacy },
           { route: WORKSTATION_ROUTE_CATALOG.accountingAccountDetail }
         ]
+      },
+      {
+        id: "factor-paydown",
+        label: "Factor paydown",
+        route: WORKSTATION_ROUTE_CATALOG.accountingFactorPaydown
+      },
+      {
+        id: "consolidation",
+        label: "Consolidation",
+        route: WORKSTATION_ROUTE_CATALOG.accountingConsolidation
+      },
+      {
+        id: "fund-fees",
+        label: "Fund fees",
+        route: WORKSTATION_ROUTE_CATALOG.accountingFundFees
+      },
+      {
+        id: "fixed-assets",
+        label: "Fixed assets",
+        route: WORKSTATION_ROUTE_CATALOG.accountingFixedAssets
       },
       {
         id: "adjustments",
@@ -101,7 +123,8 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
       },
       {
         id: "casework",
-        label: "Casework",
+        // Primary name; "Casework" stays a search keyword (workstation-features.ts).
+        label: "Reconciliation",
         route: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
         match: "exact",
         activeRoutes: [
@@ -112,6 +135,11 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
         id: "external-gl",
         label: "External GL",
         route: WORKSTATION_ROUTE_CATALOG.accountingExternalGlReconciliation
+      },
+      {
+        id: "trial-balance-file",
+        label: "Trial balance file",
+        route: WORKSTATION_ROUTE_CATALOG.accountingTrialBalanceFile
       }
     ]
   },
@@ -123,6 +151,11 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
         id: "exceptions",
         label: "Exceptions",
         route: WORKSTATION_ROUTE_CATALOG.accountingExceptions
+      },
+      {
+        id: "price-changes",
+        label: "Price changes",
+        route: WORKSTATION_ROUTE_CATALOG.accountingPriceChanges
       },
       {
         id: "approvals",

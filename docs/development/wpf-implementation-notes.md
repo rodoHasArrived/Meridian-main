@@ -59,7 +59,7 @@ Content Frame
 └── WPF Frame → page navigation
 ```
 
-**Workspace-aware navigation** — `ResolveWorkspaceIdForPage()` maps a page tag to its home workspace so that clicking a sidebar item or executing a command palette entry also activates the correct workspace session state. `WorkspacePrimaryNavList`, `WorkspaceSecondaryNavList`, `WorkspaceOverflowNavList`, and `RelatedWorkflowNavList` all dispatch through the same `NavigateToPageCommand` contract when the operator changes selection.
+**Workspace-aware navigation** — `ShellNavigationCatalog.InferWorkspaceIdForPageTag()` maps a page tag to its home workspace so that clicking a sidebar item or executing a command palette entry also activates the correct workspace session state. `WorkspacePrimaryNavList`, `WorkspaceSecondaryNavList`, `WorkspaceOverflowNavList`, and `RelatedWorkflowNavList` all dispatch through the same `NavigateToPageCommand` contract when the operator changes selection.
 
 **Desktop shell MVVM seam** — shell-owned route and pane orchestration now lives under `src/Meridian.Wpf/Shell/`. `IShellRouteRegistry` projects `ShellNavigationCatalog` into route metadata, `IPageContentFactory` preserves existing `NavigationService.CreatePageContent()` behavior for docked pages, `IShellNavigationCoordinator` bridges explicit route/pane state back to the retained frame navigation service, and `PaneHostViewModel` owns pane layout, active-pane, and dropped-page assignments. `MainPage` remains the compatibility shell while its split-pane code-behind is limited to frame/content wiring.
 `Shell/Root` owns launch/deep-link and drop routing, `Shell/Session` owns workspace/window restore and persistence, `Shell/Refresh` owns cancellable shell context refresh scheduling, and `Shell/ViewModels` owns command-palette, operator-inbox, and workflow-summary presentation state. `MainWindow` should compose these services and forward WPF lifecycle events; it should not own JSON persistence, workspace-session decisions, file-drop routing, or launch-argument workflow logic directly.
@@ -115,7 +115,7 @@ The shell applies the shared inbox payload as soon as the endpoint returns, befo
 
 **Export Presets readiness** — `ExportPresetsPage` now binds save/delete actions to `ExportPresetsViewModel` commands instead of page click handlers. The view model owns preset-library state, empty-state copy, save-readiness title/detail text, status visibility, and built-in preset delete gating so reporting operators see whether a preset can be saved or removed before acting, without adding service calls, timers, or persistence writes.
 
-**Data Export quick-export and schedule readiness** — `DataExportPage` now shows compact readiness strips before the Quick Export and Scheduled Exports controls. `DataExportViewModel` owns export command enablement, selected-symbol count, date-scope copy, format/compression guidance, schedule toggle state, schedule destination validation, schedule action enablement, validation recovery, and progress state so invalid quick exports or scheduled export setups are disabled before an operator queues work, without adding service calls, timers, or persistence writes.
+**Data Export** — `DataExportPage` exports recorded trades and quotes through the shared `AnalysisExportService` and lists only results the host returned. `DataExportViewModel` has no WPF dependency, so `tests/Meridian.Tests/Ui/DataExportViewModelTests.cs` covers it on every platform. The page offers no database, webhook or schedule control because no service backs them; Lean export opens `LeanIntegrationPage`.
 
 **Data Sampling readiness** — `DataSamplingPage` now binds symbol add, sample generation, and preset save actions to `DataSamplingViewModel` commands instead of page click handlers. The view model owns sample readiness title/detail text, symbol-scope copy, validation state, command enablement, and retained recent-sample state, so invalid sample requests are explained before launch without adding service calls, timers, or persistence writes.
 
@@ -140,6 +140,8 @@ The shell applies the shared inbox payload as soon as the endpoint returns, befo
 **Trading desk briefing hero** — `TradingWorkspaceShellViewModel` now owns the Trading shell presentation state, with `TradingWorkspaceShellPresentationService` composing active-run, workflow-summary, fund/account context, capital, and shared operator-readiness inputs into bound UI state. `TradingWorkspaceShellPage` is limited to WPF lifecycle, tone resources, dock hosting, and navigation forwarding. The hero and validation card still cover context-required, replay-mismatch, controls-blocked, paper-review, live-oversight, DK1 sign-off, and account-scoped brokerage-sync states without adding backend behavior or changing route tags.
 
 **Trading Hours session briefing** — `TradingHoursPage` now turns the current market calendar state into a compact desk handoff beside the exchange status card. `TradingHoursViewModel` projects live-risk, pre-market staging, after-hours review, and closed-planning copy from the existing calendar status response or local fallback calculation, and the holiday card shows explicit missing-calendar or unavailable-calendar guidance instead of a blank table, without adding a service call, timer, or persistence write.
+
+**Live view polling** — `OrderBookViewModel` and `LiveDataViewerViewModel` poll through `SingleFlightRefresh` (`Meridian.Ui.Services`). A timer tick is skipped while a refresh is in flight; only a symbol change, deactivation, or the 10-second limit cancels one, so a server slower than the tick still delivers.
 
 **Order Book order-flow posture** — `OrderBookPage` now places a compact posture strip between the page hero and depth ladder. `OrderBookViewModel` owns the selected symbol, selected depth level, depth-level options, and posture projection so the header selectors bind directly to VM state while the already-loaded ladder and recent-trade window continue to drive spread, cumulative-delta, tape-readiness, and bid/ask pressure copy without adding another polling path or changing the allocation-sensitive heatmap render loop.
 
@@ -436,7 +438,112 @@ Parameter passing follows the standard MVVM drill-in pattern: `NavigationService
 | `Ctrl+F` | Search symbols |
 | `Ctrl+S` | Save |
 | `F1` | Help |
-| `F5` | Refresh |
+| `F5` | Refresh (same shell refresh as the toolbar Refresh button) |
+
+### Saved shortcut overrides
+
+Changes made through `KeyboardShortcutService.UpdateShortcut` or `SetShortcutEnabled` are saved
+with the other desktop shell preferences
+(`%LOCALAPPDATA%\Meridian\desktop-shell-preferences.json`, via
+`SettingsConfigurationService.SetShortcutOverrides`) and reapplied at startup, where `App.xaml.cs`
+attaches the store. Only differences from the defaults are stored. At load, an override is skipped
+when its action is not a default shortcut, its key or modifiers do not parse, it collides with
+another shortcut, or it would leave Start/Stop Collector, Toggle Connection, or Delete Selected
+without Ctrl or Alt. Collisions are checked against the whole saved set, so a saved swap of two
+chords reapplies both; when two saved rebindings claim one chord the earlier entry keeps it.
+That local file is a cache: the overrides also follow the operator through the host preferences
+(see below).
+
+`KeyboardShortcutsPage` is the in-app editor, backed by `KeyboardShortcutsViewModel`. Each row
+offers **Rebind** (captures the next key chord; bare Ctrl/Shift/Alt/Win presses are ignored and
+global shortcut handling is suspended until the capture ends or the page unloads), an **On**
+toggle, and **Reset** (restores that shortcut's default chord and enabled state). A chord that
+fails `KeyboardShortcutService.IsBindingAllowed` or collides per `HasConflict` is refused with an
+inline reason naming the rule or the shortcut that holds the chord; `UpdateShortcut` is only
+called for accepted chords. A per-row reset is refused while another shortcut has been rebound onto
+that default chord. **Reset to defaults** clears every override.
+
+### Theme and density follow the operator
+
+The shell theme and density come from the operator's host preferences
+(`/api/workstation/operator/preferences`), the same set the browser workstation syncs, through
+`DesktopOperatorPreferenceSync` (`Meridian.Ui.Services`) and `WpfDesktopPreferenceSurface`. Values
+the host holds are applied at startup; a desktop change saves only appearance and density and keeps
+the browser's other values. The browser's `spacious` density shows as Standard here and is not
+narrowed by a desktop save. With no reachable host (or in fixture mode) theme and density stay
+local; the theme then starts as Light as before.
+
+### Shortcut overrides follow the operator
+
+Desktop shortcut overrides are saved with the operator's host preferences as `DesktopKeyBindings`,
+separate from the browser's shortcut overrides because the two clients have different actions and
+chord formats. At startup a host set replaces this desktop's, and an empty host set restores every
+default. When the host has no desktop set yet, this desktop's local overrides are saved up, so the
+first desktop to sync seeds the others. A rebind, toggle or reset in `KeyboardShortcutsPage` re-reads
+the host set and saves only the desktop shortcut overrides. Host overrides that this desktop cannot
+apply (an unknown action, an unparseable key, a colliding chord) are skipped, and the local
+`desktop-shell-preferences.json` keeps what applied, so the overrides still load offline. A browser
+save never clears them. Another desktop's change arrives at the next start; last write wins.
+
+### Notifications and quiet hours follow the operator
+
+The Settings page Notifications card edits the live `NotificationService` settings: **Show pop-up
+notifications**, the five types (connection, errors, backfill, data gaps, storage) and quiet hours
+typed as 24-hour `HH:mm` times. Each change applies at once and is saved with the operator's host
+preferences, the same set the browser's Settings > Preferences > Notifications card edits, so either
+client can change it. Quiet hours are read in the operator's display time zone; a window ending
+earlier than it starts runs past midnight and its end minute is not quiet. The host set is applied at
+startup; another client's change arrives at the next start. Without a reachable host the defaults
+apply for the run. The pop-up switch is no longer read from the configuration file. **Send Test
+Notification** reports when pop-ups are off or held by quiet hours instead of showing nothing. The
+sound choice stays local and is not applied yet.
+
+### Timestamps follow the display time zone
+
+Timestamps that the desktop labels with a zone use `FormatHelpers.FormatDisplayTimestamp`
+(`Meridian.Ui.Services`), or `DisplayTimestampConverter` from XAML, never a hand-written `" UTC"`
+suffix. The zone is the operator's host display time zone, applied to `DisplayTimeZone` at startup
+and whenever the desktop saves preferences; it is UTC when unset, when the host cannot be read, or
+when this machine cannot resolve the zone. UTC labels are unchanged ("2026-07-05 12:00 UTC"); other
+zones show local time with the offset for that instant ("2026-07-05 13:00 UTC+01:00"). Code that
+parses a formatted label back uses `TryParseDisplayTimestamp`. Open screens reformat on their next
+refresh. This is display only: stored, audit and ledger values stay UTC. A page that uses `DisplayTimestampConverter` declares it in its own resources, like the other
+page converters, because pages also load without `App.xaml`.
+
+### One refresh control
+
+The shell toolbar Refresh button and `F5` are the single refresh control. `MainPageViewModel`
+asks `PageRefreshResolver` (`Services/PageRefreshResolver.cs`) for the active page's reload command
+and executes it in place, so selection, filters, and typed input survive and no Back entry is
+added. `F5` also still sends the `RefreshStatus` message.
+
+Resolution order (`Contracts/IPageRefreshTarget.cs` holds the contracts):
+
+1. Chrome hosts that implement `IPageRefreshContentHost` (`WorkspaceDeepPageHostPage`) and hosting
+   `Frame`s are unwrapped to the page they show.
+2. `IPageRefreshTarget` on the page, then on its `DataContext`. `DashboardViewModel`,
+   `ProviderHealthViewModel`, `DataQualityViewModel`, and every workspace shell page implement it.
+3. A public `RefreshCommand` property on the `DataContext`, then on the page (convention).
+4. A view model marked `IPageRefreshOptOut` is never matched by convention. Use it when
+   `RefreshCommand` does more than re-read; `PluginManagementViewModel` opts out because its
+   command re-runs plugin loading.
+
+A page with no reload command is re-navigated, which rebuilds it and adds a Back entry. A command
+that is found but cannot execute (a load is already running) is left alone.
+
+The refresh fans out without navigating:
+
+- **Workspace shell pages.** `WorkspaceShellPageBase.RefreshCommand` runs the shell page's own
+  reload path (`RefreshShellInPlaceAsync`, overridden by each of the seven shells) and then
+  `PageRefreshResolver.RefreshAllInPlace` over `MeridianDockingManager.GetOpenPageContents()`, so
+  docked and floating panes reload in place and keep their state.
+- **Split panes.** `MainPage` supplies the content of every visible pane other than the active one;
+  those reload in place when they expose a command. Only the active pane falls back to
+  re-navigation.
+
+Pages do not carry their own page-level Refresh button or action. A page may show a local `Retry`
+bound to the same command inside an error state, keep an empty-state action, and keep buttons that
+reload one sub-panel through a different command.
 
 ---
 
@@ -446,9 +553,9 @@ Style resources in `Meridian.Wpf/Styles/`:
 
 | File | Contains |
 | --- | --- |
-| `ThemeTokens.xaml` | Semantic color tokens (`ConsoleTextPrimaryBrush`, `InfoColorBrush`, etc.) |
-| `ThemeSurfaces.xaml` | Surface-level brushes (`ShellWindowBackgroundBrush`, `ShellRailBackgroundBrush`) |
-| `ThemeControls.xaml` | Control styles (`NavItemStyle`, `CardStyle`, `PrimaryButtonStyle`, etc.) |
+| `ThemeTokens.xaml` | Semantic color tokens (`ConsoleTextPrimaryBrush`, `InfoColorBrush`, `ShellWindowBackgroundBrush`, etc.) |
+| `ThemeSurfaces.xaml` | Panel and surface styles (`CardStyle`, etc.) |
+| `ThemeControls.xaml` | Control styles (`PrimaryButtonStyle`, etc.). Shell navigation items use `ShellNavItemStyle`, declared in `Views/ShellRailControl.xaml` |
 | `ThemeTypography.xaml` | Text styles (`PageTitleStyle`, `CardHeaderStyle`, `CardDescriptionStyle`) |
 | `AppStyles.xaml` | Root merge dictionary |
 | `Animations.xaml` | Shared transition animations |
@@ -467,7 +574,7 @@ Shell implementation now shares descriptor-driven infrastructure:
 - `WorkspaceShellPageBase<TStateProvider, TViewModel>` owns dock restore/save, fallback content, and pane opening
 - `WorkspaceShellViewModelBase` carries shell command state
 - `IWorkspaceShellStateProvider` and `WorkspaceShellState` translate active run, operating-context, and preset state into declarative default panes
-- `ShellNavigationCatalog.Workspaces.cs` is the source of truth for default panes and preset layouts across `Trading`, `Portfolio`, `Accounting`, `Reporting`, `Strategy`, `Data`, and `Settings`
+- `ShellNavigationCatalog.Workspaces.cs` is the source of truth for default panes and preset layouts of `Portfolio`, `Accounting`, `Reporting`, and `Strategy`. The feature modules under `Features/Trading`, `Features/Data`, and `Features/Settings` own theirs
 
 ### `StrategyWorkspaceShellPage` (`Views/StrategyWorkspaceShellPage.xaml`)
 
@@ -510,7 +617,7 @@ Replay and collection-session review stay on their owning Data and Accounting pa
 **Data composition**:
 
 1. `DataWorkspaceShellSnapshotService` loads provider catalog/status, backfill health, resumable checkpoints, execution history, schedules, storage stats/health, active and recent collection sessions, persisted export jobs, and notification history.
-2. `DataWorkspaceShellPresentationService` adapts the retained `DataOperationsWorkspacePresentationBuilder` projection into immutable shell presentation state.
+2. `DataWorkspaceShellPresentationService` adapts the `DataWorkspacePresentationBuilder` projection into immutable shell presentation state.
 3. `DataWorkspaceShellViewModel` owns loading/error states, command group, hero state, queue state, recent operations, summary values, and action resolution for retry, context switching, navigation commands, and dock-pane opens.
 4. `DataWorkspaceShellPage.xaml.cs` forwards view-model action requests to `NavigationService` or `OpenWorkspacePage` and applies WPF-only visual resources such as tone brushes and queue-state visibility.
 
@@ -570,7 +677,7 @@ make desktop-test
 1. **Register new shell pages** by adding one `ShellNavigationCatalog` entry; add a workspace pane definition only if the page belongs in a default dock layout
 2. **Add command palette entry** in `CommandPaletteService.RegisterDefaultCommands()` — include workspace label in the `pageTag` argument so `BuildNavigationDescription` resolves correctly
 3. **Follow MVVM patterns** — all data logic in ViewModels; code-behind restricted to UI event wiring and shell-specific visual concerns
-4. **Event cleanup** — always unsubscribe in `OnPageUnloaded` / `OnNavigatedFrom`
+4. **Event cleanup** — always unsubscribe in the page's `Unloaded` handler (`OnPageUnloaded`)
 5. **Use shared contracts** — workstation read models live in `Meridian.Contracts.Workstation`; never duplicate DTO types in the WPF project
 
 ---

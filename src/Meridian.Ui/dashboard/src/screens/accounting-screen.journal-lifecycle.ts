@@ -1,4 +1,4 @@
-import { formatCount, formatCurrencyWithCode, formatDateTimeLabel } from "./accounting-screen.formatting";
+import { formatCount, formatDateTimeLabel } from "./accounting-screen.formatting";
 import type { AssetAccountingWorkflowViewModel } from "./accounting-screen.asset-workflow";
 import type {
   AccountingToolingTone,
@@ -8,8 +8,9 @@ import type {
   ManualJournalLifecycleTransitionViewModel,
 } from "./accounting-screen.view-model";
 import type { JournalEntryLifecycleAction, JournalEntryLifecycleTransition, ManualJournalEntryDraft } from "@/types";
+import { formatCount as formatCountValue, formatCurrencyWithCode, VALUE_STATE_LABELS } from "@/lib/format";
 
-export const ASSET_REVIEW_ONLY_REASON = "Asset accounting drafts require retained approval evidence through the governed asset workflow; generic approval, posting and corrections are unavailable.";
+export const ASSET_REVIEW_ONLY_REASON = "Asset accounting drafts require retained approval evidence through the asset workflow; generic approval, posting and corrections are unavailable.";
 
 export function lifecycleActionNotes(action: JournalEntryLifecycleAction, draft: ManualJournalEntryDraft): string {
   switch (action) {
@@ -34,6 +35,15 @@ export function lifecycleActionNotes(action: JournalEntryLifecycleAction, draft:
   }
 }
 
+const REJECTABLE_BANK_ISSUES = new Set([
+  "manual-je.bank-movement-duplicate",
+  "manual-je.capital-authority-required",
+  "manual-je.bank-payable-changed",
+  "manual-je.bank-payable-entity",
+  "manual-je.bank-loan-changed",
+  "manual-je.bank-loan-entity"
+]);
+
 export function buildManualJournalLifecycleCommands(
   draft: ManualJournalEntryDraft,
   busyAction: JournalEntryLifecycleAction | null,
@@ -50,9 +60,13 @@ export function buildManualJournalLifecycleCommands(
         ? "Resolve critical validation issues before lifecycle transitions."
         : null;
 
+  // These bank drafts can no longer be submitted or posted, so the server accepts a rejection where they stand.
+  const isRejectableBankDraft = Boolean(draft.bankMovement) && ["Draft", "NeedsFix", "Approved"].includes(draft.status) &&
+    draft.validationIssues.some((issue) => REJECTABLE_BANK_ISSUES.has(issue.code));
+
   return [
     lifecycleCommand("Approve", "Approve", "Move a submitted journal entry to approved.", draft.status === "Submitted" ? commonBlocker : `Requires Submitted status; current status is ${draft.status}.`, "success", busyAction),
-    lifecycleCommand("Reject", "Reject", "Reject a submitted journal entry for correction.", draft.status === "Submitted" ? null : `Requires Submitted status; current status is ${draft.status}.`, "danger", busyAction),
+    lifecycleCommand("Reject", "Reject", "Reject a submitted journal entry for correction.", draft.status === "Submitted" || isRejectableBankDraft ? null : `Requires Submitted status; current status is ${draft.status}.`, "danger", busyAction),
     lifecycleCommand("Post", "Post", "Post an approved journal entry without mutating it afterward.", draft.status === "Approved" ? commonBlocker : `Requires Approved status; current status is ${draft.status}.`, "success", busyAction),
     lifecycleCommand("Reverse", "Reverse", "Generate a separate reversal draft for a posted journal entry.", draft.status === "Posted" ? commonBlocker : `Requires Posted status; current status is ${draft.status}.`, "warning", busyAction),
     lifecycleCommand("Rebook", "Rebook", "Generate a separate rebook draft using the current posted lines.", draft.status === "Posted" ? commonBlocker : `Requires Posted status; current status is ${draft.status}.`, "warning", busyAction),
@@ -92,7 +106,7 @@ export function buildManualJournalLifecycleChecklist(
   const commandReadiness = (action: JournalEntryLifecycleAction): { value: string; detail: string; tone: AccountingToolingTone } => {
     const command = commandByAction.get(action);
     if (!command) {
-      return { value: "Unavailable", detail: "Lifecycle command is not surfaced for this journal entry.", tone: "default" };
+      return { value: VALUE_STATE_LABELS.unavailable, detail: "Lifecycle command is not surfaced for this journal entry.", tone: "default" };
     }
 
     if (command.disabledReason) {
@@ -198,7 +212,7 @@ export function buildManualJournalLifecycleChecklist(
       label: "Audit transitions",
       value: transitions.length > 0 ? formatCount(transitions.length, "transition") : "None",
       detail: transitions.length > 0
-        ? "Lifecycle transitions retain audit id, correlation id, actor, notes, and evidence routes."
+        ? "Lifecycle transitions retain audit id, correlation id, actor, notes, and supporting record links."
         : "No lifecycle transition audit rows are retained on this journal entry yet.",
       tone: transitions.length > 0 ? "success" : lifecycleState.has("Draft") ? "warning" : "default"
     }
@@ -232,12 +246,12 @@ export function formatManualJournalLifecycleTransition(
 
   return {
     id: transition.transitionId,
-    title: `${transition.action}: ${transition.fromStatus} -> ${transition.toStatus}`,
+    title: `${transition.action}: ${transition.fromStatus} → ${transition.toStatus}`,
     detail: `${transition.actor} / ${formatDateTimeLabel(transition.recordedAtUtc)}${transition.notes ? ` / ${transition.notes}` : ""}`,
     auditLabel: `Audit ${transition.transitionId}`,
     correlationLabel: transition.correlationId ? `Correlation ${transition.correlationId}` : "No correlation id retained",
     evidenceLabel: transition.evidenceLinks.length > 0
-      ? `${transition.evidenceLinks.length.toLocaleString()} evidence link(s)`
+      ? `${formatCountValue(transition.evidenceLinks.length)} evidence link(s)`
       : "No transition evidence links",
     evidenceTone: transition.evidenceLinks.length > 0 ? "success" : "outline",
     evidenceRows

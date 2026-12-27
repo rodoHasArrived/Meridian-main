@@ -58,7 +58,6 @@ export interface AppShellWorkflowContinuityViewModel {
   operatingScope: AppShellOperatingScopeState;
   routeLabel: string;
   stepsLabel: string;
-  ariaLabel: string;
   nextActionLabel: string;
   nextActionAriaLabel: string;
   nextActionHref: string;
@@ -72,6 +71,11 @@ export interface AppShellWorkflowContinuityViewModel {
   operatorFocusOverflowLabel: string | null;
   operatorFocusItems: AppShellOperatorFocusItem[];
   operatorFocusCommandItems: AppShellOperatorFocusItem[];
+  /**
+   * The queued item the decision brief names: the worst by tone, independent of the order the
+   * queue is listed in. Absent or null when nothing is queued.
+   */
+  leadingOperatorFocusItemId?: string | null;
   evidenceTimelineLabel: string;
   evidenceTimelineSummary: string;
   evidenceTimelineEmptyText: string;
@@ -107,7 +111,16 @@ export interface AppShellWorkflowContinuityDisclosureState {
 }
 
 export interface AppShellOperatorFocusItem {
+  /** Only queue-backed cases have this identity. Never correlate work on a run or title alone. */
+  reconciliationBreak?: {
+    fundAccountId?: string | null;
+    hasRunSummary: boolean;
+    evidence: AppShellEvidenceTimelineItem | null;
+  };
   id: string;
+  /** Resolved against the complete scoped timeline, before limiting the recent-events list. */
+  proof?: AppShellEvidenceTimelineItem | null;
+  signoffStatus?: string | null;
   label: string;
   detail: string;
   route: string;

@@ -20,6 +20,53 @@ formats are defined in [Governed Accounting Reporting](../reference/accounting-r
 This runbook does not make legacy report-pack mutation routes authoritative. Those routes remain
 retired, and fixture or caller-supplied rows are not a production recovery mechanism.
 
+## Frozen general-ledger interchange export
+
+The Reporting export surface can download
+`GET /api/ledger/books/{ledgerBookId}/periods/{periodId}/exports/general-ledger`. The authorized
+download captures one ledger population and returns CSV, XLSX and Parquet journal detail together
+with an agreement/evidence manifest and symbol P&L evidence. Amounts preserve decimal precision;
+the neutral `general-ledger.v1` layout claims no accounting-vendor import compatibility. Another
+Meridian book can import the CSV as governed drafts through [Journal File Import](./journal-file-import.md).
+The response exposes its snapshot hash for verification. Missing historical lot or approved mark
+evidence remains unavailable in symbol P&L rather than becoming a zero profit.
+
+The session needs ledger-report read authority and `ExportData`, plus retained tenant/company
+ownership of the exact book. Read access alone does not permit downloading this package.
+
+The ZIP contains `general-ledger.v1.csv`, `.xlsx` and `.parquet`, `account-summary.v1.csv` and
+`.parquet`, `symbol-pnl.v1.csv` and `.json`,
+and `manifest.json`. XLSX amount cells are text so Excel cannot round away decimal digits; CSV
+neutralizes formula-looking source text. Check the manifest's row count, debit/credit totals,
+variance, currency-evidence gaps, and artifact hashes. The account summary totals each account's
+debits, credits and net for the period from the same journal lines; it is period activity, not an opening or
+closing balance. A balanced journal export alone does not
+prove complete broker coverage, valuation or tax results.
+
+Unrealized P&L requires an Account-node ledger book, canonical historical open quantity and basis,
+dated Security Master identity, and an independently approved close-price snapshot for that exact
+account/book/period-end date. The supported calculation uses long unit Equity positions, per-unit
+marks and the book's currency throughout; other assets, multipliers and FX conversions remain
+unavailable. Security Master view/modify permission is required to read the marks. Without a pinned
+`closePriceSnapshotId`, the newest close revision must be approved; an unapproved correction does
+not authorize fallback to an older approval.
+
+Historical quantities and basis come from immutable lot mutation snapshots captured with the
+journals. Missing or discontinuous history and a carrying balance that cannot be explained by
+canonical cost basis produce blockers. Posted valuation adjustments without a supported bridge
+can therefore block this calculation even when a current price exists. Review the row's reason;
+do not replace missing values with zero or current holdings. Source-backed dividend receivables
+and loan subledgers keep their distinct roles, and inventory coverage failures apply to their
+financial account and symbol. Treating a position as closed requires retained canonical closure
+evidence; a supported open position can have zero unrealized P&L when its mark equals basis.
+Realized results labelled `AvailableForRetainedDisposals` cover the cited disposal
+journals and their retained lot relief; they do not declare tax finality or all-trade completeness.
+
+This read-only interchange package is distinct from governed financial-statement release. Retain
+the downloaded package when later journals, mappings or price selections may change; each new
+download captures its own declared source population. Existing release and approval controls remain
+required for certified delivery.
+
 ## Execution context and access
 
 Start the intended host and establish the PowerShell 7 `$operatorSession` and `$meridianBaseUrl`
@@ -211,6 +258,146 @@ New or removed journal lines under a changed methodology also remain unexplained
 combined effect can be supported separately. A zero residual is insufficient when any unsupported
 line, rendered cell, missing parameter, or compatibility blocker remains.
 
+## Explain a financial statement movement
+
+Choose two retained **financial statement control packs**. Select the original and replacement
+explicitly for a revision, or choose earlier and later non-overlapping periods. A revision needs
+the same cutoff. The book, population, basis, currency and control method must agree. Use
+`GET /api/fund-structure/reporting/movements/candidates` to find authorized runs. Request
+`GET /api/fund-structure/reporting/movements/measures?baselineRunId=…&currentRunId=…` for
+account, income, balance sheet, cash flow and partners’ capital measures common to both runs.
+Book net assets equal ending assets less liabilities. This measure covers the retained book
+population and does not estimate market prices or investor unit values.
+
+Send the selected `baselineRunId`, `currentRunId`, `statement`, `rowKey` and `measure` to
+`POST /api/fund-structure/reporting/movements`. Amounts are exact decimal strings. For compatible
+inputs, baseline plus explained movement plus residual equals current. A period contribution
+shows activity entering or leaving the reporting window. Reclassifications, adjustments and
+FX revaluations are separate. Changed FX treatment uses the two retained control elections.
+A changed posting under one journal identity needs review even if its net effect is zero.
+An incompatible pair has no monetary movement. Preserve the returned comparison ID to reopen
+`GET /api/fund-structure/reporting/movements/{comparisonId}`. Use
+`GET /api/fund-structure/reporting/movements/{comparisonId}/contributions/{contributionId}`
+to verify exact lines, including prior-period postings, original currency detail and evidence IDs.
+Both saved access policies apply on every read. Support comes from the frozen journals.
+
+## Trace correction dependencies
+
+Send a retained `runId` and a `source` with `kind` and `id` to
+`POST /api/fund-structure/reporting/impact/dependencies`. Use `Journal` or `Line` with a canonical
+GUID, `FinancialTransaction` with the stable economic ID, `ClassificationRule` with a versioned ID,
+or `Security`, `Lot`, `Evidence` or `ReconciliationCase` with the recorded identity. The selected
+run fixes fund, book, tenant and company. Every other retained run must pass its own access policy.
+
+**Exact** means the source was in the retained population. **Potential** means a related lot or case
+needs investigation. **Unverified** means the available evidence cannot safely exclude that run.
+An empty result never establishes that no exposure exists. Follow versioned journal and amount
+references into reconciliation, disposal schedules, book net assets, investor allocations and
+released artifact hashes. Legacy security matches are listed separately for book verification.
+
+Reporting migration 015 creates the derived `reporting_financial_dependencies` table. Discovery
+verifies snapshot identity, checksums and membership counts. A damaged or unavailable index
+falls back to replay of visible retained reports. An operator with reporting management authority
+can issue the same request to `POST /api/fund-structure/reporting/impact/dependencies/rebuild`
+to repopulate every visible snapshot in that book. Rerunning is safe. Preserve all original
+snapshots and evidence during recovery. The cache can be regenerated from those sources.
+
+## Preview a correction
+
+Select a retained financial statement control pack that contains the complete original journal
+in the selected period. Reporting managers and approvers can send `runId`, `journalEntryId`,
+`operation`, `proposedAmount` and `reason` to `POST /api/fund-structure/reporting/impact/simulations`.
+Use a canonical decimal string in functional currency. `Reverse` takes a null amount.
+`ReplaceAmount` replaces one native debit and credit pair. `SalePrice` takes a unit sale price,
+`ShortCoverCost` a total functional cover cost and `Amortization` a single positive premium
+or discount movement. Keep the simulation ID to reopen the retained inputs and result via
+`GET /api/fund-structure/reporting/impact/simulations/{simulationId}`.
+
+The preview posts inverses and replacement entries to an isolated ledger. It reproduces account
+balances, the accounting equation, cash, income, book net assets and partners’ capital. A simple
+acquisition can flow into a uniquely matched partial disposal when its retained security, quantity,
+unit cost, acquired date and selection order reproduce. Confirm later lot activity separately.
+Foreign-currency reversals retain the original rates. Foreign replacements, ambiguous matches,
+pooled basis, wash-sale deferrals, new pricing and projected future yield schedules require
+specialist review. **Unmodeled** means no supported estimate was produced for that component.
+
+**Stale** means a selected source, period, visible dependency population or release changed.
+**Unverified** means current certification authority was unavailable. Refresh the preview before
+using it for a decision. A preview writes only retained analysis and the rebuildable dependency
+cache. It never posts or approves a correction, reopens a period or releases a report.
+
+## Review affected publications and restatements
+
+A reporting manager can open a review for a retained preview. Use a stable correction reference
+from the adjustment workflow, name an owner and describe the required action. Registration
+discovers the latest affected release of each accessible series. It checks the original source,
+release manifest, scope and permissions before writing any review. Review the discovery gaps as
+well. A report outside the caller's access requires a separately authorized review.
+
+1. Submit `simulationId`, `correctionReference`, `owner` and `requiredAction` to
+   `POST /api/fund-structure/reporting/impact/register`. An exact retry reuses the original receipt.
+2. Read `GET /api/fund-structure/reporting/impact/register/{runId}`. Each history retains its
+   publication revision, original artifact hashes, journal, proposal, actor, note, evidence and
+   predecessor hash. Use the actions offered for the latest version.
+3. Submit `runId` of the **affected publication**, `impactId`, `expectedVersion`, `decision`
+   and `note` to `POST /api/fund-structure/reporting/impact/register/decisions`.
+   Use `Confirm`, then `Remediate`. Correct the ledger through the normal approval workflow,
+   obtain any required close authority and prepare an approved replacement report.
+4. Use `SubmitReview` with `replacementRunId` for the approved next revision. An independent
+   approver checks that exact snapshot and can `Complete` or `Return` it. Completion permits
+   the ordinary release authority to proceed if every other release check also passes.
+5. When a current preview fully models this exact publication, the maker may instead use
+   `SubmitDisposition` from Potential or Confirmed. The server applies the configured scope,
+   template and currency policy. Every changed measure needs a matching threshold, with the
+   statement as grid ID and the exact label as column. Missing thresholds, uncertain effects,
+   an undefined relative change or a stale preview require investigation. An independent
+   reviewer must `Document` the disposition or `Return` it for further action.
+
+On a concurrent update, reload the register before retrying. If the evidence, checkpoint,
+replacement or materiality policy changed, use `Reassess` with the retained `simulationId`
+for the same original journal and source run. This opens a new potential-impact revision
+and clears obsolete review approvals. A superseded publication retains its full history.
+Repeated restatements advance one revision at a time.
+
+Apply reporting migration `016_reporting_financial_impact_register.sql` before enabling this
+workflow. Check the readiness result for governance, including the impact table, key,
+scope policy and append-only trigger. If the policy is missing or row-level security was
+disabled during a restore, the probe reports the impact table as unavailable and release stops. Restore the **entire** history alongside its original governance, artifact
+and preview evidence after failure. A missing, damaged or unresolved register must be
+investigated before releasing a replacement. Never clear reviews to bypass the release gate.
+
+Run reporting with a PostgreSQL role that has neither superuser privileges nor `BYPASSRLS`.
+Migrations 015 and 016 enforce row-level security even for the table owner. The repository
+binds the tenant and company for dependency lookups, or the tenant and report series for
+impact reviews, within each transaction. An unbound transaction sees no rows. Keep the
+application authorization and scope checks in place. Only the trusted reporting service
+should have access to its database credentials or be allowed to set this context.
+
+## Follow a change in the workstation
+
+1. Open a governed financial statement control pack in Reporting. Expand **Explain financial
+   statement movements**. The open run is current. Choose a specific baseline publication,
+   statement and measure available in both retained packs. A missing measure cannot be treated
+   as zero. Review the input checks and residual, including any offsetting unsupported lines.
+2. The waterfall and table show the exact signed amounts. Select **Inspect lines** for
+   the journal, posting policy, currency, retained source and valuation references.
+   Save the **Reopen this retained bridge** link to reproduce the same comparison later.
+   **Trace a financial source across reporting periods** also accepts a source transaction,
+   rule revision, case, journal, security, lot or other retained ID. Use the original ID and
+   preserve its case. A classification rule revision takes the form `<rule-guid>@<revision>`.
+3. Open the posted journal. Expand **Preview a correction and trace affected reports** and
+   choose a retained pack from the original period. Enter the proposal and reason. Inspect
+   original, reversing and replacement lines, modeled effects, limitations and close actions.
+   Save the preview ID shown under **Retained preview and source versions**. Editing the
+   proposal clears its displayed result. A new preview is required for changed inputs.
+4. A reporting manager can expand **Register affected publications for review** and submit
+   a correction reference, owner and required action. Follow an affected publication into
+   **Correction and restatement register**. Inspect the retained simulation, decision history
+   and original publication before recording an authorized action. The governed download
+   link retrieves exact released bytes. Table exports are working analyses.
+5. Refresh the register after a concurrent action or when another operator has completed
+   review. Complete and release each replacement in its governed report workflow.
+
 ## Canonical statement-to-delivery handoff
 
 The [Statement Reconciliation Report](./statement-reconciliation-report-operations.md) is the
@@ -243,7 +430,16 @@ existing authorities:
    partners-capital tables in a Reporting-specific renderer. A standalone format retains only its
    corresponding canonical document. `ClientPackage` must retain exactly one `<runId>.pdf` and one
    `<runId>.xlsx`; release fails closed if either primary artifact is missing or duplicated.
-7. After independent maker-checker approval and release, use secure Reporting distribution. Retain
+7. Before release, confirm what the approval was bound to. An approval made from the workstation
+   retains the exact review comparison the checker saw (hash-verified, SHA-256 identity). The run's
+   `approval.reviewEvidence` names that review, the reviewed version, the materiality outcome and
+   policy; `approval.operatorNote` is the checker's own note without the receipt line. On the run
+   page, **Open approved review evidence** reads that retained comparison back from
+   `GET /api/fund-structure/reporting/runs/{runId}/review/{reviewId}`; it is never recomputed, and
+   a missing, unauthorized or unverifiable review is reported as such. An approval with no
+   `reviewEvidence` (for example one recorded before review binding, or from the desktop client,
+   which does not yet send a review) has no approved comparison to reopen.
+8. After independent maker-checker approval and release, use secure Reporting distribution. Retain
    the durable delivery job, scoped grant state, provider receipt, and audited download receipt as
    applicable. A `ClientPackage` distribution must select both released primary documents; it may
    include additional released artifacts but cannot deliver a PDF-only or XLSX-only subset.
@@ -336,6 +532,24 @@ The coordinated reporting recovery set crosses the production authority and auxi
 Production run and schedule authority does not come from `FileReportingRunStore` or
 `FileReportingScheduleStore`. Do not restore their local snapshots as a substitute for the
 PostgreSQL `reporting_run_snapshots` and `reporting_schedule_snapshots` state.
+
+Capital-call notice generation additionally relies on PostgreSQL run-create claims for its stable
+operation UUID. Configure `MERIDIAN_REPORTING_CONNECTION_STRING` (or the documented ledger
+fallback) and preserve the run snapshots and create-claim tables together. The POST body contains
+`operationId` and the selected `commitmentId`; retry an uncertain result with the same UUID and
+exact call/investor/commitment target and body. The
+server checks current permissions and returns the original certified run without recertifying
+current source data. Deliberate regeneration uses a new UUID. Each notice covers one complete
+posted commitment installment. Select each commitment separately when an investor has multiple
+commitments in the same call. Legacy omission of `commitmentId` is accepted for new generation
+only when the investor has a single call installment. Recover an older omitted-selector request
+with that original body; adding a selector under its existing UUID changes the request identity.
+
+If recovery confirms that exact retained operation is Failed, it returns
+`409 {code: "notice_operation_failed", runId: "<original run ID>"}`. Inspect the failed attempt,
+then explicitly generate a new notice if appropriate; the original failure and audit remain
+retained. Other errors leave the outcome uncertain and require recovery with the original UUID.
+
 Production statement workspaces under
 `<DataRoot>/runtime/statement-reconciliation-authority-workspace/<process-id>/` are hydrated from
 verified PostgreSQL authority bytes. They are not a backup source or a way to repair missing

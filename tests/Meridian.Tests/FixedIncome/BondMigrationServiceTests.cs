@@ -107,6 +107,27 @@ public sealed class BondMigrationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OneUnreadableBond_IsListedWithItsReason_InsteadOfFailingTheInventory()
+    {
+        var declared = Bond(true);
+        var unreadable = Bond(true) with
+        {
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(new { maturity = "2030-01-01", legs = new[] { 7 } })
+        };
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(new[] { declared, unreadable });
+        var service = new BondMigrationService(store, Substitute.For<ISecurityMasterCashFlowService>(),
+            new FileBondCalculationPolicy(Path.Combine(_directory, "cutover.json")));
+
+        var inventory = await service.GetInventoryAsync();
+
+        inventory.Bonds.Should().HaveCount(2);
+        inventory.Bonds.Single(row => row.SecurityId == declared.SecurityId).HasDeclaredConventions.Should().BeTrue();
+        inventory.Bonds.Single(row => row.SecurityId == unreadable.SecurityId).Should().Match<BondMigrationInventoryRowDto>(
+            row => !row.HasDeclaredConventions && row.BlockedReason!.Contains("legs[0]"));
+    }
+
+    [Fact]
     public async Task InventoryChangeInvalidatesReviewedCutover_AndUnreadableReceiptFailsClosed()
     {
         var bond = Bond(true);

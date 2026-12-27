@@ -88,6 +88,10 @@ const completedRunResult: CoveredCallRunResult = {
 
 const completedRunWithTrades: CoveredCallRunResult = {
   ...completedRunResult,
+  equityCurve: [
+    { date: "2024-01-02", strategyEquity: 100000, underlyingEquity: 100000 },
+    { date: "2024-03-28", strategyEquity: 104250, underlyingEquity: 103100 }
+  ],
   trades: [
     {
       strike: 505,
@@ -198,6 +202,22 @@ describe("CoveredCallScreen", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("aborts the pending history request when the screen unmounts", async () => {
+    let rejectHistory!: (reason: unknown) => void;
+    vi.mocked(coveredCallApi.listCoveredCallRuns).mockReturnValueOnce(
+      new Promise((_, reject) => { rejectHistory = reject; })
+    );
+    const { unmount } = renderCoveredCallScreen();
+    const signal = vi.mocked(coveredCallApi.listCoveredCallRuns).mock.calls[0][1];
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal?.aborted).toBe(false);
+
+    unmount();
+
+    expect(signal?.aborted).toBe(true);
+    await act(async () => rejectHistory(new DOMException("Navigation cancelled", "AbortError")));
   });
 
   it("renders chain preview rows with keyboard selection and a linked detail panel", async () => {
@@ -335,6 +355,111 @@ describe("CoveredCallScreen", () => {
     }));
   });
 
+  async function openMetrics(result: CoveredCallRunResult) {
+    vi.mocked(coveredCallApi.listCoveredCallRuns).mockResolvedValue([historicalRun]);
+    vi.mocked(coveredCallApi.getCoveredCallRunResult).mockResolvedValue({ ...result, runId: historicalRun.runId });
+    renderCoveredCallScreen();
+    const row = await screen.findByRole("row", { name: "Reload covered-call run run-history-1 for SPY" });
+    row.focus();
+    fireEvent.keyDown(row, { key: "Enter" });
+    const panel = await screen.findByLabelText("Covered call run metrics");
+    return (name: string) => within(panel).getByText(name, { selector: "dt" }).nextElementSibling?.textContent;
+  }
+
+  it.each([0, 1])("distinguishes zero trades and %i observation(s) from measured rates", async (points) => {
+    const read = await openMetrics({
+      ...completedRunResult,
+      equityCurve: completedRunWithTrades.equityCurve.slice(0, points),
+      metrics: {
+        ...completedRunResult.metrics, annualizedRiskAvailable: null, totalOptionTrades: 0,
+        totalPremiumCollected: 0, totalOptionPnl: 0, winRate: 0, assignmentRate: 0, cagr: 0, sharpeRatio: 0,
+        sortinoRatio: 0, upCapture: 1, downCapture: 1, maxDrawdownPct: 0
+      }
+    });
+    expect(read("Total trades")).toBe("0");
+    for (const label of ["Win rate", "Assignment rate", "CAGR", "Sharpe", "Sortino", "Up capture", "Down capture"]) {
+      expect(read(label)).toBe("Not available");
+    }
+    expect(read("Max DD")).toBe(points ? "0.00%" : "Not available");
+    expect(screen.getByText(/Trade rates require a completed option trade/)).toBeVisible();
+    expect(screen.getByText(/Return ratios require two daily equity observations/)).toBeVisible();
+  });
+
+  it.each([null, false])("retains measured zeros and full capture with evidence (annualized risk %s)", async (available) => {
+    const read = await openMetrics({
+      ...completedRunWithTrades,
+      trades: [{ ...completedRunWithTrades.trades[1], exitReason: "StopLoss", wasAssigned: false }],
+      metrics: {
+        ...completedRunWithTrades.metrics, annualizedRiskAvailable: available, totalOptionTrades: 1,
+        totalOptionPnl: -140, totalPremiumCollected: 190,
+        winRate: 0, assignmentRate: 0, sortinoRatio: 0, upCapture: 1, downCapture: 0
+      }
+    });
+    expect(read("Total trades")).toBe("1");
+    expect(read("Win rate")).toBe("0.00%");
+    expect(read("Assignment rate")).toBe("0.00%");
+    expect(read("Up capture")).toBe("100.00%");
+    expect(read("Down capture")).toBe("0.00%");
+    expect(read("Sortino")).toBe("0.00");
+    expect(screen.getByText(/A reported Sortino of zero/)).toBeVisible();
+    expect(read("CAGR")).toBe(available === false ? "Not available" : "10.00%");
+    expect(read("Sharpe")).toBe(available === false ? "Not available" : "0.70");
+    expect(screen.queryByText(/Trade rates require/)).not.toBeInTheDocument();
+    const chart = screen.getByRole("table", { name: "Covered-call equity chart data" });
+    expect(within(chart).getByRole("row", { name: /Underlying-only benchmark/ }))
+      .toHaveTextContent("Day-end portfolio equity before the option overlay.");
+    expect(chart).not.toHaveTextContent(/initial underlying price/i);
+  });
+
+  it.each([
+    { benchmark: [100, 100], up: false, down: false },
+    { benchmark: [100, 105], up: true, down: false },
+    { benchmark: [100, 95], up: false, down: true },
+    { benchmark: [100, 95, 100], up: true, down: true },
+    { benchmark: [0, 95], up: false, down: false }
+  ])("requires evidence for unit capture in either direction ($benchmark)", async ({ benchmark, up, down }) => {
+    const read = await openMetrics({
+      ...completedRunResult,
+      equityCurve: benchmark.map((value, index) => ({
+        date: `2024-01-0${index + 1}`, strategyEquity: value, underlyingEquity: value
+      })),
+      metrics: { ...completedRunResult.metrics, upCapture: 1, downCapture: 1 }
+    });
+    expect(read("Up capture")).toBe(up ? "100.00%" : "Not available");
+    expect(read("Down capture")).toBe(down ? "100.00%" : "Not available");
+  });
+
+  it("keeps a one-day opening loss when annualized risk is unavailable", async () => {
+    const read = await openMetrics({
+      ...completedRunResult,
+      equityCurve: [{ date: "2024-01-02", strategyEquity: -5, underlyingEquity: 100 }],
+      metrics: { ...completedRunResult.metrics, annualizedRiskAvailable: false, maxDrawdownPct: 1.05 }
+    });
+    expect(read("Max DD")).toBe("105.00%");
+    expect(read("Sharpe")).toBe("Not available");
+  });
+
+  it("does not label zero volatility or invalid trade fractions as measured outcomes", async () => {
+    const read = await openMetrics({
+      ...completedRunWithTrades,
+      metrics: { ...completedRunWithTrades.metrics, winRate: -0.01, assignmentRate: 1.01,
+        annualizedRiskAvailable: true, annualizedVolatility: 0, sharpeRatio: 0 }
+    });
+    expect(read("Sharpe")).toBe("Not available");
+    expect(read("CAGR")).toBe("10.00%");
+    expect(read("Win rate")).toBe("Not available");
+    expect(read("Assignment rate")).toBe("Not available");
+  });
+
+  it.each([-1, 0.25, Number.NaN])("withholds invalid trade counts and dependent rates (%s)", async (totalOptionTrades) => {
+    const read = await openMetrics({
+      ...completedRunResult, metrics: { ...completedRunResult.metrics, totalOptionTrades }
+    });
+    expect(read("Total trades")).toBe("Not available");
+    expect(read("Win rate")).toBe("Not available");
+    expect(read("Assignment rate")).toBe("Not available");
+  });
+
   it("renders previous runs through dense-table rows and reloads a run from keyboard selection", async () => {
     vi.mocked(coveredCallApi.listCoveredCallRuns).mockResolvedValue([historicalRun]);
     vi.mocked(coveredCallApi.getCoveredCallRunResult).mockResolvedValue({
@@ -352,7 +477,7 @@ describe("CoveredCallScreen", () => {
 
     expect(historyTable).toBeInTheDocument();
     expect(historyRow).toHaveAttribute("tabindex", "0");
-    expect(screen.getByText("Jul 1, 14:05 UTC")).toBeInTheDocument();
+    expect(screen.getByText("Jul 1, 2024, 14:05 UTC")).toBeInTheDocument();
     expect(screen.getByText("12.3%")).toBeInTheDocument();
     expect(screen.getByText("1.42")).toBeInTheDocument();
 
@@ -530,10 +655,10 @@ describe("CoveredCallScreen", () => {
 
     const tradeTable = await screen.findByRole("treegrid", { name: "SPY covered-call trade timeline" });
     const firstTrade = await screen.findByRole("row", {
-      name: "Inspect SPY trade 1, entry 2024-01-10, exit 2024-01-24, strike 505.00, PnL $320, status Closed gain."
+      name: "Inspect SPY trade 1, entry 2024-01-10, exit 2024-01-24, strike 505.00, P&L 320.00, status Closed gain."
     });
     const assignedTrade = await screen.findByRole("row", {
-      name: "Inspect SPY trade 2, entry 2024-02-01, exit 2024-02-12, strike 510.00, PnL -$140, status Assigned."
+      name: "Inspect SPY trade 2, entry 2024-02-01, exit 2024-02-12, strike 510.00, P&L -140.00, status Assigned."
     });
 
     expect(tradeTable).toBeInTheDocument();
@@ -554,7 +679,12 @@ describe("CoveredCallScreen", () => {
       name: "Selected covered-call trade 2: SPY 510.00 call"
     })).toBeInTheDocument();
     expect(screen.getByText("Take profit")).toBeInTheDocument();
-    expect(screen.getByText("Assigned; exit reason Assigned; -$140 total net PnL.")).toBeInTheDocument();
+    expect(screen.getByText("Assigned; exit reason Assigned; -140.00 total net P&L.")).toBeInTheDocument();
+
+    const equityChart = screen.getByRole("img", { name: "Covered-call strategy versus underlying equity curve" });
+    expect(equityChart).toHaveAccessibleDescription(/2 points from 2024-01-02 to 2024-03-28\. Final strategy equity 104,250\.00/);
+    const equityTable = screen.getByRole("table", { name: "Covered-call strategy versus underlying equity curve data" });
+    expect(within(equityTable).getByRole("row", { name: /^2024-03-28 104,250\.00 103,100\.00$/ })).toBeInTheDocument();
   });
 
   it("renders payoff position controls and updates the selected short-call diagram", async () => {
@@ -575,7 +705,7 @@ describe("CoveredCallScreen", () => {
     });
 
     expect(firstPosition).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("img", { name: "SPY 505.00 short-call payoff diagram" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "SPY 505.00 short-call payoff diagram" })).toBeInTheDocument();
     expect(screen.getByText("2 x 505.00 call expiring 2024-02-16 - short-call break-even about $507.35")).toBeInTheDocument();
 
     fireEvent.click(secondPosition);
@@ -583,7 +713,7 @@ describe("CoveredCallScreen", () => {
     expect(await screen.findByRole("button", {
       name: "Selected SPY 510.00 call expiring 2024-03-15 payoff diagram"
     })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("img", { name: "SPY 510.00 short-call payoff diagram" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "SPY 510.00 short-call payoff diagram" })).toBeInTheDocument();
     expect(screen.getByText("1 x 510.00 call expiring 2024-03-15 - short-call break-even about $511.90")).toBeInTheDocument();
   });
 

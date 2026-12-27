@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Execution.Models;
+using Meridian.Execution.Logging;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Serialization;
 using Meridian.Storage.Archival;
@@ -120,8 +121,14 @@ public sealed record LivePromotionControlDecision(bool IsAllowed, string? Reject
 /// Control changes are persisted atomically because they are infrequent, while order
 /// evaluation stays entirely in-memory to keep routing latency predictable.
 /// </summary>
-public sealed class ExecutionOperatorControlService
+public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
 {
+    bool IRiskCircuitBreakerControl.IsCircuitBreakerOpen => GetSnapshot().CircuitBreaker.IsOpen;
+
+    async Task IRiskCircuitBreakerControl.SetCircuitBreakerAsync(bool isOpen, string? reason,
+        string? changedBy, string? correlationId, CancellationToken ct) =>
+        await SetCircuitBreakerAsync(isOpen, reason, changedBy, correlationId, ct).ConfigureAwait(false);
+
     private readonly ExecutionOperatorControlOptions _options;
     private readonly ExecutionAuditTrailService? _auditTrail;
     private readonly ILogger<ExecutionOperatorControlService> _logger;
@@ -187,7 +194,6 @@ public sealed class ExecutionOperatorControlService
     {
         lock (_lock)
         {
-            PurgeExpiredOverridesLocked(DateTimeOffset.UtcNow);
             return BuildSnapshotLocked();
         }
     }
@@ -443,16 +449,21 @@ public sealed class ExecutionOperatorControlService
     /// <summary>
     /// Evaluates a new order against the current operator controls.
     /// </summary>
-    public ExecutionControlDecision EvaluateOrder(OrderRequest request, IPortfolioState? portfolioState, string? runId = null)
+    public ExecutionControlDecision EvaluateOrder(OrderRequest request, IPortfolioState? portfolioState, string? runId = null) =>
+        EvaluateOrder(request, portfolioState, runId, observationOnly: false);
+
+    public ExecutionControlDecision EvaluateOrder(OrderRequest request, IPortfolioState? portfolioState, string? runId, bool observationOnly)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         lock (_lock)
         {
             var now = DateTimeOffset.UtcNow;
-            PurgeExpiredOverridesLocked(now);
+            if (!observationOnly)
+                PurgeExpiredOverridesLocked(now);
 
             var forceBlock = _manualOverrides.Values.FirstOrDefault(overrideEntry =>
+                (overrideEntry.ExpiresAt is null || overrideEntry.ExpiresAt > now) &&
                 string.Equals(overrideEntry.Kind, ExecutionManualOverrideKinds.ForceBlockOrders, StringComparison.OrdinalIgnoreCase) &&
                 OverrideMatchesTarget(overrideEntry, ManualOverrideTarget.ForOrder(request, runId)));
 
@@ -526,6 +537,17 @@ public sealed class ExecutionOperatorControlService
     }
 
     /// <summary>
+    /// The close-only test this service applies while the circuit breaker is open, shared with the
+    /// risk rules that must still let an operator reduce a position. Anything that cannot be
+    /// established as a reduction, including counting reductions already working, returns false.
+    /// </summary>
+    public bool IsConfirmedReduction(OrderRequest request, IPortfolioState? portfolioState)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ReducesExistingPosition(request, portfolioState);
+    }
+
+    /// <summary>
     /// Whether an order moves an existing position toward flat without crossing through it.
     /// <para>
     /// This is the one door left open in a halted desk, so it refuses anything it cannot establish
@@ -545,6 +567,13 @@ public sealed class ExecutionOperatorControlService
         // option exposure. Verifying each leg against its own position is real work this gate does
         // not do, so packages are refused rather than approximated.
         if (request.Legs is { Count: > 0 })
+        {
+            return false;
+        }
+
+        // Child exits route as separate orders on the opposite side. Once the parent has flattened the
+        // position, a child can open a new one.
+        if (CarriesChildOrders(request.Metadata))
         {
             return false;
         }
@@ -601,15 +630,29 @@ public sealed class ExecutionOperatorControlService
         {
             // A probe that throws has established nothing. Refusing is the same answer as an
             // absent probe, and it keeps a faulting book from admitting an unbounded close.
+            // A custom probe may echo order text in its exception; retain the diagnostic
+            // without allowing the exception renderer to bypass log neutralization.
             _logger.LogWarning(
-                exception,
-                "Close-only admission refused: the working-reduction probe failed for {Symbol}",
-                normalizedSymbol);
+                "Close-only admission refused: the working-reduction probe failed for {Symbol} ({FailureType}: {FailureMessage})",
+                LogSanitizer.Sanitize(normalizedSymbol), exception.GetType().Name,
+                LogSanitizer.Sanitize(exception.Message));
             return false;
         }
 
         return Math.Abs(request.Quantity) + alreadyWorking <= Math.Abs(held);
     }
+
+    private static bool CarriesChildOrders(IReadOnlyDictionary<string, string>? metadata) =>
+        metadata?.Any(static pair =>
+        {
+            var key = pair.Key.Replace("_", string.Empty, StringComparison.Ordinal);
+            if (string.IsNullOrWhiteSpace(pair.Value))
+                return false;
+            return key.Contains("takeprofit", StringComparison.OrdinalIgnoreCase)
+                || key.Contains("stoploss", StringComparison.OrdinalIgnoreCase)
+                || (key.Contains("orderclass", StringComparison.OrdinalIgnoreCase)
+                    && !pair.Value.Trim().Equals("simple", StringComparison.OrdinalIgnoreCase));
+        }) == true;
 
     /// <summary>
     /// The signed quantity backing this order: the requesting fund's share when the order names a
@@ -918,6 +961,7 @@ public sealed class ExecutionOperatorControlService
             DefaultMaxPositionSize: _defaultMaxPositionSize,
             SymbolPositionLimits: new Dictionary<string, decimal>(_symbolPositionLimits, StringComparer.OrdinalIgnoreCase),
             ManualOverrides: _manualOverrides.Values
+                .Where(static entry => entry.ExpiresAt is null || entry.ExpiresAt > DateTimeOffset.UtcNow)
                 .OrderByDescending(static entry => entry.CreatedAt)
                 .ToArray(),
             AsOf: DateTimeOffset.UtcNow,
@@ -948,6 +992,9 @@ public sealed class ExecutionOperatorControlService
         {
             return null;
         }
+
+        if (overrideEntry.ExpiresAt is { } expiresAt && expiresAt <= DateTimeOffset.UtcNow)
+            return null;
 
         if (!string.Equals(overrideEntry.Kind, requiredKind, StringComparison.OrdinalIgnoreCase))
         {

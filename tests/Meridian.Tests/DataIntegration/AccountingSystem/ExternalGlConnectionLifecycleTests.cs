@@ -63,6 +63,40 @@ public sealed class ExternalGlConnectionLifecycleTests
         }
     }
 
+    [Fact]
+    public async Task QuickBooksPostingResolver_NamesARetiredConnectionOnlyToItsOwner()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-gl-verification", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var config = new ConfigStore(Path.Combine(root, "config.json"));
+            // Seed through the application store: UI saves never write provider connections.
+            await new Meridian.Application.UI.ConfigStore(config.ConfigPath).SaveAsync(new Meridian.Core.Config.AppConfig(DataRoot: root,
+                ProviderConnections: new Meridian.Core.Config.ProviderConnectionsConfig
+                {
+                    RetiredConnections =
+                    [
+                        new Meridian.Core.Config.ProviderConnectionConfig("qbo-retired", "quickbooks", "QuickBooks",
+                            Enabled: false, ExternalAccountId: "realm-1", TenantId: "tenant-a", CredentialEnvironment: "sandbox")
+                        { RetiredAt = DateTimeOffset.UnixEpoch }
+                    ]
+                }));
+            Meridian.DataIntegration.AccountingSystem.QuickBooks.IQuickBooksPostingConnectionResolver resolver =
+                new ProviderConnectionLifecycleService(new FileProviderCredentialStore(root), config,
+                    NullLogger<ProviderConnectionLifecycleService>.Instance);
+
+            var owner = () => resolver.Resolve("tenant-a", "qbo-retired");
+            owner.Should().Throw<UnauthorizedAccessException>().WithMessage("*retired*");
+            var foreign = () => resolver.Resolve("tenant-b", "qbo-retired");
+            foreign.Should().Throw<UnauthorizedAccessException>().Which.Message.Should().NotContain("retired");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("xero", "TenantId", "not-a-tenant-guid")]
     [InlineData("netsuite", "SubsidiaryId", "not-numeric")]

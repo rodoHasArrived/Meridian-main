@@ -1,0 +1,53 @@
+name: Prepare screenshot refresh
+description: Regenerate after replacing the validated catalog and select reviewed outputs for the PR.
+
+inputs:
+  pr-token-configured:
+    description: Whether the publisher has a CI-triggering token. Never pass the token itself.
+    required: true
+
+outputs:
+  reviewed-paths:
+    description: Newline-separated paths changed by generation and eligible for commit.
+    value: ${{ steps.reviewed.outputs.paths }}
+
+runs:
+  using: composite
+  steps:
+    - name: Require a token that triggers PR checks
+      if: inputs.pr-token-configured != 'true'
+      shell: bash
+      run: |
+        echo "::error::Configure SCREENSHOT_PR_TOKEN with contents and pull requests write access, or dispatch with create_pr disabled for artifacts only."
+        exit 1
+
+    - name: Set up Python for maintained generation
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+
+    - name: Regenerate maintained outputs
+      shell: bash
+      run: |
+        python -m pip install --requirement build/scripts/docs/requirements.txt
+        npm ci --prefer-offline --no-fund
+        python build/python/cli/buildctl.py regen --fix
+
+    - name: Select only reviewed changes from the generation report
+      id: reviewed
+      shell: python
+      run: |
+        import json, os, sys
+        from pathlib import Path
+        sys.path.insert(0, "build/scripts")
+        from generated_output_policy import POLICY, is_ci_output
+
+        report = json.loads(Path("artifacts/maintained-generation/report.json").read_text(encoding="utf-8"))
+        policy = json.loads(Path(POLICY).read_text(encoding="utf-8"))
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("paths<<EOF", file=output)
+            for paths in report["changed_outputs"].values():
+                for path in paths:
+                    if not is_ci_output(path, policy) and not path.startswith("docs/diagrams/uml/"):
+                        print(path, file=output)
+            print("EOF", file=output)

@@ -122,6 +122,26 @@ public sealed class RetentionAssuranceViewModelTests
     }
 
     [Fact]
+    public void OfflinePlanning_CannotOpenConfirmationOrExecuteCleanup()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var preview = CreateDryRun();
+            preview.HasHostPreview = false;
+            preview.CleanupBlockedReason = "The scoped host is unavailable.";
+            var client = new FakeRetentionAssuranceClient { DryRunResult = preview };
+            var viewModel = new RetentionAssuranceViewModel(client);
+
+            await viewModel.DryRunAsync();
+            viewModel.CleanupReadinessTitle.Should().Be("Host verification required");
+            viewModel.CleanupReadinessDetail.Should().Be(preview.CleanupBlockedReason);
+            viewModel.RequestCleanupCommand.CanExecute(null).Should().BeFalse();
+            await viewModel.ConfirmCleanupAsync();
+            client.ExecuteCalls.Should().Be(0);
+        });
+    }
+
+    [Fact]
     public void ConfirmCleanupAsync_AfterDryRun_ShouldExecuteWithChecksumChoiceAndResetPreview()
     {
         WpfTestThread.Run(async () =>
@@ -191,11 +211,35 @@ public sealed class RetentionAssuranceViewModelTests
         codeBehind.Should().NotContain("ExecuteCleanup_Click");
     }
 
+    [Fact]
+    public void RetentionAssurancePageSource_ShouldBindHostLifecycleCardThroughSharedWorkspace()
+    {
+        var xaml = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\Views\RetentionAssurancePage.xaml"));
+        var codeBehind = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\Views\RetentionAssurancePage.xaml.cs"));
+
+        xaml.Should().Contain("x:Name=\"HostLifecycleCard\"");
+        xaml.Should().Contain("AutomationProperties.AutomationId=\"RetentionAssuranceHostLifecycleCard\"");
+        xaml.Should().Contain("Command=\"{Binding PreviewDispositionCommand}\"");
+        xaml.Should().Contain("ItemsSource=\"{Binding DispositionRows}\"");
+        xaml.Should().Contain("Command=\"{Binding CheckArchivesCommand}\"");
+        xaml.Should().Contain("SelectedItem=\"{Binding SelectedArchive, Mode=TwoWay}\"");
+        xaml.Should().Contain("Command=\"{Binding PreviewRetrievalCommand}\"");
+        xaml.Should().Contain("Text=\"{Binding RetrievalReason, UpdateSourceTrigger=PropertyChanged}\"");
+        xaml.Should().Contain("Command=\"{Binding RetrieveCommand}\"");
+        xaml.Should().Contain("Command=\"{Binding MeasureUsageCommand}\"");
+        xaml.Should().Contain("ItemsSource=\"{Binding UsageRows}\"");
+
+        codeBehind.Should().Contain("new MarketDataLifecycleWorkspace(new MarketDataLifecycleClient())");
+        codeBehind.Should().Contain("HostLifecycleCard.DataContext = _hostLifecycle");
+        codeBehind.Should().Contain("await _hostLifecycle.RefreshAsync()");
+    }
+
     private static RetentionDryRunResult CreateDryRun()
     {
         var dryRun = new RetentionDryRunResult
         {
             ExecutedAt = DateTime.UtcNow,
+            HasHostPreview = true,
             FilesToDelete =
             [
                 new FileToDelete

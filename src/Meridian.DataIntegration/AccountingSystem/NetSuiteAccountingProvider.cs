@@ -22,6 +22,8 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
     public override AccountingSystemProviderCapabilities Capabilities { get; } = new(true, true, true, false,
         ["NetSuiteAccount", "NetSuiteJournalEntry", "NetSuiteTrialBalance"], RequiresCredentials: true);
     protected override string CompanyField => "AccountId";
+    // External NetSuite evidence remains mandatory. The integration service separately validates
+    // Meridian's posted agreement/account schedule; an internal schedule cannot replace this control.
     protected override string[] ExportControls => ["subsidiary-scope", "classification-segments", "entity-mapping", "intercompany-controls"];
     protected override string ConnectionScope(ProviderCredentialReadResult connection)
         => $"netsuite:account:{Account(connection)}:subsidiary:{NumericField(connection, "SubsidiaryId")}:book:{NumericField(connection, "AccountingBookId")}:basis:date-accrual-calendar-year";
@@ -124,7 +126,7 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
         var filters = $"WHERE t.posting = 'T' AND t.type <> 'PEJrnl' AND al.posting = 'T' AND al.account IS NOT NULL AND tl.subsidiary = {NumericField(connection, "SubsidiaryId")} " +
             $"AND al.accountingbook = {NumericField(connection, "AccountingBookId")} AND t.trandate <= TO_DATE('{request.PeriodEnd:yyyy-MM-dd}', 'YYYY-MM-DD') ";
         var journalRows = await QueryAsync(connection, token,
-            "SELECT t.id AS journalid, TO_CHAR(t.trandate, 'YYYY-MM-DD') AS accountingdate, t.memo, al.transactionline AS lineid, al.account AS accountid, NVL(al.debit, 0) AS debit, NVL(al.credit, 0) AS credit " +
+            "SELECT t.id AS journalid, TO_CHAR(t.trandate, 'YYYY-MM-DD') AS accountingdate, t.memo, al.transactionline AS lineid, al.account AS accountid, tl.class AS classid, tl.department AS departmentid, tl.location AS locationid, NVL(al.debit, 0) AS debit, NVL(al.credit, 0) AS credit " +
             joins + filters + $"AND t.trandate >= TO_DATE('{request.PeriodStart:yyyy-MM-dd}', 'YYYY-MM-DD') ORDER BY t.id, al.transactionline, al.account", ct).ConfigureAwait(false);
         var journals = journalRows.GroupBy(row => RequiredText(row, "journalid")).Select(group =>
         {
@@ -138,7 +140,17 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
                 var credit = Amount(RequiredText(row, "credit"));
                 if (debit < 0 || credit < 0 || (debit != 0 && credit != 0))
                     throw new InvalidOperationException("NetSuite returned invalid accounting-line amounts.");
-                return new AccountingSystemJournalLineDto(lineId, accountId, account.AccountCode, Text(row, "memo"), debit, credit, currency, $"{evidence}:line:{lineId}");
+                var dimensions = new SortedDictionary<string, string>(StringComparer.Ordinal);
+                foreach (var key in new[] { "class", "department", "location" })
+                {
+                    var dimension = Text(row, key + "id");
+                    if (!string.IsNullOrWhiteSpace(dimension))
+                        dimensions.Add(key, dimension.Trim());
+                }
+                return new AccountingSystemJournalLineDto(lineId, accountId, account.AccountCode, Text(row, "memo"), debit, credit, currency, $"{evidence}:line:{lineId}")
+                {
+                    ProviderDimensions = dimensions.Count == 0 ? null : dimensions
+                };
             }).ToArray();
             if (lines.Select(l => l.ExternalLineId).Distinct().Count() != lines.Length || group.Select(r => RequiredText(r, "accountingdate")).Distinct().Count() != 1)
                 throw new InvalidOperationException("NetSuite journal identities or dates are inconsistent.");
@@ -190,6 +202,8 @@ public sealed class NetSuiteAccountingProvider(IProviderCredentialStore store, H
         {
             Summary = detail.Summary with
             {
+                // These notices describe the supported scope. Invalid provider rows throw during ingestion.
+                ReviewWarnings = [],
                 TrialBalanceBasis = new(new(request.PeriodEnd!.Value.Year, 1, 1),
             accounts.Where(IsIncomeStatement).Select(a => a.AccountCode).ToArray(), lookup[retainedId].AccountCode)
             }

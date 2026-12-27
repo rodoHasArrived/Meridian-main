@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Meridian.Application.Composition;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
@@ -9,6 +11,7 @@ using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Services;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Identity;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Reporting;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
@@ -23,15 +26,57 @@ using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using CoreConfigStore = Meridian.Application.UI.ConfigStore;
 using IReportingScheduleStore = Meridian.Reporting.IReportingScheduleStore;
-#pragma warning disable CS0618
-using LegacyReportingScheduleStore = Meridian.Ui.Shared.Services.IReportingScheduleStore;
-#pragma warning restore CS0618
 
 namespace Meridian.Tests.Ui;
 
 [Collection("Sequential")]
 public sealed class WorkstationServiceCollectionExtensionsTests
 {
+    [Theory]
+    [InlineData("reporting")]
+    [InlineData("dated")]
+    [InlineData("late-accounts")]
+    [InlineData("custom")]
+    public async Task AccountingPreview_OptionalHoldingsRespectHostComposition(string host)
+    {
+        var services = CreateMinimalWorkstationServices();
+        var custom = Substitute.For<IAccountBondHoldingsSource>();
+        if (host == "custom")
+            services.AddSingleton(custom);
+        if (host != "reporting")
+        {
+            services.AddSingleton(Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>());
+            services.AddSingleton(Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader>());
+            services.AddSingleton(Substitute.For<IBondWorkflowService>());
+        }
+        services.AddWorkstationSharedServices();
+        if (host == "late-accounts")
+            services.AddSingleton(Substitute.For<IAccountQueryService>());
+        await using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<ISecurityMasterAccountingEventSourceAdapter>()
+            .Should().BeOfType<SecurityMasterAccountingEventSourceAdapter>();
+        var source = provider.GetService<IAccountBondHoldingsSource>();
+        if (host == "custom")
+            source.Should().BeSameAs(custom);
+        else if (host == "late-accounts")
+            source.Should().BeOfType<AccountBondHoldingsSource>();
+        else
+            source.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ExecutionWorkflows_ReadOnlyCompositionRemainsDormantWithoutGateway()
+    {
+        var services = CreateMinimalWorkstationServices();
+        services.AddWorkstationSharedServices();
+        await using var provider = services.BuildServiceProvider();
+        provider.GetService<Meridian.Execution.Sdk.IOrderPreviewService>().Should().BeNull();
+        var worker = provider.GetRequiredService<ExecutionWorkflowWorker>();
+        worker.Scope.Should().BeNull();
+        await worker.TickAsync();
+    }
+
     [Fact]
     public void AddUiSharedServices_DefaultProviderCatalog_ResolvesEveryProviderAndAliasExactlyOnce()
     {
@@ -98,7 +143,7 @@ public sealed class WorkstationServiceCollectionExtensionsTests
         services.AddLogging();
         services.AddSingleton(new CoreConfigStore(configPath));
 
-        services.AddWorkstationSharedServices();
+        services.AddWorkstationSharedServices(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
 
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<PromotionRecordStoreOptions>().RootDirectory
@@ -380,11 +425,6 @@ public sealed class WorkstationServiceCollectionExtensionsTests
         var canonicalScheduleStore = provider.GetRequiredService<IReportingScheduleStore>();
         canonicalScheduleStore
             .Should().BeOfType<PostgresReportingScheduleStore>();
-#pragma warning disable CS0618
-        var legacyScheduleStore = provider.GetRequiredService<LegacyReportingScheduleStore>();
-#pragma warning restore CS0618
-        legacyScheduleStore.Should().NotBeSameAs(canonicalScheduleStore);
-        legacyScheduleStore.Should().BeAssignableTo<IReportingScheduleStore>();
         provider.GetService<IReportPackWorkflowRecordStore>().Should().BeNull();
         provider.GetService<IReportPackDeliveryRecordStore>().Should().BeNull();
         var capability = provider.GetRequiredService<IReportingDeploymentReadinessService>()
@@ -522,6 +562,10 @@ public sealed class WorkstationServiceCollectionExtensionsTests
         // service writes its snapshot to the operator's real LocalApplicationData profile.
         var snapshotRoot = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
         services.AddSingleton(new RiskRuleRuntimeOptions(Path.Combine(snapshotRoot, "risk-rules.json")));
+        // The drawdown breaker fails closed without portfolio state, as the real host registers it.
+        services.AddSingleton(new Meridian.Execution.Services.PaperTradingPortfolio(100_000m));
+        services.AddSingleton<Meridian.Execution.Models.IPortfolioState>(sp =>
+            sp.GetRequiredService<Meridian.Execution.Services.PaperTradingPortfolio>());
 
         services.AddWorkstationSharedServices();
 
@@ -550,6 +594,133 @@ public sealed class WorkstationServiceCollectionExtensionsTests
                 .Which.RuleName.Should().Be(
                     "PriceCollar",
                     "the refusal must come from the collar rather than from another rule");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(snapshotRoot, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A leftover temp directory must not fail the test run.
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AddWorkstationSharedServices_HoldsAStrategyRunToTheBudgetTheEngineTracks()
+    {
+        using var environment = new Meridian.Tests.Application.Composition.EnvironmentVariableScope(
+            "ASPNETCORE_ENVIRONMENT",
+            "Test");
+        var services = CreateMinimalWorkstationServices();
+        var snapshotRoot = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
+        services.AddSingleton(new RiskRuleRuntimeOptions(Path.Combine(snapshotRoot, "risk-rules.json")));
+        services.AddSingleton<Meridian.Execution.Models.IPortfolioState>(
+            new Meridian.Execution.Services.PaperTradingPortfolio(100_000m));
+        services.AddSingleton<Meridian.Execution.Sdk.IOrderManager>(sp =>
+            new Meridian.Execution.OrderManagementSystem(
+                new Meridian.Execution.PaperTradingGateway(
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Execution.PaperTradingGateway>.Instance),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Execution.OrderManagementSystem>.Instance,
+                riskValidator: sp.GetRequiredService<Meridian.Execution.IRiskValidator>()));
+        services.AddWorkstationSharedServices();
+
+        try
+        {
+            await using var provider = services.BuildServiceProvider();
+            var tracker = new Meridian.Strategies.Live.StrategyRunBudgetTracker(new(MaxGrossNotional: 1_000m, MaxLoss: 100m));
+            tracker.MarkRead();
+            provider.GetRequiredService<Meridian.Strategies.Live.StrategyRunBudgetRegistry>().Track("run-1", tracker);
+            var validator = provider.GetRequiredService<Meridian.Execution.IRiskValidator>();
+            Task<Meridian.Execution.RiskValidationResult> CheckAsync(decimal quantity) => validator.ValidateOrderAsync(
+                new Meridian.Execution.Sdk.OrderRequest
+                {
+                    Symbol = "AAPL",
+                    Side = Meridian.Execution.Sdk.OrderSide.Buy,
+                    Type = Meridian.Execution.Sdk.OrderType.Limit,
+                    Quantity = quantity,
+                    LimitPrice = 100m,
+                    Metadata = new Dictionary<string, string> { ["runId"] = "run-1" }
+                });
+
+            (await CheckAsync(10m)).IsApproved.Should().BeTrue();
+            (await CheckAsync(11m)).Violations.Should().ContainSingle().Which.Code.Should().Be("SLEEVE_BUDGET_EXHAUSTED");
+        }
+        finally
+        {
+            if (Directory.Exists(snapshotRoot))
+                Directory.Delete(snapshotRoot, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// The position limit has to see working orders through the order manager the host actually
+    /// composes. The rule resolves <c>IOrderManager</c> lazily (the order manager depends on the
+    /// validator, so it cannot be injected), which makes the wiring easy to break silently: a rule
+    /// that never reaches the open book approves every resting order on its own.
+    /// <para>
+    /// Proven end to end through a real order manager: with the book flat and a limit of 100, one
+    /// resting buy of 80 is admitted, a second buy of 80 is refused by the position limit because
+    /// the two would reach 160 once filled, and a buy that still fits is admitted.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task AddWorkstationSharedServices_PositionLimitCountsOrdersRestingInTheComposedOrderManager()
+    {
+        using var environment = new Meridian.Tests.Application.Composition.EnvironmentVariableScope(
+            "ASPNETCORE_ENVIRONMENT",
+            "Test");
+        var services = CreateMinimalWorkstationServices();
+        var snapshotRoot = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
+        services.AddSingleton(new RiskRuleRuntimeOptions(Path.Combine(snapshotRoot, "risk-rules.json")));
+
+        // A flat paper book behind the production position tracker, and an order manager whose
+        // paper gateway accepts limit orders without filling them, so they rest as working orders.
+        var operatorControls = new ExecutionOperatorControlService();
+        await operatorControls.SetDefaultPositionLimitAsync(100m, changedBy: "test", reason: "composition check");
+        services.AddSingleton(operatorControls);
+        services.AddSingleton(new Meridian.Execution.Services.PaperTradingPortfolio(100_000m));
+        services.AddSingleton<Meridian.Execution.Models.IPortfolioState>(sp =>
+            sp.GetRequiredService<Meridian.Execution.Services.PaperTradingPortfolio>());
+        services.AddSingleton<Meridian.Execution.Sdk.IPositionTracker>(sp =>
+            new PortfolioStatePositionTracker(sp.GetRequiredService<Meridian.Execution.Models.IPortfolioState>()));
+        services.AddSingleton<Meridian.Execution.Sdk.IOrderManager>(sp =>
+            new Meridian.Execution.OrderManagementSystem(
+                new Meridian.Execution.PaperTradingGateway(
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Execution.PaperTradingGateway>.Instance),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Execution.OrderManagementSystem>.Instance,
+                riskValidator: sp.GetRequiredService<Meridian.Execution.IRiskValidator>()));
+
+        services.AddWorkstationSharedServices();
+
+        try
+        {
+            await using var provider = services.BuildServiceProvider();
+            var orderManager = (Meridian.Execution.OrderManagementSystem)provider
+                .GetRequiredService<Meridian.Execution.Sdk.IOrderManager>();
+            await orderManager.StartAsync();
+
+            static Meridian.Execution.Sdk.OrderRequest RestingBuy(decimal quantity) => new()
+            {
+                Symbol = "AAPL",
+                Side = Meridian.Execution.Sdk.OrderSide.Buy,
+                Type = Meridian.Execution.Sdk.OrderType.Limit,
+                Quantity = quantity,
+                LimitPrice = 150m
+            };
+
+            var first = await orderManager.PlaceOrderAsync(RestingBuy(80m));
+            first.Success.Should().BeTrue(first.ErrorMessage);
+            orderManager.GetOpenOrders().Should().ContainSingle("the first buy must be resting, not filled");
+
+            var second = await orderManager.PlaceOrderAsync(RestingBuy(80m));
+            second.Success.Should().BeFalse("80 working plus 80 more would reach 160 against a limit of 100");
+            second.RiskDecision!.Violations.Should().Contain(violation => violation.RuleName == "PositionLimit");
+
+            var fits = await orderManager.PlaceOrderAsync(RestingBuy(20m));
+            fits.Success.Should().BeTrue(fits.ErrorMessage);
         }
         finally
         {

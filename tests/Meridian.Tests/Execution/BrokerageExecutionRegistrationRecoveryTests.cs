@@ -64,6 +64,7 @@ public sealed class BrokerageExecutionRegistrationRecoveryTests
                 var result = await oms.PlaceOrderAsync(request);
 
                 result.Success.Should().BeFalse();
+                Assert.NotNull(result.OrderState);
                 result.OrderState.Status.Should().Be(OrderStatus.PendingNew);
                 firstGateway.SubmitCount.Should().Be(1);
                 provider.GetRequiredService<FileBrokerageOrderRecoveryStore>().Load()
@@ -110,8 +111,103 @@ public sealed class BrokerageExecutionRegistrationRecoveryTests
         var result = await oms.PlaceOrderAsync(Request("paper-without-broker-recovery"));
 
         result.Success.Should().BeTrue();
+        Assert.NotNull(result.OrderState);
         result.OrderState.Status.Should().Be(OrderStatus.Accepted);
         oms.GetOpenOrders().Should().ContainSingle(order => order.OrderId == result.OrderId);
+    }
+
+    [Fact]
+    public async Task PaperExecution_OrderGatewayIsAReadOnlyViewOverTheOmsPaperBook()
+    {
+        // A second, submittable paper simulator used to back IOrderGateway: orders placed there
+        // never reached the OMS book, portfolio or risk rules. Paper mode now has one book.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddBrokerageExecution(config =>
+            config.BrokerFlows["paper"] = new BrokerFlowFlags { PaperOrderFlowEnabled = true });
+        await using var provider = services.BuildServiceProvider();
+
+        var orderGateway = provider.GetRequiredService<Meridian.Execution.Interfaces.IOrderGateway>();
+
+        orderGateway.Should().BeOfType<Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway>();
+        orderGateway.BrokerName.Should().Be(provider.GetRequiredService<IExecutionGateway>().GatewayId);
+        // IOrderGateway has no submit or cancel member (OrderGatewayReadOnlyContractTests), so
+        // the view cannot place an order beside the OMS.
+    }
+
+    [Fact]
+    public async Task PaperExecution_AdvertisesAndValidatesOnlySupportedMatching()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        // The same case/whitespace normalization selects the workstation and library paper gateway.
+        services.AddBrokerageExecution(config =>
+        {
+            config.LiveExecutionEnabled = true;
+            config.Gateway = " PAPER ";
+        });
+        await using var provider = services.BuildServiceProvider();
+        var view = provider.GetRequiredService<Meridian.Execution.Interfaces.IOrderGateway>();
+        var matcher = provider.GetRequiredService<IExecutionGateway>();
+        var order = Request("unsupported-trailing-stop") with
+        {
+            Type = OrderType.TrailingStop,
+            LimitPrice = null,
+            TrailPrice = 1m
+        };
+
+        view.Capabilities.SupportedOrderTypes.Should().BeEquivalentTo(
+            new[] { OrderType.Market, OrderType.Limit, OrderType.StopMarket, OrderType.StopLimit });
+        view.Capabilities.SupportedExecutionModes.Should().ContainSingle()
+            .Which.Should().Be(Meridian.Execution.Sdk.ExecutionMode.Paper);
+        view.Capabilities.SupportsPartialFills.Should().BeFalse();
+        view.Capabilities.SupportsOrderModification.Should().BeTrue();
+        var preflight = await view.ValidateOrderAsync(order);
+        preflight.IsValid.Should().BeFalse();
+        preflight.Reason.Should().Contain("TrailingStop");
+        var submit = () => matcher.SubmitOrderAsync(order);
+        await submit.Should().ThrowAsync<NotSupportedException>().WithMessage(preflight.Reason!);
+
+        var stopWithoutTrigger = order with { Type = OrderType.StopMarket, TrailPrice = null };
+        var invalidStop = await view.ValidateOrderAsync(stopWithoutTrigger);
+        invalidStop.Reason.Should().Contain("positive stop price");
+        var submitInvalidStop = () => matcher.SubmitOrderAsync(stopWithoutTrigger);
+        await submitInvalidStop.Should().ThrowAsync<InvalidOperationException>().WithMessage(invalidStop.Reason!);
+    }
+
+    [Fact]
+    public async Task PaperExecution_OrderStateChangesComeFromTheOmsStateBroadcast()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var feed = new Meridian.Execution.Adapters.LiveMarketDataCache();
+        feed.RecordTrade("AAPL", new Meridian.Contracts.Domain.Models.Trade(
+            DateTimeOffset.UtcNow, "AAPL", 150m, 100, Meridian.Contracts.Domain.Enums.AggressorSide.Buy, 1));
+        services.AddSingleton<Meridian.Execution.Interfaces.ILiveFeedAdapter>(feed);
+        services.AddBrokerageExecution(config =>
+            config.BrokerFlows["paper"] = new BrokerFlowFlags { PaperOrderFlowEnabled = true });
+        await using var provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<IExecutionGateway>().ConnectAsync();
+        var oms = provider.GetRequiredService<IOrderManager>();
+        await ((IOrderManagementLifecycle)oms).StartAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        // Subscribes before the order is placed, on the OMS the host registered.
+        await using var subscription = ((OrderManagementSystem)oms).SubscribeOrderStateChanges();
+        await using var updates = subscription.ReadAllAsync(cts.Token).GetAsyncEnumerator(cts.Token);
+        var next = updates.MoveNextAsync();
+        // A market order with a simulated mark fills immediately; the OMS publishes fills.
+        var result = await oms.PlaceOrderAsync(Request("observed-paper-order") with { Type = OrderType.Market });
+
+        result.Success.Should().BeTrue();
+        (await next).Should().BeTrue();
+        // The stream carries every transition; read until the fill's snapshot arrives.
+        while (updates.Current.FilledQuantity < 10m)
+            (await updates.MoveNextAsync()).Should().BeTrue();
+        updates.Current.OrderId.Should().Be(result.OrderId);
+        updates.Current.FilledQuantity.Should().Be(10m);
+        oms.GetOrder(result.OrderId)!.FilledQuantity.Should().Be(10m,
+            "the observer receives a copy; the OMS still applies the fill itself");
     }
 
     private static ServiceCollection SandboxServices(BrokerageFixture gateway)

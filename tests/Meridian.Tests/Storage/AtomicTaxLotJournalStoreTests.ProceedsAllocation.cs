@@ -226,66 +226,70 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task DisposalAllocation_ResultScopeAndSideAreRequiredForInferredAndExplicitPrices()
     {
-        foreach (var explicitPrice in new[] { false, true })
-            foreach (var gain in new[] { false, true })
-                foreach (var defect in new[] { "sibling", "unscoped", "side", "type", "symbol", "symbol-without-lineage" })
+        var scenarios =
+            from explicitPrice in new[] { false, true }
+            from gain in new[] { false, true }
+            from defect in new[] { "sibling", "unscoped", "side", "type", "symbol", "symbol-without-lineage" }
+            select (explicitPrice, gain, defect);
+        await IndependentLedgerScenarios.RunAsync(scenarios, async values =>
+        {
+            var (explicitPrice, gain, defect) = values;
+            await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+            var (command, lots, _) = await PrepareProceedsDisposalAsync(database, precisePrice: false,
+                financialAccountId: "broker-1");
+            var entry = command.Journal.Entry;
+            var resultAccount = gain ? LedgerAccounts.RealizedGainFor("broker-1")
+                : LedgerAccounts.RealizedLossFor("broker-1");
+            var wrongSide = defect == "side";
+            var debitResult = gain == wrongSide;
+            var cash = debitResult ? 0.05m : 0.07m;
+            resultAccount = defect switch
+            {
+                "sibling" => resultAccount with { FinancialAccountId = "broker-2" },
+                "unscoped" => resultAccount with { FinancialAccountId = null },
+                "type" => resultAccount with { AccountType = LedgerAccountType.Asset },
+                "symbol" or "symbol-without-lineage" => resultAccount with { Symbol = "OTHER" },
+                _ => resultAccount
+            };
+            var metadata = entry.Metadata;
+            if (defect == "symbol")
+            {
+                // Valid lineage lets this case reach exact result-account validation.
+                // The separate missing-lineage case retains the earlier posting guard proof.
+                var tags = SecurityMasterLineageTags(TestSecurityId);
+                tags["securityMasterLineage"] =
+                    $"OTHER:{TestSecurityId:N}:ledger-map:OTHER:sm-approval:lot-controller:security-status:active:{tags["securityMasterProvenance"]}";
+                metadata = metadata with { Tags = tags };
+            }
+            LedgerEntry Line(LedgerAccount account, decimal debit, decimal credit) => new(
+                Guid.NewGuid(), entry.JournalEntryId, entry.Timestamp, account, debit, credit,
+                entry.Description, entry.Lines[0].Dimensions,
+                new LedgerEntryCurrency("USD", "USD", debit, credit, 1m));
+            command = (command with
+            {
+                DisposalSalePrice = explicitPrice ? cash / 5m : null,
+                Journal = command.Journal with
                 {
-                    await using var database = await LedgerPostgresTestDatabase.CreateAsync();
-                    var (command, lots, _) = await PrepareProceedsDisposalAsync(database, precisePrice: false,
-                        financialAccountId: "broker-1");
-                    var entry = command.Journal.Entry;
-                    var resultAccount = gain ? LedgerAccounts.RealizedGainFor("broker-1")
-                        : LedgerAccounts.RealizedLossFor("broker-1");
-                    var wrongSide = defect == "side";
-                    var debitResult = gain == wrongSide;
-                    var cash = debitResult ? 0.05m : 0.07m;
-                    resultAccount = defect switch
-                    {
-                        "sibling" => resultAccount with { FinancialAccountId = "broker-2" },
-                        "unscoped" => resultAccount with { FinancialAccountId = null },
-                        "type" => resultAccount with { AccountType = LedgerAccountType.Asset },
-                        "symbol" or "symbol-without-lineage" => resultAccount with { Symbol = "OTHER" },
-                        _ => resultAccount
-                    };
-                    var metadata = entry.Metadata;
-                    if (defect == "symbol")
-                    {
-                        // Valid lineage lets this case reach exact result-account validation.
-                        // The separate missing-lineage case retains the earlier posting guard proof.
-                        var tags = SecurityMasterLineageTags(TestSecurityId);
-                        tags["securityMasterLineage"] =
-                            $"OTHER:{TestSecurityId:N}:ledger-map:OTHER:sm-approval:lot-controller:security-status:active:{tags["securityMasterProvenance"]}";
-                        metadata = metadata with { Tags = tags };
-                    }
-                    LedgerEntry Line(LedgerAccount account, decimal debit, decimal credit) => new(
-                        Guid.NewGuid(), entry.JournalEntryId, entry.Timestamp, account, debit, credit,
-                        entry.Description, entry.Lines[0].Dimensions,
-                        new LedgerEntryCurrency("USD", "USD", debit, credit, 1m));
-                    command = (command with
-                    {
-                        DisposalSalePrice = explicitPrice ? cash / 5m : null,
-                        Journal = command.Journal with
-                        {
-                            Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description,
-                            [
-                                Line(LedgerAccounts.CashAccount("broker-1"), cash, 0m),
-                                Line(lots[0].Account, 0m, 0.06m),
-                                Line(resultAccount, debitResult ? 0.01m : 0m, debitResult ? 0m : 0.01m)
-                            ], metadata)
-                        }
-                    }).WithComputedFingerprint();
-                    var auditBefore = (await database.JournalStore.VerifyLedgerEventAuditAsync()).ChainedEvents;
-                    var post = () => database.JournalStore.AppendAssetPostingAsync(command);
-                    await post.Should().ThrowAsync<LedgerValidationException>()
-                        .WithMessage(defect == "symbol-without-lineage"
-                            ? "*declares instrument symbol 'OTHER' without matching Security Master lineage*"
-                            : "*disposing account's exact*");
-                    (await database.JournalStore.GetAtomicTaxLotPostingAsync(command.MutationBatchId)).Should().BeNull();
-                    (await database.JournalStore.GetByPeriodAsync(command.Journal.PeriodId)).Should().BeEmpty();
-                    (await database.JournalStore.GetTaxLotsByIdsAsync(command.LedgerBookId,
-                        lots.Select(static lot => lot.TaxLotRecordId).ToArray())).Should().BeEquivalentTo(lots);
-                    (await database.JournalStore.VerifyLedgerEventAuditAsync()).ChainedEvents.Should().Be(auditBefore);
+                    Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description,
+                    [
+                        Line(LedgerAccounts.CashAccount("broker-1"), cash, 0m),
+                        Line(lots[0].Account, 0m, 0.06m),
+                        Line(resultAccount, debitResult ? 0.01m : 0m, debitResult ? 0m : 0.01m)
+                    ], metadata)
                 }
+            }).WithComputedFingerprint();
+            var auditBefore = (await database.JournalStore.VerifyLedgerEventAuditAsync()).ChainedEvents;
+            var post = () => database.JournalStore.AppendAssetPostingAsync(command);
+            await post.Should().ThrowAsync<LedgerValidationException>()
+                .WithMessage(defect == "symbol-without-lineage"
+                    ? "*declares instrument symbol 'OTHER' without matching Security Master lineage*"
+                    : "*disposing account's exact*");
+            (await database.JournalStore.GetAtomicTaxLotPostingAsync(command.MutationBatchId)).Should().BeNull();
+            (await database.JournalStore.GetByPeriodAsync(command.Journal.PeriodId)).Should().BeEmpty();
+            (await database.JournalStore.GetTaxLotsByIdsAsync(command.LedgerBookId,
+                lots.Select(static lot => lot.TaxLotRecordId).ToArray())).Should().BeEquivalentTo(lots);
+            (await database.JournalStore.VerifyLedgerEventAuditAsync()).ChainedEvents.Should().Be(auditBefore);
+        });
     }
 
     [LedgerDatabaseFact]
@@ -311,25 +315,59 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         }
     }
 
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task DisposalAllocation_YenSaleIsInWholeYen_AndRetainsTheRuleItWasPostedWith()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var (command, _, _) = await PrepareProceedsDisposalAsync(database, precisePrice: true, currency: "JPY");
+        var posted = await database.JournalStore.AppendAssetPostingAsync(command);
+
+        var history = (await database.RestartJournalStore().GetTaxLotDisposalHistoryAsync(command.LedgerBookId,
+            [command.Journal.Entry.JournalEntryId])).Single();
+
+        history.ProceedsDecimals.Should().Be(0);
+        var rebuilt = CanonicalDisposalHistoryProjector.Project(history, posted.Journal.Entry, command.LedgerBookId, "JPY");
+        rebuilt.Proceeds.Should().Be(301m, "3 units at 100.4 are 301.2");
+        rebuilt.Selections.Select(static selection => selection.Proceeds).Should().Equal(100m, 100m, 101m);
+        // Without the retained decimals the sale would be read under the earlier rule, as 301.20.
+        FluentActions.Invoking(() => CanonicalDisposalHistoryProjector.Project(history with { ProceedsDecimals = null },
+                posted.Journal.Entry, command.LedgerBookId, "JPY"))
+            .Should().Throw<LedgerValidationException>().WithMessage("*quote differs from journal proceeds*");
+    }
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task DisposalAllocation_DollarSaleRetainsNoDecimals()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var (command, _, _) = await PrepareProceedsDisposalAsync(database, precisePrice: true);
+        await database.JournalStore.AppendAssetPostingAsync(command);
+
+        (await database.JournalStore.GetTaxLotDisposalHistoryAsync(command.LedgerBookId, [command.Journal.Entry.JournalEntryId]))
+            .Single().ProceedsDecimals.Should().BeNull();
+    }
+
     private static async Task<(AtomicTaxLotJournalCommand Command, LedgerTaxLotRecord[] Lots,
         LedgerTaxLotReliefProjection Projection)> PrepareProceedsDisposalAsync(
-        LedgerPostgresTestDatabase database, bool precisePrice, bool washSale = false, string? financialAccountId = null)
+        LedgerPostgresTestDatabase database, bool precisePrice, bool washSale = false, string? financialAccountId = null, string currency = "USD")
     {
         var bookId = Guid.NewGuid();
         var at = DateTimeOffset.Parse("2026-05-01T00:00:00Z");
         await database.JournalStore.SaveLedgerBookAsync(new(bookId, "proceeds-allocation", Guid.NewGuid(),
-            FundStructureNodeKindDto.Fund, "Proceeds allocation", "USD", at, at));
+            FundStructureNodeKindDto.Fund, "Proceeds allocation", currency, at, at));
         var authority = await database.SeedLotReferenceAuthorityAsync(bookId, TestSecurityId, TestBookPositionId);
         var period = await database.JournalStore.SavePeriodAsync(new(Guid.NewGuid(), bookId, 2026, 5,
             "2026-05", new(2026, 5, 1), new(2026, 5, 31), "Open", at, null, 0), 0);
         var account = new LedgerAccount("Investment lots", LedgerAccountType.Asset, FinancialAccountId: financialAccountId);
         await database.JournalStore.SaveTaxLotPolicyAsync(new(Guid.NewGuid(), bookId, account,
             LedgerTaxLotReliefMethod.Fifo, "tax-policy-v1", new(2026, 5, 1), at, at));
+        var yen = currency == "JPY";
         var lots = new List<LedgerTaxLotRecord>();
-        for (var i = 0; i < (washSale ? 1 : precisePrice ? 9 : 5); i++)
+        for (var i = 0; i < (yen ? 3 : washSale ? 1 : precisePrice ? 9 : 5); i++)
         {
-            var quantity = precisePrice ? (i < 8 ? 0.5m : 2m) : 1m;
-            var unitCost = washSale ? 100m : precisePrice ? (i < 8 ? 0.02m : 0.005m) : (i < 4 ? 0.01m : 0.02m);
+            var quantity = precisePrice && !yen ? (i < 8 ? 0.5m : 2m) : 1m;
+            var unitCost = washSale || yen ? 100m : precisePrice ? (i < 8 ? 0.02m : 0.005m) : (i < 4 ? 0.01m : 0.02m);
             var acquired = new DateOnly(precisePrice && i == 8 ? 2026 : 2024, 1, i + 1);
             var id = Guid.NewGuid();
             var proof = BuildEvidence($"proceeds-acquisition-{i}", 'a') with
@@ -339,15 +377,16 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 EffectiveDate = acquired
             };
             lots.Add(await database.JournalStore.SaveTaxLotAsync(new(id, bookId, account,
-                $"proceeds-lot-{i}", acquired, quantity, quantity, unitCost, "USD", at, at,
+                $"proceeds-lot-{i}", acquired, quantity, quantity, unitCost, currency, at, at,
                 Version: 1, SecurityId: TestSecurityId, BookPositionId: TestBookPositionId,
-                Acquisition: new(LotQuantityBasis.Units, "USD", "USD", 1m, quantity * unitCost,
+                Acquisition: new(LotQuantityBasis.Units, currency, currency, 1m, quantity * unitCost,
                     quantity * unitCost, acquired, null, [proof]))));
         }
-        var price = washSale ? 80m : precisePrice ? 0.0051m : 0.014m;
+        var price = yen ? 100.4m : washSale ? 80m : precisePrice ? 0.0051m : 0.014m;
         var projection = LedgerTaxLotReliefProjector.Project(new(account, new(2026, 5, 12),
             lots.Sum(static lot => lot.OpenQuantity), price, LedgerTaxLotReliefMethod.Fifo,
-            lots.Select(static lot => new LedgerTaxLot(lot.LotId, lot.AcquiredDate, lot.OpenQuantity, lot.UnitCost) { UnitKind = SecurityLotUnitKind.Shares, Multiplier = 1m }).ToArray()));
+            lots.Select(static lot => new LedgerTaxLot(lot.LotId, lot.AcquiredDate, lot.OpenQuantity, lot.UnitCost) { UnitKind = SecurityLotUnitKind.Shares, Multiplier = 1m }).ToArray())
+        { ProceedsDecimals = LedgerTaxLotReliefProjector.ProceedsDecimalsFor(currency) });
         var sourceEventId = Guid.NewGuid();
         var journal = BuildJournalWrite(bookId, period.PeriodId, sourceEventId, "proceeds-disposal");
         journal = journal with
@@ -357,7 +396,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                     journal.Entry.JournalEntryId, journal.Entry.Timestamp, line.account, line.debit, line.credit,
                     journal.Entry.Description,
                     new LedgerLineDimensionSet(InstrumentId: TestSecurityId) { PositionId = TestBookPositionId },
-                    new LedgerEntryCurrency("USD", "USD", line.debit, line.credit, 1m))).ToArray(), journal.Entry.Metadata)
+                    new LedgerEntryCurrency(currency, currency, line.debit, line.credit, 1m))).ToArray(), journal.Entry.Metadata)
         };
         var evidence = BuildEvidence("proceeds-disposal", 'd');
         var command = AtomicTaxLotJournalCommand.Create(Guid.NewGuid(), bookId, journal, sourceEventId,

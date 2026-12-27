@@ -4,6 +4,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <WarnOn>3390;$(WarnOn)</WarnOn>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- An incomplete pattern match (FS0025) is an error, as in Meridian.FSharp. -->
+    <WarningsAsErrors>$(WarningsAsErrors);FS0025</WarningsAsErrors>
     <AssemblyName>Meridian.FSharp.Trading</AssemblyName>
     <RootNamespace>Meridian.FSharp.Trading</RootNamespace>
     <Version>1.0.0</Version>
@@ -11,6 +13,20 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="FillRules.fs" />
+    <Compile Include="FillPricing.fs" />
+    <Compile Include="FillLiquidity.fs" />
+    <Compile Include="OrderBookSimulation.fs" />
+    <Compile Include="TransactionCosts.fs" />
+    <Compile Include="SimulatedOrderRules.fs" />
+    <Compile Include="BrokerOrderRules.fs" />
+    <Compile Include="PriceSelection.fs" />
+    <Compile Include="PaperPrices.fs" />
+    <Compile Include="PaperMatching.fs" />
+    <Compile Include="PerformanceStatistics.fs" />
+    <Compile Include="PerformanceAnalytics.fs" />
+    <Compile Include="ResearchStatistics.fs" />
+    <Compile Include="WalkForward.fs" />
     <Compile Include="StrategyRunTypes.fs" />
     <Compile Include="StrategyLifecycleState.fs" />
     <Compile Include="StrategyLifecycleTransitions.fs" />
@@ -20,5 +36,7 @@
 
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
+    <ProjectReference Include="..\Meridian.FSharp.Pricing\Meridian.FSharp.Pricing.fsproj" />
+    <ProjectReference Include="..\Meridian.Execution.Sdk\Meridian.Execution.Sdk.csproj" />
   </ItemGroup>
 </Project>

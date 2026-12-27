@@ -1,6 +1,12 @@
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
 using FluentAssertions;
+using Meridian.Infrastructure.Http;
+using Meridian.Ui.Services;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Services;
+using Meridian.Wpf.Tests.Support;
 using Meridian.Wpf.ViewModels;
 using Xunit;
 
@@ -189,14 +195,189 @@ public sealed class TradingSafetyCommandTests
             "a halt that never reached the execution service must never read like a halt");
     }
 
+    [Fact]
+    public async Task SyntheticTransport_PreservesUnfilteredCommandsAndIndependentOutcomes()
+    {
+        var requests = new List<(HttpMethod Method, string Path, string? Body, bool NoAutomaticRetries)>();
+        using var api = new ApiClientService(new StubFactory(async (request, ct) =>
+        {
+            requests.Add((request.Method, request.RequestUri!.PathAndQuery,
+                request.Content is null ? null : await request.Content.ReadAsStringAsync(ct),
+                request.Options.TryGetValue(SharedResiliencePolicies.ProviderOwnsRetries, out var suppressed) && suppressed));
+            var json = requests.Count == 1
+                ? """
+                  {"actionId":"a1","message":"Tracked order cancelled.","status":"Completed","requested":1,
+                   "cancelled":1,"stillWorking":[],"brokerViewUnavailable":true}
+                  """
+                : """
+                  {"circuitBreaker":{"isOpen":true},"sweep":{"outcome":"Partial","requested":2,"cancelled":1,
+                   "stillWorking":[{"orderId":"ord2","symbol":"XYZ","reason":"Pending"}]}}
+                  """;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+        }));
+        var service = CreateService(new ExecutionSafetyControlClient(api));
+
+        var cancel = await service.ExecuteAsync("CancelAll");
+        var halt = await service.ExecuteAsync("Stop");
+
+        requests.Should().HaveCount(2);
+        requests.Should().OnlyContain(request => request.NoAutomaticRetries);
+        requests[0].Method.Should().Be(HttpMethod.Post);
+        requests[0].Path.Should().Be("/api/execution/orders/cancel-all");
+        requests[0].Body.Should().BeNull();
+        requests[1].Method.Should().Be(HttpMethod.Post);
+        requests[1].Path.Should().Be("/api/execution/controls/circuit-breaker");
+        using var body = JsonDocument.Parse(requests[1].Body!);
+        body.RootElement.GetProperty("isOpen").GetBoolean().Should().BeTrue();
+        body.RootElement.TryGetProperty("fundAccountId", out _).Should().BeFalse();
+        cancel.Succeeded.Should().BeFalse();
+        cancel.Receipt!.Headline.Should().Contain("Verify broker orders");
+        halt.Succeeded.Should().BeFalse();
+        halt.Receipt!.Headline.Should().Contain("Circuit breaker open");
+        halt.Receipt.Details.Should().Contain("Cancelled 1 of 2").And.NotContain("ord2").And.NotContain("XYZ");
+    }
+
+    [Fact]
+    public async Task Recovery_PreservesTheReceiptOnReadinessRefreshAndOpensOnlyReadOnlyWorkingOrders()
+    {
+        var client = new RecordingSafetyControlClient();
+        var vm = new TradingWorkspaceShellViewModel(safetyCommands: CreateService(client));
+        await vm.ExecuteCommandActionAsync("CancelAll");
+        await vm.RefreshAsync();
+        vm.DeskActionStatusText.Should().Be(client.CancelAllResult.Message);
+        TradingWorkspaceShellActionRequest? navigation = null;
+        vm.ActionRequested += (_, request) => navigation = request;
+        vm.ReviewWorkingOrdersCommand.Execute(null);
+        navigation!.Value.PageTag.Should().Be("WorkingOrders");
+        client.CancelAllCalls.Should().Be(1);
+        client.HaltCalls.Should().Be(0);
+
+        vm.Stop();
+        vm.SafetyReceipt.Should().BeNull();
+        vm.DeskActionStatusText.Should().NotBe(client.CancelAllResult.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LateReceipt_DoesNotReplaceANewerActionOrLeakAfterLeavingTheDesk(bool leave)
+    {
+        var pending = new TaskCompletionSource<SafetyCommandOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new RecordingSafetyControlClient { PendingCancel = pending.Task };
+        var vm = new TradingWorkspaceShellViewModel(safetyCommands: CreateService(client));
+        var older = vm.ExecuteCommandActionAsync("CancelAll");
+        if (leave)
+            vm.Stop();
+        else
+            await vm.ExecuteCommandActionAsync("Stop");
+        pending.SetResult(new SafetyCommandOutcome(false, "ord-old"));
+        await older;
+
+        vm.DeskActionStatusText.Should().NotContain("ord-old");
+        if (leave)
+            vm.SafetyReceipt.Should().BeNull();
+        else
+            vm.DeskActionStatusText.Should().Be("Trading halted.");
+    }
+
+    [Fact]
+    public async Task PendingCommands_PreventDuplicateSweepsWithoutDelayingEmergencyStop()
+    {
+        var cancel = new TaskCompletionSource<SafetyCommandOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stop = new TaskCompletionSource<SafetyCommandOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new RecordingSafetyControlClient { PendingCancel = cancel.Task, PendingStop = stop.Task };
+        var vm = new TradingWorkspaceShellViewModel(safetyCommands: CreateService(client));
+
+        var first = vm.ExecuteCommandActionAsync("CancelAll");
+        var duplicate = vm.ExecuteCommandActionAsync("CancelAll");
+        var emergency = vm.ExecuteCommandActionAsync("Stop");
+        var repeatedStop = vm.ExecuteCommandActionAsync("Stop");
+        client.HaltCalls.Should().Be(1);
+        cancel.SetResult(new SafetyCommandOutcome(true, "Completed local cancellation"));
+        await Task.WhenAll(first, duplicate);
+        var secondCancel = vm.ExecuteCommandActionAsync("CancelAll");
+        stop.SetResult(SafetyCommandOutcome.Failed("Stop"));
+        await Task.WhenAll(emergency, repeatedStop, secondCancel);
+
+        client.CancelAllCalls.Should().Be(1);
+        vm.DeskActionStatusText.Should().Contain("Stop outcome unknown");
+    }
+
+    [Fact]
+    public async Task ChangedHost_DiscardsTheDisplayedReceiptAndLateResponses()
+    {
+        var pending = new TaskCompletionSource<SafetyCommandOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new RecordingSafetyControlClient { PendingStop = pending.Task };
+        var vm = new TradingWorkspaceShellViewModel(safetyCommands: CreateService(client));
+        await vm.StartAsync();
+        await vm.ExecuteCommandActionAsync("CancelAll");
+        vm.SafetyReceipt.Should().NotBeNull();
+        client.SwitchHost();
+        vm.SafetyReceipt.Should().BeNull();
+
+        var older = vm.ExecuteCommandActionAsync("Stop");
+        client.SwitchHost();
+        pending.SetResult(new SafetyCommandOutcome(false, "prior host"));
+        await older;
+        vm.SafetyReceipt.Should().BeNull();
+        vm.DeskActionStatusText.Should().NotContain("prior host");
+        vm.Stop();
+    }
+
+    [Fact]
+    public async Task DockFailure_CannotPreventStopOrOverwriteTheServiceVerdict()
+    {
+        var client = new RecordingSafetyControlClient();
+        var vm = new TradingWorkspaceShellViewModel(safetyCommands: CreateService(client));
+        vm.ActionRequested += (_, _) => throw new InvalidOperationException("private diagnostic");
+
+        await vm.ExecuteCommandActionAsync("Stop");
+
+        client.HaltCalls.Should().Be(1);
+        vm.DeskActionStatusText.Should().Be("Trading halted.");
+        vm.SafetyReceipt!.Details.Should().Contain("pane could not open").And.NotContain("private diagnostic");
+    }
+
+    [Fact]
+    public async Task DisconnectedDesk_ShowsUncertaintyWithoutRepeatingTheCommandOrExposingDiagnostics()
+    {
+        var client = new RecordingSafetyControlClient
+        {
+            PendingCancel = Task.FromException<SafetyCommandOutcome>(new HttpRequestException("private diagnostic"))
+        };
+        var vm = new TradingWorkspaceShellViewModel(safetyCommands: CreateService(client));
+        await vm.ExecuteCommandActionAsync("CancelAll");
+
+        client.CancelAllCalls.Should().Be(1);
+        vm.DeskActionStatusText.Should().Contain("outcome unknown").And.NotContain("private diagnostic");
+        vm.SafetyReceipt!.Details.Should().Contain("before retrying");
+    }
+
+    [Fact]
+    public void TradingShell_ExposesScopeAndSelectableReceiptWithoutASecondSubmissionControl()
+    {
+        var xaml = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(
+            @"src\Meridian.Wpf\Features\Trading\Shell\TradingWorkspaceShellPage.xaml"));
+        xaml.Should().Contain("TradingSafetyScope").And.Contain("filters do not narrow");
+        xaml.Should().Contain("TradingSafetyVerdict").And.Contain("AutomationProperties.LiveSetting=\"Assertive\"");
+        xaml.Should().Contain("SafetyReceipt.Details, Mode=OneWay").And.Contain("IsReadOnly=\"True\"");
+        xaml.Should().Contain("ReviewWorkingOrdersCommand");
+    }
+
     private static TradingSafetyCommandService CreateService(
         IExecutionSafetyControlClient? safetyControlClient) => new(safetyControlClient);
 
     private sealed class RecordingSafetyControlClient : IExecutionSafetyControlClient
     {
+        public event EventHandler<ServiceUrlChangedEventArgs>? ServiceUrlChanged;
+
+        public void SwitchHost() => ServiceUrlChanged?.Invoke(this, new ServiceUrlChangedEventArgs());
+
         public int CancelAllCalls { get; private set; }
 
         public int HaltCalls { get; private set; }
+        public Task<SafetyCommandOutcome>? PendingCancel { get; init; }
+        public Task<SafetyCommandOutcome>? PendingStop { get; init; }
 
         public SafetyCommandOutcome CancelAllResult { get; init; } =
             new(true, "Kill-switch cancel-all cancelled 2 of 2 open order(s).");
@@ -204,13 +385,24 @@ public sealed class TradingSafetyCommandTests
         public Task<SafetyCommandOutcome> CancelAllOrdersAsync(CancellationToken ct = default)
         {
             CancelAllCalls++;
-            return Task.FromResult(CancelAllResult);
+            return PendingCancel ?? Task.FromResult(CancelAllResult);
         }
 
         public Task<SafetyCommandOutcome> HaltTradingAsync(string reason, CancellationToken ct = default)
         {
             HaltCalls++;
-            return Task.FromResult(new SafetyCommandOutcome(true, "Trading halted."));
+            return PendingStop ?? Task.FromResult(new SafetyCommandOutcome(true, "Trading halted."));
         }
+    }
+
+    private sealed class StubFactory(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(new Handler(send));
+    }
+
+    private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => send(request, cancellationToken);
     }
 }

@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Application.DirectLending;
 using Meridian.Contracts.DirectLending;
+using Meridian.Ledger;
+using Meridian.Storage.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -12,13 +14,19 @@ public sealed class DirectLendingOperationsReadService
 {
     private readonly IDirectLendingService? _directLendingService;
     private readonly IDirectLendingServicerStatementService? _servicerStatementService;
+    private readonly ILedgerJournalStore? _ledgerJournalStore;
+    private readonly IServicerSourcePolicy? _sourcePolicy;
 
     public DirectLendingOperationsReadService(
         IDirectLendingService? directLendingService = null,
-        IDirectLendingServicerStatementService? servicerStatementService = null)
+        IDirectLendingServicerStatementService? servicerStatementService = null,
+        ILedgerJournalStore? ledgerJournalStore = null,
+        IServicerSourcePolicy? sourcePolicy = null)
     {
         _directLendingService = directLendingService;
         _servicerStatementService = servicerStatementService;
+        _ledgerJournalStore = ledgerJournalStore;
+        _sourcePolicy = sourcePolicy;
     }
 
     public async Task<DirectLendingOperationsReadModelDto> GetOperationsAsync(
@@ -53,36 +61,49 @@ public sealed class DirectLendingOperationsReadService
         var journalRows = new List<DirectLendingOperationsJournalPostureDto>();
         var exceptionRows = new List<DirectLendingOperationsReconciliationExceptionDto>();
         var closeBlockers = new List<DirectLendingOperationsCloseBlockerDto>();
-        var servicerStatementRows = await BuildServicerStatementRowsAsync(ct).ConfigureAwait(false);
         var resultLoanMap = new Dictionary<Guid, LoanSummaryDto>();
 
-        foreach (var loan in portfolio.Loans)
+        var book = _directLendingService as IDirectLendingBookEvidenceReader;
+        foreach (var group in portfolio.Loans.Chunk(IDirectLendingBookEvidenceReader.LoansPerRead))
         {
-            ct.ThrowIfCancellationRequested();
-            var servicing = await _directLendingService.GetServicingStateAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var contract = await _directLendingService.GetLoanAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var unscopedJournals = await _directLendingService.GetJournalsAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var journals = FilterJournalsByLedgerBook(unscopedJournals, ledgerBookId);
-            var runs = await _directLendingService.GetReconciliationRunsAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var projections = await _directLendingService.GetProjectionsAsync(loan.LoanId, ct).ConfigureAwait(false);
-
-            healthRows.Add(BuildLoanHealth(loan, contract?.CurrentTerms.SecurityMasterReference?.SecurityId));
-            collateralRows.Add(BuildCollateralCoverage(loan, servicing));
-            postureRows.Add(BuildStatusPosture(loan, contract, servicing));
-            calendarRows.AddRange(BuildServicingCalendar(loan, contract, servicing));
-            evidenceRows.AddRange(BuildEvidenceRows(loan, contract, servicing, journals, runs, projections));
-            journalRows.Add(BuildJournalPosture(loan, journals));
-
-            foreach (var run in runs)
+            var evidence = book is null
+                ? null
+                : await book.ReadOperationsEvidenceAsync(group.Select(static loan => loan.LoanId).ToArray(), ct).ConfigureAwait(false);
+            foreach (var loan in group)
             {
-                var results = await _directLendingService.GetReconciliationResultsAsync(run.ReconciliationRunId, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var (servicing, contract, unscopedJournals, runs, results, projections) = evidence is null
+                    ? await LoanOperationsEvidence.ReadAsync(_directLendingService, loan.LoanId, ct).ConfigureAwait(false)
+                    : evidence[loan.LoanId];
+                var journals = FilterJournalsByLedgerBook(unscopedJournals, ledgerBookId);
+
+                healthRows.Add(BuildLoanHealth(loan, contract?.CurrentTerms.SecurityMasterReference?.SecurityId));
+                collateralRows.Add(BuildCollateralCoverage(loan, servicing));
+                postureRows.Add(BuildStatusPosture(loan, contract, servicing));
+                calendarRows.AddRange(BuildServicingCalendar(loan, contract, servicing));
+                evidenceRows.AddRange(BuildEvidenceRows(loan, contract, servicing, journals, runs, projections));
+                journalRows.Add(BuildJournalPosture(loan, journals));
+
                 foreach (var result in results)
                 {
                     resultLoanMap[result.ReconciliationResultId] = loan;
                 }
-            }
 
-            closeBlockers.AddRange(BuildCloseBlockers(loan, contract, servicing, journals, runs, ledgerBookId, unscopedJournals));
+                closeBlockers.AddRange(BuildCloseBlockers(loan, contract, servicing, journals, runs, ledgerBookId, unscopedJournals));
+                if (_ledgerJournalStore is not null && servicing is not null)
+                {
+                    // Subledger-to-GL tie-out: the loan's servicing balances against the control
+                    // accounts the authoritative ledger holds for it.
+                    var generalLedgerEntries = await _ledgerJournalStore
+                        .QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: ledgerBookId, AggregateId: loan.LoanId), ct)
+                        .ConfigureAwait(false);
+                    closeBlockers.AddRange(BuildSubledgerTieOutBlockers(
+                        loan.LoanId,
+                        loan.FacilityName,
+                        servicing,
+                        generalLedgerEntries.SelectMany(static record => record.Entry.Lines).ToArray()));
+                }
+            }
         }
 
         var exceptions = await _directLendingService.GetReconciliationExceptionsAsync(ct).ConfigureAwait(false);
@@ -102,15 +123,24 @@ public sealed class DirectLendingOperationsReadService
             row.Detail,
             row.Route)));
 
-        closeBlockers.AddRange(servicerStatementRows
-            .Where(static row => row.UnmappedRowCount > 0 || row.ExceptionCount > 0)
-            .Select(static row => new DirectLendingOperationsCloseBlockerDto(
-                Guid.Empty,
-                "Servicer statements",
-                "ServicerStatement",
-                row.ExceptionCount > 0 ? "Critical" : "Warning",
-                row.Detail,
-                row.EvidenceRoute)));
+        var servicerStatementRows = await BuildServicerStatementRowsAsync(ledgerBookId, closeBlockers, ct).ConfigureAwait(false);
+
+        // Open reviews for new or already applied receipts have no ready row on which to show a hold.
+        if (_servicerStatementService is not null)
+        {
+            var open = await _servicerStatementService.ListReviewsAsync(ct).ConfigureAwait(false);
+            foreach (var review in open.Where(review =>
+                (review.Prior is null || review.Prior.Status == ServicerStatementRowStatus.Applied) &&
+                InSelectedBook(ledgerBookId, review.SourceBindingId, review.SourceAccountId)))
+            {
+                var id = review.Proposed.LoanId ?? Guid.Empty;
+                closeBlockers.Add(new DirectLendingOperationsCloseBlockerDto(
+                    id, portfolio.Loans.FirstOrDefault(loan => loan.LoanId == id)?.FacilityName ?? "Servicer statements",
+                    "ServicerRemittanceReview", "Critical",
+                    $"{review.Status}. {review.Proposed.Identity?.NextAction}",
+                    $"/api/loans/servicer-statements/reviews/{review.ReviewId:D}"));
+            }
+        }
 
         var status = closeBlockers.Any(static blocker => IsCritical(blocker.Severity))
             ? "Blocked"
@@ -138,7 +168,8 @@ public sealed class DirectLendingOperationsReadService
             ledgerBookId);
     }
 
-    private async Task<IReadOnlyList<DirectLendingOperationsServicerStatementDto>> BuildServicerStatementRowsAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<DirectLendingOperationsServicerStatementDto>> BuildServicerStatementRowsAsync(
+        Guid? ledgerBookId, ICollection<DirectLendingOperationsCloseBlockerDto> closeBlockers, CancellationToken ct)
     {
         if (_servicerStatementService is null)
         {
@@ -146,15 +177,26 @@ public sealed class DirectLendingOperationsReadService
         }
 
         var batches = await _servicerStatementService.ListBatchesAsync(ct).ConfigureAwait(false);
-        return batches.Select(static batch =>
+        var visible = batches.Where(batch =>
+            (batch.Kind == ServicerStatementKind.Position && _sourcePolicy?.IsConfigured != true) ||
+            InSelectedBook(ledgerBookId, batch.SourceBindingId, batch.SourceAccountId));
+        var rows = new List<DirectLendingOperationsServicerStatementDto>();
+        foreach (var batch in visible)
         {
-            var exceptionCount = batch.Issues.Count(static issue =>
+            var hardIssues = batch.Issues.Where(static issue =>
                 issue.Severity.Equals("Error", StringComparison.OrdinalIgnoreCase) ||
-                issue.Severity.Equals("Critical", StringComparison.OrdinalIgnoreCase));
+                issue.Severity.Equals("Critical", StringComparison.OrdinalIgnoreCase)).ToArray();
+            var exceptionCount = hardIssues.Length;
             var detail = exceptionCount > 0
                 ? $"{exceptionCount.ToString(CultureInfo.InvariantCulture)} hard issue(s), {batch.UnmappedRowCount.ToString(CultureInfo.InvariantCulture)} unmapped row(s), {batch.ReadyToApplyRowCount.ToString(CultureInfo.InvariantCulture)} ready to apply."
                 : $"{batch.RowCount.ToString(CultureInfo.InvariantCulture)} row(s), {batch.ReadyToApplyRowCount.ToString(CultureInfo.InvariantCulture)} ready to apply, {batch.AppliedRowCount.ToString(CultureInfo.InvariantCulture)} applied.";
-            return new DirectLendingOperationsServicerStatementDto(
+            // The browser and desktop close blockers both present this shared detail.
+            var reasons = hardIssues.Select(issue => $"{issue.IssueCode} {issue.Message}");
+            var actions = batch.Rows.Select(candidate => candidate.Identity?.NextAction).OfType<string>()
+                .Where(action => !string.IsNullOrWhiteSpace(action))
+                .Except(hardIssues.Select(issue => issue.Message), StringComparer.Ordinal);
+            detail = string.Join(" ", reasons.Concat(actions).Distinct(StringComparer.Ordinal).Prepend(detail));
+            var row = new DirectLendingOperationsServicerStatementDto(
                 batch.BatchId ?? Guid.Empty,
                 batch.Kind,
                 batch.ServicerName,
@@ -167,8 +209,26 @@ public sealed class DirectLendingOperationsReadService
                 batch.AppliedRowCount,
                 batch.EvidenceRoute ?? "/api/loans/servicer-statements",
                 detail);
-        }).ToArray();
+            rows.Add(row);
+
+            // A superseded row remains rejected in the historical batch, but its approved
+            // replacement resolved that issue. Other errors in the same batch still block.
+            var superseded = batch.Rows.Where(candidate => candidate.Identity?.Disposition == "Superseded")
+                .Select(candidate => candidate.RowId).ToHashSet(StringComparer.Ordinal);
+            var unresolved = hardIssues.Any(issue => issue.IssueCode != "servicer-statement.superseded" &&
+                !(issue.IssueCode == "servicer-statement.loan-number-removed" &&
+                  issue.RowId is string rowId && superseded.Contains(rowId)));
+            if (unresolved || row.UnmappedRowCount > 0)
+                closeBlockers.Add(new DirectLendingOperationsCloseBlockerDto(
+                    Guid.Empty, "Servicer statements", "ServicerStatement", unresolved ? "Critical" : "Warning",
+                    row.Detail, row.EvidenceRoute));
+        }
+
+        return rows;
     }
+
+    private bool InSelectedBook(Guid? bookId, string? bindingId, string? accountId)
+        => !bookId.HasValue || _sourcePolicy?.Resolve(bindingId, accountId)?.LedgerBookId == bookId;
 
     private static DirectLendingOperationsLoanHealthDto BuildLoanHealth(LoanSummaryDto loan, Guid? securityId)
     {
@@ -203,19 +263,32 @@ public sealed class DirectLendingOperationsReadService
         LoanSummaryDto loan,
         LoanServicingStateDto? servicing)
     {
-        var collateralValue = servicing?.Collateral?.Sum(static item => item.EstimatedValue) ?? 0m;
         var principal = loan.PrincipalOutstanding;
+        var collateral = servicing?.Collateral ?? [];
+        var otherCurrency = collateral.Where(item => item.Currency != loan.BaseCurrency).ToArray();
+        // Collateral in another currency cannot be measured against this principal without an
+        // exchange rate, so it neither adds to coverage nor is ignored: the row asks for review.
+        var collateralValue = collateral.Where(item => item.Currency == loan.BaseCurrency).Sum(static item => item.EstimatedValue);
         var ratio = principal == 0m ? (collateralValue > 0m ? 999m : 0m) : collateralValue / principal;
         var status = principal == 0m
             ? "Ready"
             : collateralValue <= 0m
-                ? "Blocked"
+                ? otherCurrency.Length > 0 ? "ReviewRequired" : "Blocked"
                 : ratio < 1m
                     ? "ReviewRequired"
                     : "Ready";
         var detail = collateralValue <= 0m
             ? "No retained collateral value covers the outstanding principal."
             : $"Collateral coverage is {ratio:P1} against outstanding principal.";
+        if (otherCurrency.Length > 0)
+        {
+            var amounts = otherCurrency
+                .GroupBy(static item => item.Currency)
+                .OrderBy(static group => group.Key)
+                .Select(static group => string.Create(CultureInfo.InvariantCulture, $"{group.Key} {group.Sum(static item => item.EstimatedValue):#,##0.00}"));
+            detail = $"{(collateralValue <= 0m ? $"No retained collateral is valued in {loan.BaseCurrency}." : detail)} Collateral valued in other currencies ({string.Join(", ", amounts)}) is not converted and is not counted in coverage.";
+        }
+
         return new DirectLendingOperationsCollateralCoverageDto(
             loan.LoanId,
             loan.FacilityName,
@@ -351,6 +424,62 @@ public sealed class DirectLendingOperationsReadService
             status,
             detail,
             $"{LoanRoute(loan.LoanId)}/journals");
+    }
+
+    /// <summary>Largest difference treated as rounding between a servicing balance and its control account.</summary>
+    public const decimal SubledgerTieOutTolerance = 0.01m;
+
+    /// <summary>
+    /// Compares a loan's servicing balances (the subledger) with the net debit balance of its
+    /// general-ledger control accounts and reports each difference beyond rounding as a close
+    /// blocker. A loan with no general-ledger lines is left to the journal-evidence blocker.
+    /// Differences are warnings, not critical: receipts recorded before payments were split by
+    /// allocation post to a clearing account and legitimately leave a difference to review.
+    /// </summary>
+    public static IReadOnlyList<DirectLendingOperationsCloseBlockerDto> BuildSubledgerTieOutBlockers(
+        Guid loanId,
+        string facilityName,
+        LoanServicingStateDto servicing,
+        IReadOnlyList<LedgerEntry> generalLedgerLines)
+    {
+        ArgumentNullException.ThrowIfNull(servicing);
+        ArgumentNullException.ThrowIfNull(generalLedgerLines);
+        if (generalLedgerLines.Count == 0)
+        {
+            return [];
+        }
+
+        var controls = new (string Account, string Label, decimal Subledger)[]
+        {
+            ("LoanPrincipal", "principal outstanding", servicing.Balances.PrincipalOutstanding),
+            ("AccruedInterestReceivable", "accrued interest", servicing.Balances.InterestAccruedUnpaid),
+            ("PikInterestReceivable", "accrued PIK interest", servicing.PikInterestAccruedUnpaid),
+        };
+
+        var blockers = new List<DirectLendingOperationsCloseBlockerDto>();
+        foreach (var (account, label, subledger) in controls)
+        {
+            var generalLedger = generalLedgerLines
+                .Where(line => string.Equals(line.Account.Name, account, StringComparison.OrdinalIgnoreCase))
+                .Sum(static line => line.Debit - line.Credit);
+            var difference = subledger - generalLedger;
+            if (Math.Abs(difference) <= SubledgerTieOutTolerance)
+            {
+                continue;
+            }
+
+            blockers.Add(new DirectLendingOperationsCloseBlockerDto(
+                loanId,
+                facilityName,
+                "SubledgerTieOut",
+                "Warning",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Servicing {label} {subledger:0.00} does not tie to general-ledger {account} {generalLedger:0.00} (difference {difference:0.00})."),
+                $"{LoanRoute(loanId)}/journals"));
+        }
+
+        return blockers;
     }
 
     private static IEnumerable<DirectLendingOperationsCloseBlockerDto> BuildCloseBlockers(

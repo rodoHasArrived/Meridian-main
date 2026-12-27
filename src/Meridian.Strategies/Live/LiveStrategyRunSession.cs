@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading.Channels;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Operations;
@@ -6,10 +8,13 @@ using Meridian.Execution;
 using Meridian.Execution.Live;
 using Meridian.Execution.Services;
 using Meridian.FSharp.Trading;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Storage;
 using ExecutionSdk = Meridian.Execution.Sdk;
 using OrderType = Meridian.Backtesting.Sdk.OrderType;
 using TimeInForce = Meridian.Backtesting.Sdk.TimeInForce;
+
+using Meridian.Strategies.Live.Designer;
 
 namespace Meridian.Strategies.Live;
 
@@ -20,7 +25,7 @@ namespace Meridian.Strategies.Live;
 /// fills back into <c>IBacktestStrategy.OnOrderFill</c>. Terminal run state and summary
 /// metrics are durably recorded on the promoted run entry.
 /// </summary>
-internal sealed class LiveStrategyRunSession
+internal sealed partial class LiveStrategyRunSession
 {
     private const string ActorId = "live-trading-engine";
 
@@ -36,6 +41,7 @@ internal sealed class LiveStrategyRunSession
     private readonly ExecutionAuditTrailService? _auditTrail;
     private readonly ILogger _logger;
     private readonly bool _useSynchronousFillFallback;
+    private readonly PaperRunOrderContext? _paperOrders;
     private readonly Channel<ExecutionSdk.ExecutionReport> _fillReports;
     private readonly CancellationTokenSource _stopRequested = new();
     private readonly Lock _stopSync = new();
@@ -46,7 +52,28 @@ internal sealed class LiveStrategyRunSession
 
     /// <summary>How many times a cancellation that did not take is retried before giving up.</summary>
     private const int MaxCancellationAttempts = 3;
+
+    /// <summary>How often a drain re-checks whether OMS-accepted fills have been admitted for this run.</summary>
+    private static readonly TimeSpan AcceptedFillDrainPollInterval = TimeSpan.FromMilliseconds(10);
+
+    // Cumulative fill quantity the engine has admitted into this run's delivery path, per submitted
+    // client order id. Seeded on the event loop at placement and retired with the order; advanced
+    // by the engine's report pump when it admits a fill report for this run. A drain compares it
+    // with the OMS-accepted quantity. An admitted report is always delivered to this session before
+    // its inbox completes, so the count does not depend on the event loop still running.
+    private readonly ConcurrentDictionary<string, decimal> _admittedFillQuantities = new(StringComparer.Ordinal);
+    private int _reportAdmissionClosed;
+    private TimeSpan _acceptedFillDrainTimeout;
     private readonly LiveRunMetricsTracker _metrics;
+    private readonly LiveRunBook? _book;
+    private readonly ILedgerJournalLogFactory? _ledgerJournals;
+    private readonly bool _recovering;
+    private readonly decimal _initialCapital;
+    private LiveRunJournal? _journal;
+    private readonly StrategyRunBudgetTracker? _budget;
+    private readonly HashSet<Guid> _bookedFinancingCharges = [];
+    private decimal _runFinancingCharges;
+    private bool _financingMeasured;
     private readonly string _clientOrderIdPrefix;
 
     private DateOnly? _currentDate;
@@ -71,9 +98,19 @@ internal sealed class LiveStrategyRunSession
         ExecutionAuditTrailService? auditTrail,
         ILogger logger,
         bool useSynchronousFillFallback,
-        int fillReportQueueCapacity)
+        int fillReportQueueCapacity,
+        PaperRunOrderContext? paperOrders = null,
+        ILedgerJournalLogFactory? ledgerJournals = null,
+        bool mayHaveBeenActive = false,
+        StrategyRunBudgetTracker? budget = null)
     {
         _run = run;
+        // The latest event alone forgets an earlier activation once a restart is deferred or
+        // interrupted, so the engine also passes whether the retained history
+        // rules one out. A run it cannot rule out is recorded as recovered, never as newly activated.
+        _recovering = mayHaveBeenActive || run.LastLifecycleEvent is
+            StrategyRunLifecycleEventType.Activated or StrategyRunLifecycleEventType.Recovered or
+            StrategyRunLifecycleEventType.Resumed or StrategyRunLifecycleEventType.Suspended;
         _strategy = strategy;
         _context = context;
         _feed = feed;
@@ -82,7 +119,21 @@ internal sealed class LiveStrategyRunSession
         _auditTrail = auditTrail;
         _logger = logger;
         _useSynchronousFillFallback = useSynchronousFillFallback;
-        _metrics = new LiveRunMetricsTracker(context.PortfolioValue, DateTimeOffset.UtcNow);
+        context.DecisionRunId = run.RunId;
+        _paperOrders = paperOrders;
+        _ledgerJournals = ledgerJournals;
+        _budget = budget;
+        // A run observing a scoped accounting account (a paper run with a fund account, including
+        // a Designer paper run's own session) is measured from that account's observations.
+        // Otherwise the run's own book is the equity source: the book its strategy trades
+        // against, or, for a run that has been active before, a metrics-only book from the
+        // portfolio's value now, moved only by the run's own fills.
+        _book = context.HasScopedAccounting ? null : context.RunBook ?? new LiveRunBook(
+            context.PortfolioValue,
+            BacktestDefaults.DefaultBrokerageAccountId,
+            context.Gateway.BrokerName);
+        _initialCapital = _book?.InitialCapital ?? context.PortfolioValue;
+        _metrics = new LiveRunMetricsTracker(_initialCapital, DateTimeOffset.UtcNow);
         _clientOrderIdPrefix = BuildClientOrderIdPrefix(run.RunId);
         _fillReports = Channel.CreateBounded<ExecutionSdk.ExecutionReport>(new BoundedChannelOptions(fillReportQueueCapacity)
         {
@@ -143,9 +194,51 @@ internal sealed class LiveStrategyRunSession
     public void CompleteExecutionReportAdmission()
         => _fillReports.Writer.TryComplete();
 
-    /// <summary>Connects finalization to the engine-owned delivery queue before execution starts.</summary>
-    public void SetReportAdmissionCloser(Action closeReportAdmission)
-        => _closeReportAdmission = closeReportAdmission ?? throw new ArgumentNullException(nameof(closeReportAdmission));
+    /// <summary>
+    /// Connects finalization to the engine-owned delivery queue before execution starts. When the
+    /// session finishes on its own (its feed ends or the run fails), it waits up to
+    /// <paramref name="acceptedFillDrainTimeout"/> for fills the order manager already accepted to
+    /// be admitted before it closes that queue; <see cref="TimeSpan.Zero"/> closes it immediately.
+    /// </summary>
+    public void SetReportAdmissionCloser(Action closeReportAdmission, TimeSpan acceptedFillDrainTimeout = default)
+    {
+        _closeReportAdmission = closeReportAdmission ?? throw new ArgumentNullException(nameof(closeReportAdmission));
+        _acceptedFillDrainTimeout = acceptedFillDrainTimeout > TimeSpan.Zero ? acceptedFillDrainTimeout : TimeSpan.Zero;
+    }
+
+    /// <summary>
+    /// Records that the engine admitted <paramref name="report"/> into this run's delivery path.
+    /// Called by the engine's report pump after the report is queued for this session, so an
+    /// admitted fill is counted whether or not the event loop is still running.
+    /// </summary>
+    internal void RecordAdmittedReport(ExecutionSdk.ExecutionReport report)
+    {
+        if (report.OrderStatus is not (ExecutionSdk.OrderStatus.Filled or ExecutionSdk.OrderStatus.PartiallyFilled)
+            || report.FilledQuantity <= 0m)
+        {
+            return;
+        }
+
+        var clientOrderId = report.ClientOrderId ?? report.OrderId;
+        if (string.IsNullOrEmpty(clientOrderId))
+        {
+            return;
+        }
+
+        // Only orders this session placed and has not retired are tracked. A report for a retired
+        // order (or one the session never placed) must not re-create an entry nothing will remove.
+        while (_admittedFillQuantities.TryGetValue(clientOrderId, out var admitted)
+               && !_admittedFillQuantities.TryUpdate(clientOrderId, admitted + report.FilledQuantity, admitted))
+        {
+        }
+    }
+
+    /// <summary>
+    /// Records that the engine closed this run's report admission: no further report can be
+    /// admitted, so a drain waiting for one ends.
+    /// </summary>
+    internal void MarkReportAdmissionClosed()
+        => Interlocked.Exchange(ref _reportAdmissionClosed, 1);
 
     /// <summary>Waits for admitted start/pause commands before session cleanup begins.</summary>
     internal void SetLifecycleControlGate(SemaphoreSlim controlGate)
@@ -220,6 +313,7 @@ internal sealed class LiveStrategyRunSession
         Exception? faulted = null;
         try
         {
+            await OpenRunJournalAsync(ct).ConfigureAwait(false);
             if (_run.TerminalStatus == StrategyRunStatus.Paused)
             {
                 // The restored wrapper owns cleanup even before its first explicit resume;
@@ -249,6 +343,7 @@ internal sealed class LiveStrategyRunSession
                 }
                 ct.ThrowIfCancellationRequested();
                 _strategyStartAttempted = true;
+                _context.BeginDecision(ExecutionSdk.StrategyDecisionTriggers.Start, _context.CurrentTime);
                 try
                 {
                     await _strategy.StartAsync(_context, ct).ConfigureAwait(false);
@@ -267,10 +362,11 @@ internal sealed class LiveStrategyRunSession
                         $"Strategy '{_run.StrategyId}' returned from StartAsync with state '{_strategy.Status}'; activation requires Running.");
                 }
                 _strategy.Initialize(_context);
-                var recovering = _run.LastLifecycleEvent is StrategyRunLifecycleEventType.Activated or
-                    StrategyRunLifecycleEventType.Recovered or StrategyRunLifecycleEventType.Resumed or
-                    StrategyRunLifecycleEventType.Suspended;
-                var activated = recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId);
+                _context.EndDecision();
+                var activated = (_recovering ? _run.Recovered(ActorId) : _run.Activated(ActorId)) with
+                {
+                    LastActivationId = _activationId
+                };
                 await _repository.RecordLifecycleEventAsync(
                     StrategyLifecycleFactMapping.Attach(
                         activated,
@@ -280,6 +376,14 @@ internal sealed class LiveStrategyRunSession
                     activated.LastLifecycleEvent,
                     ct).ConfigureAwait(false);
             }
+
+            // Posted only once activation is retained: a launch that stops earlier starts over with
+            // the capital it finds then, and posted history could not be changed to match.
+            _journal?.PostOpeningCapital(_initialCapital, DateTimeOffset.UtcNow);
+            await FlushRunJournalAsync().ConfigureAwait(false);
+            // Retained before anything is processed, so an activation that never closes a day is
+            // still known to have happened.
+            CaptureObservation(LastSeenDate, captured: null, StrategyRunMonitoringTokens.ObservationOpened);
 
             _logger.LogInformation(
                 "Live session started: run {RunId}, strategy {StrategyId} ({StrategyName}), mode {RunType}, universe [{Universe}]",
@@ -296,11 +400,54 @@ internal sealed class LiveStrategyRunSession
             _logger.LogError(ex, "Live session for run {RunId} failed.", _run.RunId);
             faulted = ex;
         }
+        finally
+        {
+            // A start that threw leaves its call open; nothing placed during cleanup belongs to it.
+            _context.EndDecision();
+        }
 
         // Finalization sits outside the execution catch: a persistence failure must never
         // invoke strategy cleanup a second time or turn an unretained result into success.
-        return await FinishAsync(faulted).ConfigureAwait(false);
+        try
+        {
+            return await FinishAsync(faulted).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Releases the journal's files so a later activation of this run can continue it. The
+            // in-memory ledger stays readable for a completion requested after host suspension.
+            if (_journal is { } journal)
+                await journal.DisposeAsync().ConfigureAwait(false);
+            await DrainObservationsAsync().ConfigureAwait(false);
+        }
     }
+
+    /// <summary>
+    /// Opens the run's double-entry journal, continuing the retained one when the run has been
+    /// active before. A run that owns a paper session uses that session's durable journal instead.
+    /// </summary>
+    private async Task OpenRunJournalAsync(CancellationToken ct)
+    {
+        var recovering = _recovering || _run.TerminalStatus == StrategyRunStatus.Paused;
+        // The latest event alone forgets an earlier activation once a restart has been deferred.
+        _resumesRun = recovering || _run.LastActivationId is not null;
+        if (_paperOrders is not null)
+            return;
+
+        _journal = await LiveRunJournal.OpenAsync(
+            _ledgerJournals, _run.RunId, _run.StrategyId,
+            _run.FundAccountId?.ToString("D") ?? BacktestDefaults.DefaultBrokerageAccountId,
+            recovering, _budget, ct).ConfigureAwait(false);
+        _context.AttachRunLedger(_journal.Ledger);
+        // A run last active before activations were named still has its journal to show for it.
+        _resumesRun |= _journal.Ledger.JournalEntryCount > 0;
+    }
+
+    /// <summary>
+    /// Makes journaled fills durable. Not cancellable: the broker's fill has already happened. A
+    /// failure fails the run, and the entries stay queued so finalization retries them.
+    /// </summary>
+    private Task FlushRunJournalAsync() => _journal?.FlushAsync() ?? Task.CompletedTask;
 
     private async Task RunEventLoopAsync(CancellationToken ct)
     {
@@ -338,6 +485,7 @@ internal sealed class LiveStrategyRunSession
                         while (_fillReports.Reader.TryRead(out var report))
                         {
                             HandleExecutionReport(report);
+                            await FlushRunJournalAsync().ConfigureAwait(false);
                         }
                     }
                 }
@@ -414,13 +562,14 @@ internal sealed class LiveStrategyRunSession
             return;
         }
 
-        _metrics.EventsProcessed++;
+        NoteMarketEvent(evt.Timestamp);
 
         var eventDate = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
         if (_currentDate is { } currentDate && eventDate > currentDate)
         {
             _currentDate = null;
-            CloseDay(currentDate);
+            var closed = CloseDay(currentDate);
+            CaptureObservation(currentDate, closed, StrategyRunMonitoringTokens.ObservationDayClose);
         }
 
         _currentDate ??= eventDate;
@@ -443,40 +592,102 @@ internal sealed class LiveStrategyRunSession
             return;
         }
 
-        switch (evt.Payload)
+        _context.BeginMarketEvent(evt.Symbol, evt.Timestamp, evt.Payload);
+        _context.BeginMarketEventDecision(evt);
+        try
         {
-            case Trade trade:
-                _strategy.OnTrade(trade, _context);
-                break;
-            case BboQuotePayload quote:
-                _strategy.OnQuote(quote, _context);
-                break;
-            case HistoricalBar bar:
-                _strategy.OnBar(bar, _context);
-                break;
-            case LOBSnapshot orderBook:
-                _strategy.OnOrderBook(orderBook, _context);
-                break;
-            default:
-                return;
+            switch (evt.Payload)
+            {
+                case Trade trade:
+                    _strategy.OnTrade(trade, _context);
+                    break;
+                case BboQuotePayload quote:
+                    _strategy.OnQuote(quote, _context);
+                    break;
+                case HistoricalBar bar:
+                    _strategy.OnBar(bar, _context);
+                    break;
+                case LOBSnapshot orderBook:
+                    _strategy.OnOrderBook(orderBook, _context);
+                    break;
+                default:
+                    return;
+            }
+        }
+        finally
+        {
+            _context.EndMarketEvent();
+            _context.EndDecision();
         }
 
         await RouteQueuedOrdersAsync(ct).ConfigureAwait(false);
     }
 
-    private void CloseDay(DateOnly date)
+    private LivePortfolioObservation CloseDay(DateOnly date)
     {
         if (_strategy.Status == StrategyStatus.Running)
         {
-            _strategy.OnDayEnd(date, _context);
+            _context.BeginDecision(ExecutionSdk.StrategyDecisionTriggers.DayEnd, _context.CurrentTime);
+            try
+            {
+                _strategy.OnDayEnd(date, _context);
+            }
+            finally
+            {
+                _context.EndDecision();
+            }
         }
 
+        SyncRunFinancing();
+        var observation = CapturePortfolio();
         _metrics.RecordDayEnd(
             date,
-            _context.Cash,
-            _context.PortfolioValue,
-            _context.Positions,
-            _context.Accounts);
+            observation.Cash,
+            observation.Equity,
+            observation.Positions,
+            observation.Accounts,
+            observation.AccountingEvidence);
+        return observation;
+    }
+
+    private LivePortfolioObservation CapturePortfolio()
+    {
+        if (_book is null)
+            return _context.CapturePortfolioObservation();
+
+        var valuation = _book.Value(_context.GetLastPrice);
+        return new(valuation.Cash, valuation.Equity, valuation.Positions, valuation.Accounts, null);
+    }
+
+    /// <summary>
+    /// Records the financing charges retained on the run's own paper session. Only a run that owns
+    /// its session has charges that are its own; a charge on a shared account cannot be allocated
+    /// to one run, so other runs leave financing unmeasured. The session's own cash already pays
+    /// each charge, so the observed equity includes it; a run book pays it from the book's cash.
+    /// </summary>
+    private void SyncRunFinancing()
+    {
+        if (_paperOrders is not { } paper)
+            return;
+
+        var charges = paper.Sessions.GetSessionFinancingCharges(paper.Authority.PaperSessionId);
+        if (charges is null)
+        {
+            // The session is not loaded, so charges since the last read cannot be ruled out.
+            _financingMeasured = false;
+            return;
+        }
+
+        foreach (var charge in charges)
+        {
+            if (!_bookedFinancingCharges.Add(charge.SourceEventId))
+                continue;
+            _book?.ApplyFinancingCharge(charge.Amount);
+            _runFinancingCharges += charge.Amount;
+            _metrics.RecordFinancingCharge(charge.OccurredAt, charge.Amount, charge.AccountId);
+        }
+
+        _financingMeasured = true;
     }
 
     private async Task RouteQueuedOrdersAsync(CancellationToken ct)
@@ -559,10 +770,20 @@ internal sealed class LiveStrategyRunSession
             var request = MapOrder(order, clientOrderId);
             _ordersByClientId[clientOrderId] = order;
             _clientIdsByOrderId[order.OrderId] = clientOrderId;
+            _admittedFillQuantities[clientOrderId] = 0m;
+            _ordersPlaced++;
 
             try
             {
-                var result = await _orderManager.PlaceOrderAsync(request, ct).ConfigureAwait(false);
+                var result = _paperOrders is { } paper
+                    ? await ((ExecutionSdk.IOrderIntentSubmitter)_orderManager).SubmitIntentAsync(
+                        new ExecutionSdk.OrderIntent(order.OrderId, paper.TenantId, paper.CompanyId, paper.AccountId,
+                            ActorId, request, paper.Authority), ct).ConfigureAwait(false)
+                    : await SubmitRunOrderAsync(request, ct).ConfigureAwait(false);
+                if (result.IntentStatus is ExecutionSdk.OrderIntentStatus.ReconciliationRequired or
+                        ExecutionSdk.OrderIntentStatus.Conflict)
+                    throw new InvalidOperationException(result.ErrorMessage ?? "The strategy order requires reconciliation.");
+
                 if (result.RequiresApproval)
                 {
                     // Parked for governed approval, not rejected: the order can still be
@@ -575,6 +796,14 @@ internal sealed class LiveStrategyRunSession
                         "Run {RunId} order {ClientOrderId} for {Symbol} is parked for governed risk approval ({EscalationId})",
                         _run.RunId, clientOrderId, order.Symbol, result.EscalationId ?? "unknown");
                 }
+                else if (!result.Success && result.RequiresOrderReconciliation)
+                {
+                    // The broker may hold this order. Calling it rejected would invite the strategy to
+                    // send it again, and would lose the fill or refusal that recovery reports later.
+                    _logger.LogError(
+                        "Run {RunId} order {ClientOrderId} for {Symbol} has an unknown broker outcome and stays tracked until it is recovered: {Reason}",
+                        _run.RunId, clientOrderId, order.Symbol, result.ErrorMessage ?? "no reason given");
+                }
                 else if (!result.Success)
                 {
                     _logger.LogWarning(
@@ -583,6 +812,7 @@ internal sealed class LiveStrategyRunSession
 
                     // A synchronous rejection never enters the report stream, so this is the only
                     // point at which a strategy holding the symbol can learn the order is dead.
+                    _ordersRefused++;
                     NotifyOrderTerminated(order.OrderId, LiveOrderOutcome.Rejected);
                     ForgetOrder(clientOrderId, order.OrderId);
                 }
@@ -609,7 +839,10 @@ internal sealed class LiveStrategyRunSession
                         Timestamp = state.LastUpdatedAt ?? DateTimeOffset.UtcNow,
                         // Carried from the tracked state so this fallback path books the same
                         // par-scaled cash flow the OMS-stamped report stream would deliver.
-                        UsesFaceValuePercentageOfPar = state.UsesFaceValuePercentageOfPar
+                        UsesFaceValuePercentageOfPar = state.UsesFaceValuePercentageOfPar,
+                        // Likewise the contract multiplier, so a multiplied contract's cash flow
+                        // matches what the paper book moved.
+                        LotMultiplier = state.ContractMultiplier != 1m ? state.ContractMultiplier : null
                     };
                 }
             }
@@ -619,7 +852,7 @@ internal sealed class LiveStrategyRunSession
                 // durably accounted. This is a run failure, not an ordinary submit rejection.
                 throw;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException && _paperOrders is null)
             {
                 _logger.LogError(ex,
                     "Run {RunId} order {ClientOrderId} for {Symbol} could not be submitted.",
@@ -627,6 +860,7 @@ internal sealed class LiveStrategyRunSession
 
                 // Same reasoning as the rejection path: the mapping is being dropped, so no later
                 // report can release a strategy's marker for this order.
+                _ordersRefused++;
                 NotifyOrderTerminated(order.OrderId, LiveOrderOutcome.SubmissionFailed);
                 ForgetOrder(clientOrderId, order.OrderId);
             }
@@ -637,6 +871,7 @@ internal sealed class LiveStrategyRunSession
             if (synchronousFill is not null)
             {
                 HandleExecutionReport(synchronousFill);
+                await FlushRunJournalAsync().ConfigureAwait(false);
             }
         }
     }
@@ -646,47 +881,85 @@ internal sealed class LiveStrategyRunSession
         var clientOrderId = report.ClientOrderId ?? report.OrderId;
         if (string.IsNullOrEmpty(clientOrderId) || !_ordersByClientId.TryGetValue(clientOrderId, out var order))
         {
+            JournalUntrackedFill(report, clientOrderId);
             return;
         }
 
         if (report.OrderStatus is ExecutionSdk.OrderStatus.Filled or ExecutionSdk.OrderStatus.PartiallyFilled
             && report.FilledQuantity > 0m)
         {
-            var signedQuantity = ConvertToBacktestFillQuantity(report);
-            var fillPrice = report.FillPrice
-                ?? _context.GetLastPrice(report.Symbol)
-                ?? order.LimitPrice
-                ?? 0m;
-            var fill = new FillEvent(
-                FillId: Guid.NewGuid(),
-                OrderId: order.OrderId,
-                Symbol: report.Symbol,
-                FilledQuantity: signedQuantity,
-                FillPrice: fillPrice,
-                Commission: report.Commission ?? 0m,
-                FilledAt: report.Timestamp,
-                AccountId: order.AccountId);
-
-            // The report's OMS-stamped sizing classification rides along so a fixed-income
-            // fill (face value at percent-of-par) books its par-scaled cash flow instead of
-            // a 100x raw quantity-times-price movement.
-            _metrics.RecordFill(fill, report.Timestamp, report.UsesFaceValuePercentageOfPar);
-            if (_strategy.Status != StrategyStatus.Stopped)
+            if (report.FillPrice is not { } fillPrice)
             {
-                _strategy.OnOrderFill(fill, _context);
+                // The execution price is the venue's to state. Substituting the last market
+                // price, the limit price, or zero would book strategy P&L the portfolio ledger
+                // never recorded — it books nothing for a fill report without a price — so the
+                // two would drift apart with no evidence of why. Book nothing here either.
+                _logger.LogWarning(
+                    "Run {RunId} order {ClientOrderId} for {Symbol}: {Status} report for quantity {FilledQuantity} " +
+                    "carries no fill price; no strategy fill was booked for it.",
+                    _run.RunId, clientOrderId, report.Symbol, report.OrderStatus, report.FilledQuantity);
+            }
+            else
+            {
+                if (fillPrice <= 0m)
+                {
+                    throw new InvalidOperationException(
+                        $"Execution fill for order '{report.OrderId}' has non-positive price {fillPrice}; "
+                        + "the portfolio ledger rejects such a fill, so the live run failed closed.");
+                }
+
+                var signedQuantity = ConvertToBacktestFillQuantity(report);
+                var valueFactor = LiveRunMetricsTracker.ValueFactor(
+                    report.UsesFaceValuePercentageOfPar, report.LotMultiplier ?? 1m);
+                var fill = new FillEvent(
+                    // Derived from the report when the OMS did not stamp it, so a redelivered
+                    // report keeps its identity and cannot be journaled twice.
+                    FillId: report.AccountingFillId ?? PaperSessionFillRecord.ComputeCanonicalFillId(report),
+                    OrderId: order.OrderId,
+                    Symbol: report.Symbol,
+                    FilledQuantity: signedQuantity,
+                    FillPrice: fillPrice,
+                    Commission: report.Commission ?? 0m,
+                    FilledAt: report.Timestamp,
+                    AccountId: order.AccountId)
+                {
+                    ObservedCosts = new(Math.Abs((decimal)signedQuantity) * (fillPrice * valueFactor), report.Commission.HasValue)
+                };
+
+                // The report's OMS-stamped sizing classification and lot multiplier ride along so a
+                // fixed-income fill (face value at percent-of-par) books its par-scaled cash flow and
+                // a multiplied contract books the same cash the paper portfolio moved.
+                _metrics.RecordFill(
+                    fill,
+                    report.Timestamp,
+                    report.UsesFaceValuePercentageOfPar,
+                    report.LotMultiplier ?? 1m);
+                _book?.ApplyFill(fill, valueFactor);
+                _journal?.PostFill(fill.FillId, order.OrderId, report, valueFactor);
+                if (_strategy.Status != StrategyStatus.Stopped)
+                {
+                    _context.BeginDecision(ExecutionSdk.StrategyDecisionTriggers.OrderFill, report.Timestamp, report.Symbol);
+                    try
+                    {
+                        _strategy.OnOrderFill(fill, _context);
+                    }
+                    finally
+                    {
+                        _context.EndDecision();
+                    }
+                }
             }
         }
 
-        if (report.OrderStatus is ExecutionSdk.OrderStatus.Filled
-            or ExecutionSdk.OrderStatus.Cancelled
-            or ExecutionSdk.OrderStatus.Rejected
-            or ExecutionSdk.OrderStatus.Expired)
+        if (ExecutionSdk.OrderStatusFacts.IsTerminal(report.OrderStatus))
         {
             // A strategy that blocks a symbol while its order works needs the terminal outcome to
             // unblock it; a fill already reaches it through OnOrderFill, so only the non-filling
             // endings are reported.
             if (report.OrderStatus is not ExecutionSdk.OrderStatus.Filled)
             {
+                if (report.OrderStatus is ExecutionSdk.OrderStatus.Rejected)
+                    _ordersRefused++;
                 NotifyOrderTerminated(order.OrderId, report.OrderStatus switch
                 {
                     ExecutionSdk.OrderStatus.Rejected => LiveOrderOutcome.Rejected,
@@ -696,6 +969,37 @@ internal sealed class LiveStrategyRunSession
             }
 
             ForgetOrder(clientOrderId, order.OrderId);
+        }
+    }
+
+    /// <summary>
+    /// Journals a fill for one of this run's orders that this activation is not tracking: an order
+    /// placed before a host restart, or one already retired. The strategy and the metrics do not
+    /// see it, but the broker executed it for this run, so its journal must.
+    /// </summary>
+    private void JournalUntrackedFill(ExecutionSdk.ExecutionReport report, string? clientOrderId)
+    {
+        if (_journal is null
+            || report.OrderStatus is not (ExecutionSdk.OrderStatus.Filled or ExecutionSdk.OrderStatus.PartiallyFilled)
+            || report.FilledQuantity <= 0m || report.FillPrice is not > 0m
+            || !TryParseRunId(clientOrderId, out var runId)
+            || !string.Equals(runId, _run.RunId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var posted = _journal.PostFill(
+            report.AccountingFillId ?? PaperSessionFillRecord.ComputeCanonicalFillId(report),
+            orderId: null,
+            report,
+            LiveRunMetricsTracker.ValueFactor(report.UsesFaceValuePercentageOfPar, report.LotMultiplier ?? 1m),
+            untracked: true);
+        if (posted)
+        {
+            _logger.LogWarning(
+                "Run {RunId} journaled a fill for order {ClientOrderId} that this activation is not tracking; "
+                + "its strategy and metrics do not include it.",
+                _run.RunId, clientOrderId);
         }
     }
 
@@ -735,6 +1039,7 @@ internal sealed class LiveStrategyRunSession
             return;
         }
 
+        _context.BeginDecision(ExecutionSdk.StrategyDecisionTriggers.OrderTerminated, _context.CurrentTime);
         try
         {
             observer.OnOrderTerminated(orderId, outcome);
@@ -747,6 +1052,10 @@ internal sealed class LiveStrategyRunSession
                 ex,
                 "Run {RunId} strategy faulted handling the terminal outcome {Outcome} for order {OrderId}.",
                 _run.RunId, outcome, orderId);
+        }
+        finally
+        {
+            _context.EndDecision();
         }
     }
 
@@ -783,6 +1092,117 @@ internal sealed class LiveStrategyRunSession
         _clientIdsByOrderId.Remove(orderId);
         _parkedClientOrderIds.Remove(clientOrderId);
         _cancellationAttempts.Remove(orderId);
+        _admittedFillQuantities.TryRemove(clientOrderId, out _);
+    }
+
+    /// <summary>
+    /// Waits until every fill the order manager has already accepted for this run's orders has
+    /// been admitted by the engine into this run's delivery path. An operator stop calls this after
+    /// closing outbound admission, and a self-finishing session calls it from finalization, in both
+    /// cases before report admission closes, so a fill that is between OMS acceptance (and its
+    /// accounting handoff) and engine admission is applied to the run instead of being rejected as
+    /// undeliverable. An admitted fill is always delivered to the session before its inbox
+    /// completes. Fills the venue has not yet produced are not waited for.
+    /// </summary>
+    /// <returns>
+    /// True when no accepted fill remains unadmitted; false when the wait ended at
+    /// <paramref name="timeout"/>, because report admission already closed, or because the run
+    /// is failing.
+    /// </returns>
+    internal async Task<bool> WaitForAcceptedFillDeliveryAsync(TimeSpan timeout, CancellationToken ct = default)
+    {
+        if (_useSynchronousFillFallback)
+        {
+            // Without an OMS report pump every fill is applied synchronously on placement.
+            return true;
+        }
+
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            if (!HasUnadmittedAcceptedFills())
+            {
+                return true;
+            }
+
+            bool failing;
+            lock (_stopSync)
+            {
+                failing = _requestedFailure is not null;
+            }
+
+            if (failing || Volatile.Read(ref _reportAdmissionClosed) != 0 || elapsed.Elapsed >= timeout)
+            {
+                return false;
+            }
+
+            await Task.Delay(AcceptedFillDrainPollInterval, ct).ConfigureAwait(false);
+        }
+    }
+
+    private bool HasUnadmittedAcceptedFills()
+    {
+        foreach (var (clientOrderId, admitted) in _admittedFillQuantities)
+        {
+            if (_orderManager.GetOrder(clientOrderId) is { } accepted && accepted.FilledQuantity > admitted)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// A session that finishes on its own (its feed ended or the run failed) waits, bounded by
+    /// the engine's drain timeout, for fills the OMS already accepted to be admitted before it
+    /// closes report admission, as an operator stop does. Host shutdown suspends the run instead
+    /// and has already closed admission; a stop that drained first or a delivery failure also
+    /// leaves nothing to wait for.
+    /// </summary>
+    private async Task WaitForAcceptedFillsBeforeSelfFinishAsync()
+    {
+        bool suspending;
+        bool failing;
+        lock (_stopSync)
+        {
+            suspending = !_completeRunOnExit;
+            failing = _requestedFailure is not null;
+        }
+
+        if (suspending
+            || failing
+            || _useSynchronousFillFallback
+            || _acceptedFillDrainTimeout <= TimeSpan.Zero
+            || Volatile.Read(ref _reportAdmissionClosed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!HasUnadmittedAcceptedFills())
+            {
+                return;
+            }
+
+            _logger.LogInformation(
+                "Run {RunId} finished with OMS-accepted fills not yet admitted to its session; waiting up to {Timeout} before closing report admission.",
+                _run.RunId,
+                _acceptedFillDrainTimeout);
+            if (!await WaitForAcceptedFillDeliveryAsync(_acceptedFillDrainTimeout, CancellationToken.None).ConfigureAwait(false))
+            {
+                _logger.LogWarning(
+                    "Run {RunId} closed report admission before every OMS-accepted fill was admitted to its session (drain timeout {Timeout}).",
+                    _run.RunId,
+                    _acceptedFillDrainTimeout);
+            }
+        }
+        catch (Exception ex)
+        {
+            // The drain only narrows the undeliverable window; finalization must still run.
+            _logger.LogWarning(ex, "Run {RunId} could not check OMS-accepted fills before closing report admission.", _run.RunId);
+        }
     }
 
     /// <summary>
@@ -810,6 +1230,7 @@ internal sealed class LiveStrategyRunSession
 
             if (_ordersByClientId.TryGetValue(clientOrderId, out var order))
             {
+                _ordersRefused++;
                 NotifyOrderTerminated(order.OrderId, LiveOrderOutcome.ApprovalDeclined);
                 ForgetOrder(clientOrderId, order.OrderId);
             }
@@ -818,6 +1239,22 @@ internal sealed class LiveStrategyRunSession
                 _parkedClientOrderIds.Remove(clientOrderId);
             }
         }
+    }
+
+    /// <summary>
+    /// Submits a strategy order under the run's typed authority: the run id and the run's retained
+    /// fund account, which the OMS checks against the run's live promotion. A run without a fund
+    /// account (paper only; live runs are refused one at launch) keeps the untyped path.
+    /// </summary>
+    private Task<ExecutionSdk.OrderResult> SubmitRunOrderAsync(ExecutionSdk.OrderRequest request, CancellationToken ct)
+    {
+        if (_run.FundAccountId is not { } fundAccountId || fundAccountId == Guid.Empty)
+            return _orderManager.PlaceOrderAsync(request, ct);
+
+        var grant = new ExecutionSdk.ExecutionAccountGrant(
+            fundAccountId, ActorId, ExecutionSdk.ExecutionAccountGrantSources.StrategyRun, DateTimeOffset.UtcNow);
+        var authority = ExecutionSdk.OrderSubmissionAuthority.ForStrategyRun(ActorId, grant, _run.RunId, _run.StrategyArtifactId);
+        return _orderManager.SubmitAsync(new ExecutionSdk.OrderSubmitCommand(request, authority), ct);
     }
 
     private ExecutionSdk.OrderRequest MapOrder(Order order, string clientOrderId) => new()
@@ -849,7 +1286,9 @@ internal sealed class LiveStrategyRunSession
             ["actor"] = ActorId,
             ["runId"] = _run.RunId,
             ["correlationId"] = _run.RunId
-        }
+        },
+        DecisionReference = _context.TakeDecisionReference(order.OrderId),
+        StrategyDecision = _context.TakeDecision(order.OrderId)
     };
 
     private async Task<VerifiedOperationOutcome?> FinishAsync(Exception? faulted)
@@ -857,6 +1296,11 @@ internal sealed class LiveStrategyRunSession
         var canBuildMetrics = faulted is null;
         StrategyTransitionDto? stopCompleted = null;
         CloseOutboundOrderAdmission();
+        if (_closeReportAdmission is not null)
+        {
+            await WaitForAcceptedFillsBeforeSelfFinishAsync().ConfigureAwait(false);
+        }
+
         try
         {
             _closeReportAdmission?.Invoke();
@@ -886,6 +1330,16 @@ internal sealed class LiveStrategyRunSession
             }
         }
 
+        try
+        {
+            await FlushRunJournalAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            canBuildMetrics = false;
+            faulted = CombineFailures(faulted, ex);
+        }
+
         if (_lifecycleControlGate is { } controlGate)
         {
             // Closing report admission also closes lifecycle control admission in the engine.
@@ -910,12 +1364,15 @@ internal sealed class LiveStrategyRunSession
         // arriving after this host-only snapshot joins CompleteSuspendedRunAsync instead.
         var completeRun = _completeRunOnExit;
 
+        var closingDate = LastSeenDate;
+        LivePortfolioObservation? closing = null;
         if (_currentDate is { } lastDay)
         {
             _currentDate = null;
+            closingDate = lastDay;
             try
             {
-                CloseDay(lastDay);
+                closing = CloseDay(lastDay);
             }
             catch (Exception ex)
             {
@@ -1049,6 +1506,30 @@ internal sealed class LiveStrategyRunSession
             }
         }
 
+        // Only an activation that ended in order leaves figures the next one can be read after.
+        // Captured before the run's paper session closes, while its account can still be read.
+        if (_strategyStartAttempted)
+        {
+            CaptureObservation(closingDate, closing, faulted is null
+                ? StrategyRunMonitoringTokens.ObservationEnded
+                : StrategyRunMonitoringTokens.ObservationFailed);
+        }
+
+        if (completeRun && faulted is null)
+        {
+            try
+            {
+                // The prepared session is still active while final metrics observe it.
+                // Closing removes read authority; verified durable replay remains required
+                // before the completed run and its captured metrics can be retained.
+                await ReconcilePaperSessionAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                faulted = CombineFailures(faulted, ex);
+            }
+        }
+
         _completedCleanupTransition = stopCompleted;
         var outcome = await RecordTerminalRunStateAsync(faulted, metrics, stopCompleted, suspendRun: !completeRun).ConfigureAwait(false);
         var auditFailure = faulted ?? (outcome is { State: not OperationTerminalState.Succeeded }
@@ -1107,6 +1588,8 @@ internal sealed class LiveStrategyRunSession
         try
         {
             metrics = BuildMetrics();
+            if (faulted is null)
+                await ReconcilePaperSessionAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1117,12 +1600,47 @@ internal sealed class LiveStrategyRunSession
             ?? throw new InvalidOperationException($"Run '{_run.RunId}' operator completion produced no retained receipt.");
     }
 
-    private BacktestResult BuildMetrics() => _metrics.Build(
-        _run.Engine ?? (_run.RunType == RunType.Live ? "BrokerLive" : "BrokerPaper"),
-        _context.Universe,
-        _context.PortfolioValue,
-        _context.Ledger,
-        DateTimeOffset.UtcNow);
+    private async Task ReconcilePaperSessionAsync()
+    {
+        if (_paperOrders is not { } paper)
+            return;
+
+        if (_orderManager.GetOpenOrders().Any(order => order.RunId == paper.Authority.RunId))
+            throw new InvalidOperationException("The paper run has working orders that require reconciliation before completion.");
+
+        var sessionId = paper.Authority.PaperSessionId;
+        await paper.Sessions.CloseSessionAsync(sessionId, CancellationToken.None).ConfigureAwait(false);
+        var verification = await paper.Sessions.VerifyReplayAsync(sessionId, CancellationToken.None).ConfigureAwait(false);
+        if (verification is not { IsConsistent: true, ReplaySource: "DurableFillLog" })
+            throw new InvalidOperationException("The retained paper session could not be reconciled from its durable fills.");
+    }
+
+    private BacktestResult BuildMetrics()
+    {
+        SyncRunFinancing();
+        // A run that owns a paper session is journaled by that session, financing included.
+        var ledger = _paperOrders is { } paper
+            ? paper.Sessions.GetLedger(paper.Authority.PaperSessionId) ?? _context.Ledger
+            : _context.Ledger;
+        return _metrics.Build(
+            _run.Engine ?? (_run.RunType == RunType.Live ? "BrokerLive" : "BrokerPaper"),
+            _context.Universe,
+            _book?.Value(_context.GetLastPrice).Equity ?? _context.PortfolioValue,
+            ledger,
+            DateTimeOffset.UtcNow,
+            // Measured only for a run that owns its paper session, read in full while the session
+            // is still open; financing on a shared account has no run allocation and stays unavailable.
+            runAttributedMarginInterest: _financingMeasured ? _runFinancingCharges : null,
+            ledgerCoverageWarnings: _journal?.CoverageWarnings);
+    }
+
+    /// <summary>
+    /// Only a completed run archives its journal outside the bounded lifecycle snapshot. Any other
+    /// terminal keeps the journal out of it, so a long journal cannot stop the outcome being saved;
+    /// the run's durable journal still holds the entries.
+    /// </summary>
+    private static BacktestResult? WithoutInlineLedger(BacktestResult? metrics)
+        => metrics is null ? null : metrics with { Ledger = new Meridian.Ledger.Ledger() };
 
     private static Exception? CombineFailures(Exception? first, Exception? second) =>
         first is null ? second : second is null || ReferenceEquals(first, second) ? first :
@@ -1247,7 +1765,7 @@ internal sealed class LiveStrategyRunSession
                 {
                     ActorId = ActorId,
                     EndedAt = current.EndedAt ?? failed.EndedAt,
-                    Metrics = metrics
+                    Metrics = WithoutInlineLedger(metrics)
                 },
                     StrategyRunLifecycleEventType.Failed,
                     StrategyLifecycleInterop.EvaluateFail(_strategy.Status.ToString(), _strategy.FaultReason, terminalFailure.Message));
@@ -1262,7 +1780,10 @@ internal sealed class LiveStrategyRunSession
                 completed,
                 StrategyRunLifecycleEventType.Completed,
                 stopCompleted);
-            return priorPersistenceFailure is null ? established : established.EvidencePersistenceFailed(
+            return priorPersistenceFailure is null ? established : (established with
+            {
+                Metrics = WithoutInlineLedger(established.Metrics)
+            }).EvidencePersistenceFailed(
                 priorPersistenceFailure,
                 "Operator completion retained metrics after a failed host-suspension evidence append.",
                 ActorId);
@@ -1273,9 +1794,12 @@ internal sealed class LiveStrategyRunSession
         try
         {
             var latest = await _repository.GetRunByIdAsync(_run.RunId, CancellationToken.None).ConfigureAwait(false);
-            if (latest is { EndedAt: not null, LastLifecycleEvent: StrategyRunLifecycleEventType.Failed } && faulted is null)
+            if (latest is { EndedAt: not null, LastLifecycleEvent: StrategyRunLifecycleEventType.Failed })
             {
-                return RequireTerminalOutcome(latest, StrategyRunLifecycleEventType.Failed);
+                // Another owner (the engine's undeliverable-fill path) already retained this
+                // run's single Failed terminal. A second Failed append is never a valid
+                // transition, and rebuilding it would move the retained end timestamp.
+                return AdoptRetainedFailure(latest, faulted);
             }
 
             if (suspending)
@@ -1286,7 +1810,8 @@ internal sealed class LiveStrategyRunSession
                     return null;
                 }
 
-                terminal = (latest ?? _run).Suspended(ActorId);
+                // A run restored paused records its activation here; it had no activation event.
+                terminal = (latest ?? _run).Suspended(ActorId) with { LastActivationId = _activationId };
                 eventType = StrategyRunLifecycleEventType.Suspended;
                 await _repository.RecordLifecycleEventAsync(terminal, eventType, CancellationToken.None).ConfigureAwait(false);
                 return null;
@@ -1317,8 +1842,18 @@ internal sealed class LiveStrategyRunSession
                 return retainedOutcome;
             }
 
+            // The append can lose a race with the engine retaining Failed for an undeliverable
+            // fill. That retained failure is the run's terminal; a recovery warning appended on
+            // top of it would itself be an invalid Failed -> EvidencePersistenceFailed step.
+            retainedOutcome = await TryAdoptConcurrentRetainedFailureAsync(faulted ?? persistenceException)
+                .ConfigureAwait(false);
+            if (retainedOutcome is not null)
+            {
+                return retainedOutcome;
+            }
+
             var failure = CombineFailures(terminalFailure ?? priorPersistenceFailure, persistenceException)!;
-            var warning = terminal.EvidencePersistenceFailed(
+            var warning = (terminal with { Metrics = WithoutInlineLedger(terminal.Metrics) }).EvidencePersistenceFailed(
                 failure,
                 terminalFailure is null
                     ? "Session cleanup completed, but its shutdown evidence append failed."
@@ -1342,6 +1877,38 @@ internal sealed class LiveStrategyRunSession
                     $"Run '{_run.RunId}' ended, but neither its terminal transition nor recovery warning could be retained.",
                     new AggregateException(failure, warningPersistenceException));
             }
+        }
+    }
+
+    private VerifiedOperationOutcome AdoptRetainedFailure(StrategyRunEntry retained, Exception? sessionFailure)
+    {
+        if (sessionFailure is not null &&
+            !string.Equals(retained.ExceptionMessage, sessionFailure.Message, StringComparison.Ordinal))
+        {
+            _logger.LogWarning(
+                sessionFailure,
+                "Run {RunId} already retained a Failed terminal ({RetainedFailure}); the session's own failure is logged only.",
+                _run.RunId,
+                retained.ExceptionMessage ?? retained.Reason);
+        }
+
+        return StrategyRunStore.RequireTerminalOutcome(retained, StrategyRunLifecycleEventType.Failed);
+    }
+
+    private async Task<VerifiedOperationOutcome?> TryAdoptConcurrentRetainedFailureAsync(Exception sessionFailure)
+    {
+        try
+        {
+            var retained = await _repository.GetRunByIdAsync(_run.RunId, CancellationToken.None).ConfigureAwait(false);
+            return retained is { EndedAt: not null, LastLifecycleEvent: StrategyRunLifecycleEventType.Failed }
+                ? AdoptRetainedFailure(retained, sessionFailure)
+                : null;
+        }
+        catch (Exception verificationException)
+        {
+            _logger.LogWarning(verificationException,
+                "Run {RunId} retained failure could not be verified.", _run.RunId);
+            return null;
         }
     }
 
@@ -1377,7 +1944,7 @@ internal sealed class LiveStrategyRunSession
                 retained.EndedAt == terminal.EndedAt &&
                 retained.ExceptionMessage == terminal.ExceptionMessage)
             {
-                return RequireTerminalOutcome(retained, eventType);
+                return StrategyRunStore.RequireTerminalOutcome(retained, eventType);
             }
         }
         catch (Exception verificationException)
@@ -1398,11 +1965,6 @@ internal sealed class LiveStrategyRunSession
         return VerifiedOperationOutcomeValidator.ValidateAndThrow(outcome
             ?? throw new InvalidOperationException($"Lifecycle event '{eventType}' did not produce a terminal operation receipt."));
     }
-
-    private static VerifiedOperationOutcome RequireTerminalOutcome(
-        StrategyRunEntry entry,
-        StrategyRunLifecycleEventType eventType) => StrategyRunStore.CreateLifecycleOutcome(entry, eventType)
-        ?? throw new InvalidOperationException($"Lifecycle event '{eventType}' did not produce a terminal operation receipt.");
 
     private async Task RecordSessionAuditAsync(Exception? faulted)
     {

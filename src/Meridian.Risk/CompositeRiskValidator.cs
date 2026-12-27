@@ -25,12 +25,12 @@ namespace Meridian.Risk;
 /// Rules evaluate by priority; warning flags accumulate across rules and are carried on the
 /// final result whether approved or not.
 /// </summary>
-public sealed class CompositeRiskValidator : IRiskValidator
+public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidator
 {
     private readonly IReadOnlyList<IRiskRule> _rules;
     private readonly ILogger<CompositeRiskValidator> _logger;
-    private readonly ExecutionOperatorControlService? _operatorControls;
-    private readonly RiskEscalationQueueService? _escalationQueue;
+    private readonly IRiskCircuitBreakerControl? _operatorControls;
+    private readonly IRiskEscalationQueue? _escalationQueue;
     private readonly ICircuitBreakerTripHandler? _tripHandler;
 
     // Fail-closed latch: set when a critical rule demanded the circuit breaker but the
@@ -50,8 +50,8 @@ public sealed class CompositeRiskValidator : IRiskValidator
     public CompositeRiskValidator(
         IEnumerable<IRiskRule> rules,
         ILogger<CompositeRiskValidator> logger,
-        ExecutionOperatorControlService? operatorControls = null,
-        RiskEscalationQueueService? escalationQueue = null,
+        IRiskCircuitBreakerControl? operatorControls = null,
+        IRiskEscalationQueue? escalationQueue = null,
         TimeSpan? perRuleTimeout = null,
         ICircuitBreakerTripHandler? tripHandler = null)
     {
@@ -93,12 +93,20 @@ public sealed class CompositeRiskValidator : IRiskValidator
     }
 
     /// <inheritdoc />
-    public async Task<RiskValidationResult> ValidateOrderAsync(OrderRequest request, CancellationToken ct = default)
+    public Task<RiskValidationResult> ValidateOrderAsync(OrderRequest request, CancellationToken ct = default) =>
+        EvaluateCoreAsync(request, observationOnly: false, ct);
+
+    public Task<RiskValidationResult> PreviewResolvedOrderAsync(GatewayResolvedOrder order, CancellationToken ct = default) =>
+        EvaluateCoreAsync(order.ToRiskRequest(), observationOnly: true, ct);
+
+    private async Task<RiskValidationResult> EvaluateCoreAsync(OrderRequest request, bool observationOnly, CancellationToken ct)
     {
         List<string>? warnings = null;
 
         if (_breakerTripPending)
         {
+            if (observationOnly)
+                return RiskValidationResult.Rejected("A critical execution halt is pending.");
             // A critical halt is owed but not yet durably applied: reject everything and
             // keep retrying the trip until it lands.
             await TryApplyPendingBreakerTripAsync(ct).ConfigureAwait(false);
@@ -122,7 +130,7 @@ public sealed class CompositeRiskValidator : IRiskValidator
         // authorized rather than surviving for replay against a later identical order.
         // The consumed entry's rule identity scopes the bypass, and a rejection later in
         // this evaluation re-arms the approval because no order routed.
-        var releasedEntries = _escalationQueue?.TryConsumeApprovals(request) ?? [];
+        IReadOnlyList<RiskEscalationEntry> releasedEntries = observationOnly ? [] : _escalationQueue?.TryConsumeApprovals(request) ?? [];
         foreach (var released in releasedEntries)
         {
             _logger.LogInformation(
@@ -152,7 +160,7 @@ public sealed class CompositeRiskValidator : IRiskValidator
             foreach (var rule in _rules)
             {
                 ct.ThrowIfCancellationRequested();
-                var result = await EvaluateRuleAsync(rule, request, reservations, ct).ConfigureAwait(false);
+                var result = await EvaluateRuleAsync(rule, request, reservations, ct, observationOnly).ConfigureAwait(false);
                 evaluated.Add((rule, result));
 
                 // Acted on here rather than in a later pass. Waiting until every rule had been
@@ -161,7 +169,7 @@ public sealed class CompositeRiskValidator : IRiskValidator
                 // breach that has already been established. This is also why the trip does not
                 // live in the decision pass: an earlier Error rule owning the returned rejection
                 // must not skip a later rule's Critical halt.
-                if (!result.IsApproved
+                if (!observationOnly && !result.IsApproved
                     && !result.IsUnmeasurable
                     && rule.Severity == RiskRuleSeverity.Critical
                     && !IsEvaluationFailure(result))
@@ -301,7 +309,9 @@ public sealed class CompositeRiskValidator : IRiskValidator
                     }
 
                     return Block(RestoreOnFailure(
-                        Escalate(rule, request, reason, warnings, releasedEntries),
+                        observationOnly
+                            ? WithWarnings(RiskValidationResult.Escalated(reason, escalationId: null), warnings)
+                            : Escalate(rule, request, reason, warnings, releasedEntries),
                         releasedEntries));
                 }
 
@@ -375,6 +385,8 @@ public sealed class CompositeRiskValidator : IRiskValidator
             {
                 Violations = Ordered(),
 
+                Evaluations = Evaluations(),
+
                 // Ownership of the reserved capacity moves to the caller here, and only here.
                 // Passing the gate is not the same as routing — client-order-id registration,
                 // journaling, or the gateway submit can still fail — so committing inside the
@@ -388,7 +400,7 @@ public sealed class CompositeRiskValidator : IRiskValidator
                 ? approved
                 : approved with
                 {
-                    ConsumedApprovalId = RiskEscalationQueueService.JoinTokens(
+                    ConsumedApprovalId = RiskEscalationMetadata.JoinTokens(
                         releasedEntries.Select(static entry => entry.EscalationId))
                 };
         }
@@ -412,8 +424,20 @@ public sealed class CompositeRiskValidator : IRiskValidator
         RiskValidationResult Block(RiskValidationResult result)
         {
             RollbackAll(reservations);
-            return result with { Violations = Ordered() };
+            return result with { Violations = Ordered(), Evaluations = Evaluations() };
         }
+
+        // One entry per rule evaluated, in evaluation order, passes included. Read from what each
+        // rule returned; nothing here feeds back into the decision above.
+        IReadOnlyList<RiskRuleEvaluation> Evaluations() => evaluated
+            .Select(entry => new RiskRuleEvaluation(
+                entry.Rule.RuleName,
+                OutcomeOf(entry.Rule, entry.Result, releasedEntries),
+                entry.Result.Code,
+                entry.Result.ObservedValue,
+                entry.Result.LimitValue,
+                entry.Result.Measure))
+            .ToList();
 
         // Severity descending, then the declaring rule's priority ascending — the order
         // RiskValidationResult.Violations documents, and the order BlockingViolation relies on to
@@ -450,6 +474,36 @@ public sealed class CompositeRiskValidator : IRiskValidator
     public const string EvaluationFailedCode = "RISK_RULE_EVALUATION_FAILED";
 
     /// <summary>
+    /// What one rule concluded, for the retained evidence. Mirrors the decision pass above and
+    /// feeds nothing back into it. <see cref="RiskRuleOutcome.Escalated"/> means the rule asked for
+    /// approval; whether the order was parked or refused on another rule is the result's verdict.
+    /// </summary>
+    private static RiskRuleOutcome OutcomeOf(
+        IRiskRule rule, RiskValidationResult result, IReadOnlyList<RiskEscalationEntry> releasedEntries)
+    {
+        if (result.IsApproved)
+        {
+            return result.IsNotApplicable
+                ? RiskRuleOutcome.NotApplicable
+                : result.Warnings.Count > 0 ? RiskRuleOutcome.PassedWithWarning : RiskRuleOutcome.Passed;
+        }
+
+        if (result.IsUnmeasurable || IsEvaluationFailure(result))
+            return RiskRuleOutcome.NotMeasured;
+
+        if ((result.RequiresApproval || rule.Severity == RiskRuleSeverity.Escalate) && rule.Severity != RiskRuleSeverity.Critical)
+        {
+            return releasedEntries.Any(entry => string.Equals(entry.RuleName, rule.RuleName, StringComparison.Ordinal))
+                ? RiskRuleOutcome.ReleasedByApproval
+                : RiskRuleOutcome.Escalated;
+        }
+
+        return rule.Severity is RiskRuleSeverity.Info or RiskRuleSeverity.Warning
+            ? RiskRuleOutcome.Flagged
+            : RiskRuleOutcome.Refused;
+    }
+
+    /// <summary>
     /// True when the rule could not be evaluated at all — it threw, or it overran the per-rule
     /// ceiling. Distinct from a rule that ran and refused the order: nothing was measured, so the
     /// declared severity says nothing about what the outcome should be.
@@ -476,14 +530,15 @@ public sealed class CompositeRiskValidator : IRiskValidator
         IRiskRule rule,
         OrderRequest request,
         List<IRiskReservation> reservations,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool observationOnly = false)
     {
         using var timeout = CreateTimeoutSource(ct);
 
         try
         {
             // Checked before the sync fast path so a reserving rule cannot be bypassed by one.
-            if (rule is IReservingRiskRule reserving)
+            if (!observationOnly && rule is IReservingRiskRule reserving)
             {
                 var reservation = reserving.EvaluateAndReserveAsync(request, timeout?.Token ?? ct);
 
@@ -709,7 +764,7 @@ public sealed class CompositeRiskValidator : IRiskValidator
 
     private static bool IsEvaluationOnly(OrderRequest request) =>
         request.Metadata is not null &&
-        request.Metadata.TryGetValue(RiskEscalationQueueService.EvaluationOnlyMetadataKey, out var flag) &&
+        request.Metadata.TryGetValue(RiskEscalationMetadata.EvaluationOnlyMetadataKey, out var flag) &&
         bool.TryParse(flag, out var evaluationOnly) &&
         evaluationOnly;
 
@@ -799,7 +854,7 @@ public sealed class CompositeRiskValidator : IRiskValidator
         var trippedBy = $"risk-engine/{rule.RuleName}";
         try
         {
-            if (_operatorControls.GetSnapshot().CircuitBreaker.IsOpen)
+            if (_operatorControls.IsCircuitBreakerOpen)
             {
                 // Already halted: whichever activation opened the breaker owned its sweep
                 // (the operator endpoint's, or an earlier trip's below), so a repeat breach
@@ -888,7 +943,7 @@ public sealed class CompositeRiskValidator : IRiskValidator
 
         try
         {
-            if (_operatorControls.GetSnapshot().CircuitBreaker.IsOpen)
+            if (_operatorControls.IsCircuitBreakerOpen)
             {
                 _breakerTripPending = false;
                 return;

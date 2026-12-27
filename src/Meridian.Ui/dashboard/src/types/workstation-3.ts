@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type { ClosePlanPreparationLineage } from "./close-preparation";
 import type {
   AccountingCashFlowSummary,
@@ -358,6 +359,87 @@ export interface ClosePeriodLockResult {
   transition?: OperationsTransitionResult | null;
   issues: AccountingConfigurationValidationIssue[];
   outcome: VerifiedOperationOutcome;
+}
+
+/**
+ * Governed reopen of a locked close period (`ReopenClosePeriodRequestDto`). The server replaces
+ * `actor` and `role` with the authenticated controller and derives the action origin, so the
+ * browser sends placeholders for those fields and never relies on them.
+ */
+export interface ReopenClosePeriodRequest {
+  workflowId: string;
+  expectedWorkflowVersion: number;
+  actor: string;
+  role: string;
+  rationale: string;
+  incidentId: string;
+  justification: string;
+  approvalReference: string;
+  impactSummary: string;
+  evidenceLinks: string[];
+  correlationId?: string | null;
+  actionOrigin?: OperationsActionOrigin | null;
+}
+
+export interface ClosePeriodReopenResult {
+  isReopened: boolean;
+  plan?: ClosePeriodPlan | null;
+  transition?: OperationsTransitionResult | null;
+  closingEntriesGate?: ClosePostingGate | null;
+  issues: AccountingConfigurationValidationIssue[];
+}
+
+/**
+ * Source-linked prior-period adjustment (`PreparePeriodAdjustmentRequest`). The `prepare` route
+ * drafts the inverse in an open target period; `schedule-mark-reversal` requires
+ * `reversePeriodEndMark` and schedules the reversal of a period-end mark instead.
+ */
+export interface PreparePeriodAdjustmentRequest {
+  ledgerBookId: string;
+  sourceJournalEntryId: string;
+  targetPeriodId: string;
+  /** `YYYY-MM-DD`. */
+  accountingDate: string;
+  intentId: string;
+  reason: string;
+  reversePeriodEndMark: boolean;
+}
+
+/** One adjustment the intake did not turn into a new draft. `disposition` is numeric on the wire. */
+export interface PeriodAdjustmentIntakeSkip {
+  journalEntryId: string;
+  idempotencyKey: string;
+  reason: string;
+  disposition?: number | string | null;
+  existingStatus?: ManualJournalEntryStatus | null;
+}
+
+/** The subset of a created manual journal draft the adjustment panel shows. */
+export interface PeriodAdjustmentCreatedDraft {
+  journalEntryId: string;
+  status: ManualJournalEntryStatus;
+  accountingDate: string;
+  periodId?: string | null;
+  currency?: string | null;
+  memo?: string | null;
+}
+
+export interface PeriodAdjustmentIntakeResult {
+  created: PeriodAdjustmentCreatedDraft[];
+  skipped: PeriodAdjustmentIntakeSkip[];
+}
+
+/** The subset of `AutomatedJournalScheduleWorkItem` returned by `schedule-mark-reversal`. */
+export interface PeriodEndMarkReversalSchedule {
+  scheduleId: string;
+  kind?: string | null;
+  periodId: string;
+  dueDate: string;
+  state?: string | null;
+  scheduledForUtc?: string | null;
+  lastSummary?: string | null;
+  blockers: string[];
+  journalEntryIds: string[];
 }
 
 export interface CloseOperatingCoverageItem {
@@ -736,12 +818,20 @@ export interface AccountingSystemReconciliationRow {
   accountCode: string;
   accountName: string;
   currency: string;
+  /** Absent on legacy hosts; explicit null must not fall back to the shared row currency. */
+  externalCurrency?: string | null;
+  meridianCurrency?: string | null;
   status: AccountingSystemReconciliationStatus;
   externalDebit: number;
   externalCredit: number;
   meridianDebit: number;
   meridianCredit: number;
   variance: number;
+  externalDebitExact?: string | null;
+  externalCreditExact?: string | null;
+  meridianDebitExact?: string | null;
+  meridianCreditExact?: string | null;
+  varianceExact?: string | null;
   detail: string;
   evidenceRef: string | null;
   externalEvidenceReferences?: string[];
@@ -772,6 +862,13 @@ export interface AccountingSystemReconciliationSummary {
   totalExternalCredits: number;
   totalMeridianDebits: number;
   totalMeridianCredits: number;
+  totalExternalDebitsExact?: string | null;
+  totalExternalCreditsExact?: string | null;
+  totalMeridianDebitsExact?: string | null;
+  totalMeridianCreditsExact?: string | null;
+  /** The certified mapping profile that paired accounts; null when they were paired by code only. */
+  appliedMappingProfileId?: string | null;
+  mappedAccountCount?: number;
   postingEnabled: boolean;
   postingDisabledReason: string;
   rows: AccountingSystemReconciliationRow[];
@@ -780,16 +877,24 @@ export interface AccountingSystemReconciliationSummary {
 }
 
 export interface BrokerageHouseholdAccount {
+  linkId?: string | null;
+  environment?: string | null;
+  /** A potential duplicate in the authorized household still applies after narrowing the view. */
+  hasDuplicateLink: boolean;
+  cashValue?: WorkstationFinancialValueDto | null;
+  equityValue?: WorkstationFinancialValueDto | null;
+  buyingPowerValue?: WorkstationFinancialValueDto | null;
   fundAccountId: string;
   providerId: string;
   externalAccountId: string;
   displayName: string;
   accountKind: BrokerageAccountKind;
   health: WorkstationBrokerageSyncStatus["health"];
-  cash: number;
-  equity: number;
-  buyingPower: number;
-  currency: string;
+  /** Null when the broker did not report the balance; never zero-filled. */
+  cash: number | null;
+  equity: number | null;
+  buyingPower: number | null;
+  currency: string | null;
   syncedAt: string;
   positionCount: number;
   cashTransactionCount: number;
@@ -797,6 +902,14 @@ export interface BrokerageHouseholdAccount {
 }
 
 export interface BrokerageHouseholdPosition {
+  /** Broker-reported position unit when established by the instrument class. */
+  quantityUnit?: string | null;
+  quantityValue?: WorkstationFinancialValueDto | null;
+  averageEntryPriceValue?: WorkstationFinancialValueDto | null;
+  marketPriceValue?: WorkstationFinancialValueDto | null;
+  marketValueAmount?: WorkstationFinancialValueDto | null;
+  unrealizedPnlValue?: WorkstationFinancialValueDto | null;
+  amountPassports?: Record<string, import("./amount-passport").AmountPassportReference> | null;
   markFreshness?: import("./mark-freshness").MarkFreshnessAssessmentDto | null;
   fundAccountId: string;
   providerId: string;
@@ -815,13 +928,24 @@ export interface BrokerageHouseholdPosition {
   currency: string | null;
 }
 
+/** Household cash and equity for the accounts in one currency; null when any account did not report it. */
+export interface BrokerageHouseholdCurrencyTotal {
+  cashValue?: WorkstationFinancialValueDto | null;
+  equityValue?: WorkstationFinancialValueDto | null;
+  currency: string;
+  cash: number | null;
+  equity: number | null;
+  accountCount: number;
+}
+
+/**
+ * Totals are grouped by currency and never summed across currencies. Buying power is per account
+ * only: each broker derives it from its own margin regime.
+ */
 export interface BrokerageHouseholdPortfolio {
   providerId: string;
   asOf: string;
-  totalCash: number;
-  totalEquity: number;
-  totalBuyingPower: number;
-  currency: string;
+  currencyTotals: BrokerageHouseholdCurrencyTotal[];
   accounts: BrokerageHouseholdAccount[];
   positions: BrokerageHouseholdPosition[];
   warnings: string[];
@@ -838,20 +962,72 @@ export interface BrokerageCashFlowEntry {
   description: string | null;
 }
 
+export interface BrokerageCashFlowCurrencyTotal {
+  currency: string;
+  transactionCount: number;
+  totalInflows: string;
+  totalOutflows: string;
+  netCashFlow: string;
+  externalCapital: string;
+  otherActivity: string;
+  unclassified: string;
+}
+
+/** UTC instants are half-open. Preserve the server's sub-second precision at each boundary. */
+export interface BrokerageActivityInterval {
+  fromInclusive: string;
+  untilExclusive: string;
+}
+
+export interface BrokerageActivityCoverage {
+  status: "Covered" | "Gaps" | "Unverified" | "Incomplete" | "Unsupported" | "NoWindow";
+  fromInclusive: string | null;
+  untilExclusive: string | null;
+  coveredIntervals: BrokerageActivityInterval[];
+  missingIntervals: BrokerageActivityInterval[];
+}
+
 export interface BrokerageCashFlowSummary {
+  linkId?: string | null;
+  syncedAt?: string | null;
+  coverage?: BrokerageActivityCoverage | null;
+  currencyTotals?: BrokerageCashFlowCurrencyTotal[];
   fundAccountId: string;
   providerId: string | null;
   externalAccountId: string | null;
   accountKind: BrokerageAccountKind;
   from: string | null;
   to: string | null;
-  totalInflows: number;
-  totalOutflows: number;
-  netCashFlow: number;
-  currency: string;
+  totalInflows: number | null;
+  totalOutflows: number | null;
+  netCashFlow: number | null;
+  currency: string | null;
   transactionCount: number;
   entries: BrokerageCashFlowEntry[];
   warnings: string[];
+}
+
+/** One accepted fill that is not yet booked to the ledger. */
+export interface TradingAccountingHandoffIssue {
+  fillId: string;
+  orderId: string;
+  symbol: string;
+  stage: "LedgerPosting" | "PublisherAcceptance";
+  retainedAt: string;
+  failureCount: number;
+  lastFailure: string;
+  lastAttemptAt: string | null;
+}
+
+/** Whether fills on this host are booked to a ledger, and which accepted fills are not yet booked. */
+export interface TradingAccountingHandoffReadiness {
+  state: "NotConnected" | "Healthy" | "Degraded" | "Stopped" | "Unavailable";
+  detail: string;
+  postingScope: string | null;
+  pendingPostingCount: number;
+  failedPostingCount: number;
+  retainedHandoffFailureCount: number;
+  issues: TradingAccountingHandoffIssue[];
 }
 
 export interface TradingOperatorReadiness {
@@ -871,6 +1047,7 @@ export interface TradingOperatorReadiness {
   brokerageSync: WorkstationBrokerageSyncStatus | null;
   executionReconciliation?: TradingExecutionReconciliationReadiness | null;
   brokerageRecovery?: import("./brokerage-recovery").TradingBrokerageRecovery | null;
+  accountingHandoff?: TradingAccountingHandoffReadiness | null;
   workItems: OperatorWorkItem[];
   warnings: string[];
 }
@@ -907,12 +1084,22 @@ export interface ReplayStatus {
 }
 
 export interface OrderSubmitRequest {
+  clientOrderId?: string;
+  sessionIntent?: "RegularOnly" | "QueueNextSession" | "ExtendedHours";
   symbol: string;
   side: "Buy" | "Sell";
-  type: "Market" | "Limit" | "Stop";
-  quantity: number;
-  limitPrice?: number | null;
+  type: "Market" | "Limit" | "StopMarket" | "StopLimit";
+  securityId?: string | null;
+  /** The browser preserves typed decimal strings. Older callers can supply numeric values. */
+  quantity: string | number;
+  limitPrice?: string | number | null;
+  stopPrice?: string | number | null;
+  /** Sent separately as a precondition on submission, never a routing instruction. */
+  previewRevision?: string;
   fundAccountId?: string | null;
+  intentId?: string;
+  /** Client metadata; `operatorRationale` carries the reason the operator gave (at most 1000 characters). */
+  metadata?: Record<string, string>;
 }
 
 export interface OrderResult {
@@ -920,6 +1107,7 @@ export interface OrderResult {
   orderId: string | null;
   reason: string | null;
   errorMessage?: string | null;
+  requiresOrderReconciliation?: boolean;
   /**
    * True when a risk escalation parked the order for governed approval. Nothing routed,
    * but the queue entry can still execute once an operator approves it, so this is not a
@@ -928,6 +1116,30 @@ export interface OrderResult {
   requiresApproval?: boolean;
   escalationId?: string | null;
   riskWarnings?: string[] | null;
+  intentId?: string;
+  intentStatus?: "Retained" | "Conflict" | "ReconciliationRequired" | "Blocked";
+  /** Set when order authority refused the order, and when a typed submission was admitted. */
+  authorityDecision?: AuthorityDecisionSummary | null;
+}
+
+/** Who or what originated an order (OMS `OrderCommandOrigin`, serialized by name). */
+export type OrderCommandOrigin =
+  | "Unattributed"
+  | "OperatorTicket"
+  | "PositionAction"
+  | "EscalationRelease"
+  | "StrategyRun"
+  | "KillSwitch";
+
+/** Which order authority admitted or refused a submission, and where (`preflight` or `dispatch`). */
+export interface AuthorityDecisionSummary {
+  origin: OrderCommandOrigin;
+  isAuthorized: boolean;
+  reasonCode: string | null;
+  reason: string | null;
+  checkpoint: string;
+  readinessSnapshotVersion: string | null;
+  promotionAuditReference: string | null;
 }
 
 export interface StrategyWorkspaceResponse {
@@ -961,6 +1173,9 @@ export interface StrategyBriefingRun {
   totalReturn: number | null;
   finalEquity: number | null;
   drillIn: StrategyRunDrillInLinks;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 export interface StrategySavedComparisonMode {
@@ -970,6 +1185,8 @@ export interface StrategySavedComparisonMode {
   netPnl: number | null;
   totalReturn: number | null;
   drillIn: StrategyRunDrillInLinks;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
 }
 
 export interface StrategySavedComparison {
@@ -1058,6 +1275,7 @@ export interface StrategyPlotToolTabPayload {
 }
 
 export interface StrategyPlotToolPayload {
+  analyticsEvidenceStatus?: "Retained" | "Illustrative" | "Unavailable" | "Unverified";
   workspace: unknown;
   statistics: unknown;
   studies: unknown[];
@@ -1105,9 +1323,10 @@ export interface DataBackfillRecord {
   jobId: string;
   scope: string;
   provider: string;
-  status: "Queued" | "Running" | "Review";
+  status: "Queued" | "Running" | "Review" | "Completed" | "Failed";
   progress: string;
   updatedAt: string;
+  providerProvenance?: import("./provider-provenance").ProviderProvenanceReceipt | null;
 }
 
 export interface DataExportRecord {
@@ -1224,6 +1443,10 @@ export interface DataQueryResult {
   rowCount: number;
   truncated: boolean;
   elapsedMs: number;
+  /** Opaque owner-bound receipt for this exact, completely retained execution. */
+  executionId?: string | null;
+  retainedRowCount?: number | null;
+  executionExpiresAt?: string | null;
 }
 
 export interface DataWorkspaceResponse {
@@ -1242,6 +1465,17 @@ export type DataOperationsExportRecord = DataExportRecord;
 export type DataOperationsWorkspaceResponse = DataWorkspaceResponse;
 
 export interface TradingPosition {
+  quantityValue?: WorkstationFinancialValueDto | null;
+  contractMultiplierValue?: WorkstationFinancialValueDto | null;
+  /** Authoritative source values only; exposure is not a substitute for signed market value. */
+  marketValue?: string | null;
+  currency?: string | null;
+  weight?: string | null;
+  weightBasis?: string | null;
+  averagePriceExact?: string | null;
+  markPriceExact?: string | null;
+  unrealizedPnlExact?: string | null;
+  exposureExact?: string | null;
   markFreshness?: import("./mark-freshness").MarkFreshnessAssessmentDto | null;
   positionKey?: string;
   symbol: string;
@@ -1263,6 +1497,8 @@ export interface TradingOrder {
   limitPrice: string;
   status: "Working" | "Partially Filled" | "Pending Routing";
   submittedAt: string;
+  /** OMS order origin by name; absent for orders created outside order submission. */
+  origin?: OrderCommandOrigin | null;
 }
 
 export interface TradingFill {
@@ -1292,7 +1528,7 @@ export interface RiskGuardrail {
 }
 
 export interface TradingRiskState {
-  state: "Healthy" | "Observe" | "Constrained";
+  state: "Healthy" | "Observe" | "Constrained" | "Unavailable";
   summary: string;
   netExposure: string;
   grossExposure: string;
@@ -1307,8 +1543,8 @@ export interface TradingRiskState {
 export interface BrokerageWiringStatus {
   provider: string;
   account: string;
-  environment: "paper" | "live";
-  connection: "Connected" | "Degraded" | "Disconnected";
+  environment: "paper" | "live" | "simulation" | "unknown";
+  connection: "Connected" | "Degraded" | "Disconnected" | "Unknown";
   lastHeartbeat: string;
   orderIngress: string;
   fillFeed: string;
@@ -1316,13 +1552,28 @@ export interface BrokerageWiringStatus {
 }
 
 export interface TradingWorkspaceResponse {
+  /** The account validated by the server for this read. */
+  fundAccountId?: string | null;
+  /** Whether the order manager supplied the open order and fill populations. */
+  ordersAvailable?: boolean | null;
   metrics: MetricSnapshot[];
+  /** A withheld position book must not be interpreted as a verified empty account. */
+  positionsAvailable?: boolean | null;
   positions: TradingPosition[];
   openOrders: TradingOrder[];
   fills: TradingFill[];
   risk: TradingRiskState;
   brokerage: BrokerageWiringStatus;
   readiness?: TradingOperatorReadiness | null;
+  scopedPaperOrderIntentKey?: string | null;
+  /** Whether manual orders may be submitted on the active routing path; absent when no OMS is active. */
+  manualOrderEntry?: TradingManualOrderEntry | null;
+}
+
+export interface TradingManualOrderEntry {
+  available: boolean;
+  reasonCode: string | null;
+  reason: string | null;
 }
 
 export interface PortfolioRunRow {
@@ -1338,9 +1589,13 @@ export interface PortfolioRunRow {
   lastUpdated: string;
   notes: string;
   promotionState: string | null;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 export interface PortfolioWorkspaceResponse {
+  fundAccountId?: string | null;
   metrics: MetricSnapshot[];
   positions: TradingPosition[];
   risk: TradingRiskState;
@@ -1439,6 +1694,7 @@ export interface AssetCashFlowProjectionRun {
   generatedAt: string;
   sourceDomain: string;
   sourceEntityId: string;
+  blocker?: { code: string; reason: string } | null;
 }
 
 export interface AssetProjectedCashFlow {
@@ -1544,6 +1800,12 @@ export type AssetOperationsProjection = AssetOperationsDetail;
 
 
 export interface StatementRunSummary {
+  bankReview?: {
+    categories?: Array<{ category: string; movements: number; reviewRequired: number }> | null;
+    receiptId: string; digest?: string | null; current: boolean; matchedMovements: number;
+    reportWorkflowId?: string | null;
+    corroboratedMovements: number; cashMatches: number; unallocatedFeedMovements: number;
+  } | null;
   runId: string;
   importId: string;
   startedAtUtc: string;
@@ -1600,6 +1862,7 @@ export interface StatementMappingProfileActivityCode {
 }
 
 export interface StatementMappingProfileCsvOptions {
+  bank?: { version: number; encoding: string; signConvention: string } | null;
   delimiter: string;
   quote: string;
   hasHeader: boolean;
@@ -1638,7 +1901,36 @@ export interface StatementImportIssue {
   message: string;
 }
 
+interface ActivityMeasurement {
+  componentId: string;
+  sourceField: string;
+  sourceTransactionId: string | null;
+  sourceRevision: number;
+  amount: number | null;
+  currency: string | null;
+}
+
 export interface StatementRecordPreview {
+  journalPreview?: {
+    classification: string;
+    ruleId: string;
+    reviewReason?: string | null;
+    cash: ActivityMeasurement;
+    components: ActivityMeasurement[];
+    remainingCashDifference: number | null;
+    journalLines: {
+      lineId: string;
+      accountPath: string;
+      amount: number;
+      currency: string;
+      economicComponentId?: string | null;
+      side: "Debit" | "Credit";
+    }[];
+  } | null;
+  bankSource?: {
+    rowNumber: number; sequence: number; reference: string | null; counterparty: string | null;
+    runningBalance: string | null; statementDate: string | null; revision: number; rowDigest: string;
+  } | null;
   kind: string;
   account: string;
   symbol: string;

@@ -2,6 +2,7 @@ using Meridian.Execution;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -54,7 +55,7 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
             (_, _) => Task.FromResult(new LiveOrderReadinessDecision(false, EvidenceReference: "audit://refusal")));
         var policy = CreatePolicy(gateway, calls, controls, readiness);
 
-        var result = await policy.EvaluatePreflightAsync(policy.Prepare(Request(), "order-1"), default);
+        var result = await policy.EvaluatePreflightAsync(PrepareLiveRun(policy, Request(), "order-1"), default);
 
         Assert.Equal("live order readiness gate", result.Refusal?.Source);
         Assert.Equal("LIVE_ORDER_READINESS_REJECTED", result.Refusal?.ReasonCode);
@@ -77,7 +78,7 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
         });
         var policy = CreatePolicy(gateway, calls, controls, readiness);
 
-        var result = await policy.EvaluatePreflightAsync(policy.Prepare(Request(), "order-1"), default);
+        var result = await policy.EvaluatePreflightAsync(PrepareLiveRun(policy, Request(), "order-1"), default);
 
         Assert.Equal("operator controls", result.Refusal?.Source);
         Assert.Equal("CIRCUIT_BREAKER_OPEN", result.Refusal?.ReasonCode);
@@ -93,12 +94,71 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
         var security = new SecurityGate(calls, new SecurityMasterGateResult(false, "Unknown instrument"));
         var policy = CreatePolicy(gateway, calls, security: security);
 
-        var result = await policy.EvaluatePreflightAsync(policy.Prepare(Request(), "order-1"), default);
+        var result = await policy.EvaluatePreflightAsync(PrepareLiveRun(policy, Request(), "order-1"), default);
 
         Assert.Equal("Security Master gate", result.Refusal?.Source);
         Assert.Equal("Unknown instrument", result.Refusal?.Reason);
         Assert.Equal("audit://ready", result.LiveReadinessDecision?.EvidenceReference);
         Assert.Equal(["face-value", "readiness", "security"], calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApprovedSecurityMasterIdentity_IsRetainedWithoutInventingLegacyIdentity(bool hasIdentity)
+    {
+        var calls = new List<string>();
+        var identity = hasIdentity ? Guid.NewGuid() : (Guid?)null;
+        var security = new SecurityGate(calls, new SecurityMasterGateResult(true) { SecurityId = identity });
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Paper, calls), calls, security: security);
+
+        var result = await policy.EvaluatePreflightAsync(policy.Prepare(Request(), "identity-order"), default);
+
+        Assert.True(result.IsApproved);
+        Assert.Equal(identity, result.AccountingSecurityId);
+        Assert.Equal(1, calls.Count(static call => call == "security"));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task StrategyAccountingRun_IsMintedOnlyAfterTypedAuthoritySucceeds(bool grantMatches, bool escalated)
+    {
+        var calls = new List<string>();
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Paper, calls), calls);
+        var account = Guid.NewGuid();
+        var grant = new ExecutionAccountGrant(grantMatches ? account : Guid.NewGuid(), "runtime",
+            ExecutionAccountGrantSources.StrategyRun, DateTimeOffset.UtcNow);
+        var authority = OrderSubmissionAuthority.ForStrategyRun("runtime", grant, "authorized-run");
+        if (escalated)
+            authority = OrderSubmissionAuthority.ForEscalationRelease(authority, "approver");
+        var request = Request() with { FundAccountId = account };
+        var prepared = policy.Prepare(OrderAuthorityMetadata.Bind(request, authority), "typed-run-order", authority);
+
+        var result = await policy.EvaluatePreflightAsync(prepared, default);
+
+        Assert.Equal(grantMatches, result.IsApproved);
+        Assert.Equal(grantMatches ? "authorized-run" : null, result.AccountingRunId);
+    }
+
+    [Fact]
+    public async Task StrategyAuthorityPreview_DoesNotMintAccountingOwnership()
+    {
+        var calls = new List<string>();
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Paper, calls), calls);
+        var account = Guid.NewGuid();
+        var authority = OrderSubmissionAuthority.ForStrategyRun("runtime",
+            new ExecutionAccountGrant(account, "runtime", ExecutionAccountGrantSources.StrategyRun, DateTimeOffset.UtcNow),
+            "authorized-run");
+        var prepared = policy.Prepare(OrderAuthorityMetadata.Bind(Request() with { FundAccountId = account }, authority),
+            "preview-run-order", authority);
+
+        var result = await policy.EvaluatePreflightAsync(prepared, default, observationOnly: true);
+
+        Assert.True(result.IsApproved);
+        Assert.Null(result.AccountingRunId);
     }
 
     [Fact]
@@ -109,7 +169,7 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
         var readiness = new ReadinessGate(calls, (_, _) => Task.FromResult(LiveOrderReadinessDecision.Approved("  ")));
         var policy = CreatePolicy(gateway, calls, readiness: readiness);
 
-        var result = await policy.EvaluatePreflightAsync(policy.Prepare(Request(), "order-1"), default);
+        var result = await policy.EvaluatePreflightAsync(PrepareLiveRun(policy, Request(), "order-1"), default);
 
         Assert.False(result.IsApproved);
         Assert.Equal("Live order readiness gate approved the order without a retained evidence reference.", result.Refusal?.Reason);
@@ -117,15 +177,18 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
     }
 
     [Fact]
-    public async Task MissingRunId_FailsBeforeCallingReadiness()
+    public async Task UntypedLiveOrder_IsRefusedBeforeReadinessControlsAndSecurityMaster()
     {
+        // Untyped live orders carry only metadata identity, which no longer authorizes routing,
+        // even when that metadata names a run.
         var calls = new List<string>();
         var gateway = new TestGateway(ExecutionMode.Live, calls);
         var policy = CreatePolicy(gateway, calls);
 
-        var result = await policy.EvaluatePreflightAsync(policy.Prepare(Request() with { Metadata = null }, "order-1"), default);
+        var result = await policy.EvaluatePreflightAsync(policy.Prepare(Request(), "order-1"), default);
 
-        Assert.Equal("live order readiness gate", result.Refusal?.Source);
+        Assert.Equal("order authority", result.Refusal?.Source);
+        Assert.Equal(OrderAuthorityReasonCodes.UnattributedLiveOrder, result.Refusal?.ReasonCode);
         Assert.Equal(["face-value"], calls);
     }
 
@@ -150,7 +213,7 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
             ["asset_class"] = "us_treasury"
         };
         var legs = new List<OrderLeg> { new() { Symbol = "LEG-1", Side = OrderSide.Buy, RatioQuantity = 1m } };
-        var prepared = policy.Prepare(Request() with { Metadata = metadata, Legs = legs }, "generated-1");
+        var prepared = PrepareLiveRun(policy, Request() with { Metadata = metadata, Legs = legs }, "generated-1");
         var pending = policy.EvaluatePreflightAsync(prepared, default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         metadata["asset_class"] = "us_equity";
@@ -208,7 +271,10 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
             ExecutionManualOverrideKinds.BypassOrderControls, "Approved override", "test", RunId: "run-1"));
         var policy = CreatePolicy(gateway, calls, controls);
         var metadata = new Dictionary<string, string> { ["runId"] = "run-1", ["manualOverrideId"] = bypass.OverrideId };
-        var prepared = policy.Prepare(Request() with { Metadata = metadata }, "order-1");
+        // Live routing needs typed authority; paper keeps the untyped path and its exact caller metadata.
+        var prepared = mode == ExecutionMode.Live
+            ? PrepareLiveRun(policy, Request() with { Metadata = metadata }, "order-1")
+            : policy.Prepare(Request() with { Metadata = metadata }, "order-1");
         var result = await policy.EvaluatePreflightAsync(prepared, default);
 
         Assert.Equal(approved, result.IsApproved);
@@ -263,18 +329,102 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
         Assert.Equal(["face-value"], calls);
     }
 
+    /// <summary>Live routing refuses untyped orders; live-path tests submit as a promoted live run.</summary>
+    private static readonly LiveRunOrderAuthority LiveRuns = LiveRunOrderAuthority.Default;
+
+    /// <summary>Prepares <paramref name="request"/> the way OMS.SubmitAsync does for a live run.</summary>
+    private static PreparedOrderAdmission PrepareLiveRun(OrderAdmissionPolicy policy, OrderRequest request, string orderId)
+    {
+        var command = LiveRuns.Command(request);
+        return policy.Prepare(OrderAuthorityMetadata.Bind(command.Order, command.Authority), orderId, command.Authority);
+    }
+
     private OrderAdmissionPolicy CreatePolicy(
         TestGateway gateway,
         List<string> calls,
         ExecutionOperatorControlService? controls = null,
         ReadinessGate? readiness = null,
         SecurityGate? security = null,
-        BrokerageConfiguration? configuration = null) =>
+        BrokerageConfiguration? configuration = null,
+        IOrderAccountPermissionSource? permissions = null) =>
         new(gateway, NullLogger.Instance,
             configuration ?? (gateway.ExecutionMode == ExecutionMode.Live ? LiveConfiguration() : null),
             security ?? new SecurityGate(calls, new SecurityMasterGateResult(true)),
             controls,
-            readiness ?? new ReadinessGate(calls, (_, _) => Task.FromResult(LiveOrderReadinessDecision.Approved(" audit://ready "))));
+            readiness ?? new ReadinessGate(calls, (_, _) => Task.FromResult(LiveOrderReadinessDecision.Approved(" audit://ready "))),
+            runAuthority: LiveRuns.Source, accountPermissions: permissions ?? LiveRuns);
+
+    [Theory]
+    [InlineData(ExecutionMode.Live, true, false, 0, "OptionsApprovedLevel 0", false)]
+    [InlineData(ExecutionMode.Live, false, false, 1, "snapshot is stale", false)]
+    [InlineData(ExecutionMode.Live, true, true, 1, "TradingBlocked", false)]
+    [InlineData(ExecutionMode.Paper, true, null, null, "TradingBlocked not reported", true)]
+    public async Task PermissionEvidenceIsScopedAndDated(ExecutionMode mode, bool fresh, bool? blocked,
+        int? level, string field, bool warn)
+    {
+        var calls = new List<string>();
+        var asOf = DateTimeOffset.Parse("2026-11-01T14:02:00Z");
+        var source = new PermissionSource(new(asOf, fresh, blocked, null, level, null));
+        var policy = CreatePolicy(new TestGateway(mode, calls), calls, permissions: source);
+        var prepared = PrepareLiveRun(policy, Request() with { Symbol = "AAPL261218C00100000" }, "option");
+
+        var result = await policy.EvaluatePreflightAsync(prepared, default);
+
+        Assert.Equal(prepared.Authority.AccountGrant!.FundAccountId, source.Account);
+        Assert.Equal(warn, result.IsApproved);
+        var message = warn ? result.PermissionWarning : result.Refusal?.Reason;
+        Assert.Contains(field, message);
+        Assert.Contains(asOf.ToString("O"), message);
+    }
+
+    [Theory]
+    [InlineData(10, false, true)]
+    [InlineData(9, false, false)]
+    [InlineData(9, null, false)]
+    [InlineData(9, true, true)]
+    public async Task OnlyUncoveredSellsRequireShorting(int available, bool? shorting, bool allowed)
+    {
+        var calls = new List<string>();
+        var source = new PermissionSource(new(DateTimeOffset.UtcNow, true, false, shorting, null, available));
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Live, calls), calls, permissions: source);
+        var prepared = PrepareLiveRun(policy, Request() with { Side = OrderSide.Sell }, "sell");
+
+        var decision = await policy.EvaluatePreflightAsync(prepared, default);
+
+        Assert.Equal(allowed, decision.IsApproved);
+        if (!allowed)
+            Assert.Contains("ShortingEnabled", decision.Refusal?.Reason);
+    }
+
+    [Fact]
+    public async Task EquityCoverRetainsBrokerCloseIntentWithoutRequiringOptionEntitlement()
+    {
+        var calls = new List<string>();
+        var source = new PermissionSource(new(DateTimeOffset.UtcNow, true, false, false, 0, 0));
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Live, calls), calls, permissions: source);
+        var cover = Request() with
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Metadata = new Dictionary<string, string> { ["asset_class"] = "us_equity", ["position_intent"] = "buy_to_close" }
+        };
+        var prepared = PrepareLiveRun(policy, cover, "cover");
+
+        var result = await policy.EvaluatePreflightAsync(prepared, default);
+
+        Assert.True(result.IsApproved, result.Refusal?.Reason);
+        Assert.Equal(PositionIntent.BuyToClose, PositionIntentMetadata.Resolve(cover));
+    }
+
+    private sealed class PermissionSource(OrderAccountPermissions evidence) : IOrderAccountPermissionSource
+    {
+        public Guid? Account { get; private set; }
+        public OrderAccountPermissions GetPermissions(Guid fundAccountId, string symbol, string? excludingOrderId = null)
+        {
+            Account = fundAccountId;
+            return evidence;
+        }
+    }
 
     private ExecutionOperatorControlService CreateControls() =>
         new(new ExecutionOperatorControlOptions(_controlsRoot), NullLogger<ExecutionOperatorControlService>.Instance);

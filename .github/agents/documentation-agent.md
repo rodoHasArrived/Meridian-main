@@ -54,7 +54,7 @@ docs/
 │   ├── interfaces.md            # Extracted interface documentation
 │   ├── project-context.md       # Project context from code annotations
 │   ├── provider-registry.md     # Provider registry
-│   ├── repository-structure.md  # Repository structure
+│   ├── repository-structure.md  # Repository structure (CI-built; not committed)
 │   └── workflows-overview.md    # GitHub Actions workflow overview
 ├── integrations/                # External integration docs
 ├── operations/                  # Operator runbooks
@@ -70,7 +70,8 @@ Do not embed the generated repository tree in `CLAUDE.md`. Use these maintained 
 
 - `docs/ai/navigation/README.md` for the generated repo-navigation workflow.
 - `docs/ai/generated/repo-navigation.md` for subsystem routing and entrypoints.
-- `docs/generated/repository-structure.md` for the full generated repository tree.
+- `docs/generated/repository-structure.md` for the full generated repository tree (CI-built; not committed. Run
+  `python build/python/cli/buildctl.py regen --fix --docs-only` to create it locally).
 - `docs/ai/agents/README.md` for agent catalogs.
 - `docs/ai/skills/README.md` for skill catalogs and validation commands.
 
@@ -162,7 +163,6 @@ Documentation for market data providers.
 - `docs/operators/provider-backfill-operations.md` - historical data backfill operations
 - `docs/reference/provider-capability-matrix.md` - provider feature comparison
 - `docs/reference/provider-integration-status.md` - current provider status
-- `archive/docs/providers/` - historical setup and comparison source material
 
 **When to Update:**
 
@@ -192,16 +192,10 @@ Project status, roadmap, and planning.
 - Production readiness changes
 - Known issues identified or resolved
 
-### 5. Plans (`docs/plans/`)
+### 5. Plans and blueprints
 
-Implementation roadmaps, blueprints, and sprint backlogs.
-
-**Files (selection):**
-
-- `meridian-6-week-roadmap.md` - Active sprint roadmap
-- `archive/docs/plans/readability-refactor-roadmap.md` - Archived readability refactor plan
-- `trading-workstation-migration-blueprint.md` - WPF workstation blueprint
-- `ufl-*.md` - Unified financial ledger target-state documents
+Use the [Plans and Blueprints Register](../../docs/engineering/blueprints/README.md) to find
+engineering working plans, product delivery plans, and code-ready blueprints.
 
 **When to Update:**
 
@@ -283,7 +277,6 @@ Resources for AI agents working in this repository.
 | `CLAUDE.fsharp.md` | F# domain library and C# interop |
 | `CLAUDE.api.md` | REST API, backtesting, strategy management |
 | `CLAUDE.repo-updater.md` | `ai-repo-updater.py` audit/verify/report |
-| `CLAUDE.structure.md` | Full annotated file tree |
 | `CLAUDE.actions.md` | GitHub Actions workflows |
 | `CLAUDE.domain-naming.md` | Domain naming conventions |
 
@@ -312,7 +305,7 @@ Resources for AI agents working in this repository.
    - Use `# Example:` or `// Example:` for inline examples
 
 3. **Links:**
-   - Use relative links for internal documentation: `[text](../operations/file.md) or [text](../development/file.md)`
+   - Use relative links for internal documentation, for example [Operator documentation](../../docs/operators/README.md) and [Engineering documentation](../../docs/engineering/README.md).
    - Use descriptive link text (not "click here")
    - Verify all links work after updates
 
@@ -713,7 +706,7 @@ Controls the size of the in-memory buffer before flushing to disk.
 **When adding a new component:**
 
 1. Update `docs/architecture/overview.md` - Add component description
-2. Update `docs/diagrams/c4-level2-containers.dot` - Add container node
+2. Update `docs/diagrams/architecture/c4/c4-level2-containers.dot` - Add container node
 3. Regenerate diagram: `dot -Tpng c4-level2-containers.dot -o c4-level2-containers.png`
 4. Update `docs/architecture/c4-diagrams.md` - Reference new component
 5. Document in `docs/architecture/why-this-architecture.md` if significant design decision

@@ -9,12 +9,13 @@ function runRow(row: StrategyRunSummary): StrategyRunRecord {
     dataset: row.datasetReference ?? row.feedReference ?? "Unavailable",
     window: [row.startedAt, row.completedAt].filter(Boolean).join(" – "),
     pnl: row.netPnl == null ? "Unavailable" : row.netPnl.toLocaleString("en-US", { maximumFractionDigits: 8 }),
-    sharpe: row.sharpeRatio == null ? "Unavailable" : row.sharpeRatio.toFixed(2), lastUpdated: row.lastUpdatedAt,
+    netPnlValue: row.netPnlValue, totalReturnValue: row.totalReturnValue, reproducibility: row.reproducibility,
+    sharpeMethodology: row.sharpeMethodology, sharpe: row.sharpeRatio == null ? "Unavailable" : String(row.sharpeRatio), lastUpdated: row.lastUpdatedAt,
     notes: row.portfolioId ?? "", netPnl: row.netPnl, totalReturn: row.totalReturn, finalEquity: row.finalEquity
   };
 }
 
-export function useRunHistory(recent: StrategyWorkspaceResponse | null) {
+export function useRunHistory(recent: StrategyWorkspaceResponse | null, fundAccountId?: string | null) {
   const [rows, setRows] = useState<StrategyRunSummary[]>();
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -23,16 +24,16 @@ export function useRunHistory(recent: StrategyWorkspaceResponse | null) {
     setFailed(false);
     getRunHistory({ limit: 500 }).then(history => {
       if (!Array.isArray(history)) throw new Error();
-      if (current) setRows(history);
+      if (current) setRows(history.filter(row => !fundAccountId || row.fundAccountId === fundAccountId));
     }).catch(() => { if (current) { setRows(undefined); setFailed(true); } });
     return () => { current = false; };
-  }, [revision, recent]);
+  }, [revision, recent, fundAccountId]);
   const data = useMemo(() => {
     if (!rows) return recent;
     const cards = new Map(recent?.runs.map(run => [run.id, run]));
     return { ...recent, metrics: recent?.metrics ?? [], runs: rows.map(row => {
       const card = cards.get(row.runId);
-      return { ...runRow(row), biasDisclosure: card?.biasDisclosure };
+      return { ...card, ...runRow(row) };
     }) };
   }, [rows, recent]);
   return { data, failed, retry: () => setRevision(revision + 1) };

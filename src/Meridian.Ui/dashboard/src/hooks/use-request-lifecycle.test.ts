@@ -163,6 +163,24 @@ describe("useRequestLifecycle", () => {
     }
   });
 
+  it("cancels automatic retries on permanent authorization failures", () => {
+    vi.useFakeTimers();
+    try {
+      const onRetry = vi.fn();
+      const { result } = renderHook(() => useRequestLifecycle({ operation: "read", maxRetries: 2, onRetry }));
+      act(() => {
+        const token = result.current.start();
+        result.current.fail(token!, new Error("Access denied"), { retry: false });
+      });
+      expect(result.current.status.phase).toBe("failed");
+      expect(result.current.status.backoff.nextRetryDelayMs).toBeNull();
+      act(() => { vi.advanceTimersByTime(5_000); });
+      expect(onRetry).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Scenario_NoRetryRunner_DoesNotAdvertiseARetryThatWillNeverRun", () => {
     const { result } = renderHook(() => useRequestLifecycle({
       operation: "provider routing refresh",

@@ -1,3 +1,5 @@
+using Meridian.Ui.Services;
+
 namespace Meridian.Wpf.Services;
 
 /// <summary>
@@ -22,6 +24,20 @@ public sealed class TradingSafetyCommandService
     public TradingSafetyCommandService(IExecutionSafetyControlClient? client = null)
     {
         _client = client;
+    }
+
+    internal event EventHandler<ServiceUrlChangedEventArgs>? ServiceUrlChanged
+    {
+        add
+        {
+            if (_client is not null)
+                _client.ServiceUrlChanged += value;
+        }
+        remove
+        {
+            if (_client is not null)
+                _client.ServiceUrlChanged -= value;
+        }
     }
 
     /// <summary>

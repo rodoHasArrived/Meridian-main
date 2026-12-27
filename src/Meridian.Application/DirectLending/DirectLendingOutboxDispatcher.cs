@@ -2,6 +2,8 @@ using System.Text.Json;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.DirectLending;
+using Meridian.Contracts.Tenancy;
+using Meridian.Ledger;
 using Meridian.Storage.DirectLending;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -11,12 +13,19 @@ namespace Meridian.Application.DirectLending;
 /// <summary>
 /// Processes retained direct-lending outbox work through command, query, and accounting services.
 /// </summary>
+/// <remarks>
+/// Each message runs under the tenant retained when its command committed. Under strict tenant
+/// enforcement a message without one is never claimed: the worker cannot know whose data it may read.
+/// </remarks>
 public sealed class DirectLendingOutboxDispatcher : BackgroundService
 {
     private const int MinimumOutboxBatchSize = 1;
     private const int MaximumOutboxBatchSize = 5000;
     private const int MinimumOutboxPollIntervalSeconds = 1;
     private const int MaximumOutboxPollIntervalSeconds = 3600;
+
+    /// <summary>Attempts after which a delivery is reported as needing attention. It is still retried, hourly.</summary>
+    internal const int StuckDeliveryAttempts = 10;
 
     private readonly IDirectLendingOperationsStore _operationsStore;
     private readonly IDirectLendingCommandService _commandService;
@@ -25,6 +34,7 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
     private readonly int _outboxBatchSize;
     private readonly TimeSpan _outboxPollInterval;
     private readonly ILogger<DirectLendingOutboxDispatcher> _logger;
+    private readonly bool _requireTenant;
 
     public DirectLendingOutboxDispatcher(
         IDirectLendingOperationsStore operationsStore,
@@ -32,8 +42,10 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         IDirectLendingQueryService queryService,
         DirectLendingOptions options,
         ILogger<DirectLendingOutboxDispatcher> logger,
-        IAccountingPolicyService? accountingPolicyService = null)
+        IAccountingPolicyService? accountingPolicyService = null,
+        TenantScopeEnforcementOptions? tenantScope = null)
     {
+        _requireTenant = tenantScope?.IsFailClosed == true;
         _operationsStore = operationsStore;
         _commandService = commandService;
         _queryService = queryService;
@@ -45,11 +57,22 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var reportHeld = _requireTenant;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                var messages = await _operationsStore.GetPendingOutboxMessagesAsync(_outboxBatchSize, stoppingToken).ConfigureAwait(false);
+                if (reportHeld)
+                {
+                    var held = await _operationsStore.CountPendingOutboxMessagesWithoutTenantAsync(stoppingToken).ConfigureAwait(false);
+                    if (held > 0)
+                        _logger.LogWarning("{HeldCount} direct lending outbox messages retain no tenant and are held under strict tenant enforcement.", held);
+                    reportHeld = false;
+                }
+
+                var messages = await (_requireTenant
+                    ? _operationsStore.GetPendingTenantOutboxMessagesAsync(_outboxBatchSize, stoppingToken)
+                    : _operationsStore.GetPendingOutboxMessagesAsync(_outboxBatchSize, stoppingToken)).ConfigureAwait(false);
                 if (messages.Count == 0)
                 {
                     await Task.Delay(_outboxPollInterval, stoppingToken).ConfigureAwait(false);
@@ -60,12 +83,18 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
                 {
                     try
                     {
-                        await ProcessAsync(message, stoppingToken).ConfigureAwait(false);
+                        using (EnterTenant(message))
+                            await ProcessAsync(message, stoppingToken).ConfigureAwait(false);
                         await _operationsStore.MarkOutboxProcessedAsync(message.OutboxMessageId, stoppingToken).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogWarning(ex, "Direct lending outbox processing failed for {MessageId} ({Topic}).", message.OutboxMessageId, message.Topic);
+                        var attempts = message.ErrorCount + 1;
+                        _logger.Log(
+                            attempts >= StuckDeliveryAttempts ? LogLevel.Error : LogLevel.Warning,
+                            ex,
+                            "Direct lending outbox processing failed for {MessageId} ({Topic}) on attempt {Attempts}.",
+                            message.OutboxMessageId, message.Topic, attempts);
                         await _operationsStore.MarkOutboxFailedAsync(message.OutboxMessageId, ex.Message, stoppingToken).ConfigureAwait(false);
                     }
                 }
@@ -100,6 +129,15 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
             configuredPollIntervalSeconds,
             MinimumOutboxPollIntervalSeconds,
             MaximumOutboxPollIntervalSeconds));
+
+    private IDisposable? EnterTenant(DirectLendingOutboxMessage message)
+    {
+        if (message.RetainedTenantId is { } tenant)
+            return FundScopeTenantAuthority.Enter(tenant, "direct-lending outbox");
+        if (_requireTenant)
+            throw new TenantScopeRejectedException("direct lending outbox work without a retained tenant");
+        return null;
+    }
 
     private async Task ProcessAsync(DirectLendingOutboxMessage message, CancellationToken ct)
     {
@@ -180,79 +218,42 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
         using var payload = JsonDocument.Parse(sourceEvent.PayloadJson);
+        var draftId = BuildJournalDraftId(envelope.LoanId, envelope.SourceEventId, lineNumber: null);
         var lines = new List<JournalLineDto>();
-        var description = sourceEvent.EventType;
-        switch (sourceEvent.EventType)
+        var description = sourceEvent.EventType switch
         {
-            case "loan.drawdown-booked":
-                var drawdownAmount = GetRequiredDecimal(payload.RootElement, "amount", "Amount");
-                description = "Drawdown funding";
-                lines.Add(new JournalLineDto(Guid.NewGuid(), 1, "LoanPrincipal", drawdownAmount, 0m, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                lines.Add(new JournalLineDto(Guid.NewGuid(), 2, "Cash", 0m, drawdownAmount, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                break;
-
-            case "loan.daily-accrual-posted":
-                var interest = GetRequiredDecimal(payload.RootElement, "interestAmount", "InterestAmount");
-                var commitmentFee = GetRequiredDecimal(payload.RootElement, "commitmentFeeAmount", "CommitmentFeeAmount");
-                var penalty = GetDecimal(payload.RootElement, "penaltyAmount", "PenaltyAmount");
-                var pikInterest = GetDecimal(payload.RootElement, "pikInterestAmount", "PikInterestAmount");
-                description = "Daily accrual";
-                if (interest > 0m)
-                {
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), lines.Count + 1, "AccruedInterestReceivable", interest, 0m, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), lines.Count + 1, "InterestIncome", 0m, interest, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                }
-
-                // PIK interest capitalizes into loan principal instead of a cash receivable.
-                if (pikInterest > 0m)
-                {
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), lines.Count + 1, "LoanPrincipal", pikInterest, 0m, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), lines.Count + 1, "InterestIncome", 0m, pikInterest, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                }
-
-                if (commitmentFee > 0m)
-                {
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), lines.Count + 1, "CommitmentFeeReceivable", commitmentFee, 0m, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), lines.Count + 1, "CommitmentFeeIncome", 0m, commitmentFee, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                }
-
-                if (penalty > 0m)
-                {
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), lines.Count + 1, "PenaltyReceivable", penalty, 0m, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), lines.Count + 1, "PenaltyIncome", 0m, penalty, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                }
-                break;
-
-            case "loan.mixed-payment-applied":
-                var paymentAmount = GetRequiredDecimal(payload.RootElement, "amount", "Amount");
-                description = "Mixed payment";
-                lines.Add(new JournalLineDto(Guid.NewGuid(), 1, "Cash", paymentAmount, 0m, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                lines.Add(new JournalLineDto(Guid.NewGuid(), 2, "LoanAndAccrualsClearing", 0m, paymentAmount, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                break;
-
-            case "loan.fee-assessed":
-                var feeAmount = GetRequiredDecimal(payload.RootElement, "amount", "Amount");
-                description = "Fee assessment";
-                lines.Add(new JournalLineDto(Guid.NewGuid(), 1, "FeeReceivable", feeAmount, 0m, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                lines.Add(new JournalLineDto(Guid.NewGuid(), 2, "FeeIncome", 0m, feeAmount, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                break;
-
-            case "loan.write-off-applied":
-                var writeOffAmount = GetRequiredDecimal(payload.RootElement, "appliedAmount", "AppliedAmount", "amount", "Amount");
-                description = "Write-off";
-                lines.Add(new JournalLineDto(Guid.NewGuid(), 1, "WriteOffExpense", writeOffAmount, 0m, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                lines.Add(new JournalLineDto(Guid.NewGuid(), 2, "LoanPrincipal", 0m, writeOffAmount, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                break;
-
-            case "loan.prepayment-penalty-charged":
-                var prepaymentPenaltyAmount = GetRequiredDecimal(payload.RootElement, "penaltyAmount", "PenaltyAmount");
-                description = "Prepayment penalty";
-                if (prepaymentPenaltyAmount > 0m)
-                {
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), 1, "PenaltyReceivable", prepaymentPenaltyAmount, 0m, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                    lines.Add(new JournalLineDto(Guid.NewGuid(), 2, "PenaltyIncome", 0m, prepaymentPenaltyAmount, contract.CurrentTerms.BaseCurrency, lineDimensionsJson));
-                }
-                break;
+            "loan.drawdown-booked" => "Drawdown funding",
+            "loan.daily-accrual-posted" => "Daily accrual",
+            "loan.daily-accrual-reversed" => "Daily accrual reversal",
+            "loan.pik-capitalized" => "PIK capitalization",
+            "loan.principal-payment-applied" => "Principal receipt",
+            "loan.mixed-payment-applied" => "Mixed payment",
+            "loan.unapplied-cash-applied" => "Unapplied cash applied",
+            "loan.unapplied-cash-refunded" => "Unapplied cash refund",
+            "loan.fee-assessed" => "Fee assessment",
+            "loan.write-off-applied" => "Write-off",
+            "loan.prepayment-penalty-charged" => "Prepayment penalty",
+            "loan.discount-premium-amortized" or "DiscountPremiumAmortized" => "Discount/premium amortization",
+            "loan.restructured" or "LoanRestructured" => "Restructuring",
+            _ => sourceEvent.EventType
+        };
+        foreach (var line in DirectLendingJournalLines.ForEvent(
+            sourceEvent.EventType,
+            payload.RootElement,
+            envelope.LoanId,
+            draftId,
+            envelope.SourceEventId))
+        {
+            // ForEvent retains the role and resolves its historical name/type in the one registry.
+            DirectLendingJournalLines.RequiredRole(line);
+            lines.Add(new JournalLineDto(
+                BuildJournalDraftId(envelope.LoanId, envelope.SourceEventId, lines.Count + 1),
+                lines.Count + 1,
+                line.Account,
+                line.Debit,
+                line.Credit,
+                contract.CurrentTerms.BaseCurrency,
+                lineDimensionsJson));
         }
 
         if (lines.Count == 0)
@@ -260,8 +261,26 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
             return;
         }
 
+        // Fail closed: a drafted journal that does not balance (or carries a negative amount) is
+        // never saved; the delivery is retained for recovery instead.
+        if (lines.Any(line => line.DebitAmount < 0m || line.CreditAmount < 0m))
+        {
+            throw new LedgerValidationException(
+                $"Direct lending journal draft for event '{envelope.SourceEventId}' ({sourceEvent.EventType}) contains a negative amount.");
+        }
+
+        var totalDebits = lines.Sum(line => line.DebitAmount);
+        var totalCredits = lines.Sum(line => line.CreditAmount);
+        if (totalDebits != totalCredits)
+        {
+            throw new LedgerValidationException(
+                $"Direct lending journal draft for event '{envelope.SourceEventId}' ({sourceEvent.EventType}) does not balance: debits {totalDebits}, credits {totalCredits}.");
+        }
+
+        // Identity and recorded time derive from the source event, so a redelivered or concurrent
+        // request writes the same draft row rather than a second journal for one event.
         var entry = new JournalEntryDto(
-            Guid.NewGuid(),
+            draftId,
             envelope.LoanId,
             accountingDate,
             accountingDate,
@@ -269,7 +288,7 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
             sourceEvent.EventType,
             policy.AccountingBasis.ToString(),
             description,
-            DateTimeOffset.UtcNow,
+            sourceEvent.RecordedAt,
             null,
             JournalEntryStatus.Draft,
             lines);
@@ -277,30 +296,16 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         await _operationsStore.SaveJournalEntryAsync(entry, ct).ConfigureAwait(false);
     }
 
-    private static decimal GetDecimal(JsonElement root, params string[] propertyNames)
+    /// <summary>
+    /// Stable id for the journal draft of one loan event, or for one of its lines. The draft store
+    /// upserts on this id, which makes drafting idempotent by identity instead of by a prior read.
+    /// </summary>
+    internal static Guid BuildJournalDraftId(Guid loanId, Guid sourceEventId, int? lineNumber)
     {
-        foreach (var propertyName in propertyNames)
-        {
-            if (root.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.Number)
-            {
-                return value.GetDecimal();
-            }
-        }
-
-        return 0m;
-    }
-
-    private static decimal GetRequiredDecimal(JsonElement root, params string[] propertyNames)
-    {
-        foreach (var propertyName in propertyNames)
-        {
-            if (root.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.Number)
-            {
-                return value.GetDecimal();
-            }
-        }
-
-        throw new InvalidOperationException($"Direct lending outbox payload is missing numeric property '{propertyNames[0]}'.");
+        var seed = lineNumber is { } line
+            ? FormattableString.Invariant($"direct-lending-journal-draft|loan={loanId:N}|event={sourceEventId:N}|line={line}")
+            : FormattableString.Invariant($"direct-lending-journal-draft|loan={loanId:N}|event={sourceEventId:N}");
+        return new Guid(Meridian.Contracts.Integrity.Sha256Digest.ComputeBytesUtf8(seed).AsSpan(0, 16));
     }
 
     private sealed record DirectLendingOutboxEnvelope(

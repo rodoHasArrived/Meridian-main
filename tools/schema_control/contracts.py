@@ -9,10 +9,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
-from typing import Any, Iterable, Sequence
+import subprocess
+import tarfile
+import tempfile
+from typing import Any, Iterable, NamedTuple, Sequence
 
 
 MANIFEST_SCHEMA = "meridian.contract-manifest"
@@ -76,8 +80,7 @@ _CONTRACT_SET_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _REFERENCE_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 
 
-@dataclass(frozen=True)
-class _Token:
+class _Token(NamedTuple):
     text: str
     start: int
     end: int
@@ -184,76 +187,56 @@ def _consume_quoted(source: str, start: int) -> int:
     return len(source)
 
 
+# One alternative per lexical form, tried in order at each position. Characters outside ASCII that
+# start a token are left to `_tokenize`, because str.isalpha/isdigit and \w/\d classify some of them
+# (superscripts, fractions) differently.
+_LEXER = re.compile(
+    r"""(?P<space>\s+)
+      | (?P<comment>//[^\n]*|/\*.*?(?:\*/|\Z))
+      | (?P<string>[$@]*["'])
+      | (?P<identifier>[A-Za-z_]\w*)
+      | (?P<number>[0-9][\w.]*)
+      | (?P<symbol>=>|::|\?\?|\?\.|==|!=|<=|>=|[\x00-\x7f])
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+_NUMBER_TAIL = re.compile(r"[\w.]*")
+_IDENTIFIER_TAIL = re.compile(r"\w*")
+
+
 def _tokenize(source: str) -> list[_Token]:
     tokens: list[_Token] = []
+    append = tokens.append
+    match_at = _LEXER.match
     cursor = 0
     line = 1
     length = len(source)
 
     while cursor < length:
-        char = source[cursor]
-        if char.isspace():
-            if char == "\n":
-                line += 1
-            cursor += 1
+        match = match_at(source, cursor)
+        if match is None:
+            char = source[cursor]
+            if char.isalpha():
+                kind, end = "identifier", _IDENTIFIER_TAIL.match(source, cursor + 1).end()
+            elif char.isdigit():
+                kind, end = "number", _NUMBER_TAIL.match(source, cursor + 1).end()
+            else:
+                kind, end = "symbol", cursor + 1
+            append(_Token(source[cursor:end], cursor, end, line, kind))
+            cursor = end
             continue
 
-        if source.startswith("//", cursor):
-            close = source.find("\n", cursor + 2)
-            if close < 0:
-                break
-            cursor = close
-            continue
-
-        if source.startswith("/*", cursor):
-            close = source.find("*/", cursor + 2)
-            close = length if close < 0 else close + 2
-            line += source.count("\n", cursor, close)
-            cursor = close
-            continue
-
-        quote_cursor = cursor
-        while quote_cursor < length and source[quote_cursor] in "$@":
-            quote_cursor += 1
-        if quote_cursor < length and source[quote_cursor] in {'"', "'"}:
+        kind = match.lastgroup
+        end = match.end()
+        if kind == "space" or kind == "comment":
+            line += source.count("\n", cursor, end)
+        elif kind == "string":
             end = _consume_quoted(source, cursor)
-            text = source[cursor:end]
-            tokens.append(_Token(text, cursor, end, line, "string"))
-            line += text.count("\n")
-            cursor = end
-            continue
-
-        if char.isalpha() or char == "_":
-            end = cursor + 1
-            while end < length and (source[end].isalnum() or source[end] == "_"):
-                end += 1
-            tokens.append(_Token(source[cursor:end], cursor, end, line, "identifier"))
-            cursor = end
-            continue
-
-        if char.isdigit():
-            end = cursor + 1
-            while end < length and (source[end].isalnum() or source[end] in "._"):
-                end += 1
-            tokens.append(_Token(source[cursor:end], cursor, end, line, "number"))
-            cursor = end
-            continue
-
-        operator = next(
-            (
-                candidate
-                for candidate in ("=>", "::", "??", "?.", "==", "!=", "<=", ">=")
-                if source.startswith(candidate, cursor)
-            ),
-            None,
-        )
-        if operator:
-            tokens.append(_Token(operator, cursor, cursor + len(operator), line))
-            cursor += len(operator)
-            continue
-
-        tokens.append(_Token(char, cursor, cursor + 1, line))
-        cursor += 1
+            append(_Token(source[cursor:end], cursor, end, line, "string"))
+            line += source.count("\n", cursor, end)
+        else:
+            append(_Token(match.group(), cursor, end, line, kind))
+        cursor = end
 
     return tokens
 
@@ -1310,4 +1293,60 @@ def build_contract_manifest(root: Path, config: dict) -> dict:
     return manifest
 
 
-__all__ = ["build_contract_manifest"]
+def build_contract_manifest_at_revision(root: Path, revision: str, config_path: str) -> dict:
+    """Catalog pinned Git source with the current parser, without running base code.
+
+    Only regular source files are materialized in a disposable directory. The
+    accepted registry is read from that same revision, so renamed/removed sets
+    retain a meaningful structural diff after raw inventories leave Git.
+    """
+    root = root.resolve()
+    configured = Path(config_path)
+    configured = configured if configured.is_absolute() else root / configured
+    try:
+        relative_config = configured.resolve().relative_to(root).as_posix()
+    except ValueError as exc:
+        raise ValueError("Contract baseline registry must be inside the repository") from exc
+
+    def git(*args: str) -> bytes:
+        try:
+            return subprocess.check_output(["git", "--literal-pathspecs", *args], cwd=root, stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError as exc:
+            raise ValueError("Unable to reconstruct pinned contract source: " + exc.stderr.decode(errors="replace").strip()) from exc
+
+    pinned = git("rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}").decode().strip()
+    config = json.loads(git("show", f"{pinned}:{relative_config}"))
+    if not isinstance(config, dict):
+        raise ValueError("Contract baseline registry must be an object")
+    directories: set[str] = set()
+    for entry in config.get("contract_sets", []):
+        for label in entry.get("directories", []):
+            path = Path(label)
+            if path.is_absolute() or ".." in path.parts:
+                raise ValueError("Contract baseline source directories must be repository relative")
+            directories.add(path.as_posix())
+    if not directories:
+        with tempfile.TemporaryDirectory(prefix="meridian-contract-baseline-") as temporary:
+            return build_contract_manifest(Path(temporary), config)
+    archive = git("archive", "--format=tar", pinned, "--", *sorted(directories))
+    with tempfile.TemporaryDirectory(prefix="meridian-contract-baseline-") as temporary:
+        destination = Path(temporary)
+        with tarfile.open(fileobj=io.BytesIO(archive)) as members:
+            for member in members:
+                if not member.name.endswith(".cs"):
+                    continue
+                path = Path(member.name)
+                if not member.isfile() or path.is_absolute() or ".." in path.parts:
+                    raise ValueError(f"Contract baseline source is not a regular repository file: {member.name}")
+                output = destination / path
+                output.parent.mkdir(parents=True, exist_ok=True)
+                source = members.extractfile(member)
+                assert source is not None
+                output.write_bytes(source.read())
+        # Registered sets may contain no public C# types, but must still exist.
+        for directory in directories:
+            (destination / directory).mkdir(parents=True, exist_ok=True)
+        return build_contract_manifest(destination, config)
+
+
+__all__ = ["build_contract_manifest", "build_contract_manifest_at_revision"]

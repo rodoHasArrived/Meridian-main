@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Core.Config;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
 using Meridian.Infrastructure.Adapters.Polygon;
@@ -88,9 +89,10 @@ public sealed class PolygonTimestampIntegrityTests
     public void Aggregate_FutureWindow_IsRejectedBySharedValidation(string eventType)
     {
         var client = CreateSubscribedClient();
-        var start = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeMilliseconds();
+        var start = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeMilliseconds() / 60000 * 60000;
+        var end = start + (eventType == "A" ? 1000 : 60000);
 
-        client.ProcessTestMessage($"[{AggregateFrame(eventType, start.ToString(System.Globalization.CultureInfo.InvariantCulture), (start + 999).ToString(System.Globalization.CultureInfo.InvariantCulture))}]");
+        client.ProcessTestMessage($"[{AggregateFrame(eventType, start.ToString(System.Globalization.CultureInfo.InvariantCulture), end.ToString(System.Globalization.CultureInfo.InvariantCulture))}]");
 
         _publisher.PublishedEvents.Should().BeEmpty();
     }
@@ -102,7 +104,9 @@ public sealed class PolygonTimestampIntegrityTests
 
         client.ProcessTestMessage($"[{AggregateFrame("A", "1704067200000", "1704067199999")}]");
 
-        _publisher.PublishedEvents.Should().BeEmpty();
+        _publisher.PublishedEvents.Should().NotContain(e => e.Type == MarketEventType.AggregateBar);
+        var rejection = _publisher.PublishedEvents.Should().ContainSingle().Which.Payload.Should().BeOfType<IntegrityEvent>().Which;
+        rejection.ErrorCode.Should().Be(1011);
     }
 
     [Theory]
@@ -143,9 +147,10 @@ public sealed class PolygonTimestampIntegrityTests
         var client = CreateSubscribedClient();
         var frame = eventType is "T" or "Q"
             ? TickFrame(eventType, "1704067200000")
-            : AggregateFrame(eventType, "1704067200000", "1704067259999");
+            : AggregateFrame(eventType, "1704067200000", eventType == "A" ? "1704067201000" : "1704067260000");
+        // A and AM use exclusive ends one second and one minute after their aligned start.
         var expectedTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(
-            expectedType == MarketEventType.AggregateBar ? SourceTimestamp + 59999 : SourceTimestamp);
+            SourceTimestamp + (eventType switch { "A" => 1000, "AM" => 60000, _ => 0 }));
         var beforeReceipt = DateTimeOffset.UtcNow;
 
         client.ProcessTestMessage($"[{frame}]");

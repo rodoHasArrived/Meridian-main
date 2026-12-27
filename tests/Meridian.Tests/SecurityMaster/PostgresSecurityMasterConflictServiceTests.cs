@@ -65,7 +65,7 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
             PrimaryIdentifierKind: identifierKind,
             PrimaryIdentifierValue: primaryValue ?? identifierValue,
             CommonTerms: JsonSerializer.SerializeToElement(new { currency = "USD" }),
-            AssetSpecificTerms: JsonSerializer.SerializeToElement(new { }),
+            AssetSpecificTerms: SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(new { })),
             Provenance: JsonSerializer.SerializeToElement(new { sourceSystem = provider }),
             Version: 1,
             EffectiveFrom: DateTimeOffset.UtcNow.AddDays(-30),
@@ -83,6 +83,22 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task DelayedProjectionScan_RejectsStaleSubjectBeforeSupersedingNewerConflicts()
+    {
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var service = NewService(store);
+        var id = Guid.NewGuid();
+        var old = MakeProjection(id, "Isin", $"OLD-{id:N}", "provider", $"CANON-{id:N}");
+        var current = old with { Version = 2 };
+        await store.UpsertProjectionAsync(old, CancellationToken.None);
+        await store.UpsertProjectionAsync(current, CancellationToken.None);
+
+        var delayed = () => service.RecordConflictsForProjectionAsync(old, CancellationToken.None);
+        await delayed.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Reload*");
+        await service.RecordConflictsForProjectionAsync(current, CancellationToken.None);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task GetOpenConflictsAsync_DetectsAndPersistsConflict()
     {
         var securityA = Guid.NewGuid();
@@ -97,6 +113,48 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         conflict.ConflictKind.Should().Be("IdentifierAmbiguity");
         conflict.FieldPath.Should().Contain("Isin");
         conflict.Status.Should().Be("Open");
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task ResolveAssessedAsync_RejectsAChangedOpenConflictWithoutWritingAResolution()
+    {
+        var securityA = Guid.NewGuid();
+        var securityB = Guid.NewGuid();
+        var store = StoreReturning(
+            MakeProjection(securityA, "Isin", "US0378331005", "first"),
+            MakeProjection(securityB, "Isin", "US0378331005", "second"));
+        var service = NewService(store);
+        var current = (await service.GetOpenConflictsAsync(default)).Single(c => IsPairConflict(c, securityA, securityB));
+        var request = new ResolveConflictRequest(current.ConflictId, "Dismiss", "operator", "bulk review");
+
+        (await service.ResolveAssessedAsync(current with { ValueB = "stale" }, request, default)).Should().BeNull();
+        (await NewService(store).GetConflictAsync(current.ConflictId, default)).Should().Be(current);
+
+        var persisted = await service.GetConflictAsync(current.ConflictId, default);
+        (await service.ResolveAssessedAsync(persisted!, request, default))!.Status.Should().Be("Dismissed");
+        (await NewService(store).ResolveAssessedAsync(persisted!, request, default)).Should().BeNull();
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task GetStoredOpenConflictsAsync_ReadsOneSecurityForEitherClaimant_WithoutScanning()
+    {
+        var securityA = Guid.NewGuid();
+        var securityB = Guid.NewGuid();
+        await NewService(StoreReturning(
+                MakeProjection(securityA, "Isin", "US5949181045", "alpaca"),
+                MakeProjection(securityB, "Isin", "US5949181045", "polygon")))
+            .GetOpenConflictsAsync(CancellationToken.None);
+
+        var store = Substitute.For<ISecurityMasterStore>();
+        var reader = NewService(store);
+
+        foreach (var claimant in new[] { securityA, securityB })
+        {
+            (await reader.GetStoredOpenConflictsAsync(claimant, CancellationToken.None))
+                .Should().ContainSingle(conflict => IsPairConflict(conflict, securityA, securityB));
+        }
+        (await reader.GetStoredOpenConflictsAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeEmpty();
+        await store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
     }
 
     [SecurityMasterDatabaseFact]
@@ -124,7 +182,8 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         var conflictId = open.Single(c => IsPairConflict(c, securityA, securityB)).ConflictId;
 
         var resolved = await serviceA.ResolveAsync(
-            new ResolveConflictRequest(conflictId, "Resolve", "operator@meridian.test", "Edgar is golden.", ChosenWinnerSource: "Edgar"),
+            new ResolveConflictRequest(conflictId, "Resolve", "operator@meridian.test", "Edgar is golden.", ChosenWinnerSource: "Edgar",
+                PolicyWinnerSource: "Bloomberg", PolicyRule: "source-precedence", IsPolicyDeviation: true),
             CancellationToken.None);
         resolved.Should().NotBeNull();
         resolved!.Status.Should().Be("Resolved");
@@ -138,6 +197,10 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         reloaded.ResolvedBy.Should().Be("operator@meridian.test");
         reloaded.ResolvedReason.Should().Be("Edgar is golden.");
         reloaded.ResolvedAt.Should().NotBeNull();
+        // Review A5: the policy decision is reconstructible from the database alone.
+        reloaded.PolicyWinnerSource.Should().Be("Bloomberg");
+        reloaded.PolicyRule.Should().Be("source-precedence");
+        reloaded.IsPolicyDeviation.Should().BeTrue();
 
         // The resolved conflict is excluded from the open list and cannot be re-resolved.
         var openAfter = await serviceB.GetOpenConflictsAsync(CancellationToken.None);
@@ -585,18 +648,18 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         var securityId = Guid.NewGuid();
         var previous = MakeProjection(securityId, "Isin", "US00206R1023", "provA") with
         {
-            AssetSpecificTerms = JsonSerializer.SerializeToElement(new { couponRate = 6.25m })
+            AssetSpecificTerms = SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(new { couponRate = 6.25m }))
         };
         var incoming = MakeProjection(securityId, "Isin", "US00206R1023", "provB") with
         {
-            AssetSpecificTerms = JsonSerializer.SerializeToElement(new { couponRate = 6.00m }),
+            AssetSpecificTerms = SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(new { couponRate = 6.00m })),
             Provenance = JsonSerializer.SerializeToElement(new { sourceSystem = "provB" })
         };
         var canonicalStore = new PostgresSecurityMasterStore(_fixture.Options);
         // The canonical document persists the same coupon at a different scale than the asserted text.
         await canonicalStore.UpsertProjectionAsync(incoming with
         {
-            AssetSpecificTerms = JsonSerializer.SerializeToElement(new { couponRate = 6.0m })
+            AssetSpecificTerms = SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(new { couponRate = 6.0m }))
         }, CancellationToken.None);
         var service = NewService(canonicalStore);
         await service.RecordFieldConflictsAsync(previous, incoming, CancellationToken.None);
@@ -635,18 +698,19 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         var conflict = open.Single(c =>
             c.SecurityId == securityId && c.ConflictKind == SecurityMasterConflictKinds.CommonTermMismatch);
 
-        // A dismissal asserts equivalence, not attribution: no field provenance is written, but the
-        // acknowledged source (required by the workbench's DismissAsEquivalent flow) is persisted on
-        // the conflict row so the durable record matches what the workbench reported.
+        // A dismissal asserts equivalence, not attribution (review D3): no field provenance is
+        // written and the row records NO winner and no deviation. The acknowledged candidate only
+        // drives the persisted-value check; storing it as the winner read as a decision for it.
         var dismissed = await service.ResolveAsync(
             new ResolveConflictRequest(
                 conflict.ConflictId, "Dismiss", "operator@meridian.test", "Values equivalent.",
-                ChosenWinnerSource: "provB"),
+                ChosenWinnerSource: "provB", PolicyWinnerSource: "provA", PolicyRule: "source-precedence", IsPolicyDeviation: true),
             CancellationToken.None);
         dismissed.Should().NotBeNull();
         dismissed!.Status.Should().Be("Dismissed");
-        dismissed.ResolvedWinnerSource.Should().Be("provB",
-            "the workbench reports the acknowledged source, so the authoritative row must carry it too");
+        dismissed.ResolvedWinnerSource.Should().BeNull("a dismissal chooses no winner");
+        dismissed.IsPolicyDeviation.Should().BeNull("a dismissal cannot deviate from a winner it does not choose");
+        dismissed.PolicyWinnerSource.Should().Be("provA");
 
         var provenanceStore = new PostgresSecurityFieldProvenanceStore(_fixture.Options);
         var lineage = await provenanceStore.GetAsync(securityId, CancellationToken.None);
@@ -675,7 +739,11 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         var store = StoreReturning(existing, incoming);
         var service = NewService(store);
 
-        await service.RecordConflictsForProjectionAsync(incoming, CancellationToken.None);
+        var opened = await service.RecordAndCollectConflictIdsAsync(incoming, CancellationToken.None);
+        opened.Should().ContainSingle();
+        var persisted = await service.GetConflictAsync(opened.Single(), CancellationToken.None);
+        persisted!.Status.Should().Be("Open");
+        (await service.RecordAndCollectConflictIdsAsync(incoming, CancellationToken.None)).Should().BeEmpty();
 
         var open = await service.GetOpenConflictsAsync(CancellationToken.None);
         open.Should().Contain(c => c.SecurityId == newId && c.FieldPath.Contains("Figi"));
@@ -881,6 +949,37 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         reopened.Status.Should().Be("Open");
         reopened.ResolvedBy.Should().BeNull();
         reopened.ResolvedReason.Should().BeNull();
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task GetOpenConflictsAsync_MoreConflictsThanOneWriteBatch_PersistsEachOnceAndKeepsDispositions()
+    {
+        // 46 claimants of one identifier form 1,035 pairs, which is more than one write batch.
+        var claimants = Enumerable.Range(0, 46)
+            .Select(index => MakeProjection(Guid.NewGuid(), "Isin", $"BATCH{Guid.NewGuid():N}", $"provider-{index}"))
+            .ToArray();
+        var shared = $"SHARED{Guid.NewGuid():N}";
+        claimants = claimants.Select(claimant => claimant with
+        {
+            Identifiers = [claimant.Identifiers[0] with { Value = shared }]
+        }).ToArray();
+        var ids = claimants.Select(static claimant => claimant.SecurityId.ToString()).ToHashSet();
+        var service = NewService(StoreReturning(claimants));
+
+        var first = Mine(await service.GetOpenConflictsAsync(CancellationToken.None));
+        first.Should().HaveCount(46 * 45 / 2);
+        first.Select(static conflict => conflict.ConflictId).Should().OnlyHaveUniqueItems();
+        var dismissed = first[^1];
+        await service.ResolveAsync(new ResolveConflictRequest(
+            dismissed.ConflictId, "Dismiss", "operator@meridian.test", "Reviewed duplicate."), CancellationToken.None);
+
+        var second = Mine(await service.GetOpenConflictsAsync(CancellationToken.None));
+
+        second.Select(static conflict => conflict.ConflictId).Should().BeEquivalentTo(
+            first.Select(static conflict => conflict.ConflictId).Where(id => id != dismissed.ConflictId));
+
+        SecurityMasterConflict[] Mine(IReadOnlyList<SecurityMasterConflict> conflicts)
+            => conflicts.Where(conflict => ids.Contains(conflict.ValueA)).ToArray();
     }
 
     [SecurityMasterDatabaseFact]

@@ -1,3 +1,4 @@
+using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -23,7 +24,12 @@ public sealed record StatementSourceDocument(
     string FileName,
     ReadOnlyMemory<byte> Content,
     string? MappingProfileId = null,
-    string? ExternalAccountId = null);
+    string? ExternalAccountId = null)
+{
+    public string? StatementSelector { get; init; }
+    public DateOnly? BankStatementDate { get; init; }
+    public string? ExpectedBankCurrency { get; init; }
+}
 
 public enum StatementMappingConfidence
 {
@@ -67,6 +73,17 @@ public sealed record StatementParseIssue(
 }
 
 /// <summary>
+/// Which booked balance a statement connector emits as its <see cref="StatementRecordKind.CashBalance"/> row.
+/// Reconciliation runs always use <see cref="Closing"/>; <see cref="Opening"/> is an explicit opt-in used only
+/// by shadow-mode onboarding to read the incumbent's opening booked balance (camt.053 OPBD, BAI2 010 only).
+/// </summary>
+public enum StatementBalanceRole
+{
+    Closing,
+    Opening
+}
+
+/// <summary>
 /// The kind of statement data a canonical record carries. Mirrors the Domain
 /// <c>StatementRowKind</c> taxonomy so mixed statements (positions + transactions +
 /// cash + fees + dividends) classify identically across every connector.
@@ -102,7 +119,21 @@ public sealed record StatementCanonicalRecord(
     string? ProviderActivityCode = null,
     string? RelatedTransactionId = null,
     string? OrderId = null,
-    string? Description = null);
+    string? Description = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReceiptAllocations { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ObligationKey { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ProjectedCashFlowId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementSourceRowDto? BankSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Ledger.ActivityJournalPreview? JournalPreview { get; init; }
+}
 
 /// <summary>
 /// Structural fingerprint of a parsed source used for format-drift detection: when a
@@ -130,6 +161,18 @@ public sealed record StatementParseResult(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ExecutedMappingFingerprint { get; init; }
+    public BankStatementPreviewDto? BankStatement { get; init; }
+    public IReadOnlyDictionary<int, int> BankDuplicates { get; init; } = new Dictionary<int, int>();
+
+    public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
+    public StatementChoiceDto? SelectedStatement { get; init; }
+
+    // Only complete, mapped CSV rows carry physical-line lineage. A structural error can
+    // truncate parsing, so it must never qualify as a row-level quarantine.
+    internal IReadOnlyList<int> CsvSourceLines { get; init; } = [];
+    internal IReadOnlyDictionary<int, string?> CsvRejectedAccounts { get; init; } = new Dictionary<int, string?>();
+    public DateOnly? ReportedStart { get; init; }
+    public DateOnly? ReportedEnd { get; init; }
 
     public bool HasErrors => Issues.Any(static issue =>
         string.Equals(issue.Severity, StatementParseIssue.ErrorSeverity, StringComparison.OrdinalIgnoreCase));
@@ -160,6 +203,11 @@ public sealed record StatementParseResult(
 /// stable row-ingestion contract; this sidecar preserves account, cursor, options, borrow,
 /// and tax-lot detail without flattening missing values into zeroes.
 /// </summary>
+/// <param name="FundAccountId">
+/// The ownership-checked fund account the import was committed for. Readers that expose this
+/// evidence across tenants scope it by this owner; evidence retained before it was recorded has
+/// no owner and is shown to no tenant.
+/// </param>
 public sealed record StatementCanonicalEvidenceArtifact(
     string ConnectorId,
     string? ProfileId,
@@ -170,7 +218,27 @@ public sealed record StatementCanonicalEvidenceArtifact(
     IReadOnlyList<BrokerageActivityEventDto> ActivityEvents,
     IReadOnlyList<BrokerageActivityCursorDto> ActivityCursors,
     IReadOnlyList<BrokerageTaxLotSnapshotDto> TaxLots,
-    IReadOnlyList<BrokerageBorrowPositionSnapshotDto> BorrowPositions);
+    IReadOnlyList<BrokerageBorrowPositionSnapshotDto> BorrowPositions,
+    string? FundAccountId = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StatementChoiceDto? SelectedStatement { get; init; }
+    public DateOnly? ReportedStart { get; init; }
+    public DateOnly? ReportedEnd { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementPreviewDto? BankStatement { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExecutedMappingFingerprint { get; init; }
+}
+
+/// <summary>Strength of the evidence used to select a parser. Only one strongest match is eligible.</summary>
+public enum StatementDocumentMatch
+{
+    None = 0,
+    Fallback = 1,
+    Extension = 2,
+    Structure = 3
+}
 
 /// <summary>
 /// Parses a source statement document into normalized statement entities and parse issues.
@@ -181,6 +249,13 @@ public interface IStatementConnector
 
     /// <summary>Extension and content sniffing; used for connector auto-detection.</summary>
     bool CanHandle(StatementSourceDocument document);
+
+    /// <summary>
+    /// Inspect a bounded prefix without parsing or committing. Existing connectors are
+    /// treated as extension matches until they declare stronger structural evidence.
+    /// </summary>
+    StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Extension : StatementDocumentMatch.None;
 
     Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default);
 }

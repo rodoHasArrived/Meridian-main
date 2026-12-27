@@ -2,7 +2,7 @@ using FluentAssertions;
 using Meridian.Storage;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -11,7 +11,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
 {
     private readonly string _tempDir;
     private readonly StorageOptions _options;
-    private readonly Mock<ILogger<DataQualityScoringService>> _loggerMock;
+    private readonly ILogger<DataQualityScoringService> _loggerMock;
     private readonly DataQualityScoringService _service;
 
     public DataQualityScoringServiceTests()
@@ -25,8 +25,8 @@ public sealed class DataQualityScoringServiceTests : IDisposable
             NamingConvention = FileNamingConvention.BySymbol
         };
 
-        _loggerMock = new Mock<ILogger<DataQualityScoringService>>();
-        _service = new DataQualityScoringService(_options, _loggerMock.Object);
+        _loggerMock = Substitute.For<ILogger<DataQualityScoringService>>();
+        _service = new DataQualityScoringService(_options, _loggerMock);
     }
 
     public void Dispose()
@@ -65,6 +65,24 @@ public sealed class DataQualityScoringServiceTests : IDisposable
         result.Dimensions.Should().ContainKey("format_quality");
         result.Dimensions["completeness"].Should().Be(1.0);
         result.Dimensions["format_quality"].Should().Be(1.0);
+    }
+
+    [Fact]
+    public async Task ScoreFileAsync_WhenCallerCancels_ThrowsInsteadOfScoringTheFileAsEmpty()
+    {
+        var dir = Path.Combine(_tempDir, "AAPL", "Trade");
+        Directory.CreateDirectory(dir);
+        var filePath = Path.Combine(dir, "2024-01-16.jsonl");
+        await File.WriteAllLinesAsync(
+            filePath,
+            ["{\"Timestamp\":\"2024-01-16T10:00:00Z\",\"Symbol\":\"AAPL\",\"Price\":150.01,\"Size\":100,\"Sequence\":1}"]);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var score = () => _service.ScoreFileAsync(filePath, cts.Token);
+
+        // Before the fix a cancelled read scored completeness and format as 0.0.
+        await score.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
@@ -109,7 +127,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
             RootPath = _tempDir,
             NamingConvention = FileNamingConvention.BySource
         };
-        var service = new DataQualityScoringService(options, _loggerMock.Object);
+        var service = new DataQualityScoringService(options, _loggerMock);
 
         // Alpaca: 100 valid lines
         var alpacaLines = Enumerable.Range(1, 100)
@@ -127,6 +145,55 @@ public sealed class DataQualityScoringServiceTests : IDisposable
 
         result.Candidates.Should().HaveCount(2);
         result.Best.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(".gz")]
+    [InlineData(".zst")]
+    public async Task ScoreFileAsync_ACompressedFile_ScoresAsItsContentDoes(string extension)
+    {
+        var dir = Path.Combine(_tempDir, "AAPL", "Trade");
+        Directory.CreateDirectory(dir);
+        var plain = Path.Combine(dir, "2024-01-15.jsonl");
+        var lines = Enumerable.Range(1, 2_000)
+            .Select(i => i % 500 == 0 ? "not json" : i % 700 == 0 ? "" : $"{{\"Symbol\":\"AAPL\",\"Price\":150.{i:D4},\"Sequence\":{(i > 1_000 ? i + 5 : i)}}}");
+        await File.WriteAllLinesAsync(plain, lines);
+        await using (var source = File.OpenRead(plain))
+        await using (var target = File.Create(plain + extension))
+        await using (Stream compressed = extension == ".gz"
+            ? new System.IO.Compression.GZipStream(target, System.IO.Compression.CompressionLevel.Fastest)
+            : new ZstdSharp.CompressionStream(target))
+            await source.CopyToAsync(compressed);
+
+        var expected = (await _service.ScoreFileAsync(plain)).Dimensions;
+        var actual = (await _service.ScoreFileAsync(plain + extension)).Dimensions;
+
+        expected["format_quality"].Should().BeInRange(0.99, 0.999);
+        expected["completeness"].Should().BeLessThan(1.0);
+        expected["sequence_integrity"].Should().BeLessThan(1.0);
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task GenerateReportAsync_ReadsAFileAgainOnlyWhenItChanged_ButAgesItEveryTime()
+    {
+        var dir = Path.Combine(_tempDir, "AAPL", "Trade");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "2024-01-15.jsonl");
+        await File.WriteAllTextAsync(path, "{\"Sequence\":1}\n{\"Sequence\":2}\n");
+        var written = DateTime.UtcNow.AddDays(-10);
+        File.SetLastWriteTimeUtc(path, written);
+        (await _service.GenerateReportAsync()).Assessments.Single().Dimensions["format_quality"].Should().Be(1.0);
+
+        // Same length and time: not read, so the damage is not seen.
+        await File.WriteAllTextAsync(path, "{\"Sequence\":1}\nnot json......\n");
+        File.SetLastWriteTimeUtc(path, written);
+        (await _service.GenerateReportAsync()).Assessments.Single().Dimensions["format_quality"].Should().Be(1.0);
+
+        File.SetLastWriteTimeUtc(path, written.AddDays(-90));
+        var changed = (await _service.GenerateReportAsync()).Assessments.Single().Dimensions;
+        changed["format_quality"].Should().Be(0.5);
+        changed["freshness"].Should().Be(0.6);
     }
 
     [Fact]
@@ -163,7 +230,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
         ]);
 
         var metadata = new RecordingMetadataTagService();
-        var service = new DataQualityScoringService(_options, _loggerMock.Object, metadataService: metadata);
+        var service = new DataQualityScoringService(_options, _loggerMock, metadataService: metadata);
 
         var assessment = await service.ScoreFileAsync(filePath);
 
@@ -191,7 +258,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
         }
 
         var metadata = new RecordingMetadataTagService();
-        var service = new DataQualityScoringService(_options, _loggerMock.Object, metadataService: metadata);
+        var service = new DataQualityScoringService(_options, _loggerMock, metadataService: metadata);
 
         var report = await service.GenerateReportAsync();
 

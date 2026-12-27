@@ -1,8 +1,11 @@
+using Meridian.Application.Subscriptions.HoldingsMigration;
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Ledger;
 using Meridian.Identity.Auth;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -32,7 +35,7 @@ public static partial class LedgerEndpoints
             var workspace = await service
                 .GetWorkspaceAsync(fundProfileId, ledgerBookId, context.RequestAborted, tenantContext.TenantId, tenantContext.CompanyId)
                 .ConfigureAwait(false);
-            return Results.Json(workspace, jsonOptions);
+            return Results.Json(WithPromotionApproverSeparation(workspace, context), jsonOptions);
         })
         .WithName("GetAccountingConfiguration").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
         .RequireFundProfileTenantScope(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
@@ -56,7 +59,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertChartNodeAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -87,7 +90,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertTemplateAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -118,7 +121,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertPostingRuleAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -149,7 +152,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.ApprovePostingRulePromotionAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -158,6 +161,10 @@ public static partial class LedgerEndpoints
             catch (InvalidOperationException ex)
             {
                 return Results.Conflict(new { error = ex.Message });
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Results.Json(new { error = ex.Message }, jsonOptions, statusCode: StatusCodes.Status403Forbidden);
             }
         })
         .WithName("ApproveAccountingConfigurationPostingRulePromotion").RequirePermission(UserPermission.AdminMaintenance)
@@ -185,7 +192,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertRuleTestCaseAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -234,6 +241,49 @@ public static partial class LedgerEndpoints
         // SEC-005 slice 4c-iii: body-scoped fund EVALUATION (read-permission POST). The fund-scope read
         // gate above is fail-open; this adds the write/evaluate tenant gate so enforcement fails closed.
         .RequireFundScopedWriteTenant();
+
+        app.MapPost("/api/portfolio/activity-exchange/stages/{stageId}/rows/{rowNumber:int}/journal-preview",
+            async (string stageId, int rowNumber, string fundProfileId, Guid? ledgerBookId, string? entityId, HttpContext context) =>
+            {
+                var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                if (!HasLedgerReadPermission(context) || !scope.HasTenantScope || !Meridian.Contracts.Tenancy.TenantReadPredicate.IsResolvedTenant(scope.CompanyId)
+                    || string.IsNullOrWhiteSpace(scope.Actor) || string.IsNullOrWhiteSpace(fundProfileId)
+                    || !await IsBodyFundScopeAccessibleAsync(context, scope, fundProfileId).ConfigureAwait(false))
+                    return EndpointHelpers.Forbidden();
+
+                var rules = ResolveAccountingConfigurationService(context);
+                if (rules is null)
+                    return ServiceUnavailable();
+                var exchange = context.RequestServices.GetRequiredService<AccountActivityExchangeService>();
+                var ct = context.RequestAborted;
+                try
+                {
+                    var stage = await exchange.GetStageAsync(scope.TenantId!, scope.CompanyId!, stageId, ct);
+                    var row = stage?.Rows.SingleOrDefault(r => r.RowNumber == rowNumber);
+                    if (stage is null || row is null)
+                        return Results.NotFound();
+                    if (row.JournalPreview is not { ReviewReason: null, JournalLines.Count: > 0 } draft
+                        || row.Classification != ActivityRegisterClassification.New || stage.AccountId is null)
+                        return Results.Conflict("Only a new, reconciled activity can generate an originating journal.");
+                    var register = await exchange.GetRegisterAsync(scope.TenantId!, scope.CompanyId!,
+                        stage.SourceSystem, stage.AccountId, ct);
+                    if (register.HeadHash != stage.RegisterHeadHash)
+                        return Results.Conflict("Activity changed. Restage before generating a journal.");
+
+                    var workspace = await rules.GetWorkspaceAsync(fundProfileId, ledgerBookId, ct, scope.TenantId, scope.CompanyId);
+                    return Results.Json(AccountingConfigurationService.PreviewMeasuredActivity(workspace, draft,
+                        row.TradeDate!.Value, scope.Actor, new LedgerDimensionSetDto(FundId: fundProfileId, EntityId: entityId),
+                        row.InstrumentId, stage.StageHash + "/" + rowNumber), jsonOptions);
+                }
+                catch (ArgumentException ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            })
+            .WithName("PreviewAccountActivityJournal")
+            .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageFundStructure)
+            .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
+            .RequireFundScopedWriteTenant();
 
         app.MapPost(UiApiRoutes.LedgerAccountingConfigurationPostingRuleDryRun, async (RuleDryRunRequestDto request, HttpContext context) =>
         {
@@ -441,6 +491,17 @@ public static partial class LedgerEndpoints
                     return EndpointHelpers.Forbidden();
                 }
 
+                ManualJournalEntryWorkbenchService? bondReview = null;
+                if (request.EventKind == AssetAccountingEventKindDto.Acquisition &&
+                    request.LotMutation?.Acquisition?.SettlementConsideration is not null)
+                {
+                    if (!ManualJournalEntryWorkbenchService.IsSupportedBondAcquisitionIntake(request.LotMutation))
+                        return Results.BadRequest(new { error = "Bond acquisition review supports Long face-value same-currency settlements only." });
+                    bondReview = ResolveManualJournalEntryWorkbenchService(context) as ManualJournalEntryWorkbenchService;
+                    if (bondReview is null)
+                        return ServiceUnavailable("The governed bond acquisition review workflow is unavailable.");
+                }
+
                 var result = await service
                     .BuildPostingCandidateAsync(request with
                     {
@@ -455,6 +516,9 @@ public static partial class LedgerEndpoints
                             : request.LotMutation
                     }, context.RequestAborted)
                     .ConfigureAwait(false);
+                if (bondReview is not null)
+                    await bondReview.SaveAssetAccountingDraftAsync(result, ResolveMutationActor(context, request.Actor),
+                        context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
             catch (ArgumentException ex)
@@ -506,12 +570,21 @@ public static partial class LedgerEndpoints
                 }
 
                 var result = await service
-                    .PostCandidateAsync(request with
+                    .PostCandidateAsync(new PostPostingRuleJournalCandidateRequestDto(
+                        Candidate: request.Candidate,
+                        Actor: actor,
+                        ApprovalId: request.ApprovalId,
+                        ApprovalNotes: request.ApprovalNotes,
+                        EvidenceLinks: request.EvidenceLinks,
+                        CorrelationId: request.CorrelationId,
+                        ActionOrigin: EndpointAuthorization.ResolveTrustedActionOrigin(context, request.ActionOrigin),
+                        TenantId: tenantContext.TenantId,
+                        CompanyId: tenantContext.CompanyId)
                     {
-                        Actor = actor,
-                        TenantId = tenantContext.TenantId,
-                        CompanyId = tenantContext.CompanyId,
-                        ActionOrigin = EndpointAuthorization.ResolveTrustedActionOrigin(context, request.ActionOrigin)
+                        ApprovalEvidence = request.ApprovalEvidence,
+                        ExpectedResolvedAccounts = request.ExpectedResolvedAccounts,
+                        ExpectedPostingRule = request.ExpectedPostingRule,
+                        AcquisitionTermsCompletion = request.AcquisitionTermsCompletion
                     }, context.RequestAborted)
                     .ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
@@ -520,7 +593,8 @@ public static partial class LedgerEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
-            catch (InvalidOperationException ex)
+            // A terms capability floor refusal is the shared handler's 503, never this route's 409 (ADR-025).
+            catch (InvalidOperationException ex) when (ex is not Meridian.Application.SecurityMaster.SecurityMasterTermsCapabilityRefusedException)
             {
                 return Results.Conflict(new { error = ex.Message });
             }
@@ -634,7 +708,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.ActivateAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (InvalidOperationException ex)
             {
@@ -681,7 +755,10 @@ public static partial class LedgerEndpoints
         .Produces(StatusCodes.Status403Forbidden)
         .Produces(StatusCodes.Status501NotImplemented);
 
+        MapAccountingConfigurationRevisionEndpoints(app, jsonOptions);
+        MapAccountingPolicyResolutionEndpoints(app, jsonOptions);
         MapFactorPaydownEndpoints(app, jsonOptions);
+        MapCanonicalAmortizationEndpoints(app, jsonOptions);
         MapAuditIntegrityEndpoint(app, jsonOptions);
     }
 
@@ -727,6 +804,34 @@ public static partial class LedgerEndpoints
             CompanyId = tenantContext.CompanyId,
             ReportGroupPrincipalIds = EndpointAuthorization.ResolveReportGroupPrincipalIds(context)
         };
+    }
+
+    /// <summary>
+    /// Stamps each Rules Studio row with its requester and this caller's promotion approver-separation
+    /// result, from the rule approval enforces, so the browser states a refusal before the click.
+    /// </summary>
+    private static AccountingConfigurationWorkspaceDto WithPromotionApproverSeparation(
+        AccountingConfigurationWorkspaceDto workspace,
+        HttpContext context)
+    {
+        if (workspace.RulesStudio is not { } studio ||
+            !EndpointAuthorization.TryResolveActor(context, out var actor) ||
+            string.IsNullOrWhiteSpace(actor))
+        {
+            return workspace;
+        }
+
+        var rules = workspace.PostingRules.ToDictionary(rule => rule.RuleId, StringComparer.OrdinalIgnoreCase);
+        var rows = studio.Rules.Select(row => rules.TryGetValue(row.RuleId, out var rule)
+            ? row with
+            {
+                PromotionRequestedBy = AccountingConfigurationService.CurrentRuleVersion(rule)?.CreatedBy,
+                PromotionApproverSeparation = row.RequiresPromotionApproval && !row.IsPromotionApproved
+                    ? AccountingConfigurationService.PromotionApproverSeparationFor(rule, actor.Trim())
+                    : null
+            }
+            : row).ToArray();
+        return workspace with { RulesStudio = studio with { Rules = rows } };
     }
 
     private static UpsertPostingRuleRequest WithAccessContext(

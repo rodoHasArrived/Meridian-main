@@ -871,6 +871,22 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
     }
 
     [Fact]
+    public async Task GetWorkspaceAsync_DirectDeliveryFallback_KeepsAttempts_WhenOtherTenantsHoldTheNewestFiveHundred()
+    {
+        var fixture = await CreateLegacyDeliveryFallbackFixtureAsync("tenant-a", "company-a", newerForeignAttempts: 500);
+        var caller = new ReportAccessQueryContext(
+            ActorPrincipalId: "viewer-a",
+            CompanyId: "company-a",
+            TenantId: "tenant-a",
+            RequireBoundScope: true);
+
+        var workspace = await fixture.Service.GetWorkspaceAsync(fixture.Query, caller);
+
+        workspace.Reporting.DeliveryAttempts.Should().ContainSingle()
+            .Which.ReportId.Should().Be(workspace.Reporting.WorkflowRecords!.Single().ReportId);
+    }
+
+    [Fact]
     public async Task GetWorkspaceAsync_DirectDeliveryFallbackWithExactScope_RetainsOnlySecretFreeMetadata()
     {
         var fixture = await CreateLegacyDeliveryFallbackFixtureAsync("tenant-a", "company-a");
@@ -914,6 +930,19 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             strategyName: "Casework Strategy",
             fundProfileId: fundProfileId,
             fundDisplayName: "Casework Fund"));
+        await strategyRepository.RecordRunAsync(BuildRun(
+            runId: "run-casework-foreign",
+            strategyId: "casework-2",
+            strategyName: "Other company",
+            fundProfileId: fundProfileId,
+            fundDisplayName: "Other company") with
+        {
+            ParameterSet = new Dictionary<string, string>
+            {
+                ["workstationTenantId"] = "tenant-alpha",
+                ["workstationCompanyId"] = "company-wrong"
+            }
+        });
         var alphaScope = new ReconciliationBreakQueueScope("tenant-alpha", "company-alpha");
         var betaScope = new ReconciliationBreakQueueScope("tenant-beta", "company-beta");
         var queueRepository = new TrackingReconciliationBreakQueueRepository(
@@ -956,6 +985,9 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         queueRepository.UnscopedReadCount.Should().Be(0);
         queueRepository.MutationCount.Should().Be(0);
         reconciliationService.LatestReadCount.Should().Be(2);
+        reconciliationService.Scopes.Should().Equal(
+            new StrategyRunReadScope("tenant-alpha", "company-alpha"),
+            new StrategyRunReadScope("tenant-beta", "company-beta"));
         reconciliationService.RunCount.Should().Be(0);
     }
 
@@ -1701,6 +1733,13 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             var exception = await act.Should().ThrowAsync<ArgumentException>();
             exception.Which.Message.Should().Contain("'seeded' data-provenance");
             exception.Which.Message.Should().Contain("cannot persist in the 'Validated' state");
+
+            var publishAct = () => repository.SaveAsync(
+                snapshot with { Status = GovernanceReportPackStatusDto.Published },
+                []);
+
+            var publishException = await publishAct.Should().ThrowAsync<ArgumentException>();
+            publishException.Which.Message.Should().Contain("cannot persist in the 'Published' state");
         }
         finally
         {
@@ -2212,7 +2251,7 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         lineDimensions);
         PostBalancedEntry(ledger, new DateTimeOffset(2026, 4, 11, 14, 10, 0, TimeSpan.Zero), "Buy AAPL",
         [
-            (LedgerAccounts.Securities("AAPL"), 400m, 0m),
+            (LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL")), 400m, 0m),
             (LedgerAccounts.Cash, 0m, 400m)
         ],
         lineDimensions);
@@ -2290,6 +2329,16 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             string reconciliationRunId,
             CancellationToken ct = default) =>
             Task.FromResult<ReconciliationRunDetail?>(null);
+
+        public List<StrategyRunReadScope> Scopes { get; } = [];
+
+        public Task<ReconciliationRunDetail?> GetLatestForRunAsync(
+            string runId, StrategyRunReadScope scope, CancellationToken ct = default)
+        {
+            Scopes.Add(scope);
+            LatestReadCount++;
+            return Task.FromResult<ReconciliationRunDetail?>(null);
+        }
 
         public Task<ReconciliationRunDetail?> GetLatestForRunAsync(
             string runId,
@@ -2390,7 +2439,8 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
 
     private static async Task<LegacyDeliveryFallbackFixture> CreateLegacyDeliveryFallbackFixtureAsync(
         string recordTenantId,
-        string recordCompanyId)
+        string recordCompanyId,
+        int newerForeignAttempts = 0)
     {
         var fundProfileId = $"fund-delivery-{Guid.NewGuid():N}";
         var accountService = new InMemoryFundAccountService();
@@ -2421,7 +2471,16 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
                 CompanyId: recordCompanyId),
             accessContext: recordAccess);
         var attempt = BuildCredentialBearingDeliveryAttempt(record.ReportId);
-        var deliveryStore = new InMemoryDeliveryRecordStore([attempt]);
+        var deliveryStore = new InMemoryDeliveryRecordStore(
+        [
+            attempt,
+            .. Enumerable.Range(1, newerForeignAttempts).Select(i => attempt with
+            {
+                AttemptId = Guid.NewGuid(),
+                ReportId = Guid.NewGuid(),
+                AttemptedAtUtc = attempt.AttemptedAtUtc.AddSeconds(i)
+            })
+        ]);
         var deliveryService = new ReportPackDeliveryService(workflow, deliveryStore);
         var securityMaster = new NullSecurityMasterQueryService();
         var service = new FundOperationsWorkspaceReadService(

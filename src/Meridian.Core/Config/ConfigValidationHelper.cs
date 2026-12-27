@@ -11,6 +11,13 @@ public sealed class AppConfigValidator : AbstractValidator<AppConfig>
 {
     public AppConfigValidator()
     {
+        When(x => x.Backfill is not null, () =>
+            RuleFor(x => x.Backfill!.OperationalBudgets)
+                .Must(budgets => budgets is null ||
+                    (budgets.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == budgets.Count &&
+                     budgets.Values.All(policy => policy is { ReserveHeadroomPercent: >= 0 and <= 99, MaxConcurrentRequests: null or > 0 })))
+                .WithMessage("Use one budget per provider, 0–99% reserved headroom and an optional positive concurrency cap."));
+
         RuleFor(x => x.TenantScopeEnforcement)
             .Must(value =>
             {
@@ -126,6 +133,14 @@ public sealed class AlpacaOptionsValidator : AbstractValidator<AlpacaOptions>
             .WithMessage("Alpaca Feed must be specified (e.g., 'iex', 'sip')")
             .Must(feed => feed == "iex" || feed == "sip")
             .WithMessage("Alpaca Feed must be either 'iex' or 'sip'");
+
+        RuleFor(x => x.OptionsFeed)
+            .Must(feed => feed is null or "indicative" or "opra")
+            .WithMessage("Alpaca OptionsFeed must be 'indicative' or 'opra'; null retains the explicit indicative compatibility default");
+
+        RuleFor(x => x.OptionsUnderlyingFeed)
+            .Must(feed => feed is "iex" or "sip" or "delayed_sip")
+            .WithMessage("Alpaca OptionsUnderlyingFeed must be 'iex', 'sip' or 'delayed_sip'");
     }
 
 }
@@ -135,6 +150,9 @@ public sealed class AlpacaOptionsValidator : AbstractValidator<AlpacaOptions>
 /// </summary>
 public sealed class IBOptionsValidator : AbstractValidator<IBOptions>
 {
+    /// <summary>Error code reported when two IB connection roles would use the same client ID.</summary>
+    public const string DuplicateClientIdErrorCode = "IB_CLIENT_ID_CONFLICT";
+
     public IBOptionsValidator()
     {
         RuleFor(x => x.Host)
@@ -148,6 +166,29 @@ public sealed class IBOptionsValidator : AbstractValidator<IBOptions>
         RuleFor(x => x.ClientId)
             .GreaterThanOrEqualTo(0)
             .WithMessage("Interactive Brokers client ID must be zero or greater");
+
+        RuleFor(x => x.ClientIds)
+            .Custom((_, context) =>
+            {
+                var options = context.InstanceToValidate;
+                var assignments = options.ResolveClientIds();
+                if (options.ClientId >= 0 && assignments.ByRole().Any(static role => role.Value < 0))
+                {
+                    context.AddFailure($"Interactive Brokers client IDs must be zero or greater ({assignments})");
+                }
+
+                var conflicts = assignments.DescribeConflicts();
+                if (conflicts.Count > 0)
+                {
+                    context.AddFailure(new FluentValidation.Results.ValidationFailure(
+                        context.PropertyPath,
+                        $"{DuplicateClientIdErrorCode}: Interactive Brokers connections need distinct client IDs, but "
+                        + $"{string.Join("; ", conflicts)} ({assignments})")
+                    {
+                        ErrorCode = DuplicateClientIdErrorCode
+                    });
+                }
+            });
 
         When(x => x.SubscribeDepth, () =>
         {

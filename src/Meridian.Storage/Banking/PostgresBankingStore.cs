@@ -1,4 +1,5 @@
 using Meridian.Contracts.Banking;
+using Meridian.Core.ReferenceData;
 using Meridian.Ledger;
 using Npgsql;
 
@@ -12,7 +13,9 @@ public sealed class PostgresBankingStore : IBankingStore
     private const string PendingPaymentColumns =
         "pending_payment_id, entity_id, amount, effective_date, external_ref, notes, " +
         "status, reviewed_by, review_notes, initiated_at, reviewed_at, currency, " +
-        "currency_remediated_by, currency_remediation_reason, currency_remediated_at";
+        "currency_remediated_by, currency_remediation_reason, currency_remediated_at, " +
+        "tenant_id, company_id, ledger_book_id, initiated_by, direction, external_bank_account_id, " +
+        "request_key";
 
     private const string BankTransactionColumns =
         "bank_transaction_id, entity_id, transaction_type, effective_date, transaction_date, " +
@@ -28,7 +31,7 @@ public sealed class PostgresBankingStore : IBankingStore
 
     // ── Pending payments ─────────────────────────────────────────────────────
 
-    public async Task UpsertPendingPaymentAsync(PendingPaymentDto payment, CancellationToken ct = default)
+    public async Task<PendingPaymentDto> UpsertPendingPaymentAsync(PendingPaymentDto payment, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(payment);
         if (payment.Status != PaymentApprovalStatus.Pending
@@ -54,33 +57,46 @@ public sealed class PostgresBankingStore : IBankingStore
             INSERT INTO {_options.Schema}.pending_payments
                 (pending_payment_id, entity_id, amount, effective_date, external_ref, notes,
                  status, reviewed_by, review_notes, initiated_at, reviewed_at, currency,
-                 currency_remediated_by, currency_remediation_reason, currency_remediated_at)
+                 currency_remediated_by, currency_remediation_reason, currency_remediated_at,
+                 tenant_id, company_id, ledger_book_id, initiated_by, direction, external_bank_account_id,
+                 request_key)
             VALUES
                 (@id, @eid, @amount, @eff, @xref, @notes,
                  @status, @reviewed_by, @review_notes, @initiated_at, @reviewed_at, @currency,
-                 @currency_remediated_by, @currency_remediation_reason, @currency_remediated_at)
-            ON CONFLICT (pending_payment_id) DO NOTHING
+                 @currency_remediated_by, @currency_remediation_reason, @currency_remediated_at,
+                 @tenant_id, @company_id, @ledger_book_id, @initiated_by, @direction, @external_bank_account_id,
+                 @request_key)
+            ON CONFLICT DO NOTHING
             RETURNING pending_payment_id;
             """;
 
         AddPendingPaymentParameters(cmd, payment);
         var inserted = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         if (inserted is not null)
-            return;
+            return payment;
 
+        // Either the identifier or the request key is taken. The identifier decides first, so
+        // repeating the same intent stays a replay of that intent.
         await using var retainedCommand = connection.CreateCommand();
         retainedCommand.CommandText = $"""
             SELECT {PendingPaymentColumns}
             FROM {_options.Schema}.pending_payments
-            WHERE pending_payment_id = @id;
+            WHERE pending_payment_id = @id OR (entity_id = @eid AND request_key = @request_key)
+            ORDER BY (pending_payment_id = @id) DESC
+            LIMIT 1;
             """;
         retainedCommand.Parameters.AddWithValue("id", payment.PendingPaymentId);
+        retainedCommand.Parameters.AddWithValue("eid", payment.EntityId);
+        retainedCommand.Parameters.AddWithValue("request_key", NpgsqlTypes.NpgsqlDbType.Text, (object?)payment.RequestKey ?? DBNull.Value);
         await using var reader = await retainedCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var retained = await reader.ReadAsync(ct).ConfigureAwait(false)
             ? ReadPendingPayment(reader)
             : null;
-        if (retained is not null && IsSamePendingIntent(retained, payment))
-            return;
+        if (retained is not null
+            && (retained.PendingPaymentId != payment.PendingPaymentId || IsSamePendingIntent(retained, payment)))
+        {
+            return retained;
+        }
 
         throw new InvalidOperationException(
             $"Pending payment '{payment.PendingPaymentId}' is immutable once retained; "
@@ -114,7 +130,14 @@ public sealed class PostgresBankingStore : IBankingStore
            && (retained.CurrencyRemediatedAt is null) == (candidate.CurrencyRemediatedAt is null)
            && (retained.CurrencyRemediatedAt is null
                || ToPostgresMicroseconds(retained.CurrencyRemediatedAt.Value)
-                   == ToPostgresMicroseconds(candidate.CurrencyRemediatedAt!.Value));
+                   == ToPostgresMicroseconds(candidate.CurrencyRemediatedAt!.Value))
+           && string.Equals(retained.TenantId, candidate.TenantId, StringComparison.Ordinal)
+           && string.Equals(retained.CompanyId, candidate.CompanyId, StringComparison.Ordinal)
+           && retained.LedgerBookId == candidate.LedgerBookId
+           && string.Equals(retained.InitiatedBy, candidate.InitiatedBy, StringComparison.Ordinal)
+           && retained.Direction == candidate.Direction
+           && string.Equals(retained.ExternalBankAccountId, candidate.ExternalBankAccountId, StringComparison.Ordinal)
+           && string.Equals(retained.RequestKey, candidate.RequestKey, StringComparison.Ordinal);
 
     private static long ToPostgresMicroseconds(DateTimeOffset value)
         => value.UtcTicks / TimeSpan.TicksPerMicrosecond;
@@ -230,6 +253,10 @@ public sealed class PostgresBankingStore : IBankingStore
             WHERE pending_payment_id = @id
               AND status = @pending_status
               AND (@target_status <> @approved_status OR currency = ANY(@recognized_currencies))
+              -- Maker-checker, re-checked atomically: the initiator cannot approve.
+              AND (@target_status <> @approved_status
+                   OR initiated_by IS NULL
+                   OR lower(btrim(initiated_by)) <> lower(btrim(coalesce(@reviewed_by, ''))))
             RETURNING {PendingPaymentColumns};
             """;
         cmd.Parameters.AddWithValue("target_status", (short)targetStatus);
@@ -489,6 +516,13 @@ public sealed class PostgresBankingStore : IBankingStore
         cmd.Parameters.AddWithValue("currency_remediated_by", (object?)payment.CurrencyRemediatedBy ?? DBNull.Value);
         cmd.Parameters.AddWithValue("currency_remediation_reason", (object?)payment.CurrencyRemediationReason ?? DBNull.Value);
         cmd.Parameters.AddWithValue("currency_remediated_at", (object?)payment.CurrencyRemediatedAt ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("tenant_id", (object?)payment.TenantId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("company_id", (object?)payment.CompanyId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("ledger_book_id", (object?)payment.LedgerBookId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("initiated_by", (object?)payment.InitiatedBy ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("direction", (object?)payment.Direction?.ToString() ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("external_bank_account_id", (object?)payment.ExternalBankAccountId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("request_key", (object?)payment.RequestKey ?? DBNull.Value);
     }
 
     private static void AddBankTransactionParameters(NpgsqlCommand cmd, BankTransactionDto transaction)
@@ -523,7 +557,14 @@ public sealed class PostgresBankingStore : IBankingStore
             Currency: reader.IsDBNull(11) ? null : reader.GetString(11),
             CurrencyRemediatedBy: reader.IsDBNull(12) ? null : reader.GetString(12),
             CurrencyRemediationReason: reader.IsDBNull(13) ? null : reader.GetString(13),
-            CurrencyRemediatedAt: reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14));
+            CurrencyRemediatedAt: reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14),
+            TenantId: reader.IsDBNull(15) ? null : reader.GetString(15),
+            CompanyId: reader.IsDBNull(16) ? null : reader.GetString(16),
+            LedgerBookId: reader.IsDBNull(17) ? null : reader.GetGuid(17),
+            InitiatedBy: reader.IsDBNull(18) ? null : reader.GetString(18),
+            Direction: reader.IsDBNull(19) ? null : Enum.Parse<PaymentDirection>(reader.GetString(19)),
+            ExternalBankAccountId: reader.IsDBNull(20) ? null : reader.GetString(20),
+            RequestKey: reader.IsDBNull(21) ? null : reader.GetString(21));
 
     private static BankTransactionDto ReadBankTransaction(NpgsqlDataReader reader)
         => new(

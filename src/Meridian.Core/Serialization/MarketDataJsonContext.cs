@@ -34,6 +34,7 @@ namespace Meridian.Core.Serialization;
 [JsonSerializable(typeof(List<MarketEvent>))]
 [JsonSerializable(typeof(ContractEvents.MarketEventPayload.HeartbeatPayload))]
 [JsonSerializable(typeof(Trade))]
+[JsonSerializable(typeof(TradeAmendment))]
 [JsonSerializable(typeof(BboQuotePayload))]
 [JsonSerializable(typeof(L2SnapshotPayload))]
 [JsonSerializable(typeof(LOBSnapshot))]
@@ -129,6 +130,8 @@ namespace Meridian.Core.Serialization;
 [JsonSerializable(typeof(RobinhoodConfig))]
 [JsonSerializable(typeof(DerivativesConfig))]
 [JsonSerializable(typeof(IndexOptionsConfig))]
+[JsonSerializable(typeof(DataQualityConfig))]
+[JsonSerializable(typeof(CrossProviderTolerancePolicy))]
 // Canonicalization enums
 [JsonSerializable(typeof(CanonicalTradeCondition))]
 [JsonSerializable(typeof(CanonicalTradeCondition[]))]

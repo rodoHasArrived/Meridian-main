@@ -19,6 +19,58 @@ public sealed class FundStructureProjectionContractTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task LegalEntityCommands_NormalizeOwnersAndPreserveOrderedLifecycleEvidence(bool postgres)
+    {
+        var fixture = await SeedAsync(postgres);
+        var entityId = Guid.NewGuid();
+        var formationId = Guid.NewGuid();
+        var amendmentId = Guid.NewGuid();
+        var entity = await fixture.Service.CreateLegalEntityAsync(new CreateLegalEntityRequest(
+            entityId, LegalEntityTypeDto.Vehicle, "ENTITY", "Entity", "US", "USD", EffectiveFrom, "operator",
+            BeneficialOwners:
+            [
+                new("  Sponsor  ", 100m, "  owner-id  ", Notes: "  evidence  "),
+                new("  ")
+            ],
+            LifecycleEvents:
+            [
+                new(amendmentId, LegalEntityLifecycleEventKindDto.Amendment, AsOf, "  reviewer  ", "  amended  ", "  ref  "),
+                new(formationId, LegalEntityLifecycleEventKindDto.Formation, EffectiveFrom, " operator ", " formed "),
+                new(Guid.NewGuid(), LegalEntityLifecycleEventKindDto.Amendment, AsOf, " ", "invalid")
+            ]));
+
+        var owner = Assert.Single(entity.BeneficialOwners!);
+        Assert.Equal("Sponsor", owner.OwnerName);
+        Assert.Equal("owner-id", owner.OwnerIdentifier);
+        Assert.Equal("evidence", owner.Notes);
+        var createdEvents = Assert.IsAssignableFrom<IReadOnlyList<LegalEntityLifecycleEventDto>>(entity.LifecycleEvents);
+        Assert.Equal(new[] { formationId, amendmentId }, createdEvents.Select(item => item.EventId));
+        Assert.Equal("reviewer", createdEvents[1].RecordedBy);
+        Assert.Equal("ref", createdEvents[1].EvidenceReference);
+
+        var replacement = new LegalEntityLifecycleEventDto(
+            amendmentId, LegalEntityLifecycleEventKindDto.Amendment, AsOf.AddDays(1),
+            "  approver  ", "  corrected  ", "  proof  ", EffectiveFrom, AsOf.AddDays(2));
+        var updated = await fixture.Service.UpdateLegalEntityProfileAsync(new UpdateLegalEntityProfileRequest(
+            entityId, "operator", Code: "  ", BaseCurrency: " eur ",
+            LifecycleEvent: replacement));
+
+        Assert.Equal("ENTITY", updated.Code);
+        Assert.Equal("EUR", updated.BaseCurrency);
+        Assert.Equal(owner, Assert.Single(updated.BeneficialOwners!));
+        var updatedEvents = Assert.IsAssignableFrom<IReadOnlyList<LegalEntityLifecycleEventDto>>(updated.LifecycleEvents);
+        Assert.Equal(new[] { formationId, amendmentId }, updatedEvents.Select(item => item.EventId));
+        var retained = updatedEvents[1];
+        Assert.Equal("approver", retained.RecordedBy);
+        Assert.Equal("corrected", retained.Summary);
+        Assert.Equal("proof", retained.EvidenceReference);
+        Assert.Equal(EffectiveFrom, retained.EffectiveFrom);
+        Assert.Equal(AsOf.AddDays(2), retained.EffectiveTo);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Views_PreserveAccountLinksLedgerAssignmentsAndSharedMetadata(bool postgres)
     {
         var metadata = new SharedDataAccess();

@@ -10,4 +10,11 @@ internal sealed record OrderFillResult(
     Order UpdatedOrder,
     IReadOnlyList<FillEvent> Fills,
     bool RemoveOrder,
-    bool WasTriggered = false);
+    bool WasTriggered = false)
+{
+    /// <summary>
+    /// Slippage in basis points charged to these fills, before tick rounding and market impact.
+    /// Null when the fills were charged none by rule: limit executions and order-book fills.
+    /// </summary>
+    public decimal? SlippageBasisPoints { get; init; }
+}

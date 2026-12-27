@@ -53,6 +53,35 @@ public sealed class QuantScriptGlobals
         IReadOnlyDictionary<string, double> weights, params PriceSeries[] series) =>
         PortfolioBuilder.CustomWeight(weights, series);
 
+    /// <summary>HiGHS-solved, independently verified minimum-variance portfolio. See <see cref="PortfolioBuilder.MinimumVariance"/>.</summary>
+    public PortfolioOptimizationReport MinimumVariance(MinimumVarianceConstraints constraints, params PriceSeries[] series) =>
+        PortfolioBuilder.MinimumVariance(PortfolioBuilder.Engine, constraints, _cancellationTokenProvider(), series);
+
+    /// <summary>Minimum-cost cash-flow matched (dedicated) portfolio. Returns an explicit outcome; never throws for solver failures.</summary>
+    public Meridian.Optimization.CashFlowMatching.CashFlowMatchingResult MatchCashFlows(Meridian.Optimization.CashFlowMatching.CashFlowMatchingRequest request) =>
+        new Meridian.Optimization.CashFlowMatching.CashFlowMatchingOptimizer(PortfolioBuilder.Engine).Optimize(request, cancellationToken: _cancellationTokenProvider());
+
+    /// <summary>
+    /// Tax-aware lot relief for a pending disposal (HiGHS MIP) with FIFO/LIFO/HIFO comparison, re-verified in
+    /// decimal. Decision support, not tax advice; returns an explicit outcome and never throws for solver failures.
+    /// </summary>
+    public Meridian.Optimization.LotRelief.LotReliefResult OptimizeLotRelief(Meridian.Optimization.LotRelief.LotReliefRequest request) =>
+        new Meridian.Optimization.LotRelief.LotReliefOptimizer(PortfolioBuilder.Engine).Optimize(request, cancellationToken: _cancellationTokenProvider());
+
+    /// <summary>Probability-weighted scenario tail-loss allocation with decimal financial verification and retained research inputs.</summary>
+    public Meridian.Optimization.Portfolio.ExpectedShortfallResult MinimizeExpectedShortfall(Meridian.Optimization.Portfolio.ExpectedShortfallRequest request) =>
+        new Meridian.Optimization.Portfolio.ExpectedShortfallPortfolio(PortfolioBuilder.Engine).Optimize(request, cancellationToken: _cancellationTokenProvider());
+
+    /// <summary>
+    /// Turns target weights into whole tradable quantities within available cash (HiGHS MIP), re-verified in decimal, with
+    /// simple rounding methods for comparison. A proposal only: it places no order.
+    /// </summary>
+    public Meridian.Optimization.Portfolio.WholeUnitAllocationResult AllocateWholeUnits(Meridian.Optimization.Portfolio.WholeUnitAllocationRequest request) =>
+        new Meridian.Optimization.Portfolio.WholeUnitAllocator(PortfolioBuilder.Engine).Allocate(request, cancellationToken: _cancellationTokenProvider());
+
+    /// <summary>Reports whether the optimisation solver runtime is available, with its version and licence.</summary>
+    public Meridian.Optimization.SolverAvailability OptimizerAvailability() => PortfolioBuilder.OptimizerAvailability();
+
     // ── Standalone statistical helpers ───────────────────────────────────────
     public double SharpeRatio(ReturnSeries r, double riskFreeRate = 0.04) => r.SharpeRatio(riskFreeRate);
     public double SortinoRatio(ReturnSeries r, double riskFreeRate = 0.04) => r.SortinoRatio(riskFreeRate);

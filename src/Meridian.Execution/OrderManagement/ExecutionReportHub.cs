@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Threading.Channels;
 using Meridian.Core.Pipeline;
+using Meridian.Execution.Logging;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Microsoft.Extensions.Logging;
@@ -111,6 +112,7 @@ internal sealed class ExecutionReportHub
     {
         internal Subscriber[]? Targets;
         internal HashSet<long> DeliveredSubscriberIds { get; } = [];
+        internal ExecutionReport? PublishedReport;
         internal bool SubscribersPublished;
         public bool IsComplete { get; internal set; }
     }
@@ -122,6 +124,12 @@ internal sealed class ExecutionReportHub
     {
         if (checkpoint.IsComplete)
             return;
+
+        // This identity is owned by the accepted OMS handoff, never by a gateway-supplied field.
+        // Preserve the retained delivery object across retries, including legacy null identity.
+        var canonicalFillId = fillId is { } known && known != Guid.Empty ? known : (Guid?)null;
+        report = checkpoint.PublishedReport ??= report.AccountingFillId == canonicalFillId
+            ? report : report with { AccountingFillId = canonicalFillId };
 
         if (!checkpoint.SubscribersPublished)
         {
@@ -249,8 +257,8 @@ internal sealed class ExecutionReportHub
 
         _logger.LogError(
             "Execution report for order {OrderId} could not reach an authoritative subscriber; durable recovery evidence was retained: {Reason}",
-            orderId,
-            reason);
+            LogSanitizer.Sanitize(orderId),
+            LogSanitizer.Sanitize(reason));
     }
 
     internal sealed class Subscriber(

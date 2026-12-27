@@ -19,9 +19,11 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="QLNet" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Meridian.Contracts\Meridian.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Meridian.Contracts.Workflows\Meridian.Contracts.Workflows.csproj" />
   </ItemGroup>
 </Project>

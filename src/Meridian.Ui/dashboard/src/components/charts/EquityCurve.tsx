@@ -1,8 +1,14 @@
+import { seriesPattern } from "./series-pattern";
 // Meridian equity curve — line (with area fill) + benchmark overlay, value-axis labels,
 // gridlines, legend, crosshair readout, and an optional drawdown subpane. Mirrors the
-// performance charts in analytics / backtest reporting. Flex-fills its container.
-import { ChartInteractionOverlay } from "./chart-interaction";
-import { niceTicks } from "./ticks";
+// performance charts in analytics / backtest reporting. Flex-fills its container and draws at its
+// measured pixel size, so axis text is never stretched (UX Phase F); the value axis sits on the left.
+import { AXIS_LABEL_STYLE, fitValueTicks, selectTimeTickIndices, timeTickFormatter } from "./axis-ticks";
+import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
+import { ChartInteractionOverlay, isChartInteractive } from "./chart-interaction";
+import { useChartSize } from "./use-chart-size";
+import { ChartEvidenceMark, type ChartInspection } from "./chart-evidence";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export interface EquitySeries {
   label: string;
@@ -15,7 +21,7 @@ export interface EquitySeries {
   area?: boolean;
 }
 
-export interface EquityCurveProps {
+export interface EquityCurveProps extends ChartA11yProps {
   /** First series is primary (gets the area fill + crosshair price chip). */
   series: EquitySeries[];
   /** X-axis time labels, aligned to the point index. */
@@ -35,44 +41,56 @@ export interface EquityCurveProps {
   onPointActivate?: (index: number) => void;
   /** Approx. number of value gridlines. @default 6 */
   valueTicks?: number;
+  /** Keep the domain wider than the displayed precision on nearly flat paths. */
+  minValuePadding?: number;
+  /** Accessible name for this chart's keyboard cursor when multiple plots are linked. */
+  crosshairLabel?: string;
   /** Approx. number of time labels. @default 7 */
   timeTicks?: number;
   /** Show the legend row. @default true */
   showLegend?: boolean;
   /** Area fill under the primary series. @default true */
   fill?: boolean;
+  inspection?: ChartInspection;
 }
 
-const PLOT = "var(--chart-plot, #FBFAF8)";
-const GRID = "var(--chart-grid, #E4E3DE)";
-const AXIS = "var(--chart-axis, #5E666F)";
-const BORDER = "var(--chart-border, #AFABA1)";
-const CROSSHAIR = "var(--chart-crosshair, #6B655C)";
-const DRAWDOWN = "var(--chart-drawdown, #A8443C)";
+const PLOT = "var(--chart-plot, #F8F7F3)";
+const GRID = "var(--chart-grid, #E2DED5)";
+const AXIS = "var(--chart-axis, #606870)";
+const BORDER = "var(--chart-border, #AAA49A)";
+const CROSSHAIR = "var(--chart-crosshair, #C56343)";
+const DRAWDOWN = "var(--chart-drawdown, #B54B42)";
 
 export function EquityCurve({
   series,
   labels = [],
   drawdown = null,
-  valueFmt = (v) => v.toFixed(0),
+  valueFmt = (v) => formatDecimal(v, 0),
   crosshairIndex = null,
   onCrosshairChange,
   onPointActivate,
   valueTicks = 6,
+  minValuePadding = 0,
+  crosshairLabel = "Move crosshair across equity points; activate to drill into the selected point",
   timeTicks = 7,
   showLegend = true,
-  fill = true
+  fill = true,
+  ariaLabel = "Equity performance curve",
+  ariaDescription,
+  accessibleData,
+  inspection
 }: EquityCurveProps) {
-  const W = 960;
-  const H = 460;
-  const padL = 48;
+  const [plotRef, size] = useChartSize({ width: 960, height: 460 });
+  const W = size.width;
+  const H = size.height;
+  const axisL = 64;
   const padT = 14;
-  const axisR = 62;
+  const padR = 12;
   const axisB = 28;
   const ddH = drawdown ? 88 : 0;
   const ddGap = drawdown ? 12 : 0;
-  const plotL = padL;
-  const plotR = W - axisR;
+  const plotL = axisL;
+  const plotR = W - padR;
   const eqT = padT;
   const eqB = H - axisB - ddH - ddGap;
   const ddT = eqB + ddGap;
@@ -84,19 +102,20 @@ export function EquityCurve({
   const allV = series.flatMap((s) => s.points);
   let max = allV.length ? Math.max(...allV) : 1;
   let min = allV.length ? Math.min(...allV) : 0;
-  const pv = (max - min) * 0.08 || 1;
+  const pv = Math.max((max - min) * 0.08, minValuePadding) || 1;
   max += pv;
   min -= pv;
 
   const x = (i: number) => plotL + i * ((plotR - plotL) / denom);
   const y = (v: number) => eqT + (max - v) * ((eqB - eqT) / (max - min || 1));
-  const line = (pts: number[]) => pts.length === 0 ? "" : pts.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const area = (pts: number[]) => pts.length === 0 ? "" : `${line(pts)} L${x(n - 1).toFixed(1)},${eqB} L${x(0).toFixed(1)},${eqB} Z`;
+  const line = (pts: number[]) => pts.length === 0 ? "" : pts.map((v, i) => `${i === 0 ? "M" : "L"}${formatFixed(x(i), 1)},${formatFixed(y(v), 1)}`).join(" ");
+  const area = (pts: number[]) => pts.length === 0 ? "" : `${line(pts)} L${formatFixed(x(n - 1), 1)},${eqB} L${formatFixed(x(0), 1)},${eqB} Z`;
 
-  const vTicks = niceTicks(min, max, valueTicks);
-  const tStep = Math.max(1, Math.round((n || 1) / timeTicks));
-  const axFont = { fontFamily: "var(--font-data, monospace)", fontSize: 12, fontWeight: 500 };
-  const labelFont = { fontFamily: "var(--font-data, monospace)", fontSize: 11 };
+  const vTicks = fitValueTicks(min, max, valueTicks, eqB - eqT);
+  const timeTickIndices = new Set(selectTimeTickIndices(Math.min(n, labels.length), plotR - plotL, timeTicks));
+  const timeLabel = timeTickFormatter(labels.slice(0, n), timeTickIndices);
+  const axFont = { ...AXIS_LABEL_STYLE, fontSize: 12, fontWeight: 500 };
+  const labelFont = AXIS_LABEL_STYLE;
 
   // drawdown subpane scale (drawdown values are <= 0)
   const ddMin = drawdown ? Math.min(...drawdown, 0) : 0;
@@ -104,62 +123,84 @@ export function EquityCurve({
   const yD = (v: number) => ddT + Math.abs(v) * ((ddB - ddT) / ddSpan);
   const hasDrawdown = !!(drawdown && drawdown.length > 0);
   const ddArea = hasDrawdown
-    ? `M${x(0).toFixed(1)},${yD(0).toFixed(1)} ${drawdown
-        .map((v, i) => `L${x(i).toFixed(1)},${yD(v).toFixed(1)}`)
-        .join(" ")} L${x(n - 1).toFixed(1)},${yD(0).toFixed(1)} Z`
+    ? `M${formatFixed(x(0), 1)},${formatFixed(yD(0), 1)} ${drawdown
+        .map((v, i) => `L${formatFixed(x(i), 1)},${formatFixed(yD(v), 1)}`)
+        .join(" ")} L${formatFixed(x(n - 1), 1)},${formatFixed(yD(0), 1)} Z`
     : "";
 
-  const legendText = { fontFamily: "var(--font-data, monospace)", fontSize: 11, color: "var(--text-secondary, #4E5258)" };
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+    <div className="financial-series">
       {showLegend && (
-        <div style={{ display: "flex", gap: 16, padding: "0 8px 8px", flexWrap: "wrap" }}>
+        <ul className="financial-series-key" aria-label="Series">
           {series.map((s, k) => (
-            <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 6, ...legendText }}>
-              <span style={{ width: 14, height: 0, borderTop: `2px ${s.dashed ? "dashed" : "solid"} ${s.color}` }} />
-              {s.label}
-            </span>
+            <li key={k}>
+              <svg aria-hidden="true" width="26" height="8">
+                <line x1="0" x2="26" y1="4" y2="4" stroke={s.color} strokeWidth="2" strokeDasharray={seriesPattern(s, k)} />
+              </svg>
+              <span className="min-w-0">{s.label}</span>
+            </li>
           ))}
           {drawdown && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, ...legendText }}>
+            <li>
               <span style={{ width: 14, height: 8, background: DRAWDOWN, opacity: 0.25 }} />
               drawdown
-            </span>
+            </li>
           )}
-        </div>
+        </ul>
       )}
-      <svg
+      <div ref={plotRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+      <ChartSvg
         viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        style={{ width: "100%", flex: 1, display: "block" }}
-        role="img"
-        aria-label="Equity performance curve"
+        style={{ width: "100%", flex: 1, minHeight: 0, display: "block" }}
+        ariaLabel={ariaLabel}
+        ariaDescription={ariaDescription}
+        accessibleData={accessibleData}
+        overlayHintId={inspection?.hintId}
+        overlay={
+          inspection ? primary?.points.map((_, index) => {
+            const halfSlot = (plotR - plotL) / denom / 2;
+            const left = Math.max(plotL, x(index) - halfSlot);
+            const right = Math.min(plotR, x(index) + halfSlot);
+            return <ChartEvidenceMark key={inspection.pointId(index)} inspection={inspection} index={index} geometry={{ x: left, y: eqT, width: right - left, height: ddB - eqT }} />;
+          }) : isChartInteractive(n, onCrosshairChange, onPointActivate) ? (
+            <ChartInteractionOverlay
+              x={plotL}
+              y={eqT}
+              width={plotR - plotL}
+              height={ddB - eqT}
+              count={n}
+              crosshairIndex={crosshairIndex}
+              onCrosshairChange={onCrosshairChange}
+              onPointActivate={onPointActivate}
+              ariaLabel={crosshairLabel}
+              valueText={crosshairIndex == null ? undefined : labels[crosshairIndex]}
+            />
+          ) : null
+        }
       >
         <rect x="0" y="0" width={W} height={H} fill={PLOT} />
         {/* value gridlines + labels */}
         {vTicks.map((v, k) => (
           <g key={k}>
             <line x1={plotL} x2={plotR} y1={y(v)} y2={y(v)} stroke={GRID} strokeWidth="0.8" opacity="0.65" />
-            <text x={plotR + 8} y={y(v) + 5} fill={AXIS} textAnchor="start" style={labelFont}>
+            <text x={plotL - 8} y={y(v) + 4} fill={AXIS} textAnchor="end" style={labelFont}>
               {valueFmt(v)}
             </text>
           </g>
         ))}
         {/* time labels */}
         {labels.map((lab, i) =>
-          i % tStep === 0 || i === n - 1 ? (
+          timeTickIndices.has(i) ? (
             <g key={"t" + i}>
               <line x1={x(i)} x2={x(i)} y1={eqT} y2={eqB} stroke={GRID} strokeWidth="0.8" opacity="0.55" />
-              <text x={x(i)} y={H - 8} fill={AXIS} textAnchor="middle" style={labelFont}>
-                {lab}
+              <text x={x(i)} y={H - 8} fill={AXIS} textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"} style={labelFont}>
+                {timeLabel(lab)}
               </text>
             </g>
           ) : null
         )}
-        <line x1={plotR} x2={plotR} y1={eqT} y2={ddB} stroke={BORDER} strokeWidth="1.2" />
-        <line x1={plotL - 1} x2={plotR} y1={eqB} y2={eqB} stroke={BORDER} strokeWidth="1.2" />
-        <line x1={plotL - 1} x2={plotL - 1} y1={eqT} y2={eqB} stroke={BORDER} strokeWidth="1" opacity="0.4" />
+        <line x1={plotL} x2={plotL} y1={eqT} y2={ddB} stroke={BORDER} strokeWidth="1.2" />
+        <line x1={plotL} x2={plotR} y1={eqB} y2={eqB} stroke={BORDER} strokeWidth="1.2" />
 
         {/* area fill for the primary series */}
         {fill && primary && primary.area !== false && <path d={area(primary.points)} fill={primary.color} opacity="0.10" />}
@@ -167,11 +208,12 @@ export function EquityCurve({
         {series.map((s, k) => (
           <path
             key={k}
+            data-series={s.label}
             d={line(s.points)}
             fill="none"
             stroke={s.color}
             strokeWidth={k === 0 ? 2 : 1.5}
-            strokeDasharray={s.dashed ? "5 4" : undefined}
+            strokeDasharray={seriesPattern(s, k)} strokeLinejoin="round"
           />
         ))}
 
@@ -180,19 +222,19 @@ export function EquityCurve({
           <g>
             <path d={ddArea} fill={DRAWDOWN} opacity="0.20" />
             <path
-              d={`M${x(0).toFixed(1)},${yD(drawdown[0]).toFixed(1)} ${drawdown
-                .map((v, i) => `L${x(i).toFixed(1)},${yD(v).toFixed(1)}`)
+              d={`M${formatFixed(x(0), 1)},${formatFixed(yD(drawdown[0]), 1)} ${drawdown
+                .map((v, i) => `L${formatFixed(x(i), 1)},${formatFixed(yD(v), 1)}`)
                 .join(" ")}`}
               fill="none"
               stroke={DRAWDOWN}
               strokeWidth="1.4"
             />
             <line x1={plotL - 1} x2={plotR} y1={yD(0)} y2={yD(0)} stroke={BORDER} strokeWidth="1" opacity="0.6" />
-            <text x={plotR + 8} y={yD(0) + 5} fill={AXIS} textAnchor="start" style={labelFont}>
+            <text x={plotL - 8} y={yD(0) + 4} fill={AXIS} textAnchor="end" style={labelFont}>
               0%
             </text>
-            <text x={plotR + 8} y={ddB} fill={AXIS} textAnchor="start" style={labelFont}>
-              {ddMin.toFixed(0)}%
+            <text x={plotL - 8} y={ddB} fill={AXIS} textAnchor="end" style={labelFont}>
+              {formatDecimal(ddMin, 0)}%
             </text>
           </g>
         )}
@@ -211,13 +253,13 @@ export function EquityCurve({
               opacity="0.8"
             />
             {series.map((s, k) => (
-              <circle key={k} cx={x(crosshairIndex)} cy={y(s.points[crosshairIndex])} r="4" fill={s.color} opacity="0.9" />
+              <circle key={k} cx={x(crosshairIndex)} cy={y(s.points[crosshairIndex])} r="4" fill={s.color} stroke={PLOT} strokeWidth="1.4" />
             ))}
-            <rect x={plotR + 2} y={y(primary.points[crosshairIndex]) - 10} width={axisR - 4} height="20" fill={CROSSHAIR} rx="2" opacity="0.95" />
+            <rect x={2} y={y(primary.points[crosshairIndex]) - 10} width={axisL - 6} height="20" fill="hsl(var(--foreground))" rx="2" />
             <text
-              x={plotR + axisR / 2}
+              x={(axisL - 2) / 2}
               y={y(primary.points[crosshairIndex]) + 5}
-              fill="#fff"
+              fill="hsl(var(--background))"
               textAnchor="middle"
               style={{ ...axFont, fontWeight: 600, fontSize: 13 }}
             >
@@ -225,20 +267,8 @@ export function EquityCurve({
             </text>
           </g>
         )}
-
-        {/* interaction overlay (crosshair + activation) */}
-        <ChartInteractionOverlay
-          x={plotL}
-          y={eqT}
-          width={plotR - plotL}
-          height={ddB - eqT}
-          count={n}
-          crosshairIndex={crosshairIndex}
-          onCrosshairChange={onCrosshairChange}
-          onPointActivate={onPointActivate}
-          ariaLabel="Move crosshair across equity points; activate to drill into the selected point"
-        />
-      </svg>
+      </ChartSvg>
+      </div>
     </div>
   );
 }

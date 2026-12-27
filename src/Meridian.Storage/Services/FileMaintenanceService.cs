@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
+using Meridian.Contracts.Integrity;
+using Meridian.Core.IO;
 using Meridian.Core.Logging;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Policies;
 using Serilog;
 
 namespace Meridian.Storage.Services;
@@ -16,13 +19,48 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
 {
     private readonly ILogger _log = LoggingSetup.ForContext<FileMaintenanceService>();
     private readonly StorageOptions _options;
+    private readonly RootedPathGuard _paths;
+    private readonly ResearchWorkingSetSealedPartitions _seals;
     private readonly ISourceRegistry? _sourceRegistry;
     private static readonly string[] DataExtensions = { ".jsonl", ".jsonl.gz", ".jsonl.zst", ".jsonl.lz4", ".jsonl.br", ".parquet" };
 
     public FileMaintenanceService(StorageOptions options, ISourceRegistry? sourceRegistry = null)
     {
         _options = options;
+        _paths = new RootedPathGuard(options.RootPath);
+        _seals = new ResearchWorkingSetSealedPartitions(options);
         _sourceRegistry = sourceRegistry;
+    }
+
+    // Take after all writer leases and keep through publication and retirement. Sealing uses
+    // this same root lease from selection through manifest publication.
+    private async Task<FileStream> EnterUnsealedAsync(IEnumerable<string> paths, CancellationToken ct)
+    {
+        var lease = await MarketDataEvidenceLock.EnterAsync(_paths.RootPath, ct).ConfigureAwait(false);
+        try
+        {
+            var snapshot = await _seals.ReadFreshAsync(ct).ConfigureAwait(false);
+            foreach (var path in paths)
+            {
+                _paths.EnsurePath(path);
+                EnsureUnsealed(snapshot, path);
+            }
+            return lease;
+        }
+        catch
+        {
+            await lease.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private void EnsureUnsealed(ResearchWorkingSetSealedPartitionSnapshot snapshot, string path)
+    {
+        if (!snapshot.IsComplete)
+            throw new InvalidDataException("Cannot establish research seals because working-set evidence is incomplete.");
+        var relative = Path.GetRelativePath(_paths.RootPath, path).Replace('\\', '/');
+        if (snapshot.SealedBy.TryGetValue(relative, out var ids))
+            throw new IOException($"Partition '{relative}' is sealed by active research working set(s) {string.Join(", ", ids)}.");
     }
 
     public async Task<HealthReport> RunHealthCheckAsync(HealthCheckOptions options, CancellationToken ct = default)
@@ -41,7 +79,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             if (!Directory.Exists(path))
                 continue;
 
-            var files = Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+            var files = MarketDataMaintenanceFiles.Enumerate(_options, path, includeOpenMerges: true)
                 .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
                 .Select(f => new FileInfo(f))
                 .ToList();
@@ -240,12 +278,24 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
         long bytesBefore = 0;
         long bytesAfter = 0;
 
-        var cutoffDate = DateTime.UtcNow - options.MaxFileAge;
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.MaxFileAge < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxFileAge must not be negative.");
+        if (options.MaxFilesPerMerge < 2)
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxFilesPerMerge must be at least two.");
+        var now = DateTimeOffset.UtcNow;
+        var cutoffDate = now.UtcDateTime - options.MaxFileAge;
+        var policy = new JsonlStoragePolicy(_options);
+
+        // Finish merges an earlier run left half done before looking for new ones. Files of a merge
+        // that still cannot be finished stay out of the scan below.
+        if (!options.DryRun)
+            filesDeleted += await FinishInterruptedMergesAsync(errors, ct).ConfigureAwait(false);
 
         // Find small files eligible for merging. Only plain .jsonl files qualify: merging is a
         // text concatenation, and running it over compressed (.gz/.zst/.lz4) or parquet files
         // corrupted their bytes irreversibly before the originals were deleted.
-        var allSmallDataFiles = Directory.EnumerateFiles(_options.RootPath, "*", SearchOption.AllDirectories)
+        var allSmallDataFiles = MarketDataMaintenanceFiles.Enumerate(_options, _options.RootPath)
             .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
             .Select(f => new FileInfo(f))
             .Where(f => f.Length < options.MinFileSizeBytes && f.LastWriteTimeUtc < cutoffDate)
@@ -253,6 +303,10 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
 
         var smallFiles = allSmallDataFiles
             .Where(f => f.FullName.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+            // An old filesystem timestamp cannot prove that an event-time partition is closed.
+            // Unknown/nonpartitioned paths stay untouched rather than guessing their identity.
+            .Where(f => policy.TryParsePath(f.FullName) is { Date: { } start } &&
+                        DefragPartitionEnd(start) is { } end && end <= now)
             .OrderBy(f => f.DirectoryName)
             .ThenBy(f => f.Name)
             .ToList();
@@ -265,9 +319,10 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
                 excludedCount);
         }
 
-        // Group files by directory for merging
+        // A directory can hold unrelated symbols, types, providers and event-time periods
+        // (especially under Flat). Merge only fragments of the exact same partition.
         var groups = smallFiles
-            .GroupBy(f => f.DirectoryName)
+            .GroupBy(f => (f.DirectoryName, Metadata: policy.TryParsePath(f.FullName)))
             .Where(g => g.Count() >= 2);
 
         if (options.DryRun)
@@ -278,9 +333,20 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             long plannedBytes = 0;
             var plannedFiles = 0;
             var plannedGroups = 0;
+            var seals = await _seals.ReadFreshAsync(ct).ConfigureAwait(false);
             foreach (var group in groups)
             {
                 var candidates = group.Take(options.MaxFilesPerMerge).ToList();
+                try
+                {
+                    foreach (var file in candidates)
+                        EnsureUnsealed(seals, file.FullName);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException)
+                {
+                    errors.Add(ex.Message);
+                    continue;
+                }
                 plannedFiles += candidates.Count;
                 plannedBytes += candidates.Sum(f => f.Length);
                 plannedGroups++;
@@ -300,7 +366,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
                 MergeGroupsAttempted: plannedGroups,
                 MergeGroupsSucceeded: 0,
                 FilesDeleted: 0,
-                Errors: []
+                Errors: errors
             );
         }
 
@@ -314,52 +380,36 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             mergeGroupsAttempted++;
             var groupErrorCount = errors.Count;
 
+            var leases = new List<IDisposable>();
             try
             {
-                var mergedPath = await MergeFilesAsync(filesToMerge, options, ct);
-                if (!string.IsNullOrEmpty(mergedPath))
+                // Hold both writer fences until every source has been retired. Checking once
+                // without holding the leases leaves a check/open/delete race with appenders.
+                foreach (var file in filesToMerge)
                 {
-                    var mergedInfo = new FileInfo(mergedPath);
-                    bytesAfter += mergedInfo.Length;
-                    filesCreated++;
+                    EnterMergeSource(file.FullName, leases);
+                    RequireUnchangedSource(file.FullName, (file.Length, file.LastWriteTimeUtc));
+                }
+                await using var evidence = await EnterUnsealedAsync(filesToMerge.Select(file => file.FullName), ct).ConfigureAwait(false);
+                var (plan, planPath) = await PublishMergeAsync(filesToMerge, ct).ConfigureAwait(false);
+                filesCreated++;
+                bytesAfter += plan.Merged.Length;
 
-                    if (!options.PreserveOriginals)
-                    {
-                        foreach (var file in filesToMerge)
-                        {
-                            var sourceLength = file.Length;
-                            try
-                            {
-                                file.Delete();
-                                filesDeleted++;
-                            }
-                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                            {
-                                // A source file survived the merge. It must be surfaced: on replay the
-                                // merged file and the undeleted original both contribute the same
-                                // events, producing duplicates. Log it rather than swallowing it.
-                                errors.Add($"Failed to delete merged-source file '{file.FullName}': {ex.Message}");
-                                bytesAfter += sourceLength;
-                                _log.Warning(
-                                    ex,
-                                    "Failed to delete merged-source file {FilePath} after defragmentation; duplicate events may appear on replay",
-                                    file.FullName);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        bytesAfter += filesToMerge.Sum(file => file.Length);
-                    }
-
-                    if (errors.Count == groupErrorCount)
-                        mergeGroupsSucceeded++;
+                if (options.PreserveOriginals)
+                {
+                    // The caller asked for both copies, so no later run may retire the originals.
+                    DeleteMergePlan(planPath);
+                    bytesAfter += filesToMerge.Sum(file => file.Length);
                 }
                 else
                 {
-                    errors.Add($"Defragmentation produced no merged file for a group of {filesToMerge.Count} files.");
-                    bytesAfter += filesToMerge.Sum(file => file.Length);
+                    var retired = await RetireMergedSourcesAsync(plan, planPath, errors, ct).ConfigureAwait(false);
+                    filesDeleted += retired.FilesDeleted;
+                    bytesAfter += retired.SurvivingBytes;
                 }
+
+                if (errors.Count == groupErrorCount)
+                    mergeGroupsSucceeded++;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -371,6 +421,11 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
                 errors.Add($"Defragmentation failed for a group of {filesToMerge.Count} files: {ex.Message}");
                 _log.Warning(ex, "Defragmentation failed for a file group of {FileCount} files; skipping the group", filesToMerge.Count);
                 bytesAfter += filesToMerge.Sum(f => f.Length);
+            }
+            finally
+            {
+                for (var i = leases.Count - 1; i >= 0; i--)
+                    leases[i].Dispose();
             }
         }
 
@@ -392,7 +447,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
     {
         var orphans = new List<OrphanedFile>();
 
-        var allFiles = Directory.EnumerateFiles(_options.RootPath, "*", SearchOption.AllDirectories)
+        var allFiles = MarketDataMaintenanceFiles.Enumerate(_options, _options.RootPath, includeTemporary: true, includeOpenMerges: true)
             .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
@@ -573,8 +628,15 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
 
     private string? DetermineOrphanReason(string filePath)
     {
-        // Extract symbol from path
-        var parts = filePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        // Only names inside the data root are meaningful; an ancestor such as
+        // /backups/_temp-volume/data must never turn the whole store into orphans.
+        var relative = Path.GetRelativePath(Path.GetFullPath(_options.RootPath), Path.GetFullPath(filePath));
+        if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            return null;
+        var parts = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        // Quarantine is retained recovery evidence, even beneath a temporary directory.
+        if (parts.Any(part => part.StartsWith("_quarantine", StringComparison.OrdinalIgnoreCase)))
+            return null;
 
         // Look for known orphan patterns
         foreach (var part in parts)
@@ -585,8 +647,6 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             if (part.StartsWith("_temp", StringComparison.OrdinalIgnoreCase))
                 return "temporary_file";
 
-            if (part.StartsWith("_quarantine", StringComparison.OrdinalIgnoreCase))
-                return "quarantined_file";
         }
 
         return null;
@@ -594,10 +654,8 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
 
     private async Task<string> ComputeChecksumAsync(string filePath, CancellationToken ct)
     {
-        using var sha256 = SHA256.Create();
         await using var stream = File.OpenRead(filePath);
-        var hash = await sha256.ComputeHashAsync(stream, ct);
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        return await Sha256Digest.ComputeAsync(stream, ct);
     }
 
     private static bool MatchesScope(HealthIssue issue, RepairOptions options)
@@ -634,6 +692,18 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             throw new NotSupportedException(
                 $"TruncateCorrupted repair only supports plain .jsonl files; '{Path.GetFileName(filePath)}' must be repaired by re-ingest or restore.");
         }
+
+        // A file a sink still has open (typically today's file with a half-written last line)
+        // must not be rewritten: the atomic rename would leave the sink appending to the
+        // replaced inode, silently losing the rest of the day's events. Hold both writer fences
+        // across both passes and the rename, in the same order Defrag and compression take them.
+        if (!JsonlWriteFence.TryEnterExclusive(filePath, out var fence))
+            throw new IOException($"Refusing to repair a file that is open for writing: {filePath}");
+        using var fenceLease = fence;
+        if (!JsonlWriterLock.TryAcquireExclusive(filePath, out var writerLock))
+            throw new IOException($"Refusing to repair a file another process has open for writing: {filePath}");
+        using var writerLease = writerLock;
+        await using var evidence = await EnterUnsealedAsync([filePath], ct).ConfigureAwait(false);
 
         // Pass 1: stream the file, buffering only the rejected lines (bounded by corruption
         // volume) so multi-GB day files are never loaded whole into memory.
@@ -672,7 +742,9 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             await writer.FlushAsync(ct);
             stream.Flush(flushToDisk: true);
         }
-        await AtomicFileWriter.SyncDirectoryAsync(Path.GetDirectoryName(quarantinePath)!, CancellationToken.None);
+        // Strict: pass 2 drops the rejected lines from the source, so the quarantine must be durable
+        // first. On a throw the source is untouched; a retry writes a fresh quarantine file.
+        await AtomicFileWriter.SyncDirectoryOrThrowAsync(Path.GetDirectoryName(quarantinePath)!, CancellationToken.None);
         recoveryCopies.Add(quarantinePath);
 
         // Pass 2: stream the salvaged content into the atomic temp file. The source is re-read
@@ -722,36 +794,19 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
         return string.Equals(expected, await ComputeChecksumAsync(filePath, ct), StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task<string?> MergeFilesAsync(List<FileInfo> files, DefragOptions options, CancellationToken ct)
+    private DateTimeOffset? DefragPartitionEnd(DateTimeOffset start)
     {
-        if (files.Count == 0)
-            return null;
-
-        // Defense in depth behind DefragmentAsync's candidate filter: text concatenation is only
-        // valid for plain .jsonl files, and the originals are deleted after a merge.
-        var nonJsonl = files.FirstOrDefault(f => !f.FullName.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase));
-        if (nonJsonl is not null)
+        // The parser knows which path segment owns the partition. A provider, symbol or
+        // prefix may also contain dates; heuristic scanning of the full path is unsafe here.
+        if (_options.NamingConvention == FileNamingConvention.Canonical)
+            return start.AddDays(1);
+        return _options.DatePartition switch
         {
-            throw new NotSupportedException(
-                $"Refusing to merge '{nonJsonl.Name}': only plain .jsonl files can be text-merged without corruption.");
-        }
-
-        var directory = files[0].DirectoryName!;
-        var extension = files[0].Extension;
-        var mergedPath = Path.Combine(directory, $"merged_{DateTime.UtcNow:yyyyMMdd_HHmmss}{extension}");
-
-        await AtomicFileWriter.WriteAsync(mergedPath, async writer =>
-        {
-            foreach (var file in files)
-            {
-                var content = await File.ReadAllTextAsync(file.FullName, ct);
-                await writer.WriteAsync(content);
-                if (!content.EndsWith('\n'))
-                    await writer.WriteLineAsync();
-            }
-        }, ct);
-
-        return mergedPath;
+            DatePartition.Hourly => start.AddHours(1),
+            DatePartition.Daily => start.AddDays(1),
+            DatePartition.Monthly => start.AddMonths(1),
+            _ => null
+        };
     }
 }
 
@@ -885,6 +940,8 @@ public sealed record DefragOptions(
     bool DryRun = false
 )
 {
+    public TimeSpan MaxFileAge { get; init; } = MaxFileAge == default ? TimeSpan.FromDays(1) : MaxFileAge;
+
     public DefragOptions() : this(1_048_576) { }
 }
 

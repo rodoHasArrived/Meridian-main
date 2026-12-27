@@ -52,12 +52,23 @@ public static partial class ProviderServiceExtensions
     /// <param name="serviceProvider">The built service provider.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The provider creation result.</returns>
-    public static Task<ProviderCreationResult> InitializeProvidersAsync(
+    public static async Task<ProviderCreationResult> InitializeProvidersAsync(
         this IServiceProvider serviceProvider,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var registry = serviceProvider.GetRequiredService<ProviderRegistry>();
+
+        // Read provider credentials asynchronously, then resolve the registry inside the prepared
+        // scope. The registry is built by a dependency-injection factory, which cannot await; with
+        // the credentials already in hand its construction does no storage I/O.
+        var prepared = await serviceProvider.GetRequiredService<ProviderFactory>()
+            .PrepareCredentialsAsync(ct).ConfigureAwait(false);
+        ProviderRegistry registry;
+        using (prepared.Activate())
+        {
+            registry = serviceProvider.GetRequiredService<ProviderRegistry>();
+        }
+
         // Resolving the registry initializes it once. Repeated startup calls must not construct
         // and discard additional adapters with their own clients, timers, or connections.
         var result = new ProviderCreationResult();
@@ -65,7 +76,99 @@ public static partial class ProviderServiceExtensions
             .Select(provider => ProviderIdentity.NormalizeId(provider.ProviderId)));
         result.SymbolSearchProviders.AddRange(registry.GetProviders<ISymbolSearchProvider>()
             .Select(provider => ProviderIdentity.NormalizeId(provider.ProviderId)));
-        return Task.FromResult(result);
+        return result;
+    }
+
+    /// <summary>
+    /// Builds the provider graph a long-running host will use, with its credentials read ahead:
+    /// the registry, the lazily constructed capability objects behind it (brokerage gateways,
+    /// options chains, corporate actions), and the options-chain candidate list. Each of these
+    /// is otherwise built by a dependency-injection factory on first use, which cannot await and
+    /// has to wait on credential storage. After this returns they exist, so first use reads
+    /// nothing.
+    /// </summary>
+    /// <remarks>
+    /// Never fails the host: a host without provider services does nothing, and a capability
+    /// that cannot be constructed is logged and left to fail where it is used, as before.
+    /// </remarks>
+    public static async Task WarmProvidersAsync(
+        this IServiceProvider serviceProvider,
+        ILogger? log = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(serviceProvider);
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            if (serviceProvider.GetService<ProviderFactory>() is not { } factory)
+                return;
+
+            var prepared = await factory.PrepareCredentialsAsync(ct).ConfigureAwait(false);
+            using (prepared.Activate())
+            {
+                var registry = serviceProvider.GetRequiredService<ProviderRegistry>();
+                foreach (var (providerId, contract, error) in registry.ResolveRegisteredCapabilities())
+                {
+                    log?.Debug(error, "Provider {Provider} capability {Capability} is not constructible at startup",
+                        providerId, contract.Name);
+                }
+
+                try
+                {
+                    _ = serviceProvider.GetService<IEnumerable<IOptionsChainProvider>>();
+                }
+                catch (Exception ex)
+                {
+                    log?.Debug(ex, "Options-chain providers are not constructible at startup");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log?.Warning(ex, "Provider warm-up failed; providers will be constructed on first use");
+        }
+    }
+
+    /// <summary>
+    /// Registers all backfill providers, reading their credentials without blocking.
+    /// </summary>
+    public static async Task<IReadOnlyList<IHistoricalDataProvider>> RegisterBackfillProvidersAsync(
+        this ProviderRegistry registry,
+        AppConfig config,
+        IProviderCredentialResolver credentialResolver,
+        ILogger? log = null,
+        CancellationToken ct = default)
+    {
+        var factory = new ProviderFactory(config, credentialResolver, log);
+        var providers = await factory.CreateBackfillProvidersAsync(ct).ConfigureAwait(false);
+
+        foreach (var provider in providers)
+        {
+            registry.Register(provider);
+        }
+
+        return providers;
+    }
+
+    /// <summary>
+    /// Registers all symbol search providers, reading their credentials without blocking.
+    /// </summary>
+    public static async Task<IReadOnlyList<ISymbolSearchProvider>> RegisterSymbolSearchProvidersAsync(
+        this ProviderRegistry registry,
+        AppConfig config,
+        IProviderCredentialResolver credentialResolver,
+        ILogger? log = null,
+        CancellationToken ct = default)
+    {
+        var factory = new ProviderFactory(config, credentialResolver, log);
+        var providers = await factory.CreateSymbolSearchProvidersAsync(ct).ConfigureAwait(false);
+
+        foreach (var provider in providers)
+        {
+            registry.Register(provider);
+        }
+
+        return providers;
     }
 
     /// <summary>
@@ -207,60 +310,5 @@ public static partial class ProviderServiceExtensions
         registry.Register(composite);
 
         return composite;
-    }
-}
-
-/// <summary>
-/// Provider availability summary for monitoring and diagnostics.
-/// </summary>
-public sealed record ProviderAvailabilitySummary
-{
-    public required int TotalProviders { get; init; }
-    public required int AvailableProviders { get; init; }
-    public required int StreamingAvailable { get; init; }
-    public required int BackfillAvailable { get; init; }
-    public required int SymbolSearchAvailable { get; init; }
-    public required IReadOnlyDictionary<string, bool> ProviderStatus { get; init; }
-
-    public bool HasStreamingCapability => StreamingAvailable > 0;
-    public bool HasBackfillCapability => BackfillAvailable > 0;
-    public bool HasSymbolSearchCapability => SymbolSearchAvailable > 0;
-    public double AvailabilityRate => TotalProviders > 0 ? (double)AvailableProviders / TotalProviders : 0;
-}
-
-/// <summary>
-/// Extension methods for provider availability checking.
-/// </summary>
-public static class ProviderAvailabilityExtensions
-{
-    /// <summary>
-    /// Gets a comprehensive availability summary for all registered providers.
-    /// </summary>
-    /// <param name="registry">The provider registry.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Availability summary.</returns>
-    public static async Task<ProviderAvailabilitySummary> GetAvailabilitySummaryAsync(
-        this ProviderRegistry registry,
-        CancellationToken ct = default)
-    {
-        var streamingStatus = await registry.GetProviderAvailabilityAsync<IMarketDataClient>(ct);
-        var backfillStatus = await registry.GetProviderAvailabilityAsync<IHistoricalDataProvider>(ct);
-        var searchStatus = await registry.GetProviderAvailabilityAsync<ISymbolSearchProvider>(ct);
-
-        var allStatus = streamingStatus
-            .Concat(backfillStatus)
-            .Concat(searchStatus)
-            .GroupBy(x => ProviderIdentity.NormalizeId(x.Key), StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.All(status => status.Value), StringComparer.Ordinal);
-
-        return new ProviderAvailabilitySummary
-        {
-            TotalProviders = allStatus.Count,
-            AvailableProviders = allStatus.Count(x => x.Value),
-            StreamingAvailable = streamingStatus.Count(x => x.Value),
-            BackfillAvailable = backfillStatus.Count(x => x.Value),
-            SymbolSearchAvailable = searchStatus.Count(x => x.Value),
-            ProviderStatus = allStatus
-        };
     }
 }

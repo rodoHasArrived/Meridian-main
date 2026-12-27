@@ -51,6 +51,43 @@ public sealed class NavAttributionServiceTests
     }
 
     [Fact]
+    public async Task AttributeAsync_WhenCancelledDuringSecurityLookup_ThrowsInsteadOfReturningUnclassifiedNav()
+    {
+        using var cts = new CancellationTokenSource();
+        var securityMaster = Substitute.For<SecurityMasterQueryService>();
+        securityMaster
+            .GetByIdentifierAsync(default, default!, default, default, default)
+            .ReturnsForAnyArgs<Task<Meridian.Contracts.SecurityMaster.SecurityDetailDto?>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+        var service = new NavAttributionService(securityMaster);
+        var fund = BuildFundWithMixedAccountTypes();
+
+        var act = () => service.AttributeAsync(new NavAttributionRequest("fund-nav", AsOf, fund), cts.Token);
+
+        // A failed lookup still degrades to "unknown security"; a cancelled one must not finish the report.
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task AttributeAsync_WhenSecurityLookupFails_StillCompletesWithUnknownSecurity()
+    {
+        var securityMaster = Substitute.For<SecurityMasterQueryService>();
+        securityMaster
+            .GetByIdentifierAsync(default, default!, default, default, default)
+            .ReturnsForAnyArgs<Task<Meridian.Contracts.SecurityMaster.SecurityDetailDto?>>(_ =>
+                throw new InvalidOperationException("security master unavailable"));
+        var service = new NavAttributionService(securityMaster);
+        var fund = BuildFundWithMixedAccountTypes();
+
+        var result = await service.AttributeAsync(new NavAttributionRequest("fund-nav", AsOf, fund));
+
+        result.Consolidated.TotalNav.Should().Be(1100m);
+    }
+
+    [Fact]
     public async Task AttributeAsync_TotalNav_IsAssetsMinusLiabilities()
     {
         var service = CreateService();
@@ -109,4 +146,37 @@ public sealed class NavAttributionServiceTests
 
         result.Consolidated.TotalNav.Should().Be(-250m);
     }
+
+    [Fact]
+    public async Task AttributeAsync_AccountKeyedBySecurityId_IgnoresWhoHoldsTheTickerNow()
+    {
+        var held = Guid.NewGuid();
+        var unknown = Guid.NewGuid();
+        var securityMaster = Substitute.For<SecurityMasterQueryService>();
+        securityMaster.GetByIdAsync(held, Arg.Any<CancellationToken>()).Returns(Detail(held, "Old Corp bond", "Bond"));
+        securityMaster.GetByIdentifierAsync(default, default!, default, default, default)
+            .ReturnsForAnyArgs(Detail(Guid.NewGuid(), "New Corp equity", "Equity"));
+        var fund = new FundLedgerBook("fund-nav");
+        fund.FundLedger.PostLines(PostedAt, "purchases", new[]
+        {
+            (new LedgerAccount("Securities", LedgerAccountType.Asset, "REUSED", SecurityId: held), 500m, 0m),
+            (new LedgerAccount("Securities", LedgerAccountType.Asset, "REUSED", SecurityId: unknown), 200m, 0m),
+            (new LedgerAccount("Investor Capital", LedgerAccountType.Equity), 0m, 700m),
+        });
+
+        var result = await new NavAttributionService(securityMaster).AttributeAsync(new NavAttributionRequest("fund-nav", AsOf, fund));
+
+        result.Consolidated.ByAssetClass.Should().BeEquivalentTo(new Dictionary<string, decimal>
+        {
+            ["Bond"] = 500m,
+            ["Unclassified"] = 200m
+        }, "a SecurityId that cannot be read is unknown, not whatever the ticker names today");
+        result.Consolidated.Components.Should().ContainSingle(component => component.SecurityId == held)
+            .Which.DisplayName.Should().Be("Old Corp bond");
+    }
+
+    private static Meridian.Contracts.SecurityMaster.SecurityDetailDto Detail(Guid securityId, string name, string assetClass)
+        => new(securityId, assetClass, Meridian.Contracts.SecurityMaster.SecurityStatusDto.Active, name, "USD",
+            System.Text.Json.JsonSerializer.SerializeToElement(new { }), System.Text.Json.JsonSerializer.SerializeToElement(new { }),
+            [], [], 1, PostedAt, null);
 }

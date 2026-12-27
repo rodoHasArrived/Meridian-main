@@ -185,7 +185,6 @@ public static class PostgresTenantCutoverInspector
     private static bool SameTenant(string? first, string? second)
         => Normalize(first) is { } owner && Normalize(second) is { } expected && string.Equals(owner, expected, StringComparison.OrdinalIgnoreCase);
     private static string Schema(string schema)
-        => !string.IsNullOrWhiteSpace(schema) && (char.IsAsciiLetter(schema[0]) || schema[0] == '_') &&
-           schema.All(character => char.IsAsciiLetterOrDigit(character) || character == '_')
+        => PostgresIdentifier.IsValid(schema)
             ? schema.ToLowerInvariant() : throw new ArgumentException("A schema must be a PostgreSQL identifier.", nameof(schema));
 }

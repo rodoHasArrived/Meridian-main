@@ -17,6 +17,8 @@ internal sealed class BrokerOrderSweep(
     private readonly OrderBrokerIdentityIndex _brokerIdentities = brokerIdentities;
     private readonly OrderExecutionAudit _executionAudit = executionAudit;
     private readonly ILogger _logger = logger;
+    internal const string UnconfirmedCancellation =
+        "Cancellation could not be confirmed. Check the order and any fills at the broker before retrying.";
 
     /// <summary>
     /// Snapshots the broker's own open-order book and returns the orders the in-memory sweep will
@@ -48,7 +50,7 @@ internal sealed class BrokerOrderSweep(
         try
         {
             brokerOpenOrders = await brokerage.GetOpenOrdersAsync(ct).ConfigureAwait(false)
-                ?? Array.Empty<BrokerOrder>();
+                ?? throw new InvalidOperationException("The broker did not return an open-order book.");
         }
         catch (Exception exception)
         {
@@ -85,10 +87,7 @@ internal sealed class BrokerOrderSweep(
             // Defensive: GetOpenOrdersAsync should already return only working orders, but a
             // terminal row slipping through would make the sweep report a failure over an order
             // that cannot fill.
-            .Where(static order => order.Status is OrderStatus.PendingNew
-                or OrderStatus.Accepted
-                or OrderStatus.PartiallyFilled
-                or OrderStatus.PendingCancel)
+            .Where(static order => OrderStatusFacts.IsWorking(order.Status))
             .DistinctBy(static order => order.OrderId, StringComparer.Ordinal)
             .ToList();
 
@@ -127,13 +126,23 @@ internal sealed class BrokerOrderSweep(
     /// report when the cancellation did not take. Goes straight to the gateway because there is no
     /// tracked <see cref="OrderState"/> for the ordinary cancel path to update.
     /// </summary>
-    internal async Task<KillSwitchSweepFailure?> CancelResidualOrderAsync(BrokerOrder order, CancellationToken ct)
+    internal async Task<KillSwitchSweepFailure?> CancelResidualOrderAsync(
+        BrokerOrder order,
+        CancellationToken ct,
+        OrderSubmissionAuthority? authority = null) =>
+        (await CancelResidualOrderWithEvidenceAsync(order, ct, authority).ConfigureAwait(false)).Failure;
+
+    internal async Task<BrokerOrderCancellationEvidence> CancelResidualOrderWithEvidenceAsync(
+        BrokerOrder order,
+        CancellationToken ct,
+        OrderSubmissionAuthority? authority = null,
+        string? cancelAllIncidentId = null)
     {
         KillSwitchSweepFailure? failure;
         ExecutionReport? report = null;
         try
         {
-            report = await CancelAtGatewayAsync(
+            report = await _gateway.CancelByIdentifierAsync(
                 new OrderCancellationIdentifier(
                     order.OrderId,
                     OrderCancellationIdentifierKind.BrokerOrderId),
@@ -147,7 +156,9 @@ internal sealed class BrokerOrderSweep(
         }
         catch (Exception exception)
         {
-            failure = new KillSwitchSweepFailure(order.OrderId, order.Symbol, exception.Message);
+            _logger.LogError(exception, "Cancel-all could not confirm broker-only order {OrderId}",
+                LogSanitizer.Sanitize(order.OrderId));
+            failure = new KillSwitchSweepFailure(order.OrderId, order.Symbol, UnconfirmedCancellation);
         }
 
         // Evidence, not control flow: an audit write that throws must not convert a confirmed
@@ -163,7 +174,9 @@ internal sealed class BrokerOrderSweep(
                 message: failure is null
                     ? "Cancel-all cancelled a broker-side order the in-memory book did not track."
                     : failure.Value.Reason,
-                ct: ct).ConfigureAwait(false);
+                ct: ct,
+                authority: authority,
+                cancelAllIncidentId: cancelAllIncidentId).ConfigureAwait(false);
         }
         catch (Exception auditException)
         {
@@ -173,7 +186,7 @@ internal sealed class BrokerOrderSweep(
                 LogSanitizer.Sanitize(order.OrderId));
         }
 
-        return failure;
+        return new(failure, report);
     }
 
     internal async Task<(IReadOnlyList<BrokerOrder> WorkingOrders, string? EnumerationError)>
@@ -187,13 +200,10 @@ internal sealed class BrokerOrderSweep(
         try
         {
             var brokerOrders = await brokerage.GetOpenOrdersAsync(ct).ConfigureAwait(false)
-                ?? Array.Empty<BrokerOrder>();
+                ?? throw new InvalidOperationException("The broker did not return an open-order book.");
             return (
                 brokerOrders
-                    .Where(static order => order.Status is OrderStatus.PendingNew
-                        or OrderStatus.Accepted
-                        or OrderStatus.PartiallyFilled
-                        or OrderStatus.PendingCancel)
+                    .Where(static order => OrderStatusFacts.IsWorking(order.Status))
                     .DistinctBy(static order => order.OrderId, StringComparer.Ordinal)
                     .ToList(),
                 null);
@@ -206,11 +216,6 @@ internal sealed class BrokerOrderSweep(
             return (Array.Empty<BrokerOrder>(), exception.Message);
         }
     }
-
-    private Task<ExecutionReport> CancelAtGatewayAsync(
-        OrderCancellationIdentifier identifier,
-        CancellationToken ct) =>
-        _gateway is IExplicitOrderCancellationGateway explicitCancellationGateway
-            ? explicitCancellationGateway.CancelOrderAsync(identifier, ct)
-            : _gateway.CancelOrderAsync(identifier.Value, ct);
 }
+
+internal sealed record BrokerOrderCancellationEvidence(KillSwitchSweepFailure? Failure, ExecutionReport? Report);

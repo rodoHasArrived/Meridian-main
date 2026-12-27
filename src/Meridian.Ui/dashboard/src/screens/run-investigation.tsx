@@ -1,3 +1,5 @@
+import type { RunPortfolioDrillInSummary } from "@/types/run-portfolio-drill-in";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -8,7 +10,7 @@ import { getRunPortfolioDrillIn, getRunReviewPacket } from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
 import { researchPath, runContext } from "@/lib/run-context";
 import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
-import type { EquityCurveSummary, RunPortfolioDrillInSummary, StrategyRunReviewPacket } from "@/types";
+import type { EquityCurveSummary, StrategyRunReviewPacket } from "@/types";
 import "./run-investigation.css";
 
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
@@ -59,7 +61,7 @@ export function RunInvestigation({ runId, chart: Chart }: { runId: string; chart
   const portfolio = result?.portfolio;
   return <section className="run-investigation space-y-4" aria-label="Run investigation">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <Link to={researchPath(params)}>← {params.has("comparisonRunId") ? "Return to comparison" : "Return to runs"}</Link>
+      <Link to={researchPath(params)}>← {params.has("compare") || params.has("comparisonRunId") ? "Return to comparison" : "Return to runs"}</Link>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => retry(revision + 1)}>{busy ? "Loading evidence…" : failure || result?.failedSections?.length ? "Retry evidence" : "Refresh evidence"}</Button>
     </div>
     {failure && <p role="alert">{failure}</p>}
@@ -151,14 +153,17 @@ function Activity({ result, symbol, fillId, update }: {
         </select>
       </div>
       <p className="my-2 text-muted-foreground">Total P&L combines realized and unrealized amounts. Costs are shown separately. Select a symbol to narrow positions and fills.</p>
-      {rows.length ? <div className="overflow-auto"><table aria-label="Symbol attribution">
-        <thead><tr>{["Symbol", "Contribution", "Total P&L", "Realized", "Unrealized", "Commissions", "Margin interest"].map(label => <th key={label}>{label}</th>)}</tr></thead>
-        <tbody>{rows.map(row => <tr key={row.symbol} data-active={symbol === row.symbol}>
-          <td><button aria-pressed={symbol === row.symbol} onClick={() => choose(row.symbol)}>{row.symbol}</button></td>
-          <td><div className="impact" aria-hidden="true"><i className={row.totalPnl < 0 ? "loss" : "gain"} style={{width: (max ? Math.abs(row.totalPnl) / max * 50 : 0) + "%"}} /></div></td>
-          {[row.totalPnl, row.realizedPnl, row.unrealizedPnl, row.commissions, row.marginInterestAllocated].map((v,i) => <td key={i}>{amount(v)}</td>)}
-        </tr>)}</tbody>
-      </table></div> : <p role="status">{result.attribution ? "No symbol contributions retained." : "Attribution unavailable."}</p>}
+      {rows.length ? <DenseDataTable rows={rows} getRowId={row => row.symbol} selectedRowId={symbol}
+        ariaLabel="Symbol attribution" emptyText="No symbol contributions retained."
+        columns={[
+          { id: "symbol", label: "Symbol", render: row => <button aria-pressed={symbol === row.symbol} onClick={() => choose(row.symbol)}>{row.symbol}</button> },
+          { id: "impact", label: "Contribution", render: row => <div className="impact" aria-hidden="true"><i className={row.totalPnl < 0 ? "loss" : "gain"} style={{width: (max ? Math.abs(row.totalPnl) / max * 50 : 0) + "%"}} /></div> },
+          { id: "total", label: "Total P&L", render: row => amount(row.totalPnl) },
+          { id: "realized", label: "Realized", render: row => amount(row.realizedPnl) },
+          { id: "unrealized", label: "Unrealized", render: row => amount(row.unrealizedPnl) },
+          { id: "commission", label: "Commissions", render: row => amount(row.commissions) },
+          { id: "interest", label: "Margin interest", render: row => amount(row.marginInterestAllocated) }
+        ]} /> : <p role="status">{result.attribution ? "No symbol contributions retained." : "Attribution unavailable."}</p>}
     </section>
     <section className="panel-surface space-y-3 p-4">
       <div className="flex items-center justify-between"><h2 aria-live="polite">{symbol ?? "All symbols"} · Positions and fills</h2>
@@ -170,17 +175,20 @@ function Activity({ result, symbol, fillId, update }: {
       <Input aria-label="Search fills" placeholder="Find symbol, account, order or fill" value={filter} onChange={e => { setFilter(e.target.value); setPage(0); }} />
       {fillId && (selected ? <p role="status">Fill {selected.fillId} · Order {selected.orderId} · Account {selected.accountId ?? "unavailable"} · {timestamp(selected.filledAt)}</p>
         : <p role="alert">Selected fill unavailable for this scope.</p>)}
-      {matches.length ? <><div className="overflow-auto"><table aria-label="Execution fills">
-        <thead><tr>{["Filled at", "Symbol", "Quantity", "Price", "Commission", "Order"].map(label => <th key={label}>{label}</th>)}</tr></thead>
-        <tbody>{matches.slice(current*20, current*20+20).map(f => <tr key={f.fillId} data-active={f.fillId === fillId}>
-          <td><button aria-label={"Inspect fill " + f.fillId} onClick={() => update({fillId: f.fillId})}>{timestamp(f.filledAt)}</button></td>
-          <td>{f.symbol}</td><td>{amount(f.filledQuantity)}</td><td>{amount(f.fillPrice)}</td><td>{amount(f.commission)}</td><td>{f.orderId}</td>
-        </tr>)}</tbody>
-      </table></div>
+      {matches.length ? <><DenseDataTable rows={matches.slice(current * 20, current * 20 + 20)}
+        getRowId={f => f.fillId} selectedRowId={fillId} ariaLabel="Execution fills" emptyText="No matching fills."
+        columns={[
+          { id: "time", label: "Filled at", render: f => <button aria-label={"Inspect fill " + f.fillId} onClick={() => update({fillId: f.fillId})}>{timestamp(f.filledAt)}</button> },
+          { id: "symbol", label: "Symbol", render: f => f.symbol },
+          { id: "quantity", label: "Quantity", render: f => amount(f.filledQuantity) },
+          { id: "price", label: "Price", render: f => amount(f.fillPrice) },
+          { id: "commission", label: "Commission", render: f => amount(f.commission) },
+          { id: "order", label: "Order", render: f => f.orderId }
+        ]} />
       <div className="flex items-center gap-3"><Button variant="outline" size="sm" disabled={!current} onClick={() => setPage(current-1)}>Previous</Button>
         {matches.length} fills · Page {current+1} of {last+1}
         <Button variant="outline" size="sm" disabled={current === last} onClick={() => setPage(current+1)}>Next</Button></div></>
-        : <p role="status">{fills ? "No matching fills." : "Fill evidence unavailable."}</p>}
+        : <p role="status">{result.trades?.fillRowsRetained === false ? `Fill rows unavailable. Recorded fills: ${amount(result.trades.retainedFillCount)}.` : fills ? "No matching fills." : "Fill evidence unavailable."}</p>}
     </section>
   </div>;
 }

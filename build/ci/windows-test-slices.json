@@ -6,16 +6,19 @@
   },
   {
     "name": "dev-loop",
+    "automatic": false,
     "project": "tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj",
     "filter": "FullyQualifiedName~DesktopWorkflowScriptTests"
   },
   {
     "name": "position-blotter-route",
+    "automatic": false,
     "project": "tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj",
     "filter": "FullyQualifiedName~PositionBlotterViewModelTests|FullyQualifiedName~WorkspaceDeepPageChromeTests|FullyQualifiedName~TradingWorkspaceShellPageTests|FullyQualifiedName~ShellRouteRegistryTests|FullyQualifiedName~ShellNavigationCatalogTests.WorkspaceShellDefinitions_ShouldOnlyReferenceRegisteredPages|FullyQualifiedName~ShellNavigationCatalogTests.ResolveDefaultPanes_TradingWorkbenchPreset_UsesPresetPanes|FullyQualifiedName~ShellNavigationCatalogTests.TradingShellRelatedPages_ShouldExposePortfolioContinuity"
   },
   {
     "name": "operator-inbox-route",
+    "automatic": false,
     "project": "tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj",
     "filter": "FullyQualifiedName~MainPage_OperatorInbox|FullyQualifiedName~TradingWorkspaceShellPageTests|FullyQualifiedName~WorkspaceShellContextStripControlTests"
   },

@@ -39,11 +39,31 @@ Non-trigger examples:
 
 1. Restate the feature or refactor in one sentence.
 2. Confirm scope boundaries: what is in, what is deliberately out, and what assumptions are being made.
-3. Ground the design in existing Meridian abstractions and real paths before inventing new ones.
-4. Name the public-facing types first: interfaces, orchestrators, view models, options, endpoints, contracts, and storage/read models.
+3. Record the inspected revision and verify existing Meridian abstractions, paths, and relevant open PR overlap. Label missing source access and unresolved assumptions rather than inventing current contracts.
+4. Name the public-facing types first: interfaces, orchestrators, view models, options, endpoints, contracts, and storage/read models. Mark each as existing, extended, or proposed, with the owning layer and affected consumers.
 5. Describe data flow, lifecycle, and failure modes in the actual order the system will execute them.
 6. Call out testing strategy and validation commands that fit the touched layers.
 7. Flag breaking changes explicitly and describe a migration path.
+
+## Financial and Operational Acceptance
+
+For financially consequential designs, specify identity, units/currency, price or accounting basis,
+effective/observation time, precision/rounding, and provenance where each applies. Keep missing,
+zero, stale, partial, unsupported, and unavailable outcomes distinct. State which layer owns each
+invariant and how a rejected request avoids unintended effects.
+
+Trace the complete intended workflow: input or operator action, validation, authority check,
+calculation, durable state, read model, and visible result. A registered type or rendered screen
+does not establish that the workflow works. Keep projections, drafts, approvals, posting, and live
+execution as separate authority boundaries.
+
+Define a small synthetic acceptance table with setup, action, independently derived expected result,
+and failure outcome. For example, a multi-currency cash view with USD 100 and EUR 50 must retain
+both subtotals; a consolidated total requires a stated FX source/date and missing-FX behavior.
+Add replay/idempotency, concurrency, restart/recovery, cancellation, and migration cases only where
+the design crosses those boundaries. Name the test owner and applicable commands without claiming
+they ran. Put unresolved economic or authority decisions in Open Questions with their effect on
+implementation; choose routine implementation details from available evidence without repeated approval.
 
 ## Handoffs
 
@@ -98,7 +118,7 @@ Prefer this structure unless the user asks for something narrower:
 
 ## Automation Scripts
 
-- `scripts/blueprint_output_check.py` validates the expected receipt and blueprint section shape.
+- `scripts/blueprint_output_check.py` validates receipt and section shape only; it does not prove architectural correctness or execution of the proposed tests.
 - `scripts/run_evals.py` runs deterministic dry-run eval fixtures for the skill package.
 - `scripts/score_eval.py` scores blueprint outputs against a compact rubric.
 

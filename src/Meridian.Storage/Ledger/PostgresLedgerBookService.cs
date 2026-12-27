@@ -4,6 +4,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
+using PeriodRules = Meridian.FSharp.Ledger.PeriodRules;
 using static Meridian.Contracts.Ledger.LedgerDimensionTags;
 using static Meridian.Contracts.Text.TextPrimitives;
 
@@ -20,13 +21,16 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
 
     private readonly ILedgerJournalStore _store;
     private readonly IOperatorInboxService? _operatorInbox;
+    private readonly IConsolidationBookPolicyValidator? _consolidationPolicies;
 
     public PostgresLedgerBookService(
         ILedgerJournalStore store,
-        IOperatorInboxService? operatorInbox = null)
+        IOperatorInboxService? operatorInbox = null,
+        IConsolidationBookPolicyValidator? consolidationPolicies = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _operatorInbox = operatorInbox;
+        _consolidationPolicies = consolidationPolicies;
     }
 
     public async Task<LedgerBookDto> CreateBookAsync(CreateLedgerBookRequest request, CancellationToken ct = default)
@@ -48,10 +52,30 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         var existing = await _store
             .ListLedgerBooksAsync(fundProfileId, request.FundStructureNodeId, request.FundStructureNodeKind, ct)
             .ConfigureAwait(false);
-        var existingForBasis = existing.FirstOrDefault(book => book.AccountingBasis == accountingBasis);
-        if (existingForBasis is not null)
+        static bool Dedicated(FundStructureNodeKindDto kind, AccountingBasisKindDto basis, string id, string version)
+            => kind == FundStructureNodeKindDto.Fund && basis == AccountingBasisKindDto.Primary &&
+                ConsolidationRuleVersions.IsDedicatedPolicy(id, version);
+        var dedicated = Dedicated(request.FundStructureNodeKind, accountingBasis, accountingPolicyId, accountingPolicyVersion);
+        if (dedicated)
         {
-            return MapBook(existingForBasis);
+            var named = existing.SingleOrDefault(book => book.AccountingBasis == accountingBasis &&
+                string.Equals(book.DisplayName, displayName, StringComparison.OrdinalIgnoreCase));
+            if (named is not null)
+            {
+                if (named.AccountingPolicyId != accountingPolicyId || named.AccountingPolicyVersion != accountingPolicyVersion ||
+                    !string.Equals(named.BaseCurrency, baseCurrency, StringComparison.OrdinalIgnoreCase))
+                    throw new LedgerBookValidationException("The reporting-book name already belongs to different policy or currency terms.");
+                return MapBook(named);
+            }
+            var validator = _consolidationPolicies ?? throw new LedgerBookValidationException("Governed consolidation policy validation is required to create an additional dedicated reporting book.");
+            await validator.ValidateAsync(accountingPolicyId, accountingPolicyVersion, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var existingForBasis = existing.FirstOrDefault(book => book.AccountingBasis == accountingBasis &&
+                !Dedicated(book.FundStructureNodeKind, book.AccountingBasis, book.AccountingPolicyId, book.AccountingPolicyVersion));
+            if (existingForBasis is not null)
+                return MapBook(existingForBasis);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -82,6 +106,22 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
 
         var book = await _store.GetLedgerBookAsync(ledgerBookId, ct).ConfigureAwait(false);
         return book is null ? null : MapBook(book);
+    }
+
+    /// <inheritdoc />
+    public async Task<LedgerBookDto?> GetBookAsOfAsync(Guid ledgerBookId, DateOnly accountingDate, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (ledgerBookId == Guid.Empty)
+        {
+            throw new LedgerBookValidationException("Ledger book id is required.");
+        }
+
+        var book = await _store.GetLedgerBookAsync(ledgerBookId, ct).ConfigureAwait(false);
+        if (book is null)
+            return null;
+        var revisions = await LoadRevisionsAsync([book.LedgerBookId], ct).ConfigureAwait(false);
+        return MapBook(LedgerBookPolicyRevisionRules.InForceBook(book, revisions.GetValueOrDefault(book.LedgerBookId) ?? [], accountingDate));
     }
 
     public async Task<IReadOnlyList<LedgerBookDto>> ListBooksAsync(LedgerBookQuery query, CancellationToken ct = default)
@@ -263,7 +303,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         };
 
         var saved = await _store.SavePeriodAsync(period, expectedVersion: 0, closeEvent: null, ct).ConfigureAwait(false);
-        return MapPeriod(saved, book);
+        return MapPeriod(saved, book, await LoadRevisionsAsync([book.LedgerBookId], ct).ConfigureAwait(false));
     }
 
     public async Task<IReadOnlyList<LedgerPeriodDto>> ListPeriodsAsync(LedgerPeriodQuery query, CancellationToken ct = default)
@@ -297,7 +337,8 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         }
 
         var bookById = await LoadBooksByIdAsync(periods, ct).ConfigureAwait(false);
-        return periods.Select(period => MapPeriod(period, bookById.GetValueOrDefault(RequireLedgerBookId(period)))).ToArray();
+        var revisions = await LoadRevisionsAsync(bookById.Keys, ct).ConfigureAwait(false);
+        return periods.Select(period => MapPeriod(period, bookById.GetValueOrDefault(RequireLedgerBookId(period)), revisions)).ToArray();
     }
 
     public async Task<IReadOnlyList<LedgerPeriodDto>> ListOpenPeriodsAsync(Guid? ledgerBookId = null, CancellationToken ct = default)
@@ -308,7 +349,8 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             .ListPeriodsAsync(ledgerBookId, OpenStatus, fundProfileId: null, fundStructureNodeId: null, ct)
             .ConfigureAwait(false);
         var bookById = await LoadBooksByIdAsync(periods, ct).ConfigureAwait(false);
-        return periods.Select(period => MapPeriod(period, bookById.GetValueOrDefault(RequireLedgerBookId(period)))).ToArray();
+        var revisions = await LoadRevisionsAsync(bookById.Keys, ct).ConfigureAwait(false);
+        return periods.Select(period => MapPeriod(period, bookById.GetValueOrDefault(RequireLedgerBookId(period)), revisions)).ToArray();
     }
 
     public async Task<LedgerPeriodSummaryDto?> GetPeriodSummaryAsync(Guid periodId, CancellationToken ct = default)
@@ -355,7 +397,6 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         };
 
         ValidateTransition(current, targetStatus);
-
         var now = DateTimeOffset.UtcNow;
         var closeEvent = new PeriodCloseEventRecord(
             EventId: Guid.NewGuid(),
@@ -373,24 +414,36 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
                 ? now
                 : current.ClosedAt
         };
+        // Hold the entity's postings from the required-event check until the transition commits, so a
+        // posting or reversal cannot change what the check saw before the period closes.
+        var hold = await LedgerPeriodRequiredEventGate.HoldEntityPostingsAsync(_store, book, ct).ConfigureAwait(false);
         LedgerAccountingPeriod saved;
-        if (string.Equals(targetStatus, HardClosedStatus, StringComparison.Ordinal))
+        try
         {
-            if (_store is not IAtomicLedgerPeriodCloseStore atomicCloseStore)
+            await LedgerPeriodRequiredEventGate.EnsureRequiredEventsPostedAsync(_store, book, current, ct).ConfigureAwait(false);
+            if (string.Equals(targetStatus, HardClosedStatus, StringComparison.Ordinal))
             {
-                throw new LedgerBookValidationException(
-                    "Hard-close requires a ledger store that can recheck temporary-account balances and persist the period transition atomically.");
-            }
+                if (_store is not IAtomicLedgerPeriodCloseStore atomicCloseStore)
+                {
+                    throw new LedgerBookValidationException(
+                        "Hard-close requires a ledger store that can recheck temporary-account balances and persist the period transition atomically.");
+                }
 
-            saved = await atomicCloseStore
-                .SaveHardClosedPeriodAsync(updated, current.Version, closeEvent, ct)
-                .ConfigureAwait(false);
+                saved = await atomicCloseStore
+                    .SaveHardClosedPeriodAsync(updated, current.Version, closeEvent, ct)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                saved = await _store
+                    .SavePeriodAsync(updated, current.Version, closeEvent, ct)
+                    .ConfigureAwait(false);
+            }
         }
-        else
+        finally
         {
-            saved = await _store
-                .SavePeriodAsync(updated, current.Version, closeEvent, ct)
-                .ConfigureAwait(false);
+            if (hold is not null)
+                await hold.DisposeAsync().ConfigureAwait(false);
         }
 
         var requiredRole = NormalizeOptional(request.RequiredSignoffRole) ?? "Fund Controller";
@@ -413,7 +466,8 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             await _operatorInbox.UpsertItemAsync(workItem, ct).ConfigureAwait(false);
         }
 
-        return new LedgerPeriodCloseResultDto(MapPeriod(saved, book), summary, workItem);
+        return new LedgerPeriodCloseResultDto(
+            MapPeriod(saved, book, await LoadRevisionsAsync([book.LedgerBookId], ct).ConfigureAwait(false)), summary, workItem);
     }
 
     public async Task<LedgerPeriodReopenResultDto> ReopenPeriodAsync(
@@ -428,7 +482,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         var current = await _store.GetPeriodAsync(periodId, ct).ConfigureAwait(false)
             ?? throw new LedgerBookNotFoundException($"Ledger period '{periodId}' was not found.");
         var book = await RequireBookAsync(RequireLedgerBookId(current), ct).ConfigureAwait(false);
-        if (!string.Equals(current.Status, HardClosedStatus, StringComparison.Ordinal))
+        if (!PeriodRules.CanReopen(current.Status))
         {
             throw new LedgerPeriodTransitionException(
                 $"Cannot reopen period '{current.Label}' from {current.Status}; only a hard-closed period can enter governed restatement.");
@@ -445,6 +499,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
 
         var reason = RequireText(request.Reason, nameof(request.Reason));
         var approvalReference = RequireText(request.ApprovalReference, nameof(request.ApprovalReference));
+        PreparerAttestationApprovalBoundary.RequireOrdinaryReference(approvalReference, nameof(request.ApprovalReference));
         var evidence = request.EvidenceLinks
             .Where(static link => !string.IsNullOrWhiteSpace(link))
             .Select(static link => link.Trim())
@@ -477,7 +532,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             .ConfigureAwait(false);
 
         return new LedgerPeriodReopenResultDto(
-            MapPeriod(saved, book),
+            MapPeriod(saved, book, await LoadRevisionsAsync([book.LedgerBookId], ct).ConfigureAwait(false)),
             current.Status,
             actor,
             now,
@@ -501,14 +556,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
 
     private static void ValidateTransition(LedgerAccountingPeriod period, string targetStatus)
     {
-        var isValid = (period.Status, targetStatus) switch
-        {
-            (OpenStatus, SoftClosedStatus) => true,
-            (SoftClosedStatus, HardClosedStatus) => true,
-            _ => false
-        };
-
-        if (!isValid)
+        if (!PeriodRules.CanClose(period.Status, targetStatus))
         {
             throw new LedgerPeriodTransitionException(
                 $"Cannot transition period '{period.Label}' from {period.Status} to {targetStatus}.");
@@ -758,6 +806,16 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         return parts.Count == 0 ? "ledger-book-rollout" : string.Join(";", parts);
     }
 
+    /// <summary>Canonical balance/dimension projection for immutable journal checkpoint proofs.</summary>
+    public static IReadOnlyList<LedgerPeriodTrialBalanceLineDto> ProjectTrialBalanceCheckpoint(
+        IEnumerable<LedgerJournalEntryRecord> records)
+    {
+        var ledger = new Meridian.Ledger.Ledger();
+        foreach (var record in records.OrderBy(static record => record.Entry.Timestamp).ThenBy(static record => record.GlobalSequence))
+            ledger.Post(record.Entry);
+        return CalculateFinancials(ledger).TrialBalance;
+    }
+
     private static LedgerPeriodFinancials CalculateFinancials(Meridian.Ledger.Ledger ledger)
     {
         ArgumentNullException.ThrowIfNull(ledger);
@@ -782,7 +840,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
                     totals[key] = accumulator;
                 }
 
-                accumulator.Add(line.Debit, line.Credit);
+                accumulator.Add(line.Debit, line.Credit, entry.JournalEntryId, line.EntryId);
             }
         }
 
@@ -802,11 +860,17 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
                     accumulator.Credits,
                     balance,
                     accumulator.EntryCount,
-                    Dimensions: accumulator.Dimensions);
+                    Dimensions: accumulator.Dimensions)
+                {
+                    SecurityId = accumulator.Account.SecurityId,
+                    JournalEntryIds = accumulator.JournalEntryIds.Order().ToArray(),
+                    LedgerEntryIds = accumulator.LedgerEntryIds.Order().ToArray()
+                };
             })
             .OrderBy(static row => row.AccountType, StringComparer.Ordinal)
             .ThenBy(static row => row.AccountName, StringComparer.Ordinal)
             .ThenBy(static row => row.Symbol, StringComparer.Ordinal)
+            .ThenBy(static row => row.SecurityId)
             .ThenBy(static row => row.FinancialAccountId, StringComparer.Ordinal)
             .ThenBy(static row => BuildDimensionsKey(row.Dimensions), StringComparer.Ordinal)
             .ToArray();
@@ -862,7 +926,14 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             VendorId: FirstTag(tags, "vendorId"),
             ProjectId: metadata.ProjectId ?? FirstTag(tags, "projectId"))
         {
-            PositionId = positionId
+            PositionId = positionId,
+            AccountingArrangementId = FirstTag(tags, "accountingArrangementId"),
+            AccountingArrangementRevisionId = FirstTag(tags, "accountingArrangementRevisionId"),
+            ChartAccountNodeId = FirstTag(tags, "chartAccountNodeId"),
+            AccountBindingRevisionId = FirstTag(tags, "accountBindingRevisionId"),
+            IntercompanyTransactionId = FirstTag(tags, "intercompanyTransactionId"),
+            IntercompanyAgreementId = LedgerAgreementDimensions.ReadId(tags, ""),
+            IntercompanyAgreementVersion = LedgerAgreementDimensions.ReadVersion(tags, "")
         };
 
         return HasAnyDimension(dimensionSet) ? dimensionSet : null;
@@ -895,7 +966,14 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             VendorId: dimensions.VendorId,
             ProjectId: dimensions.ProjectId)
         {
-            PositionId = dimensions.PositionId
+            PositionId = dimensions.PositionId,
+            AccountingArrangementId = dimensions.AccountingArrangementId,
+            AccountingArrangementRevisionId = dimensions.AccountingArrangementRevisionId,
+            ChartAccountNodeId = dimensions.ChartAccountNodeId,
+            AccountBindingRevisionId = dimensions.AccountBindingRevisionId,
+            IntercompanyTransactionId = dimensions.IntercompanyTransactionId,
+            IntercompanyAgreementId = dimensions.IntercompanyAgreementId,
+            IntercompanyAgreementVersion = dimensions.IntercompanyAgreementVersion
         };
 
         return HasAnyDimension(dimensionSet) ? dimensionSet : null;
@@ -936,7 +1014,14 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             VendorId: FirstTag(tags, prefix + "vendorId"),
             ProjectId: FirstTag(tags, prefix + "projectId"))
         {
-            PositionId = positionId
+            PositionId = positionId,
+            AccountingArrangementId = FirstTag(tags, prefix + "accountingArrangementId"),
+            AccountingArrangementRevisionId = FirstTag(tags, prefix + "accountingArrangementRevisionId"),
+            ChartAccountNodeId = FirstTag(tags, prefix + "chartAccountNodeId"),
+            AccountBindingRevisionId = FirstTag(tags, prefix + "accountBindingRevisionId"),
+            IntercompanyTransactionId = FirstTag(tags, prefix + "intercompanyTransactionId"),
+            IntercompanyAgreementId = LedgerAgreementDimensions.ReadId(tags, prefix),
+            IntercompanyAgreementVersion = LedgerAgreementDimensions.ReadVersion(tags, prefix)
         };
 
         return HasAnyDimension(dimensionSet) ? dimensionSet : null;
@@ -947,7 +1032,9 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             "\u001f",
             account.Name,
             account.AccountType,
-            account.Symbol ?? string.Empty,
+            // A SecurityId-keyed account is one row across ticker renames and never merges with a
+            // legacy ticker-keyed row (Security Master review F2).
+            account.SecurityId is { } securityId ? $"security:{securityId:D}" : account.Symbol ?? string.Empty,
             account.FinancialAccountId ?? string.Empty,
             BuildDimensionsKey(dimensions));
 
@@ -982,9 +1069,11 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             dimensions.ProjectId ?? string.Empty,
             string.Join("\u001d", externalGl));
 
-        return dimensions.PositionId.HasValue
+        var withPosition = dimensions.PositionId.HasValue
             ? $"{key}\u001epositionId={dimensions.PositionId.Value:D}"
             : key;
+        return LedgerAccountingArrangementDimensions.AppendSignature(
+            LedgerAgreementDimensions.AppendSignature(withPosition, dimensions.IntercompanyAgreementId, dimensions.IntercompanyAgreementVersion, "\u001e"), dimensions, "\u001e");
     }
 
     private static LedgerBookDto MapBook(LedgerBookRecord record)
@@ -1001,6 +1090,30 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             record.AccountingBasis,
             record.AccountingPolicyId,
             record.AccountingPolicyVersion);
+
+    /// <summary>
+    /// Maps a period with the policy in force at its start. A governed revision takes effect at the start
+    /// of a period, so one policy version governs the whole period.
+    /// </summary>
+    private static LedgerPeriodDto MapPeriod(
+        LedgerAccountingPeriod period,
+        LedgerBookRecord? book,
+        IReadOnlyDictionary<Guid, IReadOnlyList<LedgerBookIdentityRevisionRecord>> revisions)
+        => MapPeriod(period, book is null
+            ? null
+            : LedgerBookPolicyRevisionRules.InForceBook(book, revisions.GetValueOrDefault(book.LedgerBookId) ?? [], period.StartDate));
+
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<LedgerBookIdentityRevisionRecord>>> LoadRevisionsAsync(
+        IEnumerable<Guid> ledgerBookIds,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, IReadOnlyList<LedgerBookIdentityRevisionRecord>>();
+        if (_store is not ILedgerBookIdentityHistory history)
+            return result;
+        foreach (var id in ledgerBookIds.Distinct())
+            result[id] = await history.ListLedgerBookIdentityRevisionsAsync(id, ct).ConfigureAwait(false);
+        return result;
+    }
 
     private static LedgerPeriodDto MapPeriod(LedgerAccountingPeriod period, LedgerBookRecord? book)
         => new(
@@ -1076,12 +1189,16 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         public decimal Debits { get; private set; }
         public decimal Credits { get; private set; }
         public int EntryCount { get; private set; }
+        public HashSet<Guid> JournalEntryIds { get; } = [];
+        public HashSet<Guid> LedgerEntryIds { get; } = [];
 
-        public void Add(decimal debit, decimal credit)
+        public void Add(decimal debit, decimal credit, Guid journalEntryId, Guid ledgerEntryId)
         {
             Debits += debit;
             Credits += credit;
             EntryCount++;
+            JournalEntryIds.Add(journalEntryId);
+            LedgerEntryIds.Add(ledgerEntryId);
         }
     }
 

@@ -48,7 +48,7 @@ public enum LedgerPostingKindDto
     /// Period-close closing entries. Produced only by the governed period-close workflow after
     /// human approval, these are the sanctioned exception to the closed-period posting bar: they
     /// finalize the period being closed by zeroing temporary accounts and rolling net income to
-    /// retained earnings, so the posting guard permits them into soft- and hard-closed periods.
+    /// retained earnings, so the posting guard permits them only into soft-closed periods.
     /// </summary>
     ClosingEntry = 2
 }
@@ -319,7 +319,34 @@ public sealed record LedgerPeriodTrialBalanceLineDto(
     string? RuleVersion = null,
     string? SourceEventId = null,
     Guid? SourceJournalEntryId = null,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null)
+{
+    // Additive exact presentation values keep existing numeric consumers compatible.
+    public string BalanceExact => Balance.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public string DebitTotalExact => DebitTotal.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public string CreditTotalExact => CreditTotal.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public IReadOnlyList<Guid> JournalEntryIds { get; init; } = [];
+    public IReadOnlyList<Guid> LedgerEntryIds { get; init; } = [];
+
+    /// <summary>
+    /// Security Master key of a per-security account row (Security Master review F2). When set it is
+    /// the account identity and <see cref="Symbol"/> is the display ticker, so a renamed holding is
+    /// one row. Omitted when null so existing payloads and row identities are unchanged.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+
+    public string? BalanceProofSubjectId { get; init; }
+    public LedgerAmountScopeDto? BalanceProofScope { get; init; }
+    public string? BalanceProofCurrency { get; init; }
+
+    /// <summary>
+    /// The Number Passport handle for this row's net balance, issued only when the row is bound to a
+    /// single-basis population. Omitted otherwise, so the row shows that no passport is available.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Workstation.AmountPassportReferenceDto? BalanceAmountPassport { get; init; }
+}
 
 public sealed record LedgerPeriodSummaryDto(
     Guid PeriodId,
@@ -350,7 +377,60 @@ public sealed record LedgerJournalEntryLineDto(
     decimal Debit,
     decimal Credit,
     string Description,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null)
+{
+    /// <summary>Canonical instrument account identity retained by the immutable posting.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Memo { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LedgerJournalLineChartAccountDto? ChartAccount { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LedgerJournalLineCurrencyDto? Currency { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AmountPassportReferenceDto? AmountPassport { get; init; }
+}
+
+public sealed record LedgerJournalLineChartAccountDto(string NodeId, string Revision, string? AccountCode);
+
+public sealed record LedgerJournalLineCurrencyDto(string TransactionCurrency, string FunctionalCurrency,
+    decimal TransactionDebit, decimal TransactionCredit, decimal FxRateToFunctional);
+
+/// <summary>One posting to an account with the account balance after it.</summary>
+public sealed record LedgerAccountRunningBalancePointDto(
+    Guid JournalEntryId,
+    Guid EntryId,
+    long GlobalSequence,
+    DateTimeOffset Timestamp,
+    string Description,
+    decimal Debit,
+    decimal Credit,
+    decimal Balance);
+
+/// <summary>
+/// Posting history of one account inside an accounting period, with a running balance in the
+/// account's normal-balance sign (debit-normal for assets and expenses, credit-normal otherwise).
+/// The balance starts at zero at the first posting of the period.
+/// </summary>
+public sealed record LedgerAccountRunningBalanceDto(
+    Guid PeriodId,
+    Guid LedgerBookId,
+    string AccountName,
+    string? AccountType,
+    string? Symbol,
+    string? FinancialAccountId,
+    decimal TotalDebits,
+    decimal TotalCredits,
+    decimal EndingBalance,
+    IReadOnlyList<LedgerAccountRunningBalancePointDto> Points)
+{
+    public IReadOnlyList<LedgerAccountRunningBalancePointDto> Points { get; init; } = Points ?? [];
+}
 
 public sealed record LedgerJournalEntryDto(
     Guid JournalEntryId,
@@ -375,10 +455,18 @@ public sealed record LedgerJournalEntryDto(
     Guid? SourceEventId = null,
     Guid? SourceJournalEntryId = null,
     LedgerPostingKindDto PostingKind = LedgerPostingKindDto.Originating,
-    LedgerAdjustmentApprovalMetadataDto? AdjustmentApproval = null)
+    LedgerAdjustmentApprovalMetadataDto? AdjustmentApproval = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LedgerJournalExecutionLineageDto? Execution = null)
 {
     public IReadOnlyList<LedgerJournalEntryLineDto> Lines { get; init; } = Lines ?? [];
 }
+
+/// <summary>
+/// The execution a journal entry was posted from, exactly as its retained metadata recorded it:
+/// the order identifier the execution journal uses, the fill, and the strategy run. Absent when the
+/// entry was not posted from an execution; never inferred from symbol, amount or time.
+/// </summary>
+public sealed record LedgerJournalExecutionLineageDto(string? OrderId, Guid? FillId, string? StrategyRunId);
 
 public sealed record LedgerReportSignatureDto(
     string Algorithm,
@@ -505,6 +593,15 @@ public interface ILedgerBookService
     Task<LedgerBookDto> CreateBookAsync(CreateLedgerBookRequest request, CancellationToken ct = default);
 
     Task<LedgerBookDto?> GetBookAsync(Guid ledgerBookId, CancellationToken ct = default);
+
+    /// <summary>
+    /// The book as it stands for postings dated <paramref name="accountingDate"/>: identical to
+    /// <see cref="GetBookAsync"/> except that the accounting policy id and version are those in force
+    /// on that date under the book's effective-dated policy revisions. A service without revision
+    /// history returns the current book.
+    /// </summary>
+    Task<LedgerBookDto?> GetBookAsOfAsync(Guid ledgerBookId, DateOnly accountingDate, CancellationToken ct = default)
+        => GetBookAsync(ledgerBookId, ct);
 
     Task<IReadOnlyList<LedgerBookDto>> ListBooksAsync(LedgerBookQuery query, CancellationToken ct = default);
 

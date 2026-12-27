@@ -52,4 +52,40 @@ public enum AutomatedJournalEventKind
 
     /// <summary>Occurrence of a retained versioned recurring journal template.</summary>
     RecurringTemplate,
+
+    /// <summary>A distribution to an investor, declared and split through the waterfall.</summary>
+    DistributionDeclared,
+
+    /// <summary>Complete broker-account opening balances retained for human review.</summary>
+    OpeningBalanceImported,
+
+    /// <summary>Source-linked correction prepared in a later open period for independent approval.</summary>
+    PriorPeriodAdjustment,
+
+    /// <summary>Carrying charge on an open short lot: a stock borrow fee or a payment in lieu of dividend.</summary>
+    ShortCarryCharged,
+
+    /// <summary>Period distributable profit allocated from retained earnings to partners' capital through a tiered waterfall.</summary>
+    PartnershipProfitAllocated,
+
+    /// <summary>
+    /// Withholding tax retained at source on a paid dividend: the accrued payable is cleared
+    /// against the receivable, so only the net amount is received in cash.
+    /// </summary>
+    DividendWithholdingSettled,
+
+    /// <summary>A subscription dealt by the retained unit register (debit cash, credit investor capital).</summary>
+    FundUnitsSubscribed,
+
+    /// <summary>A redemption dealt by the retained unit register (debit investor capital, credit redemption payable).</summary>
+    FundUnitsRedeemed,
+
+    /// <summary>Payment of a redemption or unit distribution already recognised as a payable.</summary>
+    FundCapitalPaid,
+
+    /// <summary>Cash-paid commission or withholding supported by an admitted financial transaction.</summary>
+    StatementCashPayment,
+
+    /// <summary>One transfer between two verified accounts in the same ledger book.</summary>
+    InternalCashTransfer,
 }

@@ -36,7 +36,7 @@ with sync_playwright() as automation:
         page.goto(base + "/strategy", wait_until="domcontentloaded")
         search = page.get_by_role("searchbox", name=re.compile("Search retained strategy runs", re.I))
         search.fill("result-01")
-        row = page.get_by_role("row").filter(has_text="result-01")
+        row = page.get_by_role("row").filter(has_text="result-01").filter(has=page.get_by_role("link", name=re.compile("Investigate result")))
         expect(row).to_have_count(1)
         snapshot("history")
         row.get_by_role("link", name=re.compile("Investigate result")).press("Enter")
@@ -84,7 +84,7 @@ with sync_playwright() as automation:
         page.get_by_role("link", name="Investigate result result-01").last.click()
         evidence.get_by_role("link", name="Return to comparison").click()
         expect(page.get_by_label(re.compile("Strategy run diff for")).first).to_be_visible()
-        assert query()["baseRunId"] == ["result-01"] and query()["comparisonRunId"] == ["result-02"]
+        assert query()["compare"] == ["result-01,result-02"]
         page.goto(base + "/portfolio/attribution?runId=result-01&symbol=SPY&fillId=unknown")
         expect(evidence.get_by_text("Selected fill unavailable for this scope.")).to_be_visible()
         page.goto(base + "/portfolio/attribution?runId=result-09")

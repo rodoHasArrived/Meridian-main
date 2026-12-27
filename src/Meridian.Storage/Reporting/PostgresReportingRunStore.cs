@@ -16,6 +16,7 @@ namespace Meridian.Storage.Reporting;
 /// </summary>
 public sealed class PostgresReportingRunStore : IReportingRunStore
 {
+    public bool SupportsDurableCreateClaims => true;
     private const int MaximumIdentityLength = 256;
 
     private readonly ReportingArtifactStoreOptions _options;
@@ -26,7 +27,7 @@ public sealed class PostgresReportingRunStore : IReportingRunStore
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.ConnectionString);
-        ReportingDistributionStoreGuard.ValidateIdentifier(_options.Schema, nameof(options.Schema));
+        PostgresIdentifier.Require(_options.Schema, nameof(options.Schema));
         _runTable = $"\"{_options.Schema}\".\"reporting_run_snapshots\"";
         _runClaimTable = $"\"{_options.Schema}\".\"reporting_run_create_claims\"";
     }

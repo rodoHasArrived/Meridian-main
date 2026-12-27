@@ -1,4 +1,4 @@
-import { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/primitives";
+import { DesignSystemBadge, type DesignSystemBadgeProps } from "@/design-system/primitives/badge";
 
 /**
  * Compact status label in font-mono uppercase, used for environment state, data posture,

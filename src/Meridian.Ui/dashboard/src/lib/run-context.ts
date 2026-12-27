@@ -4,7 +4,7 @@ import { WORKSTATION_ROUTE_CATALOG as routes } from "./workspace";
 export function runContext(search: string | URLSearchParams) {
   const input = new URLSearchParams(search);
   const context = new URLSearchParams();
-  for (const key of ["runId", "baseRunId", "comparisonRunId", "origin", "symbol", "fillId", "section", "fundAccountId", "from", "to", "date", "asOf", "strategyRun", "strategyRunSearch", "modeFilter"]) {
+  for (const key of ["diff", "compare", "runId", "baseRunId", "comparisonRunId", "origin", "symbol", "fillId", "section", "fundAccountId", "from", "to", "date", "asOf", "strategyRun", "strategyRunSearch", "modeFilter"]) {
     const value = input.get(key);
     if (value) context.set(key, value);
   }

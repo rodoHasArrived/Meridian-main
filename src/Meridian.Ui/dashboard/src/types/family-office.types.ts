@@ -21,7 +21,20 @@ export interface FamilyOfficeEvidenceLink {
   completenessStatus?: string | null;
 }
 
-/** Consolidated family balance sheet with the evidence fields retained for review. */
+/** Household balances held in one currency other than the base currency, in that currency. */
+export interface FamilyCurrencyBalance {
+  currency: string;
+  accountCount: number;
+  cashAndEquivalents: number;
+  marketableSecurities: number;
+  accruedIncome: number;
+  liabilities: number;
+}
+
+/**
+ * Consolidated family balance sheet with the evidence fields retained for review. Totals cover
+ * `baseCurrency` only; other currencies are listed in `otherCurrencyBalances`, unconverted.
+ */
 export interface FamilyBalanceSheet {
   familyOfficeId: string;
   baseCurrency: string;
@@ -42,6 +55,7 @@ export interface FamilyBalanceSheet {
   reconciliationStatus: string;
   lastReviewedBy?: string | null;
   lastReviewedAtUtc?: string | null;
+  otherCurrencyBalances?: FamilyCurrencyBalance[] | null;
 }
 
 /** Legal, trust, fund, household, or operating entity in the family structure. */
@@ -68,6 +82,7 @@ export interface FamilyOwnershipNode {
 }
 
 export interface FamilyOwnershipEdge {
+  notes?: string | null;
   edgeId: string;
   sourceNodeId: string;
   targetNodeId: string;
@@ -117,9 +132,11 @@ export interface FamilyAssetSummary {
   currency: string;
   quantity: number;
   marketValue: number;
-  costBasis: number;
-  unrealizedGainLoss: number;
-  percentOfNetWorth: number;
+  /** Absent when the source retained no cost; unknown is not zero. */
+  costBasis?: number | null;
+  unrealizedGainLoss?: number | null;
+  /** Absent for holdings outside the base currency. */
+  percentOfNetWorth?: number | null;
   sourceSystem: string;
   sourceDocumentId?: string | null;
   asOfDate: string;
@@ -172,6 +189,20 @@ export interface CapitalCommitment {
   reconciliationStatus: string;
   lastReviewedBy?: string | null;
   lastReviewedAtUtc?: string | null;
+  /** False means numeric legacy fields are unavailable placeholders, never genuine zero balances. */
+  balancesAvailable?: boolean;
+  balanceStatus?: "Retained" | "Provisional" | "Settled" | "Unavailable" | string;
+  snapshotId?: string | null;
+  sourceRevision?: number | null;
+  sourceContentSha256?: string | null;
+  recordedAtUtc?: string | null;
+  exactBalances?: {
+    commitmentAmount: string;
+    calledAmount: string;
+    unfundedAmount: string;
+    distributedAmount: string;
+    currentNav: string;
+  } | null;
 }
 
 export interface CapitalActivity {
@@ -210,6 +241,7 @@ export interface FamilyOfficeReadiness {
 }
 
 export interface FamilyOfficeOverview {
+  availableClients?: Array<{ clientId: string; displayName: string }>;
   familyOfficeId: string;
   displayName: string;
   baseCurrency: string;

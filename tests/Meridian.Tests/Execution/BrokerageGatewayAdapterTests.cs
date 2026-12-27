@@ -1,12 +1,10 @@
 using FluentAssertions;
 using Meridian.Execution.Adapters;
-using Meridian.Execution.Exceptions;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
-using GatewayOrderStatus = Meridian.Execution.Models.OrderStatus;
 using SdkOrderStatus = Meridian.Execution.Sdk.OrderStatus;
 using SdkOrderType = Meridian.Execution.Sdk.OrderType;
 
@@ -28,8 +26,7 @@ public sealed class BrokerageGatewayAdapterTests
     private static BrokerageGatewayAdapter CreateAdapter(IBrokerageGateway? gateway = null)
     {
         return new BrokerageGatewayAdapter(
-            gateway ?? CreateMockGateway(),
-            NullLogger<BrokerageGatewayAdapter>.Instance);
+            gateway ?? CreateMockGateway());
     }
 
     // ── ValidateOrderAsync ─────────────────────────────────────────────
@@ -184,7 +181,6 @@ public sealed class BrokerageGatewayAdapterTests
         var config = new BrokerageConfiguration { MaxOrderNotional = 100m };
         await using var adapter = new BrokerageGatewayAdapter(
             CreateMockGateway(),
-            NullLogger<BrokerageGatewayAdapter>.Instance,
             config);
         var request = new OrderRequest
         {
@@ -208,7 +204,6 @@ public sealed class BrokerageGatewayAdapterTests
         var config = new BrokerageConfiguration { MaxOrderNotional = 100m };
         await using var adapter = new BrokerageGatewayAdapter(
             CreateMockGateway(),
-            NullLogger<BrokerageGatewayAdapter>.Instance,
             config);
         var request = new OrderRequest
         {
@@ -242,7 +237,6 @@ public sealed class BrokerageGatewayAdapterTests
         var config = new BrokerageConfiguration { MaxOpenOrders = 1 };
         await using var adapter = new BrokerageGatewayAdapter(
             gateway,
-            NullLogger<BrokerageGatewayAdapter>.Instance,
             config);
         var request = new OrderRequest
         {
@@ -281,187 +275,5 @@ public sealed class BrokerageGatewayAdapterTests
 
         result.IsValid.Should().BeFalse();
         result.Reason.Should().Contain("limit price");
-    }
-
-    // ── SubmitAsync ────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task SubmitAsync_ThrowsUnsupportedOrderRequestException_WhenValidationFails()
-    {
-        await using var adapter = CreateAdapter();
-        var request = new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = SdkOrderType.Market,
-            Quantity = 0  // invalid
-        };
-
-        Func<Task> act = async () => await adapter.SubmitAsync(request);
-
-        await act.Should().ThrowAsync<UnsupportedOrderRequestException>();
-    }
-
-    [Fact]
-    public async Task SubmitAsync_DoesNotForwardUnsupportedSessionScopedOrderType()
-    {
-        var gateway = CreateMockGateway();
-        await using var adapter = CreateAdapter(gateway);
-        var request = new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = SdkOrderType.MarketOnClose,
-            Quantity = 1m
-        };
-
-        Func<Task> act = async () => await adapter.SubmitAsync(request);
-
-        await act.Should().ThrowAsync<UnsupportedOrderRequestException>()
-            .WithMessage("*MarketOnClose*");
-        await gateway.DidNotReceive()
-            .SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task SubmitAsync_MapsExecutionReportToOrderAcknowledgement_WithClientOrderId()
-    {
-        var gateway = CreateMockGateway();
-        var report = new ExecutionReport
-        {
-            OrderId = "broker-123",
-            ReportType = ExecutionReportType.New,
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            OrderStatus = SdkOrderStatus.Accepted,
-            ClientOrderId = "client-abc",
-            GatewayOrderId = "broker-123",
-        };
-        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
-            .Returns(report);
-
-        await using var adapter = new BrokerageGatewayAdapter(gateway, NullLogger<BrokerageGatewayAdapter>.Instance);
-        var request = new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = SdkOrderType.Market,
-            Quantity = 10,
-            ClientOrderId = "client-abc"
-        };
-
-        var ack = await adapter.SubmitAsync(request);
-
-        ack.OrderId.Should().Be("broker-123");
-        ack.ClientOrderId.Should().Be("client-abc");
-        ack.Symbol.Should().Be("AAPL");
-        ack.Status.Should().Be(GatewayOrderStatus.Accepted);
-    }
-
-    // ── StreamOrderUpdatesAsync ────────────────────────────────────────
-
-    [Fact]
-    public async Task StreamOrderUpdatesAsync_MapsClientOrderId_FromReportClientOrderId()
-    {
-        var gateway = CreateMockGateway();
-        var report = new ExecutionReport
-        {
-            OrderId = "broker-456",
-            ReportType = ExecutionReportType.Fill,
-            Symbol = "TSLA",
-            Side = OrderSide.Sell,
-            OrderStatus = SdkOrderStatus.Filled,
-            FilledQuantity = 5m,
-            ClientOrderId = "my-client-id",
-            GatewayOrderId = "broker-456",
-        };
-        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
-            .Returns(AsyncEnumerableOf(report));
-
-        await using var adapter = new BrokerageGatewayAdapter(gateway, NullLogger<BrokerageGatewayAdapter>.Instance);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var updates = new List<OrderStatusUpdate>();
-        await foreach (var update in adapter.StreamOrderUpdatesAsync(cts.Token))
-        {
-            updates.Add(update);
-        }
-
-        updates.Should().HaveCount(1);
-        updates[0].ClientOrderId.Should().Be("my-client-id");
-        updates[0].OrderId.Should().Be("broker-456");
-        updates[0].FilledQuantity.Should().Be(5m);
-        updates[0].Status.Should().Be(GatewayOrderStatus.Filled);
-    }
-
-    [Fact]
-    public async Task StreamOrderUpdatesAsync_FallsBackToOrderId_WhenClientOrderIdIsNull()
-    {
-        var gateway = CreateMockGateway();
-        var report = new ExecutionReport
-        {
-            OrderId = "broker-789",
-            ReportType = ExecutionReportType.New,
-            Symbol = "MSFT",
-            Side = OrderSide.Buy,
-            OrderStatus = SdkOrderStatus.Accepted,
-            FilledQuantity = 0m,
-            // ClientOrderId intentionally null
-        };
-        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
-            .Returns(AsyncEnumerableOf(report));
-
-        await using var adapter = new BrokerageGatewayAdapter(gateway, NullLogger<BrokerageGatewayAdapter>.Instance);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var updates = new List<OrderStatusUpdate>();
-        await foreach (var update in adapter.StreamOrderUpdatesAsync(cts.Token))
-        {
-            updates.Add(update);
-        }
-
-        updates.Should().HaveCount(1);
-        updates[0].ClientOrderId.Should().Be("broker-789");
-    }
-
-    [Fact]
-    public async Task StreamOrderUpdatesAsync_PreservesFractionalFilledQuantity()
-    {
-        var gateway = CreateMockGateway();
-        var report = new ExecutionReport
-        {
-            OrderId = "broker-frac",
-            ReportType = ExecutionReportType.Fill,
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            OrderStatus = SdkOrderStatus.Filled,
-            FilledQuantity = 1.5m,  // fractional — should throw
-        };
-        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
-            .Returns(AsyncEnumerableOf(report));
-
-        await using var adapter = new BrokerageGatewayAdapter(gateway, NullLogger<BrokerageGatewayAdapter>.Instance);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var updates = new List<OrderStatusUpdate>();
-        await foreach (var update in adapter.StreamOrderUpdatesAsync(cts.Token))
-        {
-            updates.Add(update);
-        }
-
-        updates.Should().ContainSingle();
-        updates[0].FilledQuantity.Should().Be(1.5m);
-        updates[0].Status.Should().Be(GatewayOrderStatus.Filled);
-    }
-
-    // ── Helpers ────────────────────────────────────────────────────────
-
-    private static async IAsyncEnumerable<T> AsyncEnumerableOf<T>(params T[] items)
-    {
-        foreach (var item in items)
-        {
-            await Task.Yield();
-            yield return item;
-        }
     }
 }

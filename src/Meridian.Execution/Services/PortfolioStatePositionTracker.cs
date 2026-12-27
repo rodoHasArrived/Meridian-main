@@ -10,10 +10,9 @@ namespace Meridian.Execution.Services;
 /// risk rules consume.
 /// </summary>
 /// <remarks>
-/// Before this adapter existed, <c>IPositionTracker</c> had no production implementation, so the
-/// two most safety-critical risk rules — <c>PositionLimitRule</c> (per-symbol position caps) and
-/// <c>DrawdownCircuitBreaker</c> (portfolio drawdown kill-switch) — could only be exercised against
-/// test doubles and could not function in a real deployment. This type bridges those rules to the
+/// Before this adapter existed, <c>IPositionTracker</c> had no production implementation, so
+/// <c>PositionLimitRule</c> (per-symbol position caps) could only be exercised against test
+/// doubles and could not function in a real deployment. This type bridges that rule to the
 /// portfolio state that the execution layer already maintains, without duplicating position
 /// accounting: it is a thin, read-only projection over the single source of truth.
 /// </remarks>
@@ -73,16 +72,21 @@ public sealed class PortfolioStatePositionTracker : IPositionTracker
 
     private static PositionState ToPositionState(IPosition position, DateTimeOffset asOf)
     {
-        var quantity = (decimal)position.Quantity;
+        // ExactQuantity, not the whole-share Quantity: rounding a 0.5-share holding to 0 would
+        // hide it from position limits and derive the mark from the wrong divisor below.
+        var quantity = position.ExactQuantity;
 
         // IPosition exposes unrealised P&L but not the current mark directly. Recover the mark from
-        // the identity UnrealizedPnl = (MarketPrice - AverageCostBasis) * Quantity so that the
-        // projected PositionState (whose MarketValue and UnrealizedPnl are derived from MarketPrice)
-        // stays internally consistent with the source portfolio. A flat position has no meaningful
+        // the identity UnrealizedPnl = (MarketPrice - AverageCostBasis) * Quantity * ContractMultiplier
+        // so that the projected PositionState (whose MarketValue and UnrealizedPnl are derived from
+        // MarketPrice) stays internally consistent with the source portfolio. The cost basis is a
+        // per-unit quote while the P&L is money, so an option's P&L must be divided back by its
+        // multiplier or the recovered mark is inflated by it. A flat position has no meaningful
         // mark, so fall back to the average cost basis.
+        var multiplier = ContractSizing.MultiplierOrOne(position.ContractMultiplier);
         var marketPrice = quantity == 0m
             ? position.AverageCostBasis
-            : position.AverageCostBasis + (position.UnrealizedPnl / quantity);
+            : position.AverageCostBasis + (position.UnrealizedPnl / (quantity * multiplier));
 
         return new PositionState
         {
@@ -90,8 +94,11 @@ public sealed class PortfolioStatePositionTracker : IPositionTracker
             Quantity = quantity,
             AverageCostBasis = position.AverageCostBasis,
             MarketPrice = marketPrice,
+            // Carried so the projected money fields (UnrealizedPnl, MarketValue) stay on the
+            // same scale as the source portfolio instead of reverting to quote × quantity.
+            ContractMultiplier = multiplier,
             RealizedPnl = position.RealizedPnl,
-            LastUpdated = asOf
+            LastUpdated = position is ExecutionPosition { MarkObservedAtUtc: { } observedAt } ? observedAt : asOf
         };
     }
 

@@ -10,7 +10,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// </summary>
 public static partial class WorkstationEndpoints
 {
-    private static bool TryResolveReconciliationBreakQueueScope(
+    internal static bool TryResolveReconciliationBreakQueueScope(
         HttpContext context,
         out ReconciliationBreakQueueScope scope)
     {

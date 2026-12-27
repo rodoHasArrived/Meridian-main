@@ -65,9 +65,7 @@ compatibility/security pins when updating the central manifest.
 | Serilog.Sinks.Console | Console sink |
 | Serilog.Sinks.File | File sink |
 | Serilog.Extensions.Logging | Microsoft.Extensions.Logging bridge |
-| Serilog.Settings.Configuration | Config-based logging |
 | prometheus-net | Metrics collector |
-| prometheus-net.AspNetCore | ASP.NET Core metrics |
 | OpenTelemetry | Tracing API |
 | OpenTelemetry.Api | Tracing abstractions |
 | OpenTelemetry.Extensions.Hosting | Host integration |
@@ -75,18 +73,14 @@ compatibility/security pins when updating the central manifest.
 | OpenTelemetry.Instrumentation.Http | HttpClient instrumentation |
 | OpenTelemetry.Exporter.Console | Console exporter |
 | OpenTelemetry.Exporter.OpenTelemetryProtocol | OTLP exporter |
-| OpenTelemetry.Exporter.Prometheus.AspNetCore | Prometheus exporter |
 
 ### Resilience & Networking
 
 | Package | Purpose |
 | --- | --- |
 | Polly | Resilience policies |
-| Polly.Extensions | Extensions for Polly |
 | Microsoft.Extensions.Http | HttpClientFactory |
 | Microsoft.Extensions.Http.Polly | Polly integration |
-| System.Net.WebSockets.Client | WebSocket client |
-| System.Net.Http.Json | JSON HttpClient helpers |
 | SSH.NET | SSH/SFTP integration support |
 
 ### Storage & Data Formats
@@ -94,15 +88,17 @@ compatibility/security pins when updating the central manifest.
 | Package | Purpose |
 | --- | --- |
 | System.Text.Json | JSON serialization |
-| Newtonsoft.Json | JSON compatibility |
-| System.IO.Compression | Gzip compression |
+| Newtonsoft.Json | Runtime transitive JSON dependency via Sharpino and FsPickler.Json; centrally pinned |
 | Apache.Arrow | Columnar data structures |
 | Npgsql | PostgreSQL access |
 | Parquet.Net | Parquet storage |
 | K4os.Compression.LZ4.Streams | LZ4 compression support |
 | ZstdSharp.Port | Zstandard compression support |
-| System.Threading.Channels | High-throughput pipelines |
 | System.IO.Pipelines | High-performance I/O |
+
+`System.Threading.Channels`, `System.IO.Compression`, `System.Net.WebSockets` and
+`System.Net.Http.Json` come from the .NET 10 shared framework; no package is referenced or pinned
+for them.
 
 ### Data & Analytics
 
@@ -113,6 +109,8 @@ compatibility/security pins when updating the central manifest.
 | QuantConnect.Common | Lean shared types |
 | QuantConnect.Indicators | Technical indicators |
 | Skender.Stock.Indicators | Technical analysis helpers |
+| Highs.Native | HiGHS LP/MIP/convex-QP solver behind `src/Meridian.Optimization` (MIT; provenance in [`THIRD-PARTY-NOTICES.md`](../src/Meridian.Optimization/THIRD-PARTY-NOTICES.md)) |
+| QLNet | Independent bond-pricing cross-check engine (BSD-3-Clause; see [third-party components](reference/third-party-components.md)) |
 | System.Reactive | Reactive extensions |
 
 ### Desktop, scripting, and interoperability
@@ -128,7 +126,6 @@ compatibility/security pins when updating the central manifest.
 | ModelContextProtocol | MCP protocol support |
 | ModelContextProtocol.AspNetCore | ASP.NET Core MCP host support |
 | Sharpino | F# event-sourcing support |
-| Websocket.Client | High-performance WebSocket client |
 | FluentValidation | Validation for configuration/options |
 
 ### Optional integrations
@@ -157,6 +154,12 @@ SDK placement, paper connectivity, and operational validation.
 `QuantConnectLeanVersion` in the central package manifest. Compiling the optional source is not
 proof of a configured Lean runtime or a release-ready deployment.
 
+**FIX drop copy (QuickFIX/n):** [`Meridian.Connectivity.Fix`](../src/Meridian.Connectivity.Fix/README.md)
+references `QuickFIXn.Core` and `QuickFIXn.FIX44` 1.14.1 (QuickFIX Software License 1.0) and copies
+the package's `FIX44.xml` data dictionary beside the assembly. The host always compiles it, but no
+session is created unless `Connectivity:FixDropCopy:Enabled` is true. Provenance, attribution and the
+upgrade procedure are in its [`THIRD-PARTY-NOTICES.md`](../src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md).
+
 **SFTP:** Infrastructure includes the `SSH.NET` reference and `SFTP` compilation symbol only when
 `EnableSftp=true`. Inspect that project condition when evaluating the build's dependency surface.
 
@@ -174,12 +177,15 @@ the owning test project determines which packages and runner it uses.
 | xunit | Test framework |
 | xunit.runner.visualstudio | Visual Studio test runner integration |
 | FluentAssertions | Assertion library |
-| Moq | Mocking |
-| NSubstitute | Mocking/substitution |
+| NSubstitute | Mocking/substitution (the only mocking library) |
 | coverlet.collector | Coverage collection |
 | FsUnit.xUnit | F# assertion helpers |
 | TngTech.ArchUnitNET | Architecture tests |
 | TngTech.ArchUnitNET.xUnit | xUnit adapter for architecture tests |
+
+FluentAssertions 8.x package metadata describes open-source and non-commercial use as free, and
+commercial use as requiring a paid license. The [publisher's licensing page](https://xceed.com/products/unit-testing/fluent-assertions/)
+and the restored package's `LICENSE` contain the applicable conditions.
 
 ## Browser and documentation tooling
 
@@ -187,6 +193,11 @@ The dashboard manifest owns React, routing, icons, TypeScript, Vite, Vitest, Pla
 accessibility/lint tooling. Its lockfile records the resolved graph; use `npm ci` in that package
 for a lockfile-based install. The root Node package separately owns asset/diagram tooling and
 pass-through dashboard scripts. Do not update one package's lockfile to represent changes in the other.
+
+The dashboard's one spreadsheet dependency is `write-excel-file` (MIT, pinned exactly; it depends on
+`fflate`, also MIT). It writes the "Export as shown · XLSX" file from `TableWorkbench`
+(`src/lib/table-export.ts`) and is imported only when an operator exports, so it ships as its own
+lazy chunk and is not part of the initial workstation bundle.
 
 Python documentation tools use their checked-in requirements files, including PyYAML for standard
 YAML parsing. See [Engineering](engineering/README.md#buildtestrun) and

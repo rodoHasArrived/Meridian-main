@@ -116,7 +116,7 @@ describe("buildDataQualityPanelModel", () => {
     });
 
     expect(model.overallStatus).toBe("Unavailable");
-    expect(model.overallLabel).toBe("Unavailable");
+    expect(model.overallLabel).toBe("Not available");
     expect(model.symbols).toEqual([]);
     expect(model.scoreCards).toEqual([]);
   });
@@ -129,8 +129,8 @@ describe("buildDataQualityPanelModel", () => {
     }));
 
     expect(model.overallStatus).toBe("Unavailable");
-    expect(model.overallLabel).toBe("Unavailable");
-    expect(model.scoreCards[0]?.value).toBe("Unavailable");
+    expect(model.overallLabel).toBe("Not available");
+    expect(model.scoreCards[0]?.value).toBe("Not available");
   });
 
   it("projects every collected symbol worst-first with source evidence and exact gaps", () => {
@@ -179,6 +179,18 @@ describe("buildDataQualityPanelModel", () => {
     expect(model.overallStatus).toBe("Amber");
     expect(model.summary).toContain("2 collected symbols");
     expect(model.summary).toContain("1 open gap");
+  });
+
+  it("keeps explicit resolution evidence out of open counts and remediation actions", () => {
+    const resolved = { ...gap, status: "Resolved" as const };
+    const model = buildDataQualityPanelModel(response({
+      symbols: [symbol({ symbol: gap.symbol, openGaps: [resolved] })], openGaps: [resolved]
+    }));
+    expect(model.gapEvidence).toEqual([resolved]);
+    expect(model.dashboardObservedAt).toBe("2026-07-03T14:00:00Z");
+    expect(model.openGaps).toEqual([]);
+    expect(model.symbols[0]).toMatchObject({ gapCount: 0, openGaps: [] });
+    expect(model.summary).toContain("0 open gaps");
   });
 
   it("filters acknowledged legacy anomalies while using composite score cards", () => {

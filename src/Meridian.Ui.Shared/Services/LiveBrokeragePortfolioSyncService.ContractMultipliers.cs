@@ -7,9 +7,17 @@ public sealed partial class LiveBrokeragePortfolioSyncService
 {
     // An IPosition has a nonnullable multiplier. Refuse that legacy projection when the retained
     // contract is unresolved rather than make up exposure; raw broker evidence remains readable.
+    /// <summary>
+    /// Whether a snapshot position carries Alpaca's option code, compared ordinally like the
+    /// supported Alpaca account lane always has.
+    /// </summary>
+    internal static bool IsAlpacaOptionCode(string? assetClass)
+        => ProviderAssetClassCodeCatalog.IsExactCode(
+            ProviderAssetClassCodeProviders.Alpaca, assetClass, SecurityAssetClassNames.Option);
+
     internal static decimal GetObservedOptionMultiplier(LiveBrokeragePortfolioStatus observation, string symbol)
-        => observation.OptionContractMultipliers.TryGetValue(symbol, out var multiplier)
-                ? multiplier
+        => observation.OptionContracts.TryGetValue(symbol, out var contract)
+                ? contract.Multiplier
                 : throw new InvalidOperationException(
                     $"The Security Master contract multiplier is unresolved for broker option '{symbol}'; synchronize the account after resolving its contract.");
 
@@ -19,7 +27,7 @@ public sealed partial class LiveBrokeragePortfolioSyncService
         var contracts = new Dictionary<string, ObservedOptionContract>(StringComparer.OrdinalIgnoreCase);
         if (_securityMaster is null)
             return contracts;
-        foreach (var symbol in snapshot.Positions.Where(position => position.AssetClass == "us_option")
+        foreach (var symbol in snapshot.Positions.Where(position => IsAlpacaOptionCode(position.AssetClass))
             .Select(position => position.Symbol).Where(symbol => !string.IsNullOrWhiteSpace(symbol))
             .Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -37,7 +45,10 @@ public sealed partial class LiveBrokeragePortfolioSyncService
             var multiplier = SecurityTermReader.ReadDecimal(terms, key);
             if (multiplier is not > 0m)
                 continue;
-            contracts[symbol] = new(security.SecurityId, security.Version, multiplier.Value);
+            contracts[symbol] = new(security.SecurityId, security.Version, multiplier.Value,
+                SecurityTermReader.ReadDate(terms, "expiry"),
+                SecurityTermReader.ReadDecimal(terms, "strike"),
+                SecurityTermReader.ReadString(terms, "putCall"));
         }
         return contracts;
     }
@@ -47,5 +58,6 @@ public sealed partial class LiveBrokeragePortfolioSyncService
         IReadOnlyDictionary<string, ObservedOptionContract> after)
         => before.Count == after.Count && before.All(pair => after.TryGetValue(pair.Key, out var contract) && contract == pair.Value);
 
-    private sealed record ObservedOptionContract(Guid SecurityId, long Version, decimal Multiplier);
+    internal sealed record ObservedOptionContract(
+        Guid SecurityId, long Version, decimal Multiplier, DateOnly? Expiration, decimal? Strike, string? Right);
 }

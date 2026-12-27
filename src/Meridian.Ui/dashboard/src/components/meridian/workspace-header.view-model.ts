@@ -1,4 +1,6 @@
-import type { ProductMaturity, SessionInfo, WorkspaceSummary } from "@/types";
+import type { SessionInfo, WorkspaceSummary } from "@/types";
+import type { DataProvenanceKind } from "@/app-shell.data-provenance-badge";
+import { buildShellSystemStatus } from "@/app-shell.system-status";
 
 export type WorkspaceHeaderBadgeVariant =
   | "default"
@@ -46,6 +48,10 @@ export interface WorkspaceHeaderViewModel {
   title: string;
   description: string;
   badges: WorkspaceHeaderBadge[];
+  /** Shown in the About disclosure for every maturity; Preview and Setup also show a badge. */
+  maturityNote: string;
+  /** Accessible name of the About section in the overflow menu. */
+  aboutLabel: string;
   metaItems: WorkspaceHeaderMetaItem[];
   sessionLabel: string;
   sessionRoleLabel: string | null;
@@ -60,17 +66,28 @@ export interface WorkspaceHeaderViewModel {
 interface BuildWorkspaceHeaderViewModelOptions {
   workspace: WorkspaceSummary;
   session: SessionInfo | null;
+  /** The signed-in operator; the session displayName is only the desk label. */
+  signedInUsername?: string | null;
   canRefresh: boolean;
   refreshing?: boolean;
+  /** The page name that ends the breadcrumb and is the header's heading. Defaults to the workspace. */
+  pageTitle?: string;
+  dataProvenance?: DataProvenanceKind;
 }
 
 export function buildWorkspaceHeaderViewModel({
   workspace,
   session,
+  signedInUsername = null,
   canRefresh,
-  refreshing = false
+  refreshing = false,
+  pageTitle,
+  dataProvenance = "unknown"
 }: BuildWorkspaceHeaderViewModelOptions): WorkspaceHeaderViewModel {
-  const isLiveEnvironment = session?.environment === "live";
+  // The live rule comes from the shared system-status model: a LIVE session agreeing with verified
+  // real data. LIVE with unverified data keeps the masthead's LIVE badge and provenance qualifier.
+  const systemStatus = buildShellSystemStatus({ session, sessionLoading: false, dataProvenance });
+  const isLiveEnvironment = systemStatus.environment.kind === "live" && !systemStatus.liveWithUnverifiedData;
   const refreshLabel = refreshing ? "Refreshing" : "Refresh";
   const refreshDisabledReason = refreshing
     ? `${workspace.label} workspace data is refreshing.`
@@ -78,21 +95,28 @@ export function buildWorkspaceHeaderViewModel({
 
   return {
     eyebrow: "Workspace",
-    title: `${workspace.label} Workstation`,
+    // The breadcrumb's last crumb is the heading; the route body carries the task title.
+    title: pageTitle ?? workspace.label,
     description: workspace.description,
-    badges: [
-      {
-        id: "workspace-maturity",
-        label: workspace.maturity,
-        variant: maturityVariant(workspace.maturity),
-        ariaLabel: `${workspace.label} product maturity ${workspace.maturity}`
-      }
-    ],
+    // Available maturity is the normal state and lives only in About. Preview and Setup change
+    // what an operator can rely on, so they stay visible beside the heading.
+    badges: workspace.maturity === "Available"
+      ? []
+      : [{
+          id: "maturity",
+          label: workspace.maturity,
+          variant: workspace.maturity === "Preview" ? "research" : "warning",
+          ariaLabel: `${workspace.label} product maturity: ${workspace.maturity}`
+        }],
+    maturityNote: `Product maturity: ${workspace.maturity}.`,
+    aboutLabel: `About ${workspace.label}`,
     metaItems: [],
     sessionLabel: session?.displayName ?? "Loading session",
     sessionRoleLabel: session?.role ?? null,
     sessionPillAriaLabel: session
-      ? `Session ${session.displayName}, role ${session.role}`
+      ? signedInUsername?.trim()
+        ? `Signed in as ${signedInUsername.trim()}, role ${session.role}, desk ${session.displayName}`
+        : `Desk ${session.displayName}, role ${session.role}`
       : "Session context loading",
     refreshAction: canRefresh
       ? {
@@ -121,15 +145,4 @@ export function buildWorkspaceHeaderViewModel({
         }
       : null
   };
-}
-
-function maturityVariant(maturity: ProductMaturity): WorkspaceHeaderBadgeVariant {
-  switch (maturity) {
-    case "Preview":
-      return "warning";
-    case "Setup":
-      return "outline";
-    case "Available":
-      return "outline";
-  }
 }

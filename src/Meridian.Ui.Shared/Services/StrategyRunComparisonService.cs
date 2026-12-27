@@ -1,3 +1,5 @@
+using System.Globalization;
+using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 
@@ -44,6 +46,12 @@ public sealed class StrategyRunComparisonService
 
         var engineSet = comparison.Select(static row => row.Engine).Distinct().ToArray();
         var hasMixedEngines = engineSet.Length > 1;
+        var sourceWarnings = StrategyRunContractCompatibility.DescribeSourceMixDifferences(comparison
+            .Where(static row => row.Mode == StrategyRunMode.Backtest)
+            .Select(static row => row.SourceMixHash).ToArray());
+        var securityWarnings = StrategyRunContractCompatibility.DescribeSecurityInputDifferences(comparison
+            .Where(static row => row.Mode == StrategyRunMode.Backtest)
+            .Select(static row => row.SecurityInputsHash).ToArray());
 
         return comparison
             .Select(row =>
@@ -53,6 +61,12 @@ public sealed class StrategyRunComparisonService
                 {
                     warnings.Add(
                         $"Cross-engine comparison active ({string.Join(", ", engineSet)}). Validate artifact parity before promoting decisions.");
+                }
+
+                if (row.Mode == StrategyRunMode.Backtest)
+                {
+                    warnings.AddRange(sourceWarnings);
+                    warnings.AddRange(securityWarnings);
                 }
 
                 return row with
@@ -93,37 +107,8 @@ public sealed class StrategyRunComparisonService
         if (baseDetail is null || targetDetail is null)
             return null;
 
-        var basePositions = baseDetail.Portfolio?.Positions ?? [];
-        var targetPositions = targetDetail.Portfolio?.Positions ?? [];
-
-        var baseSymbols = new HashSet<string>(basePositions.Select(static p => p.Symbol), StringComparer.OrdinalIgnoreCase);
-        var targetSymbols = new HashSet<string>(targetPositions.Select(static p => p.Symbol), StringComparer.OrdinalIgnoreCase);
-
-        var added = targetPositions
-            .Where(p => !baseSymbols.Contains(p.Symbol))
-            .Select(static p => new PositionDiffEntry(p.Symbol, 0, p.Quantity, 0m, p.RealizedPnl + p.UnrealizedPnl, "Added"))
-            .ToArray();
-
-        var removed = basePositions
-            .Where(p => !targetSymbols.Contains(p.Symbol))
-            .Select(static p => new PositionDiffEntry(p.Symbol, p.Quantity, 0, p.RealizedPnl + p.UnrealizedPnl, 0m, "Removed"))
-            .ToArray();
-
-        var modified = basePositions
-            .Where(p => targetSymbols.Contains(p.Symbol))
-            .Select(basePosition => (basePosition, targetPosition: targetPositions.First(target =>
-                string.Equals(target.Symbol, basePosition.Symbol, StringComparison.OrdinalIgnoreCase))))
-            .Where(pair =>
-                pair.basePosition.Quantity != pair.targetPosition.Quantity ||
-                pair.basePosition.AverageCostBasis != pair.targetPosition.AverageCostBasis)
-            .Select(static pair => new PositionDiffEntry(
-                pair.basePosition.Symbol,
-                pair.basePosition.Quantity,
-                pair.targetPosition.Quantity,
-                pair.basePosition.RealizedPnl + pair.basePosition.UnrealizedPnl,
-                pair.targetPosition.RealizedPnl + pair.targetPosition.UnrealizedPnl,
-                "Modified"))
-            .ToArray();
+        var havePositionSnapshots = baseDetail.Portfolio is not null && targetDetail.Portfolio is not null;
+        var positions = RetainedPositionComparison.Build(baseDetail.Portfolio, targetDetail.Portfolio, ct);
 
         var comparisonRows = scope is null
             ? await _readService
@@ -138,23 +123,48 @@ public sealed class StrategyRunComparisonService
             string.Equals(row.RunId, targetDetail.Summary.RunId, StringComparison.Ordinal));
 
         var parameterChanges = BuildParameterDiff(baseDetail.Parameters, targetDetail.Parameters);
+        // The read service checks each metric separately. A covered-call run and
+        // a partial external report can both retain genuine summary measurements.
+        var baseSummary = baseDetail.Summary;
+        var targetSummary = targetDetail.Summary;
+        if (baseComparison?.LastUpdatedAt != baseSummary.LastUpdatedAt)
+            baseComparison = null;
+        if (targetComparison?.LastUpdatedAt != targetSummary.LastUpdatedAt)
+            targetComparison = null;
+
+        // An absent denomination on both sides does not establish a common unit.
+        var baseCurrency = baseDetail.Portfolio?.LedgerCurrency?.Trim();
+        var targetCurrency = targetDetail.Portfolio?.LedgerCurrency?.Trim();
+        var comparableMoney = !string.IsNullOrWhiteSpace(baseCurrency)
+            && string.Equals(baseCurrency, targetCurrency, StringComparison.OrdinalIgnoreCase);
+        var netPnlDelta = comparableMoney ? targetSummary.NetPnl - baseSummary.NetPnl : null;
+        var totalReturnDelta = targetSummary.TotalReturn - baseSummary.TotalReturn;
         var metrics = new MetricsDiff(
-            NetPnlDelta: (targetDetail.Summary.NetPnl ?? 0m) - (baseDetail.Summary.NetPnl ?? 0m),
-            TotalReturnDelta: (targetDetail.Summary.TotalReturn ?? 0m) - (baseDetail.Summary.TotalReturn ?? 0m),
-            FillCountDelta: targetDetail.Summary.FillCount - baseDetail.Summary.FillCount,
-            BaseNetPnl: baseDetail.Summary.NetPnl,
-            TargetNetPnl: targetDetail.Summary.NetPnl,
-            BaseTotalReturn: baseDetail.Summary.TotalReturn,
-            TargetTotalReturn: targetDetail.Summary.TotalReturn,
-            FinalEquityDelta: SubtractNullable(targetDetail.Summary.FinalEquity, baseDetail.Summary.FinalEquity),
-            MaxDrawdownDelta: SubtractNullable(targetComparison?.MaxDrawdown, baseComparison?.MaxDrawdown),
-            SharpeRatioDelta: SubtractNullable(targetComparison?.SharpeRatio, baseComparison?.SharpeRatio),
-            BaseFinalEquity: baseDetail.Summary.FinalEquity,
-            TargetFinalEquity: targetDetail.Summary.FinalEquity,
+            NetPnlDelta: netPnlDelta,
+            TotalReturnDelta: totalReturnDelta,
+            FillCountDelta: targetDetail.ObservedFillCount - baseDetail.ObservedFillCount,
+            BaseNetPnl: baseSummary.NetPnl,
+            TargetNetPnl: targetSummary.NetPnl,
+            BaseTotalReturn: baseSummary.TotalReturn,
+            TargetTotalReturn: targetSummary.TotalReturn,
+            FinalEquityDelta: comparableMoney ? SubtractNullable(targetSummary.FinalEquity, baseSummary.FinalEquity) : null,
+            MaxDrawdownDelta: comparableMoney ? SubtractNullable(targetComparison?.MaxDrawdown, baseComparison?.MaxDrawdown) : null,
+            SharpeRatioDelta: baseComparison?.SharpeMethodology is not null &&
+                baseComparison.SharpeMethodology == targetComparison?.SharpeMethodology
+                    ? SubtractNullable(targetComparison.SharpeRatio, baseComparison.SharpeRatio)
+                    : null,
+            BaseFinalEquity: baseSummary.FinalEquity,
+            TargetFinalEquity: targetSummary.FinalEquity,
             BaseMaxDrawdown: baseComparison?.MaxDrawdown,
             TargetMaxDrawdown: targetComparison?.MaxDrawdown,
             BaseSharpeRatio: baseComparison?.SharpeRatio,
-            TargetSharpeRatio: targetComparison?.SharpeRatio);
+            TargetSharpeRatio: targetComparison?.SharpeRatio,
+            NetPnlDeltaValue: WorkstationFinancialValueDto.FromDecimal(netPnlDelta, "NetPnlDelta", comparableMoney ? baseCurrency : null),
+            TotalReturnDeltaValue: WorkstationFinancialValueDto.FromDecimal(totalReturnDelta, "TotalReturnDelta"),
+            BaseNetPnlValue: WorkstationFinancialValueDto.FromDecimal(baseSummary.NetPnl, "NetPnl", baseCurrency),
+            TargetNetPnlValue: WorkstationFinancialValueDto.FromDecimal(targetSummary.NetPnl, "NetPnl", targetCurrency),
+            BaseTotalReturnValue: WorkstationFinancialValueDto.FromDecimal(baseSummary.TotalReturn, "TotalReturn"),
+            TargetTotalReturnValue: WorkstationFinancialValueDto.FromDecimal(targetSummary.TotalReturn, "TotalReturn"));
 
         var baseCompleteness = BuildArtifactCompleteness(baseDetail.Summary, baseDetail);
         var targetCompleteness = BuildArtifactCompleteness(targetDetail.Summary, targetDetail);
@@ -162,6 +172,19 @@ public sealed class StrategyRunComparisonService
         var targetStrategyVersion = ResolveStrategyVersion(targetDetail.Parameters);
         var compatibilityWarnings = BuildDiffWarnings(baseDetail, targetDetail, baseCompleteness, targetCompleteness)
             .ToList();
+        if (!comparableMoney)
+            compatibilityWarnings.Add("Run currencies differ or are incomplete. Monetary differences require a common denomination.");
+        if (baseDetail.HasSummaryOnlyResult || targetDetail.HasSummaryOnlyResult)
+            compatibilityWarnings.Add("Summary-only results may lack individual measurements. Review the retained engine evidence.");
+        if (!havePositionSnapshots)
+            compatibilityWarnings.Add("Position comparison requires a retained portfolio snapshot from each run.");
+        if (positions.Unresolved.Count > 0)
+            compatibilityWarnings.Add($"{positions.Unresolved.Count} position symbol(s) could not be compared. Review the retained observations.");
+        var assumptionChanges = BuildAssumptionChanges(baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions);
+        var assumptionWarning = DescribeAssumptionDifference(
+            baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions, assumptionChanges);
+        if (assumptionWarning is not null)
+            compatibilityWarnings.Add(assumptionWarning);
         if (!string.Equals(baseStrategyVersion, targetStrategyVersion, StringComparison.Ordinal))
         {
             compatibilityWarnings.Add(
@@ -173,9 +196,9 @@ public sealed class StrategyRunComparisonService
             TargetRunId: targetDetail.Summary.RunId,
             BaseStrategyName: baseDetail.Summary.StrategyName,
             TargetStrategyName: targetDetail.Summary.StrategyName,
-            AddedPositions: added,
-            RemovedPositions: removed,
-            ModifiedPositions: modified,
+            AddedPositions: positions.Added,
+            RemovedPositions: positions.Removed,
+            ModifiedPositions: positions.Modified,
             ParameterChanges: parameterChanges,
             Metrics: metrics,
             CompatibilityWarnings: compatibilityWarnings,
@@ -190,7 +213,87 @@ public sealed class StrategyRunComparisonService
             BaseStrategyVersion: baseStrategyVersion,
             TargetStrategyVersion: targetStrategyVersion,
             LineageRelation: ResolveLineageRelation(baseDetail, targetDetail),
-            CompatibilityLevel: ResolveCompatibilityLevel(baseDetail, targetDetail, baseCompleteness, targetCompleteness));
+            CompatibilityLevel: ResolveCompatibilityLevel(baseDetail, targetDetail, baseCompleteness, targetCompleteness))
+        {
+            BaseStrategyArtifactId = baseDetail.StrategyArtifactId,
+            TargetStrategyArtifactId = targetDetail.StrategyArtifactId,
+            UnresolvedPositions = positions.Unresolved,
+            AssumptionChanges = assumptionChanges
+        };
+    }
+
+    /// <summary>
+    /// Lists the execution-assumption settings that differ. Returns null when either run has no
+    /// assumptions, because a difference can then be neither shown nor ruled out.
+    /// </summary>
+    internal static IReadOnlyList<ExecutionAssumptionChange>? BuildAssumptionChanges(
+        StrategyRunExecutionAssumptionsDto? baseline,
+        StrategyRunExecutionAssumptionsDto? target)
+    {
+        if (baseline is null || target is null)
+            return null;
+
+        var baseFields = DescribeAssumptions(baseline);
+        var targetFields = DescribeAssumptions(target);
+        var changes = new List<ExecutionAssumptionChange>();
+        for (var i = 0; i < baseFields.Length; i++)
+        {
+            var (key, label, baseValue) = baseFields[i];
+            var targetValue = targetFields[i].Value;
+            if (!string.Equals(baseValue, targetValue, StringComparison.Ordinal))
+                changes.Add(new ExecutionAssumptionChange(key, label, baseValue, targetValue));
+        }
+
+        return changes;
+    }
+
+    internal static string? DescribeAssumptionDifference(
+        StrategyRunExecutionAssumptionsDto? baseline,
+        StrategyRunExecutionAssumptionsDto? target,
+        IReadOnlyList<ExecutionAssumptionChange>? changes)
+    {
+        if (baseline is null && target is null)
+            return "Neither run recorded cost and fill assumptions; results may differ for reasons this diff cannot show.";
+        if (baseline is null || target is null)
+            return $"The {(baseline is null ? "base" : "target")} run has no recorded cost and fill assumptions; results may differ for reasons this diff cannot show.";
+        if (changes is not { Count: > 0 })
+            return null;
+
+        var named = string.Join(", ", changes.Take(3).Select(static change =>
+            $"{change.Label.ToLowerInvariant()} {change.BaseValue} → {change.TargetValue}"));
+        var more = changes.Count > 3 ? $" and {changes.Count - 3} more" : string.Empty;
+        return $"Runs used different cost and fill assumptions ({named}{more}); these settings may affect the result difference.";
+    }
+
+    private static (string Key, string Label, string Value)[] DescribeAssumptions(StrategyRunExecutionAssumptionsDto a)
+    {
+        static string Number(decimal value) => value.ToString("0.############", CultureInfo.InvariantCulture);
+        static string Double(double value) => value.ToString("0.############", CultureInfo.InvariantCulture);
+
+        return
+        [
+            ("commissionKind", "Commission type", a.CommissionKind),
+            ("commissionRate", "Commission rate", Number(a.CommissionRate)),
+            ("commissionMinimum", "Commission minimum", Number(a.CommissionMinimum)),
+            ("commissionMaximum", "Commission maximum", a.CommissionMaximum is { } maximum ? Number(maximum) : "Uncapped"),
+            ("commissionScheduleId", "Broker fee schedule", a.CommissionScheduleId ?? "None"),
+            ("commissionScheduleVersion", "Broker fee schedule version", a.CommissionScheduleVersion ?? "None"),
+            ("slippageBasisPoints", "Slippage", $"{Number(a.SlippageBasisPoints)} bps"),
+            ("slippageVolatilityMultiplier", "Slippage volatility multiplier",
+                Number(a.SlippageVolatilityMultiplier ?? BacktestDefaults.SlippageVolatilityMultiplier)),
+            ("fillTiming", "Fill timing", a.FillTiming),
+            ("fillConservatism", "Limit and stop fills", a.FillConservatism),
+            ("executionModel", "Fill model", a.ExecutionModel),
+            ("maxParticipationRate", "Volume cap", a.MaxParticipationRate > 0 ? Number(a.MaxParticipationRate) : "None"),
+            ("marketImpactCoefficient", "Market impact coefficient", Number(a.MarketImpactCoefficient)),
+            ("adjustForCorporateActions", "Corporate actions", a.AdjustForCorporateActions ? "Adjusted" : "Raw prices"),
+            ("delistingPolicy", "Delisting policy", a.DelistingPolicy),
+            ("delistingHaircutPercent", "Delisting haircut", $"{Number(a.DelistingHaircutPercent)}%"),
+            ("delistingGraceDays", "Delisting grace days", a.DelistingGraceDays.ToString(CultureInfo.InvariantCulture)),
+            ("riskFreeRate", "Risk-free rate", Double(a.RiskFreeRate)),
+            ("annualMarginRate", "Margin rate", Double(a.AnnualMarginRate)),
+            ("annualShortRebateRate", "Short rebate rate", Double(a.AnnualShortRebateRate)),
+        ];
     }
 
     private static decimal? SubtractNullable(decimal? target, decimal? baseline) =>
@@ -243,6 +346,14 @@ public sealed class StrategyRunComparisonService
         if (!baseCompleteness.HasLedger || !targetCompleteness.HasLedger)
             warnings.Add("Ledger evidence is incomplete for at least one run.");
 
+        if (baseRun.Summary.Mode == StrategyRunMode.Backtest && targetRun.Summary.Mode == StrategyRunMode.Backtest)
+        {
+            warnings.AddRange(StrategyRunContractCompatibility.DescribeSourceMixDifferences(
+                [baseRun.ReplayProvenance?.SourceMixHash, targetRun.ReplayProvenance?.SourceMixHash]));
+            warnings.AddRange(StrategyRunContractCompatibility.DescribeSecurityInputDifferences(
+                [baseRun.ReplayProvenance?.SecurityInputsHash, targetRun.ReplayProvenance?.SecurityInputsHash]));
+        }
+
         return warnings;
     }
 
@@ -292,7 +403,9 @@ public sealed class StrategyRunComparisonService
         if (baseRun.Summary.Engine != targetRun.Summary.Engine)
             return "CrossEngine";
 
-        if (!baseCompleteness.HasFills || !targetCompleteness.HasFills ||
+        if (baseRun.HasSummaryOnlyResult || targetRun.HasSummaryOnlyResult ||
+            !baseCompleteness.HasPortfolio || !targetCompleteness.HasPortfolio ||
+            !baseCompleteness.HasFills || !targetCompleteness.HasFills ||
             !baseCompleteness.HasLedger || !targetCompleteness.HasLedger)
         {
             return "EvidenceLimited";

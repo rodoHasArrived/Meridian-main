@@ -2,8 +2,10 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Meridian.Core.Logging;
 using Meridian.Core.Serialization;
+using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Store;
 using Meridian.Domain.Events;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Interfaces;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
@@ -24,7 +26,7 @@ namespace Meridian.Storage.Store;
 /// sink, so there is no mutation posture to declare here (#2697).
 /// </para>
 /// </summary>
-public sealed class JsonlMarketDataStore : IMarketDataStore
+public sealed partial class JsonlMarketDataStore : IMarketDataStore
 {
     private static readonly ILogger Log = LoggingSetup.ForContext<JsonlMarketDataStore>();
 
@@ -43,8 +45,12 @@ public sealed class JsonlMarketDataStore : IMarketDataStore
         "Total number of truncated compressed file tails encountered while reading the market data store");
 
     private readonly string _root;
+
+    /// <summary>Root the bars are stored under.</summary>
+    public string RootPath => _root;
     private long _malformedLinesSkipped;
     private long _truncatedTailsDetected;
+    private long _nonDailyBarsExcluded;
 
     public JsonlMarketDataStore(string root)
     {
@@ -64,6 +70,13 @@ public sealed class JsonlMarketDataStore : IMarketDataStore
     /// </summary>
     public long TruncatedTailsDetected => Interlocked.Read(ref _truncatedTailsDetected);
 
+    /// <summary>
+    /// Matching historical bars this store instance has left out because their file name declares a
+    /// non-daily granularity. The payload has only a session date, so callers would read them as
+    /// daily bars. Each file with exclusions is also logged.
+    /// </summary>
+    public long NonDailyBarsExcluded => Interlocked.Read(ref _nonDailyBarsExcluded);
+
     /// <inheritdoc/>
     public async IAsyncEnumerable<MarketEvent> QueryAsync(
         MarketDataQuery query,
@@ -79,10 +92,21 @@ public sealed class JsonlMarketDataStore : IMarketDataStore
         {
             ct.ThrowIfCancellationRequested();
 
+            var nonDaily = BackfillBarFiles.DeclaredNonDaily(file);
+            var warned = false;
             await foreach (var evt in ReadFileAsync(file, ct))
             {
                 if (!Matches(query, evt))
                     continue;
+
+                if (nonDaily is { } granularity && evt.Payload is HistoricalBar)
+                {
+                    Interlocked.Increment(ref _nonDailyBarsExcluded);
+                    if (!warned)
+                        Log.Warning("Left {Granularity} bars in {File} out of the query: they are not daily bars", granularity, file);
+                    warned = true;
+                    continue;
+                }
 
                 yield return evt;
                 yielded++;
@@ -124,12 +148,10 @@ public sealed class JsonlMarketDataStore : IMarketDataStore
     {
         // ReadWrite|Delete sharing: the sink holds a persistent append handle on the active
         // day file, and retention may delete files mid-enumeration; neither should fail reads.
-        await using var fs = await JsonlArchiveFiles.OpenReadAsync(file, ct);
+        await using var capture = await JsonlCapture.OpenSharedAsync(file, ct);
         // Shared codec detection (magic bytes, extension fallback) so this store decodes every
         // compression suffix the storage policy can emit (.gz/.gzip/.zst/.lz4/.br), not only .gz.
-        Stream stream = CompressedJsonlStream.Decompress(fs, fs.Name);
-
-        using var reader = new StreamReader(stream);
+        using var reader = new StreamReader(capture.Content);
         var lineNumber = 0;
         while (true)
         {
@@ -144,8 +166,7 @@ public sealed class JsonlMarketDataStore : IMarketDataStore
             MarketEvent? evt = null;
             try
             {
-                evt = JsonSerializer.Deserialize<MarketEvent>(
-                    line, MarketDataJsonContext.HighPerformanceOptions);
+                evt = StoredMarketEventJson.Deserialize(line);
             }
             catch (JsonException ex)
             {

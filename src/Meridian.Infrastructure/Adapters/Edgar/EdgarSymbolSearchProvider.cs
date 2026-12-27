@@ -95,6 +95,11 @@ public sealed class EdgarSymbolSearchProvider : IFilterableSymbolSearchProvider,
             var cache = await GetOrLoadCacheAsync(ct).ConfigureAwait(false);
             return cache.Count > 0;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about whether EDGAR is reachable.
+            throw;
+        }
         catch
         {
             return false;
@@ -190,6 +195,11 @@ public sealed class EdgarSymbolSearchProvider : IFilterableSymbolSearchProvider,
             _log.Information("EDGAR company cache loaded: {Count} companies", _companyCache.Count);
             return _companyCache;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Caller cancellation is not an empty company list ("no matches").
+            throw;
+        }
         catch (Exception ex)
         {
             _log.Error(ex, "Failed to load EDGAR company ticker list");
@@ -271,6 +281,11 @@ public sealed class EdgarSymbolSearchProvider : IFilterableSymbolSearchProvider,
 
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             return ParseSubmissionDetails(json, entry);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Caller cancellation is not a reason to return reduced details.
+            throw;
         }
         catch (Exception ex)
         {

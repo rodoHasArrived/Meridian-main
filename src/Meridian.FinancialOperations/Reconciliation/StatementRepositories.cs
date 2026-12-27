@@ -1,8 +1,10 @@
+using Meridian.Core.IO;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Workstation;
+using Meridian.DataIntegration.Reconciliation;
 using Meridian.Domain.Reconciliation;
 using Meridian.Storage.Archival;
 
@@ -97,6 +99,29 @@ public sealed record StatementRunRecoveryCheckpoint(
     DateTimeOffset UpdatedAtUtc)
 {
     public const int CurrentSchemaVersion = 1;
+
+    /// <summary>
+    /// Temporary write-ahead copy, bound by MatchArtifact, until the immutable bank
+    /// comparison has been published and verified. Never retained on completed runs.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StatementRunMatchArtifact? PendingBankMatch { get; init; }
+
+    /// <summary>Require the exact canonical rows and match artifact bound to this completed run.</summary>
+    public bool VerifiesCompletion(BrokerStatementImportResult canonical, StatementRunMatchArtifact artifact)
+        => SchemaVersion == StatementRunRecoveryCheckpoint.CurrentSchemaVersion
+           && Stage == StatementRunRecoveryStage.Completed
+           && Status == StatementRunRecoveryStatus.Completed
+           && RunId == canonical.Import.ImportId
+           && ImportId == canonical.Import.ImportId
+           && artifact.RunId == RunId
+           && artifact.ImportId == ImportId
+           && ImportArtifact.Count == canonical.Rows.Count
+           && MatchArtifact is { } matchArtifact
+           && matchArtifact.Count == artifact.MatchCount + artifact.Breaks.Count
+           && MatchCount == artifact.MatchCount
+           && StatementDurabilityHashing.FixedTimeEquals(ImportArtifact.Sha256, StatementDurabilityHashing.Hash(canonical))
+           && StatementDurabilityHashing.FixedTimeEquals(matchArtifact.Sha256, StatementDurabilityHashing.Hash(artifact));
 }
 
 /// <summary>
@@ -536,6 +561,11 @@ public sealed class InMemoryStatementRunRecoveryRepository : IStatementRunRecove
                 $"Statement run '{next.RunId}' cannot move backward from '{retained.Stage}' to '{next.Stage}'.");
         }
 
+        if (retained.PendingBankMatch is not null && (next.MatchArtifact != retained.MatchArtifact ||
+            next.MatchCount != retained.MatchCount ||
+            (next.Stage < StatementRunRecoveryStage.Matched && next.PendingBankMatch is null)))
+            throw new StatementRunRecoveryConflictException("A pending bank comparison cannot be replaced before publication.");
+
         if (retained.Status == StatementRunRecoveryStatus.Completed && next != retained)
         {
             throw new StatementRunRecoveryConflictException(
@@ -589,7 +619,9 @@ public sealed class FileStatementRunRecoveryRepository : IStatementRunRecoveryRe
             {
                 var json = StatementRunRecoveryJson.Serialize(checkpoint);
                 await AtomicFileWriter.WriteAsync(temporaryPath, json, ct).ConfigureAwait(false);
-                File.Move(temporaryPath, path, overwrite: false);
+                ExclusiveFilePublisher.PublishNew(temporaryPath, path);
+                // Best effort: the create-once move is the commit. A retry would find the file and
+                // return false (already claimed), and the catch below would also turn a throw into false.
                 await AtomicFileWriter
                     .SyncDirectoryAsync(Path.GetDirectoryName(path)!, CancellationToken.None)
                     .ConfigureAwait(false);

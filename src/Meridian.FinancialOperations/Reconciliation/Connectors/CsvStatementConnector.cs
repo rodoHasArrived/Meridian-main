@@ -1,5 +1,5 @@
 using System.Text;
-using Meridian.Contracts.Integrity;
+using System.Text.Json;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -18,6 +18,7 @@ public sealed class CsvStatementConnector(
 
     public const string ConnectorId = "csv-mapped";
 
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly char[] CandidateDelimiters = [',', ';', '\t', '|'];
 
     public StatementConnectorDescriptor Descriptor { get; } = new(
@@ -39,6 +40,9 @@ public sealed class CsvStatementConnector(
             [issue],
             new StatementFormatFingerprint(string.Empty, [], "csv-mapped"));
 
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Fallback : StatementDocumentMatch.None;
+
     public bool CanHandle(StatementSourceDocument document)
     {
         var extension = Path.GetExtension(document.FileName);
@@ -49,36 +53,26 @@ public sealed class CsvStatementConnector(
     public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
     {
         var issues = new List<StatementParseIssue>();
-        var profileId = string.IsNullOrWhiteSpace(document.MappingProfileId)
-            ? Descriptor.DefaultProfileId!
-            : document.MappingProfileId.Trim();
-        // Refuse before decoding, as camt.053, BAI2 and IB Flex already do. StatementImportService
-        // checks this cap too, but ParseAsync is public connector API reached directly by in-process
-        // callers and by these tests, and the decode below materializes the whole payload as a UTF-16
-        // string: a document whose single leaf is enormous stays under the node, entry and depth bounds
-        // while allocating twice its byte size. The bound has to be checked where the allocation is.
-        if (document.Content.Length > _ingressLimits.MaxDocumentBytes)
-        {
-            issues.Add(_ingressLimits.DocumentTooLarge(document.Content.Length));
-            return EmptyResult(profileId, issues, []);
-        }
-
-        var profile = await catalog.FindAsync(profileId, ct).ConfigureAwait(false);
+        var (profileId, profile) = await MappedStatementRows.ResolveProfileAsync(
+            document, Descriptor, StatementMappingProfileDocument.CsvFormat, catalog, _ingressLimits, issues, ct)
+            .ConfigureAwait(false);
         if (profile is null)
+            return EmptyResult(profileId, issues, []);
+
+        if (profile.Csv?.Bank is not null)
+            return BankStatementCsv.Parse(document, profile, _ingressLimits, ct);
+
+        string content;
+        try
         {
-            issues.Add(StatementParseIssue.Error("PROFILE_NOT_FOUND", $"Mapping profile '{profileId}' is not registered."));
+            content = StrictUtf8.GetString(document.Content.Span);
+        }
+        catch (DecoderFallbackException)
+        {
+            issues.Add(StatementParseIssue.Error("CSV_INVALID_UTF8",
+                "The CSV contains invalid UTF-8 bytes. Obtain a UTF-8 export before importing."));
             return EmptyResult(profileId, issues, []);
         }
-
-        if (!string.Equals(profile.Format, StatementMappingProfileDocument.CsvFormat, StringComparison.OrdinalIgnoreCase))
-        {
-            issues.Add(StatementParseIssue.Error(
-                "PROFILE_FORMAT_MISMATCH",
-                $"Mapping profile '{profile.ProfileId}' targets format '{profile.Format}', not CSV."));
-            return EmptyResult(profileId, issues, []);
-        }
-
-        var content = Encoding.UTF8.GetString(document.Content.Span);
         // Its own bound, not a MaxRecords derivation. This was MaxRecords * 2 + 4, and the allowance was
         // built to cover a header, the terminal empty segment a trailing newline leaves, and an equal
         // number of blank lines - but it still scaled with the record cap, so rejected rows were charged
@@ -101,8 +95,9 @@ public sealed class CsvStatementConnector(
         // with ThrowIfNegative, so every CSV document would throw instead of parsing. A bound configured
         // to permit everything must permit everything, not fail closed on arithmetic.
         var discoveryAllowance = hardLineCap == int.MaxValue ? int.MaxValue : hardLineCap + 1;
+        var quote = profile.Csv?.Quote is { Length: 1 } quoteOption ? quoteOption[0] : '"';
         var lines = CsvLineSplitter.SplitLines(
-            content, discoveryAllowance, _ingressLimits.MaxLineBytes, out var lineTooLong);
+            content, discoveryAllowance, _ingressLimits.MaxLineBytes, out var lineTooLong, quote);
 
         if (lineTooLong)
         {
@@ -147,37 +142,42 @@ public sealed class CsvStatementConnector(
             issues.Add(delimiterIssue);
         }
 
-        var quote = profile.Csv?.Quote is { Length: 1 } quoteOption ? quoteOption[0] : '"';
         var hasHeader = profile.Csv?.HasHeader ?? true;
 
         string[] detectedColumns;
         var dataStartIndex = 0;
-        if (hasHeader)
+        try
         {
-            var headerIndex = 0;
-            while (string.IsNullOrWhiteSpace(lines[headerIndex]))
+            if (hasHeader)
             {
-                headerIndex++;
+                var headerIndex = 0;
+                while (string.IsNullOrWhiteSpace(lines[headerIndex]))
+                {
+                    headerIndex++;
+                }
+
+                detectedColumns = CsvLineSplitter.Split(lines[headerIndex], delimiter, quote)
+                    .Select(static column => column.Trim())
+                    .ToArray();
+                dataStartIndex = headerIndex + 1;
             }
-
-            detectedColumns = CsvLineSplitter.Split(lines[headerIndex], delimiter, quote)
-                .Select(static column => column.Trim())
-                .ToArray();
-            dataStartIndex = headerIndex + 1;
+            else
+            {
+                // Headerless files expose synthesized positional names so profiles can map
+                // "column1", "column2", ... explicitly.
+                var width = CsvLineSplitter.Split(firstContentLine, delimiter, quote).Count;
+                detectedColumns = Enumerable.Range(1, width).Select(static index => $"column{index}").ToArray();
+            }
         }
-        else
+        catch (FormatException)
         {
-            // Headerless files expose synthesized positional names so profiles can map
-            // "column1", "column2", ... explicitly.
-            var width = CsvLineSplitter.Split(firstContentLine, delimiter, quote).Count;
-            detectedColumns = Enumerable.Range(1, width).Select(static index => $"column{index}").ToArray();
+            return EmptyResult(profileId,
+                [StatementParseIssue.Error("CSV_INVALID_SYNTAX", "The CSV header or first record contains malformed quoting or a null character.")], []);
         }
 
-        var columnMappings = StatementColumnConfidenceScorer.MapColumns(detectedColumns, profile);
-        var fingerprint = new StatementFormatFingerprint(
-            Sha256Digest.Compute(document.Content.Span),
-            detectedColumns.Select(static column => column.Trim().ToLowerInvariant()).ToArray(),
-            delimiter.ToString());
+        var mappingSession = new MappedStatementRows(
+            ConnectorId, document, profile, detectedColumns, delimiter.ToString(), _ingressLimits, issues);
+        var columnMappings = mappingSession.Mappings;
 
         foreach (var field in profile.Fields.Where(static field => field.Required))
         {
@@ -197,6 +197,8 @@ public sealed class CsvStatementConnector(
         }
 
         var records = new List<StatementCanonicalRecord>();
+        var sourceLines = new List<int>();
+        var rejectedAccounts = new Dictionary<int, string?>();
         if (!issues.Any(static issue => issue.Severity == StatementParseIssue.ErrorSeverity))
         {
             var fieldByColumnIndex = new Dictionary<int, StatementCanonicalField>();
@@ -208,8 +210,6 @@ public sealed class CsvStatementConnector(
                 }
             }
 
-            var activityCodeMap = StatementRecordMapper.BuildActivityCodeMap(profile);
-            var reportedUnknownCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var lineIndex = dataStartIndex; lineIndex < lines.Count; lineIndex++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -220,13 +220,24 @@ public sealed class CsvStatementConnector(
                 }
 
                 var rowNumber = lineIndex + 1;
-                var values = CsvLineSplitter.Split(line, delimiter, quote);
+                IReadOnlyList<string> values;
+                try
+                {
+                    values = CsvLineSplitter.Split(line, delimiter, quote);
+                }
+                catch (FormatException)
+                {
+                    issues.Add(StatementParseIssue.Error(
+                        "CSV_INVALID_SYNTAX", "The CSV row contains malformed quoting or a null character.", rowNumber));
+                    break;
+                }
                 if (values.Count != detectedColumns.Length)
                 {
-                    issues.Add(StatementParseIssue.Warning(
+                    issues.Add(StatementParseIssue.Error(
                         "COLUMN_COUNT_MISMATCH",
                         $"Row has {values.Count} values for {detectedColumns.Length} detected columns.",
                         rowNumber));
+                    break;
                 }
 
                 var mappedValues = new Dictionary<StatementCanonicalField, string>();
@@ -238,34 +249,24 @@ public sealed class CsvStatementConnector(
                     }
                 }
 
-                var record = StatementRecordMapper.MapRecord(
-                    mappedValues, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes);
+                var record = mappingSession.Map(mappedValues, rowNumber);
+                if (record is not null)
+                    record = WithReceiptMetadata(record, detectedColumns, values, rowNumber, issues);
                 if (record is not null)
                 {
-                    // Stop accumulating at the bound rather than building the whole set and having the
-                    // import service reject it afterwards: a compact CSV inside the byte cap can still
-                    // carry millions of rows, and the peak allocation is what the cap exists to avoid.
-                    if (records.Count >= _ingressLimits.MaxRecords)
-                    {
-                        issues.Add(_ingressLimits.TooManyRecords());
+                    if (!mappingSession.CanRetain(records.Count))
                         break;
-                    }
 
                     records.Add(record);
+                    sourceLines.Add(rowNumber);
+                }
+                else
+                {
+                    rejectedAccounts[rowNumber] = mappedValues.GetValueOrDefault(StatementCanonicalField.Account);
                 }
 
-                // The record cap above bounds what a row produces; it does not bound what a row that
-                // produces nothing still retains. MapRecord returns null for a rejected row and keeps its
-                // error, so a file of unparseable rows accumulates diagnostics while records.Count stays
-                // put and this cap never fires. The line pre-check bounds the iteration count, so the
-                // growth is bounded rather than unbounded - but at roughly two issues per row it is
-                // bounded well above the record allowance, and diagnostics are retained and projected
-                // into the preview exactly like records.
-                if (issues.Count > _ingressLimits.MaxDiagnostics)
-                {
-                    issues.Add(_ingressLimits.TooManyDiagnostics());
+                if (!mappingSession.WithinDiagnosticLimit())
                     break;
-                }
             }
 
             if (records.Count == 0)
@@ -274,15 +275,99 @@ public sealed class CsvStatementConnector(
             }
         }
 
-        return new StatementParseResult(
-            ConnectorId,
-            profile.ProfileId,
-            detectedColumns,
-            columnMappings,
-            records,
-            issues,
-            fingerprint)
-        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile) };
+        return mappingSession.Complete(records) with
+        {
+            CsvSourceLines = sourceLines,
+            CsvRejectedAccounts = rejectedAccounts
+        };
+    }
+
+    private static StatementCanonicalRecord? WithReceiptMetadata(StatementCanonicalRecord record,
+        IReadOnlyList<string> columns, IReadOnlyList<string> values, int row, List<StatementParseIssue> issues)
+    {
+        try
+        {
+            string? Read(string name)
+            {
+                var matching = Enumerable.Range(0, columns.Count)
+                    .Where(index => string.Equals(columns[index], name, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (matching.Length > 1)
+                    throw new InvalidDataException("Receipt metadata columns must have unique names.");
+                return matching.Length == 0 || string.IsNullOrWhiteSpace(values[matching[0]]) ? null : values[matching[0]].Trim();
+            }
+            Guid? Identity(string name)
+            {
+                var text = Read(name);
+                if (text is null)
+                    return null;
+                if (!Guid.TryParse(text, out var value) || value == Guid.Empty)
+                    throw new InvalidDataException($"Receipt metadata '{name}' requires a nonempty GUID.");
+                return value;
+            }
+            var related = Read("relatedTransactionId");
+            var reverses = Read("reversesTransactionId");
+            if (related is not null && reverses is not null && !string.Equals(related, reverses, StringComparison.Ordinal))
+                throw new InvalidDataException("Receipt reversal identity fields disagree.");
+            var allocations = Read("receiptAllocations");
+            var obligationKey = Read("obligationKey");
+            var projectedCashFlowId = Identity("projectedCashFlowId");
+            if ((allocations is not null && (obligationKey is not null || projectedCashFlowId.HasValue))
+                || (obligationKey is not null && projectedCashFlowId.HasValue))
+                throw new InvalidDataException("Receipt allocation identities are ambiguous.");
+            if (allocations is not null)
+            {
+                using var document = JsonDocument.Parse(allocations);
+                if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() == 0)
+                    throw new InvalidDataException("Receipt allocations require a nonempty JSON array.");
+                var identities = new HashSet<string>(StringComparer.Ordinal);
+                var total = 0m;
+                foreach (var leg in document.RootElement.EnumerateArray())
+                {
+                    if (leg.ValueKind != JsonValueKind.Object)
+                        throw new InvalidDataException("Receipt allocation legs require objects.");
+                    var properties = leg.EnumerateObject().ToArray();
+                    if (properties.Select(property => property.Name).Distinct(StringComparer.Ordinal).Count() != properties.Length
+                        || properties.Any(property => property.Name is not ("obligationKey" or "projectedCashFlowId" or "amount")))
+                        throw new InvalidDataException("Receipt allocation properties are duplicated or unsupported.");
+                    var hasKey = leg.TryGetProperty("obligationKey", out var key);
+                    var hasFlow = leg.TryGetProperty("projectedCashFlowId", out var flow);
+                    if (hasKey == hasFlow || !leg.TryGetProperty("amount", out var amount)
+                        || amount.ValueKind != JsonValueKind.Number || !amount.TryGetDecimal(out var value) || value <= 0m)
+                        throw new InvalidDataException("Receipt allocation requires one identity and a positive exact amount.");
+                    string identity;
+                    if (hasKey)
+                    {
+                        if (key.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(key.GetString()))
+                            throw new InvalidDataException("Receipt obligation identity is invalid.");
+                        identity = "obligation:" + key.GetString()!.Trim();
+                    }
+                    else
+                    {
+                        if (flow.ValueKind != JsonValueKind.String || !Guid.TryParse(flow.GetString(), out var id) || id == Guid.Empty)
+                            throw new InvalidDataException("Receipt projected flow identity is invalid.");
+                        identity = "flow:" + id.ToString("D");
+                    }
+                    if (!identities.Add(identity))
+                        throw new InvalidDataException("Receipt allocation identity is duplicated.");
+                    total += value;
+                }
+                if (total != Math.Abs(record.CashAmount))
+                    throw new InvalidDataException("Receipt allocations must conserve the entire source payment.");
+            }
+            return record with
+            {
+                RelatedTransactionId = related ?? reverses ?? record.RelatedTransactionId,
+                SecurityId = Identity("securityId"),
+                ReceiptAllocations = allocations,
+                ObligationKey = obligationKey,
+                ProjectedCashFlowId = projectedCashFlowId
+            };
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidDataException or InvalidOperationException or OverflowException)
+        {
+            issues.Add(StatementParseIssue.Error("ROW_INVALID_RECEIPT_METADATA", exception.Message, row));
+            return null;
+        }
     }
 
     private static (char Delimiter, StatementParseIssue? Issue) ResolveDelimiter(

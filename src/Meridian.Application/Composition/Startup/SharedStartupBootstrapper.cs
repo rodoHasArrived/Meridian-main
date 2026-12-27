@@ -32,8 +32,39 @@ public interface IHostDashboardServer : IAsyncDisposable
 /// </summary>
 public static class SharedStartupBootstrapper
 {
-    public static Task<int> RunAsync(string[] args, DashboardServerFactory dashboardServerFactory, CancellationToken ct = default)
+    private static int _faultHandlersRegistered;
+
+    public static async Task<int> RunAsync(string[] args, DashboardServerFactory dashboardServerFactory, CancellationToken ct = default)
     {
+        // A standalone catalog query needs neither prepared configuration nor host logging.
+        // In particular, stdout must contain just the requested document in JSON mode.
+        if (ProviderCapabilitiesCommand.IsStandaloneQuery(args))
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = await new ProviderCapabilitiesCommand().ExecuteAsync(args, ct);
+            return result.ExitCode;
+        }
+
+        // The setup readiness assessment must observe the installation as it is: preparing the
+        // configuration, logging under the data root, or self-healing would change what it reports
+        // and write files it promises not to write. It also keeps stdout to the one document.
+        if (SetupReadinessCommand.IsStandaloneQuery(args))
+        {
+            ct.ThrowIfCancellationRequested();
+            var configPath = SharedStartupHelpers.ResolveConfigPath(CliArguments.Parse(args));
+            var result = await new SetupReadinessCommand(configPath).ExecuteAsync(args, ct);
+            return result.ExitCode;
+        }
+
+        // Same reasoning: the feature switch report reads configuration as it stands and writes nothing.
+        if (FeatureCapabilitiesCommand.IsStandaloneQuery(args))
+        {
+            ct.ThrowIfCancellationRequested();
+            var configPath = SharedStartupHelpers.ResolveConfigPath(CliArguments.Parse(args));
+            var result = await new FeatureCapabilitiesCommand(configPath).ExecuteAsync(args, ct);
+            return result.ExitCode;
+        }
+
         var bootstrapStopwatch = Stopwatch.StartNew();
         var cliArgs = CliArguments.Parse(args);
         var cfgPath = SharedStartupHelpers.ResolveConfigPath(cliArgs);
@@ -41,7 +72,9 @@ public static class SharedStartupBootstrapper
         var initialCfg = SharedStartupHelpers.LoadConfigMinimal(cfgPath);
         configProbeStopwatch.Stop();
 
-        LoggingSetup.Initialize(dataRoot: initialCfg.DataRoot);
+        // Levels and the JSON sink switch come from the Serilog section of the same config file.
+        LoggingSetup.Initialize(LoggingOptions.FromJsonFile(cfgPath), initialCfg.DataRoot);
+        RegisterFaultHandlers();
         var log = LoggingSetup.ForContext("Program");
         var deploymentContext = SharedStartupHelpers.ResolveDeployment(args, cfgPath);
 
@@ -50,7 +83,7 @@ public static class SharedStartupBootstrapper
             Console.Error.WriteLine(deploymentContext.ModeResolutionError);
             log.Error("Invalid deployment mode request: {ModeResolutionError}", deploymentContext.ModeResolutionError);
             LoggingSetup.CloseAndFlush();
-            return Task.FromResult(1);
+            return 1;
         }
 
         log.Information(
@@ -61,8 +94,37 @@ public static class SharedStartupBootstrapper
             deploymentContext.Command,
             deploymentContext.IsDocker);
 
-        return RunCoreAsync(cliArgs, cfgPath, log, deploymentContext, dashboardServerFactory, ct);
+        return await RunCoreAsync(cliArgs, cfgPath, log, deploymentContext, dashboardServerFactory, ct);
     }
+
+    /// <summary>
+    /// Logs faults that no caller can catch, so a crash leaves its exception in the host log.
+    /// </summary>
+    private static void RegisterFaultHandlers()
+    {
+        if (Interlocked.Exchange(ref _faultHandlersRegistered, 1) != 0)
+            return;
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+    }
+
+    internal static void OnUnhandledException(object? sender, UnhandledExceptionEventArgs e)
+    {
+        LoggingSetup.ForContext("Program").Fatal(
+            e.ExceptionObject as Exception,
+            "Meridian host is terminating on an unhandled exception (IsTerminating={IsTerminating})",
+            e.IsTerminating);
+        LoggingSetup.CloseAndFlush();
+    }
+
+    /// <remarks>
+    /// Does not close the logger: .NET keeps the process running after an unobserved task exception,
+    /// and closing would silence the host's log until restart. The sinks write each event through.
+    /// </remarks>
+    internal static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+        => LoggingSetup.ForContext("Program").Fatal(
+            e.Exception,
+            "A background task failed and nothing observed its exception; the host continues");
 
     private static async Task<int> RunCoreAsync(
         CliArguments cliArgs,

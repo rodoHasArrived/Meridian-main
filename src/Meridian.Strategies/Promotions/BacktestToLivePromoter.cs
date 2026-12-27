@@ -1,40 +1,15 @@
 using Meridian.Backtesting.Sdk;
 using Meridian.Strategies.Models;
-using Interop = Meridian.FSharp.Interop;
 
 namespace Meridian.Strategies.Promotions;
 
 /// <summary>
-/// Evaluates whether a strategy is eligible to be promoted from backtest -> paper,
-/// or paper -> live, based on configurable performance thresholds.
+/// Builds the durable <see cref="StrategyPromotionRecord"/> for a promotion decision.
+/// Eligibility is decided by <c>PromotionService</c> through the F# promotion policy
+/// (<c>PromotionInterop.EvaluatePromotionPolicy</c>); this type evaluates nothing.
 /// </summary>
 public sealed class BacktestToLivePromoter
 {
-    /// <summary>
-    /// Returns <c>true</c> if <paramref name="result"/> meets the minimum promotion
-    /// thresholds in <paramref name="criteria"/>.
-    /// </summary>
-    public bool MeetsPromotionThresholds(BacktestResult result, PromotionCriteria criteria)
-    {
-        var decision = EvaluatePromotionThresholds(result, criteria);
-        return decision.Eligible;
-    }
-
-    /// <summary>
-    /// Returns the typed promotion threshold decision from the F# policy kernel.
-    /// </summary>
-    public Interop.PromotionDecisionDto EvaluatePromotionThresholds(BacktestResult result, PromotionCriteria criteria)
-    {
-        ArgumentNullException.ThrowIfNull(result);
-        ArgumentNullException.ThrowIfNull(criteria);
-
-        return Interop.PromotionInterop.EvaluateBacktestPromotion(
-            result,
-            criteria.MinSharpeRatio,
-            criteria.MaxAllowedDrawdownPercent,
-            criteria.MinTotalReturn);
-    }
-
     /// <summary>
     /// Creates a promotion record that pins the strategy version, parameters, and
     /// qualifying metrics for audit trail purposes.
@@ -112,6 +87,19 @@ public sealed record PromotionCriteria(
     bool RequireWalkForwardEvidenceForLive = true,
     decimal MaxOutOfSampleDrawdownPercent = 0.25m)
 {
+    /// <summary>Default floor for <see cref="MinDeflatedSharpeProbability"/>.</summary>
+    public const double DefaultMinDeflatedSharpeProbability = 0.5;
+
+    /// <summary>
+    /// Minimum deflated Sharpe probability (0 to 1) when the run was selected from more than one
+    /// recorded variant: the chance that its true Sharpe ratio beats what the best of that many
+    /// no-skill variants would be expected to show (backtesting-008). The default, 0.5, refuses a
+    /// selected run that is more likely luck than skill. It applies only when the probability
+    /// could be computed; a single variant is judged on its raw Sharpe ratio as before. Null
+    /// leaves selection as a disclosure only.
+    /// </summary>
+    public double? MinDeflatedSharpeProbability { get; init; } = DefaultMinDeflatedSharpeProbability;
+
     /// <summary>Conservative default criteria suitable for first-time promotion to paper trading.</summary>
     public static readonly PromotionCriteria Default = new(
         MinSharpeRatio: 0.5,
@@ -142,4 +130,31 @@ public sealed record StrategyPromotionRecord(
     string[]? EvidenceReferences = null,
     string? AuditReference = null,
     string? ApprovedBy = null,
-    string? ManualOverrideId = null);
+    string? ManualOverrideId = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? StrategyVersionSha256 { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceInputHashSha256 { get; init; }
+
+    public string? StrategyArtifactId { get; init; }
+    public StrategyLiveAuthorization? LiveAuthorization { get; init; }
+
+    /// <summary>The budget approved for the target run; null when none was set.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Execution.Sdk.StrategyRunBudget? RunBudget { get; init; }
+    public StrategyLiveAuthorizationStatus? LiveAuthorizationStatus { get; init; }
+
+    /// <summary>What the reviewer confirmed item by item; null when the approval gave only the checklist.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Services.PromotionChecklistReview[]? ChecklistReviews { get; init; }
+
+    /// <summary>What the evaluation disclosed when the run was approved; null on earlier records.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Services.PromotionDisclosure[]? Disclosures { get; init; }
+
+    /// <summary>Ids of <see cref="Disclosures"/> the approver acknowledged; null when none was asked for.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? AcknowledgedDisclosures { get; init; }
+}

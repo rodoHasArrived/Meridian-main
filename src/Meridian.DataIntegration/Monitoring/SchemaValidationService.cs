@@ -96,8 +96,9 @@ public sealed class SchemaValidationService : IAsyncDisposable
 
             foreach (var file in jsonlFiles)
             {
-                if (ct.IsCancellationRequested)
-                    break;
+                // A cancelled scan has verified nothing. Stopping quietly here would report
+                // "passed" for the files not reached and mark the check as completed.
+                ct.ThrowIfCancellationRequested();
 
                 var checkResult = await CheckFileSchemaAsync(file, ct).ConfigureAwait(false);
                 filesChecked++;
@@ -140,6 +141,12 @@ public sealed class SchemaValidationService : IAsyncDisposable
                     _log.Warning("  ... and {More} more", incompatibilities.Count - 5);
                 }
             }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Caller cancellation is not a check result: leave the check incomplete so the
+            // next call scans again.
+            throw;
         }
         catch (Exception ex)
         {
@@ -201,6 +208,11 @@ public sealed class SchemaValidationService : IAsyncDisposable
         {
             _log.Debug("Could not parse {FilePath} as JSON, skipping schema check", filePath);
             return SchemaIncompatibility.Compatible(filePath);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // An unread file is not a compatible file.
+            throw;
         }
         catch (Exception ex)
         {

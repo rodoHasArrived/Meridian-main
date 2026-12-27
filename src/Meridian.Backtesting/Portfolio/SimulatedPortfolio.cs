@@ -2,6 +2,11 @@ using System.Collections.ObjectModel;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
+using CommissionAllocation = Meridian.FSharp.Ledger.CommissionAllocation;
+using FillAllocation = Meridian.FSharp.Ledger.FillAllocation;
+using LotReliefOrder = Meridian.FSharp.Ledger.LotReliefOrder;
+using LotReliefOrdering = Meridian.FSharp.Ledger.LotReliefOrdering;
+using TradeAccounting = Meridian.FSharp.Ledger.TradeAccounting;
 
 namespace Meridian.Backtesting.Portfolio;
 
@@ -9,30 +14,64 @@ namespace Meridian.Backtesting.Portfolio;
 /// Tracks simulated cash, margin, positions, and a typed cash-flow ledger.
 /// All mutations are single-threaded (called from the engine replay loop).
 /// </summary>
-internal sealed class SimulatedPortfolio
+internal sealed partial class SimulatedPortfolio
 {
     private readonly BacktestLedger? _ledger;
+    private readonly IChartOfAccounts _chart;
+
+    /// <summary>
+    /// Backtest ledgers are run-local simulations, not books: per-security accounts stay keyed by
+    /// ticker (the legacy <see cref="LedgerSecurityKey.Unresolved"/> key) so a simulated symbol
+    /// change continues to move basis explicitly between ticker accounts. Exports into the books
+    /// re-key by SecurityId through <c>BacktestLedgerExportMapper</c>.
+    /// </summary>
+    internal static LedgerSecurityKey SimulationKey(string symbol) => LedgerSecurityKey.Unresolved(symbol);
     private readonly IReadOnlyDictionary<string, (SecurityLotUnitKind UnitKind, decimal Multiplier)> _lotConventions;
     private readonly string _defaultBrokerageAccountId;
     private readonly Dictionary<string, AccountState> _accounts;
     private readonly Dictionary<string, decimal> _lastPrices = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<CashFlowEntry> _cashFlows = [];
     private decimal _prevEquity;
+    private readonly List<LedgerIntegrityBreak> _ledgerIntegrityBreaks = [];
+    // Each open position's market inputs since it opened. Every history is owned by one key and
+    // appended in place, so a fill costs only its own inputs rather than the position's whole history.
+    private readonly Dictionary<(string Account, string Symbol), Meridian.Contracts.Operations.MarketDataInputEvidenceHistory?> _positionInputs = new();
 
-    // Rebuilding the aggregate views walks every account, every position, and every lot. The
-    // engine reads them through IBacktestContext.PortfolioValue / .Positions, so a strategy that
-    // checks its own equity once per bar previously paid a full rebuild per bar.
-    //
-    // Correctness rests on the mutating surface being closed: UpdateLastPrice, ProcessFill,
-    // ApplyAssetEvent, and AccrueDailyInterest are the only members that change the state these
-    // views derive from, and _lastPrices is handed out as IReadOnlyDictionary so callers cannot
-    // mutate it behind the cache. Each of those four bumps _stateVersion; a missed bump would
-    // serve a stale equity, so any new mutating member must bump it too.
-    private int _stateVersion;
-    private IReadOnlyDictionary<string, Position>? _cachedPositions;
-    private int _cachedPositionsVersion = -1;
-    private IReadOnlyDictionary<string, FinancialAccountSnapshot>? _cachedAccountSnapshots;
-    private int _cachedAccountSnapshotsVersion = -1;
+    public bool FailOnLedgerIntegrityBreak { get; init; }
+
+    private Dictionary<string, double> _shortBorrowFeeRates = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Annual borrow fee per symbol, charged daily (ACT/365) on short market value net of each
+    /// account's short rebate. See <see cref="BacktestRequest.ShortBorrowFeeRates"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A rate is negative or not finite.</exception>
+    /// <exception cref="ArgumentException">A symbol is blank or appears twice, ignoring case.</exception>
+    public IReadOnlyDictionary<string, double> ShortBorrowFeeRates
+    {
+        get => _shortBorrowFeeRates;
+        init
+        {
+            var rates = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (symbol, rate) in value ?? new Dictionary<string, double>())
+            {
+                if (string.IsNullOrWhiteSpace(symbol))
+                    throw new ArgumentException("A short borrow fee was given for a blank symbol.", nameof(ShortBorrowFeeRates));
+                if (!double.IsFinite(rate) || rate < 0)
+                    throw new ArgumentOutOfRangeException(nameof(ShortBorrowFeeRates), rate,
+                        $"The short borrow fee for {symbol.Trim()} must be a finite rate of zero or more.");
+                if (!rates.TryAdd(symbol.Trim(), rate))
+                    throw new ArgumentException($"A short borrow fee was given twice for {symbol.Trim()}.", nameof(ShortBorrowFeeRates));
+            }
+
+            _shortBorrowFeeRates = rates;
+        }
+    }
+    public IReadOnlyList<LedgerIntegrityBreak> LedgerIntegrityBreaks => _ledgerIntegrityBreaks.AsReadOnly();
+
+    internal Func<string, DateTimeOffset, IReadOnlyList<JournalEvidenceReference>>? MarketDataEvidence { get; set; }
+    internal Func<string, Guid?>? SecurityIdentity { get; set; }
+    internal Func<string, DateTimeOffset, IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>>? MarketDataInputEvidence { get; set; }
 
     public decimal Cash => _accounts.Values.Sum(static account => account.Cash);
     public decimal MarginBalance => _accounts.Values.Sum(static account => account.MarginBalance);
@@ -66,13 +105,14 @@ internal sealed class SimulatedPortfolio
         ArgumentException.ThrowIfNullOrWhiteSpace(defaultBrokerageAccountId);
 
         _ledger = ledger;
+        _chart = ledger?.Policy?.Chart ?? StandardChartOfAccounts.Instance;
         _lotConventions = lotConventions is null
             ? new Dictionary<string, (SecurityLotUnitKind UnitKind, decimal Multiplier)>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, (SecurityLotUnitKind UnitKind, decimal Multiplier)>(lotConventions, StringComparer.OrdinalIgnoreCase);
         foreach (var convention in _lotConventions.Values)
         {
-            if (convention.UnitKind is not (SecurityLotUnitKind.Shares or SecurityLotUnitKind.Units) || convention.Multiplier != 1m)
-                throw new NotSupportedException("The simulated portfolio requires share or fund-unit pricing with multiplier 1.");
+            if (!Meridian.Contracts.Backtesting.BacktestInstrumentSupport.CanPriceLot(convention.UnitKind, convention.Multiplier))
+                throw new NotSupportedException("The simulated portfolio requires share, fund-unit, or face-value pricing with multiplier 1.");
         }
         _defaultBrokerageAccountId = defaultBrokerageAccountId.Trim();
         _accounts = accounts
@@ -100,26 +140,43 @@ internal sealed class SimulatedPortfolio
                 openingTimestamp,
                 $"Initial capital deposit – {account.Account.DisplayName}",
                 [
-                    (LedgerAccounts.CashAccount(account.Account.AccountId), account.Cash, 0m),
-                    (LedgerAccounts.CapitalAccountFor(account.Account.AccountId), 0m, account.Cash),
+                    (_chart.Resolve(LedgerAccountRole.Cash, account.Account.AccountId), account.Cash, 0m),
+                    (_chart.Resolve(LedgerAccountRole.Capital, account.Account.AccountId), 0m, account.Cash),
                 ],
                 BuildAccountMetadata(account, "capital"));
         }
     }
+
+    // ── Quote conventions ────────────────────────────────────────────────────
+
+    // Face-value symbols (bonds) carry quantity as face and quote prices as a clean percentage of
+    // par, matching PaperTradingPortfolio. Prices stay in quote convention everywhere they are
+    // stored (fills, lots, last prices, average cost) because OpenLot/ClosedLot already value
+    // FaceValue lots through LotQuantity's percent-of-par conversion. Every bare quantity × price
+    // money computation divides by this once: 100,000 face at 101.25 moves $101,250.
+    private decimal QuoteDivisor(string symbol)
+        => _lotConventions.TryGetValue(symbol, out var convention) ? QuoteDivisor(convention.UnitKind) : 1m;
+
+    private static decimal QuoteDivisor(SecurityLotUnitKind unitKind)
+        => unitKind == SecurityLotUnitKind.FaceValue ? 100m : 1m;
+
+    private decimal Money(string symbol, decimal quantity, decimal price)
+        => quantity * price / QuoteDivisor(symbol);
 
     // ── Price updates ────────────────────────────────────────────────────────
 
     public void UpdateLastPrice(string symbol, decimal price)
     {
         _lastPrices[symbol] = price;
-        _stateVersion++;
+        _priceVersion++;
+        if (_cachedPositionsCore is not null)
+            _changedSinceCachedPositions.Add(symbol);
     }
 
     // ── Order fill processing ────────────────────────────────────────────────
 
     public void ProcessFill(FillEvent fill)
     {
-        _stateVersion++;
         var account = ResolveBrokerageAccount(fill.AccountId);
         var accountId = account.Account.AccountId;
         var symbol = fill.Symbol;
@@ -132,27 +189,30 @@ internal sealed class SimulatedPortfolio
 
         account.Positions.TryGetValue(symbol, out var existingQty);
 
-        if (qty < 0 && existingQty <= 0 && !account.Rules.AllowShortSelling)
-            throw new InvalidOperationException($"Account '{accountId}' does not permit short selling.");
+        var (newQty, cashImpact, projectedCash) = ProjectFill(account, fill, existingQty, account.Cash);
 
-        var cashImpact = -(qty * price) - commission;
-        var projectedCash = account.Cash + cashImpact;
-        if (projectedCash < 0m && !account.Rules.AllowMargin)
-            throw new InvalidOperationException($"Account '{accountId}' does not permit margin borrowing.");
-
+        var allocation = TradeAccounting.AllocateFill(existingQty, qty, commission, CommissionAllocation.Proportional);
+        var positionsViewCurrent = _cachedPositionsCore is not null && _cachedPositionsVersion == _stateVersion;
+        _stateVersion++;
+        if (positionsViewCurrent && existingQty != 0 && newQty != 0 && _cachedPositionsCore!.ContainsKey(symbol))
+        {
+            // The symbol stays open in this account, so its key keeps its place in every account's
+            // position map and no other symbol's state changes: the aggregate view can re-mark this
+            // one symbol, as a price tick does, instead of being rebuilt. See SimulatedPortfolio.Views.
+            _cachedPositionsVersion = _stateVersion;
+            _changedSinceCachedPositions.Add(symbol);
+        }
         account.Cash = projectedCash;
+        RecordUnsettledProceeds(account, fill, cashImpact);
         account.MarginBalance = account.Cash < 0m ? account.Cash : 0m;
 
-        var newQty = existingQty + qty;
         account.Positions[symbol] = newQty;
 
-        decimal? realised = null;
         decimal costBasisRemoved = 0m;
-        decimal? shortRealised = null;
         decimal shortOriginalProceeds = 0m;
-        long shortOpenQty = 0L;
+        var shortOpenQty = (long)allocation.OpenShort;
 
-        if (qty > 0)
+        if (allocation.OpenLong > 0m)
         {
             if (!account.Lots.TryGetValue(symbol, out var lots))
             {
@@ -160,32 +220,22 @@ internal sealed class SimulatedPortfolio
                 account.Lots[symbol] = lots;
             }
 
-            var longBuyQty = existingQty >= 0 ? qty : Math.Max(qty + existingQty, 0L);
-            if (longBuyQty > 0)
-                lots.AddLast(new OpenLot(Guid.NewGuid(), symbol, longBuyQty, price, fill.FilledAt, fill.FillId, account.Account.AccountId)
-                {
-                    UnitKind = lotUnit,
-                    Multiplier = lotMultiplier,
-                    EntryCommission = existingQty >= 0 ? commission
-                        : commission - commission * Math.Min(qty, -existingQty) / qty
-                });
-
-            account.AvgCost[symbol] = ComputeAvgCost(account, symbol);
+            lots.AddLast(new OpenLot(Guid.NewGuid(), symbol, (long)allocation.OpenLong, price, fill.FilledAt, fill.FillId, account.Account.AccountId)
+            {
+                UnitKind = lotUnit,
+                Multiplier = lotMultiplier,
+                FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
+                SecurityId = SecurityIdentity?.Invoke(symbol),
+                EntryCommission = allocation.OpeningCommission
+            });
         }
-        else if (qty < 0 && existingQty > 0)
+        else if (allocation.CloseLong > 0m)
         {
-            var closeQty = Math.Min(-qty, existingQty);
-            realised = RealiseLots(account, symbol, closeQty, price, fill.FilledAt, fill.FillId, fill.TargetLotId,
-                commission * closeQty / -qty);
-            account.RealizedPnl[symbol] = account.RealizedPnl.GetValueOrDefault(symbol) + realised.Value;
-            costBasisRemoved = closeQty * price - realised.Value;
-        }
-
-        if (qty < 0)
-        {
-            shortOpenQty = existingQty <= 0
-                ? -qty
-                : Math.Max(-qty - existingQty, 0L);
+            var closeQty = (long)allocation.CloseLong;
+            var realised = RealiseLots(account, symbol, closeQty, price, fill.FilledAt, fill.FillId, fill.TargetLotId,
+                allocation.ClosingCommission);
+            account.RealizedPnl[symbol] = account.RealizedPnl.GetValueOrDefault(symbol) + realised;
+            costBasisRemoved = Money(symbol, closeQty, price) - realised;
         }
 
         if (shortOpenQty > 0)
@@ -207,18 +257,19 @@ internal sealed class SimulatedPortfolio
             {
                 UnitKind = lotUnit,
                 Multiplier = lotMultiplier,
+                FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
+                SecurityId = SecurityIdentity?.Invoke(symbol),
                 IsShort = true,
-                EntryCommission = existingQty <= 0 ? commission
-                    : commission - commission * Math.Min(-qty, existingQty) / -qty
+                EntryCommission = allocation.OpeningCommission
             });
         }
 
-        if (qty > 0 && existingQty < 0)
+        if (allocation.CoverShort > 0m)
         {
-            var coverQty = Math.Min(qty, -existingQty);
-            (shortRealised, shortOriginalProceeds) = RealiseShortLots(account, symbol, coverQty, price, fill.FilledAt, fill.FillId, fill.TargetLotId,
-                commission * coverQty / qty);
-            account.RealizedPnl[symbol] = account.RealizedPnl.GetValueOrDefault(symbol) + shortRealised.Value;
+            decimal shortRealised;
+            (shortRealised, shortOriginalProceeds) = RealiseShortLots(account, symbol, (long)allocation.CoverShort,
+                price, fill.FilledAt, fill.FillId, fill.TargetLotId, allocation.ClosingCommission);
+            account.RealizedPnl[symbol] = account.RealizedPnl.GetValueOrDefault(symbol) + shortRealised;
         }
 
         if (newQty == 0)
@@ -231,13 +282,13 @@ internal sealed class SimulatedPortfolio
             account.AvgCost[symbol] = ComputeAvgCost(account, symbol);
         }
 
-        _cashFlows.Add(new TradeCashFlow(fill.FilledAt, cashImpact, symbol, qty, price, accountId));
+        _cashFlows.Add(new TradeCashFlow(fill.FilledAt, -Money(symbol, qty, price), symbol, qty, price, accountId));
 
         if (commission > 0)
             _cashFlows.Add(new CommissionCashFlow(fill.FilledAt, -commission, symbol, fill.OrderId, accountId));
 
         // Post double-entry journal entries to ledger
-        PostFillLedgerEntries(account, fill, qty, price, commission, existingQty, realised, costBasisRemoved, shortOpenQty, shortRealised, shortOriginalProceeds);
+        PostFillLedgerEntries(account, fill, allocation, existingQty, newQty, costBasisRemoved, shortOriginalProceeds);
         CleanupSymbolIfFlat(account, symbol);
     }
 
@@ -245,14 +296,19 @@ internal sealed class SimulatedPortfolio
     {
         ArgumentNullException.ThrowIfNull(assetEvent);
 
+        if (assetEvent.EventType == AssetEventType.ReturnOfCapital && assetEvent.HasPositionTransformation)
+            throw new InvalidOperationException("Return of capital must be applied separately from a position transformation.");
+        if (assetEvent.EventType == AssetEventType.ReturnOfCapital && assetEvent.CashPerShare < 0m)
+            throw new InvalidOperationException("A return-of-capital reversal requires the original basis and excess-gain allocation; negative distributions cannot infer those facts.");
+
         var symbol = assetEvent.Symbol;
         var targetSymbol = assetEvent.DestinationSymbol;
         if (assetEvent.HasPositionTransformation && assetEvent.PositionFactor <= 0m)
             throw new InvalidOperationException($"Asset event factor must be positive for {symbol}.");
 
-        var authoritativeReferencePrice = assetEvent.HasPositionTransformation
+        var (authoritativeReferencePrice, referencePriceSymbol) = assetEvent.HasPositionTransformation
             ? ResolveMarketReferencePrice(assetEvent)
-            : null;
+            : (null, null);
         // Freeze every impacted account and its cash-in-lieu reference before mutating any
         // position or global mark. This prevents account iteration order from changing a later
         // account's economics; an account-specific average-cost fallback remains account-specific.
@@ -273,6 +329,10 @@ internal sealed class SimulatedPortfolio
                         assetEvent.PositionFactor)
                     : (decimal?)null))
             .ToArray();
+
+        if (_canonicalActions is not null && impactedAccounts.Any(item =>
+            item.Account.Cash + item.ExistingQuantity * assetEvent.CashPerShare < 0m))
+            throw new NotSupportedException("Canonical raw-price replay requires fully funded asset-event fees.");
 
         // Combining unlike directions requires explicit close/cover economics. A corporate action
         // cannot silently net a transformed source book against an existing opposite-direction
@@ -304,8 +364,17 @@ internal sealed class SimulatedPortfolio
         {
             var account = impacted.Account;
             var existingQty = impacted.ExistingQuantity;
+            if (assetEvent.HasPositionTransformation && !targetSymbol.Equals(symbol, StringComparison.OrdinalIgnoreCase))
+            {
+                var from = (account.Account.AccountId.ToUpperInvariant(), symbol.ToUpperInvariant());
+                var to = (account.Account.AccountId.ToUpperInvariant(), targetSymbol.ToUpperInvariant());
+                if (_positionInputs.Remove(from, out var prior))
+                    _positionInputs[to] = !_positionInputs.TryGetValue(to, out var target) ? prior
+                        : prior is null || target is null ? null : MergeInputs(prior, target);
+            }
 
             decimal totalCashImpact = 0m;
+            decimal basisReturned = 0m;
             PositionTransformationResult transformation = default;
             if (assetEvent.HasPositionTransformation)
             {
@@ -314,12 +383,13 @@ internal sealed class SimulatedPortfolio
                     assetEvent,
                     existingQty,
                     targetSymbol,
-                    impacted.ReferencePrice);
+                    impacted.ReferencePrice,
+                    referencePriceSymbol);
                 totalCashImpact += transformation.CashInLieu;
             }
 
             if (assetEvent.CashPerShare != 0m)
-                totalCashImpact += ApplyPerShareCashAdjustment(account, assetEvent, existingQty);
+                totalCashImpact += ApplyPerShareCashAdjustment(account, assetEvent, existingQty, out basisReturned);
 
             account.MarginBalance = account.Cash < 0m ? account.Cash : 0m;
             _cashFlows.Add(new AssetEventCashFlow(
@@ -334,6 +404,11 @@ internal sealed class SimulatedPortfolio
                 assetEvent.Description)
             {
                 AccountId = account.Account.AccountId,
+                PositionEvidenceVersion = 1,
+                QuantityUnit = _lotConventions.TryGetValue(symbol, out var effectUnit) ? effectUnit.UnitKind : SecurityLotUnitKind.Shares,
+                LotMultiplier = _lotConventions.TryGetValue(symbol, out var effectMultiplier) ? effectMultiplier.Multiplier : 1m,
+                FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
+                BasisReturned = basisReturned,
                 FractionalUnits = transformation.FractionalUnits,
                 BasisDisposed = transformation.BasisDisposed,
                 RealizedPnl = transformation.RealizedPnl,
@@ -364,6 +439,7 @@ internal sealed class SimulatedPortfolio
 
     // ── Day-end accruals ─────────────────────────────────────────────────────
 
+    // ACT/365 fixed: the engine accrues on every calendar date, including weekends.
     public void AccrueDailyInterest(DateOnly date)
     {
         _stateVersion++;
@@ -371,9 +447,9 @@ internal sealed class SimulatedPortfolio
 
         foreach (var account in _accounts.Values)
         {
-            if (account.MarginBalance < 0)
+            if (account.MarginBalance < 0 && account.Rules.AnnualMarginRate != 0)
             {
-                var interest = account.MarginBalance * (decimal)(account.Rules.AnnualMarginRate / 252.0);
+                var interest = account.MarginBalance * (decimal)(account.Rules.AnnualMarginRate / 365.0);
                 account.Cash += interest;
                 account.MarginBalance = account.Cash < 0m ? account.Cash : 0m;
                 _cashFlows.Add(new MarginInterestCashFlow(ts, interest, account.MarginBalance, account.Rules.AnnualMarginRate, account.Account.AccountId));
@@ -383,23 +459,23 @@ internal sealed class SimulatedPortfolio
                     ts,
                     $"Margin interest accrual – {account.Account.DisplayName} ({account.Rules.AnnualMarginRate:P2} p.a.)",
                     [
-                        (LedgerAccounts.MarginInterestExpenseFor(account.Account.AccountId), charge, 0m),
-                        (LedgerAccounts.CashAccount(account.Account.AccountId), 0m, charge),
+                        (_chart.Resolve(LedgerAccountRole.MarginInterestExpense, account.Account.AccountId), interest < 0 ? charge : 0m, interest > 0 ? charge : 0m),
+                        (_chart.Resolve(LedgerAccountRole.Cash, account.Account.AccountId), interest > 0 ? charge : 0m, interest < 0 ? charge : 0m),
                     ],
                     BuildAccountMetadata(account, "margin_interest"));
             }
 
             if (account.Rules.AnnualCashInterestRate > 0 && account.Cash > 0)
             {
-                var cashInterest = account.Cash * (decimal)(account.Rules.AnnualCashInterestRate / 252.0);
+                var cashInterest = account.Cash * (decimal)(account.Rules.AnnualCashInterestRate / 365.0);
                 account.Cash += cashInterest;
                 _cashFlows.Add(new CashInterestCashFlow(ts, cashInterest, account.Rules.AnnualCashInterestRate, account.Account.AccountId));
                 _ledger?.PostLines(
                     ts,
                     $"Cash interest accrual – {account.Account.DisplayName} ({account.Rules.AnnualCashInterestRate:P2} p.a.)",
                     [
-                        (LedgerAccounts.CashAccount(account.Account.AccountId), cashInterest, 0m),
-                        (LedgerAccounts.CashInterestIncomeFor(account.Account.AccountId), 0m, cashInterest),
+                        (_chart.Resolve(LedgerAccountRole.Cash, account.Account.AccountId), cashInterest, 0m),
+                        (_chart.Resolve(LedgerAccountRole.CashInterestIncome, account.Account.AccountId), 0m, cashInterest),
                     ],
                     BuildAccountMetadata(account, "cash_interest"));
             }
@@ -409,24 +485,40 @@ internal sealed class SimulatedPortfolio
                 if (qty >= 0)
                     continue;
 
+                // Net short financing: the account's rebate less the symbol's borrow fee. A
+                // negative net rate is a charge, posted through the same rebate account.
+                var netRate = account.Rules.AnnualShortRebateRate - _shortBorrowFeeRates.GetValueOrDefault(symbol, 0d);
+                if (netRate == 0)
+                    continue;
+
                 var lastPrice = _lastPrices.GetValueOrDefault(symbol, 0m);
                 if (lastPrice <= 0)
                     continue;
 
-                var shortNotional = Math.Abs(qty) * lastPrice;
-                var rebate = shortNotional * (decimal)(account.Rules.AnnualShortRebateRate / 252.0);
+                var shortNotional = Money(symbol, Math.Abs(qty), lastPrice);
+                var rebate = shortNotional * (decimal)(netRate / 365.0);
                 account.Cash += rebate;
-                _cashFlows.Add(new ShortRebateCashFlow(ts, rebate, symbol, Math.Abs(qty), account.Rules.AnnualShortRebateRate, account.Account.AccountId));
+                _cashFlows.Add(new ShortRebateCashFlow(ts, rebate, symbol, Math.Abs(qty), netRate, account.Account.AccountId));
 
                 _ledger?.PostLines(
                     ts,
-                    $"Short rebate – {symbol} / {account.Account.DisplayName} ({account.Rules.AnnualShortRebateRate:P2} p.a.)",
+                    netRate > 0
+                        ? $"Short rebate – {symbol} / {account.Account.DisplayName} ({netRate:P2} p.a.)"
+                        : $"Short borrow fee – {symbol} / {account.Account.DisplayName} ({-netRate:P2} p.a. net)",
                     [
-                        (LedgerAccounts.CashAccount(account.Account.AccountId), rebate, 0m),
-                        (LedgerAccounts.ShortRebateIncomeFor(account.Account.AccountId), 0m, rebate),
+                        (_chart.Resolve(LedgerAccountRole.Cash, account.Account.AccountId), Math.Max(rebate, 0m), Math.Max(-rebate, 0m)),
+                        (_chart.Resolve(LedgerAccountRole.ShortRebateIncome, account.Account.AccountId), Math.Max(-rebate, 0m), Math.Max(rebate, 0m)),
                     ],
-                    BuildAccountMetadata(account, "short_rebate", symbol));
+                    BuildAccountMetadata(account, "short_rebate", symbol) with
+                    {
+                        EvidenceReferences = MarketDataEvidence?.Invoke(symbol,
+                            new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero)) ?? []
+                    });
             }
+
+            // Rebates and borrow fees move cash after the margin-interest gate above, so the
+            // cached balance must follow them or the next day's interest uses a stale figure.
+            account.MarginBalance = account.Cash < 0m ? account.Cash : 0m;
         }
     }
 
@@ -445,10 +537,41 @@ internal sealed class SimulatedPortfolio
         var dayCashFlows = _cashFlows.ToList();
         _cashFlows.Clear();
 
-        return new PortfolioSnapshot(timestamp, date, Cash, MarginBalance, longMv, shortMv, equity, dailyReturn, positions, accountSnapshots, dayCashFlows);
+        var snapshot = new PortfolioSnapshot(timestamp, date, Cash, MarginBalance, longMv, shortMv, equity, dailyReturn, positions, accountSnapshots, dayCashFlows)
+        {
+            FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
+            DividendReceivable = accountSnapshots.Values.Sum(static account => account.DividendReceivable)
+        };
+        if (_ledger is not null)
+        {
+            var breaks = BacktestLedgerIntegrityValidator.Validate(_ledger, snapshot);
+            _ledgerIntegrityBreaks.AddRange(breaks);
+            if (FailOnLedgerIntegrityBreak && breaks.Count > 0)
+                throw new LedgerIntegrityException(breaks);
+        }
+        return snapshot;
     }
 
-    public decimal ComputeCurrentEquity() => BuildAccountSnapshots().Values.Sum(snapshot => snapshot.Equity);
+    /// <summary>
+    /// Returns total equity across all accounts. Computed from account state with the same
+    /// per-account formula and the same summation order as the account snapshots, so it equals
+    /// <c>GetAccountSnapshots().Values.Sum(s =&gt; s.Equity)</c> exactly, without copying every
+    /// position, open lot and closed lot on each call.
+    /// </summary>
+    public decimal ComputeCurrentEquity()
+    {
+        if (_cachedEquityVersion == _stateVersion && _cachedEquityPriceVersion == _priceVersion)
+            return _cachedEquity;
+
+        var equity = 0m;
+        foreach (var account in _accounts.Values)
+            equity += ComputeAccountValuation(account).Equity;
+
+        _cachedEquity = equity;
+        _cachedEquityVersion = _stateVersion;
+        _cachedEquityPriceVersion = _priceVersion;
+        return equity;
+    }
 
     public IReadOnlyDictionary<string, Position> GetCurrentPositions() => BuildAggregatePositions();
 
@@ -495,11 +618,65 @@ internal sealed class SimulatedPortfolio
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
-    private decimal ApplyPerShareCashAdjustment(AccountState account, AssetEvent assetEvent, long quantity)
+    private decimal ApplyPerShareCashAdjustment(AccountState account, AssetEvent assetEvent, long quantity, out decimal basisReturned)
     {
+        basisReturned = 0m;
+        if (assetEvent.EventType == AssetEventType.ReturnOfCapital && quantity > 0)
+            return ApplyReturnOfCapital(account, assetEvent, quantity, out basisReturned);
+
         var amount = quantity * assetEvent.CashPerShare;
         account.Cash += amount;
         PostAssetCashLedgerEntry(account, assetEvent, amount, quantity, assetEvent.Symbol, assetEvent.TargetSymbol);
+        return amount;
+    }
+
+    private decimal ApplyReturnOfCapital(AccountState account, AssetEvent assetEvent, long quantity, out decimal basisRelieved)
+    {
+        var amount = quantity * assetEvent.CashPerShare;
+        basisRelieved = 0m;
+        if (account.Lots.TryGetValue(assetEvent.Symbol, out var lots))
+        {
+            for (var node = lots.First; node is not null; node = node.Next)
+            {
+                var lot = node.Value;
+                var components = lot.BasisComponents.Count > 0
+                    ? lot.BasisComponents
+                    : new[] { new OpenLotBasisComponent(lot.LotId, lot.OpenFillId, lot.OpenedAt, lot.Quantity, lot.CostBasis())
+                        { EntryCommission = lot.EntryCommission } };
+                var adjusted = components.Select(component => component with
+                {
+                    AllocatedBasis = Math.Max(0m, component.AllocatedBasis - component.SuccessorQuantity * assetEvent.CashPerShare)
+                }).ToArray();
+                var remainingBasis = adjusted.Sum(static component => component.AllocatedBasis);
+                basisRelieved += lot.CostBasis() - remainingBasis;
+                node.Value = lot with { EntryPrice = remainingBasis / lot.Quantity * QuoteDivisor(lot.UnitKind), BasisComponents = adjusted };
+            }
+        }
+
+        account.Cash += amount;
+        account.AvgCost[assetEvent.Symbol] = ComputeAvgCost(account, assetEvent.Symbol);
+        var gain = amount - basisRelieved;
+        account.RealizedPnl[assetEvent.Symbol] = account.RealizedPnl.GetValueOrDefault(assetEvent.Symbol) + gain;
+        if (_ledger is not null && amount != 0m)
+        {
+            var accountId = account.Account.AccountId;
+            var lines = new List<(LedgerAccount account, decimal debit, decimal credit)>();
+            var cashAccount = _chart.Resolve(LedgerAccountRole.Cash, accountId);
+            var securitiesAccount = _chart.Resolve(LedgerAccountRole.Securities, accountId, SimulationKey(assetEvent.Symbol));
+            if (amount > 0m)
+                lines.Add((cashAccount, amount, 0m));
+            else
+                lines.Add((cashAccount, 0m, -amount));
+            if (basisRelieved > 0m)
+                lines.Add((securitiesAccount, 0m, basisRelieved));
+            else if (basisRelieved < 0m)
+                lines.Add((securitiesAccount, -basisRelieved, 0m));
+            if (gain > 0m)
+                lines.Add((_chart.Resolve(LedgerAccountRole.RealizedGain, accountId), 0m, gain));
+            PostInvestingLedgerLines(assetEvent.EffectiveAt, string.IsNullOrWhiteSpace(assetEvent.Description)
+                    ? $"Return of capital – {assetEvent.Symbol}" : assetEvent.Description,
+                lines, BuildAssetEventMetadata(account, assetEvent, assetEvent.Symbol, null, quantity, amount, null));
+        }
         return amount;
     }
 
@@ -508,7 +685,8 @@ internal sealed class SimulatedPortfolio
         AssetEvent assetEvent,
         long existingQty,
         string targetSymbol,
-        decimal? referencePriceOverride)
+        decimal? referencePriceOverride,
+        string? referencePriceSymbol)
     {
         var factor = assetEvent.PositionFactor;
         if (factor <= 0m)
@@ -533,6 +711,11 @@ internal sealed class SimulatedPortfolio
             factor,
             transformedLotQuantity,
             targetSymbol);
+        if (!targetSymbol.Equals(assetEvent.Symbol, StringComparison.OrdinalIgnoreCase))
+        {
+            transformedLongLots = new LinkedList<OpenLot>(transformedLongLots.Select(lot => lot with { SecurityId = SecurityIdentity?.Invoke(targetSymbol) }));
+            transformedShortLots = new LinkedList<OpenLot>(transformedShortLots.Select(lot => lot with { SecurityId = SecurityIdentity?.Invoke(targetSymbol) }));
+        }
         var sourceBasis = existingQty < 0 ? sourceShortBasis : sourceLongBasis;
         var retainedBasis = existingQty < 0
             ? ComputeLotBasis(transformedShortLots)
@@ -579,7 +762,8 @@ internal sealed class SimulatedPortfolio
             retainedBasis,
             fractionalBasis,
             cashInLieu,
-            fractionalRealized);
+            fractionalRealized,
+            referencePriceSymbol);
 
         return new PositionTransformationResult(
             cashInLieu,
@@ -609,26 +793,27 @@ internal sealed class SimulatedPortfolio
         return existingQty == 0 ? 0m : 1m;
     }
 
-    private decimal? ResolveMarketReferencePrice(AssetEvent assetEvent)
+    private (decimal? Price, string? Symbol) ResolveMarketReferencePrice(AssetEvent assetEvent)
     {
         if (assetEvent.ReferencePrice is > 0m)
-            return assetEvent.ReferencePrice;
+            return (assetEvent.ReferencePrice, null);
 
         if (!assetEvent.DestinationSymbol.Equals(assetEvent.Symbol, StringComparison.OrdinalIgnoreCase) &&
             _lastPrices.TryGetValue(assetEvent.DestinationSymbol, out var destinationPrice) &&
             destinationPrice > 0m)
         {
-            return destinationPrice;
+            return (destinationPrice, assetEvent.DestinationSymbol);
         }
 
         if (_lastPrices.TryGetValue(assetEvent.Symbol, out var sourcePrice) && sourcePrice > 0m)
         {
-            return assetEvent.PositionFactor == 0m
+            var price = assetEvent.PositionFactor == 0m
                 ? sourcePrice
                 : sourcePrice / Math.Abs(assetEvent.PositionFactor);
+            return (price, assetEvent.Symbol);
         }
 
-        return null;
+        return (null, null);
     }
 
     private void PostAssetCashLedgerEntry(
@@ -645,7 +830,7 @@ internal sealed class SimulatedPortfolio
 
         var accountId = account.Account.AccountId;
         var counterpartyAccount = SelectAssetEventAccount(assetEvent.EventType, amount, accountId);
-        var cashAccount = LedgerAccounts.CashAccount(accountId);
+        var cashAccount = _chart.Resolve(LedgerAccountRole.Cash, accountId);
         var metadata = BuildAssetEventMetadata(account, assetEvent, symbol, relatedSymbol, quantity, amount, suffix);
         var description = string.IsNullOrWhiteSpace(assetEvent.Description)
             ? $"{assetEvent.EventType} – {symbol}" + (string.IsNullOrWhiteSpace(relatedSymbol) || relatedSymbol.Equals(symbol, StringComparison.OrdinalIgnoreCase)
@@ -678,12 +863,12 @@ internal sealed class SimulatedPortfolio
         }
     }
 
-    private static LedgerAccount SelectAssetEventAccount(AssetEventType eventType, decimal amount, string accountId) => eventType switch
+    private LedgerAccount SelectAssetEventAccount(AssetEventType eventType, decimal amount, string accountId) => eventType switch
     {
-        AssetEventType.Dividend => amount >= 0m ? LedgerAccounts.DividendIncomeFor(accountId) : LedgerAccounts.DividendExpenseFor(accountId),
-        AssetEventType.Coupon => amount >= 0m ? LedgerAccounts.CouponIncomeFor(accountId) : LedgerAccounts.CouponExpenseFor(accountId),
-        AssetEventType.Fee => LedgerAccounts.CorporateActionExpenseFor(accountId),
-        _ => amount >= 0m ? LedgerAccounts.CorporateActionIncomeFor(accountId) : LedgerAccounts.CorporateActionExpenseFor(accountId),
+        AssetEventType.Dividend => amount >= 0m ? _chart.Resolve(LedgerAccountRole.DividendIncome, accountId) : _chart.Resolve(LedgerAccountRole.DividendExpense, accountId),
+        AssetEventType.Coupon => amount >= 0m ? _chart.Resolve(LedgerAccountRole.CouponIncome, accountId) : _chart.Resolve(LedgerAccountRole.CouponExpense, accountId),
+        AssetEventType.Fee => _chart.Resolve(LedgerAccountRole.CorporateActionExpense, accountId),
+        _ => amount >= 0m ? _chart.Resolve(LedgerAccountRole.CorporateActionIncome, accountId) : _chart.Resolve(LedgerAccountRole.CorporateActionExpense, accountId),
     };
 
     private JournalEntryMetadata BuildAssetEventMetadata(
@@ -712,7 +897,8 @@ internal sealed class SimulatedPortfolio
 
         return BuildAccountMetadata(account, $"asset_event_{assetEvent.EventType.ToString().ToLowerInvariant()}", symbol) with
         {
-            Tags = tags
+            Tags = tags,
+            EvidenceReferences = assetEvent.EvidenceReferences ?? []
         };
     }
 
@@ -969,7 +1155,7 @@ internal sealed class SimulatedPortfolio
             LotId = lotId,
             Symbol = targetSymbol,
             Quantity = quantity,
-            EntryPrice = allocatedBasis / quantity,
+            EntryPrice = allocatedBasis / quantity * QuoteDivisor(template.UnitKind),
             OpenedAt = openedAt,
             OpenFillId = openFillId,
             Notes = BuildTransformedLotNotes(template.Notes, components),
@@ -1053,7 +1239,8 @@ internal sealed class SimulatedPortfolio
         decimal retainedBasis,
         decimal fractionalBasis,
         decimal cashInLieu,
-        decimal fractionalRealized)
+        decimal fractionalRealized,
+        string? referencePriceSymbol)
     {
         if (_ledger is null)
             return;
@@ -1074,11 +1261,11 @@ internal sealed class SimulatedPortfolio
             !targetSymbol.Equals(sourceSymbol, StringComparison.OrdinalIgnoreCase))
         {
             var sourceAccount = isShort
-                ? LedgerAccounts.ShortSecuritiesPayable(sourceSymbol, accountId)
-                : LedgerAccounts.Securities(sourceSymbol, accountId);
+                ? _chart.Resolve(LedgerAccountRole.ShortSecuritiesPayable, accountId, SimulationKey(sourceSymbol))
+                : _chart.Resolve(LedgerAccountRole.Securities, accountId, SimulationKey(sourceSymbol));
             var targetAccount = isShort
-                ? LedgerAccounts.ShortSecuritiesPayable(targetSymbol, accountId)
-                : LedgerAccounts.Securities(targetSymbol, accountId);
+                ? _chart.Resolve(LedgerAccountRole.ShortSecuritiesPayable, accountId, SimulationKey(targetSymbol))
+                : _chart.Resolve(LedgerAccountRole.Securities, accountId, SimulationKey(targetSymbol));
             IReadOnlyList<(LedgerAccount account, decimal debit, decimal credit)> transferLines =
                 isShort
                 ?
@@ -1102,11 +1289,11 @@ internal sealed class SimulatedPortfolio
             return;
 
         var lines = new List<(LedgerAccount account, decimal debit, decimal credit)>();
-        var cashAccount = LedgerAccounts.CashAccount(accountId);
+        var cashAccount = _chart.Resolve(LedgerAccountRole.Cash, accountId);
         if (isShort)
         {
             if (fractionalBasis > 0m)
-                lines.Add((LedgerAccounts.ShortSecuritiesPayable(sourceSymbol, accountId), fractionalBasis, 0m));
+                lines.Add((_chart.Resolve(LedgerAccountRole.ShortSecuritiesPayable, accountId, SimulationKey(sourceSymbol)), fractionalBasis, 0m));
             if (cashInLieu < 0m)
                 lines.Add((cashAccount, 0m, Math.Abs(cashInLieu)));
             else if (cashInLieu > 0m)
@@ -1119,19 +1306,26 @@ internal sealed class SimulatedPortfolio
             else if (cashInLieu < 0m)
                 lines.Add((cashAccount, 0m, Math.Abs(cashInLieu)));
             if (fractionalBasis > 0m)
-                lines.Add((LedgerAccounts.Securities(sourceSymbol, accountId), 0m, fractionalBasis));
+                lines.Add((_chart.Resolve(LedgerAccountRole.Securities, accountId, SimulationKey(sourceSymbol)), 0m, fractionalBasis));
         }
 
         if (fractionalRealized > 0m)
-            lines.Add((LedgerAccounts.RealizedGainFor(accountId), 0m, fractionalRealized));
+            lines.Add((_chart.Resolve(LedgerAccountRole.RealizedGain, accountId), 0m, fractionalRealized));
         else if (fractionalRealized < 0m)
-            lines.Add((LedgerAccounts.RealizedLossFor(accountId), Math.Abs(fractionalRealized), 0m));
+            lines.Add((_chart.Resolve(LedgerAccountRole.RealizedLoss, accountId), Math.Abs(fractionalRealized), 0m));
 
-        _ledger.PostLines(
+        var priceEvidence = referencePriceSymbol is null
+            ? []
+            : MarketDataEvidence?.Invoke(referencePriceSymbol, assetEvent.EffectiveAt) ?? [];
+        PostInvestingLedgerLines(
             assetEvent.EffectiveAt,
             $"Cash in lieu {sourceSymbol} -> {targetSymbol} – {account.Account.DisplayName}",
             lines,
-            metadata with { ActivityType = $"asset_event_{assetEvent.EventType.ToString().ToLowerInvariant()}_cash_in_lieu" });
+            metadata with
+            {
+                ActivityType = $"asset_event_{assetEvent.EventType.ToString().ToLowerInvariant()}_cash_in_lieu",
+                EvidenceReferences = metadata.EvidenceReferences.Concat(priceEvidence).Distinct().ToArray()
+            });
     }
 
     private static void MergeLots(
@@ -1178,14 +1372,10 @@ internal sealed class SimulatedPortfolio
     private void PostFillLedgerEntries(
         AccountState account,
         FillEvent fill,
-        long qty,
-        decimal price,
-        decimal commission,
+        in FillAllocation allocation,
         long existingQty,
-        decimal? realised,
+        long remaining,
         decimal costBasisRemoved,
-        long shortOpenQty,
-        decimal? shortRealised,
         decimal shortOriginalProceeds)
     {
         if (_ledger is null)
@@ -1194,114 +1384,57 @@ internal sealed class SimulatedPortfolio
         var ts = fill.FilledAt;
         var symbol = fill.Symbol;
         var accountId = account.Account.AccountId;
-        var securitiesAccount = LedgerAccounts.Securities(symbol, accountId);
-        var shortPayableAccount = LedgerAccounts.ShortSecuritiesPayable(symbol, accountId);
-        var cashAccount = LedgerAccounts.CashAccount(accountId);
-        var fillMetadata = BuildAccountMetadata(account, "fill", symbol, fill.OrderId, fill.FillId);
-
-        var longBuyQty = qty > 0
-            ? (existingQty >= 0 ? qty : Math.Max(qty + existingQty, 0L))
-            : 0L;
-
-        if (longBuyQty > 0)
+        var fillMetadata = BuildAccountMetadata(account, "fill", symbol, fill.OrderId, fill.FillId) with
         {
-            var cost = longBuyQty * price;
-            _ledger.PostLines(
-                ts,
-                $"Buy {longBuyQty} {symbol} @ {price:F4} – {account.Account.DisplayName}",
-                [
-                    (securitiesAccount, cost, 0m),
-                    (cashAccount, 0m, cost),
-                ],
-                fillMetadata with { ActivityType = "buy" });
+            EvidenceReferences = MarketDataEvidence?.Invoke(symbol, ts) ?? []
+        };
+
+        var currentInputs = Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Freeze(MarketDataInputEvidence?.Invoke(symbol, ts));
+        if (currentInputs is null || currentInputs.Count == 0)
+            currentInputs = [new(EvidenceIssue: "The current fill has no assessed market-input coverage.")];
+        var sourceKey = (accountId.ToUpperInvariant(), symbol.ToUpperInvariant());
+        Meridian.Contracts.Operations.MarketDataInputEvidenceHistory retainedInputs;
+        if (existingQty == 0)
+        {
+            retainedInputs = new(currentInputs);
         }
-        else if (qty < 0 && existingQty > 0 && realised.HasValue)
+        else
         {
-            var closeQty = Math.Min(-qty, existingQty);
-            var proceeds = closeQty * price;
-            var gain = realised.Value;
-
-            List<(LedgerAccount account, decimal debit, decimal credit)> lines;
-
-            if (gain > 0)
-            {
-                lines =
-                [
-                    (cashAccount, proceeds, 0m),
-                    (securitiesAccount, 0m, costBasisRemoved),
-                    (LedgerAccounts.RealizedGainFor(accountId), 0m, gain),
-                ];
-            }
-            else if (gain < 0)
-            {
-                lines =
-                [
-                    (cashAccount, proceeds, 0m),
-                    (LedgerAccounts.RealizedLossFor(accountId), Math.Abs(gain), 0m),
-                    (securitiesAccount, 0m, costBasisRemoved),
-                ];
-            }
-            else
-            {
-                lines =
-                [
-                    (cashAccount, proceeds, 0m),
-                    (securitiesAccount, 0m, costBasisRemoved),
-                ];
-            }
-
-            _ledger.PostLines(ts, $"Sell {closeQty} {symbol} @ {price:F4} – {account.Account.DisplayName}", lines, fillMetadata with { ActivityType = "sell" });
+            // The prior history is exclusively this position's, so it is extended in place. A
+            // failure after this point already ends the run with the portfolio partly updated.
+            if (!_positionInputs.TryGetValue(sourceKey, out var priorInputs) || priorInputs is null)
+                priorInputs = new([new(EvidenceIssue: "The opening position has no retained market-input coverage.")]);
+            priorInputs.Append(currentInputs);
+            retainedInputs = priorInputs;
         }
+        var inputTags = Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Create(currentInputs);
+        var retainedTags = new Dictionary<string, string>(fillMetadata.Tags ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in inputTags)
+            retainedTags[tag.Key] = tag.Value;
+        fillMetadata = fillMetadata with { Tags = retainedTags };
+        var (unit, multiplier) = _lotConventions.TryGetValue(symbol, out var convention)
+            ? convention : (SecurityLotUnitKind.Shares, 1m);
 
-        if (shortOpenQty > 0)
+        // Preserve the existing journal ordering, using the very same quantities
+        // that moved the lots. The posting and its evidence share one monetary value.
+        var price = fill.FillPrice;
+        var commission = fill.Commission;
+        if (allocation.OpenLong > 0m)
+            PostTrade(SecurityTradePostingKind.OpenLong, allocation.OpenLong, null, "Buy", "buy");
+        if (allocation.CloseLong > 0m)
+            PostTrade(SecurityTradePostingKind.CloseLong, allocation.CloseLong, costBasisRemoved, "Sell", "sell");
+        if (allocation.OpenShort > 0m)
+            PostTrade(SecurityTradePostingKind.OpenShort, allocation.OpenShort, null, "Short sell", "short_sell");
+        if (allocation.CoverShort > 0m)
+            PostTrade(SecurityTradePostingKind.CoverShort, allocation.CoverShort, shortOriginalProceeds, "Cover short", "cover_short");
+
+        void PostTrade(SecurityTradePostingKind kind, decimal quantity, decimal? carryingValue, string description, string activity)
         {
-            var shortProceeds = shortOpenQty * price;
-            _ledger.PostLines(
-                ts,
-                $"Short sell {shortOpenQty} {symbol} @ {price:F4} – {account.Account.DisplayName}",
-                [
-                    (cashAccount, shortProceeds, 0m),
-                    (shortPayableAccount, 0m, shortProceeds),
-                ],
-                fillMetadata with { ActivityType = "short_sell" });
-        }
-
-        if (qty > 0 && existingQty < 0 && shortRealised.HasValue)
-        {
-            var coverQty = Math.Min(qty, -existingQty);
-            var coverCost = coverQty * price;
-            var gain = shortRealised.Value;
-
-            List<(LedgerAccount account, decimal debit, decimal credit)> lines;
-
-            if (gain > 0)
-            {
-                lines =
-                [
-                    (shortPayableAccount, shortOriginalProceeds, 0m),
-                    (cashAccount, 0m, coverCost),
-                    (LedgerAccounts.RealizedGainFor(accountId), 0m, gain),
-                ];
-            }
-            else if (gain < 0)
-            {
-                lines =
-                [
-                    (shortPayableAccount, shortOriginalProceeds, 0m),
-                    (LedgerAccounts.RealizedLossFor(accountId), Math.Abs(gain), 0m),
-                    (cashAccount, 0m, coverCost),
-                ];
-            }
-            else
-            {
-                lines =
-                [
-                    (shortPayableAccount, shortOriginalProceeds, 0m),
-                    (cashAccount, 0m, coverCost),
-                ];
-            }
-
-            _ledger.PostLines(ts, $"Cover short {coverQty} {symbol} @ {price:F4} – {account.Account.DisplayName}", lines, fillMetadata with { ActivityType = "cover_short" });
+            var posting = new SecurityTradePosting(kind, quantity, Money(symbol, quantity, price), carryingValue);
+            PostInvestingLedgerLines(ts,
+                $"{description} {quantity} {symbol} @ {price:F4} – {account.Account.DisplayName}",
+                SecurityTradePostingProjector.Project(posting, SimulationKey(symbol), accountId, _chart),
+                PositionMetadata(posting, activity));
         }
 
         if (commission > 0)
@@ -1309,12 +1442,39 @@ internal sealed class SimulatedPortfolio
             _ledger.PostLines(
                 ts,
                 $"Commission – {symbol} order {fill.OrderId} – {account.Account.DisplayName}",
-                [
-                    (LedgerAccounts.CommissionExpenseFor(accountId), commission, 0m),
-                    (cashAccount, 0m, commission),
-                ],
+                SecurityTradePostingProjector.Commission(commission, accountId, _chart),
                 fillMetadata with { ActivityType = "commission" });
         }
+
+        if (remaining == 0)
+            _positionInputs.Remove(sourceKey);
+        else
+            _positionInputs[sourceKey] = existingQty == 0 ? retainedInputs
+                : Math.Sign(existingQty) != Math.Sign(remaining) ? new(currentInputs)
+                : retainedInputs;
+
+        JournalEntryMetadata PositionMetadata(SecurityTradePosting posting, string activity)
+        {
+            var metadata = fillMetadata with { ActivityType = activity };
+            if (posting.Kind is SecurityTradePostingKind.CloseLong or SecurityTradePostingKind.CoverShort)
+                metadata = SecurityTradePositionEvidence.WithPositionInputHistory(metadata, retainedInputs.Snapshot());
+            return SecurityTradePositionEvidence.WithPostings(metadata, [posting], unit, multiplier);
+        }
+    }
+
+    private void PostInvestingLedgerLines(DateTimeOffset timestamp, string description,
+        IReadOnlyList<(LedgerAccount account, decimal debit, decimal credit)> lines, JournalEntryMetadata metadata)
+    {
+        if (_ledger is null)
+            return;
+        var journalId = Guid.NewGuid();
+        var draft = new JournalEntry(journalId, timestamp, description, lines.Select(line =>
+            new LedgerEntry(Guid.NewGuid(), journalId, timestamp, line.account, line.debit, line.credit, description,
+                currency: _ledger.Policy?.FunctionalAmount(line.debit, line.credit))
+            {
+                ChartAccount = _ledger.Policy?.Chart.GetPostingReference(line.account)
+            }).ToArray(), metadata);
+        _ledger.Post(LedgerCashFlowAttribution.WithClassifiedActivity(draft, LedgerCashFlowCategory.Investing, description));
     }
 
     private JournalEntryMetadata BuildAccountMetadata(
@@ -1326,6 +1486,7 @@ internal sealed class SimulatedPortfolio
         => new(
             ActivityType: activityType,
             Symbol: symbol,
+            SecurityId: symbol is null ? null : SecurityIdentity?.Invoke(symbol),
             OrderId: orderId,
             FillId: fillId,
             FinancialAccountId: account.Account.AccountId,
@@ -1344,131 +1505,6 @@ internal sealed class SimulatedPortfolio
             throw new InvalidOperationException($"Account '{normalizedAccountId}' is not a brokerage account.");
 
         return account;
-    }
-
-    private IReadOnlyDictionary<string, Position> BuildAggregatePositions()
-    {
-        if (_cachedPositions is not null && _cachedPositionsVersion == _stateVersion)
-            return _cachedPositions;
-
-        // Wrapped before caching: the cached instance is handed to every later reader and to
-        // TakeSnapshot, so a caller that casts the returned view to IDictionary and mutates it
-        // would otherwise corrupt subsequent reads. Rebuilding per call used to make that
-        // harmless; caching does not, so the immutability has to be real.
-        var built = new ReadOnlyDictionary<string, Position>(BuildAggregatePositionsCore());
-        _cachedPositions = built;
-        _cachedPositionsVersion = _stateVersion;
-        return built;
-    }
-
-    private Dictionary<string, Position> BuildAggregatePositionsCore()
-    {
-        var grouped = new Dictionary<string, List<Position>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var account in _accounts.Values)
-        {
-            foreach (var position in BuildPositions(account).Values)
-            {
-                if (!grouped.TryGetValue(position.Symbol, out var list))
-                {
-                    list = [];
-                    grouped[position.Symbol] = list;
-                }
-
-                list.Add(position);
-            }
-        }
-
-        var result = new Dictionary<string, Position>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (symbol, positions) in grouped)
-        {
-            var totalQty = positions.Sum(static position => position.Quantity);
-            if (totalQty == 0)
-                continue;
-
-            var totalCost = positions.Sum(position => Math.Abs(position.Quantity) * position.AverageCostBasis);
-            var avgCost = positions.Sum(position => Math.Abs(position.Quantity)) == 0
-                ? 0m
-                : totalCost / positions.Sum(position => Math.Abs(position.Quantity));
-            var unrealised = positions.Sum(static position => position.UnrealizedPnl);
-            var realised = positions.Sum(static position => position.RealizedPnl);
-            var openLots = positions.SelectMany(p => p.OpenLots ?? []).ToList();
-            result[symbol] = new Position(symbol, totalQty, avgCost, unrealised, realised,
-                openLots.Count > 0 ? openLots : null);
-        }
-
-        return result;
-    }
-
-    private IReadOnlyDictionary<string, FinancialAccountSnapshot> BuildAccountSnapshots()
-    {
-        if (_cachedAccountSnapshots is not null && _cachedAccountSnapshotsVersion == _stateVersion)
-            return _cachedAccountSnapshots;
-
-        var built = new ReadOnlyDictionary<string, FinancialAccountSnapshot>(BuildAccountSnapshotsCore());
-        _cachedAccountSnapshots = built;
-        _cachedAccountSnapshotsVersion = _stateVersion;
-        return built;
-    }
-
-    private Dictionary<string, FinancialAccountSnapshot> BuildAccountSnapshotsCore()
-    {
-        return _accounts.Values.ToDictionary(
-            account => account.Account.AccountId,
-            account =>
-            {
-                var positions = BuildPositions(account);
-                var longMv = positions.Values.Where(position => position.Quantity > 0)
-                    .Sum(position => position.NotionalValue(_lastPrices.GetValueOrDefault(position.Symbol, position.AverageCostBasis)));
-                var shortMv = positions.Values.Where(position => position.Quantity < 0)
-                    .Sum(position => position.NotionalValue(_lastPrices.GetValueOrDefault(position.Symbol, position.AverageCostBasis)));
-                var equity = account.Cash + longMv + shortMv;
-                var openLots = account.Lots.Values
-                    .Concat(account.ShortLots.Values)
-                    .SelectMany(static lots => lots)
-                    .ToList();
-                return new FinancialAccountSnapshot(
-                    account.Account.AccountId,
-                    account.Account.DisplayName,
-                    account.Account.Kind,
-                    account.Account.Institution,
-                    account.Cash,
-                    account.MarginBalance,
-                    longMv,
-                    shortMv,
-                    equity,
-                    positions,
-                    account.Rules,
-                    openLots,
-                    account.ClosedLots.ToList());
-            },
-            StringComparer.OrdinalIgnoreCase);
-    }
-
-    private IReadOnlyDictionary<string, Position> BuildPositions(AccountState account)
-    {
-        var result = new Dictionary<string, Position>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (symbol, qty) in account.Positions)
-        {
-            if (qty == 0)
-                continue;
-
-            var avgCost = account.AvgCost.GetValueOrDefault(symbol, 0m);
-            var lastPrice = _lastPrices.GetValueOrDefault(symbol, avgCost);
-            var realised = account.RealizedPnl.GetValueOrDefault(symbol, 0m);
-            IReadOnlyList<OpenLot> openLots;
-            if (qty < 0 && account.ShortLots.TryGetValue(symbol, out var shortLots))
-                openLots = shortLots.ToList();
-            else if (account.Lots.TryGetValue(symbol, out var lots))
-                openLots = lots.ToList();
-            else
-                openLots = Array.Empty<OpenLot>();
-            var unrealised = openLots.Count > 0
-                ? openLots.Sum(lot => lot.UnrealizedPnl(lastPrice))
-                : (lastPrice - avgCost) * qty;
-            result[symbol] = new Position(symbol, qty, avgCost, unrealised, realised, openLots);
-        }
-
-        return result;
     }
 
     private static decimal ComputeAvgCost(AccountState account, string symbol)
@@ -1495,7 +1531,9 @@ internal sealed class SimulatedPortfolio
             totalCost += lot.CostBasis();
         }
 
-        return totalQty == 0 ? 0m : totalCost / totalQty;
+        // CostBasis is money; restate the average in the lots' quote convention (percent of par
+        // for face value) so it compares directly with fill and last prices.
+        return totalQty == 0 ? 0m : totalCost / totalQty * QuoteDivisor(lots.First!.Value.UnitKind);
     }
 
     /// <summary>
@@ -1531,14 +1569,12 @@ internal sealed class SimulatedPortfolio
             var quantity = (long)slice.Quantity;
             var lotBasis = lot.CostBasis();
             var basisRemoved = slice.CostBasis;
-            var closedEntryPrice = basisRemoved / quantity;
-            var entryCommission = slice.ClosesLot
-                ? lot.EntryCommission
-                : lot.EntryCommission * quantity / lot.Quantity;
+            var closedEntryPrice = basisRemoved / quantity * QuoteDivisor(lot.UnitKind);
+            var entryCommission = TradeAccounting.AllocateSlice(lot.EntryCommission, quantity, lot.Quantity);
             var closeCommission = AllocateCommission(ref exitCommission, quantity, remainingCloseQty);
             remainingCloseQty -= quantity;
 
-            realised += (quantity * sellPrice) - basisRemoved;
+            realised += TradeAccounting.RealizedPnl(isShort: false, quantity * sellPrice / QuoteDivisor(lot.UnitKind), basisRemoved);
             account.ClosedLots.Add(new ClosedLot(
                 lot.LotId, symbol, quantity, closedEntryPrice, lot.OpenedAt,
                 lot.OpenFillId, sellPrice, closedAt, closeFillId, account.Account.AccountId)
@@ -1596,13 +1632,11 @@ internal sealed class SimulatedPortfolio
             var lotClose = (long)slice.Quantity;
             var lotBasis = lot.CostBasis();
             var lotProceeds = slice.CostBasis;
-            var closedEntryPrice = lotProceeds / lotClose;
-            var entryCommission = slice.ClosesLot
-                ? lot.EntryCommission
-                : lot.EntryCommission * lotClose / lot.Quantity;
+            var closedEntryPrice = lotProceeds / lotClose * QuoteDivisor(lot.UnitKind);
+            var entryCommission = TradeAccounting.AllocateSlice(lot.EntryCommission, lotClose, lot.Quantity);
             var closeCommission = AllocateCommission(ref exitCommission, lotClose, remainingCloseQty);
             remainingCloseQty -= lotClose;
-            realised += lotProceeds - lotClose * coverPrice;
+            realised += TradeAccounting.RealizedPnl(isShort: true, lotClose * coverPrice / QuoteDivisor(lot.UnitKind), lotProceeds);
             shortSaleProceeds += lotProceeds;
 
             account.ClosedLots.Add(new ClosedLot(
@@ -1633,9 +1667,7 @@ internal sealed class SimulatedPortfolio
 
     private static decimal AllocateCommission(ref decimal remainingCommission, decimal quantity, decimal remainingQuantity)
     {
-        var allocated = quantity == remainingQuantity
-            ? remainingCommission
-            : remainingCommission * quantity / remainingQuantity;
+        var allocated = TradeAccounting.AllocateSlice(remainingCommission, quantity, remainingQuantity);
         remainingCommission -= allocated;
         return allocated;
     }
@@ -1672,7 +1704,7 @@ internal sealed class SimulatedPortfolio
         return lot with
         {
             Quantity = remainingQuantity,
-            EntryPrice = remainingBasis / remainingQuantity,
+            EntryPrice = remainingBasis / remainingQuantity * QuoteDivisor(lot.UnitKind),
             BasisComponents = basisComponents,
             EntryCommission = remainingCommission
         };
@@ -1690,32 +1722,26 @@ internal sealed class SimulatedPortfolio
     {
         return method switch
         {
-            LotSelectionMethod.Lifo => IterateReverse(lots),
-            LotSelectionMethod.Hifo => lots.EnumerateNodes()
-                .OrderByDescending(n => n.Value.CostBasis() / n.Value.Quantity),
+            LotSelectionMethod.Lifo => InReliefOrder(lots, LotReliefOrder.Lifo),
+            LotSelectionMethod.Hifo => InReliefOrder(lots, LotReliefOrder.Hifo),
             LotSelectionMethod.SpecificId when targetLotId.HasValue =>
                 SpecificIdFirst(lots, targetLotId.Value),
-            _ => lots.EnumerateNodes(),   // Fifo + SpecificId fallback
+            _ => InReliefOrder(lots, LotReliefOrder.Fifo),   // Fifo + SpecificId fallback
         };
     }
 
-    private static IEnumerable<LinkedListNode<OpenLot>> IterateReverse(LinkedList<OpenLot> lots)
-    {
-        var node = lots.Last;
-        while (node is not null)
-        {
-            var prev = node.Previous;
-            yield return node;
-            node = prev;
-        }
-    }
+    // Lot ids here are random per run, so ties resolve by opening time to keep runs repeatable.
+    private static IEnumerable<LinkedListNode<OpenLot>> InReliefOrder(LinkedList<OpenLot> lots, LotReliefOrder order) =>
+        LotReliefOrdering.ByOpeningTime(
+            lots.EnumerateNodes(), order, static node => node.Value.OpenedAt,
+            static node => node.Value.CostBasis() / node.Value.Quantity);
 
     private static IEnumerable<LinkedListNode<OpenLot>> SpecificIdFirst(LinkedList<OpenLot> lots, Guid targetLotId)
     {
         var target = lots.EnumerateNodes().FirstOrDefault(n => n.Value.LotId == targetLotId);
         if (target is not null)
             yield return target;
-        foreach (var node in lots.EnumerateNodes().Where(n => n.Value.LotId != targetLotId))
+        foreach (var node in InReliefOrder(lots, LotReliefOrder.Fifo).Where(n => n.Value.LotId != targetLotId))
             yield return node;
     }
 
@@ -1734,9 +1760,12 @@ internal sealed class SimulatedPortfolio
         public decimal MarginBalance { get; set; }
         public Dictionary<string, LinkedList<OpenLot>> Lots { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, LinkedList<OpenLot>> ShortLots { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public List<ClosedLot> ClosedLots { get; } = [];
+        public AppendOnlyHistory<ClosedLot> ClosedLots { get; } = new();
         public Dictionary<string, long> Positions { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, decimal> AvgCost { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, decimal> RealizedPnl { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<Guid, (decimal Amount, long Shares)> DividendEntitlements { get; } = new();
+        public List<PendingSettlement> PendingSettlements { get; } = [];
+        public decimal UnsettledProceeds => PendingSettlements.Sum(static pending => pending.Amount);
     }
 }

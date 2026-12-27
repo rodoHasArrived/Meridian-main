@@ -324,6 +324,25 @@ public sealed class StrategyRunBrowserViewModelTests
         vm.OpenLedgerCommand.CanExecute(null).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(StrategyRunReproducibility.Sealed, "Sealed market data")]
+    [InlineData(StrategyRunReproducibility.Mutable, "not reproducible by construction")]
+    [InlineData(null, null)]
+    public void SelectionContextText_StatesWhetherTheMarketDataWasSealed(string? reproducibility, string? expected)
+    {
+        var vm = CreateEmpty();
+
+        vm.SelectedRun = MakeSummary("run-a", "Momentum", StrategyRunMode.Backtest, DateTimeOffset.UtcNow) with
+        {
+            Reproducibility = reproducibility
+        };
+
+        if (expected is null)
+            vm.SelectionContextText.Should().NotContain("market data");
+        else
+            vm.SelectionContextText.Should().Contain(expected);
+    }
+
     // ── Comparison flow tests ─────────────────────────────────────────────
 
     [Fact]
@@ -503,7 +522,7 @@ public sealed class StrategyRunBrowserViewModelTests
         xaml.Should().Contain("StrategyRunsComparisonPicker");
         xaml.Should().Contain("StrategyRunsComparisonGuidanceText");
         xaml.Should().Contain("StrategyRunsActionStrip");
-        xaml.Should().Contain("StrategyRunsRefreshButton");
+        xaml.Should().NotContain("StrategyRunsRefreshButton", "the shell Refresh reloads the run browser in place");
         xaml.Should().Contain("StrategyRunsOpenDetailButton");
         xaml.Should().Contain("StrategyRunsSelectionPanel");
         xaml.Should().Contain("StrategyRunsSelectionInspector");

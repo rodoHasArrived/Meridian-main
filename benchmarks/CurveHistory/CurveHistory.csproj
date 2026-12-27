@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Meridian.Ui.Shared/Endpoints/FixedIncomeHttpJson.cs" />
+    <ProjectReference Include="../../src/Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj" />
+  </ItemGroup>
+</Project>

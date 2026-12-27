@@ -19,20 +19,29 @@ public sealed class QuickBooksOnlineAccountingProvider :
 
     private readonly IQuickBooksOnlineConnectionStore _connectionStore;
     private readonly IQuickBooksOnlineClient _client;
-    private readonly SemaphoreSlim _verificationGate = new(1, 1);
+    private readonly SemaphoreSlim _connectionGate;
 
     public QuickBooksOnlineAccountingProvider(
         IQuickBooksOnlineConnectionStore connectionStore,
         IQuickBooksOnlineClient client)
+        : this(connectionStore, client, new SemaphoreSlim(1, 1))
+    {
+    }
+
+    private QuickBooksOnlineAccountingProvider(
+        IQuickBooksOnlineConnectionStore connectionStore,
+        IQuickBooksOnlineClient client,
+        SemaphoreSlim connectionGate)
     {
         _connectionStore = connectionStore ?? throw new ArgumentNullException(nameof(connectionStore));
         _client = client ?? throw new ArgumentNullException(nameof(client));
+        _connectionGate = connectionGate;
     }
 
     public string ProviderId => Id;
 
     public IAccountingSystemConnectionVerifier BindCredentials(IProviderCredentialStore credentialStore)
-        => new QuickBooksOnlineAccountingProvider(new QuickBooksOnlineProviderCredentialConnectionStore(credentialStore), _client);
+        => new QuickBooksOnlineAccountingProvider(new QuickBooksOnlineProviderCredentialConnectionStore(credentialStore), _client, _connectionGate);
 
     public string DisplayName => "QuickBooks Online";
 
@@ -54,10 +63,10 @@ public sealed class QuickBooksOnlineAccountingProvider :
 
     public async Task<AccountingSystemConnectionVerificationResult> VerifyConnectionAsync(CancellationToken ct = default)
     {
-        await _verificationGate.WaitAsync(ct).ConfigureAwait(false);
+        await _connectionGate.WaitAsync(ct).ConfigureAwait(false);
         try
         { return await VerifyConnectionCoreAsync(ct).ConfigureAwait(false); }
-        finally { _verificationGate.Release(); }
+        finally { _connectionGate.Release(); }
     }
 
     private async Task<AccountingSystemConnectionVerificationResult> VerifyConnectionCoreAsync(CancellationToken ct)
@@ -102,15 +111,23 @@ public sealed class QuickBooksOnlineAccountingProvider :
     {
         ct.ThrowIfCancellationRequested();
         request ??= new AccountingSystemImportRequestDto();
+        await _connectionGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        { return await ImportCoreAsync(request, ct).ConfigureAwait(false); }
+        finally { _connectionGate.Release(); }
+    }
+
+    private async Task<AccountingSystemImportDetailDto> ImportCoreAsync(AccountingSystemImportRequestDto request, CancellationToken ct)
+    {
         var connection = await RequireConnectionAsync(ct).ConfigureAwait(false);
+        var generation = connection.CredentialSnapshot?.CredentialGeneration;
 
         try
         {
             var token = await _client.RefreshAccessTokenAsync(connection, ct).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(token.RefreshToken))
-            {
-                await _connectionStore.SaveRefreshTokenAsync(token.RefreshToken, ct).ConfigureAwait(false);
-            }
+            // Persist the complete rotated connection even if the caller cancelled after exchange.
+            // The expected snapshot prevents replacing a newer operator-owned generation.
+            generation = await _connectionStore.SaveRefreshTokenAsync(token.RefreshToken, connection, CancellationToken.None).ConfigureAwait(false);
 
             var evidence = await _client.ReadCompanyEvidenceAsync(connection, token.AccessToken, request, ct)
                 .ConfigureAwait(false);
@@ -119,6 +136,7 @@ public sealed class QuickBooksOnlineAccountingProvider :
                 success: true,
                 externalCompanyId: connection.RealmId,
                 error: null,
+                expectedCredentialGeneration: generation,
                 occurredAtUtc: now,
                 ct).ConfigureAwait(false);
 
@@ -146,7 +164,10 @@ public sealed class QuickBooksOnlineAccountingProvider :
                 evidence.JournalEntries.Count,
                 evidence.TrialBalance.Count,
                 evidence.EvidenceReferences,
-                BuildReadOnlyWarnings(connection, token.Warnings.Concat(evidence.Warnings)));
+                BuildReadOnlyWarnings(connection, token.Warnings.Concat(evidence.Warnings)))
+            {
+                ReviewWarnings = [.. token.Warnings, .. evidence.Warnings]
+            };
 
             return new AccountingSystemImportDetailDto(
                 summary,
@@ -154,17 +175,25 @@ public sealed class QuickBooksOnlineAccountingProvider :
                 evidence.JournalEntries,
                 evidence.TrialBalance);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             var occurredAt = DateTimeOffset.UtcNow;
-            var message = $"QuickBooks Online read-only import failed: {ex.Message}";
-            await _connectionStore.RecordConnectionAsync(
-                success: false,
-                externalCompanyId: connection.RealmId,
-                error: message,
-                occurredAtUtc: occurredAt,
-                ct).ConfigureAwait(false);
-            throw new InvalidOperationException(message, ex);
+            const string message = "QuickBooks Online read-only import failed. Check credentials, selected company realm, permissions and availability.";
+            try
+            {
+                await _connectionStore.RecordConnectionAsync(
+                    success: false,
+                    externalCompanyId: connection.RealmId,
+                    error: message,
+                    expectedCredentialGeneration: generation,
+                    occurredAtUtc: occurredAt,
+                    ct).ConfigureAwait(false);
+            }
+            catch (ProviderCredentialConflictException)
+            {
+                // A stale import cannot invalidate the operator's replacement connection.
+            }
+            throw new InvalidOperationException(message);
         }
     }
 
@@ -224,6 +253,15 @@ public interface IQuickBooksOnlineConnectionStore
         string? error,
         DateTimeOffset? occurredAtUtc = null,
         CancellationToken ct = default);
+
+    Task RecordConnectionAsync(
+        bool success,
+        string? externalCompanyId,
+        string? error,
+        string? expectedCredentialGeneration,
+        DateTimeOffset? occurredAtUtc = null,
+        CancellationToken ct = default)
+        => throw new NotSupportedException("This QuickBooks connection store cannot conditionally record verification.");
 }
 
 public sealed record QuickBooksOnlineConnection(
@@ -278,7 +316,7 @@ public sealed record QuickBooksOnlineCompanyEvidence(
     IReadOnlyList<string> Warnings);
 
 /// <summary>Implements QuickBooks OAuth and accounting API requests for sandbox and production environments.</summary>
-public sealed class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
+public sealed partial class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
 {
     private const string TokenEndpoint = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
     private const string ProductionAccountingBaseUrl = "https://quickbooks.api.intuit.com";
@@ -425,27 +463,10 @@ public sealed class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
         string accessToken,
         CancellationToken ct)
     {
-        using var document = await GetJsonAsync(
-            BuildQueryUri(connection, "select * from Account"),
-            accessToken,
-            ct).ConfigureAwait(false);
-
-        if (!TryGetProperty(document.RootElement, "QueryResponse", out var queryResponse) ||
-            !TryGetProperty(queryResponse, "Account", out var accountsElement) ||
-            accountsElement.ValueKind != JsonValueKind.Array)
-        {
-            return [];
-        }
-
         var rows = new List<AccountingSystemChartAccountDto>();
-        foreach (var account in accountsElement.EnumerateArray())
+        await foreach (var account in ReadQueryAsync(connection, accessToken, "Account", "", ct).ConfigureAwait(false))
         {
-            var id = ReadString(account, "Id");
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                continue;
-            }
-
+            var id = ReadString(account, "Id")!;
             var accountCode = FirstNonBlank(
                 ReadString(account, "AcctNum"),
                 ReadString(account, "FullyQualifiedName"),
@@ -478,33 +499,20 @@ public sealed class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
         DateOnly periodEnd,
         CancellationToken ct)
     {
-        var query = FormattableString.Invariant(
-            $"select * from JournalEntry where TxnDate >= '{periodStart:yyyy-MM-dd}' and TxnDate <= '{periodEnd:yyyy-MM-dd}'");
-        using var document = await GetJsonAsync(BuildQueryUri(connection, query), accessToken, ct).ConfigureAwait(false);
-
-        if (!TryGetProperty(document.RootElement, "QueryResponse", out var queryResponse) ||
-            !TryGetProperty(queryResponse, "JournalEntry", out var entriesElement) ||
-            entriesElement.ValueKind != JsonValueKind.Array)
-        {
-            return [];
-        }
-
+        var dates = FormattableString.Invariant(
+            $" where TxnDate >= '{periodStart:yyyy-MM-dd}' and TxnDate <= '{periodEnd:yyyy-MM-dd}'");
         var rows = new List<AccountingSystemJournalEntryDto>();
-        foreach (var entry in entriesElement.EnumerateArray())
+        await foreach (var entry in ReadQueryAsync(connection, accessToken, "JournalEntry", dates, ct).ConfigureAwait(false))
         {
-            var id = ReadString(entry, "Id");
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                continue;
-            }
-
-            var accountingDate = ParseDateOnly(ReadString(entry, "TxnDate")) ?? periodEnd;
+            var id = ReadString(entry, "Id")!;
+            var accountingDate = ParseDateOnly(ReadString(entry, "TxnDate"))
+                ?? throw new InvalidOperationException("A QuickBooks journal has no valid posting date.");
+            if (accountingDate < periodStart || accountingDate > periodEnd)
+                throw new InvalidOperationException("A QuickBooks journal is outside the selected accounting period.");
             var currency = ReadReferenceValue(entry, "CurrencyRef") ?? "USD";
             var lines = ReadJournalLines(connection, id.Trim(), entry, accountLookup, currency);
-            if (lines.Count == 0)
-            {
-                continue;
-            }
+            if (lines.Count < 2 || lines.Select(l => l.ExternalLineId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != lines.Count)
+                throw new InvalidOperationException("A QuickBooks journal has incomplete or duplicate lines.");
 
             var totalDebits = lines.Sum(static line => line.Debit);
             var totalCredits = lines.Sum(static line => line.Credit);
@@ -539,7 +547,9 @@ public sealed class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
         {
             if (!TryGetProperty(line, "JournalEntryLineDetail", out var detail))
             {
-                continue;
+                if (ReadString(line, "DetailType") == "DescriptionOnly")
+                    continue;
+                throw new InvalidOperationException("A QuickBooks journal contains an unsupported posting line.");
             }
 
             var lineId = FirstNonBlank(ReadString(line, "Id"), $"{entryId}-{lines.Count + 1}");
@@ -548,13 +558,13 @@ public sealed class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
             accountLookup.TryGetValue(accountId, out var account);
             var accountCode = account?.AccountCode ?? FirstNonBlank(accountName, accountId, "Unknown");
             var postingType = ReadString(detail, "PostingType");
-            var amount = Math.Abs(ReadDecimal(line, "Amount") ?? 0m);
+            var amount = ReadDecimal(line, "Amount") ?? throw new InvalidOperationException("Invalid QuickBooks journal amount.");
+            if (amount <= 0 || string.IsNullOrWhiteSpace(accountId))
+                throw new InvalidOperationException("A QuickBooks journal requires a positive amount and account.");
             var debit = string.Equals(postingType, "Debit", StringComparison.OrdinalIgnoreCase) ? amount : 0m;
             var credit = string.Equals(postingType, "Credit", StringComparison.OrdinalIgnoreCase) ? amount : 0m;
             if (debit == 0m && credit == 0m)
-            {
-                continue;
-            }
+                throw new InvalidOperationException("QuickBooks journal side must be debit or credit.");
 
             lines.Add(new AccountingSystemJournalLineDto(
                 lineId,
@@ -564,7 +574,10 @@ public sealed class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
                 debit,
                 credit,
                 currency,
-                EvidenceRef: $"quickbooks:company:{connection.RealmId}:journal:{entryId}:line:{lineId}"));
+                EvidenceRef: $"quickbooks:company:{connection.RealmId}:journal:{entryId}:line:{lineId}")
+            {
+                ProviderDimensions = ReadPostingDimensions(detail)
+            });
         }
 
         return lines;
@@ -627,14 +640,14 @@ public sealed class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
 
         var accountName = ReadString(columns[0], "value");
         if (string.IsNullOrWhiteSpace(accountName) ||
-            accountName.Contains("total", StringComparison.OrdinalIgnoreCase))
+            string.IsNullOrWhiteSpace(ReadString(columns[0], "id")) && accountName.Trim().Equals("total", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
         var externalAccountId = ReadString(columns[0], "id") ?? accountName.Trim();
-        var debit = ParseDecimal(ReadString(columns[1], "value")) ?? 0m;
-        var credit = ParseDecimal(ReadString(columns[2], "value")) ?? 0m;
+        var debit = ReadBalance(columns[1]);
+        var credit = ReadBalance(columns[2]);
         accountLookup.TryGetValue(externalAccountId, out var account);
         var accountCode = account?.AccountCode ?? accountName.Trim();
 

@@ -247,6 +247,7 @@ public sealed partial class AssetAccountingEventSpineServiceTests
             .Returns(call => recordedSecurityAt?.Invoke(fixture.Security, call.ArgAt<DateTimeOffset>(1)) ?? fixture.Security);
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(lot.LedgerBookId, Arg.Any<CancellationToken>()).Returns(fixture.Book);
+        books.GetBookAsOfAsync(lot.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(fixture.Book);
         books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns([fixture.Period]);
         var policies = Substitute.For<IAccountingPolicyService>();
         policies.ResolvePolicyAsync(Arg.Any<AccountingPolicyQuery>(), Arg.Any<CancellationToken>()).Returns(BuildPolicy());
@@ -298,7 +299,11 @@ public sealed partial class AssetAccountingEventSpineServiceTests
                 if (harness.CandidateMutation is { } mutate)
                     entry = mutate(entry);
                 harness.RebuiltJournals.Add(entry);
-                return result with { Write = result.Write with { Entry = entry } };
+                return result with
+                {
+                    Candidate = result.Candidate with { ResolvedAccounts = FixtureBindings(result.Candidate.GeneratedPostingLines, entry.Lines) },
+                    Write = result.Write with { Entry = entry },
+                };
             });
         AtomicTaxLotJournalResult? committed = null;
         atomic.AppendAssetPostingAsync(Arg.Any<AtomicTaxLotJournalCommand>(), Arg.Any<CancellationToken>()).Returns(call =>
@@ -421,6 +426,7 @@ public sealed partial class AssetAccountingEventSpineServiceTests
             DryRunResult = dryRun,
             PostingCommand = command,
             GeneratedPostingLines = generated,
+            ResolvedAccounts = FixtureBindings(generated, lines),
             TotalDebits = lines.Sum(line => line.Debit),
             TotalCredits = lines.Sum(line => line.Credit),
             BookContext = request.BookContext,

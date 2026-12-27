@@ -11,7 +11,7 @@ namespace Meridian.Storage.FundAccounts;
 /// PostgreSQL-backed implementation of <see cref="IFundAccountStore"/>.
 /// Uses raw Npgsql for all persistence; complex nested objects are stored as JSONB.
 /// </summary>
-public sealed class PostgresFundAccountStore : IFundAccountStore
+public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinancialSyncStore
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
     private readonly FundAccountStoreOptions _options;
@@ -27,8 +27,10 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
     public PostgresFundAccountStore(
         FundAccountStoreOptions options,
         IFundScopeTenantAccessor? tenantAccessor = null,
-        TenantScopeEnforcementOptions? tenantScope = null)
+        TenantScopeEnforcementOptions? tenantScope = null,
+        IFinancialCursorProtector? cursorProtector = null)
     {
+        _cursorProtector = cursorProtector;
         _options = options;
         _tenantAccessor = tenantAccessor;
         _tenantScope = tenantScope ?? TenantScopeEnforcementOptions.DeploymentBoundary;
@@ -404,12 +406,12 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                 (snapshot_id, account_id, fund_id, as_of_date, currency,
                  cash_balance, securities_market_value, accrued_interest,
                  pending_settlement, source, recorded_at, external_reference,
-                 unrealized_pnl, realized_pnl)
+                 unrealized_pnl, realized_pnl, provider_balance_at, fetched_at)
             VALUES
                 (@snapshot_id, @account_id, @fund_id, @as_of_date, @currency,
                  @cash_balance, @securities_market_value, @accrued_interest,
                  @pending_settlement, @source, @recorded_at, @external_reference,
-                 @unrealized_pnl, @realized_pnl)
+                 @unrealized_pnl, @realized_pnl, @provider_balance_at, @fetched_at)
             ON CONFLICT (snapshot_id) DO NOTHING
             """;
         cmd.Parameters.AddWithValue("snapshot_id", snapshot.SnapshotId);
@@ -426,11 +428,20 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         cmd.Parameters.AddWithValue("external_reference", (object?)snapshot.ExternalReference ?? DBNull.Value);
         cmd.Parameters.AddWithValue("unrealized_pnl", snapshot.UnrealizedPnl.HasValue ? (object)snapshot.UnrealizedPnl.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("realized_pnl", snapshot.RealizedPnl.HasValue ? (object)snapshot.RealizedPnl.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("provider_balance_at", snapshot.ProviderBalanceAt is { } balanceAt ? (object)balanceAt.ToUniversalTime() : DBNull.Value);
+        cmd.Parameters.AddWithValue("fetched_at", snapshot.FetchedAt is { } fetchedAt ? (object)fetchedAt.ToUniversalTime() : DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<AccountBalanceSnapshotDto>> GetBalanceHistoryAsync(
+    public async Task<AccountBalanceSnapshotDto?> GetLatestBalanceSnapshotAsync(Guid accountId, CancellationToken ct = default)
+        => (await ReadBalancesAsync(accountId, null, null, true, ct).ConfigureAwait(false)).FirstOrDefault();
+
+    public Task<IReadOnlyList<AccountBalanceSnapshotDto>> GetBalanceHistoryAsync(
         Guid accountId, DateOnly? fromDate, DateOnly? toDate, CancellationToken ct = default)
+        => ReadBalancesAsync(accountId, fromDate, toDate, false, ct);
+
+    private async Task<IReadOnlyList<AccountBalanceSnapshotDto>> ReadBalancesAsync(
+        Guid accountId, DateOnly? fromDate, DateOnly? toDate, bool latestOnly, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
@@ -440,7 +451,7 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             SELECT snapshot_id, account_id, fund_id, as_of_date, currency,
                    cash_balance, securities_market_value, accrued_interest,
                    pending_settlement, source, recorded_at, external_reference,
-                   unrealized_pnl, realized_pnl
+                   unrealized_pnl, realized_pnl, provider_balance_at, fetched_at
             FROM {Qualified("account_balance_snapshot")}
             WHERE account_id = @account_id
             """);
@@ -456,6 +467,11 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             cmd.Parameters.AddWithValue("to_date", toDate.Value);
         }
         sb.AppendLine("  ORDER BY as_of_date DESC, recorded_at DESC");
+        if (latestOnly)
+        {
+            sb.AppendLine("  LIMIT 1");
+        }
+
         cmd.CommandText = sb.ToString();
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -476,7 +492,9 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                 RecordedAt: reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("recorded_at")),
                 ExternalReference: reader.IsDBNull(reader.GetOrdinal("external_reference")) ? null : reader.GetString(reader.GetOrdinal("external_reference")),
                 UnrealizedPnl: reader.IsDBNull(reader.GetOrdinal("unrealized_pnl")) ? null : reader.GetDecimal(reader.GetOrdinal("unrealized_pnl")),
-                RealizedPnl: reader.IsDBNull(reader.GetOrdinal("realized_pnl")) ? null : reader.GetDecimal(reader.GetOrdinal("realized_pnl"))));
+                RealizedPnl: reader.IsDBNull(reader.GetOrdinal("realized_pnl")) ? null : reader.GetDecimal(reader.GetOrdinal("realized_pnl")),
+                ProviderBalanceAt: reader.IsDBNull(reader.GetOrdinal("provider_balance_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("provider_balance_at")),
+                FetchedAt: reader.IsDBNull(reader.GetOrdinal("fetched_at")) ? null : reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("fetched_at"))));
         }
         return results;
     }
@@ -505,16 +523,37 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         IReadOnlyList<CustodianPositionLineDto> lines,
         CancellationToken ct)
     {
+        if (batch.Authority is { IsFullSnapshot: true } && lines.Count != batch.LineCount
+            || lines.Any(l => l.AccountId != batch.AccountId || l.BatchId != batch.BatchId || l.AsOfDate != batch.AsOfDate))
+            throw new ArgumentException("Custodian statement membership must match the full batch.");
+        var contentHash = BondHoldingNormalization.ContentHash(new(batch.BatchId, batch.AccountId, batch.AsOfDate,
+            batch.CustodianName, batch.SourceFormat, null, lines, batch.LoadedBy, Authority: batch.Authority));
+        if (batch.ContentSha256 is not null && batch.ContentSha256 != contentHash)
+            throw new ArgumentException("Custodian statement content hash does not match the retained fields.");
+        if (batch.Authority?.SupersedesBatchId is { } predecessor)
+        {
+            await using var prior = connection.CreateCommand();
+            prior.Transaction = transaction;
+            prior.CommandText = $"SELECT count(*) FROM {Qualified("custodian_statement_batch")} WHERE batch_id=@id AND account_id=@account AND as_of_date=@date AND (authority->>'revision')::int < @revision";
+            prior.Parameters.AddWithValue("id", predecessor);
+            prior.Parameters.AddWithValue("account", batch.AccountId);
+            prior.Parameters.AddWithValue("date", batch.AsOfDate);
+            prior.Parameters.AddWithValue("revision", batch.Authority.Revision);
+            if (Convert.ToInt64(await prior.ExecuteScalarAsync(ct).ConfigureAwait(false)) != 1)
+                throw new InvalidOperationException("Superseded statement must belong to this account/date and have an earlier revision.");
+        }
         await using (var cmd = connection.CreateCommand())
         {
             cmd.Transaction = transaction;
             cmd.CommandText = $"""
                 INSERT INTO {Qualified("custodian_statement_batch")}
-                    (batch_id, account_id, as_of_date, custodian_name, source_format, file_name, line_count, ingested_at, loaded_by)
+                    (batch_id, account_id, as_of_date, custodian_name, source_format, file_name, line_count, ingested_at, loaded_by, authority, content_sha256)
                 VALUES
-                    (@batch_id, @account_id, @as_of_date, @custodian_name, @source_format, null, @line_count, @ingested_at, @loaded_by)
+                    (@batch_id, @account_id, @as_of_date, @custodian_name, @source_format, null, @line_count, @ingested_at, @loaded_by, @authority::jsonb, @hash)
                 ON CONFLICT (batch_id) DO UPDATE SET batch_id = EXCLUDED.batch_id
                 WHERE custodian_statement_batch.account_id = EXCLUDED.account_id
+                  AND custodian_statement_batch.content_sha256 = EXCLUDED.content_sha256
+                RETURNING (xmax = 0)
                 """;
             cmd.Parameters.AddWithValue("batch_id", batch.BatchId);
             cmd.Parameters.AddWithValue("account_id", batch.AccountId);
@@ -524,44 +563,22 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             cmd.Parameters.AddWithValue("line_count", batch.LineCount);
             cmd.Parameters.AddWithValue("ingested_at", batch.IngestedAt);
             cmd.Parameters.AddWithValue("loaded_by", batch.LoadedBy);
-            if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
-                throw new UnauthorizedAccessException("The retained statement batch belongs to another account.");
-        }
-
-        foreach (var line in lines)
-        {
-            var rawPayload = JsonSerializer.Serialize(new
+            cmd.Parameters.AddWithValue("authority", batch.Authority is null ? (object)DBNull.Value : JsonSerializer.Serialize(batch.Authority, JsonOpts));
+            cmd.Parameters.AddWithValue("hash", contentHash);
+            if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not bool inserted)
             {
-                securityName = line.SecurityName,
-                assetClass = line.AssetClass,
-                isShort = line.IsShort
-            }, JsonOpts);
-
-            await using var cmd = connection.CreateCommand();
-            cmd.Transaction = transaction;
-            cmd.CommandText = $"""
-                INSERT INTO {Qualified("custodian_position_line")}
-                    (position_line_id, batch_id, account_id, as_of_date,
-                     security_identifier, identifier_type, quantity, market_value,
-                     market_value_currency, cost_basis, accrued_income, settlement_pending, raw_payload)
-                VALUES
-                    (@position_line_id, @batch_id, @account_id, @as_of_date,
-                     @security_identifier, @identifier_type, @quantity, @market_value,
-                     @market_value_currency, null, null, false, @raw_payload::jsonb)
-                ON CONFLICT (position_line_id) DO NOTHING
-                """;
-            cmd.Parameters.AddWithValue("position_line_id", line.LineId);
-            cmd.Parameters.AddWithValue("batch_id", line.BatchId);
-            cmd.Parameters.AddWithValue("account_id", line.AccountId);
-            cmd.Parameters.AddWithValue("as_of_date", line.AsOfDate);
-            cmd.Parameters.AddWithValue("security_identifier", line.Identifier);
-            cmd.Parameters.AddWithValue("identifier_type", line.IdentifierType);
-            cmd.Parameters.AddWithValue("quantity", line.Quantity);
-            cmd.Parameters.AddWithValue("market_value", line.MarketValue);
-            cmd.Parameters.AddWithValue("market_value_currency", line.Currency);
-            cmd.Parameters.AddWithValue("raw_payload", rawPayload);
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await using var retainedOwner = connection.CreateCommand();
+                retainedOwner.Transaction = transaction;
+                retainedOwner.CommandText = $"SELECT account_id FROM {Qualified("custodian_statement_batch")} WHERE batch_id=@id";
+                retainedOwner.Parameters.AddWithValue("id", batch.BatchId);
+                if (await retainedOwner.ExecuteScalarAsync(ct).ConfigureAwait(false) is Guid owner && owner != batch.AccountId)
+                    throw new UnauthorizedAccessException("Custodian batch identity belongs to another account.");
+                throw new InvalidOperationException("Custodian batch identity retains different content.");
+            }
+            if (!inserted)
+                return;
         }
+        await InsertCustodianPositionLinesAsync(connection, transaction, lines, ct).ConfigureAwait(false);
     }
 
     public async Task InsertBankStatementBatchAsync(
@@ -570,10 +587,19 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         CancellationToken ct = default)
     {
         RequireWriteTenant();
-        if (_tenantScope.IsFailClosed && lines.Any(line => line.AccountId != batch.AccountId || line.BatchId != batch.BatchId))
+        if (lines.Any(line => line.AccountId != batch.AccountId || line.BatchId != batch.BatchId))
             throw new UnauthorizedAccessException("Statement lines must belong to their account and batch.");
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        // Serialize a fund account's feed windows with other bank ingests, including removal-only
+        // windows whose target transaction may not yet have a line to lock.
+        await using (var accountLock = connection.CreateCommand())
+        {
+            accountLock.Transaction = tx;
+            accountLock.CommandText = "SELECT pg_advisory_xact_lock(hashtextextended(@scope, 0))";
+            accountLock.Parameters.AddWithValue("scope", $"{_options.Schema}|bank-feed|{batch.AccountId:N}");
+            await accountLock.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
         await RequireAccountOwnerAsync(connection, tx, batch.AccountId, ct).ConfigureAwait(false);
         await InsertBankStatementBatchAsync(connection, tx, batch, lines, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -586,6 +612,23 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         IReadOnlyList<BankStatementLineDto> lines,
         CancellationToken ct)
     {
+        await using (var replay = connection.CreateCommand())
+        {
+            replay.Transaction = transaction;
+            replay.CommandText = $"""
+                SELECT COALESCE(feed_delivery->>'contentSha256', '') FROM {Qualified("bank_statement_batch")}
+                WHERE account_id = @account AND batch_id = @batch
+                """;
+            replay.Parameters.AddWithValue("account", batch.AccountId);
+            replay.Parameters.AddWithValue("batch", batch.BatchId);
+            if (await replay.ExecuteScalarAsync(ct).ConfigureAwait(false) is string prior
+                && (prior.Length != 0 || batch.FeedDelivery is not null))
+            {
+                if (prior == batch.FeedDelivery?.ContentSha256)
+                    return;
+                throw new InvalidOperationException("A retained feed delivery cannot change.");
+            }
+        }
         bool isNewBatch;
         await using (var cmd = connection.CreateCommand())
         {
@@ -600,7 +643,8 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                     -- transaction; a complete statement's date is authority and never changes.
                     statement_date = CASE WHEN EXCLUDED.transaction_feed THEN EXCLUDED.statement_date
                         ELSE bank_statement_batch.statement_date END
-                WHERE bank_statement_batch.account_id = EXCLUDED.account_id
+                WHERE bank_statement_batch.feed_delivery IS NULL
+                  AND bank_statement_batch.account_id = EXCLUDED.account_id
                   AND (EXCLUDED.transaction_feed OR bank_statement_batch.statement_date = EXCLUDED.statement_date)
                   AND bank_statement_batch.statement_revision = EXCLUDED.statement_revision
                   AND bank_statement_batch.transaction_feed = EXCLUDED.transaction_feed
@@ -620,6 +664,46 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not bool inserted)
                 throw new UnauthorizedAccessException("The retained statement batch belongs to another account or has different statement authority.");
             isNewBatch = inserted;
+        }
+
+        if (batch.FeedDelivery is { } receipt)
+        {
+            if (batch.IsTransactionFeed != true)
+                throw new InvalidOperationException("Only transaction feeds can retain retractions.");
+            await using var retain = connection.CreateCommand();
+            retain.Transaction = transaction;
+            retain.CommandText = $"""
+                WITH superseded AS (
+                    SELECT to_jsonb(l) AS retained_row,
+                           jsonb_build_object(
+                               'lineId', l.statement_line_id, 'batchId', l.batch_id,
+                               'accountId', l.account_id, 'transactionDate', l.statement_date,
+                               'valueDate', l.value_date, 'amount', l.amount, 'currency', l.currency,
+                               'transactionType', l.transaction_type, 'description', l.description,
+                               'reference', l.external_reference, 'closingBalance', l.running_balance,
+                               'lineSequence', l.line_sequence, 'statementRevision', b.statement_revision,
+                               'statementAsOfDate', b.statement_date, 'isTransactionFeed', true) AS retained_line
+                    FROM {Qualified("bank_statement_line")} l
+                    JOIN {Qualified("bank_statement_batch")} b ON b.batch_id = l.batch_id AND b.account_id = l.account_id
+                    WHERE l.account_id = @account AND b.bank_name = @source AND b.transaction_feed
+                      AND l.statement_line_id = ANY(@affected)
+                )
+                UPDATE {Qualified("bank_statement_batch")} SET feed_delivery =
+                    @receipt || jsonb_build_object(
+                        'supersededRows', (SELECT COALESCE(jsonb_agg(retained_row), '[]'::jsonb) FROM superseded),
+                        'supersededLines', (SELECT COALESCE(jsonb_agg(retained_line), '[]'::jsonb) FROM superseded))
+                WHERE batch_id = @batch AND account_id = @account;
+                DELETE FROM {Qualified("bank_statement_line")} l USING {Qualified("bank_statement_batch")} b
+                WHERE l.batch_id = b.batch_id AND l.account_id = b.account_id AND l.account_id = @account
+                  AND b.bank_name = @source AND b.transaction_feed AND l.statement_line_id = ANY(@removed)
+                """;
+            retain.Parameters.AddWithValue("receipt", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(receipt, JsonOpts));
+            retain.Parameters.AddWithValue("account", batch.AccountId);
+            retain.Parameters.AddWithValue("source", batch.BankName);
+            retain.Parameters.AddWithValue("batch", batch.BatchId);
+            retain.Parameters.AddWithValue("removed", receipt.RemovedLineIds.ToArray());
+            retain.Parameters.AddWithValue("affected", receipt.RemovedLineIds.Concat(lines.Select(line => line.LineId)).ToArray());
+            await retain.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         // A feed batch's membership can shrink when a later delivery supersedes one of its transactions.
@@ -660,63 +744,71 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             await release.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        foreach (var line in lines)
+        await UpsertBankStatementLinesAsync(connection, transaction, batch, lines, ct).ConfigureAwait(false);
+    }
+
+    public async Task<BankStatementBatchDto?> GetBankStatementBatchAsync(
+        Guid accountId, Guid batchId, CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT b.batch_id, b.account_id, b.statement_date, b.bank_name, b.line_count,
+                   b.ingested_at, b.loaded_by, b.statement_revision, b.transaction_feed,
+                   b.feed_delivery::text,
+                   COALESCE(NULLIF(b.feed_delivery->'supersededLines', 'null'::jsonb), (
+                       SELECT jsonb_agg(jsonb_build_object(
+                           'lineId', r.value->'statement_line_id', 'batchId', r.value->'batch_id',
+                           'accountId', r.value->'account_id', 'transactionDate', r.value->'statement_date',
+                           'valueDate', r.value->'value_date', 'amount', r.value->'amount',
+                           'currency', r.value->'currency', 'transactionType', r.value->'transaction_type',
+                           'description', r.value->'description', 'reference', r.value->'external_reference',
+                           'closingBalance', r.value->'running_balance', 'lineSequence', r.value->'line_sequence',
+                           'statementRevision', source.statement_revision,
+                           'statementAsOfDate', source.statement_date, 'isTransactionFeed', true))
+                       FROM jsonb_array_elements(COALESCE(b.feed_delivery->'supersededRows', '[]'::jsonb)) r
+                       JOIN {Qualified("bank_statement_batch")} source
+                         ON source.batch_id = (r.value->>'batch_id')::uuid
+                        AND source.account_id = b.account_id
+                        AND source.transaction_feed AND source.bank_name = b.bank_name
+                        AND source.feed_delivery IS NOT NULL
+                       WHERE (r.value->>'account_id')::uuid = b.account_id
+                   ), '[]'::jsonb)::text,
+                   COALESCE(jsonb_array_length(b.feed_delivery->'supersededRows'), 0)
+            FROM {Qualified("bank_statement_batch")} b
+            WHERE b.account_id = @account AND b.batch_id = @batch
+            """;
+        command.Parameters.AddWithValue("account", accountId);
+        command.Parameters.AddWithValue("batch", batchId);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+            return null;
+
+        BankFeedDeliveryReceiptDto? receipt = null;
+        if (!reader.IsDBNull(9))
         {
-            await using var cmd = connection.CreateCommand();
-            cmd.Transaction = transaction;
-            cmd.CommandText = $"""
-                INSERT INTO {Qualified("bank_statement_line")}
-                    (statement_line_id, batch_id, account_id, statement_date, value_date,
-                     amount, currency, transaction_type, description, external_reference, running_balance, line_sequence)
-                VALUES
-                    (@statement_line_id, @batch_id, @account_id, @statement_date, @value_date,
-                     @amount, @currency, @transaction_type, @description, @external_reference, @running_balance, @line_sequence)
-                ON CONFLICT (statement_line_id) DO UPDATE SET
-                    batch_id = EXCLUDED.batch_id,
-                    statement_date = EXCLUDED.statement_date,
-                    value_date = EXCLUDED.value_date,
-                    amount = EXCLUDED.amount,
-                    currency = EXCLUDED.currency,
-                    transaction_type = EXCLUDED.transaction_type,
-                    description = EXCLUDED.description,
-                    external_reference = EXCLUDED.external_reference,
-                    running_balance = EXCLUDED.running_balance,
-                    line_sequence = CASE WHEN @transaction_feed THEN EXCLUDED.line_sequence
-                        ELSE COALESCE(bank_statement_line.line_sequence, EXCLUDED.line_sequence) END
-                WHERE bank_statement_line.account_id = EXCLUDED.account_id
-                  AND (
-                  -- A transaction feed's later delivery of a transaction supersedes the earlier one.
-                  @transaction_feed AND EXISTS (
-                      SELECT 1 FROM {Qualified("bank_statement_batch")} retained
-                      WHERE retained.batch_id = bank_statement_line.batch_id AND retained.transaction_feed)
-                  OR bank_statement_line.batch_id = EXCLUDED.batch_id
-                  AND bank_statement_line.statement_date = EXCLUDED.statement_date
-                  AND bank_statement_line.value_date = EXCLUDED.value_date
-                  AND bank_statement_line.amount = EXCLUDED.amount
-                  AND bank_statement_line.currency = EXCLUDED.currency
-                  AND bank_statement_line.transaction_type = EXCLUDED.transaction_type
-                  AND bank_statement_line.description = EXCLUDED.description
-                  AND bank_statement_line.external_reference IS NOT DISTINCT FROM EXCLUDED.external_reference
-                  AND bank_statement_line.running_balance IS NOT DISTINCT FROM EXCLUDED.running_balance
-                  AND (bank_statement_line.line_sequence IS NULL
-                       OR bank_statement_line.line_sequence IS NOT DISTINCT FROM EXCLUDED.line_sequence))
-                """;
-            cmd.Parameters.AddWithValue("statement_line_id", line.LineId);
-            cmd.Parameters.AddWithValue("batch_id", line.BatchId);
-            cmd.Parameters.AddWithValue("account_id", line.AccountId);
-            cmd.Parameters.AddWithValue("statement_date", line.TransactionDate);
-            cmd.Parameters.AddWithValue("value_date", line.ValueDate);
-            cmd.Parameters.AddWithValue("amount", line.Amount);
-            cmd.Parameters.AddWithValue("currency", line.Currency);
-            cmd.Parameters.AddWithValue("transaction_type", line.TransactionType);
-            cmd.Parameters.AddWithValue("description", line.Description);
-            cmd.Parameters.AddWithValue("external_reference", (object?)line.Reference ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("running_balance", line.ClosingBalance.HasValue ? (object)line.ClosingBalance.Value : DBNull.Value);
-            cmd.Parameters.AddWithValue("line_sequence", NpgsqlTypes.NpgsqlDbType.Integer, (object?)line.LineSequence ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("transaction_feed", batch.IsTransactionFeed ?? false);
-            if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
-                throw new InvalidOperationException("A retained bank statement line cannot change; use a new statement revision.");
+            receipt = JsonSerializer.Deserialize<BankFeedDeliveryReceiptDto>(reader.GetString(9), JsonOpts)
+                ?? throw new InvalidOperationException("The retained bank feed delivery is malformed.");
+            var superseded = JsonSerializer.Deserialize<BankStatementLineDto[]>(reader.GetString(10), JsonOpts)
+                ?? throw new InvalidOperationException("The retained bank feed history is malformed.");
+            if (superseded.Length != reader.GetInt32(11))
+                throw new InvalidOperationException("The retained bank feed history has missing, mismatched, or unverifiable source authority.");
+            if (superseded.Any(line => line.AccountId != accountId))
+                throw new InvalidOperationException("The retained bank feed history has mismatched ownership.");
+            receipt = receipt with
+            {
+                SupersededLines = superseded
+                .OrderBy(line => line.TransactionDate)
+                .ThenBy(line => line.Reference, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(line => line.LineId)
+                .ToArray()
+            };
         }
+
+        return new BankStatementBatchDto(reader.GetGuid(0), reader.GetGuid(1), reader.GetFieldValue<DateOnly>(2),
+            reader.GetString(3), reader.GetInt32(4), reader.GetFieldValue<DateTimeOffset>(5), reader.GetString(6),
+            reader.GetInt32(7), reader.GetBoolean(8) ? true : null, receipt);
     }
 
     public async Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(
@@ -728,7 +820,7 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         cmd.CommandText = $"""
             SELECT position_line_id, batch_id, account_id, as_of_date,
                    security_identifier, identifier_type, quantity, market_value,
-                   market_value_currency, raw_payload
+                   market_value_currency, cost_basis, raw_payload
             FROM {Qualified("custodian_position_line")}
             WHERE account_id = @account_id AND as_of_date = @as_of_date
             """;
@@ -743,6 +835,9 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             string? securityName = null;
             string? assetClass = null;
             bool isShort = false;
+            Guid? securityId = null;
+            BondHoldingEconomicsDto? bond = null;
+            CustodianPositionLineDto? retainedLine = null;
             if (rawJson is not null)
             {
                 using var doc = JsonDocument.Parse(rawJson);
@@ -752,6 +847,20 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                     assetClass = acProp.GetString();
                 if (doc.RootElement.TryGetProperty("isShort", out var isProp))
                     isShort = isProp.GetBoolean();
+                if (doc.RootElement.TryGetProperty("securityId", out var identity) && identity.ValueKind == JsonValueKind.String)
+                    securityId = identity.GetGuid();
+                if (doc.RootElement.TryGetProperty("bond", out var economics) && economics.ValueKind == JsonValueKind.Object)
+                    bond = economics.Deserialize<BondHoldingEconomicsDto>(JsonOpts);
+                if (doc.RootElement.TryGetProperty("retainedLine", out var retained) && retained.ValueKind == JsonValueKind.Object)
+                    retainedLine = retained.Deserialize<CustodianPositionLineDto>(JsonOpts);
+            }
+            if (retainedLine is not null)
+            {
+                if (retainedLine.LineId != reader.GetGuid(reader.GetOrdinal("position_line_id"))
+                    || retainedLine.BatchId != reader.GetGuid(reader.GetOrdinal("batch_id")) || retainedLine.AccountId != accountId)
+                    throw new InvalidOperationException("Retained custodian line identity does not match storage ownership.");
+                results.Add(retainedLine);
+                continue;
             }
             results.Add(new CustodianPositionLineDto(
                 LineId: reader.GetGuid(reader.GetOrdinal("position_line_id")),
@@ -765,7 +874,9 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                 Currency: reader.GetString(reader.GetOrdinal("market_value_currency")),
                 SecurityName: securityName,
                 AssetClass: assetClass,
-                IsShort: isShort));
+                IsShort: isShort,
+                CostBasis: reader.IsDBNull(reader.GetOrdinal("cost_basis")) ? null : reader.GetDecimal(reader.GetOrdinal("cost_basis")),
+                SecurityId: securityId, Bond: bond));
         }
         return results;
     }
@@ -777,7 +888,7 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
         await using var cmd = connection.CreateCommand();
         cmd.CommandText = $"""
-            SELECT batch_id, account_id, as_of_date, custodian_name, source_format, line_count, ingested_at, loaded_by
+            SELECT batch_id, account_id, as_of_date, custodian_name, source_format, line_count, ingested_at, loaded_by, authority, content_sha256
             FROM {Qualified("custodian_statement_batch")}
             WHERE account_id = @account_id AND as_of_date = @as_of_date
             ORDER BY ingested_at
@@ -797,24 +908,69 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                 SourceFormat: reader.GetString(reader.GetOrdinal("source_format")),
                 LineCount: reader.GetInt32(reader.GetOrdinal("line_count")),
                 IngestedAt: reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("ingested_at")),
-                LoadedBy: reader.GetString(reader.GetOrdinal("loaded_by"))));
+                LoadedBy: reader.GetString(reader.GetOrdinal("loaded_by")),
+                Authority: reader.IsDBNull(reader.GetOrdinal("authority")) ? null : JsonSerializer.Deserialize<CustodianStatementAuthorityDto>(reader.GetString(reader.GetOrdinal("authority")), JsonOpts),
+                ContentSha256: reader.IsDBNull(reader.GetOrdinal("content_sha256")) ? null : reader.GetString(reader.GetOrdinal("content_sha256"))));
         }
         return results;
     }
 
-    public async Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(
+    public async Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(Guid accountId, DateOnly asOf,
+        DateTimeOffset? knownAt = null, CancellationToken ct = default)
+    {
+        if (accountId == Guid.Empty || asOf == default || knownAt is { Offset: var offset } && offset != TimeSpan.Zero)
+            throw new ArgumentException("Accepted snapshots require account, date and an optional UTC cutoff.");
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT batch_id, account_id, as_of_date, custodian_name, source_format, line_count,
+                   ingested_at, loaded_by, authority, content_sha256
+            FROM {Qualified("custodian_statement_batch")}
+            WHERE account_id=@account AND as_of_date<=@asof AND authority IS NOT NULL
+              AND (@known IS NULL OR ingested_at<=@known)
+            ORDER BY as_of_date DESC
+            """;
+        cmd.Parameters.AddWithValue("account", accountId);
+        cmd.Parameters.AddWithValue("asof", asOf);
+        cmd.Parameters.AddWithValue("known", NpgsqlTypes.NpgsqlDbType.TimestampTz,
+            knownAt is { } cutoff ? (object)cutoff : DBNull.Value);
+        var batches = new List<CustodianStatementBatchDto>();
+        await using (var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                batches.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetFieldValue<DateOnly>(2),
+                    reader.GetString(3), reader.GetString(4), reader.GetInt32(5), reader.GetFieldValue<DateTimeOffset>(6),
+                    reader.GetString(7), JsonSerializer.Deserialize<CustodianStatementAuthorityDto>(reader.GetString(8), JsonOpts),
+                    reader.IsDBNull(9) ? null : reader.GetString(9)));
+        }
+        var eligible = batches.Where(b => b.Authority is { IsAccepted: true, IsFullSnapshot: true }).ToArray();
+        if (eligible.Length == 0)
+            return null;
+        var latest = eligible.Max(b => b.AsOfDate);
+        // Legacy exact-date reads remain compatible. Selection below only retains the winning full batch.
+        var lines = await GetCustodianPositionsAsync(accountId, latest, ct).ConfigureAwait(false);
+        return CustodianHoldingSnapshotSelector.Select(accountId, asOf, knownAt, batches, lines);
+    }
+
+    public Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(
         Guid accountId, DateOnly? fromDate, DateOnly? toDate, CancellationToken ct = default)
+        => ReadBankStatementLinesAsync(accountId, fromDate, toDate, statementDate: null, ct);
+
+    public Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesForStatementDateAsync(
+        Guid accountId, DateOnly statementDate, CancellationToken ct = default)
+        => ReadBankStatementLinesAsync(accountId, fromDate: null, toDate: null, statementDate, ct);
+
+    private async Task<IReadOnlyList<BankStatementLineDto>> ReadBankStatementLinesAsync(
+        Guid accountId, DateOnly? fromDate, DateOnly? toDate, DateOnly? statementDate, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
         await using var cmd = connection.CreateCommand();
         var sb = new StringBuilder();
         sb.AppendLine($"""
-            SELECT l.statement_line_id, l.batch_id, l.account_id, l.statement_date, l.value_date,
-                   l.amount, l.currency, l.transaction_type, l.description, l.external_reference, l.running_balance,
-                   l.line_sequence, b.statement_revision, b.statement_date AS statement_as_of_date, b.transaction_feed
-            FROM {Qualified("bank_statement_line")} l
-            JOIN {Qualified("bank_statement_batch")} b ON b.batch_id = l.batch_id AND b.account_id = l.account_id
+            SELECT {BankStatementLineColumns}
+            {BankStatementLineSource}
             WHERE l.account_id = @account_id
             """);
         cmd.Parameters.AddWithValue("account_id", accountId);
@@ -828,31 +984,15 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             sb.AppendLine("  AND l.statement_date <= @to_date");
             cmd.Parameters.AddWithValue("to_date", toDate.Value);
         }
+        if (statementDate.HasValue)
+        {
+            sb.AppendLine("  AND b.statement_date = @header_date");
+            cmd.Parameters.AddWithValue("header_date", statementDate.Value);
+        }
         sb.AppendLine("  ORDER BY l.statement_date DESC, b.statement_date DESC, b.statement_revision DESC, l.line_sequence");
         cmd.CommandText = sb.ToString();
 
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        var results = new List<BankStatementLineDto>();
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new BankStatementLineDto(
-                LineId: reader.GetGuid(reader.GetOrdinal("statement_line_id")),
-                BatchId: reader.GetGuid(reader.GetOrdinal("batch_id")),
-                AccountId: reader.GetGuid(reader.GetOrdinal("account_id")),
-                TransactionDate: reader.GetFieldValue<DateOnly>(reader.GetOrdinal("statement_date")),
-                ValueDate: reader.GetFieldValue<DateOnly>(reader.GetOrdinal("value_date")),
-                Amount: reader.GetDecimal(reader.GetOrdinal("amount")),
-                Currency: reader.GetString(reader.GetOrdinal("currency")),
-                TransactionType: reader.GetString(reader.GetOrdinal("transaction_type")),
-                Description: reader.GetString(reader.GetOrdinal("description")),
-                Reference: reader.IsDBNull(reader.GetOrdinal("external_reference")) ? null : reader.GetString(reader.GetOrdinal("external_reference")),
-                ClosingBalance: reader.IsDBNull(reader.GetOrdinal("running_balance")) ? null : reader.GetDecimal(reader.GetOrdinal("running_balance")),
-                LineSequence: reader.IsDBNull(reader.GetOrdinal("line_sequence")) ? null : reader.GetInt32(reader.GetOrdinal("line_sequence")),
-                StatementRevision: reader.GetInt32(reader.GetOrdinal("statement_revision")),
-                StatementAsOfDate: reader.GetFieldValue<DateOnly>(reader.GetOrdinal("statement_as_of_date")),
-                IsTransactionFeed: reader.GetBoolean(reader.GetOrdinal("transaction_feed")) ? true : null));
-        }
-        return results;
+        return await ReadBankStatementRowsAsync(cmd, ct).ConfigureAwait(false);
     }
 
     // ── Reconciliation ─────────────────────────────────────────────────────────
@@ -1276,17 +1416,18 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
 
     // ── Margin snapshots ──────────────────────────────────────────────────────
 
-    public async Task UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default)
+    public async Task<Guid> UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default)
     {
         RequireWriteTenant();
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await RequireAccountOwnerAsync(connection, transaction, snapshot.AccountId, ct).ConfigureAwait(false);
-        await UpsertMarginSnapshotAsync(connection, transaction, snapshot, ct).ConfigureAwait(false);
+        var retainedId = await UpsertMarginSnapshotAsync(connection, transaction, snapshot, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return retainedId;
     }
 
-    private async Task UpsertMarginSnapshotAsync(
+    private async Task<Guid> UpsertMarginSnapshotAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction? transaction,
         MarginSnapshotDto snapshot,
@@ -1333,7 +1474,6 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                  @requirements_json::jsonb, @warnings_json::jsonb, @provider_id, @external_account_id,
                  @fresh_until, @agreement_evidence_path, @snapshot_evidence_path, @correlation_id)
             ON CONFLICT (account_id, effective_at) DO UPDATE SET
-                margin_snapshot_id                      = EXCLUDED.margin_snapshot_id,
                 recorded_at                             = EXCLUDED.recorded_at,
                 currency                                = EXCLUDED.currency,
                 margin_type                             = EXCLUDED.margin_type,
@@ -1363,6 +1503,10 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                 agreement_evidence_path                 = EXCLUDED.agreement_evidence_path,
                 snapshot_evidence_path                  = EXCLUDED.snapshot_evidence_path,
                 correlation_id                          = EXCLUDED.correlation_id
+             WHERE {Qualified("account_margin_snapshot")}.margin_snapshot_id = EXCLUDED.margin_snapshot_id
+                OR (EXCLUDED.correlation_id IS NOT NULL
+                    AND lower({Qualified("account_margin_snapshot")}.correlation_id) = lower(EXCLUDED.correlation_id))
+            RETURNING margin_snapshot_id
             """;
         cmd.Parameters.AddWithValue("margin_snapshot_id", snapshot.MarginSnapshotId);
         cmd.Parameters.AddWithValue("account_id", snapshot.AccountId);
@@ -1396,7 +1540,11 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         cmd.Parameters.AddWithValue("agreement_evidence_path", (object?)snapshot.AgreementEvidencePath ?? DBNull.Value);
         cmd.Parameters.AddWithValue("snapshot_evidence_path", (object?)snapshot.SnapshotEvidencePath ?? DBNull.Value);
         cmd.Parameters.AddWithValue("correlation_id", (object?)snapshot.CorrelationId ?? DBNull.Value);
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        // A correlated first delivery that lost a concurrent race keeps the winner's identity
+        // (the conflict update leaves margin_snapshot_id untouched); any other occupant is rejected.
+        return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is Guid retainedId
+            ? retainedId
+            : throw new InvalidOperationException("A different margin snapshot already exists at the requested effective time.");
     }
 
     public async Task<IReadOnlyList<MarginSnapshotDto>> GetMarginSnapshotsAsync(
@@ -1470,162 +1618,5 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             AgreementEvidencePath: reader.IsDBNull(reader.GetOrdinal("agreement_evidence_path")) ? null : reader.GetString(reader.GetOrdinal("agreement_evidence_path")),
             SnapshotEvidencePath: reader.IsDBNull(reader.GetOrdinal("snapshot_evidence_path")) ? null : reader.GetString(reader.GetOrdinal("snapshot_evidence_path")),
             CorrelationId: reader.IsDBNull(reader.GetOrdinal("correlation_id")) ? null : reader.GetString(reader.GetOrdinal("correlation_id")));
-    }
-
-    // ── Transactional legacy import ───────────────────────────────────────────
-
-    public async Task<FundAccountLegacyImportResult> ImportLegacySnapshotIfEmptyAsync(
-        FundAccountLegacyImportRequest request,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var sourceHash = NormalizeSourceHash(request.SourceHash);
-        ArgumentNullException.ThrowIfNull(request.Accounts);
-        ct.ThrowIfCancellationRequested();
-
-        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var transaction = await connection
-            .BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct)
-            .ConfigureAwait(false);
-
-        await AcquireLegacyImportLockAsync(connection, transaction, ct).ConfigureAwait(false);
-        if (await HasLegacyImportReceiptAsync(connection, transaction, sourceHash, ct).ConfigureAwait(false))
-        {
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
-            return FundAccountLegacyImportResult.AlreadyImported;
-        }
-
-        if (!await IsEmptyAsync(connection, transaction, ct).ConfigureAwait(false))
-        {
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
-            return FundAccountLegacyImportResult.StoreNotEmpty;
-        }
-
-        foreach (var accountImport in request.Accounts)
-        {
-            ArgumentNullException.ThrowIfNull(accountImport);
-            await UpsertAccountAsync(connection, transaction, accountImport.Account, ct).ConfigureAwait(false);
-
-            foreach (var snapshot in accountImport.BalanceSnapshots)
-                await InsertBalanceSnapshotAsync(connection, transaction, snapshot, ct).ConfigureAwait(false);
-
-            foreach (var statement in accountImport.CustodianStatements)
-            {
-                await InsertCustodianStatementBatchAsync(
-                    connection,
-                    transaction,
-                    statement.Batch,
-                    statement.Lines,
-                    ct).ConfigureAwait(false);
-            }
-
-            foreach (var statement in accountImport.BankStatements)
-            {
-                await InsertBankStatementBatchAsync(
-                    connection,
-                    transaction,
-                    statement.Batch,
-                    statement.Lines,
-                    ct).ConfigureAwait(false);
-            }
-
-            foreach (var reconciliation in accountImport.ReconciliationRuns.OrderBy(r => r.Run.RequestedAt))
-            {
-                await InsertReconciliationRunAsync(
-                    connection,
-                    transaction,
-                    reconciliation.Run,
-                    reconciliation.Results,
-                    ct).ConfigureAwait(false);
-            }
-
-            foreach (var entry in accountImport.SyncHistory)
-                await InsertSyncHistoryAsync(connection, transaction, entry, ct).ConfigureAwait(false);
-
-            foreach (var snapshot in accountImport.MarginSnapshots)
-                await UpsertMarginSnapshotAsync(connection, transaction, snapshot, ct).ConfigureAwait(false);
-        }
-
-        await using (var receiptCommand = connection.CreateCommand())
-        {
-            receiptCommand.Transaction = transaction;
-            receiptCommand.CommandText = $"""
-                INSERT INTO {Qualified("fund_account_legacy_import_receipt")}
-                    (source_hash, account_count)
-                VALUES (@source_hash, @account_count)
-                """;
-            receiptCommand.Parameters.AddWithValue("source_hash", sourceHash);
-            receiptCommand.Parameters.AddWithValue("account_count", request.Accounts.Count);
-            await receiptCommand.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
-        return FundAccountLegacyImportResult.Imported;
-    }
-
-    private async Task AcquireLegacyImportLockAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "SELECT pg_advisory_xact_lock(hashtext(@lock_scope))";
-        command.Parameters.AddWithValue(
-            "lock_scope",
-            $"meridian:{_options.Schema}:fund-account-legacy-import");
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-    }
-
-    private async Task<bool> HasLegacyImportReceiptAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        string sourceHash,
-        CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = $"""
-            SELECT EXISTS (
-                SELECT 1
-                FROM {Qualified("fund_account_legacy_import_receipt")}
-                WHERE source_hash = @source_hash)
-            """;
-        command.Parameters.AddWithValue("source_hash", sourceHash);
-        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is true;
-    }
-
-    private static string NormalizeSourceHash(string sourceHash)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourceHash);
-        var normalized = sourceHash.Trim().ToLowerInvariant();
-        if (normalized.Length != 64 || normalized.Any(static character => !Uri.IsHexDigit(character)))
-        {
-            throw new ArgumentException(
-                "Legacy import source hash must be a 64-character SHA-256 hexadecimal value.",
-                nameof(sourceHash));
-        }
-
-        return normalized;
-    }
-
-    // ── Emptiness check ───────────────────────────────────────────────────────
-
-    public async Task<bool> IsEmptyAsync(CancellationToken ct = default)
-    {
-        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        return await IsEmptyAsync(connection, transaction: null, ct).ConfigureAwait(false);
-    }
-
-    private async Task<bool> IsEmptyAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction? transaction,
-        CancellationToken ct)
-    {
-        await using var cmd = connection.CreateCommand();
-        cmd.Transaction = transaction;
-        cmd.CommandText = $"SELECT COUNT(*) = 0 FROM {Qualified("account_definition")}";
-        var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
-        return result is true;
     }
 }

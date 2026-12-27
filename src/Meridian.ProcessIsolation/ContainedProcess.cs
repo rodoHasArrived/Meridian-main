@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -58,6 +59,16 @@ public readonly record struct ContainedProcessResourceSnapshot(
 public sealed class ContainedProcess : IAsyncDisposable, IDisposable
 {
     private static readonly TimeSpan DefaultTerminationGrace = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Serializes child-process creation across the host. A child inherits every inheritable
+    /// handle open at the moment it is forked, so a caller that creates inheritable handles for
+    /// one child (for example anonymous protocol pipes) holds this lock from creating them until
+    /// it has closed its local copies. Any other spawn that goes through this lock then cannot
+    /// receive those handles. The lock is reentrant, so such a caller can still call
+    /// <see cref="Start"/> while holding it.
+    /// </summary>
+    private static readonly Lock SpawnLock = new();
     private readonly SafeJobHandle? _windowsJob;
     private readonly bool _hardLimitsApplied;
     private int _terminationRequested;
@@ -72,6 +83,13 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
 
     /// <summary>The root child process.</summary>
     public Process Process { get; }
+
+    /// <summary>
+    /// Enters the process-wide spawn lock. Hold the returned scope from the moment inheritable
+    /// handles meant for one child are created until the local copies of those handles are closed.
+    /// Keep the region synchronous: the scope cannot cross an <c>await</c>.
+    /// </summary>
+    public static Lock.Scope EnterSpawnScope() => SpawnLock.EnterScope();
 
     /// <summary>
     /// Starts a child without shell interpretation and establishes platform containment.
@@ -100,8 +118,12 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
                 nameof(startInfo));
         }
 
-        var process = System.Diagnostics.Process.Start(startInfo)
-            ?? throw new InvalidOperationException("The contained process could not be started.");
+        Process process;
+        using (SpawnLock.EnterScope())
+        {
+            process = System.Diagnostics.Process.Start(startInfo)
+                ?? throw new InvalidOperationException("The contained process could not be started.");
+        }
 
         SafeJobHandle? job = null;
         try
@@ -173,6 +195,36 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
         {
             return new ContainedProcessResourceSnapshot(0, 0, TimeSpan.Zero, 0, _hardLimitsApplied);
         }
+    }
+
+    /// <summary>
+    /// Describes what a resource observation measured, for limit diagnostics. On Linux it lists the
+    /// resident memory of every process in the contained tree, so a tripped limit names the process
+    /// that carried the reading. Other platforms report the aggregate snapshot only.
+    /// </summary>
+    public string DescribeResourceUsage()
+    {
+        if (OperatingSystem.IsLinux() && (_windowsJob is null || _windowsJob.IsInvalid))
+        {
+            var breakdown = new List<(int ProcessId, long ResidentBytes)>();
+            if (LinuxProcessTree.TryReadResourceSnapshot(Process.Id, out var linuxSnapshot, breakdown))
+            {
+                var processes = string.Join(
+                    ", ",
+                    breakdown.Select(entry => string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"pid {entry.ProcessId} = {entry.ResidentBytes}")));
+                return string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{linuxSnapshot.ActiveProcessCount} process(es), {linuxSnapshot.CurrentMemoryBytes} bytes resident: {processes}");
+            }
+        }
+
+        var snapshot = GetResourceSnapshot();
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{snapshot.ActiveProcessCount} process(es), current {snapshot.CurrentMemoryBytes} bytes, " +
+            $"peak {snapshot.PeakMemoryBytes} bytes");
     }
 
     /// <summary>Requests termination of the complete contained child tree.</summary>
@@ -468,54 +520,135 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
         }
     }
 
-    private static class LinuxProcessTree
+    /// <summary>
+    /// Sums resident memory, CPU time, and live processes over a root's <c>/proc</c> child tree.
+    /// </summary>
+    /// <remarks>
+    /// Linux starts children with <c>vfork</c>, and the kernel resumes the parent before the child
+    /// has switched to its own address space: <c>exec_mmap</c> wakes the parent, then waits for the
+    /// old address space's lock before installing the new one. Until then the child's
+    /// <c>/proc/&lt;pid&gt;/stat</c> reports the parent's resident memory. A process that still shares
+    /// its tree parent's address space (or, for the root, the caller's) is therefore counted as a
+    /// live process with no resident memory of its own. A <c>fork</c> child has its own copy and is
+    /// counted in full, so a forked descendant cannot hide memory this way.
+    /// </remarks>
+    internal static class LinuxProcessTree
     {
         private const int ClockTicksName = 2;
+        private const int KcmpVm = 1;
         private static readonly long ClockTicksPerSecond = Math.Max(1, SysConf(ClockTicksName));
 
         public static bool TryReadResourceSnapshot(
             int rootProcessId,
-            out ContainedProcessResourceSnapshot snapshot)
+            out ContainedProcessResourceSnapshot snapshot,
+            List<(int ProcessId, long ResidentBytes)>? breakdown = null)
+        {
+            // Kernels without CONFIG_CHECKPOINT_RESTORE omit task/*/children. Build the
+            // parent index once per sample instead of losing the entire sandbox below bwrap.
+            Func<int, string?> children = ReadChildrenText;
+            if (!File.Exists($"/proc/self/task/{Environment.ProcessId}/children"))
+            {
+                var index = IndexChildren();
+                children = pid => index.TryGetValue(pid, out var ids) ? string.Join(' ', ids) : null;
+            }
+
+            return TryReadResourceSnapshot(
+                rootProcessId,
+                Environment.ProcessId,
+                ReadStatText,
+                children,
+                SharesAddressSpace,
+                Environment.SystemPageSize,
+                out snapshot,
+                breakdown);
+        }
+
+        private static Dictionary<int, List<int>> IndexChildren()
+        {
+            var index = new Dictionary<int, List<int>>();
+            foreach (var directory in Directory.EnumerateDirectories("/proc"))
+            {
+                if (!int.TryParse(Path.GetFileName(directory), NumberStyles.None, CultureInfo.InvariantCulture, out var pid))
+                    continue;
+
+                var stat = ReadStatText(pid);
+                if (stat is null)
+                    continue;
+
+                // The command name may itself contain spaces or parentheses. Fields after
+                // the closing parenthesis start with the one-letter state and then PPID.
+                var end = stat.LastIndexOf(')');
+                if (end < 0 || end + 4 >= stat.Length)
+                    continue;
+                var fields = stat.AsSpan(end + 4);
+                var separator = fields.IndexOf(' ');
+                if (separator <= 0 || !int.TryParse(fields[..separator], NumberStyles.None, CultureInfo.InvariantCulture, out var parent))
+                    continue;
+
+                if (!index.TryGetValue(parent, out var ids))
+                    index.Add(parent, ids = []);
+                ids.Add(pid);
+            }
+            return index;
+        }
+
+        internal static bool TryReadResourceSnapshot(
+            int rootProcessId,
+            int observerProcessId,
+            Func<int, string?> readStat,
+            Func<int, string?> readChildren,
+            Func<int, int, bool> sharesAddressSpace,
+            long pageSize,
+            out ContainedProcessResourceSnapshot snapshot,
+            List<(int ProcessId, long ResidentBytes)>? breakdown = null)
         {
             snapshot = default;
-            var pending = new Stack<int>();
+            var pending = new Stack<(int ProcessId, int ParentProcessId)>();
             var visited = new HashSet<int>();
-            pending.Push(rootProcessId);
+            pending.Push((rootProcessId, observerProcessId));
             long memory = 0;
             long cpuTicks = 0;
+            var liveProcesses = 0;
 
             while (pending.Count > 0)
             {
-                var processId = pending.Pop();
+                var (processId, parentProcessId) = pending.Pop();
                 if (!visited.Add(processId))
                     continue;
 
-                if (TryReadStat(processId, out var residentPages, out var processCpuTicks))
+                // Ask before reading: a child leaves its parent's address space once and never
+                // returns, so after a "not shared" answer the stat read is the child's own memory.
+                var sharesParentAddressSpace = sharesAddressSpace(parentProcessId, processId);
+                if (TryParseStat(readStat(processId), out var residentPages, out var processCpuTicks))
                 {
-                    memory = SaturatingAdd(memory, SaturatingMultiply(residentPages, Environment.SystemPageSize));
+                    liveProcesses++;
+                    var residentBytes = sharesParentAddressSpace
+                        ? 0
+                        : SaturatingMultiply(residentPages, pageSize);
+                    breakdown?.Add((processId, residentBytes));
+                    memory = SaturatingAdd(memory, residentBytes);
                     cpuTicks = SaturatingAdd(cpuTicks, processCpuTicks);
                 }
 
-                try
-                {
-                    var childrenPath = $"/proc/{processId}/task/{processId}/children";
-                    if (!File.Exists(childrenPath))
-                        continue;
+                var children = readChildren(processId);
+                if (children is null)
+                    continue;
 
-                    foreach (var child in File.ReadAllText(childrenPath)
-                                 .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    {
-                        if (int.TryParse(child, out var childProcessId) && childProcessId > 0)
-                            pending.Push(childProcessId);
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                foreach (var child in children.Split(
+                             ' ',
+                             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
-                    // A child can exit while /proc is being sampled.
+                    if (int.TryParse(child, NumberStyles.None, CultureInfo.InvariantCulture, out var childProcessId) &&
+                        childProcessId > 0)
+                    {
+                        pending.Push((childProcessId, processId));
+                    }
                 }
             }
 
-            if (visited.Count == 0)
+            // The root is always visited, so count only processes /proc still describes. When none
+            // remain, report failure so the caller falls back to Process.HasExited (count 0).
+            if (liveProcesses == 0)
                 return false;
 
             var seconds = cpuTicks / (double)ClockTicksPerSecond;
@@ -523,40 +656,106 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
                 memory,
                 memory,
                 TimeSpan.FromSeconds(seconds),
-                visited.Count,
+                liveProcesses,
                 HardLimitsApplied: false);
             return true;
         }
 
-        private static bool TryReadStat(int processId, out long residentPages, out long cpuTicks)
+        /// <summary>
+        /// Whether two processes use the same address space, from <c>kcmp(KCMP_VM)</c>. Any failure
+        /// (unsupported architecture, kernel without kcmp, seccomp, exited process) answers false,
+        /// which keeps the full resident reading.
+        /// </summary>
+        internal static bool SharesAddressSpace(int firstProcessId, int secondProcessId)
         {
-            residentPages = 0;
-            cpuTicks = 0;
+            // Identity requires no cross-process comparison, even on kernels without kcmp.
+            if (firstProcessId == secondProcessId)
+                return firstProcessId > 0 && Directory.Exists($"/proc/{firstProcessId}");
+
+            var kcmp = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X64 => 312L,
+                Architecture.Arm64 => 272L,
+                _ => -1L,
+            };
+            if (kcmp < 0)
+                return false;
+
             try
             {
-                var stat = File.ReadAllText($"/proc/{processId}/stat");
-                var commandEnd = stat.LastIndexOf(')');
-                if (commandEnd < 0 || commandEnd + 2 >= stat.Length)
-                    return false;
-
-                var fields = stat[(commandEnd + 2)..]
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (fields.Length <= 21 ||
-                    !long.TryParse(fields[11], out var userTicks) ||
-                    !long.TryParse(fields[12], out var kernelTicks) ||
-                    !long.TryParse(fields[21], out residentPages))
-                {
-                    return false;
-                }
-
-                residentPages = Math.Max(0, residentPages);
-                cpuTicks = SaturatingAdd(Math.Max(0, userTicks), Math.Max(0, kernelTicks));
-                return true;
+                return Syscall(kcmp, firstProcessId, secondProcessId, KcmpVm, 0, 0) == 0;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
             {
                 return false;
             }
+        }
+
+        private static string? ReadStatText(int processId)
+        {
+            try
+            {
+                return File.ReadAllText($"/proc/{processId}/stat");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        private static string? ReadChildrenText(int processId)
+        {
+            try
+            {
+                // Each task lists only its own children. A worker can launch a process on
+                // any CLR thread, so looking at the thread-group leader alone undercounts.
+                var children = new List<string>();
+                foreach (var task in Directory.EnumerateDirectories($"/proc/{processId}/task"))
+                {
+                    try
+                    {
+                        var ids = File.ReadAllText(Path.Combine(task, "children"));
+                        if (!string.IsNullOrWhiteSpace(ids))
+                            children.Add(ids);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // A thread may exit independently of the rest of the process.
+                    }
+                }
+                return string.Join(' ', children);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A child can exit while /proc is being sampled.
+                return null;
+            }
+        }
+
+        private static bool TryParseStat(string? stat, out long residentPages, out long cpuTicks)
+        {
+            residentPages = 0;
+            cpuTicks = 0;
+            if (stat is null)
+                return false;
+
+            var commandEnd = stat.LastIndexOf(')');
+            if (commandEnd < 0 || commandEnd + 2 >= stat.Length)
+                return false;
+
+            var fields = stat[(commandEnd + 2)..]
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (fields.Length <= 21 ||
+                !long.TryParse(fields[11], NumberStyles.Integer, CultureInfo.InvariantCulture, out var userTicks) ||
+                !long.TryParse(fields[12], NumberStyles.Integer, CultureInfo.InvariantCulture, out var kernelTicks) ||
+                !long.TryParse(fields[21], NumberStyles.Integer, CultureInfo.InvariantCulture, out residentPages))
+            {
+                return false;
+            }
+
+            residentPages = Math.Max(0, residentPages);
+            cpuTicks = SaturatingAdd(Math.Max(0, userTicks), Math.Max(0, kernelTicks));
+            return true;
         }
 
         private static long SaturatingMultiply(long left, long right)
@@ -571,6 +770,9 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
 
         [DllImport("libc", EntryPoint = "sysconf", SetLastError = true)]
         private static extern long SysConf(int name);
+
+        [DllImport("libc", EntryPoint = "syscall", SetLastError = true)]
+        private static extern long Syscall(long number, long first, long second, long type, long index1, long index2);
     }
 
     private sealed class SafeJobHandle : SafeHandleZeroOrMinusOneIsInvalid

@@ -14,9 +14,61 @@ This is the canonical operator procedure lane for Interactive Brokers setup and 
 - Flex Web Service statement-fetch setup,
 - paper-safe verification and live promotion checks.
 
-## Quick operator flow
+## Quick setup: connect the official IB runtime
 
-1. Install IB API SDK locally (not committed) into approved local vendor path.
+Follow these steps once per machine. `scripts/dev/setup-ibapi.ps1` walks through them and says
+what to do next when something is missing. Run it in PowerShell 7 (`pwsh`) from the repository
+root; it works on Windows, macOS and Linux.
+
+1. **Download the SDK yourself.** Open the [TWS API download page](https://interactivebrokers.github.io/),
+   accept the Interactive Brokers license and download a Stable or Latest release (TWS API 10.19
+   or later). On Windows, run the `.msi` (it installs to `C:\TWS API`); on macOS or Linux, keep
+   the `.zip` or extract it (it creates an `IBJts` folder). The license is why Meridian never
+   ships or commits the SDK.
+2. **Install it into Meridian.** Point the script at the folder or the `.zip`:
+
+   ```powershell
+   pwsh scripts/dev/setup-ibapi.ps1 -SdkPath 'C:\TWS API'
+   ```
+
+   The script checks the SDK version, copies the SDK unmodified (without its `bin`/`obj` build
+   outputs) into the git-ignored `external/IBApi/TWS API` folder, writes
+   `external/IBApi/meridian-ibapi-install.json` with the version and source, and builds
+   Meridian with `EnableIbApiVendor=true` against it. It refuses to install if `external/IBApi/`
+   is not git-ignored, and refuses to replace an installed SDK unless you pass `-Force`.
+3. **Start paper TWS or IB Gateway** and turn on socket API clients for localhost (see
+   [TWS / Gateway validation](#tws--gateway-validation)). Paper TWS normally listens on `7497`,
+   IB Gateway on `4002`.
+4. **Build and check the paper socket:**
+
+   ```powershell
+   pwsh scripts/dev/setup-ibapi.ps1 -Port 7497
+   ```
+
+   With no `-SdkPath`, the script reuses the installed SDK, then runs
+   `build-ibapi-vendor.ps1`, which builds and confirms the socket accepts a TCP connection. It
+   does not sign in, request data or place orders.
+5. **Validate on paper before going live.** Launch Meridian from the same build, confirm the
+   Interactive Brokers status reports `Paper` rather than simulation, and complete the
+   [required checks](#required-checks). Keep live routing disabled until they pass.
+
+At any time, `pwsh scripts/dev/setup-ibapi.ps1 -Check` reports what is installed and the next
+step without copying or building anything. To upgrade the SDK, repeat step 2 with the new
+download and `-Force`. Add `-SkipBuild` to install without building.
+
+| Script says | What to do |
+| --- | --- |
+| No official TWS API SDK was found | Do step 1, then pass the folder or `.zip` with `-SdkPath`. |
+| `... is the Windows installer` | Run the `.msi` first, then pass `-SdkPath 'C:\TWS API'`. |
+| `... older than the 10.19 that Meridian requires` | Download a newer TWS API release. |
+| `An SDK ... is already installed` | Re-run with `-Force` to replace it. |
+| `external/IBApi is not ignored by git` | Restore the `external/IBApi/` line in `.gitignore`; the SDK must not be committed. |
+| Build or socket failures | See [Expected results and recovery](#expected-results-and-recovery). |
+
+## Operator flow summary
+
+1. Install IB API SDK locally (not committed) into the approved vendor path, `external/IBApi`
+   (the setup script above does this).
 2. Choose mode:
    - `EnableIbApiSmoke` for local-stub compile and reconnect verification,
    - `EnableIbApiVendor` for native runtime.
@@ -57,6 +109,18 @@ After saving credentials, open `Accounting` -> `Import statement` -> `Scheduled 
 broker-classified schedule. One Flex query may return multiple accounts; Meridian keeps account and
 provider-prime scope on the retained evidence and Margin Control Center rollup.
 
+### Margin debit from the live TWS account summary
+
+The TWS account summary reports `TotalCashValue` as one net base-currency figure. Meridian reads
+a negative value as a margin debit of that size. A positive value does not prove there is no loan,
+because the account can still owe in another currency. In that case the debit is shown as not
+reported, not as zero. The scheduled broker-to-book reconciliation then lists "Margin loan was not
+compared" as a coverage gap instead of matching it against the book. Import a Flex statement with
+the Cash Report to get per-currency evidence.
+
+Accounting position snapshots still record an unreported debit as zero. Their stored record has no
+not-reported state yet.
+
 ## Setup modes
 
 - Default: no official SDK; the standard market-data client uses its simulator. This does not
@@ -75,8 +139,9 @@ dotnet build src/Meridian.Infrastructure/Meridian.Infrastructure.csproj -c Relea
 dotnet build src/Meridian.Infrastructure/Meridian.Infrastructure.csproj -c Release -p:EnableWindowsTargeting=true -p:EnableIbApiSmoke=true
 ```
 
-Choose the intended build mode; smoke and vendor modes must not be mixed. Use the vendor command
-below with an explicit SDK input instead of assuming that `EnableIbApiVendor=true` locates one.
+Choose the intended build mode; smoke and vendor modes must not be mixed. Use the setup script or
+the vendor command below, both of which pass an explicit SDK input, instead of assuming that
+`EnableIbApiVendor=true` locates one.
 
 The `IB API Smoke Build` workflow also runs the reconnect regression with the stub enabled:
 
@@ -122,6 +187,25 @@ In TWS/Gateway:
 - set live port only after explicit operator approval,
 - disable read-only API if order routing is required.
 
+### Client IDs
+
+TWS/Gateway accepts one connection per client ID, so Meridian gives each connection its own:
+
+| Connection | Setting | Default |
+| --- | --- | --- |
+| Orders and account sync | `IB:ClientIds:Brokerage` | `IB:ClientId` (1) |
+| Streaming market data | `IB:ClientIds:Data` | `IB:ClientId` + 1 |
+| Historical backfill | `IB:ClientIds:Backfill` | `IB:ClientId` + 2 |
+| On-demand reads (contract details, scanners, news) | `IB:ClientIds:DataServices` | `IB:ClientId` + 3 |
+
+Orders keep the configured `ClientId`. TWS returns open orders only to the client ID that placed
+them, so change the brokerage ID only when no Meridian orders are working. Keep the other three IDs
+free of other API programs.
+
+If two connections would share an ID, Meridian refuses to start and logs `IB_CLIENT_ID_CONFLICT`
+with the roles and IDs involved. An override can collide with a default, for example `Backfill: 2`
+with `ClientId: 1`. `GET /api/providers/ib/status` shows the assignments under `socket.clientIds`.
+
 ## Required checks
 
 - confirm build mode exposed by status endpoint matches intended mode,
@@ -149,6 +233,7 @@ through the workstation; keep this evidence separate from compile/smoke output.
 | TCP timeout or connection refused | Confirm paper TWS/Gateway is running, socket API is enabled, localhost is allowed, and the script uses that application's configured port. |
 | Connected socket but missing data or account access | Inspect provider diagnostics and entitlements; TCP reachability does not prove an authenticated API session. |
 | Host still reports simulation | Confirm the launched host includes the vendor-enabled dependency build; preserve the reported mode rather than treating simulated output as provider proof. |
+| Order refused before dispatch with an order-terms reason | The order's type, time in force, extended-hours session or fractional quantity is outside what the `ibkr` gateway declares. Check `GET /api/execution/order-terms` ([API reference](../reference/api-reference.md)) and resubmit within those terms; the refusal is not a connectivity failure. |
 | Flex fetch or parsing failure | Verify the `ib-flex` vault record and query scope, retain sanitized failure evidence, and follow [statement reconciliation](statement-reconciliation-report-operations.md). |
 
 ## Runbook links
@@ -156,7 +241,7 @@ through the workstation; keep this evidence separate from compile/smoke output.
 - [Provider Credential Operations](./provider-credentials.md)
 - [Operator Preflight Checklist](./preflight-checklist.md)
 - [Failover and Recovery](./failover-and-recovery.md)
-- [Provider Integration Status](../reference/provider-integration-status.md)
+- [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) (current); [Provider Integration Status](../reference/provider-integration-status.md) is an archived board
 - [Provider Validation Matrix](../reference/provider-validation-matrix.md)
 - [Provider Validation Evidence Schema](../reference/provider-validation-evidence-schema.md)
 - [Interactive Brokers API Compatibility](../reference/interactive-brokers-api-compatibility.md)

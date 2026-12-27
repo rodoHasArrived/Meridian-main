@@ -20,7 +20,10 @@ public static class PartnershipWaterfallProjector
         var investorAllocations = BuildInvestorAllocations(tierAllocations, input.Investors);
         var allocatedProfit = tierAllocations.Sum(static allocation => allocation.AllocatedAmount);
         var unallocatedProfit = input.DistributableProfit - allocatedProfit;
-        var lines = BuildLines(input.FundId, allocatedProfit, investorAllocations);
+        var retainedEarnings = input.RetainedEarningsAccount ?? LedgerAccounts.RetainedEarningsFor(input.FundId);
+        if (retainedEarnings.AccountType != LedgerAccountType.Equity)
+            throw new ArgumentException("The waterfall must draw on an equity retained-earnings account.", nameof(input));
+        var lines = BuildLines(retainedEarnings, allocatedProfit, investorAllocations);
         var description = input.Description ?? $"Partnership waterfall allocation for {input.FundId} period {input.PeriodId}";
 
         return new PartnershipWaterfallAllocationProjection(
@@ -55,7 +58,10 @@ public static class PartnershipWaterfallProjector
                 var investor = investors[rule.InvestorId];
                 var amount = index == tier.AllocationRules.Count - 1
                     ? tierAmount - runningTierTotal
-                    : RoundCurrency(tierAmount * rule.AllocationPercent);
+                    // Rounding several small shares up can use the tier before the last investor is reached.
+                    : Math.Min(tierAmount - runningTierTotal, input.Currency is null
+                        ? RoundCurrency(tierAmount * rule.AllocationPercent)
+                        : RoundCurrency(tierAmount * rule.AllocationPercent, input.Currency));
 
                 runningTierTotal += amount;
                 if (amount == 0m)
@@ -102,7 +108,7 @@ public static class PartnershipWaterfallProjector
     }
 
     private static IReadOnlyList<(LedgerAccount account, decimal debit, decimal credit)> BuildLines(
-        string fundId,
+        LedgerAccount retainedEarnings,
         decimal allocatedProfit,
         IReadOnlyList<PartnershipInvestorAllocation> investorAllocations)
     {
@@ -111,7 +117,7 @@ public static class PartnershipWaterfallProjector
 
         var lines = new List<(LedgerAccount account, decimal debit, decimal credit)>
         {
-            (LedgerAccounts.RetainedEarningsFor(fundId), allocatedProfit, 0m),
+            (retainedEarnings, allocatedProfit, 0m),
         };
 
         foreach (var allocation in investorAllocations)

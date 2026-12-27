@@ -3,6 +3,8 @@ using Meridian.Identity.Auth;
 using Meridian.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -95,6 +97,8 @@ public sealed class EndpointNonMutatingMetadata
 /// </summary>
 public sealed class EndpointIndependentAuthenticationMetadata
 {
+    internal sealed record RequestBody(ReadOnlyMemory<byte> Bytes);
+
     public EndpointIndependentAuthenticationMetadata(string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -300,7 +304,8 @@ public static class EndpointAuthorization
     /// that declares itself honestly must still be refused, which is the capability the control was
     /// written for; overwriting the body outright would make the gate unforgeable and, in the same
     /// stroke, untriggerable for anything holding a session. So a declared non-human origin is
-    /// carried through as-is, keeping the specific kind for evidence, and only a declared
+    /// mapped to its recognized server value, keeping the specific kind for evidence; unrecognized
+    /// numeric values fail closed as automation. Only a declared
     /// <see cref="OperationsActionOriginDto.HumanOperator"/> is re-derived.
     /// </para>
     /// <para>
@@ -327,9 +332,15 @@ public static class EndpointAuthorization
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return declaredOrigin == OperationsActionOriginDto.HumanOperator
-            ? DeriveActionOriginFromPrincipal(context)
-            : declaredOrigin;
+        // Construct the admitted value on the server. The declaration may narrow standing,
+        // but neither an unrecognised numeric enum nor the original bound value is authority.
+        return declaredOrigin switch
+        {
+            OperationsActionOriginDto.HumanOperator => DeriveActionOriginFromPrincipal(context),
+            OperationsActionOriginDto.AutomationSuggestion => OperationsActionOriginDto.AutomationSuggestion,
+            OperationsActionOriginDto.AssistantDraft => OperationsActionOriginDto.AssistantDraft,
+            _ => OperationsActionOriginDto.AutomationAssistant
+        };
     }
 
     /// <summary>
@@ -656,7 +667,46 @@ public static class EndpointAuthorization
     public static TBuilder DeclareIndependentAuthentication<TBuilder>(this TBuilder builder, string reason)
         where TBuilder : IEndpointConventionBuilder
     {
-        builder.WithMetadata(new EndpointIndependentAuthenticationMetadata(reason));
+        const int limit = 64 * 1024;
+        builder.WithMetadata(new EndpointIndependentAuthenticationMetadata(reason), new RequestSizeLimitAttribute(limit));
+        builder.RequireRateLimiting(UiEndpoints.IndependentRateLimitPolicy);
+        // Wrap the completed delegate so even JSON model binding and hosts without a Kestrel
+        // size feature are bounded. Content-Length may be absent on streamed requests.
+        builder.Finally(endpoint =>
+        {
+            var next = endpoint.RequestDelegate!;
+            endpoint.RequestDelegate = async context =>
+            {
+                var request = context.Request;
+                if (request.ContentLength > limit)
+                {
+                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
+                }
+
+                var original = request.Body;
+                var bytes = new byte[limit + 1];
+                var count = await original.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false,
+                    cancellationToken: context.RequestAborted);
+                if (count > limit)
+                {
+                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
+                }
+
+                using var body = new MemoryStream(bytes, 0, count, writable: false);
+                context.Features.Set(new EndpointIndependentAuthenticationMetadata.RequestBody(bytes.AsMemory(0, count)));
+                request.Body = body;
+                try
+                {
+                    await next(context);
+                }
+                finally
+                {
+                    request.Body = original;
+                }
+            };
+        });
         return builder;
     }
 

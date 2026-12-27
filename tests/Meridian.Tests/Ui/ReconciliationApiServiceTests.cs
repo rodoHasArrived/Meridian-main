@@ -5,10 +5,10 @@ using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
-using Meridian.Infrastructure.Reconciliation;
+using Meridian.DataIntegration.Reconciliation;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -94,7 +94,11 @@ public sealed class ReconciliationApiServiceTests
                 OriginalFileName: "custodian-statement.csv",
                 MappingProfileId: "canonical-csv-v1",
                 ToleranceProfileId: "statement-default",
-                ImportedBy: "ops-user"),
+                ImportedBy: "ops-user")
+            {
+                ResolvedAccountingScope = new StatementReconciliationAccountingScopeDto(
+                    fundId.ToString("D"), Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 5, 31))
+            },
             AlphaScope,
             CancellationToken.None);
 
@@ -102,7 +106,11 @@ public sealed class ReconciliationApiServiceTests
         created!.Status.Should().Be(StatementRunStatus.ReviewRequired);
         // The SPY position matches the internal book; cash and fee have no internal counterparts and
         // therefore remain honest unmatched breaks.
+        created.FundProfileId.Should().Be(fundId.ToString("D"));
+        created.FundAccountId.Should().Be(fundAccountId);
         created.MatchSummary!.StatementItemCount.Should().Be(3);
+        created.MatchSummary.AutoMatchedItemCount.Should().Be(1);
+        created.MatchSummary.ReviewRequiredItemCount.Should().Be(2);
         created.MatchSummary.BreakCount.Should().Be(2);
         created.Breaks.Should().HaveCount(2);
         created.Cases.Should().HaveCount(2);
@@ -194,6 +202,32 @@ public sealed class ReconciliationApiServiceTests
             item.Owner == "fund-ops" &&
             item.SlaState == "OnTrack" &&
             item.EscalationLabel == "Assigned");
+    }
+
+    [Theory]
+    [InlineData("InReview", 1, StatementRunStatus.ReviewRequired)]
+    [InlineData("Resolved", 0, StatementRunStatus.Completed)]
+    [InlineData("SignedOff", 0, StatementRunStatus.Completed)]
+    public async Task GetStatementRunAsync_SeparatesRetainedCasesFromPendingReview(
+        string state, int reviewCount, StatementRunStatus expectedStatus)
+    {
+        var accountId = Guid.NewGuid();
+        var fundId = Guid.NewGuid();
+        var import = StatementImport("run", accountId);
+        var source = new ReconciliationBreakRecord("cash", "run", "run", "run:1", "cash-tolerance-breach", "Cash",
+            500m, 1m, true, import.ImportedAtUtc, state);
+        var service = new ReconciliationApiService(
+            new StubStatementRunWorkflowService(Imports: [import], Breaks: [source]),
+            await CreateAccountsAsync((accountId, fundId, "ALPHA")),
+            new StaticFundProfileTenancyRegistry(
+                new FundProfileOwnership(fundId.ToString("D"), AlphaScope.TenantId, AlphaScope.CompanyId)));
+
+        var result = await service.GetStatementRunAsync("run", AlphaScope);
+        result!.FundProfileId.Should().BeNull("the retained run has no accounting profile");
+        result.FundAccountId.Should().Be(accountId);
+        result.Status.Should().Be(expectedStatus);
+        result.MatchSummary!.ReviewRequiredItemCount.Should().Be(reviewCount);
+        result.MatchSummary.BreakCount.Should().Be(1);
     }
 
     [Fact]
@@ -353,6 +387,74 @@ public sealed class ReconciliationApiServiceTests
             => Task.FromResult(populations);
     }
 
+    [Fact]
+    public async Task CreateStatementRunAsync_WithoutResolvedAccountingScope_RefusesBeforeReadingTheLedger()
+    {
+        var accountId = Guid.NewGuid();
+        var fundId = Guid.NewGuid();
+        var workflow = new StubStatementRunWorkflowService();
+        var service = new ReconciliationApiService(
+            workflow,
+            await CreateAccountsAsync((accountId, fundId, "ALPHA")),
+            new StaticFundProfileTenancyRegistry(
+                new FundProfileOwnership(fundId.ToString("D"), AlphaScope.TenantId, AlphaScope.CompanyId)));
+
+        var create = () => service.CreateStatementRunAsync(
+            new StatementRunCreateDto(
+                Broker: "custodian",
+                SourceInstitution: "Sample Custodian",
+                FundAccountId: accountId.ToString("D"),
+                ExternalAccountId: "ALPHA",
+                StatementPeriodStart: new DateOnly(2026, 5, 1),
+                StatementPeriodEnd: new DateOnly(2026, 5, 31),
+                SourcePath: "/retained/alpha.csv",
+                OriginalFileName: "alpha.csv",
+                MappingProfileId: "mapping-v1",
+                ToleranceProfileId: "tolerance-v1",
+                ImportedBy: "ops-user"),
+            AlphaScope);
+
+        await create.Should().ThrowAsync<InvalidOperationException>().WithMessage("*accounting scope*");
+        workflow.CreateCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task MeasureAutoMatchAsync_LeavesOutARunWhoseFilesAreMissingInsteadOfFailing()
+    {
+        var accountId = Guid.NewGuid();
+        var fundId = Guid.NewGuid();
+        var service = new ReconciliationApiService(
+            new StubStatementRunWorkflowService(
+                Imports: [StatementImport("run-ok", accountId), StatementImport("run-broken", accountId)],
+                UnreadableRunIds: ["run-broken"],
+                AutoMatchedPerRun: 1),
+            await CreateAccountsAsync((accountId, fundId, "ALPHA")),
+            new StaticFundProfileTenancyRegistry(
+                new FundProfileOwnership(fundId.ToString("D"), AlphaScope.TenantId, AlphaScope.CompanyId)));
+
+        var measure = await service.MeasureAutoMatchAsync(AlphaScope);
+
+        measure.Should().Be(new ReconciliationAutoMatchMeasureDto(1, 1, 1) { UnavailableRunCount = 1 });
+        measure!.Rate.Should().Be(1m);
+    }
+
+    [Fact]
+    public async Task MeasureAutoMatchAsync_CountsARunWithoutRetainedMatchEvidenceAsUnavailable()
+    {
+        var accountId = Guid.NewGuid();
+        var fundId = Guid.NewGuid();
+        var service = new ReconciliationApiService(
+            new StubStatementRunWorkflowService(Imports: [StatementImport("run-legacy", accountId)], AutoMatchedPerRun: null),
+            await CreateAccountsAsync((accountId, fundId, "ALPHA")),
+            new StaticFundProfileTenancyRegistry(
+                new FundProfileOwnership(fundId.ToString("D"), AlphaScope.TenantId, AlphaScope.CompanyId)));
+
+        var measure = await service.MeasureAutoMatchAsync(AlphaScope);
+
+        measure.Should().Be(new ReconciliationAutoMatchMeasureDto(0, 0, 0) { UnavailableRunCount = 1 });
+        measure!.Rate.Should().BeNull("the only run cannot say how many rows matched");
+    }
+
     private static async Task<InMemoryFundAccountService> CreateAccountsAsync(
         params (Guid AccountId, Guid FundId, string AccountCode)[] definitions)
     {
@@ -438,7 +540,9 @@ public sealed class ReconciliationApiServiceTests
     private sealed class StubStatementRunWorkflowService(
         IReadOnlyList<CanonicalStatementImport>? Imports = null,
         IReadOnlyList<ReconciliationBreakRecord>? Breaks = null,
-        IReadOnlyList<ReconciliationCase>? Cases = null) : IStatementRunWorkflowService
+        IReadOnlyList<ReconciliationCase>? Cases = null,
+        IReadOnlyCollection<string>? UnreadableRunIds = null,
+        int? AutoMatchedPerRun = null) : IStatementRunWorkflowService
     {
         public int GetCallCount { get; private set; }
         public int CreateCallCount { get; private set; }
@@ -461,6 +565,8 @@ public sealed class ReconciliationApiServiceTests
             CancellationToken cancellationToken = default)
         {
             GetCallCount++;
+            if (UnreadableRunIds?.Contains(runId) == true)
+                throw new InvalidDataException($"Statement run '{runId}' match artifact is missing.");
             var import = Imports?.FirstOrDefault(item =>
                 string.Equals(item.ImportId, runId, StringComparison.OrdinalIgnoreCase));
             return Task.FromResult(
@@ -475,7 +581,8 @@ public sealed class ReconciliationApiServiceTests
                             .ToArray(),
                         (Cases ?? [])
                             .Where(item => string.Equals(item.ImportId, runId, StringComparison.OrdinalIgnoreCase))
-                            .ToArray()));
+                            .ToArray())
+                    { AutoMatchedStatementCount = AutoMatchedPerRun });
         }
 
         public Task<IReadOnlyList<ReconciliationBreakRecord>> ListOpenBreaksAsync(CancellationToken cancellationToken = default)

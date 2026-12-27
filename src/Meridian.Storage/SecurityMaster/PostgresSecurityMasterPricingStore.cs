@@ -65,6 +65,38 @@ public sealed partial class PostgresSecurityMasterPricingStore : ISecurityMaster
         return new SecurityPricingHierarchyDto(securityId, accountId, entries, effectiveAt, updatedBy);
     }
 
+    public async Task<IReadOnlyList<SecurityPricingSourceUse>> ListHierarchySourcesAsync(
+        string sourceIdSuffix, DateTimeOffset asOf, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceIdSuffix);
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        // The current table can hold a future-dated version; the one still in force is then in history.
+        command.CommandText =
+            $"""
+            select distinct in_force.security_id, lower(btrim(entry->>'SourceId')) as source_id
+            from (
+                select distinct on (security_id, account_id) security_id, entries from (
+                    select security_id, account_id, entries, as_of from {Qualified("security_pricing_hierarchy")}
+                    where as_of <= @as_of
+                    union all
+                    select security_id, account_id, entries, as_of from {Qualified("security_pricing_hierarchy_history")}
+                    where as_of <= @as_of
+                ) versions order by security_id, account_id, as_of desc
+            ) in_force
+            cross join lateral jsonb_array_elements(in_force.entries) as entry
+            where right(lower(btrim(entry->>'SourceId')), length(@suffix)) = @suffix
+            order by 1, 2;
+            """;
+        command.Parameters.AddWithValue("as_of", asOf.UtcDateTime);
+        command.Parameters.AddWithValue("suffix", sourceIdSuffix.Trim().ToLowerInvariant());
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var uses = new List<SecurityPricingSourceUse>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            uses.Add(new SecurityPricingSourceUse(reader.GetGuid(0), reader.GetString(1)));
+        return uses;
+    }
+
     public async Task UpsertHierarchyAsync(SecurityPricingHierarchyDto hierarchy, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -120,11 +152,13 @@ public sealed partial class PostgresSecurityMasterPricingStore : ISecurityMaster
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
             insert into {Qualified("security_raw_prices")} as retained
-                (security_id, source_id, price, price_as_of, price_unit, recorded_by, recorded_at)
-            values (@security_id, @source_id, @price, @price_as_of, @price_unit, @recorded_by, now())
+                (security_id, source_id, price, price_exact, price_as_of, price_unit, recorded_by, recorded_at, quotation_evidence)
+            values (@security_id, @source_id, @price, @price, @price_as_of, @price_unit, @recorded_by, now(), @quotation::jsonb)
             on conflict (security_id, source_id, price_as_of) do update set price = retained.price
-            where retained.price = excluded.price and retained.price_unit = excluded.price_unit
+            where coalesce(retained.price_exact, retained.price) = coalesce(excluded.price_exact, excluded.price)
+                and retained.price_unit = excluded.price_unit
                 and retained.recorded_by = excluded.recorded_by
+                and retained.quotation_evidence is not distinct from excluded.quotation_evidence
             returning 1;
             """;
         command.Parameters.AddWithValue("security_id", request.SecurityId);
@@ -133,6 +167,8 @@ public sealed partial class PostgresSecurityMasterPricingStore : ISecurityMaster
         command.Parameters.AddWithValue("price_as_of", request.PriceAsOf.UtcDateTime);
         command.Parameters.AddWithValue("price_unit", request.Unit.ToString());
         command.Parameters.AddWithValue("recorded_by", request.RecordedBy);
+        command.Parameters.AddWithValue("quotation", NpgsqlTypes.NpgsqlDbType.Text,
+            request.Quotation is null ? DBNull.Value : JsonSerializer.Serialize(request.Quotation, JsonOptions));
         if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is null)
             throw new InvalidOperationException("A retained price observation cannot be replaced; record a new observation timestamp.");
     }
@@ -143,7 +179,7 @@ public sealed partial class PostgresSecurityMasterPricingStore : ISecurityMaster
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
-            select distinct on (source_id) source_id, price, price_as_of, price_unit
+            select distinct on (source_id) source_id, coalesce(price_exact, price), price_as_of, price_unit, quotation_evidence
             from {Qualified("security_raw_prices")}
             where security_id = @security_id and price_as_of <= @as_of and recorded_at <= @known_at
             order by source_id, price_as_of desc;
@@ -155,7 +191,8 @@ public sealed partial class PostgresSecurityMasterPricingStore : ISecurityMaster
         var results = new List<SecurityRawPriceDto>();
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
             results.Add(new SecurityRawPriceDto(reader.GetString(0), reader.GetDecimal(1),
-                reader.GetFieldValue<DateTimeOffset>(2), Enum.Parse<SecurityPriceUnit>(reader.GetString(3))));
+                reader.GetFieldValue<DateTimeOffset>(2), Enum.Parse<SecurityPriceUnit>(reader.GetString(3)))
+            { Quotation = reader.IsDBNull(4) ? null : JsonSerializer.Deserialize<SecurityPriceQuotationEvidence>(reader.GetString(4), JsonOptions) });
         return results;
     }
 

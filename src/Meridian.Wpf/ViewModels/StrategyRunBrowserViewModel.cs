@@ -98,12 +98,23 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
                 RaisePropertyChanged(nameof(ComparisonRows));
                 RaisePropertyChanged(nameof(ComparisonPanelDetail));
                 RaisePropertyChanged(nameof(ComparisonPlaceholderText));
+                RaisePropertyChanged(nameof(ReplayComparisonWarnings));
             }
         }
     }
 
     /// <summary><c>true</c> when a comparison result is available to display.</summary>
     public bool IsComparisonVisible => ComparisonResult is { Count: > 0 };
+
+    public IReadOnlyList<string> ReplayComparisonWarnings
+    {
+        get
+        {
+            var backtests = ComparisonResult?.Where(row => row.Mode == StrategyRunMode.Backtest).ToArray() ?? [];
+            return [.. StrategyRunContractCompatibility.DescribeSourceMixDifferences(backtests.Select(row => row.SourceMixHash).ToArray()),
+                .. StrategyRunContractCompatibility.DescribeSecurityInputDifferences(backtests.Select(row => row.SecurityInputsHash).ToArray())];
+        }
+    }
 
     /// <summary>Flat metric rows suitable for binding in the comparison diff panel.</summary>
     public IReadOnlyList<ComparisonRow> ComparisonRows
@@ -328,7 +339,13 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
                     : !string.IsNullOrWhiteSpace(SelectedRun.FeedReference)
                         ? SelectedRun.FeedReference
                         : "Unassigned scope";
-            return $"Run {SelectedRun.RunId} · {scope} · Updated {SelectedRun.LastUpdatedAt:g}";
+            var marketData = SelectedRun.Reproducibility switch
+            {
+                StrategyRunReproducibility.Sealed => " · Sealed market data",
+                StrategyRunReproducibility.Mutable => " · Mutable market data (not reproducible by construction)",
+                _ => string.Empty
+            };
+            return $"Run {SelectedRun.RunId} · {scope}{marketData} · Updated {SelectedRun.LastUpdatedAt:g}";
         }
     }
 

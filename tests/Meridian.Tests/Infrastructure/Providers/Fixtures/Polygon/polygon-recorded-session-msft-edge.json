@@ -18,7 +18,7 @@
       "size": 250,
       "timestampMs": 1742484600123,
       "streamId": "88442211",
-      "venue": "MEMX",
+      "venue": "EX_16",
       "aggressor": "Sell",
       "rawConditions": [
         "29"
@@ -31,7 +31,7 @@
       "askPrice": 401.15,
       "askSize": 220,
       "timestampMs": 1742484600456,
-      "venue": "MEMX"
+      "venue": null
     },
     "aggregates": [
       {

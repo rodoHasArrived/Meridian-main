@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useState, type ReactNode } from "react";
+import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import {
   IngestionOperationsWorkstream,
   StorageAssuranceWorkstream
@@ -16,7 +18,30 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@/lib/api/data-operations-assurance.api", () => api);
 
+function HeaderRefresh({ children }: { children: ReactNode }) {
+  const [sequence, setSequence] = useState(0);
+  return <GlobalRefreshProvider sequence={sequence}><button type="button" onClick={() => setSequence(value => value + 1)}>Header refresh</button>{children}</GlobalRefreshProvider>;
+}
+
 describe("data operations assurance workstreams", () => {
+  it("reloads both workstreams with the header refresh and offers Retry only after a failed load", async () => {
+    render(<MemoryRouter><HeaderRefresh><IngestionOperationsWorkstream /><StorageAssuranceWorkstream /></HeaderRefresh></MemoryRouter>);
+    expect(await screen.findByText("job-1")).toBeInTheDocument();
+    expect(await screen.findByText("Temporary candidates")).toBeInTheDocument();
+    // The embedded archive-maintenance panel (data-operations-maintenance.tsx) owns its own controls.
+    expect(within(screen.getByRole("region", { name: "Ingestion Operations Center" })).queryByRole("button", { name: /Refresh/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Retry loading (ingestion operations|storage assurance)/ })).not.toBeInTheDocument();
+
+    api.getIngestionOperations.mockRejectedValueOnce(new Error("Ingestion read model offline"));
+    fireEvent.click(screen.getByRole("button", { name: "Header refresh" }));
+    await waitFor(() => expect(api.getStorageAssurance).toHaveBeenCalledTimes(2));
+    const retry = await screen.findByRole("button", { name: "Retry loading ingestion operations" });
+    expect(screen.queryByRole("button", { name: "Retry loading storage assurance" })).not.toBeInTheDocument();
+    fireEvent.click(retry);
+    await waitFor(() => expect(api.getIngestionOperations).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry loading ingestion operations" })).not.toBeInTheDocument());
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     api.getIngestionOperations.mockResolvedValue({
@@ -81,5 +106,65 @@ describe("data operations assurance workstreams", () => {
       previewId: "preview-1", confirmationText: "DELETE 1 FILES"
     })));
     expect(await screen.findByText("Cleanup Completed")).toBeInTheDocument();
+  });
+
+  const figure = (label: string) => screen.getByText(label).nextElementSibling;
+
+  it("does not report zero failed jobs when the first read fails", async () => {
+    api.getIngestionOperations.mockRejectedValue(new Error("Ingestion read model offline"));
+    render(<MemoryRouter><IngestionOperationsWorkstream /></MemoryRouter>);
+    expect(await screen.findByText("Ingestion read model offline")).toBeInTheDocument();
+    const metrics = screen.getByRole("region", { name: "Ingestion Operations Center" });
+    expect(within(metrics).getAllByText("Not available")).toHaveLength(4);
+    expect(screen.getByText("Ingestion jobs could not be loaded.")).toBeInTheDocument();
+    expect(screen.queryByText("Loading ingestion operations…")).not.toBeInTheDocument();
+  });
+
+  it("keeps a counted zero and dates retained figures after a failed refresh", async () => {
+    render(<MemoryRouter><HeaderRefresh><IngestionOperationsWorkstream /></HeaderRefresh></MemoryRouter>);
+    expect(await screen.findByText("job-1")).toBeInTheDocument();
+    expect(screen.queryByText("Not available")).not.toBeInTheDocument();
+    api.getIngestionOperations.mockRejectedValueOnce(new Error("Ingestion read model offline"));
+    fireEvent.click(screen.getByRole("button", { name: "Header refresh" }));
+    expect(await screen.findByText(/This refresh failed, so the figures below were read .*2026.*Ingestion read model offline/)).toBeInTheDocument();
+    expect(screen.getByText("job-1")).toBeInTheDocument();
+  });
+
+  it("does not report storage or quality zeros when the first read fails", async () => {
+    api.getStorageAssurance.mockRejectedValue(new Error("Storage read model offline"));
+    render(<MemoryRouter><StorageAssuranceWorkstream /></MemoryRouter>);
+    expect(await screen.findByText("Storage read model offline")).toBeInTheDocument();
+    for (const label of ["Storage", "Quality", "Canonical match", "Capacity used", "Root", "Temporary candidates", "Low-quality files", "Canonical hard fails"])
+      expect(figure(label)).toHaveTextContent("Not available");
+    expect(screen.queryByText("No files analyzed")).not.toBeInTheDocument();
+  });
+
+  it("shows an unmeasured quality score and match rate as not available, not 0.0%", async () => {
+    const measured = await api.getStorageAssurance();
+    api.getStorageAssurance.mockResolvedValue({
+      ...measured,
+      quality: { status: "Unavailable", filesAnalyzed: 0, averageScore: 0, lowQualityFileCount: 0, recommendations: [], message: "Data quality service is not available." },
+      canonicalization: { ...measured.canonicalization, eventsTotal: 0, successTotal: 0, softFailTotal: 0, hardFailTotal: 0, matchRatePercent: 0 }
+    });
+    render(<MemoryRouter><StorageAssuranceWorkstream /></MemoryRouter>);
+    expect(await screen.findByText("Data quality service is not available.")).toBeInTheDocument();
+    for (const label of ["Quality", "Canonical match", "Low-quality files", "Canonical hard fails"])
+      expect(figure(label)).toHaveTextContent("Not available");
+    expect(screen.getByText("No events canonicalized")).toBeInTheDocument();
+    expect(figure("Temporary candidates")).toHaveTextContent("1");
+  });
+
+  it("keeps a measured 0.0% score and a counted zero", async () => {
+    const measured = await api.getStorageAssurance();
+    api.getStorageAssurance.mockResolvedValue({
+      ...measured,
+      quality: { ...measured.quality, averageScore: 0 },
+      canonicalization: { ...measured.canonicalization, successTotal: 0, softFailTotal: 100, matchRatePercent: 0 }
+    });
+    render(<MemoryRouter><StorageAssuranceWorkstream /></MemoryRouter>);
+    expect(await screen.findByText("2 files analyzed")).toBeInTheDocument();
+    expect(figure("Quality")).toHaveTextContent("0.0%");
+    expect(figure("Canonical match")).toHaveTextContent("0.0%");
+    expect(figure("Canonical hard fails")).toHaveTextContent(/^0$/);
   });
 });

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Ledger;
@@ -125,6 +126,7 @@ public sealed class LedgerJournalInternalTransactionSource(
     private static readonly HashSet<string> TradeActivityTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "trade",
+        "execution.trade-fill",
         "buy",
         "sell",
         "short_sell",
@@ -135,6 +137,8 @@ public sealed class LedgerJournalInternalTransactionSource(
     {
         "fee",
         "commission",
+        "execution.trade-commission",
+        "execution.trade-fee",
     };
 
     /// <summary>Per-symbol instrument accounts whose movement marks the entry as a trade.</summary>
@@ -242,6 +246,18 @@ public sealed class LedgerJournalInternalTransactionSource(
         return Project(records ?? [], query, aliases, periodStart);
     }
 
+    /// <summary>
+    /// Projects journals the caller already read, under the same attribution and exclusion rules a
+    /// comparison uses. Unlike <see cref="GetTransactionsAsync"/>, a failed read stays the caller's to handle.
+    /// </summary>
+    public static IReadOnlyList<InternalLedgerTransaction> ProjectPosted(
+        IReadOnlyList<LedgerJournalEntryRecord> records, InternalLedgerTransactionQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentNullException.ThrowIfNull(query);
+        return Project(records, query, new HashSet<string>(query.AccountAliases, StringComparer.OrdinalIgnoreCase), query.PeriodStart);
+    }
+
     private static IReadOnlyList<InternalLedgerTransaction> Project(
         IReadOnlyList<LedgerJournalEntryRecord> records,
         InternalLedgerTransactionQuery query,
@@ -286,7 +302,8 @@ public sealed class LedgerJournalInternalTransactionSource(
 
             var currencyGroups = cashLines
                 .GroupBy(line => ResolveCashCurrency(line, baseCurrency), StringComparer.OrdinalIgnoreCase)
-                .Select(group => (Currency: group.Key, NetAmount: group.Sum(SignedCashAmount)))
+                .Select(group => (Currency: group.Key, NetAmount: group.Sum(SignedCashAmount),
+                    Entries: group.Select(line => line.EntryId).Order().ToArray()))
                 .Where(static group => group.NetAmount != 0m)
                 .ToArray();
             if (currencyGroups.Length == 0)
@@ -294,15 +311,19 @@ public sealed class LedgerJournalInternalTransactionSource(
                 continue;
             }
 
-            var transactionType = ClassifyTransactionType(entry);
-            var externalTransactionId = ResolveExternalTransactionId(entry.Metadata);
-            var settlementDate = ResolveSettlementDate(entry.Metadata) ?? tradeDate;
+            // A transfer moves two bank accounts under two bank identities. Read this account's own.
+            var transactionType = ResolveAccountTag(cashLines, entry.Metadata, BankMovementJournalSource.TransactionTypeTag)
+                ?? ClassifyTransactionType(entry);
+            var externalTransactionId = ResolveAccountTag(cashLines, entry.Metadata, ExternalTransactionIdTag)
+                ?? ResolveExternalTransactionId(entry.Metadata);
+            var settlementDate = ParseSettlementDate(ResolveAccountTag(cashLines, entry.Metadata, SettlementDateTag))
+                ?? ResolveSettlementDate(entry.Metadata) ?? tradeDate;
             // Quantity only applies to a single-currency movement; an FX conversion's per-currency
             // legs carry no share count.
             var quantity = currencyGroups.Length == 1 ? ResolveQuantity(entry.Metadata) : 0m;
             var journalId = entry.JournalEntryId.ToString("D");
 
-            foreach (var (currency, netAmount) in currencyGroups)
+            foreach (var (currency, netAmount, entries) in currencyGroups)
             {
                 var transactionId = currencyGroups.Length == 1
                     ? $"internal-txn:{query.AccountLabel}:{journalId}"
@@ -320,6 +341,7 @@ public sealed class LedgerJournalInternalTransactionSource(
                     netAmount,
                     $"internal:journal:{journalId}")
                 {
+                    LedgerEntryIds = entries,
                     // The execution consumer also stamps fill audit tags on commission journals.
                     // Only its single-currency share movement can use the retained execution price.
                     Price = transactionType == "trade" && currencyGroups.Length == 1 && quantity != 0m
@@ -375,18 +397,12 @@ public sealed class LedgerJournalInternalTransactionSource(
                 && aliases.Contains(explicitLineAccounts[0]));
 
         return entry.Lines
-            .Where(IsCashLine)
+            .Where(static line => LedgerCashAccounts.IsPostingChartCash(line.Account))
             .Where(line => line.Account.FinancialAccountId is { } lineAccount
                 ? aliases.Contains(lineAccount.Trim())
                 : unscopedCashBelongsToAccount)
             .ToArray();
     }
-
-    private static bool IsCashLine(LedgerEntry line) =>
-        line.Account.AccountType == LedgerAccountType.Asset
-        && (string.Equals(line.Account.Name, "Cash", StringComparison.Ordinal)
-            || (line.Account.Name.StartsWith("Cash (", StringComparison.Ordinal)
-                && line.Account.Name.EndsWith(")", StringComparison.Ordinal)));
 
     private static string ResolveCashCurrency(LedgerEntry line, string baseCurrency)
     {
@@ -424,6 +440,15 @@ public sealed class LedgerJournalInternalTransactionSource(
     /// </summary>
     private static string ClassifyTransactionType(JournalEntry entry)
     {
+        // A journal prepared from a verified bank line retains that line's own type. Account shape
+        // cannot tell interest from a fee or another receipt.
+        if (entry.Metadata.Tags is { } tags
+            && tags.TryGetValue(BankMovementJournalSource.TransactionTypeTag, out var statementType)
+            && !string.IsNullOrWhiteSpace(statementType))
+        {
+            return statementType.Trim();
+        }
+
         if (entry.Metadata.ActivityType is { } activity)
         {
             if (TradeActivityTypes.Contains(activity))
@@ -462,20 +487,24 @@ public sealed class LedgerJournalInternalTransactionSource(
 
     private static string? ResolveExternalTransactionId(JournalEntryMetadata metadata)
     {
+        if (metadata.Tags is { } source && source.TryGetValue("brokerActivityId", out var activityId)
+            && !string.IsNullOrWhiteSpace(activityId))
+            return activityId.Trim();
+
         if (!string.IsNullOrWhiteSpace(metadata.SettlementReference))
         {
             return metadata.SettlementReference;
         }
 
-        if (metadata.Tags is { } tags
-            && (tags.TryGetValue(ExternalTransactionIdTag, out var externalId)
-                || tags.TryGetValue(FitIdTag, out externalId))
-            && !string.IsNullOrWhiteSpace(externalId))
+        if (metadata.Tags is { } tags && tags.TryGetValue(ExternalTransactionIdTag, out var externalId)
+            && !string.IsNullOrWhiteSpace(externalId)
+            && !(metadata.FillId is { } fillId && Guid.TryParse(externalId, out var candidate) && candidate == fillId))
         {
             return externalId.Trim();
         }
 
-        return null;
+        return metadata.Tags is { } retained && retained.TryGetValue(FitIdTag, out var fitId)
+            && !string.IsNullOrWhiteSpace(fitId) ? fitId.Trim() : null;
     }
 
     private static decimal ResolveQuantity(JournalEntryMetadata metadata) =>
@@ -496,7 +525,18 @@ public sealed class LedgerJournalInternalTransactionSource(
     private static DateOnly? ResolveSettlementDate(JournalEntryMetadata metadata) =>
         metadata.Tags is { } tags
             && tags.TryGetValue(SettlementDateTag, out var settlementText)
-            && DateOnly.TryParse(settlementText, CultureInfo.InvariantCulture, DateTimeStyles.None, out var settlementDate)
-        ? settlementDate
+        ? ParseSettlementDate(settlementText)
+        : null;
+
+    private static DateOnly? ParseSettlementDate(string? text) =>
+        DateOnly.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
+
+    private static string? ResolveAccountTag(LedgerEntry[] cashLines, JournalEntryMetadata metadata, string name) =>
+        metadata.Tags is { } tags
+            && cashLines.Select(static line => line.Account.FinancialAccountId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() is [{ } account]
+            && Guid.TryParse(account, out var accountId)
+            && tags.TryGetValue(BankMovementJournalSource.AccountTag(accountId, name), out var value)
+            && !string.IsNullOrWhiteSpace(value)
+        ? value.Trim()
         : null;
 }

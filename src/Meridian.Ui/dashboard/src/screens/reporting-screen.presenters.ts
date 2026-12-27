@@ -1,3 +1,4 @@
+import type { ReportingWorkflowEvidenceLink, ReportingWorkflowRecord } from "@/types";
 import type {
   ReportingDetailField,
   ReportingDetailFieldTone,
@@ -5,6 +6,7 @@ import type {
   ReportingExportStatusTone,
   ReportingFieldClassName
 } from "./reporting-screen.view-model";
+import { formatNumber } from "@/lib/format";
 
 /**
  * Pure presenter primitives for the Reporting desk: detail fields, their tone classes, and the
@@ -53,5 +55,28 @@ export function formatBytes(value: number): string {
     unitIndex += 1;
   }
 
-  return `${amount.toLocaleString(undefined, { maximumFractionDigits: amount >= 10 ? 1 : 2 })} ${units[unitIndex]}`;
+  return `${formatNumber(amount, { maximumFractionDigits: amount >= 10 ? 1 : 2 })} ${units[unitIndex]}`;
+}
+
+export function sectionEvidenceCoverage(linked: number, total: number) {
+  if (!Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(linked) || linked < 0 || linked > total) {
+    return "Section evidence unavailable";
+  }
+  return `${linked < total ? "Incomplete evidence · " : ""}${linked}/${total} sections linked`;
+}
+
+/** The coverage count and the drill-through must use the same unambiguous publication links. */
+export function publicationEvidenceCoverage(selected: ReportingWorkflowRecord | null) {
+  const publication = selected?.publication;
+  const lineProvenance = selected?.lineProvenance ?? [];
+  const byId = new Map<string, ReportingWorkflowEvidenceLink | null>();
+  for (const link of publication?.evidenceLinks ?? []) {
+    if (link.evidenceId?.trim()) byId.set(link.evidenceId, byId.has(link.evidenceId) ? null : link);
+  }
+  const linkedLines = lineProvenance.filter(line => line.evidenceId && byId.get(line.evidenceId)).length;
+  const missingSupport = !publication?.evidenceHash?.trim() || !publication.manifestId?.trim()
+    || !byId.size || !lineProvenance.length || linkedLines !== lineProvenance.length;
+  const coverage = !publication ? "Evidence unavailable"
+    : `${missingSupport ? "Incomplete evidence · " : ""}${linkedLines}/${lineProvenance.length} retained lines linked`;
+  return { byId, coverage };
 }

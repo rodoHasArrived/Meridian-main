@@ -30,7 +30,7 @@ public sealed class StartupSummary
 
         // Determine mode
         var resolvedMode = CliModeResolver.Resolve(args);
-        var port = GetArgValue(args, "--http-port") ?? "8080";
+        var port = CliModeResolver.GetArgValue(args, "--http-port") ?? "8080";
         var mode = resolvedMode == CliModeResolver.RunMode.Desktop
             ? $"Desktop | Port: {port}"
             : "Headless";
@@ -96,6 +96,7 @@ public sealed class StartupSummary
         else if (config.DataSource == DataSourceKind.IB && config.IB != null)
         {
             sb.AppendLine($"    Host:         {config.IB.Host}:{config.IB.Port}");
+            sb.AppendLine($"    Client IDs:   {config.IB.ResolveClientIds()}");
             sb.AppendLine($"    Environment:  {(config.IB.UsePaperTrading ? "Paper Trading" : "Live")}");
         }
         else if (config.DataSource == DataSourceKind.Synthetic && config.Synthetic != null)
@@ -154,15 +155,6 @@ public sealed class StartupSummary
             sb.AppendLine($"    Provider:     {config.Backfill.Provider}");
             sb.AppendLine($"    Fallback:     {(config.Backfill.EnableFallback ? "Enabled" : "Disabled")}");
 
-            if (config.Backfill.ProviderPriority?.Length > 0)
-            {
-                var priority = string.Join(" -> ", config.Backfill.ProviderPriority.Take(4));
-                if (config.Backfill.ProviderPriority.Length > 4)
-                {
-                    priority += " -> ...";
-                }
-                sb.AppendLine($"    Priority:     {priority}");
-            }
             sb.AppendLine();
         }
 
@@ -392,16 +384,6 @@ public sealed class StartupSummary
             DataSourceKind.Synthetic => "Synthetic Offline Dataset",
             _ => kind.ToString()
         };
-    }
-
-    private static string? GetArgValue(string[] args, string key)
-    {
-        for (var i = 0; i < args.Length - 1; i++)
-        {
-            if (args[i].Equals(key, StringComparison.OrdinalIgnoreCase))
-                return args[i + 1];
-        }
-        return null;
     }
 }
 

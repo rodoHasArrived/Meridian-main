@@ -39,7 +39,7 @@ Non-trigger examples:
 1. Detect the mode: open exploration, problem-focused, activation, role-focused, quick wins, architecture, evidence and governance, adoption, UX, or technical debt.
 2. State the detected mode in the skill selection receipt.
 3. Start the brainstorm body with a compact summary table so the user can triage quickly. Use grouped audience codes: OPS, ACCT, INV, GOV, EXEC, STAKE, ADMIN (roles in `docs/product/meridian-design-document.md` §4.2).
-4. Write ideas as short narratives that connect operator value, Meridian anchor points, likely implementation shape, evidence and governance impact, and tradeoffs.
+4. Record the inspected revision and relevant source/PR evidence, then write ideas as short narratives connecting the user problem, Meridian anchor points, implementation shape, and tradeoffs. Label proposed, partially implemented, and verified capabilities separately.
 5. End with synthesis: highest-leverage idea, enabling bets, roadmap fit, and suggested sequencing.
 
 ## Handoffs
@@ -51,14 +51,16 @@ Non-trigger examples:
 ## Validation
 
 - Ground ideas in current repo capabilities and known product direction before proposing new surfaces.
-- Take live status only from `docs/roadmap/generated/ROADMAP_SUMMARY.md` and `docs/roadmap/data/*.yml`; take product framing from `docs/product/meridian-design-document.md`. Never assert wave or capability status from memory.
+- Take recorded roadmap status from `docs/roadmap/data/*.yml` and its generated views; take product framing from `docs/product/meridian-design-document.md`. Verify implementation claims against current source, consumers, and test evidence. A registry status is not runtime proof; disclose conflicts and inaccessible evidence.
 - Search or read relevant docs only as far as needed to avoid stale or generic suggestions.
 - Do not claim delivery status or implementation completeness from brainstorming output; a capability that exists in source is not therefore on the live operator path.
+- Check current overlapping PRs before recommending implementation when access is available. Date external competitive claims and verify them from primary sources; treat bundled competitor notes as research prompts.
 
 ## Automation Scripts
 
 - `scripts/brainstorm_output_check.py` validates that brainstorm responses start with the skill
-  selection receipt and compact idea triage table.
+  selection receipt and a populated compact idea triage table. This is an output-shape check,
+  not evidence of idea quality, factual accuracy, or model behavior.
 - `scripts/run_evals.py` runs deterministic output-shape eval fixtures by default and only runs live
   Codex traces with `--live-run`.
 - `scripts/score_eval.py` scores brainstorm outputs for receipt/mode, triage, Meridian grounding,
@@ -74,6 +76,17 @@ Every strong idea should include:
 - The evidence and governance impact: what proof it creates or exposes, what it blocks when absent, what approval it requires
 - Honest tradeoffs: complexity, migration cost, or prerequisites
 - Audience and effort: who benefits and roughly how big the work is
+
+For ranked opportunities, assess problem frequency and financial/operational severity, existing
+alternatives and switching costs, data coverage, external-provider dependencies, maintenance burden,
+fit with existing architecture, and a synthetic scenario that would demonstrate value. Reject an
+idea without a credible user problem or implementation path; novelty alone earns no priority.
+
+When scoring is useful or requested, declare the scale and weights, apply them consistently, and
+explain the high-ranked scores and uncertainty. Treat scores as prioritization judgments, never
+validated demand. Distinguish an observed problem from a hypothesized one; specify the smallest
+experiment or user evidence that could change the ranking. Keep a short request short rather than
+requiring a full portfolio or scorecard.
 
 ## Output Shape
 
@@ -100,9 +113,10 @@ Every strong idea should include:
   through validation, reconciliation, ledger impact, approval, report usage, and delivery. Favor
   ideas that shorten, strengthen, or expose that chain along the operator spine
   (`Import → Validate → Reconcile → Investigate → Approve → Report`).
-- Favor activation over expansion. The codebase is more capable than the running product; wiring a
-  dormant capability and retiring its weaker predecessor beats building new surface beside it. See
-  the activation register in `docs/product/meridian-design-document.md` §2.1.
+- Compare activation and expansion by user value and verified prerequisites. Trace a dormant
+  capability to its intended caller before calling it a quick win; incomplete economics, data,
+  persistence, or authority can make wiring substantial work. Use the current charter's activation
+  guidance without treating prior baselines as development ceilings.
 - For UI-facing ideas, start from the browser workstation in `src/Meridian.Ui/dashboard/` or the
   co-equal WPF desktop workstation in `src/Meridian.Wpf/`; both consume the shared
   `Meridian.Ui.Services` / `Meridian.Ui.Shared` / `Meridian.Contracts` seam and neither may fork
@@ -119,9 +133,9 @@ Every strong idea should include:
 - Respect governed autonomy: AI may extract, match, summarize, detect, and draft, but never bypass
   operator approval, retained evidence, ledger controls, period locks, segregation of duties,
   report release checks, or payment controls.
-- Respect the deferred expansion boundaries in `docs/product/deferred-expansion-boundaries.md`
-  (live treasury payments, enterprise risk, forecasting engines, capital-structure modeling, broad
-  client portal, no-code workflow design). Brainstorm toward the acceptance boundary, not past it.
+- Check current scope and reopening criteria in `docs/product/deferred-expansion-boundaries.md`
+  against the charter, roadmap, and explicit user direction. Explain required evidence and authority
+  for a proposed expansion; an idea or scope expansion does not authorize live activation.
 - Exclude mobile app ideas unless the user or roadmap explicitly asks to reopen mobile product
   development.
 

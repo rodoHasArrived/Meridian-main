@@ -1,8 +1,12 @@
+import { useLocation } from "react-router-dom";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { describe, expect, it, vi } from "vitest";
+import { reconcileStatementRun } from "@/lib/api/statement-run-detail.api";
 import { StatementImportPanel } from "@/screens/statement-import-panel";
+import { StatementImportPreviewDetails } from "@/screens/statement-import-preview";
+import { buildStatementMappingProfileDraft, statementMappingProfileFromDraft } from "@/screens/statement-import-panel.view-model";
 import type { StatementImportPanelServices } from "@/screens/statement-import-panel.view-model";
 import type { StatementFetchPanelServices } from "@/screens/statement-fetch-panel.view-model";
 import { renderWithRouter } from "@/test/render";
@@ -13,6 +17,8 @@ import type {
   StatementFetchSchedule,
   StatementMappingProfile
 } from "@/types";
+
+vi.mock("@/lib/api/statement-run-detail.api", () => ({ reconcileStatementRun: vi.fn() }));
 
 const connectors: StatementConnectorDescriptor[] = [
   {
@@ -44,6 +50,7 @@ const profiles: StatementMappingProfile[] = [
 ];
 
 const preview: StatementImportPreview = {
+  reviewId: "review-synthetic-1",
   connectorId: "generic-csv",
   connectorDisplayName: "Generic CSV",
   profileId: "builtin-generic",
@@ -174,6 +181,7 @@ const fetchSchedule: StatementFetchSchedule = {
 
 function makeServices(): StatementImportPanelServices {
   return {
+    getAccounts: vi.fn(async () => [{ accountId: "FUND-A", accountCode: "A-100", institution: "Interactive Brokers" }]),
     getConnectors: vi.fn(async () => connectors),
     listMappingProfiles: vi.fn(async () => profiles),
     upsertMappingProfile: vi.fn(async (profile: StatementMappingProfile) => profile),
@@ -207,7 +215,7 @@ describe("StatementImportPanel", () => {
     expect(services.previewImport).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     expect(services.previewImport).not.toHaveBeenCalled();
@@ -247,7 +255,7 @@ describe("StatementImportPanel", () => {
     expect(detail).toHaveTextContent("Commit import");
 
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     await user.type(screen.getByLabelText("Period end"), "2026-06-30");
@@ -270,6 +278,46 @@ describe("StatementImportPanel", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Source institution").value).toBe("Generic CSV");
   });
 
+  it("retains bank conventions when cloning a profile and shows exact review totals", () => {
+    const bank = { version: 3, encoding: "utf-16le", signConvention: "DebitPositive" };
+    const draft = buildStatementMappingProfileDraft({
+      ...profiles[0], csv: { delimiter: ";", quote: '"', hasHeader: true, bank }
+    }, { clone: true });
+    expect(statementMappingProfileFromDraft(draft).csv?.bank).toEqual({ ...bank, version: 1 });
+    renderWithRouter(<StatementImportPreviewDetails selectedKind={null} onSelectKind={vi.fn()} preview={{
+      ...preview, bankStatement: {
+        profileId: "bank-csv-v1", profileVersion: 2, profileDigest: "rules", sourceDigest: "source", normalizedDigest: "output",
+        statementDate: "2026-06-30", revision: 3, currency: "USD", received: 5, accepted: 3, rejected: 1, duplicates: 1,
+        inflows: "123456789012.123456", outflows: "12", closingBalance: null, driftDetected: true
+      }
+    }} />);
+    const summary = screen.getByRole("region", { name: "Bank statement totals" });
+    expect(summary).toHaveTextContent("Received 5 · Accepted 3 · Duplicate 1 · Rejected 1");
+    expect(summary).toHaveTextContent("123,456,789,012.123456");
+    expect(summary).toHaveTextContent("The bank changed its columns");
+  });
+
+  it("shows missing and zero measurements separately and explains a blocked draft", () => {
+    const source = { sourceTransactionId: "TXN-1", sourceRevision: 2, currency: "USD" };
+    const record = { ...preview.kindSummaries[0]!.sampleRecords[0]!, journalPreview: {
+      classification: "bond-purchase", ruleId: "activity.bond-purchase.v1", reviewReason: "Check accrued interest",
+      cash: { ...source, sourceField: "netCash", componentId: "cash", amount: -100 },
+      components: [
+        { ...source, sourceField: "accruedInt", componentId: "component.accruedInterest", amount: null },
+        { ...source, sourceField: "ibCommission", componentId: "component.commission", amount: 0 }
+      ],
+      remainingCashDifference: null, journalLines: []
+    } };
+    renderWithRouter(<StatementImportPreviewDetails selectedKind="Transaction" onSelectKind={vi.fn()}
+      preview={{ ...preview, kindSummaries: [{ kind: "Transaction", recordCount: 1, sampleRecords: [record] }] }} />);
+    const section = screen.getByLabelText("Journal preview");
+    expect(section).toHaveTextContent("TXN-1 · Revision 2");
+    expect(section).toHaveTextContent("Check accrued interest");
+    expect(section).toHaveTextContent("Missing");
+    expect(section).toHaveTextContent("0 USD");
+    expect(section).toHaveTextContent("Remaining cash difference");
+  });
+
   it("renders the source controls, previews an uploaded file, and stays accessible", async () => {
     const user = userEvent.setup();
     const services = makeServices();
@@ -277,13 +325,13 @@ describe("StatementImportPanel", () => {
       initialEntries: ["/accounting/statement-import"]
     });
 
-    expect(screen.getByRole("heading", { name: "Import statement" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Upload or fetch a statement" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Connector")).toBeEnabled());
     expect(screen.getByRole("option", { name: "Auto-detect connector" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Built-in generic (built-in)" })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     await user.type(screen.getByLabelText("Period end"), "2026-06-30");
@@ -309,16 +357,91 @@ describe("StatementImportPanel", () => {
     expect(results.violations).toHaveLength(0);
   });
 
-  it("links committed statement imports to Evidence Vault and reconciliation review", async () => {
+  it("commits valid rows after confirmation and matches the repaired statement without leaving the form", async () => {
     const user = userEvent.setup();
     const services = makeServices();
+    const partial = {
+      ...preview,
+      status: "NeedsAttention",
+      recordCount: 197,
+      issues: [{ code: "ROW_INVALID_DATE", severity: "Error", rowNumber: 3, field: "date", message: "Invalid date" }],
+      quarantinedRows: [3, 107, 201],
+      quarantineToken: "bound-review"
+    } satisfies StatementImportPreview;
+    services.previewImport = vi.fn(async (request) => request.mappingProfileId
+      ? { ...preview, recordCount: 200, reviewId: "repaired" }
+      : request.retryReviewId ? { ...partial, quarantineToken: null } : partial);
+    services.commitImport = vi.fn(async (request) => request.retryReviewId
+      ? { ...commitResult, recordCount: 200, retryReviewId: request.retryReviewId }
+      : { ...commitResult, runId: "", recordCount: 197, quarantinedRows: partial.quarantinedRows,
+        status: "Quarantined", reviewId: preview.reviewId });
+    renderWithRouter(<StatementImportPanel services={services} />);
+    await user.selectOptions(screen.getByLabelText("Fund account"), await screen.findByRole("option", { name: "A-100 · Interactive Brokers" }));
+    expect(screen.getByLabelText("Source institution")).toHaveValue("Interactive Brokers");
+    await user.type(screen.getByLabelText("External account"), "U-100");
+    await user.type(screen.getByLabelText("Period start"), "2026-06-01");
+    await user.type(screen.getByLabelText("Period end"), "2026-06-30");
+    await user.upload(screen.getByLabelText<HTMLInputElement>("Statement file", { selector: "input" }),
+      new File(["Symbol\nAAPL"], "statement.csv", { type: "text/csv" }));
+    const commit = await screen.findByRole("button", { name: "Commit valid rows" });
+    expect(commit).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /Quarantine 3 failed rows/ }));
+    await user.click(commit);
+    expect(await screen.findByText(/197 rows accepted/)).toBeInTheDocument();
+    expect(screen.queryByText("Trusted close workflow ready")).not.toBeInTheDocument();
+    expect(services.commitImport).toHaveBeenCalledWith(expect.objectContaining({ quarantineToken: "bound-review", reviewId: preview.reviewId }));
+    await user.selectOptions(screen.getByLabelText("Mapping profile"), "builtin-generic");
+    const retry = screen.getByRole("button", { name: "Retry quarantined rows and run matching" });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(services.previewImport).toHaveBeenLastCalledWith(expect.objectContaining({ retryReviewId: preview.reviewId }));
+    await user.click(retry);
+    expect(services.commitImport).toHaveBeenLastCalledWith(expect.objectContaining({ reviewId: "repaired", retryReviewId: preview.reviewId }));
+    vi.mocked(reconcileStatementRun).mockResolvedValue({ matchingPreview: { matchCount: 195, breakCount: 5, agreesWithRetainedRun: false } });
+    await user.click(await screen.findByRole("button", { name: "Re-run matching" }));
+    expect(reconcileStatementRun).toHaveBeenCalledWith("stmt-run-77");
+    expect(await screen.findByText(/195 matches and 5 breaks.*differ from the retained run/)).toBeInTheDocument();
+  });
+
+  it("uses the original quarantine receipt for both preview and commit after opening a fresh form", async () => {
+    const user = userEvent.setup();
+    const services = makeServices();
+    renderWithRouter(<StatementImportPanel services={services} />);
+    await user.click(screen.getByText("Resume a saved quarantine"));
+    const receipt = "sir-" + "a".repeat(64);
+    await user.type(screen.getByLabelText("Quarantine review ID"), receipt);
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.type(screen.getByLabelText("External account"), "U-100");
+    await user.type(screen.getByLabelText("Period start"), "2026-06-01");
+    await user.type(screen.getByLabelText("Period end"), "2026-06-30");
+    await user.upload(screen.getByLabelText<HTMLInputElement>("Statement file", { selector: "input" }),
+      new File(["Symbol\nAAPL"], "statement.csv", { type: "text/csv" }));
+    const retry = screen.getByRole("button", { name: "Retry quarantined rows and run matching" });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(services.previewImport).toHaveBeenLastCalledWith(expect.objectContaining({ retryReviewId: receipt }));
+    await user.click(retry);
+    expect(services.commitImport).toHaveBeenCalledWith(expect.objectContaining({
+      retryReviewId: receipt, reviewId: preview.reviewId, quarantineToken: undefined
+    }));
+    expect(await screen.findByText("Statement import committed")).toBeInTheDocument();
+    expect(screen.getByLabelText("Quarantine review ID")).toHaveValue("");
+  });
+
+  it.each([true, false])("links committed statement imports to evidence and review (complete close handoff: %s)", async (complete) => {
+    const user = userEvent.setup();
+    const services = makeServices();
+    const handoff = {
+      fundAccountId: "bc687dcc-ef22-484b-8947-6d5be877ee28",
+      entityId: "2b9f5320-c7cd-4571-aa1e-1443b125914c",
+      workflowVersion: 12
+    };
+    if (complete) services.commitImport = vi.fn(async () => ({ ...commitResult, closeHandoff: handoff }));
     const { container } = renderWithRouter(<StatementImportPanel services={services} />, {
       initialEntries: ["/accounting/statement-import"]
     });
 
     await waitFor(() => expect(screen.getByLabelText("Connector")).toBeEnabled());
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     await user.type(screen.getByLabelText("Period end"), "2026-06-30");
@@ -338,15 +461,20 @@ describe("StatementImportPanel", () => {
       "href",
       "/accounting/reconciliation/match?runId=stmt-run-77"
     );
-    expect(screen.getByLabelText("Trusted close handoff")).toHaveTextContent("Trusted close workflow ready");
+    expect(screen.getByLabelText("Trusted close next step")).toHaveTextContent("Trusted close workflow ready");
     expect(screen.getByLabelText("Trusted close scope")).toHaveTextContent("fund-profile-alpha");
     expect(screen.getByLabelText("Trusted close scope")).toHaveTextContent("5dca0d66-b576-44d9-a24a-9f2651bf163c");
     expect(screen.getByLabelText("Trusted close scope")).toHaveTextContent("44a5b4ac-7068-4775-8978-d76138a9428e");
     expect(screen.getByLabelText("Trusted close scope")).toHaveTextContent("2026-06-30");
-    expect(screen.getByRole("link", { name: /Continue trusted close for accounting period/ })).toHaveAttribute(
-      "href",
-      "/accounting/operations-continuity?workflowId=35995e0d-4726-41c2-9b18-275129868c6a&ledgerBookId=5dca0d66-b576-44d9-a24a-9f2651bf163c&periodId=44a5b4ac-7068-4775-8978-d76138a9428e"
-    );
+    const link = screen.getByRole("link", { name: /Continue trusted close for accounting period/ });
+    const target = new URL(link.getAttribute("href")!, "https://meridian.test");
+    expect(target.pathname).toBe(complete ? "/accounting/close" : "/accounting/operations-continuity");
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      workflowId: commitResult.operationsWorkflowId,
+      ledgerBookId: commitResult.accountingScope!.ledgerBookId,
+      periodId: commitResult.accountingScope!.accountingPeriodId,
+      ...(complete ? { ...handoff, workflowVersion: "12", fundProfileId: "fund-profile-alpha", asOfDate: "2026-06-30", recordScope: "1" } : {})
+    });
     expect(screen.getByLabelText("Statement import reconciliation cases")).toHaveTextContent("case:break-cash-1");
     expect(screen.getByLabelText("Statement import reconciliation cases")).toHaveTextContent("Cash break case");
     expect(screen.getByLabelText("Statement import reconciliation cases")).toHaveTextContent("High");
@@ -375,7 +503,7 @@ describe("StatementImportPanel", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Connector")).toBeEnabled());
     await user.type(screen.getByLabelText("Source institution"), "Interactive Brokers");
-    await user.type(screen.getByLabelText("Fund account"), "FUND-A");
+    await user.selectOptions(screen.getByLabelText("Fund account"), "FUND-A");
     await user.type(screen.getByLabelText("External account"), "U-100");
     await user.type(screen.getByLabelText("Period start"), "2026-06-01");
     await user.type(screen.getByLabelText("Period end"), "2026-06-30");
@@ -406,4 +534,21 @@ describe("StatementImportPanel", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Remote statement preview and schedule" })).toBeInTheDocument());
     expect(screen.getByRole("table", { name: "Statement fetch schedules" })).toHaveTextContent("alpaca-daily");
   });
+});
+
+
+function ImportLocationProbe() {
+  const location = useLocation();
+  return <output aria-label="Import URL">{location.search}{location.hash}</output>;
+}
+
+it("shares source mode while preserving scope and the current anchor", async () => {
+  const user = userEvent.setup();
+  renderWithRouter(<><StatementImportPanel services={makeServices()} fetchServices={makeFetchServices()} /><ImportLocationProbe /></>, {
+    initialEntries: ["/accounting/statement-import?fundAccountId=FUND-A#review"]
+  });
+  await user.click(screen.getByRole("tab", { name: "Scheduled fetch" }));
+  expect(screen.getByLabelText("Import URL")).toHaveTextContent("fundAccountId=FUND-A&sourceMode=scheduled#review");
+  await user.click(screen.getByRole("tab", { name: "File upload" }));
+  expect(screen.getByLabelText("Import URL")).toHaveTextContent("?fundAccountId=FUND-A#review");
 });

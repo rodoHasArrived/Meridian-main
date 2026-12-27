@@ -10,9 +10,9 @@ Use $meridian-simulated-user-panel in design_partner mode with this manifest:
   "schema_version": "2026-07-19",
   "mode": "design_partner",
   "artifact_type": "roadmap-review",
-  "artifact_paths": ["docs/plans/example-roadmap-item.md"],
+  "artifact_paths": ["docs/product/plans/example-roadmap-item.md"],
   "artifact_evidence": [
-    {"path": "docs/plans/example-roadmap-item.md", "kind": "roadmap", "status": "supplied"}
+    {"path": "docs/product/plans/example-roadmap-item.md", "kind": "roadmap", "status": "supplied"}
   ],
   "artifact_freshness": "unknown",
   "persona_set": {"panel": "core-finance", "required_roles": ["CIO"]},

@@ -33,7 +33,11 @@ export async function getAssetAccountingDraftCapabilities(scope: AssetWorkflowSc
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).map(value => value.toString(16).padStart(2, "0")).join("");
     if (digest !== approval.contentHashSha256.toLowerCase()) throw new Error("Retained approval receipt bytes do not match their digest.");
     const decision = JSON.parse(new TextDecoder().decode(bytes)) as AssetApprovalDecision;
-    if (decision.protocolVersion !== 1 || decision.decision !== "Approve" || !assetCommandMatchesScope(decision, scope)
+    const resultBound = decision.protocolVersion === 2 && !!result.candidateResultFingerprint
+      && /^[a-f0-9]{64}$/i.test(result.candidateResultFingerprint)
+      && decision.candidateResultFingerprint === result.candidateResultFingerprint;
+    const legacy = decision.protocolVersion === 1 && decision.candidateResultFingerprint == null && result.candidateResultFingerprint == null;
+    if ((!resultBound && !legacy) || decision.decision !== "Approve" || !assetCommandMatchesScope(decision, scope)
       || !sameId(decision.periodId, scope.periodId) || (scope.accountingBasis && decision.accountingBasis !== scope.accountingBasis)
       || decision.approvalId !== approval.approvalId || decision.actor !== approval.approver || decision.subjectId !== approval.subjectId
       || decision.candidateFingerprint !== result.candidateFingerprint || !decision.eventId || (!Number.isSafeInteger(decision.eventVersion) || decision.eventVersion <= 0)

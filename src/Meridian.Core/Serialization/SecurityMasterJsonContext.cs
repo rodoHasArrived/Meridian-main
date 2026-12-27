@@ -192,6 +192,8 @@ namespace Meridian.Core.Serialization;
 [JsonSerializable(typeof(List<SecurityMasterChangeHistoryItemDto>))]
 [JsonSerializable(typeof(SecurityMasterScheduleSummaryDto))]
 [JsonSerializable(typeof(SecurityMasterScheduleBookDto))]
+[JsonSerializable(typeof(SecurityMasterDeclaredExerciseOutcomeDto))]
+[JsonSerializable(typeof(SecurityMasterScheduleBlockerDto))]
 [JsonSerializable(typeof(SecurityMasterScheduleEventDto))]
 [JsonSerializable(typeof(SecurityMasterScheduleEventDto[]))]
 [JsonSerializable(typeof(List<SecurityMasterScheduleEventDto>))]
@@ -262,6 +264,11 @@ namespace Meridian.Core.Serialization;
 [JsonSerializable(typeof(List<EdgarXbrlFact>))]
 [JsonSerializable(typeof(IssuerFactSnapshot))]
 [JsonSerializable(typeof(EdgarFactsRecord))]
+[JsonSerializable(typeof(EdgarResearchDataset))]
+[JsonSerializable(typeof(EdgarFundamentalRequest))]
+[JsonSerializable(typeof(EdgarFundamentalObservation))]
+[JsonSerializable(typeof(EdgarFundamentalPredicate))]
+[JsonSerializable(typeof(EdgarFundamentalPredicateResult))]
 [JsonSerializable(typeof(EdgarReferenceDataManifest))]
 public partial class SecurityMasterJsonContext : JsonSerializerContext
 {

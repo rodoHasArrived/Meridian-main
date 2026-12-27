@@ -22,7 +22,8 @@ internal static class ProviderRoutingMapper
             Description: config.Description,
             ProductionReady: config.ProductionReady,
             TenantId: config.TenantId,
-            CredentialEnvironment: config.CredentialEnvironment);
+            CredentialEnvironment: config.CredentialEnvironment)
+        { Accounts = config.Accounts };
 
     public static ProviderBindingDto ToDto(ProviderBindingConfig config)
         => new(
@@ -34,7 +35,8 @@ internal static class ProviderRoutingMapper
             Enabled: config.Enabled,
             FailoverConnectionIds: config.FailoverConnectionIds ?? Array.Empty<string>(),
             SafetyModeOverride: config.SafetyModeOverride?.ToString(),
-            Notes: config.Notes);
+            Notes: config.Notes)
+        { ExternalAccountId = ProviderBindingAccounts.Named(config) };
 
     public static ProviderPolicyDto ToDto(ProviderPolicyConfig config)
         => new(
@@ -91,9 +93,11 @@ internal static class ProviderRoutingMapper
             PolicyGate: result.PolicyGate,
             Candidates: result.Candidates.Select(ToDto).ToArray(),
             RankedAlternatives: result.Candidates
-                .Where(c => !string.Equals(c.ConnectionId, selected?.ConnectionId, StringComparison.OrdinalIgnoreCase))
+                .Where(c => !string.Equals(c.ConnectionId, selected?.ConnectionId, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(c.ExternalAccountId, selected?.ExternalAccountId, StringComparison.Ordinal))
                 .Select(ToDto)
-                .ToArray());
+                .ToArray())
+        { SelectedExternalAccountId = selected?.ExternalAccountId };
     }
 
     public static RoutePreviewCandidateDto ToDto(ProviderRouteDecision decision)
@@ -111,7 +115,8 @@ internal static class ProviderRoutingMapper
             LatencyScore: decision.LatencyScore,
             DataQualityScore: decision.DataQualityScore,
             CoverageScore: decision.CoverageScore,
-            PolicyGateScore: decision.PolicyGateScore);
+            PolicyGateScore: decision.PolicyGateScore)
+        { ExternalAccountId = decision.ExternalAccountId };
 
     public static ProviderRouteContext ToRouteContext(RoutePreviewRequest request)
         => new(
@@ -176,9 +181,32 @@ internal static class ProviderRoutingMapper
                 AccountId = scope.AccountId
             };
 
+    /// <summary>
+    /// Parses an optional enum field. A blank value takes <paramref name="fallback"/>; any other value
+    /// must name a defined member. Unrecognised or numeric strings are rejected rather than silently
+    /// mapped to the fallback, which is often the most permissive value.
+    /// </summary>
     public static TEnum ParseEnum<TEnum>(string? value, TEnum fallback)
         where TEnum : struct, Enum
-        => Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) ? parsed : fallback;
+        => string.IsNullOrWhiteSpace(value) ? fallback : ParseRequiredEnum<TEnum>(value);
+
+    /// <summary>Parses a required enum field by member name only.</summary>
+    public static TEnum ParseRequiredEnum<TEnum>(string? value)
+        where TEnum : struct, Enum
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed) ||
+            !char.IsAsciiLetter(trimmed[0]) ||
+            !Enum.TryParse<TEnum>(trimmed, ignoreCase: true, out var parsed) ||
+            !Enum.IsDefined(parsed))
+        {
+            throw new ArgumentException(
+                $"'{value}' is not a valid {typeof(TEnum).Name}. Expected one of: {string.Join(", ", Enum.GetNames<TEnum>())}.",
+                nameof(value));
+        }
+
+        return parsed;
+    }
 }
 
 internal static class ProviderRoutingConfigExtensions
@@ -204,7 +232,8 @@ internal static class ProviderRoutingConfigExtensions
                 Enabled: source.Enabled,
                 Description: source.Description,
                 Tags: source.Tags,
-                ProductionReady: true));
+                // Legacy data-source entries were never certified against the vendor.
+                ProductionReady: false));
         }
 
         return connections;

@@ -16,7 +16,7 @@ namespace Meridian.Tests.SecurityMaster;
 /// tax-lot basis adjustments.
 /// </summary>
 [Trait("Category", "Unit")]
-public sealed class SecurityMasterCostBasisAdjustmentServiceTests
+public sealed partial class SecurityMasterCostBasisAdjustmentServiceTests
 {
     private static readonly Guid SecurityId = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
     private const string Ticker = "ACME";
@@ -108,6 +108,24 @@ public sealed class SecurityMasterCostBasisAdjustmentServiceTests
     }
 
     [Fact]
+    public async Task BuildAdjustmentsAsync_ReturnOfCapital_LeavesCommitmentMeasuredLotsUnadjusted()
+    {
+        var queryService = QueryServiceWith(actions: [Action("ReturnOfCapital", new DateOnly(2024, 3, 1), dividendPerShare: 0.40m)]);
+        var service = BuildService(queryService);
+        var shareLot = new LedgerTaxLot("lot-shares", new DateOnly(2024, 1, 1), 10m, 50m, SecurityId) { UnitKind = SecurityLotUnitKind.Shares, Multiplier = 1m };
+        var commitmentLot = new LedgerTaxLot("lot-commitment", new DateOnly(2024, 1, 1), 1_000_000m, 1m, SecurityId) { UnitKind = SecurityLotUnitKind.Commitment, Multiplier = 1m };
+
+        var adjustments = await service.BuildAdjustmentsAsync(SecurityId, Lots(shareLot, commitmentLot), new DateOnly(2025, 1, 1));
+
+        // A per-unit rate has no reading on a commitment amount, so only the share lot is relieved.
+        adjustments.Should().ContainSingle();
+        adjustments[0].Kind.Should().Be(LedgerTaxLotBasisAdjustmentKind.ReturnOfCapital);
+        adjustments[0].LotId.Should().Be("lot-shares");
+        LedgerTaxLotBasisAdjuster.Apply(Lots(shareLot, commitmentLot), adjustments)
+            .Single(lot => lot.LotId == "lot-commitment").UnitCost.Should().Be(1m);
+    }
+
+    [Fact]
     public async Task BuildAdjustmentsAsync_CancelledCorporateAction_IsExcluded()
     {
         var queryService = QueryServiceWith(actions:
@@ -141,7 +159,7 @@ public sealed class SecurityMasterCostBasisAdjustmentServiceTests
         var service = BuildService(queryService);
 
         var adjustments = await service.BuildAdjustmentsAsync(
-            SecurityId, Lots(new LedgerTaxLot("lot-a", new DateOnly(2024, 1, 1), 100m, 100m, SecurityId) { UnitKind = SecurityLotUnitKind.Shares, Multiplier = 1m }), new DateOnly(2025, 1, 1));
+            SecurityId, Lots(new LedgerTaxLot("lot-a", new DateOnly(2024, 1, 1), 100m, 100m, SecurityId) { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m }), new DateOnly(2025, 1, 1));
 
         adjustments.Should().ContainSingle();
         adjustments[0].Kind.Should().Be(LedgerTaxLotBasisAdjustmentKind.Factor);
@@ -155,9 +173,49 @@ public sealed class SecurityMasterCostBasisAdjustmentServiceTests
         var service = BuildService(queryService);
 
         var adjustments = await service.BuildAdjustmentsAsync(
-            SecurityId, Lots(new LedgerTaxLot("lot-a", new DateOnly(2024, 1, 1), 100m, 100m, SecurityId) { UnitKind = SecurityLotUnitKind.Shares, Multiplier = 1m }), new DateOnly(2025, 1, 1));
+            SecurityId, Lots(new LedgerTaxLot("lot-a", new DateOnly(2024, 1, 1), 100m, 100m, SecurityId) { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m }), new DateOnly(2025, 1, 1));
 
         adjustments.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BuildAdjustmentsAsync_ScalarFactor_AppliesFromItsEvidenceDateOnly(bool nested)
+    {
+        var factorDate = new DateOnly(2025, 2, 1);
+        object terms = nested
+            ? new { profileFields = new { currentFactor = 0.80m, currentFactorDate = factorDate }, factorDate = "2024-01-01" }
+            : new { currentFactor = 0.80m, factorDate };
+        var service = BuildService(QueryServiceWith(security: Security("MortgageBacked", terms)));
+        var lots = Lots(new LedgerTaxLot("lot", new DateOnly(2024, 1, 1), 100m, 100m, SecurityId)
+        { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m });
+
+        (await service.BuildAdjustmentsAsync(SecurityId, lots, factorDate.AddDays(-1))).Should().BeEmpty();
+        var adjustment = (await service.BuildAdjustmentsAsync(SecurityId, lots, factorDate)).Should().ContainSingle().Which;
+        adjustment.Reference.Should().Be("current-factor");
+        adjustment.Value.Should().Be(0.80m);
+        (await service.BuildAdjustmentsAsync(SecurityId, lots, factorDate.AddDays(1), priorFactor: 0.80m)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("ACT/bogus")]
+    [InlineData("ACT/ACT ICMA")]
+    [InlineData("BUS/252")]
+    public async Task BuildAdjustmentsAsync_PremiumWithoutComputableDayCount_RefusesApproximation(string? convention)
+    {
+        var service = BuildService(QueryServiceWith(security: Security("Bond", new
+        {
+            maturityDate = "2030-01-01",
+            dayCountConvention = convention
+        })));
+        var lots = Lots(new LedgerTaxLot("lot", new DateOnly(2024, 1, 1), 100m, 110m, SecurityId)
+        { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m });
+
+        var act = () => service.BuildAdjustmentsAsync(SecurityId, lots, new DateOnly(2025, 1, 1));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*day count*");
     }
 
     [Fact]
@@ -178,7 +236,7 @@ public sealed class SecurityMasterCostBasisAdjustmentServiceTests
         var service = BuildService(queryService);
 
         var adjustments = await service.BuildAdjustmentsAsync(
-            SecurityId, Lots(new LedgerTaxLot("lot-a", new DateOnly(2024, 1, 1), 100m, 100m, SecurityId) { UnitKind = SecurityLotUnitKind.Shares, Multiplier = 1m }), new DateOnly(2025, 1, 1));
+            SecurityId, Lots(new LedgerTaxLot("lot-a", new DateOnly(2024, 1, 1), 100m, 100m, SecurityId) { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m }), new DateOnly(2025, 1, 1));
 
         adjustments.Should().ContainSingle();
         adjustments[0].Kind.Should().Be(LedgerTaxLotBasisAdjustmentKind.Factor);
@@ -200,7 +258,7 @@ public sealed class SecurityMasterCostBasisAdjustmentServiceTests
 
         var adjustments = await service.BuildAdjustmentsAsync(
             SecurityId,
-            Lots(new LedgerTaxLot("lot-a", new DateOnly(2025, 1, 1), 10m, 110m, SecurityId) { UnitKind = SecurityLotUnitKind.Shares, Multiplier = 1m }),
+            Lots(new LedgerTaxLot("lot-a", new DateOnly(2025, 1, 1), 10m, 110m, SecurityId) { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m }),
             new DateOnly(2027, 1, 1));
 
         adjustments.Should().ContainSingle(adjustment =>
@@ -220,7 +278,7 @@ public sealed class SecurityMasterCostBasisAdjustmentServiceTests
 
         // Lot bought at 110 (10-point premium), 5 of 10 years elapsed -> half the premium amortized.
         var adjustments = await service.BuildAdjustmentsAsync(
-            SecurityId, Lots(new LedgerTaxLot("lot-a", new DateOnly(2020, 1, 1), 100m, 110m, SecurityId) { UnitKind = SecurityLotUnitKind.Shares, Multiplier = 1m }), new DateOnly(2025, 1, 1));
+            SecurityId, Lots(new LedgerTaxLot("lot-a", new DateOnly(2020, 1, 1), 100m, 110m, SecurityId) { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m }), new DateOnly(2025, 1, 1));
 
         adjustments.Should().ContainSingle();
         adjustments[0].Kind.Should().Be(LedgerTaxLotBasisAdjustmentKind.Amortization);
@@ -246,7 +304,7 @@ public sealed class SecurityMasterCostBasisAdjustmentServiceTests
         var queryService = QueryServiceWith(actions: [Action("StockSplit", new DateOnly(2024, 6, 1), splitRatio: 2m)]);
         var service = BuildService(queryService);
 
-        var account = LedgerAccounts.Securities(Ticker, "broker-1");
+        var account = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved(Ticker), "broker-1");
         var baseInput = new LedgerTaxLotReliefInput(
             account,
             new DateOnly(2025, 1, 1),
@@ -270,7 +328,7 @@ public sealed class SecurityMasterCostBasisAdjustmentServiceTests
         var queryService = QueryServiceWith();
         var service = BuildService(queryService);
 
-        var account = LedgerAccounts.Securities(Ticker, "broker-1");
+        var account = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved(Ticker), "broker-1");
         var baseInput = new LedgerTaxLotReliefInput(
             account,
             new DateOnly(2025, 1, 1),

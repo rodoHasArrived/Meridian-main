@@ -2,6 +2,13 @@ using Meridian.Contracts.FundStructure;
 
 namespace Meridian.PortfolioRecords.FundAccounts;
 
+/// <summary>Two or more retained batches claim the same highest revision for a statement.</summary>
+public sealed record BankStatementConflict(DateOnly StatementDate, int Revision, IReadOnlyList<Guid> BatchIds);
+
+/// <summary>Selected bank activity and the latest date evidenced by a booking or complete statement.</summary>
+public sealed record BankBookingSelection(
+    IReadOnlyList<BankStatementLineDto> Lines, DateOnly? ObservedThrough, int ExcludedLineCount);
+
 /// <summary>Selects a statement closing balance from retained source authority, never receipt order or row IDs.</summary>
 public static class BankStatementClosingBalanceAuthority
 {
@@ -32,8 +39,53 @@ public static class BankStatementClosingBalanceAuthority
     /// </summary>
     public static IReadOnlyList<BankStatementLineDto>? SelectAuthoritativeLines(
         IEnumerable<BankStatementLineDto> lines, string? currency = null, DateOnly? fromValueDate = null, DateOnly? throughValueDate = null)
+        => SelectLines(lines, line => (currency is null || string.Equals(line.Currency, currency, StringComparison.OrdinalIgnoreCase))
+            && (fromValueDate is null || line.ValueDate >= fromValueDate)
+            && (throughValueDate is null || line.ValueDate <= throughValueDate), out _, default);
+
+    /// <summary>
+    /// Selects one account's movements by booking date. Supply the full history so a replacement
+    /// that moved a row outside the window still supersedes the original. A conflict affecting
+    /// the window withholds the result, including otherwise usable feed rows.
+    /// </summary>
+    public static BankBookingSelection? SelectBookedLines(
+        IReadOnlyList<BankStatementLineDto> lines, DateOnly from, DateOnly through,
+        out BankStatementConflict? conflict, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(from, through);
+        bool InWindow(BankStatementLineDto line) => line.TransactionDate >= from && line.TransactionDate <= through;
+
+        // Feed rows cannot supersede one another. Limit them early, but retain whole statements.
+        // Compare currency as the transfer matcher does, without rewriting the retained rows.
+        var candidates = lines.Where(line => line.IsTransactionFeed != true || InWindow(line))
+            .Select(static line => line.Currency is { } code && code.Trim() != code
+                ? line with { Currency = code.Trim() }
+                : line);
+        // A complete statement can cover the window even if its only booking is earlier.
+        // Feed delivery dates and legacy value dates cannot establish that coverage.
+        var selected = SelectLines(candidates, line => InWindow(line) ||
+            (line.IsTransactionFeed != true && line.TransactionDate < from && line.StatementAsOfDate >= from),
+            out conflict, ct);
+        if (selected is null)
+            return null;
+
+        var booked = selected.Where(InWindow).ToArray();
+        var latestBooking = booked.Max(static line => (DateOnly?)line.TransactionDate);
+        var latestStatement = selected.Where(static line => line.IsTransactionFeed != true)
+            .Max(static line => line.StatementAsOfDate);
+        var observedThrough = latestBooking is null || latestStatement > latestBooking ? latestStatement : latestBooking;
+        return new(booked, observedThrough, lines.Count(InWindow) - booked.Length);
+    }
+
+    private static IReadOnlyList<BankStatementLineDto>? SelectLines(
+        IEnumerable<BankStatementLineDto> lines, Func<BankStatementLineDto, bool> relevantLine,
+        out BankStatementConflict? conflict, CancellationToken ct)
+    {
+        conflict = null;
         var all = lines.ToArray();
+        var feeds = all.Where(static line => line.IsTransactionFeed == true).ToArray();
+        var relevantFeeds = feeds.Where(relevantLine).ToArray();
         var selected = new List<BankStatementLineDto>();
         // A complete statement lists every transaction from its earliest one through its header date, so
         // it supersedes the feed deltas posted in that span: a monthly statement dated the 31st contains the
@@ -43,6 +95,7 @@ public static class BankStatementClosingBalanceAuthority
         foreach (var group in all.Where(static line => line.IsTransactionFeed != true)
                      .GroupBy(static line => (line.AccountId, line.StatementDate)))
         {
+            ct.ThrowIfCancellationRequested();
             var revision = group.Max(static line => line.StatementRevision ?? 0);
             var candidates = group.Where(line => (line.StatementRevision ?? 0) == revision).ToArray();
             // Each possible batch establishes coverage only for currencies it actually retains.
@@ -52,24 +105,26 @@ public static class BankStatementClosingBalanceAuthority
                     From: batch.Min(static line => line.TransactionDate) < group.Key.StatementDate
                         ? batch.Min(static line => line.TransactionDate) : group.Key.StatementDate,
                     Through: group.Key.StatementDate)).ToArray();
-            var relevant = candidates.Any(line => MatchesCurrency(line.Currency) && InWindow(line.ValueDate))
-                || all.Any(line => line.IsTransactionFeed == true && MatchesCurrency(line.Currency)
-                    && InWindow(line.ValueDate) && possibleSpans.Any(span => Covers(span, line)));
+            var relevant = candidates.Any(relevantLine)
+                || relevantFeeds.Any(line => possibleSpans.Any(span => Covers(span, line)));
             if (!relevant)
                 continue;
-            if (candidates.Select(static line => line.BatchId).Distinct().Count() != 1)
-                return null;
+            var batches = candidates.Select(static line => line.BatchId).Distinct().ToArray();
+            if (batches.Length != 1)
+            {
+                if (conflict is null || group.Key.StatementDate > conflict.StatementDate)
+                    conflict = new(group.Key.StatementDate, revision, batches.Order().ToArray());
+                continue;
+            }
             selected.AddRange(candidates);
             covered.AddRange(possibleSpans);
         }
         // Feed deliveries are deltas, and each transaction is retained once by its line identity.
-        selected.AddRange(all.Where(static line => line.IsTransactionFeed == true)
-            .Where(line => !covered.Any(span => Covers(span, line))));
+        if (conflict is not null)
+            return null;
+        selected.AddRange(feeds.Where(line => !covered.Any(span => Covers(span, line))));
         return selected;
 
-        bool MatchesCurrency(string value) => currency is null || string.Equals(value, currency, StringComparison.OrdinalIgnoreCase);
-        bool InWindow(DateOnly value) => (fromValueDate is null || value >= fromValueDate)
-            && (throughValueDate is null || value <= throughValueDate);
         static bool Covers((Guid AccountId, string Currency, DateOnly From, DateOnly Through) span, BankStatementLineDto line) =>
             span.AccountId == line.AccountId && string.Equals(span.Currency, line.Currency, StringComparison.OrdinalIgnoreCase)
             && line.TransactionDate >= span.From && line.TransactionDate <= span.Through;

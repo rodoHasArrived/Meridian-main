@@ -24,6 +24,7 @@ using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.ProviderSdk.AccountingSystem;
 using Meridian.Reporting;
 using Meridian.Ui.Services.Services.Accounting;
+using Meridian.Ui.Services.Services.Margin;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
@@ -91,6 +92,9 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
         services.AddSingleton<CashFinancingReadService>();
         services.AddSingleton<IWorkstationReconciliationApiClient, WorkstationReconciliationApiClient>();
         services.AddSingleton<IWorkstationSecurityMasterApiClient, WorkstationSecurityMasterApiClient>();
+        // Security Master review inbox, held amendments and exception queue: the browser's shared routes.
+        services.AddSingleton<Meridian.Ui.Services.Services.SecurityMaster.ISecurityMasterReviewQueueApiClient,
+            Meridian.Ui.Services.Services.SecurityMaster.SecurityMasterReviewQueueApiClient>();
         services.AddSingleton<IWorkstationContractualCashFlowApiClient, WorkstationContractualCashFlowApiClient>();
         // Operator accounting-configuration traffic goes through the server's governed HTTP
         // surface (audit finding P8) so the server stays the single writer and stamps the
@@ -98,6 +102,12 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
         // background workers that have not yet migrated.
         services.AddSingleton<IWorkstationAccountingApiClient, WorkstationAccountingApiClient>();
         services.AddSingleton<IWorkstationAccountingCloseApiClient, WorkstationAccountingCloseApiClient>();
+        services.AddSingleton<IWorkstationEntityConsolidationApiClient, WorkstationEntityConsolidationApiClient>();
+        services.AddSingleton<IWorkstationFiscalYearCloseApiClient, WorkstationFiscalYearCloseApiClient>();
+        services.AddSingleton<IWorkstationManualJournalApiClient, WorkstationManualJournalApiClient>();
+        services.AddSingleton<IWorkstationIntercompanyAgreementApiClient, WorkstationIntercompanyAgreementApiClient>();
+        // Shadow-mode onboarding (W11-SHADOW-001) uses the browser's shared onboarding routes; no desktop-local state.
+        services.AddSingleton<IWorkstationOnboardingApiClient, WorkstationOnboardingApiClient>();
         // Audit-chain verification (W9-GOV-008) is read-only and AdminMaintenance-gated server side.
         services.AddSingleton<IAccountingAuditIntegrityApiClient, AccountingAuditIntegrityApiClient>();
         services.AddSingleton<IFactorPaydownApiClient, FactorPaydownApiClient>();
@@ -112,6 +122,7 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
         services.AddSingleton<ILedgerReportsApiClient, LedgerReportsApiClient>();
         services.AddSingleton<IFundReconciliationWorkbenchService, FundReconciliationWorkbenchService>();
         services.AddSingleton<IStatementReconciliationWorkbenchService, StatementReconciliationWorkbenchService>();
+        services.AddSingleton<StatementActionsApiClient>();
         services.TryAddSingleton<AccountingPostingService>();
         services.TryAddSingleton<TrialBalanceProjectionService>();
         services.TryAddSingleton<MonthEndCloseStateMachine>();
@@ -131,6 +142,11 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
             sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingActionAuditStore auditStore
                 ? auditStore
                 : sp.GetRequiredService<FileAccountingConfigurationStore>());
+        // Activated configuration revisions live beside the workspace they retain.
+        services.TryAddSingleton<IAccountingConfigurationRevisionStore>(sp =>
+            sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingConfigurationRevisionStore revisionStore
+                ? revisionStore
+                : sp.GetRequiredService<FileAccountingConfigurationStore>());
         services.TryAddSingleton<IAccountingConfigurationService, AccountingConfigurationService>();
         services.TryAddSingleton<IManualJournalEntryDraftStore>(sp =>
             new FileManualJournalEntryDraftStore(
@@ -149,7 +165,8 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
             new DailyValuationPositionService(
                 sp.GetService<IPositionSnapshotStore>(),
                 sp.GetService<ICanonicalSymbolRegistry>(),
-                sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>()));
+                sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+                sp.GetService<ILedgerJournalStore>()));
         services.TryAddSingleton<FileAutomatedJournalScheduleStore>(sp =>
             new FileAutomatedJournalScheduleStore(
                 Path.Combine(ResolveAccountingDataDirectory(sp), "monthly-automated-journal-schedules.json")));
@@ -205,13 +222,19 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 providerRegistry is null || journalStore is null
                     ? null
                     : new DailyMarkToMarketService(
-                        new RegisteredHistoricalCloseMarkPriceSource(providerRegistry),
-                        new LedgerMarkToMarketCarryingValueSource(journalStore)),
+                        CrossCheckedMarkPriceSource.ForRegistry(providerRegistry),
+                        new LedgerMarkToMarketCarryingValueSource(
+                            journalStore, sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())),
                 sp.GetRequiredService<DailyValuationPositionService>(),
                 sp.GetRequiredService<AutomatedJournalEvidencePolicy>(),
                 sp.GetService<IAutomatedJournalCapitalAccountReconciliationResolver>(),
                 sp.GetRequiredService<TimeProvider>(),
-                sp.GetService<IManualJournalEntryWorkbenchService>());
+                sp.GetService<IManualJournalEntryWorkbenchService>(),
+                ledgerJournalStore: journalStore,
+                dividendSettlementProducer: securityMaster is null
+                    ? null
+                    : new DividendSettlementEventProducer(
+                        sp.GetRequiredService<IManualJournalEntryDraftStore>(), securityMaster));
         });
         services.TryAddSingleton<IAccountingClosePostingWorkbench>(sp =>
             new AccountingClosePostingWorkbenchBridge(
@@ -254,7 +277,9 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<ILedgerJournalStore>(),
                 sp.GetService<IOperationsContinuityTransactionalCommitStore>(),
                 sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
-                closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>()));
+                closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>(),
+                // Desktop chart configuration is saved without a tenant scope, so none is resolved here.
+                configurationService: sp.GetService<IAccountingConfigurationService>()));
         services.TryAddSingleton<IOperationsCloseCalendarService, OperationsCloseCalendarService>();
         services.TryAddSingleton<IAccountingCloseManagementService, AccountingCloseManagementService>();
         services.TryAddSingleton<IPrivateCapitalCloseCockpitService>(sp =>
@@ -262,14 +287,20 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<IManualJournalEntryWorkbenchService>(),
                 sp.GetService<IOperationsContinuityWorkflowService>(),
                 sp.GetService<IDailyValuationScheduleStatusSource>(),
-                sp.GetService<IAutomatedJournalScheduleStatusSource>()));
+                sp.GetService<IAutomatedJournalScheduleStatusSource>(),
+                sp.GetService<IRecurringJournalQueueSource>()));
         services.TryAddSingleton<ICloseReadinessSubjectSource, CloseReadinessSubjectSource>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFinancialCloseContributor, LedgerPeriodCloseControl>());
         services.TryAddSingleton<IWorkstationTenantContextAccessor, DesktopWorkstationTenantContextAccessor>();
         services.TryAddSingleton<IOperationsReportPackAuthority, OperationsReportPackAuthority>();
         services.TryAddSingleton<IClosePublicationReadinessGuard>(sp => new ClosePublicationReadinessGuard(
             () => sp.GetService<IFinancialOperationsCommandCenterReadService>(),
             sp.GetService<IWorkstationTenantContextAccessor>(),
-            () => sp.GetService<IOperationsReportPackAuthority>()));
+            () => sp.GetService<IOperationsReportPackAuthority>(),
+            () => sp.GetService<IBookOfRecordGuard>()));
+        // Close readiness requires a retained source-coverage decision; without this reader every
+        // desktop close reported source coverage as undeclared and stayed blocked.
+        services.AddDesktopSourceCoverage(DesktopSourceCoverageRegistration.ResolveConfiguredDataRoot);
         services.TryAddSingleton<IFinancialOperationsCommandCenterReadService>(sp =>
             new FinancialOperationsCommandCenterReadService(
                 sp.GetRequiredService<IOperationsContinuityWorkflowService>(),
@@ -277,11 +308,15 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<IPrivateCapitalCloseCockpitService>(),
                 sp.GetService<ILedgerBookService>(),
                 sp.GetService<IAccountingCloseManagementService>(),
-                sp.GetService<ICloseReadinessSubjectSource>()));
+                sp.GetService<ICloseReadinessSubjectSource>(),
+                coverage: sp.GetService<Meridian.FinancialOperations.Reconciliation.ISourceCoverageReader>(),
+                financialChecks: sp.GetServices<IFinancialCloseContributor>()));
         services.TryAddSingleton<IAccountingPolicyService, AccountingPolicyService>();
         services.TryAddSingleton<IAccountingBasisProjectionService, AccountingBasisProjectionService>();
         services.TryAddSingleton<IAccountingJournalDraftService, AccountingJournalDraftService>();
         services.TryAddSingleton<IFactorPaydownProjectionService, FactorPaydownProjectionService>();
+        services.TryAddSingleton(sp => PostingRuleActivationOptions.Parse(
+            sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?[PostingRuleActivationOptions.ConfigurationKey]));
         services.TryAddSingleton<IAccountingPostingCandidateService, AccountingPostingCandidateService>();
         services.TryAddSingleton<IAccountingPostingCandidateWriteBuilder, AccountingPostingCandidateService>();
         services.TryAddSingleton<IAccountingPostingCandidateAuthorityBuilder>(sp =>
@@ -306,7 +341,8 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<ILedgerJournalStore>(),
                 sp.GetService<IAtomicTaxLotJournalStore>(),
                 sp.GetService<IAssetAccountingEventProjectionStore>(),
-                sp.GetRequiredService<IAccountingPostingCandidateAuthorityBuilder>()));
+                sp.GetRequiredService<IAccountingPostingCandidateAuthorityBuilder>(),
+                activationOptions: sp.GetRequiredService<PostingRuleActivationOptions>()));
         services.TryAddSingleton<IAccountingBasisProjectionSetService, AccountingBasisProjectionSetService>();
         services.TryAddSingleton<IAccountingMigrationRunArtifactStore>(sp =>
             new FileAccountingMigrationRunArtifactStore(
@@ -335,14 +371,24 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, QuickBooksFixtureAccountingProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, XeroFixtureAccountingProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider, NetSuiteFixtureAccountingProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAccountingSystemProvider,
+            Meridian.FinancialOperations.AccountingSystem.TrialBalanceExchange.TrialBalanceFileAccountingProvider>());
+        // Imports, mapping profiles and certified export packages survive a restart.
+        services.TryAddSingleton(sp => new AccountingSystemIntegrationStateStore(
+            Path.Combine(ResolveAccountingDataDirectory(sp), "external-gl")));
         services.TryAddSingleton<AccountingSystemIntegrationService>();
         services.TryAddSingleton<AccountingProductionReadinessService>();
         services.AddTransient<AccountingConfigureViewModel>();
         services.AddTransient<AccountingConfigurePage>();
+        services.AddTransient<FiscalYearCloseViewModel>();
+        services.AddTransient<BookFxSettlementViewModel>();
+        services.AddTransient<PrivateCapitalUnitRegisterViewModel>();
         services.AddTransient(sp => new AccountingCloseViewModel(
             sp.GetRequiredService<IAccountingProjectionQueryService>(),
             sp.GetRequiredService<IWorkstationAccountingCloseApiClient>(),
-            sp.GetService<DesktopAuthenticationSession>()));
+            sp.GetService<DesktopAuthenticationSession>(),
+            sp.GetRequiredService<FiscalYearCloseViewModel>(),
+            sp.GetRequiredService<BookFxSettlementViewModel>()));
         services.AddTransient<AccountingClosePage>();
         services.AddTransient<FundStructureSetupViewModel>();
         services.AddTransient<FundAccountsViewModel>();
@@ -358,6 +404,12 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
         services.AddTransient(static sp => new PostedLedgerViewModel(
             sp.GetService<ILedgerReportsApiClient>()));
         services.AddTransient<PostedLedgerPage>();
+        // Margin control reads and certifies over the shared workstation routes; the view model
+        // tolerates a missing client by saying so instead of rendering an empty book of accounts.
+        services.AddSingleton<IWorkstationMarginControlApiClient, WorkstationMarginControlApiClient>();
+        services.AddTransient(static sp => new MarginControlViewModel(
+            sp.GetService<IWorkstationMarginControlApiClient>()));
+        services.AddTransient<MarginControlPage>();
     }
 
     public IReadOnlyList<ShellPageDescriptor> DescribePages() => Capability.Pages;
@@ -371,8 +423,7 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
         {
             try
             {
-                var config = Task.Run(() => configService.LoadConfigAsync()).GetAwaiter().GetResult();
-                return Path.Combine(configService.ResolveDataRoot(config), "workstation", "accounting");
+                return Path.Combine(configService.ConfiguredDataRoot, "workstation", "accounting");
             }
             catch (Exception ex)
             {

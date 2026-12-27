@@ -14,9 +14,9 @@ using Meridian.Ui.Shared.Evidence;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using System.Net;
 using System.Net.Http.Json;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -151,6 +151,57 @@ public sealed class AccountCashForecastEvidenceAdapterTests : IDisposable
         await action.Should().ThrowAsync<AccountCashForecastSourceAuthorityException>();
     }
 
+    [Fact]
+    public async Task NativeOpeningBalance_IsVerifiedAgainstExactRetainedBytes()
+    {
+        var request = await ValidRequestAsync();
+        var opening = request.OpeningCash!;
+        var native = request with
+        {
+            OpeningCash = null,
+            ClosingCash = null,
+            Flows = [],
+            FxConversions = [],
+            CalculationVersion = "account-cash-forecast-v2",
+            NativeOpeningBalances = [opening]
+        };
+        await Adapter().VerifyAsync(native);
+        var tampered = native with { NativeOpeningBalances = [opening with { Amount = opening.Amount + 1m }] };
+        await FluentActions.Invoking(() => Adapter().VerifyAsync(tampered))
+            .Should().ThrowAsync<AccountCashForecastSourceAuthorityException>();
+    }
+
+    [Fact]
+    public async Task Deductions_RequireVersionTwoSourceWithExactAllocationEconomics()
+    {
+        var request = await ValidRequestAsync();
+        var source = new AccountCashForecastSourceDocument(2, "allocation", "bank", "deduction-1", 1,
+            _scope.AccountId, _scope.BookId, _date, AccountCashEvidenceRole.Observation,
+            Allocation: new("allocation-1", "coupon-1", "coupon-1.actual.v1", 8m, 10m, 1m, 1m));
+        var evidence = await RetainAsync(source);
+        var allocation = new AccountCashPaymentAllocationDto("allocation-1", "coupon-1", "coupon-1.actual.v1", 8m, 10m, 1m, 1m, evidence);
+        request = request with { PaymentAllocations = [allocation], CalculationVersion = "account-cash-forecast-v2" };
+        await Adapter().VerifyAsync(request);
+        await FluentActions.Invoking(() => Adapter().VerifyAsync(request with
+        { PaymentAllocations = [allocation with { WithholdingTax = 2m }] }))
+            .Should().ThrowAsync<AccountCashForecastSourceAuthorityException>();
+    }
+
+    [Fact]
+    public async Task RevisedReceiptDate_CannotReuseAnUnrelatedReviewedDate()
+    {
+        var request = await ValidRequestAsync();
+        var source = new AccountCashForecastSourceDocument(2, "receiptRevision", "custodian", "reschedule-1", 1,
+            _scope.AccountId, _scope.BookId, _date, AccountCashEvidenceRole.Observation,
+            ReceiptRevision: new("coupon-1", _date.AddDays(2)));
+        var evidence = await RetainAsync(source);
+        request = request with { ReceiptRevisions = [new("coupon-1", _date.AddDays(2), evidence)] };
+        await Adapter().VerifyAsync(request);
+        await FluentActions.Invoking(() => Adapter().VerifyAsync(request with
+        { ReceiptRevisions = [new("coupon-1", _date.AddDays(3), evidence)] }))
+            .Should().ThrowAsync<AccountCashForecastSourceAuthorityException>();
+    }
+
     internal async Task<AccountCashForecastRequestDto> ValidRequestAsync()
     {
         var opening = BalanceSource("opening", 100m);
@@ -229,13 +280,13 @@ public sealed partial class WorkstationEndpointsTests
         var store = new FileAccountCashForecastStore(source.Root);
         await store.InitializeAsync();
         var service = new AccountCashForecastService(store);
-        var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        books.Setup(item => item.GetBookAsync(bookId, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerBookDto(
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(
             bookId, "source-fund", accountId, FundStructureNodeKindDto.Account, "Reviewed source account", "USD",
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(books.Object);
+            services.AddSingleton(books);
             services.AddSingleton<IEvidenceArtifactStore>(source.Store());
             services.AddSingleton<IAccountCashForecastService>(service);
         }, currentUserPermissions: UserPermission.ManageLedgerReports, currentUserTenantId: request.Scope.TenantId,

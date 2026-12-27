@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -8,6 +9,10 @@ SETUP_SCRIPT = REPO_ROOT / "scripts" / "ai" / "setup-ai-agent.sh"
 FSHARP_TEST_PROJECT = REPO_ROOT / "tests" / "Meridian.FSharp.Tests" / "Meridian.FSharp.Tests.fsproj"
 CENTRAL_PACKAGES = REPO_ROOT / "Directory.Packages.props"
 DOCS_MAKEFILE = REPO_ROOT / "make" / "docs.mk"
+AI_MAKEFILE = REPO_ROOT / "make" / "ai.mk"
+GENERAL_SETUP_SCRIPT = REPO_ROOT / "scripts" / "ai" / "setup.sh"
+REPO_UPDATER = REPO_ROOT / "build" / "scripts" / "ai-repo-updater.py"
+SUGGESTED_SCRIPT = re.compile(r"\bbash (scripts/ai/[A-Za-z0-9_.-]+\.sh)\b")
 
 
 class MaintenanceFullWorkflowTests(unittest.TestCase):
@@ -82,6 +87,27 @@ class MaintenanceFullWorkflowTests(unittest.TestCase):
         self.assertIn("for candidate in \"$dotnet_dir\" \"$parent_dir\" \"$HOME/.dotnet\"", self.setup_script)
         self.assertIn('export DOTNET_ROOT="$dotnet_root"', self.setup_script)
         self.assertIn('export DOTNET_ROOT_X64="$dotnet_root"', self.setup_script)
+
+
+
+class MaintenanceEntryPointTests(unittest.TestCase):
+    """The maintenance lanes have one implementation: the two shell scripts that make runs."""
+
+    def test_suggested_ai_scripts_exist(self) -> None:
+        suggested: set[str] = set()
+        for source in (GENERAL_SETUP_SCRIPT, SETUP_SCRIPT, AI_MAKEFILE):
+            suggested.update(SUGGESTED_SCRIPT.findall(source.read_text(encoding="utf-8")))
+
+        self.assertIn("scripts/ai/maintenance-light.sh", suggested)
+        self.assertIn("scripts/ai/maintenance-full.sh", suggested)
+        missing = sorted(path for path in suggested if not (REPO_ROOT / path).is_file())
+        self.assertEqual([], missing, "setup or make suggests scripts that do not exist")
+
+    def test_repo_updater_does_not_reintroduce_a_second_maintenance_lane(self) -> None:
+        updater = REPO_UPDATER.read_text(encoding="utf-8")
+        self.assertNotIn('"maintenance-light"', updater)
+        self.assertNotIn('"maintenance-full"', updater)
+        self.assertFalse((REPO_ROOT / "scripts" / "ai" / "maintenance.sh").exists())
 
 
 if __name__ == "__main__":

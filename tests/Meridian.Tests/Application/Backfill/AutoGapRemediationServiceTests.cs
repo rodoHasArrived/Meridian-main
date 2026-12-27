@@ -578,10 +578,28 @@ public sealed class AutoGapRemediationServiceTests
         item.ReasonCode.Should().Be("CriticalWorkflow");
     }
 
-    [Fact]
-    public async Task RequestDataQualityGapAsync_ReturnsTruthfulExactRequestOutcome()
+    [Theory]
+    [InlineData(true, AutoRemediationOutcome.Completed, ExecutionStatus.Completed)]
+    [InlineData(false, AutoRemediationOutcome.FailedPermanent, ExecutionStatus.Failed)]
+    public async Task RequestDataQualityGapAsync_ReturnsTruthfulExactRequestOutcome(
+        bool success,
+        AutoRemediationOutcome expectedOutcome,
+        ExecutionStatus expectedStatus)
     {
-        var gateway = new FakeGateway();
+        var startedAt = new DateTimeOffset(2026, 7, 10, 14, 0, 0, TimeSpan.Zero);
+        var gateway = new FakeGateway
+        {
+            Handler = _ => new BackfillResult(
+                Success: success,
+                Provider: "polygon",
+                Symbols: ["AAPL"],
+                From: new DateOnly(2026, 7, 10),
+                To: new DateOnly(2026, 7, 10),
+                BarsWritten: success ? 10 : 0,
+                StartedUtc: startedAt,
+                CompletedUtc: startedAt.AddSeconds(2),
+                Error: success ? null : "Provider rejected the request.")
+        };
         var history = new BackfillExecutionHistory();
         using var service = new AutoGapRemediationService(
             gateway,
@@ -607,7 +625,11 @@ public sealed class AutoGapRemediationServiceTests
 
         var result = await service.RequestDataQualityGapAsync(gap, " Polygon ");
 
-        result.Outcome.Should().Be(AutoRemediationOutcome.Completed);
+        result.Outcome.Should().Be(expectedOutcome);
+        var recorded = history.GetRecentExecutions(10).Should().ContainSingle().Which;
+        recorded.Status.Should().Be(expectedStatus);
+        recorded.AutoRemediationLastOutcome.Should().Be(expectedOutcome.ToString());
+        recorded.Statistics.SuccessfulSymbols.Should().Be(success ? 1 : 0);
         result.Provider.Should().Be("polygon");
         result.From.Should().Be(new DateOnly(2026, 07, 10));
         result.To.Should().Be(new DateOnly(2026, 07, 10));

@@ -38,8 +38,15 @@ public static class MaintenanceScheduleEndpoints
             if (schedMgr is null)
                 return Results.Json(new { error = "Schedule manager not available" }, jsonOptions, statusCode: 503);
 
-            var created = await schedMgr.CreateScheduleAsync(schedule, ct);
-            return Results.Json(created, jsonOptions);
+            try
+            {
+                var created = await schedMgr.CreateScheduleAsync(schedule, ct);
+                return Results.Json(created, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
         })
         .WithName("CreateMaintenanceSchedule").RequirePermission(UserPermission.AdminMaintenance)
         .Produces(200)
@@ -108,6 +115,10 @@ public static class MaintenanceScheduleEndpoints
             {
                 var execution = await maintService.TriggerScheduleAsync(id, ct);
                 return Results.Json(execution, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(ex.Message);
             }
             catch (KeyNotFoundException)
             {

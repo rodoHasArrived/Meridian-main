@@ -54,6 +54,17 @@ export const accountingPayload: AccountingScenarioPayload = {
   breakQueue: [
     {
       breakId: "run-42:cash",
+      assignmentOperators: ["analyst.ops", "trading.ops"],
+      ageBand: "2d+",
+      slaState: "Breached",
+      slaDueAt: "2026-01-06T16:00:00Z",
+      version: 1,
+      permittedCommands: [
+        { action: "Resolve", enabled: true, disabledReason: null },
+        { action: "Assign", enabled: true, disabledReason: null },
+        { action: "Waive", enabled: true, disabledReason: null }
+      ],
+      measures: [{ kind: "Value", comparisonBasis: "Statement minus ledger", expected: 120000, actual: 120500, variance: 500, tolerance: 1, unit: "USD" }],
       runId: "run-42",
       strategyName: "Paper Index Mean Reversion",
       category: "AmountMismatch",
@@ -67,7 +78,9 @@ export const accountingPayload: AccountingScenarioPayload = {
       reviewedAt: null,
       resolvedBy: null,
       resolvedAt: null,
-      resolutionNote: null
+      resolutionNote: null,
+      lifecycleState: "Open",
+      evidenceLinks: ["journal:je-cash-1"]
     }
   ],
   cashFlow: {
@@ -89,7 +102,7 @@ export const accountingPayload: AccountingScenarioPayload = {
         {
           approvalId: "close-2026-06-controller-review",
           label: "Controller review of the June close package",
-          status: "Pending review",
+          status: "Submitted",
           owner: "Fund Controller",
           dueAtUtc: "2026-07-13T20:00:00Z",
           changedSummary: "Cash variance evidence and the final trial balance were added.",
@@ -299,7 +312,11 @@ export const accountingPayload: AccountingScenarioPayload = {
         route: "/api/workstation/reporting?consolidationId=cross-fund%3Acompany",
         readinessSummary: "5 source record(s) across 2 fund(s), 1 entity row(s), 3 account(s), and 2 run(s).",
         tags: ["company", "cross-fund", "consolidated"],
-        versionStamp: "cross-fund:20260503200000:funds-2:entities-1:sources-5"
+        versionStamp: "cross-fund:20260503200000:funds-2:entities-1:sources-5",
+        strategyRuns: {
+          runCount: 2, cash: 50000, grossExposure: 60000, netExposure: 58000, longMarketValue: 59000,
+          shortMarketValue: -1000, totalPnl: 9500, shadowNav: 108000
+        }
       },
       {
         consolidationId: "cross-fund:fund:demo-fund",
@@ -325,7 +342,11 @@ export const accountingPayload: AccountingScenarioPayload = {
         route: "/api/workstation/reporting?consolidationId=cross-fund%3Afund%3Ademo-fund",
         readinessSummary: "3 source record(s) across 1 fund(s), 1 entity row(s), 2 account(s), and 1 run(s).",
         tags: ["fund", "cross-fund", "consolidated"],
-        versionStamp: "cross-fund:20260503200000:funds-1:entities-1:sources-3"
+        versionStamp: "cross-fund:20260503200000:funds-1:entities-1:sources-3",
+        strategyRuns: {
+          runCount: 1, cash: 25000, grossExposure: 30000, netExposure: 29000, longMarketValue: 29500,
+          shortMarketValue: -500, totalPnl: 6200, shadowNav: 54000
+        }
       }
     ],
     structuredExports: [

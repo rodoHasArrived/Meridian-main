@@ -1,0 +1,1563 @@
+[
+  {
+    "id": "V01",
+    "project": "TigerBeetle",
+    "component": "Accounting auditor and transfer state-machine model",
+    "upstream_repository": "https://github.com/tigerbeetle/tigerbeetle",
+    "source_locations": [
+      "src/state_machine/auditor.zig",
+      "src/state_machine_tests.zig",
+      "src/clients/dotnet/TigerBeetle/TigerBeetle.csproj",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "aea893f0298328321d57015d84717082358c2d2d",
+    "license": "Apache-2.0",
+    "capability": "Independent account/transfer auditing with separate pending and posted amounts; a durable transfer engine, not investment accounting.",
+    "inspected_api": "AccountingAuditor; two-phase transfer state-machine tests",
+    "meridian_paths": [
+      "src/Meridian.Ledger/Ledger.cs",
+      "tests/Meridian.FSharp.Tests/LedgerReversalPropertyTests.fs"
+    ],
+    "current_gap": "Meridian already validates journals and replay. An external transfer reference can diversify its oracle for pending/post/void behavior; it cannot replace investment lots or policy.",
+    "integration_mechanism": "Optional isolated synthetic transfer oracle or architectural reference to its separately maintained auditor; retain Meridian's ledger.",
+    "dependencies": [
+      "Zig-built TigerBeetle server and native client",
+      "Optional net8.0 .NET client"
+    ],
+    "development_acceleration_estimate": "Estimated 4–8 engineer-weeks for a second durable transfer simulator and auditor; excludes adapting investment accounting.",
+    "correctness_implications": "Use integer atomic units and separate ledger/currency identities. Pending transfer reservations differ from posted balances; arbitrary decimal scale conversion must be explicit.",
+    "user_value": "Cross-check duplicate requests, transfer lifecycle and reconstruction independently.",
+    "implementation_effort_estimate": "Estimated 2–4 engineer-weeks for a bounded worker and multi-currency conformance fixtures.",
+    "maintenance_burden": "Medium/high: pinned server/client pair and protocol migration.",
+    "security_implications": "Keep the test server loopback-only and isolated from production stores; cap account/transfer populations.",
+    "licensing_complexity": "Low for inspected Apache-2.0 files; retain notices and inspect native dependency closure.",
+    "required_validation": [
+      "Duplicate transfer ID cannot apply twice.",
+      "Pending/post/void conservation per currency.",
+      "Kill/restart and compare with independent event-prefix balances."
+    ],
+    "prerequisites": [
+      "Typed synthetic transfer-to-ledger mapping",
+      "Native runtime packaging and availability outcome"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/tigerbeetle/tigerbeetle/blob/aea893f0298328321d57015d84717082358c2d2d/src/state_machine/auditor.zig",
+      "https://github.com/tigerbeetle/tigerbeetle/blob/aea893f0298328321d57015d84717082358c2d2d/src/state_machine_tests.zig",
+      "https://github.com/tigerbeetle/tigerbeetle/blob/aea893f0298328321d57015d84717082358c2d2d/src/clients/dotnet/TigerBeetle/TigerBeetle.csproj",
+      "https://github.com/tigerbeetle/tigerbeetle/blob/aea893f0298328321d57015d84717082358c2d2d/LICENSE",
+      "https://api.github.com/repos/tigerbeetle/tigerbeetle/commits/aea893f0298328321d57015d84717082358c2d2d"
+    ],
+    "inspected_blob_shas": {
+      "src/state_machine/auditor.zig": "9c27e6b1107b1b41241e20627b77e3941c069b66",
+      "src/state_machine_tests.zig": "f2e75607e6b613086a6ec70b0abeb9d093f42b15",
+      "src/clients/dotnet/TigerBeetle/TigerBeetle.csproj": "e0529818801f9d5acad1c84407eccc693bc56e6d",
+      "LICENSE": "f433b1a53f5b830a205fd2df78e2b34974656c7b"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-18T13:21:52Z. GitHub latest non-prerelease endpoint reports 0.18.1 (2026-12-10T16:56:35Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "0.18.1",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V02",
+    "project": "Formance Ledger",
+    "component": "Transaction processor validation and model-test approach",
+    "upstream_repository": "https://github.com/formancehq/ledger",
+    "source_locations": [
+      "internal/domain/validation.go",
+      "internal/domain/processing/processor_transaction_test.go",
+      "go.mod",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "d26078811964bd4a3afbf90679eafeebb0d68c3b",
+    "license": "MIT at inspected v3 development commit; not inferred for other releases",
+    "capability": "Programmable multi-asset transaction validation and ledger processing with explicit source, destination and asset validation.",
+    "inspected_api": "ValidateLedgerName; processor transaction/posting tests",
+    "meridian_paths": [
+      "src/Meridian.Ledger/JournalEntry.cs",
+      "src/Meridian.Ledger/Ledger.cs"
+    ],
+    "current_gap": "Meridian has authoritative journal posting. A separate Formance deployment would duplicate state; its transaction-model approach can inform a synthetic conformance suite.",
+    "integration_mechanism": "Use model and rejection cases as architectural reference; evaluate a later isolated oracle only for a mapped subset.",
+    "dependencies": [
+      "Go 1.27.0 at inspected development head",
+      "Formance invariants and full ledger infrastructure closure"
+    ],
+    "development_acceleration_estimate": "Estimated 3–6 engineer-weeks for a multi-asset reference model, if a narrow executable oracle is justified.",
+    "correctness_implications": "Transfer postings do not encode Meridian accounting classification, dates or authorization. Finite counters, asset identity and rejection-before-write semantics require conformance.",
+    "user_value": "Detect duplicate or mis-scoped transfers and mutation-before-validation defects.",
+    "implementation_effort_estimate": "Estimated 3–5 engineer-weeks for worker protocol and posting semantic mapping.",
+    "maintenance_burden": "High for an additional ledger service; medium for reference-only adoption.",
+    "security_implications": "The inspected development head and latest stable v2 release are distinct; no automatic branch following or public service exposure.",
+    "licensing_complexity": "Low at the inspected MIT revision; pin and re-review exact release and transitives before incorporation.",
+    "required_validation": [
+      "Invalid source/destination/asset must cause zero writes.",
+      "Exhausted identity or log counter must reject before mutation.",
+      "Compare multi-asset conservation with an independent expected table."
+    ],
+    "prerequisites": [
+      "Decide reference-only versus executable oracle",
+      "Pin a supported release and runtime closure"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/formancehq/ledger/blob/d26078811964bd4a3afbf90679eafeebb0d68c3b/internal/domain/validation.go",
+      "https://github.com/formancehq/ledger/blob/d26078811964bd4a3afbf90679eafeebb0d68c3b/internal/domain/processing/processor_transaction_test.go",
+      "https://github.com/formancehq/ledger/blob/d26078811964bd4a3afbf90679eafeebb0d68c3b/go.mod",
+      "https://github.com/formancehq/ledger/blob/d26078811964bd4a3afbf90679eafeebb0d68c3b/LICENSE",
+      "https://api.github.com/repos/formancehq/ledger/commits/d26078811964bd4a3afbf90679eafeebb0d68c3b"
+    ],
+    "inspected_blob_shas": {
+      "internal/domain/validation.go": "df7804b5238f29db7c5451cbdb40a66d597d959b",
+      "internal/domain/processing/processor_transaction_test.go": "ebfde6580579b1bc3e82f67c85fd4348e6028eb6",
+      "go.mod": "4e4e5f7b4da19a66a25a4d7b6356d72e85e0e19e",
+      "LICENSE": "4f864e6f8c4c35ef2e48dc7ed95ea7df2cff9cdf"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-18T16:34:19Z. GitHub latest non-prerelease endpoint reports v2.4.19 (2026-12-03T15:43:36Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v2.4.19",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V03",
+    "project": "Beancount",
+    "component": "Post-transformation validation and balance assertions",
+    "upstream_repository": "https://github.com/beancount/beancount",
+    "source_locations": [
+      "beancount/ops/validation.py",
+      "beancount/ops/balance.py",
+      "beancount/ops/validation_test.py",
+      "pyproject.toml",
+      "COPYING"
+    ],
+    "inspected_version_or_commit": "e57b8473cdfdbaf5924a8f106b1c4264a7e3088a",
+    "license": "GPL-2.0-only",
+    "capability": "Python Decimal-based journal validation, active-account/currency checks, duplicate declarations and asserted balances.",
+    "inspected_api": "validate; validate_check_transaction_balances; validate_currency_constraints; balance.check",
+    "meridian_paths": [
+      "src/Meridian.Ledger/JournalEntry.cs",
+      "tests/Meridian.Tests/Ledger/LedgerIntegrationTests.cs",
+      "build/scripts/verification/ledger-differential.py",
+      "tests/scripts/test_ledger_differential.py"
+    ],
+    "current_gap": "No Beancount adapter was found. Meridian already has an operator-installed Ledger CLI comparator for synthetic USD journals; a second oracle is justified only by independently useful booking/tolerance semantics beyond that existing comparator.",
+    "integration_mechanism": "Optional unmodified local worker after distribution-license review; do not copy GPL validation code into Meridian.",
+    "dependencies": [
+      "Python >=3.10",
+      "Beancount package; native parser build requires Meson and lexer/parser tooling when no wheel is used"
+    ],
+    "development_acceleration_estimate": "Estimated 3–5 engineer-weeks for an independent journal parser, booking checks and balance assertions.",
+    "correctness_implications": "Inferred transaction tolerances and balance-directive tolerances must be set explicitly; default tolerance can conceal a small deliberate discrepancy. Duplicate balance directives are not duplicate-transaction idempotency.",
+    "user_value": "Independently check journal exports and per-account asserted closing balances.",
+    "implementation_effort_estimate": "Estimated 2–3 engineer-weeks plus licensing review for a bounded synthetic journal adapter.",
+    "maintenance_burden": "Medium: Python wheels, booking-rule drift and adapter semantics.",
+    "security_implications": "Generated data only; disable arbitrary user plugins and file includes for a verification worker.",
+    "licensing_complexity": "High: GPL-2.0-only; isolation does not automatically settle distribution/combined-work obligations.",
+    "required_validation": [
+      "Reject a one-cent imbalance under explicit zero tolerance.",
+      "Reject wrong currency and inactive account.",
+      "Assert balances after a duplicate economic event even when journals still balance."
+    ],
+    "prerequisites": [
+      "Explicit legal/distribution review",
+      "Lossless currency/account/date/decimal mapping"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/beancount/beancount/blob/e57b8473cdfdbaf5924a8f106b1c4264a7e3088a/beancount/ops/validation.py",
+      "https://github.com/beancount/beancount/blob/e57b8473cdfdbaf5924a8f106b1c4264a7e3088a/beancount/ops/balance.py",
+      "https://github.com/beancount/beancount/blob/e57b8473cdfdbaf5924a8f106b1c4264a7e3088a/beancount/ops/validation_test.py",
+      "https://github.com/beancount/beancount/blob/e57b8473cdfdbaf5924a8f106b1c4264a7e3088a/pyproject.toml",
+      "https://github.com/beancount/beancount/blob/e57b8473cdfdbaf5924a8f106b1c4264a7e3088a/COPYING",
+      "https://api.github.com/repos/beancount/beancount/commits/e57b8473cdfdbaf5924a8f106b1c4264a7e3088a"
+    ],
+    "inspected_blob_shas": {
+      "beancount/ops/validation.py": "604d3e490598e02ec9f07ecefa0c9656a0697e18",
+      "beancount/ops/balance.py": "33714f7e2d0f236633fb05eb6a2e9c17bd02d204",
+      "beancount/ops/validation_test.py": "e37562db50894d547cbca8b6ac354c750c001594",
+      "pyproject.toml": "e09a7acccffbae6373526a1363611043ce621c38",
+      "COPYING": "ac90a0c5225c330b9fd3d6c33c965ff05b6455e8"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-20T12:42:27Z. No latest-release object returned; do not infer package availability from that endpoint.",
+    "latest_github_release": null,
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V04",
+    "project": "hledger",
+    "component": "Strict journal balancing and multi-commodity reports",
+    "upstream_repository": "https://github.com/hledgerorg/hledger",
+    "source_locations": [
+      "hledger-lib/Hledger/Data/Balancing.hs",
+      "hledger/test/balance/multicommodity.test",
+      "hledger-lib/hledger-lib.cabal",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "923c00eff14c32d76a43a1591c09cb27b350a3b0",
+    "license": "GPL-3.0-or-later (hledger-lib package manifest)",
+    "capability": "Multi-commodity plain-text journal validation and report generation, with explicit transaction tolerance policy.",
+    "inspected_api": "transactionCheckBalanced; journalBalanceTransactions; transactionCheckAssertions",
+    "meridian_paths": [
+      "src/Meridian.Ledger/JournalEntry.cs",
+      "src/Meridian.Ledger/Ledger.cs",
+      "build/scripts/verification/ledger-differential.py",
+      "tests/scripts/test_ledger_differential.py"
+    ],
+    "current_gap": "Meridian already compares a synthetic USD text journal against operator-installed Ledger and independent expected balances. No hledger adapter was found; hledger is an alternative for explicitly strict multi-commodity or balance-assertion cases, not the first independent journal engine.",
+    "integration_mechanism": "Optional operator-installed CLI oracle for generated statements after review; exact mode and version pinned.",
+    "dependencies": [
+      "Haskell hledger/hledger-lib or released CLI binary",
+      "Decimal/commodity and parser dependencies from cabal closure"
+    ],
+    "development_acceleration_estimate": "Estimated 3–5 engineer-weeks for an independent multi-commodity reporting oracle.",
+    "correctness_implications": "Source distinguishes display versus entry precision and may infer missing amounts. Export all legs and require an explicit strict tolerance so an oracle cannot silently repair an invalid book.",
+    "user_value": "Compare commodity-separated totals and effective dates independently.",
+    "implementation_effort_estimate": "Estimated 2–3 engineer-weeks plus license/deployment review.",
+    "maintenance_burden": "Medium: hledger 1-to-2 format and semantic drift.",
+    "security_implications": "Disable include/executable hooks; bound generated journal size and process time.",
+    "licensing_complexity": "High: GPL-3.0-or-later review; no automatic exemption for process boundaries.",
+    "required_validation": [
+      "USD and EUR cannot offset without explicit exchange postings.",
+      "Truncated export must fail expected population counts.",
+      "Sub-cent discrepancies remain visible in strict mode."
+    ],
+    "prerequisites": [
+      "Use new canonical hledgerorg/hledger location",
+      "Pin version, CLI options and license obligations"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/hledgerorg/hledger/blob/923c00eff14c32d76a43a1591c09cb27b350a3b0/hledger-lib/Hledger/Data/Balancing.hs",
+      "https://github.com/hledgerorg/hledger/blob/923c00eff14c32d76a43a1591c09cb27b350a3b0/hledger/test/balance/multicommodity.test",
+      "https://github.com/hledgerorg/hledger/blob/923c00eff14c32d76a43a1591c09cb27b350a3b0/hledger-lib/hledger-lib.cabal",
+      "https://github.com/hledgerorg/hledger/blob/923c00eff14c32d76a43a1591c09cb27b350a3b0/LICENSE",
+      "https://api.github.com/repos/hledgerorg/hledger/commits/923c00eff14c32d76a43a1591c09cb27b350a3b0"
+    ],
+    "inspected_blob_shas": {
+      "hledger-lib/Hledger/Data/Balancing.hs": "afc79f1c9cb09cff091cdf1ee4cf12cba5959f16",
+      "hledger/test/balance/multicommodity.test": "698dd7743aa68f06af494277cd2e6d7557eaea26",
+      "hledger-lib/hledger-lib.cabal": "0e876f4e25adad2b96d90c4196c6075f8cb70c64",
+      "LICENSE": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-20T19:43:14Z. GitHub latest non-prerelease endpoint reports 2.0 (2026-12-02T01:23:03Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "2.0",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V05",
+    "project": "Ledger",
+    "component": "Multi-commodity balance arithmetic and journal rejection",
+    "upstream_repository": "https://github.com/ledger/ledger",
+    "source_locations": [
+      "src/balance.cc",
+      "test/regress/auto-xact-unbalanced-two-commodities.test",
+      "LICENSE.md"
+    ],
+    "inspected_version_or_commit": "81c26c7b97cb511a5d274dd4017a289ef820877b",
+    "license": "BSD-3-Clause text in LICENSE.md",
+    "capability": "Commodity-aware C++ balances preserving precision flags, with regression fixtures that reject unbalanced two-commodity transactions.",
+    "inspected_api": "balance_t; add_keeping_precision; journal balancing CLI",
+    "meridian_paths": [
+      "src/Meridian.Ledger/JournalEntry.cs",
+      "src/Meridian.Ledger/Ledger.cs",
+      "build/scripts/verification/ledger-differential.py",
+      "tests/scripts/test_ledger_differential.py"
+    ],
+    "current_gap": "Existing build/scripts/verification/ledger-differential.py compares explicit USD postings through Meridian and operator-installed Ledger against independent EXPECTED balances, rejects incomplete account sets and detects a deliberately balanced $0.01 correction. Its parser is USD/two-decimal specific; richer commodity identity, event-population completeness and durable comparison receipts remain extension opportunities.",
+    "integration_mechanism": "Extend the existing bounded Python Ledger comparison script and its tests with typed multi-commodity fixtures, complete event populations and retained version/input/result evidence. Reuse its explicit executable paths, restricted environment and timeout; no authoritative writes and no second generic process adapter.",
+    "dependencies": [
+      "Ledger binary or C++ build",
+      "Boost and numerical dependencies require closure review before packaging"
+    ],
+    "development_acceleration_estimate": "Estimated 2–4 engineer-weeks avoided by reusing the existing Ledger numerical/parser engine and Meridian comparator for multi-commodity verification instead of implementing another independent engine; initial USD comparison is already implemented.",
+    "correctness_implications": "Balance arithmetic respects commodity identity and precision flags. Require full explicit postings and compare expected balances; a balanced duplicated transaction can still be economically wrong.",
+    "user_value": "Independent multi-currency export and posting-conservation evidence.",
+    "implementation_effort_estimate": "Estimated 1–2 engineer-weeks for multi-commodity parsing/export, population checks, receipts and meaningful fixtures on the existing comparator.",
+    "maintenance_burden": "Medium: OS binary packaging and parser behavior.",
+    "security_implications": "Preserve the existing restricted environment, explicit executable paths, temporary working directory and 30-second timeout. Generated journals must not contain arbitrary includes or user expressions.",
+    "licensing_complexity": "Low for inspected BSD source; numerical/transitive license review still required.",
+    "required_validation": [
+      "A deliberately mismatched USD/EUR transaction must fail.",
+      "Duplicate economic event must diverge from independent balances.",
+      "Tiny and large decimal amounts round-trip without silent conversion.",
+      "Retain current independent EXPECTED balances and deliberately balanced one-cent correction detection as baseline regression coverage."
+    ],
+    "prerequisites": [
+      "Lossless ledger-to-commodity export schema",
+      "Binary availability/version receipt"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/src/balance.cc",
+      "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/test/regress/auto-xact-unbalanced-two-commodities.test",
+      "https://github.com/ledger/ledger/blob/81c26c7b97cb511a5d274dd4017a289ef820877b/LICENSE.md",
+      "https://api.github.com/repos/ledger/ledger/commits/81c26c7b97cb511a5d274dd4017a289ef820877b"
+    ],
+    "inspected_blob_shas": {
+      "src/balance.cc": "5ed674453fbe15f982a8d0833978a003ce07b1b1",
+      "test/regress/auto-xact-unbalanced-two-commodities.test": "3d9c7264381001bfe241d63b07efd7453fc8e8d7",
+      "LICENSE.md": "57057059f71de4ad2b7cf9d361783846f790ad8d"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-02T06:49:59Z. GitHub latest non-prerelease endpoint reports v3.4.1 (2025-10-26T05:57:54Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v3.4.1",
+    "status": "Partially implemented at baseline: operator-installed Ledger USD comparator exists; multi-commodity/completeness/retained-evidence extensions proposed.",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V06",
+    "project": "GnuCash",
+    "component": "Accounting rational arithmetic",
+    "upstream_repository": "https://github.com/Gnucash/gnucash",
+    "source_locations": [
+      "libgnucash/engine/gnc-numeric.cpp",
+      "libgnucash/engine/test/gtest-gnc-numeric.cpp",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "6301106e3ab787122df64b5b96a0207923d297b0",
+    "license": "Inspected gnc-numeric.cpp GPL-2.0-or-later; repository has mixed GPL-2/GPL-3-compatible terms",
+    "capability": "Rational amount arithmetic with explicit denominator, rounding and overflow behavior.",
+    "inspected_api": "GncNumeric; gnc_numeric arithmetic and rounding modes",
+    "meridian_paths": [
+      "src/Meridian.Contracts/Ledger/CurrencyMinorUnits.cs",
+      "src/Meridian.Ledger/JournalEntry.cs"
+    ],
+    "current_gap": "Meridian uses decimal accounting and independent expectations. A rational engine can verify edge rounding without replacing its contracts.",
+    "integration_mechanism": "Architectural reference or future isolated numeric oracle; no source incorporation in this batch.",
+    "dependencies": [
+      "C/C++ GnuCash numeric components",
+      "GLib and build closure"
+    ],
+    "development_acceleration_estimate": "Estimated 2–4 engineer-weeks for a robust rational accounting oracle.",
+    "correctness_implications": "Rational representation is not unlimited exactness: denominator choices, finite integer ranges and rounding policies remain explicit.",
+    "user_value": "Independent rounding and principal-conservation checks at unusual fractional amounts.",
+    "implementation_effort_estimate": "Estimated 2–4 engineer-weeks including extraction boundaries and license review.",
+    "maintenance_burden": "Medium/high for extracting a native subsystem.",
+    "security_implications": "Treat arbitrary magnitudes as bounded inputs; test overflow and malformed denominators.",
+    "licensing_complexity": "High: selected file GPL-2.0-or-later; whole application license summary is not enough.",
+    "required_validation": [
+      "Zero denominator is rejected.",
+      "Rounding ties and large rational sums compared with hand-derived expected values.",
+      "Independent check detects altered currency minor-unit policy."
+    ],
+    "prerequisites": [
+      "Selected component distribution review",
+      "Explicit rational/decimal conversion contract"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/Gnucash/gnucash/blob/6301106e3ab787122df64b5b96a0207923d297b0/libgnucash/engine/gnc-numeric.cpp",
+      "https://github.com/Gnucash/gnucash/blob/6301106e3ab787122df64b5b96a0207923d297b0/libgnucash/engine/test/gtest-gnc-numeric.cpp",
+      "https://github.com/Gnucash/gnucash/blob/6301106e3ab787122df64b5b96a0207923d297b0/LICENSE",
+      "https://api.github.com/repos/Gnucash/gnucash/commits/6301106e3ab787122df64b5b96a0207923d297b0"
+    ],
+    "inspected_blob_shas": {
+      "libgnucash/engine/gnc-numeric.cpp": "1dda38e36b05999fdf31d5ea42aca2bb10bc9dc7",
+      "libgnucash/engine/test/gtest-gnc-numeric.cpp": "2a90277af5fe874ae922628466d473fb705d8114",
+      "LICENSE": "60cd5dc3fa2836f6fb334ba22eb22d5edbebb7dc"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-19T19:58:26Z. GitHub latest non-prerelease endpoint reports 5.18 (2026-12-20T17:45:56Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "5.18",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V07",
+    "project": "ERPNext",
+    "component": "General-ledger posting and immutable reversal rules",
+    "upstream_repository": "https://github.com/frappe/erpnext",
+    "source_locations": [
+      "erpnext/accounts/general_ledger.py",
+      "erpnext/accounts/doctype/gl_entry/test_gl_entry.py",
+      "license.txt"
+    ],
+    "inspected_version_or_commit": "61f87877f0a8e00c6e617f47fb0b25d0019383ab",
+    "license": "GPL-3.0",
+    "capability": "Operational general-ledger workflow, dimension allocation, currency precision and controlled historical reversals.",
+    "inspected_api": "make_gl_entries; process_gl_map; split_gl_entry_by_cost_center_allocation",
+    "meridian_paths": [
+      "src/Meridian.Ledger/Ledger.cs",
+      "src/Meridian.Ui.Shared/Services/ManualJournalEntryWorkbenchService.cs"
+    ],
+    "current_gap": "Meridian already owns postings and dimensional accounting. Importing ERPNext would introduce a competing database, framework and authority.",
+    "integration_mechanism": "Reference its explicit validation/reversal cases; reject adoption of the full posting framework.",
+    "dependencies": [
+      "Frappe runtime and persistence framework",
+      "ERPNext configuration and accounting doctypes"
+    ],
+    "development_acceleration_estimate": "Estimated 4–8 engineer-weeks of workflow design exploration; no direct code-reuse saving claimed for reference-only use.",
+    "correctness_implications": "Upstream field-precision and float conversion policies must not replace Meridian decimal semantics.",
+    "user_value": "Additional examples for historical reversals and cost-center allocation conformance.",
+    "implementation_effort_estimate": "Estimated 1–2 engineer-weeks to translate selected invariant cases into Meridian tests; whole framework integration much larger.",
+    "maintenance_burden": "High and disproportionate if framework is incorporated.",
+    "security_implications": "An independent ERP application broadens administrative and migration surface without a gap justifying it.",
+    "licensing_complexity": "High GPL-3.0 framework obligations; no code incorporated.",
+    "required_validation": [
+      "Historical reversal preserves original metadata.",
+      "Allocated debits/credits sum to original amounts.",
+      "Invalid party/account dimensions cause no mutation."
+    ],
+    "prerequisites": [
+      "Demonstrated Meridian gap before any integration",
+      "Do not create a second authoritative ledger"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/frappe/erpnext/blob/61f87877f0a8e00c6e617f47fb0b25d0019383ab/erpnext/accounts/general_ledger.py",
+      "https://github.com/frappe/erpnext/blob/61f87877f0a8e00c6e617f47fb0b25d0019383ab/erpnext/accounts/doctype/gl_entry/test_gl_entry.py",
+      "https://github.com/frappe/erpnext/blob/61f87877f0a8e00c6e617f47fb0b25d0019383ab/license.txt",
+      "https://api.github.com/repos/frappe/erpnext/commits/61f87877f0a8e00c6e617f47fb0b25d0019383ab"
+    ],
+    "inspected_blob_shas": {
+      "erpnext/accounts/general_ledger.py": "7ea76ba98bb4e123236ba3fa716534b0b0785009",
+      "erpnext/accounts/doctype/gl_entry/test_gl_entry.py": "2a66dcce8b06188b314585c2ae1505d300bccb0b",
+      "license.txt": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-20T20:07:35Z. GitHub latest non-prerelease endpoint reports v15.129.3 (2026-12-17T16:33:58Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v15.129.3",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V08",
+    "project": "Actual Budget",
+    "component": "OFX/SGML cash-transaction parser",
+    "upstream_repository": "https://github.com/actualbudget/actual",
+    "source_locations": [
+      "packages/loot-core/src/server/transactions/import/ofx2json.ts",
+      "packages/loot-core/src/server/transactions/import/ofx2json.test.ts",
+      "packages/loot-core/package.json",
+      "LICENSE.txt"
+    ],
+    "inspected_version_or_commit": "3e8a81217ed4d6330a247bc6bd13bd09e225682f",
+    "license": "MIT root license; loot-core package declares ISC—component attribution unresolved",
+    "capability": "OFX bank, credit-card and investment cash transaction parsing, SGML fallback, declared character encodings and one-versus-many normalization.",
+    "inspected_api": "ofx2json; decodeOfxBytes; mapOfxTransaction",
+    "meridian_paths": [
+      "src/Meridian.FinancialOperations/README.md",
+      "src/Meridian.Ui.Shared/Services/ManualJournalEntryWorkbenchService.cs"
+    ],
+    "current_gap": "Structured statement import can use parser fixtures, but the inspected component emits only cash transactions and strips posted timestamps to dates.",
+    "integration_mechanism": "Selective parser reuse only after attribution and completeness review; otherwise use as conformance-fixture reference.",
+    "dependencies": [
+      "TypeScript/JavaScript runtime",
+      "xml2js and Actual date helper"
+    ],
+    "development_acceleration_estimate": "Estimated 1–3 engineer-weeks for legacy OFX parsing and encoding cases; not a complete investment statement importer.",
+    "correctness_implications": "Source retains amount as text but drops time-of-day/time-zone and does not emit positions or investment trade events. Such outputs cannot be advertised as complete financial statement coverage.",
+    "user_value": "Improve robustness of bank cash-statement interchange.",
+    "implementation_effort_estimate": "Estimated 2–3 engineer-weeks for a narrow adapter and completeness/identity envelope.",
+    "maintenance_burden": "Medium: SGML edge cases and XML library updates.",
+    "security_implications": "Bound input sizes and XML expansion; never assume a successful parse covers the complete source population.",
+    "licensing_complexity": "Unresolved root MIT/package ISC discrepancy; both permissive labels do not replace exact notice verification.",
+    "required_validation": [
+      "Single and multiple cash transactions parse identically.",
+      "Unsupported investment sections produce explicit incomplete coverage.",
+      "Wrong encoding, malformed dates and duplicate FITID are rejected or quarantined."
+    ],
+    "prerequisites": [
+      "Clarify component attribution",
+      "Use existing structured intake contracts and retain source timestamp evidence"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/actualbudget/actual/blob/3e8a81217ed4d6330a247bc6bd13bd09e225682f/packages/loot-core/src/server/transactions/import/ofx2json.ts",
+      "https://github.com/actualbudget/actual/blob/3e8a81217ed4d6330a247bc6bd13bd09e225682f/packages/loot-core/src/server/transactions/import/ofx2json.test.ts",
+      "https://github.com/actualbudget/actual/blob/3e8a81217ed4d6330a247bc6bd13bd09e225682f/packages/loot-core/package.json",
+      "https://github.com/actualbudget/actual/blob/3e8a81217ed4d6330a247bc6bd13bd09e225682f/LICENSE.txt",
+      "https://api.github.com/repos/actualbudget/actual/commits/3e8a81217ed4d6330a247bc6bd13bd09e225682f"
+    ],
+    "inspected_blob_shas": {
+      "packages/loot-core/src/server/transactions/import/ofx2json.ts": "790e05fc3ac84e6a266929179503cf9d0e5162a8",
+      "packages/loot-core/src/server/transactions/import/ofx2json.test.ts": "429ffbc56157bc3fa1f5719c0be50584916261b0",
+      "packages/loot-core/package.json": "516b1b0b973ecf514084498c35e48aa353efb997",
+      "LICENSE.txt": "3898f370d3cef6eaa0cbe60b936512bba6383cfa"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-20T22:46:50Z. GitHub latest non-prerelease endpoint reports v26.12.0 (2026-12-01T17:24:32Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v26.12.0",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V09",
+    "project": "Portfolio Performance",
+    "component": "Dated IRR and NPV calculation",
+    "upstream_repository": "https://github.com/portfolio-performance/portfolio",
+    "source_locations": [
+      "name.abuchen.portfolio/src/name/abuchen/portfolio/math/IRR.java",
+      "name.abuchen.portfolio/src/name/abuchen/portfolio/math/NPVFunction.java",
+      "name.abuchen.portfolio.tests/src/name/abuchen/portfolio/math/IRRTest.java",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "646e94023f0d29e02e4dea86044261771bd03214",
+    "license": "EPL-1.0",
+    "capability": "Dated money-weighted return using day differences over 365 and double-based numerical solving with initial-guess logic.",
+    "inspected_api": "IRR.calculate; NPVFunction.compute; NewtonGoalSeek",
+    "meridian_paths": [
+      "src/Meridian.Ui.Shared/Services/PrivateCapitalPerformanceCalculator.cs",
+      "src/Meridian.Ledger/FundClassTimeWeightedReturn.cs"
+    ],
+    "current_gap": "Native return calculations exist; an independent Java oracle could reveal cash-flow sign and timing mismatches without importing its desktop app.",
+    "integration_mechanism": "Optional Java reference worker for selected return cases; no UI/framework import.",
+    "dependencies": [
+      "JVM",
+      "Portfolio Performance math helpers"
+    ],
+    "development_acceleration_estimate": "Estimated 1–2 engineer-weeks for an independent dated-return oracle, not Meridian's existing return implementation.",
+    "correctness_implications": "Actual-day/365 and binary double are declared. Multiple IRRs and non-convergence require an explicit unsupported/ambiguous outcome; no single-root guarantee.",
+    "user_value": "Independent investor money-weighted return evidence.",
+    "implementation_effort_estimate": "Estimated 1–2 engineer-weeks plus EPL distribution review.",
+    "maintenance_burden": "Medium: helper extraction and numerical/version drift.",
+    "security_implications": "Only typed generated cash-flow arrays; bound iteration and input size.",
+    "licensing_complexity": "Medium: EPL-1.0 obligations and any modifications need component-level review.",
+    "required_validation": [
+      "-100 then +110 after 365 days yields 10%.",
+      "Multiple-sign-change flows are flagged for ambiguity.",
+      "Currency mixing and missing valuation are rejected before comparison."
+    ],
+    "prerequisites": [
+      "Typed cash-flow timing/currency contract",
+      "License review and JVM optional-health reporting"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/portfolio-performance/portfolio/blob/646e94023f0d29e02e4dea86044261771bd03214/name.abuchen.portfolio/src/name/abuchen/portfolio/math/IRR.java",
+      "https://github.com/portfolio-performance/portfolio/blob/646e94023f0d29e02e4dea86044261771bd03214/name.abuchen.portfolio/src/name/abuchen/portfolio/math/NPVFunction.java",
+      "https://github.com/portfolio-performance/portfolio/blob/646e94023f0d29e02e4dea86044261771bd03214/name.abuchen.portfolio.tests/src/name/abuchen/portfolio/math/IRRTest.java",
+      "https://github.com/portfolio-performance/portfolio/blob/646e94023f0d29e02e4dea86044261771bd03214/LICENSE",
+      "https://api.github.com/repos/portfolio-performance/portfolio/commits/646e94023f0d29e02e4dea86044261771bd03214"
+    ],
+    "inspected_blob_shas": {
+      "name.abuchen.portfolio/src/name/abuchen/portfolio/math/IRR.java": "667a37cd78540796e40ac3ce6d32415b6036d608",
+      "name.abuchen.portfolio/src/name/abuchen/portfolio/math/NPVFunction.java": "1b18c492de126427806b7a2164e83c69ee5a08ad",
+      "name.abuchen.portfolio.tests/src/name/abuchen/portfolio/math/IRRTest.java": "6b18f75fba2ec8479f6fdb4cddb9315d0924b3fe",
+      "LICENSE": "f735bee0e8d11a51506989bb287a6b51957d8d4f"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-19T08:09:51Z. GitHub latest non-prerelease endpoint reports 0.91.0 (2026-12-06T20:28:48Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "0.91.0",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V10",
+    "project": "QuantStats",
+    "component": "Return statistics and drawdown diagnostics",
+    "upstream_repository": "https://github.com/ranaroussi/quantstats",
+    "source_locations": [
+      "quantstats/stats.py",
+      "tests/test_stats.py",
+      "pyproject.toml",
+      "LICENSE.txt"
+    ],
+    "inspected_version_or_commit": "d1a214fb906e76f974f45cdccf923b601c67a756",
+    "license": "Apache-2.0",
+    "capability": "Portfolio return and risk statistics over pandas series, including sample-volatility Sharpe and full-population downside deviation.",
+    "inspected_api": "sharpe; sortino; max_drawdown; comp; rolling_sharpe",
+    "meridian_paths": [
+      "src/Meridian.FSharp.Trading/PerformanceStatistics.fs",
+      "src/Meridian.Ui.Shared/Services/PerformanceReturnFigures.cs"
+    ],
+    "current_gap": "Meridian already calculates drawdowns and risk-adjusted returns. Independent comparison needs explicit convention matching: 365 versus default 252 and different Sortino denominator populations.",
+    "integration_mechanism": "Optional offline Python verification worker using supplied returns only, with fixed annualization, fee basis and missing-observation policy.",
+    "dependencies": [
+      "Python >=3.10",
+      "pandas, numpy, scipy",
+      "matplotlib, seaborn, tabulate, yfinance, python-dateutil in current package"
+    ],
+    "development_acceleration_estimate": "Estimated 2–4 engineer-weeks for a second portfolio-statistics implementation and diagnostics.",
+    "correctness_implications": "Do not feed account values as if already cash-flow-adjusted returns. Nulls, zeros, risk-free compounding and downside denominator materially alter results.",
+    "user_value": "Explain performance disagreement as convention differences or defects.",
+    "implementation_effort_estimate": "Estimated 1–2 engineer-weeks for a small comparison worker and semantic contract.",
+    "maintenance_burden": "Medium: Python numerical dependencies and financial defaults.",
+    "security_implications": "Avoid network-fetch helpers and untrusted HTML report generation; pass fixed local arrays.",
+    "licensing_complexity": "Low Apache-2.0, but package transitives/data-provider terms remain separate.",
+    "required_validation": [
+      "Independently derive Sharpe and both Sortino conventions on a short return series.",
+      "Missing days and mixed currencies block or are explicitly adjusted.",
+      "Zero volatility and infinite outputs retain unavailable/undefined semantics."
+    ],
+    "prerequisites": [
+      "Declared return-frequency and fee convention",
+      "Reuse existing worker/version receipts"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/quantstats/stats.py",
+      "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/tests/test_stats.py",
+      "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/pyproject.toml",
+      "https://github.com/ranaroussi/quantstats/blob/d1a214fb906e76f974f45cdccf923b601c67a756/LICENSE.txt",
+      "https://api.github.com/repos/ranaroussi/quantstats/commits/d1a214fb906e76f974f45cdccf923b601c67a756"
+    ],
+    "inspected_blob_shas": {
+      "quantstats/stats.py": "de67286781c2a78db16499bd8df52d4426f231fc",
+      "tests/test_stats.py": "89a17c29ee790ac5edfd50128dcaa7d1155edcc1",
+      "pyproject.toml": "d1351ae1d73d53a2f15529fad7a542a079994736",
+      "LICENSE.txt": "d645695673349e3947e8e5ae42332d0ac3164cd7"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-11-02T14:00:34Z. GitHub latest non-prerelease endpoint reports v0.0.86 (2026-09-27T19:40:20Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v0.0.86",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V11",
+    "project": "Alphalens Reloaded",
+    "component": "Factor efficacy, turnover and group-neutral returns",
+    "upstream_repository": "https://github.com/stefan-jansen/alphalens-reloaded",
+    "source_locations": [
+      "src/alphalens/performance.py",
+      "tests/test_performance.py",
+      "pyproject.toml",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "a751d04527ca62f9f11e181652725496bf1cefbe",
+    "license": "Apache-2.0",
+    "capability": "Cross-sectional factor rank correlation, group-adjusted/equal-weight portfolios, quantile return spread and turnover.",
+    "inspected_api": "factor_information_coefficient; factor_weights; factor_returns; quantile_turnover",
+    "meridian_paths": [
+      "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.cs",
+      "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs"
+    ],
+    "current_gap": "Existing research/walk-forward workflows do not establish a standardized factor efficacy report from pinned point-in-time feature data.",
+    "integration_mechanism": "Optional Python worker consuming retained factor/forward-return matrices and emitting typed summary tables.",
+    "dependencies": [
+      "Python >=3.11,<3.16",
+      "numpy, pandas, scipy, statsmodels, empyrical-reloaded",
+      "Plotting/IPython dependencies in full package"
+    ],
+    "development_acceleration_estimate": "Estimated 3–6 engineer-weeks for factor diagnostics and neutral-weight edge cases.",
+    "correctness_implications": "Forward returns are evaluation labels, not contemporaneously available features. Ties, group weights, missing securities and survivorship require explicit policy.",
+    "user_value": "Compare research signals and quantify turnover before strategy promotion.",
+    "implementation_effort_estimate": "Estimated 2–4 engineer-weeks for point-in-time export and report integration.",
+    "maintenance_burden": "Medium: pandas version matrix and factor convention changes.",
+    "security_implications": "Use bounded data matrices; no arbitrary expression loading or remote notebooks.",
+    "licensing_complexity": "Low Apache-2.0; inspect empyrical and other transitives before packaging.",
+    "required_validation": [
+      "Known rank ordering yields independently derived IC.",
+      "Neutral portfolios retain zero net exposure under tied medians.",
+      "Feature availability after decision time is rejected."
+    ],
+    "prerequisites": [
+      "Point-in-time feature/label dataset contract",
+      "Retained train/test population manifests"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/stefan-jansen/alphalens-reloaded/blob/a751d04527ca62f9f11e181652725496bf1cefbe/src/alphalens/performance.py",
+      "https://github.com/stefan-jansen/alphalens-reloaded/blob/a751d04527ca62f9f11e181652725496bf1cefbe/tests/test_performance.py",
+      "https://github.com/stefan-jansen/alphalens-reloaded/blob/a751d04527ca62f9f11e181652725496bf1cefbe/pyproject.toml",
+      "https://github.com/stefan-jansen/alphalens-reloaded/blob/a751d04527ca62f9f11e181652725496bf1cefbe/LICENSE",
+      "https://api.github.com/repos/stefan-jansen/alphalens-reloaded/commits/a751d04527ca62f9f11e181652725496bf1cefbe"
+    ],
+    "inspected_blob_shas": {
+      "src/alphalens/performance.py": "392e0d48a2ec977622ad05d3457b45248989d80e",
+      "tests/test_performance.py": "b4063dc4135aa9d58d95fe86ef0e2d8d8e87a226",
+      "pyproject.toml": "2429d6e84104612ca91efe8991fc40fd904166dd",
+      "LICENSE": "99d6c89b3ff1b8d91a14d3167df1ed45dc0268f5"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-15T14:02:48Z. GitHub latest non-prerelease endpoint reports 0.5.1 (2026-10-26T19:53:07Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "0.5.1",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V12",
+    "project": "DuckDB.NET",
+    "component": "ADO.NET query engine and exact decimal interchange",
+    "upstream_repository": "https://github.com/Giorgi/DuckDB.NET",
+    "source_locations": [
+      "DuckDB.NET.Data/DuckDBConnection.cs",
+      "DuckDB.NET.Data/Data.csproj",
+      "DuckDB.NET.Test/DecimalWriteConversionTests.cs",
+      "LICENSE.md"
+    ],
+    "inspected_version_or_commit": "967e93b6e7573d5283bc38e3898fd08a04dc5e10",
+    "license": "MIT for provider and DuckDB notices inspected separately",
+    "capability": "Embedded SQL/Parquet analytics and typed decimal access, with source tests independently checking appended digits against DuckDB casts.",
+    "inspected_api": "DuckDBConnection; DuckDBCommand; DuckDBDecimal/appender paths",
+    "meridian_paths": [
+      "src/Meridian.Storage/Query/DuckDbQueryService.cs",
+      "src/Meridian.Storage/Query/DuckDbQueryService.Recipes.cs",
+      "tests/Meridian.Tests/Storage/DuckDbQueryServiceTests.cs"
+    ],
+    "current_gap": "Core workbench already implemented and pinned at 2.0.1; future work is read-only scoped portfolio/ledger datasets and independent decimal cross-format admission, not another SQL engine.",
+    "integration_mechanism": "Extend the existing native package integration and catalog boundary with justified data products.",
+    "dependencies": [
+      "DuckDB.NET.Data.Full 2.0.1 already pinned",
+      "Native DuckDB per runtime identifier"
+    ],
+    "development_acceleration_estimate": "Existing adoption already avoids a SQL/vectorized execution engine; incremental estimates 2–4 engineer-weeks for typed joins and query execution versus custom loops.",
+    "correctness_implications": "DECIMAL(38,s) can exceed System.Decimal. Existing raw-integer text conversion preserves source digits; aggregates and division policies must stay explicit.",
+    "user_value": "Query large retained financial datasets locally without moving authority out of Meridian.",
+    "implementation_effort_estimate": "Estimated 2–4 engineer-weeks for scoped analytical snapshots and provenance recipes.",
+    "maintenance_burden": "Medium: native runtime matrix, semantic upgrades and resource containment.",
+    "security_implications": "Retain allowed_directories, disabled external access and locked configuration; never expose authoritative database paths.",
+    "licensing_complexity": "Low MIT; native dependency notices and platform binaries still require review.",
+    "required_validation": [
+      "Maximum precision and scale round-trip against independent digit expectations.",
+      "Timeout/cancellation leaves no complete retention receipt.",
+      "Tenant/currency scopes cannot leak through joins."
+    ],
+    "prerequisites": [
+      "Reuse existing query/result-sink contracts",
+      "Retained immutable financial snapshots with provenance"
+    ],
+    "recommendation": "Integrate as a library",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/DuckDBConnection.cs",
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Data/Data.csproj",
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/DuckDB.NET.Test/DecimalWriteConversionTests.cs",
+      "https://github.com/Giorgi/DuckDB.NET/blob/967e93b6e7573d5283bc38e3898fd08a04dc5e10/LICENSE.md",
+      "https://api.github.com/repos/Giorgi/DuckDB.NET/commits/967e93b6e7573d5283bc38e3898fd08a04dc5e10"
+    ],
+    "inspected_blob_shas": {
+      "DuckDB.NET.Data/DuckDBConnection.cs": "f55f86d3ff1401a3837c7455148405431e573b4d",
+      "DuckDB.NET.Data/Data.csproj": "958050f396f4f40a0a18beb35a7c742f05d77135",
+      "DuckDB.NET.Test/DecimalWriteConversionTests.cs": "bb4eb2da04de5fbd67993bb8bcf1845eca26cddb",
+      "LICENSE.md": "7a5aaced95ef3d25ad14a5c5422511404dc2da1a"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-17T15:40:43Z. No latest-release object returned; do not infer package availability from that endpoint.",
+    "latest_github_release": null,
+    "status": "Existing integration; scoped extension proposed",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V13",
+    "project": "Apache Arrow",
+    "component": "Columnar financial data schema and decimal format",
+    "upstream_repository": "https://github.com/apache/arrow",
+    "source_locations": [
+      "format/Schema.fbs",
+      "cpp/src/arrow/array/array_decimal_test.cc",
+      "LICENSE.txt"
+    ],
+    "inspected_version_or_commit": "76a9290ff3e602f9ce361ba6696f919a0b03583a",
+    "license": "Apache-2.0",
+    "capability": "Language-neutral columnar schema with decimal precision, scale and 32/64/128/256-bit representation.",
+    "inspected_api": "Decimal schema precision/scale/bitWidth; IPC field metadata",
+    "meridian_paths": [
+      "src/Meridian.Storage/Export/AnalysisExportService.ArrowSchema.cs",
+      "tests/Meridian.Tests/Storage/AnalysisArrowPrecisionTests.cs"
+    ],
+    "current_gap": "Arrow export is already implemented. Format metadata can support retained semantic compatibility checks across research engines; it does not supply security identity semantics itself.",
+    "integration_mechanism": "Continue using the established Arrow integration; keep format conformance distinct from the separately released .NET implementation.",
+    "dependencies": [
+      "Existing Arrow .NET package for Meridian",
+      "Optional pyarrow/C++ verifier only in interoperability testing"
+    ],
+    "development_acceleration_estimate": "Existing adoption avoids implementing binary columnar interchange. Estimated 1–3 engineer-weeks incremental for cross-language schema conformance over ad hoc formats.",
+    "correctness_implications": "Representation permits more precision than System.Decimal; enforce exact scale, currency, unit, basis and null meanings at the Meridian boundary.",
+    "user_value": "Lossless large research datasets shared with external calculation workers.",
+    "implementation_effort_estimate": "Estimated 1–2 engineer-weeks for pinned cross-language precision and metadata tests.",
+    "maintenance_burden": "Low/medium for format adoption; medium for multi-runtime test matrix.",
+    "security_implications": "Bound schema depth, batch sizes and decompression; validate before admitting data.",
+    "licensing_complexity": "Low Apache-2.0; preserve notices and account for optional compression libraries.",
+    "required_validation": [
+      "Same decimal digits and nulls survive .NET/Python round trip.",
+      "Schema version, currency and price basis mismatch is rejected.",
+      "Truncated streams cannot produce complete evidence."
+    ],
+    "prerequisites": [
+      "Keep existing Arrow contract and dataset provenance",
+      "Do not equate Arrow C++ 26.x with .NET 23.0.0"
+    ],
+    "recommendation": "Integrate as a library",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/apache/arrow/blob/76a9290ff3e602f9ce361ba6696f919a0b03583a/format/Schema.fbs",
+      "https://github.com/apache/arrow/blob/76a9290ff3e602f9ce361ba6696f919a0b03583a/cpp/src/arrow/array/array_decimal_test.cc",
+      "https://github.com/apache/arrow/blob/76a9290ff3e602f9ce361ba6696f919a0b03583a/LICENSE.txt",
+      "https://api.github.com/repos/apache/arrow/commits/76a9290ff3e602f9ce361ba6696f919a0b03583a"
+    ],
+    "inspected_blob_shas": {
+      "format/Schema.fbs": "67b771912828c1afa7979443a7991fdb07046ef9",
+      "cpp/src/arrow/array/array_decimal_test.cc": "74dc2db342c1fcacce501bae2ba9c6ce7e6dac45",
+      "LICENSE.txt": "c79575b97b7190984dd66830546a84db2bb40007"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-20T13:23:19Z. GitHub latest non-prerelease endpoint reports apache-arrow-26.0.1 (2026-11-03T08:52:12Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "apache-arrow-26.0.1",
+    "status": "Existing integration; scoped extension proposed",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V14",
+    "project": "QuestDB",
+    "component": "Timestamp-keyed ASOF join engine",
+    "upstream_repository": "https://github.com/questdb/questdb",
+    "source_locations": [
+      "core/src/main/java/io/questdb/griffin/engine/join/AsOfJoinRecordCursorFactory.java",
+      "core/src/main/java/io/questdb/griffin/SqlCompilerImpl.java",
+      "core/src/test/java/io/questdb/test/griffin/engine/join/AsOfJoinTest.java",
+      "LICENSE.txt"
+    ],
+    "inspected_version_or_commit": "e396196bb7b5043b9e2c820ddd993dbf78d37aa9",
+    "license": "Apache-2.0 core; inspect commercial components separately",
+    "capability": "Specialized timestamp/key joins and time-series query execution.",
+    "inspected_api": "AsOfJoinRecordCursorFactory",
+    "meridian_paths": [
+      "src/Meridian.Storage/Query/DuckDbQueryService.cs",
+      "src/Meridian.Storage/README.md"
+    ],
+    "current_gap": "Local DuckDB analytics exists. A second server is only justified by measured sustained concurrent query/ingest demands not established by this investigation.",
+    "integration_mechanism": "Defer service integration; benchmark against current DuckDB before any deployment decision.",
+    "dependencies": [
+      "QuestDB Java/native server",
+      "Client protocol and separate operational storage"
+    ],
+    "development_acceleration_estimate": "Estimated months of specialized time-series engine work avoided if its scale is needed; no measured Meridian benefit.",
+    "correctness_implications": "ASOF joins must use availability timestamps as well as observation timestamps; latest visible data is not automatically point-in-time research-safe.",
+    "user_value": "Potential high-volume market-data joins beyond a single local workbench.",
+    "implementation_effort_estimate": "Estimated 4–8 engineer-weeks for service lifecycle, replica provenance and conformance.",
+    "maintenance_burden": "High: second server, resource budgets, backups and synchronization.",
+    "security_implications": "Network service access control and export-only replication boundary required.",
+    "licensing_complexity": "Low for inspected Apache core; verify exact distribution and optional enterprise features.",
+    "required_validation": [
+      "No join consumes data unavailable at decision time.",
+      "Benchmark end-to-end transfer plus query costs.",
+      "Server failure leaves authoritative ingestion and accounting operational."
+    ],
+    "prerequisites": [
+      "Measured workload requiring independent service",
+      "Immutable derived data replication with owner scope"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/questdb/questdb/blob/e396196bb7b5043b9e2c820ddd993dbf78d37aa9/core/src/main/java/io/questdb/griffin/engine/join/AsOfJoinRecordCursorFactory.java",
+      "https://github.com/questdb/questdb/blob/e396196bb7b5043b9e2c820ddd993dbf78d37aa9/core/src/main/java/io/questdb/griffin/SqlCompilerImpl.java",
+      "https://github.com/questdb/questdb/blob/e396196bb7b5043b9e2c820ddd993dbf78d37aa9/core/src/test/java/io/questdb/test/griffin/engine/join/AsOfJoinTest.java",
+      "https://github.com/questdb/questdb/blob/e396196bb7b5043b9e2c820ddd993dbf78d37aa9/LICENSE.txt",
+      "https://api.github.com/repos/questdb/questdb/commits/e396196bb7b5043b9e2c820ddd993dbf78d37aa9"
+    ],
+    "inspected_blob_shas": {
+      "core/src/main/java/io/questdb/griffin/engine/join/AsOfJoinRecordCursorFactory.java": "b34e5b11eb7253e13c9f6502207db8e88fbebb8f",
+      "core/src/main/java/io/questdb/griffin/SqlCompilerImpl.java": "5aa3129abfd6c0065107f6037e627ced40c71a86",
+      "core/src/test/java/io/questdb/test/griffin/engine/join/AsOfJoinTest.java": "3234711dcbd4c1a61dd6cc796287bee2776933a7",
+      "LICENSE.txt": "7a4a3ea2424c09fbe48d455aed1eaa94d9124835"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-20T16:46:06Z. GitHub latest non-prerelease endpoint reports 10.4.0 (2026-12-18T14:28:57Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "10.4.0",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V15",
+    "project": "Microsoft Qlib",
+    "component": "Separate learning/inference data handlers",
+    "upstream_repository": "https://github.com/microsoft/qlib",
+    "source_locations": [
+      "qlib/data/dataset/handler.py",
+      "qlib/utils/serial.py",
+      "tests/data_mid_layer_tests/test_handler.py",
+      "pyproject.toml",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "8a165037314818e6d6b93dc165841e5582063a74",
+    "license": "MIT",
+    "capability": "Reusable financial feature pipelines separating raw, inference and learning data and fitting processors over explicit date ranges.",
+    "inspected_api": "DataHandlerLP; infer_processors; learn_processors; Serializable.load",
+    "meridian_paths": [
+      "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.cs",
+      "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs"
+    ],
+    "current_gap": "Meridian's research and walk-forward engine exists; learned feature transforms and experiment reproducibility can be extended with an optional Qlib worker.",
+    "integration_mechanism": "External worker fed only retained datasets; use data-handler components instead of taking Qlib's full portfolio/backtest authority.",
+    "dependencies": [
+      "Python, numpy, pandas, scipy, MLflow and numerical closure per pyproject",
+      "Optional model backends"
+    ],
+    "development_acceleration_estimate": "Estimated 4–8 engineer-weeks for feature-processing and training/inference pipeline machinery.",
+    "correctness_implications": "Fitting processors on future data creates leakage even if the train/test dates differ. Serialization pins do not prove dataset availability.",
+    "user_value": "Reusable factor engineering and repeatable model evaluation.",
+    "implementation_effort_estimate": "Estimated 3–5 engineer-weeks for point-in-time adapters, safe artifacts and conformance.",
+    "maintenance_burden": "High relative to native calculations because of Python/model dependency breadth.",
+    "security_implications": "Inspected load supports safe=True but default behavior still allows pickle/dill; accept only trusted generated model artifacts and forbid arbitrary loading.",
+    "licensing_complexity": "Low MIT project; model/provider datasets and transitive licensing remain separate.",
+    "required_validation": [
+      "Future observations do not alter earlier fitted features.",
+      "Training/inference processor state and date bounds are retained.",
+      "Unsafe serialization input is rejected; worker absence yields unavailable."
+    ],
+    "prerequisites": [
+      "Point-in-time retained dataset/feature contract",
+      "Artifact trust and resource policy"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/data/dataset/handler.py",
+      "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/qlib/utils/serial.py",
+      "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/tests/data_mid_layer_tests/test_handler.py",
+      "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/pyproject.toml",
+      "https://github.com/microsoft/qlib/blob/8a165037314818e6d6b93dc165841e5582063a74/LICENSE",
+      "https://api.github.com/repos/microsoft/qlib/commits/8a165037314818e6d6b93dc165841e5582063a74"
+    ],
+    "inspected_blob_shas": {
+      "qlib/data/dataset/handler.py": "2c45aec687f02dd31132c64a0797c31458dde5cd",
+      "qlib/utils/serial.py": "a05661d62266c3d6a96fe8941f8fc09ba528c519",
+      "tests/data_mid_layer_tests/test_handler.py": "4fd4af6cad1c8da6b10a8d39eae0badefdceba17",
+      "pyproject.toml": "54a44ab5fc28043796da48fc58a8c808c5922aca",
+      "LICENSE": "9e841e7a26e4eb057b24511e7b92d42b257a80e5"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-07T05:07:10Z. GitHub latest non-prerelease endpoint reports v0.9.8 (2026-10-08T10:58:43Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v0.9.8",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V16",
+    "project": "ML.NET",
+    "component": "Native deterministic model context and time-series estimators",
+    "upstream_repository": "https://github.com/dotnet/machinelearning",
+    "source_locations": [
+      "src/Microsoft.ML.Data/MLContext.cs",
+      "test/Microsoft.ML.TimeSeries.Tests/TimeSeriesDirectApi.cs",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "23a589d6c1da47674ab398c74198c150ee5c6f7e",
+    "license": "MIT",
+    "capability": "Native .NET model pipelines, prediction engines and time-series inference with seed-aware stochastic training.",
+    "inspected_api": "MLContext(seed); time-series forecasting/anomaly estimators",
+    "meridian_paths": [
+      "src/Meridian.QuantScript/README.md",
+      "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs"
+    ],
+    "current_gap": "Research hooks exist; native data-quality/anomaly estimators could add operator value without requiring Python or replacing trading controls.",
+    "integration_mechanism": "Optional narrowly scoped package integration for research/anomaly observations only.",
+    "dependencies": [
+      "Microsoft.ML and selected Microsoft.ML.TimeSeries components",
+      "Algorithm-specific native dependencies to resolve for chosen estimator"
+    ],
+    "development_acceleration_estimate": "Estimated 3–6 engineer-weeks for model fitting/serialization infrastructure; not a claim to avoid feature or validation design.",
+    "correctness_implications": "Seeded training is not a guarantee across package/hardware changes. Forecasts and anomaly scores remain observations with training-window provenance.",
+    "user_value": "Local detection of unusual provider observations or forecasting experiments.",
+    "implementation_effort_estimate": "Estimated 2–4 engineer-weeks for one estimator and retained evaluation workflow.",
+    "maintenance_burden": "Medium: package/runtime and model-version compatibility.",
+    "security_implications": "Accept controlled model formats and bounded data; no model result can authorize orders or postings.",
+    "licensing_complexity": "Low MIT but selected native/transitive closures need notices.",
+    "required_validation": [
+      "Train/test split excludes later data from fitting.",
+      "A synthetic injected outlier has a reproducible diagnostic.",
+      "Saved model reload reproduces within declared numerical tolerance."
+    ],
+    "prerequisites": [
+      "Select one measured user problem and estimator",
+      "Define feature availability and score semantics"
+    ],
+    "recommendation": "Integrate as a library",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/dotnet/machinelearning/blob/23a589d6c1da47674ab398c74198c150ee5c6f7e/src/Microsoft.ML.Data/MLContext.cs",
+      "https://github.com/dotnet/machinelearning/blob/23a589d6c1da47674ab398c74198c150ee5c6f7e/test/Microsoft.ML.TimeSeries.Tests/TimeSeriesDirectApi.cs",
+      "https://github.com/dotnet/machinelearning/blob/23a589d6c1da47674ab398c74198c150ee5c6f7e/LICENSE",
+      "https://api.github.com/repos/dotnet/machinelearning/commits/23a589d6c1da47674ab398c74198c150ee5c6f7e"
+    ],
+    "inspected_blob_shas": {
+      "src/Microsoft.ML.Data/MLContext.cs": "4212b8a21ff9220fb14a357026dced3c4e06fd7c",
+      "test/Microsoft.ML.TimeSeries.Tests/TimeSeriesDirectApi.cs": "64a84c7d5e94a4857c9d2aeca435a7ea4ea9b6b7",
+      "LICENSE": "984713a49622a96da110443c15477613bc12656b"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-20T13:38:13Z. GitHub latest non-prerelease endpoint reports v6.0.0 (2026-11-11T16:11:34Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v6.0.0",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V17",
+    "project": "Optuna",
+    "component": "Adaptive parameter trials and trial-state handling",
+    "upstream_repository": "https://github.com/optuna/optuna",
+    "source_locations": [
+      "optuna/study/_optimize.py",
+      "tests/study_tests/test_optimize.py",
+      "pyproject.toml",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "9fa7c90e431008144a828c90b4e09c5a347df06e",
+    "license": "MIT",
+    "capability": "Adaptive hyperparameter search with trial states, pruning, callbacks and storage integration.",
+    "inspected_api": "study.optimize; _run_trial; sampler/pruner interfaces",
+    "meridian_paths": [
+      "src/Meridian.Backtesting/WalkForward/WalkForwardService.cs",
+      "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.cs"
+    ],
+    "current_gap": "Current walk-forward uses a parameter-grid sweep. Adaptive search can reduce redundant trials while preserving the same training/test authority.",
+    "integration_mechanism": "Optional worker proposes bounded parameters; Meridian executes/evaluates trials and decides eligibility.",
+    "dependencies": [
+      "Python >=3.10, numpy, sqlalchemy, alembic and sampled backend dependencies"
+    ],
+    "development_acceleration_estimate": "Estimated 3–6 engineer-weeks for adaptive sampler/pruner and resumable trial infrastructure.",
+    "correctness_implications": "Upstream tests mark +/-Infinity as COMPLETE. Meridian must independently reject nonfinite financial objectives and distinguish pruned/failed/invalid trials from valid recommendations.",
+    "user_value": "Explore strategy parameters efficiently while retaining reproducible out-of-sample evidence.",
+    "implementation_effort_estimate": "Estimated 2–4 engineer-weeks for bounded study protocol and retained trial receipts.",
+    "maintenance_burden": "Medium: sampler/version seeds and storage migration.",
+    "security_implications": "No arbitrary objective code from external input; resource/time/trial caps and cancellation.",
+    "licensing_complexity": "Low MIT; review optional samplers separately.",
+    "required_validation": [
+      "Nonfinite or infeasible objective is not selected.",
+      "Cancelled/pruned trials never masquerade as completed evidence.",
+      "Fixed sequential study seed and input pin reproduce trial sequence."
+    ],
+    "prerequisites": [
+      "Retained trial input/output protocol",
+      "Resolve open walk-forward changes before touching same owner"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/study/_optimize.py",
+      "https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/tests/study_tests/test_optimize.py",
+      "https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/pyproject.toml",
+      "https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/LICENSE",
+      "https://api.github.com/repos/optuna/optuna/commits/9fa7c90e431008144a828c90b4e09c5a347df06e"
+    ],
+    "inspected_blob_shas": {
+      "optuna/study/_optimize.py": "64e813e6b6c2d0450e4dc8cc239d8c9e8c078920",
+      "tests/study_tests/test_optimize.py": "59a27027ce8873749e390c3ef5c12dfdb1cd39ce",
+      "pyproject.toml": "8fd49924d840fce5bb76c3564a572315d6e0fc24",
+      "LICENSE": "6bbc1aa30fa6b9da220988c696b0750bd475c5db"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-11T09:23:10Z. GitHub latest non-prerelease endpoint reports v5.1.0 (2026-11-16T05:08:18Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v5.1.0",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V18",
+    "project": "MLflow",
+    "component": "Experiment, run and artifact tracking client",
+    "upstream_repository": "https://github.com/mlflow/mlflow",
+    "source_locations": [
+      "mlflow/tracking/client.py",
+      "tests/tracking/test_client.py",
+      "LICENSE.txt"
+    ],
+    "inspected_version_or_commit": "7b7069e4b6f03b9865943b8ae9b0140a1611dcde",
+    "license": "Apache-2.0",
+    "capability": "Reusable experiment/run metadata, parameter/metric storage and artifact tracking.",
+    "inspected_api": "MlflowClient create_run/log_metric/log_artifact and model-version interfaces",
+    "meridian_paths": [
+      "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderResearchService.cs",
+      "src/Meridian.Backtesting/Interop/EngineRunManifest.cs"
+    ],
+    "current_gap": "Meridian already retains research/evidence identities. Optional export can enable collaboration with Python researchers; replacing Meridian receipts would fragment authority.",
+    "integration_mechanism": "One-way opt-in export or offline report interoperability, with Meridian as authority.",
+    "dependencies": [
+      "MLflow client or mlflow-skinny and configured tracking store",
+      "Optional server/database/artifact store only if separately justified"
+    ],
+    "development_acceleration_estimate": "Estimated 2–4 engineer-weeks for external experiment browsing/export infrastructure.",
+    "correctness_implications": "A logged metric is not independently verified. Export exact model/data/config versions and preserve failed, incomplete and invalid financial outcomes.",
+    "user_value": "Reuse established experiment tooling for optional research collaborators.",
+    "implementation_effort_estimate": "Estimated 2–3 engineer-weeks for typed export and failure reconciliation.",
+    "maintenance_burden": "Medium/high: API, server and artifact store lifecycle.",
+    "security_implications": "Limit external destinations and prevent credential/account-data export; treat model loading as code execution risk.",
+    "licensing_complexity": "Low Apache-2.0; hosted service terms and model licenses separate.",
+    "required_validation": [
+      "Dropped uploads leave a pending export receipt, not completed evidence.",
+      "Repeated export is idempotent by Meridian run identity.",
+      "Model/dataset version change cannot collide with a prior run."
+    ],
+    "prerequisites": [
+      "Read-only retained-evidence export contract",
+      "Explicit operator endpoint configuration"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/mlflow/mlflow/blob/7b7069e4b6f03b9865943b8ae9b0140a1611dcde/mlflow/tracking/client.py",
+      "https://github.com/mlflow/mlflow/blob/7b7069e4b6f03b9865943b8ae9b0140a1611dcde/tests/tracking/test_client.py",
+      "https://github.com/mlflow/mlflow/blob/7b7069e4b6f03b9865943b8ae9b0140a1611dcde/LICENSE.txt",
+      "https://api.github.com/repos/mlflow/mlflow/commits/7b7069e4b6f03b9865943b8ae9b0140a1611dcde"
+    ],
+    "inspected_blob_shas": {
+      "mlflow/tracking/client.py": "2f3e6efb2957f89239e11bcebd58b22c4940461d",
+      "tests/tracking/test_client.py": "1e09bcf65ff7fa2c20451c8762590446e0e56859",
+      "LICENSE.txt": "db7cb10b5e330d56b40370bc178974ccabe71458"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-21T01:51:47Z. GitHub latest non-prerelease endpoint reports v3.18.2 (2026-12-17T17:52:35Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v3.18.2",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V19",
+    "project": "HftBacktest",
+    "component": "Queue-position and partial-fill models",
+    "upstream_repository": "https://github.com/nkaz001/hftbacktest",
+    "source_locations": [
+      "hftbacktest/src/backtest/models/queue.rs",
+      "hftbacktest/Cargo.toml",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "5f3ec40b2afb764e0fea112f941ed85523ef4e88",
+    "license": "MIT",
+    "capability": "Market-depth queue position models with conservative/probabilistic advancement and Rust replay primitives.",
+    "inspected_api": "QueueModel; RiskAdverseQueueModel; ProbQueueModel; L3 FIFO variants",
+    "meridian_paths": [
+      "src/Meridian.Backtesting/Interop/EngineScenario.cs",
+      "src/Meridian.Backtesting/Interop/CrossEngineReconciler.cs"
+    ],
+    "current_gap": "Existing interoperability is bar-oriented and already covers fill conventions. Queue-sensitive order-book research requires deeper input data and separate assumptions.",
+    "integration_mechanism": "Optional isolated backtest worker coordinated with current external-engine initiative.",
+    "dependencies": [
+      "Rust >=1.91.1 at inspected crate",
+      "Optional Python/Numba bindings and feature-selected libraries"
+    ],
+    "development_acceleration_estimate": "Estimated 6–12 engineer-weeks for queue-position/latency simulation primitives; excludes data procurement and model validation.",
+    "correctness_implications": "Queue position is modeled, not observed from aggregated depth. Historical replay cannot infer the market impact caused by a large hypothetical order.",
+    "user_value": "Compare execution algorithms under explicit liquidity and queue assumptions.",
+    "implementation_effort_estimate": "Estimated 4–6 engineer-weeks for depth schema, scenario contract and oracle coverage.",
+    "maintenance_burden": "Medium/high; last inspected head commit is 2025-12-23 despite active 2026 ecosystem.",
+    "security_implications": "Bound event streams, memory and replay duration; do not load live connector features by default.",
+    "licensing_complexity": "Low MIT for selected queue model; optional feature closure needs review.",
+    "required_validation": [
+      "Synthetic FIFO queue has independently known fill order.",
+      "Depth reductions caused by trades are not double-counted.",
+      "Partial fills conserve remaining order quantity and cash."
+    ],
+    "prerequisites": [
+      "Retained order-book dataset with sequencing provenance",
+      "Shared existing external-engine contracts extended only as needed"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/nkaz001/hftbacktest/blob/5f3ec40b2afb764e0fea112f941ed85523ef4e88/hftbacktest/src/backtest/models/queue.rs",
+      "https://github.com/nkaz001/hftbacktest/blob/5f3ec40b2afb764e0fea112f941ed85523ef4e88/hftbacktest/Cargo.toml",
+      "https://github.com/nkaz001/hftbacktest/blob/5f3ec40b2afb764e0fea112f941ed85523ef4e88/LICENSE",
+      "https://api.github.com/repos/nkaz001/hftbacktest/commits/5f3ec40b2afb764e0fea112f941ed85523ef4e88"
+    ],
+    "inspected_blob_shas": {
+      "hftbacktest/src/backtest/models/queue.rs": "4e82cbe886ffd02e5a87db40f8aaf0f2cab9f3da",
+      "hftbacktest/Cargo.toml": "95e886d34ef136e969ddafc8dbe328247364af7a",
+      "LICENSE": "28c446419cb8488ff0825fabb0954bc4d6e8fda1"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2025-12-23T15:31:05Z. GitHub latest non-prerelease endpoint reports rust-v0.9.4 (2025-12-10T16:17:40Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "rust-v0.9.4",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V20",
+    "project": "FsCheck",
+    "component": "State-machine generation, shrinking and deterministic replay",
+    "upstream_repository": "https://github.com/fscheck/FsCheck",
+    "source_locations": [
+      "src/FsCheck/StateMachine.fs",
+      "src/FsCheck/Runner.fs",
+      "src/FsCheck/Fluent.Arbitrary.fs",
+      "src/FsCheck/FsCheck.fsproj",
+      "tests/FsCheck.Test/StateMachine.fs",
+      "examples/FsCheck.Docs.CSharpSnippets/StatefulTesting.cs",
+      "License.txt"
+    ],
+    "inspected_version_or_commit": "1ef52cfc65d5c318f5ee4da467df9087ad03e34c",
+    "license": "BSD-3-Clause",
+    "capability": "Generated valid operation histories, minimized failing traces and reproducible property checking integrated with xUnit.",
+    "inspected_api": "FsCheck.Experimental.Machine/Operation/Setup; Arb.From(generator, shrinker); Config.WithReplay",
+    "meridian_paths": [
+      "Directory.Packages.props",
+      "tests/Meridian.FSharp.Tests/LedgerReversalPropertyTests.fs",
+      "tests/Meridian.Tests/Ledger/LedgerIntegrationTests.cs",
+      "tests/Shared/SyntheticFinance/SyntheticPortfolioOracle.cs"
+    ],
+    "current_gap": "FsCheck 3.6.0 and many properties already exist. A stateful mixed-command ledger model with semantic shrinking and negative controls adds coverage beyond existing generate-all/reverse-all histories.",
+    "integration_mechanism": "Reuse the already-pinned test dependency; introduce a narrow synthetic command model using stable arbitraries or pinned experimental state-machine API.",
+    "dependencies": [
+      "FsCheck.Xunit 3.6.0 already pinned",
+      "FSharp.Core and xUnit"
+    ],
+    "development_acceleration_estimate": "Estimated 2–4 engineer-weeks for sequence generation, shrinking, replay and xUnit reporting; domain oracle remains original Meridian engineering.",
+    "correctness_implications": "Oracle must compute balances and allowed effects independently. Shrinking must preserve reference dependencies and never classify invalid/exhausted cases as success.",
+    "user_value": "Reproduce financially consequential bugs as short readable operation sequences.",
+    "implementation_effort_estimate": "Estimated 3–7 engineer-days for one ledger state machine and deliberate-mutant controls.",
+    "maintenance_burden": "Low for stable generation API; medium if Experimental state-machine API adopted.",
+    "security_implications": "Test-only synthetic data with fixed budgets; no runtime financial integration or external access.",
+    "licensing_complexity": "Low existing BSD dependency; retain exact version/provenance and notice.",
+    "required_validation": [
+      "Seeded histories mix posting, rejected duplicate, reversal and reconstruction.",
+      "Independent currency-separated model agrees after each command.",
+      "Deliberately defective replay or duplicate adapter produces a minimized counterexample.",
+      "Mutation controls themselves run as passing assertions that expect detection."
+    ],
+    "prerequisites": [
+      "Choose one current ledger gap not already covered",
+      "Keep oracle independent of production projectors"
+    ],
+    "recommendation": "Integrate as a library",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/StateMachine.fs",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/Runner.fs",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/Fluent.Arbitrary.fs",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck/FsCheck.fsproj",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/tests/FsCheck.Test/StateMachine.fs",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/examples/FsCheck.Docs.CSharpSnippets/StatefulTesting.cs",
+      "https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/License.txt",
+      "https://api.github.com/repos/fscheck/FsCheck/commits/1ef52cfc65d5c318f5ee4da467df9087ad03e34c"
+    ],
+    "inspected_blob_shas": {
+      "src/FsCheck/StateMachine.fs": "de98dbe0bec6602c32beab772a79458eecb7b7b6",
+      "src/FsCheck/Runner.fs": "5e8d133156957498261aaafe730bdc0da5ac8e09",
+      "src/FsCheck/Fluent.Arbitrary.fs": "ec2f0e683aaa224e9ec91fc99fede68cd2cee59b",
+      "src/FsCheck/FsCheck.fsproj": "6f53597f4f7b3728163e642d377c478f0ec32a00",
+      "tests/FsCheck.Test/StateMachine.fs": "9441c9acb068e11100cc4a4cbadf37d1efeb968a",
+      "examples/FsCheck.Docs.CSharpSnippets/StatefulTesting.cs": "52936526971e79374fdfc09c33bcf99e2e026337",
+      "License.txt": "f94547651d2805335f961d64c3fa2f8ef1ee5cca"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-10-21T21:33:59Z. GitHub latest non-prerelease endpoint reports 3.6.0 (2026-10-21T21:48:06Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "3.6.0",
+    "status": "Existing dependency; stateful extension proposed",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V21",
+    "project": "Microsoft Coyote",
+    "component": "Controlled concurrency exploration and evidence verdicts",
+    "upstream_repository": "https://github.com/microsoft/coyote",
+    "source_locations": [
+      "Source/Test/SystematicTesting/TestingEngine.cs",
+      "Source/Test/Test.csproj",
+      "Tests/Tests.BugFinding/Reports/VerdictConcurrencyTests.cs",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "7ce5e1d8674ab0fef49380e03181217723dbb72e",
+    "license": "MIT",
+    "capability": "Systematic or fuzzed task scheduling with seed replay, explicit uncontrolled invocations and machine-readable exploration reports.",
+    "inspected_api": "TestingEngine.Create/Run/GetJsonReport; Configuration; rewriting",
+    "meridian_paths": [
+      "tests/Meridian.Tests/Execution/BrokerageOrderRecoveryTests.FaultReplay.cs",
+      "src/Meridian.Ledger/Ledger.cs"
+    ],
+    "current_gap": "Conventional concurrent tests cannot exhaust useful interleavings. Coyote can explore selected state transitions, but cannot certify PostgreSQL/process schedules automatically.",
+    "integration_mechanism": "Test-only optional profile around a small controlled in-memory adapter; no universal production rewriting.",
+    "dependencies": [
+      "Microsoft.Coyote test runtime supporting net10.0 in inspected project",
+      "Mono.Cecil 0.11.4, ApplicationInsights 2.20.0, xunit.abstractions; closure review required"
+    ],
+    "development_acceleration_estimate": "Estimated 4–8 engineer-weeks for deterministic scheduler/exploration infrastructure.",
+    "correctness_implications": "No bug found is not complete exploration. Require exploration/replay status, controlled-call coverage and nonzero scheduled execution; timeout is incomplete.",
+    "user_value": "Find race-dependent duplicate effects and stale-approval state transitions.",
+    "implementation_effort_estimate": "Estimated 2–4 engineer-weeks for a bounded rewritten test owner and trustworthy verdict gating.",
+    "maintenance_burden": "Medium/high: rewriting/runtime compatibility and API support matrix.",
+    "security_implications": "Keep telemetry disabled/configured and rewriting limited to test assemblies; preserve original production artifacts.",
+    "licensing_complexity": "Low MIT; exact transitive dependencies need vulnerability/license checks.",
+    "required_validation": [
+      "Injected check-then-write race is found and replayed.",
+      "Correct CAS adapter preserves one effect.",
+      "Uncontrolled calls/timeout produce incomplete outcomes rather than pass."
+    ],
+    "prerequisites": [
+      "Define a finite synthetic concurrency model",
+      "Do not claim this covers real database isolation"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/microsoft/coyote/blob/7ce5e1d8674ab0fef49380e03181217723dbb72e/Source/Test/SystematicTesting/TestingEngine.cs",
+      "https://github.com/microsoft/coyote/blob/7ce5e1d8674ab0fef49380e03181217723dbb72e/Source/Test/Test.csproj",
+      "https://github.com/microsoft/coyote/blob/7ce5e1d8674ab0fef49380e03181217723dbb72e/Tests/Tests.BugFinding/Reports/VerdictConcurrencyTests.cs",
+      "https://github.com/microsoft/coyote/blob/7ce5e1d8674ab0fef49380e03181217723dbb72e/LICENSE",
+      "https://api.github.com/repos/microsoft/coyote/commits/7ce5e1d8674ab0fef49380e03181217723dbb72e"
+    ],
+    "inspected_blob_shas": {
+      "Source/Test/SystematicTesting/TestingEngine.cs": "9649eb141de243c96035a705501d94ca97c0f906",
+      "Source/Test/Test.csproj": "d84d4a1c54b37aee53471e0c39be799dc04bfdb3",
+      "Tests/Tests.BugFinding/Reports/VerdictConcurrencyTests.cs": "49308afd28845aeffd1ae359e165c6931ef87b23",
+      "LICENSE": "5ada2157eb07f9c86a5a1b8b21f4989eef6a20e0"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-14T16:33:00Z. GitHub latest non-prerelease endpoint reports v1.8.0 (2026-12-15T16:45:54Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v1.8.0",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V22",
+    "project": "QuantConnect LEAN",
+    "component": "Broker fee schedules and convention fixtures",
+    "upstream_repository": "https://github.com/QuantConnect/Lean",
+    "source_locations": [
+      "Common/Orders/Fees/InteractiveBrokersFeeModel.cs",
+      "Tests/Common/Orders/Fees/InteractiveBrokersFeeModelTests.cs",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "aac96bde548e0a0701dea1303ba5de56ec43834b",
+    "license": "Apache-2.0",
+    "capability": "Asset/market-specific commission schedules and upstream expected fee cases.",
+    "inspected_api": "InteractiveBrokersFeeModel.GetOrderFee",
+    "meridian_paths": [
+      "src/Meridian.Backtesting/Portfolio/BrokerFees",
+      "src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs",
+      "docs/integrations/external-engine-interop.md"
+    ],
+    "current_gap": "Several LEAN schedules and fill conventions are already ported; PR #4427 further wires schedules. Remaining work is supported-market coverage and drift validation, not a second engine integration.",
+    "integration_mechanism": "Extend existing selected-source ports only for explicit supported instrument/market cases after reconciling active PR.",
+    "dependencies": [
+      "Existing Meridian broker-fee contracts",
+      "No whole LEAN runtime needed for narrow source port"
+    ],
+    "development_acceleration_estimate": "Estimated 1–3 engineer-weeks per additional schedule family versus recreating venue rate logic.",
+    "correctness_implications": "Minimum/cap/currency/market and partial-fill semantics vary. Do not default unknown instruments to USA/USD; package-version changes are different financial assumptions.",
+    "user_value": "More realistic, attributable transaction costs in research.",
+    "implementation_effort_estimate": "Estimated 1–2 engineer-weeks per bounded instrument/market extension with independent tests.",
+    "maintenance_burden": "Medium: upstream rules and broker policies drift.",
+    "security_implications": "Read-only calculation only; no brokerage credential or routing integration.",
+    "licensing_complexity": "Low Apache-2.0 with retained notices and modified-file provenance; broker terms are separate.",
+    "required_validation": [
+      "Independent min/per-share/cap boundary calculations.",
+      "Foreign currency/market refusal unless explicitly supported.",
+      "Order-versus-fill fee allocation reconciles across partial fills."
+    ],
+    "prerequisites": [
+      "Coordinate #4427 and current commission audits",
+      "Preserve historical calculation fingerprints"
+    ],
+    "recommendation": "Selectively incorporate source",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/QuantConnect/Lean/blob/aac96bde548e0a0701dea1303ba5de56ec43834b/Common/Orders/Fees/InteractiveBrokersFeeModel.cs",
+      "https://github.com/QuantConnect/Lean/blob/aac96bde548e0a0701dea1303ba5de56ec43834b/Tests/Common/Orders/Fees/InteractiveBrokersFeeModelTests.cs",
+      "https://github.com/QuantConnect/Lean/blob/aac96bde548e0a0701dea1303ba5de56ec43834b/LICENSE",
+      "https://api.github.com/repos/QuantConnect/Lean/commits/aac96bde548e0a0701dea1303ba5de56ec43834b"
+    ],
+    "inspected_blob_shas": {
+      "Common/Orders/Fees/InteractiveBrokersFeeModel.cs": "4686cdf4455a642057a8f7b78c6a63aadd914aa6",
+      "Tests/Common/Orders/Fees/InteractiveBrokersFeeModelTests.cs": "2fa5a936f3447e5d8bd397ccc2b1c640aad57616",
+      "LICENSE": "6faed93d21a1a9551b11434e87c9000a393d73f2"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-18T21:06:14Z. GitHub latest non-prerelease endpoint reports v2.4.0.1 (2017-08-08T20:57:57Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v2.4.0.1",
+    "status": "Existing integration; scoped extension proposed",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V23",
+    "project": "NautilusTrader",
+    "component": "Versioned fill model and matching-engine worker",
+    "upstream_repository": "https://github.com/nautechsystems/nautilus_trader",
+    "source_locations": [
+      "crates/execution/src/models/fill.rs",
+      "crates/execution/tests/integration/matching_engine/fill_models.rs",
+      "Cargo.toml",
+      "LICENSE"
+    ],
+    "inspected_version_or_commit": "d3d3b6b49f906c0a7d9033d8e80452521c71a975",
+    "license": "LGPL-3.0-only at current development commit; pinned 1.231.0 source is LGPL-3.0-or-later",
+    "capability": "Seeded fill/slippage models, matching integration and partial-liquidity behavior.",
+    "inspected_api": "FillModel; ProbabilisticFillState; custom liquidity-aware models",
+    "meridian_paths": [
+      "tools/interop/nautilus_worker.py",
+      "src/Meridian.Backtesting/Interop/WorkerProcessRunner.cs",
+      "src/Meridian.Backtesting/Interop/CrossEngineReconciler.cs"
+    ],
+    "current_gap": "An isolated 1.231.0 worker and cross-engine checks already exist. Current develop source differs materially and must not be equated with the pinned wheel.",
+    "integration_mechanism": "Extend the existing unmodified optional worker only after exact installed-version source and observed behavior are verified.",
+    "dependencies": [
+      "Operator-installed nautilus_trader 1.231.0 current supported package",
+      "Python/native Rust/Cython dependencies of exact wheel"
+    ],
+    "development_acceleration_estimate": "Existing integration already avoids recreating a second simulator. Estimated 3–6 engineer-weeks incremental for a new explicitly modeled execution family.",
+    "correctness_implications": "Seeded model state, currency rounding, bar/depth conventions and remaining quantity must be explicit. A worker match is not proof of real execution.",
+    "user_value": "Independent execution assumptions and repeatable simulation comparisons.",
+    "implementation_effort_estimate": "Estimated 2–4 engineer-weeks for one scenario family and independent cross-engine expectations.",
+    "maintenance_burden": "Medium/high across Python/native engine versions.",
+    "security_implications": "Existing ContainedProcess boundary, time/memory bounds and no live adapters.",
+    "licensing_complexity": "Version-specific license transition: v1.231.0 tag Cargo.toml and pyproject.toml declare LGPL-3.0-or-later; current development Cargo.toml declares LGPL-3.0-only. Current Meridian descriptor matches its pinned version. Review any upgrade separately.",
+    "required_validation": [
+      "Same scenario/seed/version replays expected fills.",
+      "Missing runtime/version mismatch returns unavailable.",
+      "Changed fill or rounding convention changes retained evidence and comparison attribution."
+    ],
+    "prerequisites": [
+      "Coordinate existing external-engine program",
+      "Do not silently upgrade supported engine version"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/nautechsystems/nautilus_trader/blob/d3d3b6b49f906c0a7d9033d8e80452521c71a975/crates/execution/src/models/fill.rs",
+      "https://github.com/nautechsystems/nautilus_trader/blob/d3d3b6b49f906c0a7d9033d8e80452521c71a975/crates/execution/tests/integration/matching_engine/fill_models.rs",
+      "https://github.com/nautechsystems/nautilus_trader/blob/d3d3b6b49f906c0a7d9033d8e80452521c71a975/Cargo.toml",
+      "https://github.com/nautechsystems/nautilus_trader/blob/d3d3b6b49f906c0a7d9033d8e80452521c71a975/LICENSE",
+      "https://api.github.com/repos/nautechsystems/nautilus_trader/commits/d3d3b6b49f906c0a7d9033d8e80452521c71a975",
+      "https://github.com/nautechsystems/nautilus_trader/blob/27a8e54e7ac3c57d6cbf8891f0283dfbaee97317/Cargo.toml",
+      "https://github.com/nautechsystems/nautilus_trader/blob/27a8e54e7ac3c57d6cbf8891f0283dfbaee97317/pyproject.toml"
+    ],
+    "inspected_blob_shas": {
+      "crates/execution/src/models/fill.rs": "9b0cd59174d49ba34d9f6ec9effd0f2f4577580d",
+      "crates/execution/tests/integration/matching_engine/fill_models.rs": "65ddced3c88dab81a4078589f4da6d96b727f1ea",
+      "Cargo.toml": "1b319081531b562c1284b86d1baf103056e8104c",
+      "LICENSE": "5550e2db15f239ea8d3cf54bfa3b035eab8d3174"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-21T00:41:49Z. GitHub latest non-prerelease endpoint reports v1.231.0 (2026-08-02T18:53:49Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v1.231.0",
+    "status": "Existing integration; scoped extension proposed",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V24",
+    "project": "Hypothesis",
+    "component": "Python rule-based stateful tests",
+    "upstream_repository": "https://github.com/HypothesisWorks/hypothesis",
+    "source_locations": [
+      "hypothesis/src/hypothesis/stateful.py",
+      "hypothesis/tests/cover/test_stateful.py",
+      "hypothesis/pyproject.toml",
+      "LICENSE.txt"
+    ],
+    "inspected_version_or_commit": "d149a5f2f5d9f1d6a2d49c49fba56a585d47f83a",
+    "license": "MPL-2.0 at inspected current source",
+    "capability": "Python stateful command generation, dependency-aware values, minimization and failure reproduction.",
+    "inspected_api": "RuleBasedStateMachine; rule; invariant; Bundle; run_state_machine_as_test",
+    "meridian_paths": [
+      "tools/interop/nautilus_worker.py",
+      "tests/Shared/SyntheticFinance/SyntheticScenarioGenerator.cs"
+    ],
+    "current_gap": "FsCheck already covers native .NET. Python worker adapters can gain native property checking without porting Hypothesis into the host.",
+    "integration_mechanism": "Development-only Python test dependency for worker schemas and event ordering.",
+    "dependencies": [
+      "Python >=3.11 current package",
+      "Hypothesis package/current build dependencies"
+    ],
+    "development_acceleration_estimate": "Estimated 2–4 engineer-weeks for Python worker input generation and shrinking.",
+    "correctness_implications": "Generated sequences must retain timestamp/identity preconditions, and test oracles must not simply call the worker's conversion functions.",
+    "user_value": "Find malformed/partial worker responses and reproducible schema drift.",
+    "implementation_effort_estimate": "Estimated 3–7 engineer-days for one worker contract suite.",
+    "maintenance_burden": "Low/medium: pinned test dependency and saved-example compatibility.",
+    "security_implications": "Bound execution and avoid arbitrary strategy serialization; synthetic fixtures only.",
+    "licensing_complexity": "Medium MPL file-level copyleft; exact current license differs from historical BSD assumptions.",
+    "required_validation": [
+      "Malformed decimal/date/identity values are rejected.",
+      "A mutated response parser yields a shrunk failure.",
+      "Saved failure reproduces on the same pinned dependency version."
+    ],
+    "prerequisites": [
+      "Python worker test owner",
+      "Retain exact version and license notice"
+    ],
+    "recommendation": "Integrate as a library",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/HypothesisWorks/hypothesis/blob/d149a5f2f5d9f1d6a2d49c49fba56a585d47f83a/hypothesis/src/hypothesis/stateful.py",
+      "https://github.com/HypothesisWorks/hypothesis/blob/d149a5f2f5d9f1d6a2d49c49fba56a585d47f83a/hypothesis/tests/cover/test_stateful.py",
+      "https://github.com/HypothesisWorks/hypothesis/blob/d149a5f2f5d9f1d6a2d49c49fba56a585d47f83a/hypothesis/pyproject.toml",
+      "https://github.com/HypothesisWorks/hypothesis/blob/d149a5f2f5d9f1d6a2d49c49fba56a585d47f83a/LICENSE.txt",
+      "https://api.github.com/repos/HypothesisWorks/hypothesis/commits/d149a5f2f5d9f1d6a2d49c49fba56a585d47f83a"
+    ],
+    "inspected_blob_shas": {
+      "hypothesis/src/hypothesis/stateful.py": "d58227a468d4230f6f4bcd7a2926e3fecaa57b2e",
+      "hypothesis/tests/cover/test_stateful.py": "372cda3714864cd3b1001dab6a159b2d1c4f26e5",
+      "hypothesis/pyproject.toml": "fa05736a444d61cf965ef01343088b7304a8c094",
+      "LICENSE.txt": "a37c2bca372e6c2c58fba6ddb50122d0d4536793"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-20T13:13:24Z. GitHub latest non-prerelease endpoint reports v6.177.1 (2026-12-17T05:09:07Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v6.177.1",
+    "status": "Proposed; not incorporated by this assessment",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  },
+  {
+    "id": "V25",
+    "project": "Apache Arrow .NET",
+    "component": "Decimal128 arrays and IPC streaming",
+    "upstream_repository": "https://github.com/apache/arrow-dotnet",
+    "source_locations": [
+      "src/Apache.Arrow/Arrays/Decimal128Array.cs",
+      "src/Apache.Arrow/Ipc/ArrowStreamReader.cs",
+      "src/Apache.Arrow/Apache.Arrow.csproj",
+      "test/Apache.Arrow.Tests/Decimal128ArrayTests.cs",
+      "LICENSE.txt"
+    ],
+    "inspected_version_or_commit": "16b2f81da5a1e03bcf495863cc1f64218f5d452a",
+    "license": "Apache-2.0",
+    "capability": "Native .NET columnar decimal buffers and cancellable IPC record-batch reading, including decimal values beyond System.Decimal through richer representations.",
+    "inspected_api": "Decimal128Array.Builder.Append(decimal/string/SqlDecimal); GetValue/TryGetValue; ArrowStreamReader",
+    "meridian_paths": [
+      "src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs",
+      "src/Meridian.Storage/Export/AnalysisExportService.ArrowLoader.cs",
+      "tests/Meridian.Tests/Storage/AnalysisArrowPrecisionTests.cs"
+    ],
+    "current_gap": "Meridian already pins 23.0.0 and tests exact decimal export. New work should strengthen version/precision admission and other typed financial datasets using that existing implementation.",
+    "integration_mechanism": "Continue native package integration; distinguish package's independent release stream from Apache Arrow C++.",
+    "dependencies": [
+      "Apache.Arrow 23.0.0 already pinned",
+      "net8.0/netstandard2.0 compatible implementation; optional compression packages"
+    ],
+    "development_acceleration_estimate": "Existing adoption avoids IPC memory/layout/stream implementation. Estimated 1–3 engineer-weeks incremental for new typed dataset exports versus bespoke binary serialization.",
+    "correctness_implications": "GetValue can throw when Arrow's numeric domain exceeds System.Decimal. Preserve exact digits/scale and reject incompatible values before admitting data.",
+    "user_value": "Reliable external analytical interchange with version and semantics visible.",
+    "implementation_effort_estimate": "Estimated 1–2 engineer-weeks for strict incoming schema validation and precision fixtures.",
+    "maintenance_burden": "Low/medium: package pin plus targeted round-trip matrix.",
+    "security_implications": "Validate hostile/truncated IPC before publication; bound batches, metadata and decompression.",
+    "licensing_complexity": "Low Apache-2.0; retained notice and exact package provenance.",
+    "required_validation": [
+      "Decimal minimum/maximum, fractional values and null round-trip.",
+      "Wider precision cannot silently narrow to System.Decimal.",
+      "Metadata and complete-stream checks detect altered or truncated datasets."
+    ],
+    "prerequisites": [
+      "Reuse existing Arrow loaders/exporters",
+      "Separate mathematical capacity from Meridian-supported numeric domain"
+    ],
+    "recommendation": "Integrate as a library",
+    "evidence_level": "Current exact-commit source, selected upstream tests and license inspected; metadata/release state checked. Upstream tests were not executed in this research pass. Dependency closure remains an adoption gate.",
+    "evidence_urls": [
+      "https://github.com/apache/arrow-dotnet/blob/16b2f81da5a1e03bcf495863cc1f64218f5d452a/src/Apache.Arrow/Arrays/Decimal128Array.cs",
+      "https://github.com/apache/arrow-dotnet/blob/16b2f81da5a1e03bcf495863cc1f64218f5d452a/src/Apache.Arrow/Ipc/ArrowStreamReader.cs",
+      "https://github.com/apache/arrow-dotnet/blob/16b2f81da5a1e03bcf495863cc1f64218f5d452a/src/Apache.Arrow/Apache.Arrow.csproj",
+      "https://github.com/apache/arrow-dotnet/blob/16b2f81da5a1e03bcf495863cc1f64218f5d452a/test/Apache.Arrow.Tests/Decimal128ArrayTests.cs",
+      "https://github.com/apache/arrow-dotnet/blob/16b2f81da5a1e03bcf495863cc1f64218f5d452a/LICENSE.txt",
+      "https://api.github.com/repos/apache/arrow-dotnet/commits/16b2f81da5a1e03bcf495863cc1f64218f5d452a"
+    ],
+    "inspected_blob_shas": {
+      "src/Apache.Arrow/Arrays/Decimal128Array.cs": "433b907f369a439354e7cca2a91505aa06139ab6",
+      "src/Apache.Arrow/Ipc/ArrowStreamReader.cs": "bdc1fb7fde24baae522cf8c959bf2e8c0373e26e",
+      "src/Apache.Arrow/Apache.Arrow.csproj": "e6619645bd827585164c11c1ac194cfc1330d213",
+      "test/Apache.Arrow.Tests/Decimal128ArrayTests.cs": "e39535f23721df903097b01285dd1838ebbc859f",
+      "LICENSE.txt": "33ba3b3c5101a5a4e1e998f8d01e44a5e86ba997"
+    },
+    "maintenance_status": "Repository not archived at inspection. Inspected head committed 2026-12-16T12:26:50Z. GitHub latest non-prerelease endpoint reports v23.0.0 (2026-05-06T03:55:21Z); this release is not automatically the inspected development head.",
+    "latest_github_release": "v23.0.0",
+    "status": "Existing integration; scoped extension proposed",
+    "estimate_basis": "Judgment by component scope and integration complexity; not measured savings or a delivery commitment.",
+    "inspection_date": "2026-12-20 America/Phoenix"
+  }
+]

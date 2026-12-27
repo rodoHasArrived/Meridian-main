@@ -3,6 +3,7 @@ import type {
   AccountingProductionGapViewModel
 } from "@/screens/accounting-screen.view-model";
 
+import { VALUE_STATE_LABELS } from "@/lib/format";
 /**
  * Presentation-only helpers for the Accounting Configuration panel usability layer:
  * section navigation, jump-to-setting search, activation checklist, typed key/value
@@ -31,6 +32,7 @@ export const CONFIGURE_SECTION_LINKS: readonly ConfigureSectionLink[] = [
   { id: "chart", label: "Chart", anchorId: "configure-section-chart", description: "Chart account authoring" },
   { id: "mappings", label: "Mappings", anchorId: "configure-section-mappings", description: "Tenant admin, dimensions, and external GL" },
   { id: "rules", label: "Rules", anchorId: "configure-section-rules", description: "Posting rules studio" },
+  { id: "agreements", label: "Agreements", anchorId: "configure-section-agreements", description: "Intercompany terms, evidence and independent review" },
   { id: "activation", label: "Activation", anchorId: "configure-section-activation", description: "Validation and activation gate" }
 ];
 
@@ -204,7 +206,7 @@ export interface ConfigureReadinessReviewItem {
 }
 
 export interface ConfigureOperationalReadinessSummary {
-  statusLabel: "Assessing" | "Unavailable" | "Review required" | "Ready";
+  statusLabel: "Assessing" | typeof VALUE_STATE_LABELS.unavailable | "Review required" | "Ready";
   tone: ConfigureTone;
   gateLabel: string;
   issueSummaryLabel: string;
@@ -376,7 +378,7 @@ export function buildConfigureOperationalReadinessSummary(
   const statusLabel: ConfigureOperationalReadinessSummary["statusLabel"] = readiness.loading
     ? "Assessing"
     : readiness.errorText
-      ? "Unavailable"
+      ? VALUE_STATE_LABELS.unavailable
       : reviewItems.length > 0
         ? "Review required"
         : "Ready";

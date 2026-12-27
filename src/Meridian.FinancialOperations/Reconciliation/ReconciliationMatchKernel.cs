@@ -1,4 +1,6 @@
 using Meridian.Contracts.Integrity;
+using Meridian.FSharp.Ledger;
+using MatchingRules = Meridian.FSharp.Ledger.ReconciliationMatching;
 
 namespace Meridian.FinancialOperations.Reconciliation;
 
@@ -8,6 +10,7 @@ namespace Meridian.FinancialOperations.Reconciliation;
 /// candidate pairs, bounded same-sign split (one-to-many / many-to-one) discovery, and
 /// content-derived identifiers so identical inputs reproduce identical match artifacts across
 /// re-runs. Nothing here allocates randomness or reads clocks — determinism is the contract.
+/// Assignment and split discovery are decided by the F# <c>ReconciliationMatching</c> kernel.
 /// </summary>
 public static class ReconciliationMatchKernel
 {
@@ -30,38 +33,10 @@ public static class ReconciliationMatchKernel
         ArgumentNullException.ThrowIfNull(orderedAdmissiblePairs);
         ArgumentNullException.ThrowIfNull(memberKeys);
 
-        var consumed = new HashSet<string>(StringComparer.Ordinal);
-        var selected = new List<TPair>();
-        foreach (var pair in orderedAdmissiblePairs)
-        {
-            var keys = memberKeys(pair);
-            var free = true;
-            foreach (var key in keys)
-            {
-                if (consumed.Contains(key))
-                {
-                    free = false;
-                    break;
-                }
-            }
-
-            if (!free)
-            {
-                continue;
-            }
-
-            foreach (var key in keys)
-            {
-                consumed.Add(key);
-            }
-
-            selected.Add(pair);
-        }
-
-        return selected;
+        return MatchingRules.SelectAssignment(orderedAdmissiblePairs, memberKeys);
     }
 
-    /// <summary>One candidate leg offered to <see cref="TryFindSplit"/>.</summary>
+    /// <summary>One candidate leg in a bounded split search.</summary>
     public sealed record SplitCandidate(string Id, decimal Amount);
 
     /// <summary>
@@ -95,117 +70,49 @@ public static class ReconciliationMatchKernel
         int maxLegs,
         Func<IReadOnlyList<SplitCandidate>, bool>? accept,
         out IReadOnlyList<SplitCandidate> legs,
-        out decimal residual)
+        out decimal residual) =>
+        FindSplit(targetAmount, candidates, tolerance, maxLegs, accept, requireUnique: false,
+            out legs, out residual, out _);
+
+    /// <summary>Finds a single admissible split. More than one split, or a truncated search, requires review.</summary>
+    internal static bool TryFindUniqueSplit(
+        decimal targetAmount,
+        IReadOnlyList<SplitCandidate> candidates,
+        decimal tolerance,
+        int maxLegs,
+        Func<IReadOnlyList<SplitCandidate>, bool>? accept,
+        out IReadOnlyList<SplitCandidate> legs,
+        out decimal residual,
+        out bool ambiguous) =>
+        FindSplit(targetAmount, candidates, tolerance, maxLegs, accept, requireUnique: true,
+            out legs, out residual, out ambiguous);
+
+    private static bool FindSplit(
+        decimal targetAmount,
+        IReadOnlyList<SplitCandidate> candidates,
+        decimal tolerance,
+        int maxLegs,
+        Func<IReadOnlyList<SplitCandidate>, bool>? accept,
+        bool requireUnique,
+        out IReadOnlyList<SplitCandidate> legs,
+        out decimal residual,
+        out bool ambiguous)
     {
         ArgumentNullException.ThrowIfNull(candidates);
-        legs = [];
-        residual = 0m;
-        if (targetAmount == 0m || maxLegs < 2)
-        {
-            return false;
-        }
-
-        tolerance = Math.Abs(tolerance);
-        var sign = Math.Sign(targetAmount);
-        var pool = candidates
-            .Where(candidate => candidate is not null && Math.Sign(candidate.Amount) == sign)
-            .OrderByDescending(static candidate => Math.Abs(candidate.Amount))
-            .ThenBy(static candidate => candidate.Id, StringComparer.Ordinal)
-            .Take(MaxSplitSearchCandidates)
-            .ToArray();
-        if (pool.Length < 2)
-        {
-            return false;
-        }
-
-        var targetAbs = Math.Abs(targetAmount);
-        // Suffix sums bounded by the remaining leg budget let the search prove early that a branch
-        // can no longer reach the tolerance band around the target.
-        var amountsAbs = pool.Select(static candidate => Math.Abs(candidate.Amount)).ToArray();
-
-        var bestFound = false;
-        var bestResidualAbs = 0m;
-        var bestLegs = new List<int>();
-        var current = new List<int>(maxLegs);
-
-        void Search(int index, decimal sumAbs)
-        {
-            if (current.Count >= 2)
-            {
-                var residualAbs = Math.Abs(targetAbs - sumAbs);
-                if (residualAbs <= tolerance
-                    && (!bestFound
-                        || residualAbs < bestResidualAbs
-                        || (residualAbs == bestResidualAbs && current.Count < bestLegs.Count)
-                        || (residualAbs == bestResidualAbs && current.Count == bestLegs.Count && CompareLegIds(current, bestLegs) < 0))
-                    && (accept is null || accept(current.Select(i => pool[i]).ToArray())))
-                {
-                    bestFound = true;
-                    bestResidualAbs = residualAbs;
-                    bestLegs = [.. current];
-                }
-            }
-
-            if (index >= pool.Length || current.Count >= maxLegs)
-            {
-                return;
-            }
-
-            // Same-sign magnitudes only accumulate, so overshooting the upper band prunes the branch.
-            if (sumAbs > targetAbs + tolerance)
-            {
-                return;
-            }
-
-            // Even taking the largest remaining candidates up to the leg budget cannot reach the
-            // lower band — nothing below this node can qualify.
-            var legBudget = maxLegs - current.Count;
-            var reachable = sumAbs;
-            for (int i = index, taken = 0; i < pool.Length && taken < legBudget; i++, taken++)
-            {
-                reachable += amountsAbs[i];
-            }
-
-            if (reachable < targetAbs - tolerance)
-            {
-                return;
-            }
-
-            current.Add(index);
-            Search(index + 1, sumAbs + amountsAbs[index]);
-            current.RemoveAt(current.Count - 1);
-            Search(index + 1, sumAbs);
-        }
-
-        Search(0, 0m);
-        if (!bestFound)
-        {
-            return false;
-        }
-
-        var selected = bestLegs.Select(index => pool[index]).ToArray();
-        legs = selected;
-        residual = targetAmount - selected.Sum(static leg => leg.Amount);
-        return true;
-
-        int CompareLegIds(List<int> left, List<int> right)
-        {
-            // The tie-break contract compares the SORTED id sequences: indices arrive in
-            // magnitude-sorted pool order, which is not lexicographic id order.
-            var leftIds = left.Select(i => pool[i].Id).OrderBy(static id => id, StringComparer.Ordinal).ToArray();
-            var rightIds = right.Select(i => pool[i].Id).OrderBy(static id => id, StringComparer.Ordinal).ToArray();
-            var count = Math.Min(leftIds.Length, rightIds.Length);
-            for (var i = 0; i < count; i++)
-            {
-                var compared = string.CompareOrdinal(leftIds[i], rightIds[i]);
-                if (compared != 0)
-                {
-                    return compared;
-                }
-            }
-
-            return leftIds.Length.CompareTo(rightIds.Length);
-        }
+        var pool = candidates.Where(static candidate => candidate is not null).ToArray();
+        var result = MatchingRules.FindSplit(
+            targetAmount,
+            Array.ConvertAll(pool, static candidate => candidate.Id),
+            Array.ConvertAll(pool, static candidate => candidate.Amount),
+            tolerance,
+            maxLegs,
+            MaxSplitSearchCandidates,
+            accept is null ? null : indexes => accept(Array.ConvertAll(indexes, index => pool[index])),
+            requireUnique);
+        legs = Array.ConvertAll(result.Legs, index => pool[index]);
+        residual = result.Residual;
+        ambiguous = result.Status == SplitSearchStatus.Ambiguous;
+        return result.Status == SplitSearchStatus.Found;
     }
 
     /// <summary>

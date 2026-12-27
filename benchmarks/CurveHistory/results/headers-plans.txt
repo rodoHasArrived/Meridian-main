@@ -1,0 +1,288 @@
+Published 30
+Published 365
+Published 3650
+30 definition 0 Execution Time: 0.048 ms
+30 definition 1 Seq Scan on security_curves  (cost=0.00..1.04 rows=1 width=194) (actual time=0.007..0.007 rows=1.00 loops=1)
+30 definition 1   Filter: (curve_id = 'da2a8e5f-411c-42ac-81a8-c62322f31261'::uuid)
+30 definition 1   Rows Removed by Filter: 2
+30 definition 1   Buffers: shared hit=1
+30 definition 1 Planning Time: 0.038 ms
+30 definition 1 Serialization: time=0.003 ms  output=1kB  format=text
+30 definition 1 Execution Time: 0.018 ms
+30 definition 2 Execution Time: 0.017 ms
+30 definition 3 Execution Time: 0.013 ms
+30 definition 4 Execution Time: 0.012 ms
+30 definition 5 Execution Time: 0.012 ms
+30 full 0 Execution Time: 2.877 ms
+30 full 1 Sort  (cost=41.18..41.68 rows=200 width=183) (actual time=1.943..1.948 rows=200.00 loops=1)
+30 full 1   Sort Key: v.version
+30 full 1   Sort Method: quicksort  Memory: 482kB
+30 full 1   Buffers: shared hit=23
+30 full 1   ->  Nested Loop  (cost=0.00..33.54 rows=200 width=183) (actual time=0.020..1.870 rows=200.00 loops=1)
+30 full 1         Buffers: shared hit=23
+30 full 1         ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=26) (actual time=0.005..0.005 rows=1.00 loops=1)
+30 full 1               Filter: (curve_id = 'da2a8e5f-411c-42ac-81a8-c62322f31261'::uuid)
+30 full 1               Rows Removed by Filter: 2
+30 full 1               Buffers: shared hit=1
+30 full 1         ->  Seq Scan on security_curve_versions v  (cost=0.00..29.50 rows=200 width=251) (actual time=0.002..0.062 rows=200.00 loops=1)
+30 full 1               Filter: (curve_id = 'da2a8e5f-411c-42ac-81a8-c62322f31261'::uuid)
+30 full 1               Rows Removed by Filter: 400
+30 full 1               Buffers: shared hit=22
+30 full 1 Planning Time: 0.072 ms
+30 full 1 Serialization: time=0.395 ms  output=470kB  format=text
+30 full 1 Execution Time: 2.361 ms
+30 full 2 Execution Time: 2.458 ms
+30 full 3 Execution Time: 2.498 ms
+30 full 4 Execution Time: 2.388 ms
+30 full 5 Execution Time: 2.485 ms
+30 summary 0 Execution Time: 0.218 ms
+30 summary 1 Sort  (cost=40.18..40.68 rows=200 width=117) (actual time=0.070..0.074 rows=200.00 loops=1)
+30 summary 1   Sort Key: v.version
+30 summary 1   Sort Method: quicksort  Memory: 53kB
+30 summary 1   Buffers: shared hit=23
+30 summary 1   ->  Nested Loop  (cost=0.00..32.54 rows=200 width=117) (actual time=0.007..0.050 rows=200.00 loops=1)
+30 summary 1         Buffers: shared hit=23
+30 summary 1         ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=16) (actual time=0.004..0.004 rows=1.00 loops=1)
+30 summary 1               Filter: (curve_id = 'da2a8e5f-411c-42ac-81a8-c62322f31261'::uuid)
+30 summary 1               Rows Removed by Filter: 2
+30 summary 1               Buffers: shared hit=1
+30 summary 1         ->  Seq Scan on security_curve_versions v  (cost=0.00..29.50 rows=200 width=117) (actual time=0.001..0.029 rows=200.00 loops=1)
+30 summary 1               Filter: (curve_id = 'da2a8e5f-411c-42ac-81a8-c62322f31261'::uuid)
+30 summary 1               Rows Removed by Filter: 400
+30 summary 1               Buffers: shared hit=22
+30 summary 1 Planning Time: 0.052 ms
+30 summary 1 Serialization: time=0.135 ms  output=40kB  format=text
+30 summary 1 Execution Time: 0.225 ms
+30 summary 2 Execution Time: 0.194 ms
+30 summary 3 Execution Time: 0.214 ms
+30 summary 4 Execution Time: 0.199 ms
+30 summary 5 Execution Time: 0.237 ms
+30 left 0 Execution Time: 0.048 ms
+30 left 1 Nested Loop  (cost=0.28..9.35 rows=1 width=183) (actual time=0.020..0.022 rows=1.00 loops=1)
+30 left 1   Buffers: shared hit=4
+30 left 1   ->  Index Scan using security_curve_versions_curve_version_key on security_curve_versions v  (cost=0.28..8.29 rows=1 width=251) (actual time=0.005..0.005 rows=1.00 loops=1)
+30 left 1         Index Cond: ((curve_id = 'da2a8e5f-411c-42ac-81a8-c62322f31261'::uuid) AND (version = 199))
+30 left 1         Index Searches: 1
+30 left 1         Buffers: shared hit=3
+30 left 1   ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=26) (actual time=0.003..0.004 rows=1.00 loops=1)
+30 left 1         Filter: (curve_id = 'da2a8e5f-411c-42ac-81a8-c62322f31261'::uuid)
+30 left 1         Rows Removed by Filter: 2
+30 left 1         Buffers: shared hit=1
+30 left 1 Planning Time: 0.065 ms
+30 left 1 Serialization: time=0.004 ms  output=3kB  format=text
+30 left 1 Execution Time: 0.035 ms
+30 left 2 Execution Time: 0.035 ms
+30 left 3 Execution Time: 0.034 ms
+30 left 4 Execution Time: 0.034 ms
+30 left 5 Execution Time: 0.033 ms
+30 right 0 Execution Time: 0.033 ms
+30 right 1 Nested Loop  (cost=0.28..9.35 rows=1 width=183) (actual time=0.019..0.020 rows=1.00 loops=1)
+30 right 1   Buffers: shared hit=4
+30 right 1   ->  Index Scan using security_curve_versions_curve_version_key on security_curve_versions v  (cost=0.28..8.29 rows=1 width=251) (actual time=0.004..0.005 rows=1.00 loops=1)
+30 right 1         Index Cond: ((curve_id = 'da2a8e5f-411c-42ac-81a8-c62322f31261'::uuid) AND (version = 200))
+30 right 1         Index Searches: 1
+30 right 1         Buffers: shared hit=3
+30 right 1   ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=26) (actual time=0.003..0.004 rows=1.00 loops=1)
+30 right 1         Filter: (curve_id = 'da2a8e5f-411c-42ac-81a8-c62322f31261'::uuid)
+30 right 1         Rows Removed by Filter: 2
+30 right 1         Buffers: shared hit=1
+30 right 1 Planning Time: 0.059 ms
+30 right 1 Serialization: time=0.004 ms  output=3kB  format=text
+30 right 1 Execution Time: 0.033 ms
+30 right 2 Execution Time: 0.033 ms
+30 right 3 Execution Time: 0.033 ms
+30 right 4 Execution Time: 0.033 ms
+30 right 5 Execution Time: 0.033 ms
+30 full cancel 12.762
+30 summary cancel 2.958
+30 detail cancel 9.654
+365 definition 0 Execution Time: 0.077 ms
+365 definition 1 Seq Scan on security_curves  (cost=0.00..1.04 rows=1 width=194) (actual time=0.007..0.007 rows=1.00 loops=1)
+365 definition 1   Filter: (curve_id = '4260fa97-5d6b-49c5-a550-37bcc7a25f21'::uuid)
+365 definition 1   Rows Removed by Filter: 2
+365 definition 1   Buffers: shared hit=1
+365 definition 1 Planning Time: 0.039 ms
+365 definition 1 Serialization: time=0.003 ms  output=1kB  format=text
+365 definition 1 Execution Time: 0.019 ms
+365 definition 2 Execution Time: 0.017 ms
+365 definition 3 Execution Time: 0.020 ms
+365 definition 4 Execution Time: 0.020 ms
+365 definition 5 Execution Time: 0.018 ms
+365 full 0 Execution Time: 59.997 ms
+365 full 1 Sort  (cost=41.18..41.68 rows=200 width=183) (actual time=53.200..54.383 rows=200.00 loops=1)
+365 full 1   Sort Key: v.version
+365 full 1   Sort Method: external merge  Disk: 5184kB
+365 full 1   Buffers: shared hit=623, temp read=648 written=649
+365 full 1   ->  Nested Loop  (cost=0.00..33.54 rows=200 width=183) (actual time=0.251..47.598 rows=200.00 loops=1)
+365 full 1         Buffers: shared hit=623
+365 full 1         ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=26) (actual time=0.013..0.016 rows=1.00 loops=1)
+365 full 1               Filter: (curve_id = '4260fa97-5d6b-49c5-a550-37bcc7a25f21'::uuid)
+365 full 1               Rows Removed by Filter: 2
+365 full 1               Buffers: shared hit=1
+365 full 1         ->  Seq Scan on security_curve_versions v  (cost=0.00..29.50 rows=200 width=251) (actual time=0.008..0.278 rows=200.00 loops=1)
+365 full 1               Filter: (curve_id = '4260fa97-5d6b-49c5-a550-37bcc7a25f21'::uuid)
+365 full 1               Rows Removed by Filter: 400
+365 full 1               Buffers: shared hit=22
+365 full 1 Planning Time: 0.188 ms
+365 full 1 Serialization: time=10.436 ms  output=5181kB  format=text
+365 full 1 Execution Time: 65.209 ms
+365 full 2 Execution Time: 88.962 ms
+365 full 3 Execution Time: 39.084 ms
+365 full 4 Execution Time: 97.523 ms
+365 full 5 Execution Time: 183.433 ms
+365 summary 0 Execution Time: 0.523 ms
+365 summary 1 Sort  (cost=40.18..40.68 rows=200 width=117) (actual time=0.074..0.079 rows=200.00 loops=1)
+365 summary 1   Sort Key: v.version
+365 summary 1   Sort Method: quicksort  Memory: 53kB
+365 summary 1   Buffers: shared hit=23
+365 summary 1   ->  Nested Loop  (cost=0.00..32.54 rows=200 width=117) (actual time=0.008..0.052 rows=200.00 loops=1)
+365 summary 1         Buffers: shared hit=23
+365 summary 1         ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=16) (actual time=0.005..0.005 rows=1.00 loops=1)
+365 summary 1               Filter: (curve_id = '4260fa97-5d6b-49c5-a550-37bcc7a25f21'::uuid)
+365 summary 1               Rows Removed by Filter: 2
+365 summary 1               Buffers: shared hit=1
+365 summary 1         ->  Seq Scan on security_curve_versions v  (cost=0.00..29.50 rows=200 width=117) (actual time=0.002..0.031 rows=200.00 loops=1)
+365 summary 1               Filter: (curve_id = '4260fa97-5d6b-49c5-a550-37bcc7a25f21'::uuid)
+365 summary 1               Rows Removed by Filter: 400
+365 summary 1               Buffers: shared hit=22
+365 summary 1 Planning Time: 0.061 ms
+365 summary 1 Serialization: time=0.105 ms  output=40kB  format=text
+365 summary 1 Execution Time: 0.200 ms
+365 summary 2 Execution Time: 0.197 ms
+365 summary 3 Execution Time: 0.229 ms
+365 summary 4 Execution Time: 0.194 ms
+365 summary 5 Execution Time: 0.218 ms
+365 left 0 Execution Time: 0.176 ms
+365 left 1 Nested Loop  (cost=0.28..9.35 rows=1 width=183) (actual time=0.117..0.118 rows=1.00 loops=1)
+365 left 1   Buffers: shared hit=7
+365 left 1   ->  Index Scan using security_curve_versions_curve_version_key on security_curve_versions v  (cost=0.28..8.29 rows=1 width=251) (actual time=0.005..0.005 rows=1.00 loops=1)
+365 left 1         Index Cond: ((curve_id = '4260fa97-5d6b-49c5-a550-37bcc7a25f21'::uuid) AND (version = 199))
+365 left 1         Index Searches: 1
+365 left 1         Buffers: shared hit=3
+365 left 1   ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=26) (actual time=0.003..0.004 rows=1.00 loops=1)
+365 left 1         Filter: (curve_id = '4260fa97-5d6b-49c5-a550-37bcc7a25f21'::uuid)
+365 left 1         Rows Removed by Filter: 2
+365 left 1         Buffers: shared hit=1
+365 left 1 Planning Time: 0.063 ms
+365 left 1 Serialization: time=0.019 ms  output=26kB  format=text
+365 left 1 Execution Time: 0.146 ms
+365 left 2 Execution Time: 0.146 ms
+365 left 3 Execution Time: 0.191 ms
+365 left 4 Execution Time: 0.178 ms
+365 left 5 Execution Time: 0.168 ms
+365 right 0 Execution Time: 0.147 ms
+365 right 1 Nested Loop  (cost=0.28..9.35 rows=1 width=183) (actual time=0.116..0.117 rows=1.00 loops=1)
+365 right 1   Buffers: shared hit=7
+365 right 1   ->  Index Scan using security_curve_versions_curve_version_key on security_curve_versions v  (cost=0.28..8.29 rows=1 width=251) (actual time=0.005..0.005 rows=1.00 loops=1)
+365 right 1         Index Cond: ((curve_id = '4260fa97-5d6b-49c5-a550-37bcc7a25f21'::uuid) AND (version = 200))
+365 right 1         Index Searches: 1
+365 right 1         Buffers: shared hit=3
+365 right 1   ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=26) (actual time=0.003..0.004 rows=1.00 loops=1)
+365 right 1         Filter: (curve_id = '4260fa97-5d6b-49c5-a550-37bcc7a25f21'::uuid)
+365 right 1         Rows Removed by Filter: 2
+365 right 1         Buffers: shared hit=1
+365 right 1 Planning Time: 0.062 ms
+365 right 1 Serialization: time=0.019 ms  output=26kB  format=text
+365 right 1 Execution Time: 0.145 ms
+365 right 2 Execution Time: 0.147 ms
+365 right 3 Execution Time: 0.145 ms
+365 right 4 Execution Time: 0.171 ms
+365 right 5 Execution Time: 0.172 ms
+365 full cancel 3.130
+365 summary cancel 1.562
+365 detail cancel 2.770
+3650 definition 0 Execution Time: 0.020 ms
+3650 definition 1 Seq Scan on security_curves  (cost=0.00..1.04 rows=1 width=194) (actual time=0.005..0.005 rows=1.00 loops=1)
+3650 definition 1   Filter: (curve_id = 'e703e3f8-3fde-4825-837f-ddcbdbdd8b5f'::uuid)
+3650 definition 1   Rows Removed by Filter: 2
+3650 definition 1   Buffers: shared hit=1
+3650 definition 1 Planning Time: 0.024 ms
+3650 definition 1 Serialization: time=0.002 ms  output=1kB  format=text
+3650 definition 1 Execution Time: 0.013 ms
+3650 definition 2 Execution Time: 0.011 ms
+3650 definition 3 Execution Time: 0.012 ms
+3650 definition 4 Execution Time: 0.011 ms
+3650 definition 5 Execution Time: 0.014 ms
+3650 full 0 Execution Time: 529.881 ms
+3650 full 1 Sort  (cost=41.18..41.68 rows=200 width=183) (actual time=320.132..335.273 rows=200.00 loops=1)
+3650 full 1   Sort Key: v.version
+3650 full 1   Sort Method: external merge  Disk: 51504kB
+3650 full 1   Buffers: shared hit=1223, temp read=6438 written=6450
+3650 full 1   ->  Nested Loop  (cost=0.00..33.54 rows=200 width=183) (actual time=1.439..276.636 rows=200.00 loops=1)
+3650 full 1         Buffers: shared hit=1223
+3650 full 1         ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=26) (actual time=0.015..0.037 rows=1.00 loops=1)
+3650 full 1               Filter: (curve_id = 'e703e3f8-3fde-4825-837f-ddcbdbdd8b5f'::uuid)
+3650 full 1               Rows Removed by Filter: 2
+3650 full 1               Buffers: shared hit=1
+3650 full 1         ->  Seq Scan on security_curve_versions v  (cost=0.00..29.50 rows=200 width=251) (actual time=0.071..0.448 rows=200.00 loops=1)
+3650 full 1               Filter: (curve_id = 'e703e3f8-3fde-4825-837f-ddcbdbdd8b5f'::uuid)
+3650 full 1               Rows Removed by Filter: 400
+3650 full 1               Buffers: shared hit=22
+3650 full 1 Planning Time: 0.253 ms
+3650 full 1 Serialization: time=35.216 ms  output=51377kB  format=text
+3650 full 1 Execution Time: 374.079 ms
+3650 full 2 Execution Time: 349.572 ms
+3650 full 3 Execution Time: 368.677 ms
+3650 full 4 Execution Time: 498.920 ms
+3650 full 5 Execution Time: 432.323 ms
+3650 summary 0 Execution Time: 0.287 ms
+3650 summary 1 Sort  (cost=40.18..40.68 rows=200 width=117) (actual time=0.071..0.076 rows=200.00 loops=1)
+3650 summary 1   Sort Key: v.version
+3650 summary 1   Sort Method: quicksort  Memory: 53kB
+3650 summary 1   Buffers: shared hit=23
+3650 summary 1   ->  Nested Loop  (cost=0.00..32.54 rows=200 width=117) (actual time=0.025..0.051 rows=200.00 loops=1)
+3650 summary 1         Buffers: shared hit=23
+3650 summary 1         ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=16) (actual time=0.004..0.005 rows=1.00 loops=1)
+3650 summary 1               Filter: (curve_id = 'e703e3f8-3fde-4825-837f-ddcbdbdd8b5f'::uuid)
+3650 summary 1               Rows Removed by Filter: 2
+3650 summary 1               Buffers: shared hit=1
+3650 summary 1         ->  Seq Scan on security_curve_versions v  (cost=0.00..29.50 rows=200 width=117) (actual time=0.019..0.030 rows=200.00 loops=1)
+3650 summary 1               Filter: (curve_id = 'e703e3f8-3fde-4825-837f-ddcbdbdd8b5f'::uuid)
+3650 summary 1               Rows Removed by Filter: 400
+3650 summary 1               Buffers: shared hit=22
+3650 summary 1 Planning Time: 0.056 ms
+3650 summary 1 Serialization: time=0.105 ms  output=40kB  format=text
+3650 summary 1 Execution Time: 0.196 ms
+3650 summary 2 Execution Time: 0.194 ms
+3650 summary 3 Execution Time: 0.199 ms
+3650 summary 4 Execution Time: 0.192 ms
+3650 summary 5 Execution Time: 0.216 ms
+3650 left 0 Execution Time: 1.695 ms
+3650 left 1 Nested Loop  (cost=0.28..9.35 rows=1 width=183) (actual time=1.161..1.164 rows=1.00 loops=1)
+3650 left 1   Buffers: shared hit=10
+3650 left 1   ->  Index Scan using security_curve_versions_curve_version_key on security_curve_versions v  (cost=0.28..8.29 rows=1 width=251) (actual time=0.006..0.007 rows=1.00 loops=1)
+3650 left 1         Index Cond: ((curve_id = 'e703e3f8-3fde-4825-837f-ddcbdbdd8b5f'::uuid) AND (version = 199))
+3650 left 1         Index Searches: 1
+3650 left 1         Buffers: shared hit=3
+3650 left 1   ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=26) (actual time=0.004..0.005 rows=1.00 loops=1)
+3650 left 1         Filter: (curve_id = 'e703e3f8-3fde-4825-837f-ddcbdbdd8b5f'::uuid)
+3650 left 1         Rows Removed by Filter: 2
+3650 left 1         Buffers: shared hit=1
+3650 left 1 Planning Time: 0.071 ms
+3650 left 1 Serialization: time=0.168 ms  output=257kB  format=text
+3650 left 1 Execution Time: 1.342 ms
+3650 left 2 Execution Time: 1.236 ms
+3650 left 3 Execution Time: 1.238 ms
+3650 left 4 Execution Time: 1.292 ms
+3650 left 5 Execution Time: 1.456 ms
+3650 right 0 Execution Time: 1.326 ms
+3650 right 1 Nested Loop  (cost=0.28..9.35 rows=1 width=183) (actual time=1.056..1.058 rows=1.00 loops=1)
+3650 right 1   Buffers: shared hit=10
+3650 right 1   ->  Index Scan using security_curve_versions_curve_version_key on security_curve_versions v  (cost=0.28..8.29 rows=1 width=251) (actual time=0.006..0.006 rows=1.00 loops=1)
+3650 right 1         Index Cond: ((curve_id = 'e703e3f8-3fde-4825-837f-ddcbdbdd8b5f'::uuid) AND (version = 200))
+3650 right 1         Index Searches: 1
+3650 right 1         Buffers: shared hit=3
+3650 right 1   ->  Seq Scan on security_curves c  (cost=0.00..1.04 rows=1 width=26) (actual time=0.004..0.004 rows=1.00 loops=1)
+3650 right 1         Filter: (curve_id = 'e703e3f8-3fde-4825-837f-ddcbdbdd8b5f'::uuid)
+3650 right 1         Rows Removed by Filter: 2
+3650 right 1         Buffers: shared hit=1
+3650 right 1 Planning Time: 0.065 ms
+3650 right 1 Serialization: time=0.215 ms  output=257kB  format=text
+3650 right 1 Execution Time: 1.284 ms
+3650 right 2 Execution Time: 1.350 ms
+3650 right 3 Execution Time: 1.248 ms
+3650 right 4 Execution Time: 1.269 ms
+3650 right 5 Execution Time: 1.343 ms
+3650 full cancel 28.203
+3650 summary cancel 6.081
+3650 detail cancel 3.831

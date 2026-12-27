@@ -78,6 +78,32 @@ The actual WAL API includes `InitializeAsync`, `AppendAsync<T>(data, recordType,
 owned by the pipeline's `RecoverAsync`; there is no basis for copying the former standalone
 `WriteAheadLog.RecoverAsync` recipe.
 
+A WAL directory has one live owner: `InitializeAsync`/`RepairAsync` take `.owner.lock` and throw
+`WalDirectoryInUseException` for a second instance, including one in the same process. Pipeline
+WAL and dedup state are split per `PipelineWorkload` (`_wal/{collector|backfill}`,
+`_dedup/{collector|backfill}`; see `PipelineDurabilityPaths`). In tests that model a restart,
+dispose the first WAL owner (or its pipeline or host) before initializing the next one.
+
+`RepairAsync` copies each segment it is about to rewrite to `<wal>/quarantine/` first, reports an
+unterminated, unparseable final line as `WalRepairResult.IncompleteTailRecords` instead of
+corruption, and throws on cancellation instead of rewriting a partial scan. Sequence recovery
+bounds a segment with corrupt lines by its name's base sequence plus its record line count, so a
+restart never reuses a sequence. Stores that truncate a WAL after publishing a snapshot call
+`SyncDirectoryOrThrowAsync` on the snapshot's directory first.
+
+`InitializeAsync` moves a segment a crash created but never finished opening (its name parses, it
+has a partial header and no line break) to `<wal>/quarantine/` without counting it as corruption,
+and keeps the base sequence in its name. It refuses `LegacySegmentDirectory` segments that reuse
+sequences the directory already holds while uncommitted (`WalLegacySegmentConflictException`).
+`TruncateAsync` then applies `ArchiveRetention`/`ArchiveMaxBytes` to `<wal>/archive/`. Both are
+unset by default, so nothing is deleted until an operator opts in. An archive
+with a damaged record or payload is renamed `*.wal.damaged.gz` and never deleted.
+
+A `CompositeSink` under `ContinueOnPartialFailure` acknowledges events a failing child missed, so
+any caller that commits a WAL after its flush must pass `backlogDirectory`
+(`PipelineDurabilityPaths.SinkBacklogDirectory`) and call `RecoverAsync` at startup. Missed events
+are then journaled per child before the flush succeeds and redelivered at least once.
+
 Initialization scans and validates records; it does not prove that they have been replayed and
 flushed to the final sink. Use the real WAL implementation and caller when designing recovery,
 not a shortened disposal method that commits the last seen sequence unconditionally.
@@ -125,7 +151,7 @@ A weaker sync setting is not permission to advertise the stronger durability gua
 
 ## Schema Versioning
 
-Read `SchemaVersionManager`, serialization contexts, and actual persisted version fields before
+Read the serialization contexts, `src/Meridian.Application/Commands/SchemaCheckCommand.cs`, and actual persisted version fields before
 changing a schema. The former generic `RegisterSchema<T>` / `MigrateAsync<T>` examples were not a
 substitute for those declarations. Separate WAL format version, event/schema version, and dedup
 ledger version; advancing one does not migrate the others.
@@ -148,7 +174,11 @@ before enabling destructive behavior. Configuration examples are not authorizati
 [`JsonlReplayer`](../../../src/Meridian.Storage/Replay/JsonlReplayer.cs) accepts a file or directory
 and exposes `ReadEventsAsync(ct)`. Its optional symbol-order dictionary filters effective symbols
 and supplies ranks for equal timestamps. The implementation validates source records before symbol
-filtering and uses bounded external sorting because arrival order can contain late events.
+filtering and uses bounded external sorting because arrival order can contain late events. A
+constructor overload adds an inclusive UTC date window (`fromUtcDate`, `toUtcDate`): every record is
+still read and validated, but records outside the window are dropped before spooling, so the output
+equals an unwindowed replay filtered by the same dates. Backtest replay uses it to spool only the
+request window.
 Sequential filename iteration is not an equivalent implementation of deterministic event-time replay.
 
 Verify provider/symbol/date scope, compressed inputs, ordering, duplicate behavior, malformed-input
@@ -188,7 +218,9 @@ existing suites and record results; listing these scenarios is not a claim that 
 ## Monitoring
 
 `WriteAheadLog` declares `mdc_wal_recovery_events_total`,
-`mdc_wal_recovery_corrupted_records_total`, and `mdc_wal_recovery_duration_seconds`.
+`mdc_wal_recovery_corrupted_records_total`, `mdc_wal_recovery_duration_seconds`, and
+`mdc_wal_archive_bytes{wal}`. `StorageSinkMetrics` declares `mdc_sink_write_failures_total{sink}`
+and `mdc_sink_undelivered_events{sink}`.
 The recovery-events counter is the valid-record scan tally, not a durable sink-replay count. The
 implementation explicitly distinguishes it from `mdc_wal_replayed_events_total` reported by replay
 consumers. Do not recreate old metric names or arbitrary thresholds without checking instrumentation.

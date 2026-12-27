@@ -98,17 +98,6 @@ class CheckAiInventoryTests(unittest.TestCase):
             write(root / ".claude" / "settings.json")
             write(root / ".claude" / "settings.local.json")
             write(root / ".claude" / "agents" / "meridian-test.md")
-            write(root / ".claude" / "plugins" / "csharp-dotnet-development" / ".github" / "plugin" / "plugin.json")
-            write(root / ".claude" / "plugins" / "csharp-dotnet-development" / "agents" / "plugin-agent.md")
-            write(
-                root
-                / ".claude"
-                / "plugins"
-                / "csharp-dotnet-development"
-                / "skills"
-                / "plugin-skill"
-                / "SKILL.md"
-            )
             write(root / ".github" / "copilot-instructions.md")
             write(root / ".github" / "prompts" / "sample.prompt.yml")
             write(root / ".github" / "instructions" / "sample.instructions.md")
@@ -133,9 +122,6 @@ class CheckAiInventoryTests(unittest.TestCase):
             self.assertIn(("codex-tool", "resource-review.ps1"), pairs)
             self.assertIn(("config", "settings.json"), pairs)
             self.assertIn(("config", "settings.local.json"), pairs)
-            self.assertIn(("plugin-manifest", "csharp-dotnet-development"), pairs)
-            self.assertIn(("plugin-agent", "csharp-dotnet-development/plugin-agent.md"), pairs)
-            self.assertIn(("plugin-skill", "csharp-dotnet-development/plugin-skill"), pairs)
             self.assertIn(("instruction-entrypoint", "copilot-instructions.md"), pairs)
             self.assertIn(("skill", "meridian-test"), pairs)
             self.assertIn(("agent", "meridian-test.md"), pairs)
@@ -304,41 +290,6 @@ class CheckAiInventoryTests(unittest.TestCase):
                 )
             )
 
-    def test_check_catalog_drift_reports_undocumented_claude_plugin_package(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            plugin_root = root / ".claude" / "plugins" / "csharp-dotnet-development"
-            write(plugin_root / ".github" / "plugin" / "plugin.json")
-            write(plugin_root / "agents" / "expert-dotnet-software-engineer.md")
-            write(plugin_root / "skills" / "csharp-xunit" / "SKILL.md")
-            write_required_docs(root, "Claude / Claude Code .claude/settings.json .claude/agents .claude/skills")
-
-            inventory = check_ai_inventory.collect_inventory(root)
-            findings = check_ai_inventory.check_catalog_drift(root, inventory)
-
-            self.assertTrue(
-                any(
-                    finding.kind == "plugin-manifest"
-                    and finding.name == "csharp-dotnet-development"
-                    and finding.expected_doc == "docs/ai/assistant-workflow-contract.md"
-                    for finding in findings
-                )
-            )
-            self.assertTrue(
-                any(
-                    finding.kind == "plugin-agent"
-                    and finding.expected_doc == "docs/ai/agents/README.md"
-                    for finding in findings
-                )
-            )
-            self.assertTrue(
-                any(
-                    finding.kind == "plugin-skill"
-                    and finding.expected_doc == "docs/ai/skills/README.md"
-                    for finding in findings
-                )
-            )
-
     def test_check_catalog_drift_reports_missing_workflow_reference(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -391,7 +342,7 @@ class CheckAiInventoryTests(unittest.TestCase):
                     ".cursor/rules/meridian.mdc",
                 ]
             )
-            indexed += "\nAgent Skills-compatible hosts .agents/skills/ open-agent-skills-v1 .claude/plugins/"
+            indexed += "\nAgent Skills-compatible hosts .agents/skills/ open-agent-skills-v1"
             write_required_docs(root, indexed)
             write_shared_project_context(root)
 
@@ -418,24 +369,7 @@ class CheckAiInventoryTests(unittest.TestCase):
             write(root / ".codex" / "skills" / "meridian-test" / "SKILL.md")
             write(root / ".claude" / "settings.json")
             write(root / ".claude" / "skills" / "meridian-test" / "SKILL.md")
-            write(root / ".claude" / "plugins" / "csharp-dotnet-development" / ".github" / "plugin" / "plugin.json")
-            write(
-                root
-                / ".claude"
-                / "plugins"
-                / "csharp-dotnet-development"
-                / "agents"
-                / "expert-dotnet-software-engineer.md"
-            )
-            write(
-                root
-                / ".claude"
-                / "plugins"
-                / "csharp-dotnet-development"
-                / "skills"
-                / "csharp-xunit"
-                / "SKILL.md"
-            )
+            write(root / ".agents" / "skills" / "meridian-test" / "SKILL.md")
             write(
                 root / ".github" / "copilot-instructions.md",
                 policy,
@@ -455,8 +389,7 @@ class CheckAiInventoryTests(unittest.TestCase):
                     "Root assistant compatibility AGENTS.md CLAUDE.md",
                     "Codex .codex/config.toml .codex/agents/ .codex/AGENTS.md .codex/environments/ .codex/skills "
                     ".codex/prompts/ .codex/checklists/ OpenAI/Codex meridian-test",
-                    "Claude / Claude Code .claude/settings.json .claude/settings.local.json .claude/agents .claude/skills .claude/plugins/ meridian-test",
-                    ".claude/plugins/csharp-dotnet-development/",
+                    "Claude / Claude Code .claude/settings.json .claude/settings.local.json .claude/agents .claude/skills meridian-test",
                     "GitHub Copilot .github/copilot-instructions.md .github/agents .github/prompts .github/instructions new-agent.md sample.prompt.yml sample.instructions.md",
                     "MCP-compatible clients src/Meridian.Mcp",
                     "AI automation workflows prompt-generation.yml skill-evals.yml .github/workflows/copilot-*",
@@ -465,7 +398,7 @@ class CheckAiInventoryTests(unittest.TestCase):
                     "Local AI maintenance tooling scripts/ai/ tools/codex/",
                 ]
             )
-            indexed += "\nAgent Skills-compatible hosts .agents/skills/ open-agent-skills-v1 .claude/plugins/"
+            indexed += "\nAgent Skills-compatible hosts .agents/skills/ open-agent-skills-v1"
             write_required_docs(root, indexed)
             write_shared_project_context(root)
 
@@ -737,6 +670,24 @@ class CheckAiInventoryTests(unittest.TestCase):
                 )
             )
 
+    def test_check_catalog_drift_reports_stale_wpf_language_in_skill_references(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_required_docs(root, "Shared AI documentation docs/ai/")
+            write_ui_platform_policy_docs(root)
+            reference = ".agents/skills/meridian-code-review/references/architecture.md"
+            write(root / reference, "Meridian.Wpf/  # Deferred WPF desktop shell retained for compatibility\n")
+
+            inventory = check_ai_inventory.collect_inventory(root)
+            findings = check_ai_inventory.check_catalog_drift(root, inventory)
+
+            self.assertTrue(
+                any(
+                    finding.kind == "stale-operator-surface-language" and finding.path == reference
+                    for finding in findings
+                )
+            )
+
     def test_check_catalog_drift_allows_retained_wpf_operator_surface_language(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -752,6 +703,40 @@ class CheckAiInventoryTests(unittest.TestCase):
 
             self.assertFalse(any(finding.kind == "stale-operator-surface-language" for finding in findings))
 
+    def test_check_catalog_drift_reports_adr_citation_without_a_record(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_required_docs(root, "Shared AI documentation docs/ai/")
+            write_ui_platform_policy_docs(root)
+            write(root / "docs" / "adr" / "017-modular-operational-monolith.md")
+            write(root / "docs" / "adr" / "historical" / "013-bounded-channel-policy.md")
+            reference = ".claude/skills/meridian-blueprint/references/blueprint-patterns.md"
+            write(root / reference, "Follow ADR-013 and ADR-017. Composite storage is ADR-008.\n")
+
+            inventory = check_ai_inventory.collect_inventory(root)
+            findings = [
+                finding
+                for finding in check_ai_inventory.check_catalog_drift(root, inventory)
+                if finding.kind == "unknown-adr-reference"
+            ]
+
+            self.assertEqual([reference], [finding.path for finding in findings])
+            self.assertIn("ADR-008", findings[0].message)
+            self.assertNotIn("ADR-013", findings[0].message)
+            self.assertNotIn("ADR-017", findings[0].message)
+
+    def test_check_catalog_drift_skips_adr_citations_when_no_records_are_present(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_required_docs(root, "Shared AI documentation docs/ai/")
+            write_ui_platform_policy_docs(root)
+            write(root / "AGENTS.md", "See ADR-008.\n")
+
+            inventory = check_ai_inventory.collect_inventory(root)
+            findings = check_ai_inventory.check_catalog_drift(root, inventory)
+
+            self.assertFalse(any(finding.kind == "unknown-adr-reference" for finding in findings))
+
     def test_build_payload_uses_portable_repository_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -761,6 +746,53 @@ class CheckAiInventoryTests(unittest.TestCase):
             self.assertEqual(".", payload["repositoryRoot"])
             self.assertEqual("Meridian-main", payload["repositoryName"])
             self.assertNotIn(str(root), check_ai_inventory.render_markdown(payload))
+
+    def test_check_known_error_statuses_accepts_allowed_values_and_skips_template(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "docs" / "ai" / "ai-known-errors.md",
+                "## Entry template\n\n- **Status**: open | mitigated | fixed | closed\n\n"
+                "## Known issues\n\n"
+                "### AI-20260101-a\n- **Status**: open\n\n"
+                "### AI-20260101-b\n- **Status**: mitigated\n\n"
+                "### AI-20260101-c\n- **Status**: fixed\n- **Fixed in**: #1\n\n"
+                "### AI-20260101-d\n- **Status**: closed\n",
+            )
+
+            self.assertEqual([], check_ai_inventory.check_known_error_statuses(root))
+
+    def test_check_known_error_statuses_reports_free_text_missing_and_duplicate_status(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "docs" / "ai" / "ai-known-errors.md",
+                "### AI-20260101-free\n- **Status**: Fixed (see PR #1)\n\n"
+                "### AI-20260101-none\n- **Area**: docs\n\n"
+                "### AI-20260101-twice\n- **Status**: open\n- **Status**: fixed\n",
+            )
+
+            findings = check_ai_inventory.check_known_error_statuses(root)
+
+            self.assertEqual(
+                ["AI-20260101-free", "AI-20260101-none", "AI-20260101-twice"],
+                [finding.name for finding in findings],
+            )
+            self.assertTrue(all(finding.kind == "known-error-status" for finding in findings))
+            self.assertIn("'Fixed (see PR #1)'", findings[0].message)
+            self.assertIn("no Status line", findings[1].message)
+            self.assertIn("2 Status lines", findings[2].message)
+
+    def test_check_catalog_drift_includes_known_error_status_findings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_required_docs(root, "Shared AI documentation docs/ai/")
+            write(root / "docs" / "ai" / "ai-known-errors.md", "### AI-20260101-x\n- **Status**: done\n")
+
+            inventory = check_ai_inventory.collect_inventory(root)
+            findings = check_ai_inventory.check_catalog_drift(root, inventory)
+
+            self.assertTrue(any(finding.kind == "known-error-status" for finding in findings))
 
 
 if __name__ == "__main__":

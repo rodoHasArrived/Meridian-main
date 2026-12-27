@@ -23,7 +23,10 @@ public sealed class LedgerMigrationRunner
             // Feature-prefixed ledger so a shared schema can never collide with another
             // feature's migration table layout.
             LedgerTableName = "ledger_journal_schema_migrations",
-            DriftPolicy = MigrationDriftPolicy.Reapply,
+            // Later scripts replace triggers, checks and indexes that earlier ones created, so
+            // running an edited old script again would restore outdated posting controls.
+            DriftPolicy = MigrationDriftPolicy.Throw,
+            EarlierScriptChecksums = LedgerEarlierMigrationVersions.Checksums,
             RepeatableMigrationFileNames = new HashSet<string>(StringComparer.Ordinal)
             {
                 // V020/V021 remain immutable first-install history. Their replacement runs
@@ -34,4 +37,7 @@ public sealed class LedgerMigrationRunner
     }
 
     public Task EnsureMigratedAsync(CancellationToken ct = default) => _runner.EnsureMigratedAsync(ct);
+
+    /// <summary>Read-only comparison of bundled scripts with the applied ledger. Never migrates.</summary>
+    public Task<PostgresMigrationInspection> InspectAsync(CancellationToken ct = default) => _runner.InspectAsync(ct);
 }

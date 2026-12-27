@@ -9,6 +9,13 @@ global:
 rule_files:
   - /etc/prometheus/alert-rules.yml
 
+# Firing alerts go to Alertmanager, which delivers them. Its receiver is configured in
+# deploy/monitoring/alertmanager.yml or the file ALERTMANAGER_CONFIG_FILE names.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   # Meridian metrics
   - job_name: 'meridian'
@@ -16,6 +23,13 @@ scrape_configs:
       - targets: ['meridian:8080']
     metrics_path: /metrics
     scheme: http
+
+  # Lifecycle supervisor counters (installed Windows workstation only). windows_exporter serves the
+  # supervisor's textfile; MeridianHostCrashLoop has no data until this job is enabled. Setup:
+  # docs/reference/lifecycle-control-plane.md#supervisor-metrics
+  # - job_name: 'meridian-supervisor'
+  #   static_configs:
+  #     - targets: ['host.docker.internal:9182']
 
   # Prometheus self-monitoring
   - job_name: 'prometheus'

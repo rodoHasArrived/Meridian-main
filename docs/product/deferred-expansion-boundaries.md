@@ -4,7 +4,7 @@ doc_schema: meridian.product-boundary
 doc_schema_version: "1.0.0"
 owner: core-team
 status: active
-last_reviewed: 2026-10-30
+last_reviewed: 2026-12-14
 ---
 
 # Deferred Expansion Boundaries
@@ -44,9 +44,23 @@ The existing non-executing evidence seam must retain regression tests for paymen
 
 Alternative asset operations now have a v1 minimum coverage baseline inside the existing Security Master passport/detail, Asset Operations, and `/api/workstation/portfolio/multi-asset-coverage` flows: `StructuredCredit`, `PrivateFundInterest`, `PrivateCompanyEquity`, `RealEstateHolding`, `CommitmentGuarantee`, and retained `DirectLoan` rows declare required terms, provider/source evidence, ledger classification, reconciliation signals, and close/reporting handoff. Broader expansion remains deferred for live eFront/Yardi/cap-table/trustee adapters, new root workspaces, or core-ledger rewrites until a future roadmap row defines provider integration, posting automation, governance, and acceptance evidence.
 
-## Enterprise Risk
+## Moved Into Scope: Enterprise Risk, Research-Data Provision, and Investment Advice
 
-Enterprise risk remains a future program. A roadmap row must define stress and scenario inputs, independent risk cockpit responsibilities, cross-portfolio governance, breach acknowledgement and acceptance records, retained evidence, and escalation/audit behavior before building an enterprise risk surface.
+`DEC-SCOPE-EXPANSION-001` (2026-12-14) moves three areas into project scope. Enterprise risk is no
+longer a deferred lane, and research-data provision and investment advice are no longer exclusions.
+The decision registers no roadmap row and changes no rank or status; each area enters delivery
+through registry rows that define their own evidence:
+
+- **Enterprise risk:** stress and scenario inputs, independent risk cockpit responsibilities,
+  cross-portfolio governance, breach acknowledgement and acceptance records, retained evidence, and
+  escalation/audit behavior.
+- **Research-data provision:** data sources and their license and redistribution terms, entitlement
+  enforcement per user, provenance on every delivered datum, and truthful stale or unavailable
+  states.
+- **Investment advice:** the regulatory posture under which recommendations are made, the
+  recommendation record (inputs, method version, rationale, and the user it was made for), the
+  disclosures shown, and retained evidence. Recommendations never place orders, post entries, or
+  release reports without the authority the design charter requires.
 
 ## Forecasting
 

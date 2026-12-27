@@ -46,7 +46,8 @@ public static class OperationsWorkflowAuditHashing
             draft.CorrelationKeys,
             draft.References,
             draft.Outcome,
-            previousHash);
+            previousHash,
+            draft.CloseChecklistSnapshot);
 
         return new OperationsWorkflowAuditDto(
             auditId,
@@ -67,7 +68,42 @@ public static class OperationsWorkflowAuditHashing
             draft.References,
             previousHash,
             currentHash,
-            draft.Outcome);
+            draft.Outcome)
+        { CloseChecklistSnapshot = draft.CloseChecklistSnapshot };
+    }
+
+    /// <summary>
+    /// Creates the event that follows one with this hash and time. A clock that was set back must not
+    /// date an event before the one it follows.
+    /// </summary>
+    internal static OperationsWorkflowAuditDto CreateNext(
+        OperationsWorkflowAuditDraft draft, string? previousHash, DateTimeOffset? previousOccurredAtUtc, DateTimeOffset nowUtc) =>
+        Create(draft, previousHash, previousOccurredAtUtc is { } previous && previous > nowUtc ? previous.ToUniversalTime() : nowUtc);
+
+    internal static OperationsWorkflowAuditDto CreateNext(
+        OperationsWorkflowAuditDraft draft, OperationsWorkflowAuditDto? previous, DateTimeOffset nowUtc) =>
+        CreateNext(draft, previous?.CurrentHash, previous?.OccurredAtUtc, nowUtc);
+
+    /// <summary>
+    /// Puts events in the order they were written by following each event's link to the one before it.
+    /// Clock time is not that order: a clock set back dates a later event earlier. Events that do not
+    /// form one unbroken chain are returned by time, and validation then names the fault.
+    /// </summary>
+    internal static IReadOnlyList<OperationsWorkflowAuditDto> InChainOrder(IEnumerable<OperationsWorkflowAuditDto> events)
+    {
+        var byTime = events.OrderBy(static entry => entry.OccurredAtUtc).ThenBy(static entry => entry.AuditId).ToArray();
+        var next = new Dictionary<string, OperationsWorkflowAuditDto>(byTime.Length, StringComparer.Ordinal);
+        foreach (var entry in byTime)
+        {
+            // Two events that follow the same one, or two first events, are a forked chain.
+            if (!next.TryAdd(entry.PreviousHash ?? string.Empty, entry))
+                return byTime;
+        }
+
+        var ordered = new List<OperationsWorkflowAuditDto>(byTime.Length);
+        for (var key = string.Empty; next.Remove(key, out var entry); key = entry.CurrentHash)
+            ordered.Add(entry);
+        return ordered.Count == byTime.Length ? ordered : byTime;
     }
 
     public static bool TryValidateTimeline(
@@ -93,7 +129,8 @@ public static class OperationsWorkflowAuditHashing
             entry.References,
             entry.PreviousHash,
             entry.CurrentHash,
-            entry.Outcome)).ToArray(), out blockerCode, out message);
+            entry.Outcome)
+        { CloseChecklistSnapshot = entry.CloseChecklistSnapshot }).ToArray(), out blockerCode, out message);
 
     public static bool TryValidateChain(
         IReadOnlyList<OperationsWorkflowAuditDto> timeline,
@@ -109,7 +146,6 @@ public static class OperationsWorkflowAuditHashing
         }
 
         string? previousHash = null;
-        DateTimeOffset? previousOccurredAtUtc = null;
         for (var index = 0; index < timeline.Count; index++)
         {
             var entry = timeline[index];
@@ -120,13 +156,8 @@ public static class OperationsWorkflowAuditHashing
                 return false;
             }
 
-            if (previousOccurredAtUtc.HasValue && entry.OccurredAtUtc < previousOccurredAtUtc.Value)
-            {
-                blockerCode = "AUDIT_CHAIN_INVALID";
-                message = $"Audit event {entry.AuditId} is out of chronological order.";
-                return false;
-            }
-
+            // Times may step back where a clock was corrected. Each event's hash covers its time and its
+            // link, so the links alone prove the order.
             if (!string.Equals(entry.PreviousHash, previousHash, StringComparison.Ordinal))
             {
                 blockerCode = "AUDIT_CHAIN_INVALID";
@@ -136,6 +167,17 @@ public static class OperationsWorkflowAuditHashing
                 return false;
             }
 
+            if (entry.CloseChecklistSnapshot is { } snapshot)
+            {
+                try
+                { OperationsWorkflowChecklistSnapshots.Validate(snapshot); }
+                catch (InvalidDataException)
+                {
+                    blockerCode = "AUDIT_CHAIN_INVALID";
+                    message = $"Audit event {entry.AuditId} contains an invalid checklist snapshot.";
+                    return false;
+                }
+            }
             var expectedHash = ComputeCurrentHash(
                 entry.AuditId,
                 entry.OccurredAtUtc,
@@ -154,7 +196,8 @@ public static class OperationsWorkflowAuditHashing
                 entry.CorrelationKeys,
                 entry.References,
                 entry.Outcome,
-                entry.PreviousHash);
+                entry.PreviousHash,
+                entry.CloseChecklistSnapshot);
 
             if (!string.Equals(entry.CurrentHash, expectedHash, StringComparison.Ordinal))
             {
@@ -164,7 +207,6 @@ public static class OperationsWorkflowAuditHashing
             }
 
             previousHash = entry.CurrentHash;
-            previousOccurredAtUtc = entry.OccurredAtUtc;
         }
 
         blockerCode = string.Empty;
@@ -173,6 +215,26 @@ public static class OperationsWorkflowAuditHashing
     }
 
     private static string ComputeCurrentHash(
+        Guid auditId, DateTimeOffset occurredAtUtc, Guid workflowId, Guid fundAccountId, string periodId,
+        string eventType, OperationsWorkflowStatusDto fromState, OperationsWorkflowStatusDto toState,
+        OperationsGateKeyDto? gate, OperationsGateStatusDto? fromGateStatus, OperationsGateStatusDto? toGateStatus,
+        string actor, string? rationale, string? correlationId, OperationsContinuityCorrelationKeysDto? correlationKeys,
+        IReadOnlyList<OperationsEvidenceLinkDto> references, VerifiedOperationOutcome? outcome, string? previousHash,
+        OperationsCloseChecklistSnapshotDto? checklistSnapshot)
+    {
+        // Null snapshots keep the original canonical bytes and hashes, including historic chains.
+        var contentHash = ComputeBaseHash(auditId, occurredAtUtc, workflowId, fundAccountId, periodId, eventType,
+            fromState, toState, gate, fromGateStatus, toGateStatus, actor, rationale, correlationId,
+            correlationKeys, references, outcome, previousHash);
+        if (checklistSnapshot is null)
+            return contentHash;
+        OperationsWorkflowChecklistSnapshots.Validate(checklistSnapshot);
+        return Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
+            new OperationsWorkflowAuditChecklistHashInput(1, contentHash, checklistSnapshot),
+            OperationsWorkflowAuditHashJsonContext.Default.ChecklistAuditHashInput));
+    }
+
+    private static string ComputeBaseHash(
         Guid auditId,
         DateTimeOffset occurredAtUtc,
         Guid workflowId,

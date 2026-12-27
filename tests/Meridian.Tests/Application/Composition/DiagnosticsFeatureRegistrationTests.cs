@@ -4,9 +4,11 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.Composition;
 using Meridian.Application.Composition.Features;
+using Meridian.Application.Composition.Startup;
 using Meridian.Core.Config;
 using Meridian.Application.Monitoring;
 using Meridian.Application.Services;
+using Meridian.Contracts.Lifecycle;
 using Meridian.Contracts.Monitoring;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Resilience;
@@ -55,6 +57,8 @@ public sealed class DiagnosticsFeatureRegistrationTests : IDisposable
             ConnectionAge: TimeSpan.FromMinutes(1),
             IdleDuration: TimeSpan.FromSeconds(4))));
         services.AddSingleton(registry);
+        using var lifecycle = ApplicationLifecycleCoordinator.Create(Serilog.Core.Logger.None);
+        services.AddSingleton<IRuntimeLifecycleControlPlane>(lifecycle);
 
         var options = CompositionOptions.WebDashboard with { ConfigPath = configPath };
         new ConfigurationFeatureRegistration().Register(services, options);
@@ -63,7 +67,6 @@ public sealed class DiagnosticsFeatureRegistrationTests : IDisposable
         await using var provider = services.BuildServiceProvider();
         var bundleService = provider.GetRequiredService<DiagnosticBundleService>();
         var errorTracker = provider.GetRequiredService<ErrorTracker>();
-        var shutdownDiagnostics = provider.GetRequiredService<ShutdownDiagnosticsService>();
         errorTracker.RecordError(new TrackedError
         {
             Id = "err-registration",
@@ -72,21 +75,8 @@ public sealed class DiagnosticsFeatureRegistrationTests : IDisposable
             Message = "Provider failed token=registration-secret",
             Context = "diagnostic-bundle?accountNumber=ACCT-123456"
         });
-        shutdownDiagnostics.RecordStarted(
-            "registration-shutdown-correlation",
-            ShutdownReason.UserRequested,
-            DateTimeOffset.UtcNow.AddSeconds(-1),
-            flushableCount: 1,
-            disposableCount: 0,
-            callbackCount: 0);
-        shutdownDiagnostics.RecordCompleted(new ShutdownResult(
-            Success: true,
-            Reason: ShutdownReason.UserRequested,
-            StartedAt: DateTimeOffset.UtcNow.AddSeconds(-1),
-            CompletedAt: DateTimeOffset.UtcNow,
-            DurationMs: 250,
-            ComponentsDisposed: 0,
-            CorrelationId: "registration-shutdown-correlation"));
+        var shutdown = await lifecycle.RequestShutdownAsync(
+            new LifecycleShutdownRequestDto { Reason = LifecycleShutdownReason.Operator });
 
         var result = await bundleService.GenerateAsync(new DiagnosticBundleOptions(
             IncludeRuntimeSummary: true,
@@ -113,7 +103,7 @@ public sealed class DiagnosticsFeatureRegistrationTests : IDisposable
         summaryDocument.RootElement.GetProperty("metrics").GetProperty("available").GetBoolean().Should().BeTrue();
         summaryDocument.RootElement.GetProperty("errors").GetProperty("available").GetBoolean().Should().BeTrue();
         summaryDocument.RootElement.GetProperty("shutdown").GetProperty("available").GetBoolean().Should().BeTrue();
-        summaryDocument.RootElement.GetProperty("shutdown").GetProperty("correlationId").GetString().Should().Be("registration-shutdown-correlation");
+        summaryDocument.RootElement.GetProperty("shutdown").GetProperty("correlationId").GetString().Should().Be(shutdown.OperationId);
         summaryDocument.RootElement.GetProperty("providerConnections").GetProperty("available").GetBoolean().Should().BeTrue();
         summaryDocument.RootElement.GetProperty("providerConnections").GetProperty("count").GetInt32().Should().Be(1);
         summaryDocument.RootElement.GetProperty("providerConnections").GetProperty("providers").EnumerateArray().Single()

@@ -12,6 +12,49 @@ namespace Meridian.Tests.FinancialOperations.Ledger;
 public sealed class AccountingJournalDraftServiceTests
 {
     [Fact]
+    public async Task Scenario_ConsolidationDraft_SharedLineEvidence_IsMergedOnceWithTheSameResult()
+    {
+        // An elimination draft attaches its whole source population to the header and to every line.
+        var links = Enumerable.Range(0, 400).Select(index => $"journal:{(index * 7) % 400:D4}").Append(" JOURNAL:0001 ").ToArray();
+        var shared = new CountingLinks(links);
+        var service = CreateService(new AccountingPolicyService());
+
+        var merged = await service.BuildDraftAsync(EvidenceRequest(shared, Enumerable.Repeat<IReadOnlyList<string>>(shared, 100)));
+        var copied = await service.BuildDraftAsync(EvidenceRequest(links, Enumerable.Range(0, 100).Select(_ => links.ToArray())));
+
+        merged.EvidenceLinks.Should().Equal(links.Take(400).Order(StringComparer.Ordinal));
+        merged.EvidenceLinks.Should().Equal(copied.EvidenceLinks);
+        merged.DraftEntry!.Metadata.EvidenceReferences.Select(item => item.EvidenceId).Should().Equal(merged.EvidenceLinks);
+        shared.Enumerations.Should().Be(1, "re-reading the shared population for each line made large eliminations unusable");
+    }
+
+    [Fact]
+    public async Task LineEvidence_AppendsOnlyNewLinksInLineOrder_IgnoringCaseAndWhitespace()
+    {
+        var service = CreateService(new AccountingPolicyService());
+
+        var result = await service.BuildDraftAsync(EvidenceRequest(["header:b", "header:a"],
+            [["line:z", " HEADER:A ", "line:c"], ["LINE:Z", "", "line:b", "header:b"]]));
+
+        result.EvidenceLinks.Should().Equal("header:a", "header:b", "line:c", "line:z", "line:b");
+    }
+
+    private static AccountingJournalDraftRequest EvidenceRequest(IReadOnlyList<string> header, IEnumerable<IReadOnlyList<string>> lines)
+        => new(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.Parse("2026-06-30T00:00:00Z"), "Elimination",
+            lines.Select((links, index) => new AccountingJournalDraftLineRequest(new LedgerAccount("Due from", LedgerAccountType.Asset),
+                index % 2 == 0 ? 10m : 0m, index % 2 == 0 ? 0m : 10m, EvidenceLinks: links)).ToArray(),
+            LedgerBookId: Guid.NewGuid(), EvidenceLinks: header);
+
+    private sealed class CountingLinks(IReadOnlyList<string> links) : IReadOnlyList<string>
+    {
+        public int Enumerations { get; private set; }
+        public string this[int index] => links[index];
+        public int Count => links.Count;
+        public IEnumerator<string> GetEnumerator() { Enumerations++; return links.GetEnumerator(); }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
     public async Task Scenario_AccountingClose_SourceBackedAccrualDraft_ReturnsGovernedWrite()
     {
         var policyService = new AccountingPolicyService();

@@ -8,10 +8,12 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 from unittest.mock import patch
@@ -41,11 +43,17 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 args = sys.argv[1:]
 scenario = os.environ["PIPELINE_TEST_SCENARIO"]
 with Path(os.environ["PIPELINE_TEST_CALLS"]).open("a") as calls:
-    calls.write(json.dumps(args) + "\n")
+    calls.write(json.dumps(dict(
+        args=args, pipelineBudgetOnly=os.environ.get("MeridianPipelineBudgetOnly"))) + "\n")
+stage = args[0] if args and args[0] in ("restore", "build") else "benchmark"
+if scenario == stage + "-timeout" and (stage != "benchmark" or "--artifacts" in args):
+    print(stage + " started (fixture)", flush=True)
+    time.sleep(60)
 if args == ["--version"]:
     print("10.0.101" if scenario == "wrong-sdk" else "10.0.100")
 elif args == ["--info"]:
@@ -101,10 +109,69 @@ else:
 '''
 
 
+class FullBenchmarkCompileCoverageTests(unittest.TestCase):
+    def test_dotnet_lane_compiles_the_benchmarks_this_lane_leaves_out(self):
+        solution = json.loads((ROOT / "Meridian.WebWorkstation.slnf").read_text())["solution"]
+        self.assertIn("benchmarks\\Meridian.Benchmarks\\Meridian.Benchmarks.csproj", solution["projects"])
+        build = [line for line in (ROOT / "scripts/ci.sh").read_text().splitlines()
+                 if "dotnet build Meridian.WebWorkstation.slnf" in line]
+        self.assertEqual(1, len(build))
+        self.assertNotIn("MeridianPipelineBudgetOnly", build[0])
+
+
+class PipelineBenchmarkSdkWorkflowTests(unittest.TestCase):
+    def test_sdk_configuration_preserves_root_version_and_only_disables_roll_forward(self):
+        workflow = (ROOT / ".github/workflows/pipeline-benchmark.yml").read_text()
+        step = re.search(
+            r"      - name: Derive exact benchmark SDK configuration\n(.*?)"
+            r"(?=      - uses: actions/setup-dotnet@)",
+            workflow, re.DOTALL,
+        )
+        self.assertIsNotNone(step)
+        self.assertIn("        id: benchmark-sdk\n", step.group(1))
+        self.assertIn("        shell: python\n", step.group(1))
+        script = textwrap.dedent(step.group(1).split("        run: |\n", 1)[1])
+        self.assertIn(
+            "global-json-file: ${{ steps.benchmark-sdk.outputs.global-json-file }}", workflow)
+        self.assertIn("skip-lts-prepass: true", workflow)
+        self.assertNotIn("dotnet-version:", workflow)
+
+        for version in ("10.0.100", "10.0.999"):
+            with self.subTest(version=version), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+                directory = Path(temporary)
+                workspace = directory / "checkout"
+                workspace.mkdir()
+                runner_temp = directory / "runner-temp"
+                runner_temp.mkdir()
+                source = workspace / "global.json"
+                config = {
+                    "sdk": {"version": version, "rollForward": "latestMinor",
+                            "allowPrerelease": False},
+                    "msbuild-sdks": {"Example.Sdk": "1.2.3"},
+                }
+                original = json.dumps(config, indent=4).encode() + b"\n"
+                source.write_bytes(original)
+                output = directory / "github-output"
+                output.write_text("existing=value\n")
+                completed = subprocess.run(
+                    [sys.executable, "-c", script], cwd=workspace,
+                    env={**os.environ, "RUNNER_TEMP": str(runner_temp),
+                         "GITHUB_OUTPUT": str(output)},
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+                self.assertEqual(original, source.read_bytes())
+                destination = runner_temp / "pipeline-global.json"
+                expected = {**config, "sdk": {**config["sdk"], "rollForward": "disable"}}
+                self.assertEqual(expected, json.loads(destination.read_text()))
+                self.assertEqual(
+                    f"existing=value\nglobal-json-file={destination}\n", output.read_text())
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "The pipeline lane records Linux hardware")
 class PipelineBenchmarkTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
+        self.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
         self.output = self.directory / "artifacts"
@@ -247,9 +314,46 @@ class PipelineBenchmarkTests(unittest.TestCase):
                 self.assertNotIn("benchmark", result["commands"])
                 self.assertTrue((directory / f"{stage}.log").read_text())
                 self.assertIn("budget file not found", (directory / "budget-validation.log").read_text())
-                self.assertTrue(any(stage in message.lower() for message in result["errors"]))
+                self.assertIn(f"Benchmark {stage} failed.", result["errors"])
                 if stage == "restore":
                     self.assertNotIn("build", result["commands"])
+
+    def test_timeouts_are_reported_as_timeouts_and_not_as_failures(self):
+        benchmark = self.load_harness()
+        profile = json.loads(benchmark.PROFILE.read_text())
+        profile.update(buildTimeoutSeconds=2, benchmarkTimeoutSeconds=2)
+        short_profile = self.directory / "short-profile.json"
+        short_profile.write_text(json.dumps(profile))
+        for stage, setting in (("restore", "buildTimeoutSeconds"), ("build", "buildTimeoutSeconds"),
+                               ("benchmark", "benchmarkTimeoutSeconds")):
+            with self.subTest(stage=stage):
+                output = self.directory / f"{stage}-timeout"
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with patch.dict(os.environ, dict(self.environment, PIPELINE_TEST_SCENARIO=f"{stage}-timeout"),
+                                clear=True), patch.object(benchmark, "PROFILE", short_profile), \
+                        contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    self.assertEqual(1, benchmark.main(["--local", "--output-root", str(output)]))
+                manifest, = output.glob("*/*/run.json")
+                result = json.loads(manifest.read_text())
+                self.assertEqual("failure", result["conclusion"])
+                self.assertTrue(result["commands"][stage]["timedOut"])
+                self.assertIn(f"timed out after 2 s (profile limit {setting})", result["errors"][0])
+                self.assertNotIn("failed", result["errors"][0])
+                self.assertIn(result["errors"][0], stderr.getvalue())
+                self.assertIn(f"{stage}: Timed out after 2s", stdout.getvalue())
+
+    def test_every_build_uses_the_recorded_pipeline_only_project_graph(self):
+        completed, directory, result = self.run_lane()
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        properties = json.loads((directory / "profile.json").read_text())["buildProperties"]
+        self.assertEqual({"MeridianPipelineBudgetOnly": "true"}, properties)
+        self.assertEqual(properties, result["buildProperties"])
+        calls = [json.loads(line) for line in
+                 Path(self.environment["PIPELINE_TEST_CALLS"]).read_text().splitlines()]
+        # The benchmark process passes its environment to BenchmarkDotNet's generated build.
+        for marker in ("restore", "build", "--artifacts"):
+            self.assertEqual(["true"], [call["pipelineBudgetOnly"] for call in calls
+                                        if marker in call["args"]], marker)
 
     def test_sdk_mismatch_fails_preflight_with_recorded_diagnostics(self):
         completed, directory, result = self.run_lane("wrong-sdk")

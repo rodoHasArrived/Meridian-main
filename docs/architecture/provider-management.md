@@ -1,6 +1,6 @@
 # Provider Management Architecture
 
-**Version:** 3.8 (historical architecture description) | **Reviewed:** 2026-10-30
+**Version:** 3.9 (historical architecture description) | **Reviewed:** 2026-12-14
 
 This document describes provider management concepts and earlier architecture patterns. **Source authority warning:** the dated implementation inventories, location shortcuts, pricing/quota examples, and provider capability tables below are historical illustrations, not a current readiness, runtime-registration, or entitlement certification. For current shared-contract coverage, consult the [provider capability matrix](../reference/provider-capability-matrix.md), the [source-owned adapter readiness registry](../source/data/adapter-readiness.yml), and the [generated readiness matrix](../source/generated/adapter-readiness-matrix.md). For actual activation verify [`ProviderCapabilityDescriptorCatalog`](../../src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs), registration/factories, configuration, credentials, and hosted evidence. Distinguish the ProviderSdk compatibility `IDataSource`/`DataSourceRegistry` lane from the shared adapter-contract catalog; neither one implies production acceptance.
 
@@ -30,7 +30,7 @@ At runtime, provider registration and routing are handled by `DataSourceRegistry
 
 ```text
 UI / API Layer
-└── ProviderManagementService / ProviderHealthService / Endpoint handlers
+└── ProviderManagementService / Endpoint handlers
     └── Monitoring Layer
         ├── ConnectionHealthMonitor (heartbeat, reconnect, latency)
         ├── ProviderDegradationScorer (composite health scoring)
@@ -202,16 +202,17 @@ public interface IProviderModule
 
 | Provider | Class | Location | Trades | Quotes | Depth | Transport |
 |----------|-------|----------|--------|--------|-------|-----------|
-| Alpaca | `AlpacaMarketDataClient` | `Streaming/Alpaca/` | Yes | Yes | No | WebSocket |
-| Polygon | `PolygonMarketDataClient` | `Streaming/Polygon/` | Yes | Yes | Yes | WebSocket |
-| Interactive Brokers | `IBMarketDataClient` | `Streaming/InteractiveBrokers/` | Yes | Yes | Yes | TWS/Gateway |
-| NYSE | `NYSEDataSource` | `Streaming/NYSE/` | Yes | Yes | L1/L2 | Hybrid (streaming + historical) |
+| Alpaca | `AlpacaMarketDataClient` | `Alpaca/` | Yes | Yes | No | WebSocket |
+| Polygon | `PolygonMarketDataClient` | `Polygon/` | Yes | Yes | No (BBO quotes only) | WebSocket |
+| Interactive Brokers | `IBMarketDataClient` | `InteractiveBrokers/` | Yes | Yes | Yes | TWS/Gateway |
+| NYSE | `NyseMarketDataClient` (shared streaming client, `nyse-streaming`); `NYSEDataSource` is the separate ProviderSdk compatibility source | `NYSE/` | Yes | Yes | L1/L2 | Hybrid (streaming + historical) |
 | StockSharp | _not implemented_ | _no such directory_ | — | — | — | Deferred/unwired; see `docs/reference/provider-integration-status.md` |
-| IB Simulation | `IBSimulationClient` | `Streaming/InteractiveBrokers/` | N/A | N/A | N/A | Testing only |
-| Failover | `FailoverAwareMarketDataClient` | `Streaming/Failover/` | Delegated | Delegated | Delegated | Composite wrapper |
-| NoOp | `NoOpMarketDataClient` | `Infrastructure/` | N/A | N/A | N/A | Placeholder |
+| IB Simulation | `IBSimulationClient` | `InteractiveBrokers/` | N/A | N/A | N/A | Testing only |
+| Failover | `FailoverAwareMarketDataClient` | `Failover/` | Delegated | Delegated | Delegated | Composite wrapper |
+| NoOp | `NoOpMarketDataClient` | `src/Meridian.Infrastructure/` (outside `Adapters/`) | N/A | N/A | N/A | Placeholder |
 
-All locations relative to `src/Meridian.Infrastructure/Adapters/`.
+Unless stated otherwise, locations are relative to `src/Meridian.Infrastructure/Adapters/`; there is no
+`Streaming/` subfolder. Corrected against source on 2026-12-08.
 
 ---
 
@@ -246,6 +247,10 @@ All located under `src/Meridian.Infrastructure/Adapters/`.
 | Twelve Data | `TwelveDataSymbolSearchProvider` | Yes | `/symbol_search` results with client-side asset/exchange filtering | 8/min |
 | Finnhub | `FinnhubSymbolSearchProvider` | Yes | US, International | 60/min |
 | Polygon | `PolygonSymbolSearchProvider` | Yes | US | 5/min (free) |
+| SEC EDGAR | `EdgarSymbolSearchProvider` | Yes | SEC company/ticker associations | SEC fair-access guidance (10/s; the client paces at 8/s) |
+| Robinhood | `RobinhoodSymbolSearchProvider` | Yes | Enable-gated unofficial search | Unofficial |
+| FRED | `FredSymbolSearchProvider` | N/A | Economic series discovery, credential-gated | 120/min |
+| Nasdaq Data Link | `NasdaqDataLinkSymbolSearchProvider` | N/A | Exact `DATABASE/DATASET` code search | Varies |
 | OpenFIGI | `OpenFigiSymbolResolver` | N/A | Identifier mapping, not shared symbol search | Verify provider terms |
 | StockSharp | _not implemented_ | — | — | Deferred/unwired; see `docs/reference/provider-integration-status.md` |
 
@@ -371,6 +376,33 @@ Validation failures return `ProviderDataQualityIssue` records with severity, pro
 
 Alpaca streaming now applies this validator to trade and quote messages after provider-specific JSON parsing and before forwarding to `TradeDataCollector` or `QuoteCollector`.
 
+### Alpaca historical response admission
+
+`AlpacaHistoricalDataProvider` admits historical daily bars, trades and quotes through one shared
+layer (`AlpacaHistoricalDataProvider.Admission.cs`), also used by the raw accounting-close path.
+A response that Alpaca's Market Data API declares impossible fails the whole retrieval with an
+`AlpacaHistoricalAdmissionException` whose `Rejection` names the reason; pages that loaded before
+the defect are not returned.
+
+- **Envelope:** a complete `200` answer with the required fields (`symbol`, `bars` and
+  `next_page_token` for daily bars; `trades` or `quotes` and `next_page_token` for ticks). A `206`
+  or `Content-Range` answer is refused. A `404` on the first page means no data; on a continuation
+  page it means the retrieval cannot be completed.
+- **Instrument scope:** the bars `symbol` must be the requested instrument, and every key of a
+  trades or quotes response must be a requested instrument.
+- **Required fields:** a missing timestamp, price, size or volume is refused, never read as zero.
+  Zero is kept where it is a real observation: a session with no volume, an empty quote side.
+- **Daily sessions:** a bar outside the requested window, or two different bars for one session,
+  is refused; identical repeats are kept once. Daily-bar pagination stops after 50 pages.
+- **Pagination:** an empty trades or quotes page that still carries a continuation token does not
+  end the retrieval.
+- **Trade identity:** a trade without Alpaca's identifier keeps a `retrieval-local:<n>` placeholder
+  marked `HistoricalTradeIdSource.RetrievalLocal`, so it is never taken for a transaction identity.
+- **Coverage:** `HistoricalTradesResult.Coverage` and `HistoricalQuotesResult.Coverage` report each
+  requested instrument as `Complete` or `Truncated`. Alpaca's page limit spans the whole request,
+  so a bounded retrieval may never reach some instruments; only `ProvesNoActivity` (complete and
+  empty) shows an instrument had no activity.
+
 ---
 
 ## Historical Provider Routing
@@ -388,22 +420,23 @@ Multi-provider router for historical data with automatic failover. Chains provid
 - **Cross-provider validation:** Optionally validates results from multiple providers for data consistency.
 - **Aggregated capabilities:** Reports the union of all child provider capabilities.
 
-### PriorityBackfillQueue
+### BackfillRequestQueue
 
-**Location:** `src/Meridian.Infrastructure/Adapters/Core/Backfill/PriorityBackfillQueue.cs`
+**Location:** `src/Meridian.Infrastructure/Adapters/Core/Backfill/BackfillRequestQueue.cs`
 
-Backfill job queue with priority-based ordering:
+Priority-ordered queue of the date-range requests a backfill job is split into:
 
-- **Priorities:** Critical, High, Normal, Low, Deferred
-- **Batch enqueue** for bulk job submission
-- **Dependency chains** for orchestrated multi-step workflows
-- **Completion tracking** with retry support
+- **Ordering:** lower numeric priority first, from the job's priority, its failures and data recency
+- **Overall concurrency limit** on requests in flight
+- **Per-provider concurrency and rate limits**, for requests without a routing snapshot. Hosted
+  backfills capture a snapshot, and the routed providers apply their own limits
+- **Retry** at a lower priority, up to the request's retry limit
 
 ### BackfillWorkerService
 
 **Location:** `src/Meridian.Infrastructure/Adapters/Core/Backfill/BackfillWorkerService.cs`
 
-Background service that dequeues jobs from `PriorityBackfillQueue` (or `BackfillRequestQueue`) and executes them through `CompositeHistoricalDataProvider`.
+Background service that dequeues requests from `BackfillRequestQueue` and executes them through `CompositeHistoricalDataProvider`.
 
 ### Backfill Ordering and Gap-Remediation Contract
 
@@ -421,11 +454,11 @@ architecture supports the following deterministic semantics:
 - Concurrent multi-symbol runs do not guarantee completion order. Treat per-symbol validation
   signals, execution history, and checkpoints as the evidence boundary instead of task completion
   sequence.
-- `ResumeFromCheckpoint=true` skips fully covered symbols and advances partially covered symbols to
-  the day after the recorded checkpoint. Fresh non-resume runs clear only matching-granularity
-  checkpoints, so intraday and daily lanes do not wipe each other.
-- `PriorityBackfillQueue` orders jobs by `Critical`, `High`, `Normal`, `Low`, then `Deferred`, and
-  keeps dependency-blocked jobs paused until all dependencies complete.
+- `ResumeFromCheckpoint=true` skips only dates recorded as durably written by the same provider and
+  feed, and fetches every uncovered part of the requested range (before, inside and after the
+  recorded coverage). Date-only checkpoints are not used to skip. Fresh non-resume runs clear only
+  matching-granularity checkpoints and coverage, so intraday and daily lanes do not wipe each other.
+- Scheduled backfills carry a `BackfillPriority` (`Critical`, `High`, `Normal`, `Low`, `Deferred`).
 
 `AutoGapRemediationService` adds guardrails plus retained SLA classification and status projection,
 not a complete cross-provider SLA engine. It requires minimum gap duration/size, applies symbol and
@@ -529,6 +562,9 @@ Tracks per-provider latency with full percentile histograms:
 
 **Location:** `src/Meridian.DataIntegration/Monitoring/ProviderDegradationScorer.cs`
 
+**Scoring rules:** `src/Meridian.FSharp/Operations/ProviderDegradationScoring.fs` (pure F#; the C# class supplies
+telemetry and explanations)
+
 Computes a composite health/degradation score (0.0 = fully healthy, 1.0 = fully degraded) per provider by combining four weighted components:
 
 | Component | Weight | Score Inputs |
@@ -595,6 +631,26 @@ Catalog-managed providers resolve one complete credential-store record; missing 
 failures do not fall through to configured values or the legacy resolver. Only unmanaged provider
 types use that legacy resolver. A scoped runtime requires a catalog-managed provider and never
 falls back to provider-wide, config, or environment credentials when its scoped record is missing.
+
+Provider construction is synchronous, so the resolver reads ahead instead of blocking. An
+asynchronous caller awaits `IProviderCredentialResolver.PrepareAsync`, which reads the selected
+vault records under one ownership lease, and then constructs providers inside
+`IPreparedProviderCredentials.Activate()`. `ProviderFactory.CreateAndRegisterAllAsync`,
+`InitializeProvidersAsync`, `ProviderRegistry.CreateStreamingClientAsync`, and the collector and
+backfill mode runners follow this order, as do `BackfillCoordinator`'s asynchronous operations and
+the routing engine's streaming resolver. A record that fails to read fails only its own provider,
+at construction.
+
+The web host calls `WarmProvidersAsync` once `StartAsync` has completed. It builds the registry and
+the lazily constructed capability objects behind it (brokerage gateways, options chains, corporate
+actions) inside one prepared scope, so their first use reads nothing. A capability that cannot be
+constructed then is logged and fails where it is used, as before.
+
+A prepared read ends with its scope. Work started inside the scope that outlives it (a timer, a
+background task) reads the vault itself. A synchronous resolution outside any prepared scope still
+performs one blocking read on the thread pool: anything resolved while the host is starting, the
+synchronous `ProviderRegistry.CreateStreamingClient`, and `BackfillCoordinator`'s synchronous
+`DescribeProviders` and `ValidateRequest` when the registry holds no backfill providers.
 The credential store owns any permitted provider-wide environment fallback policy. Browser and WPF
 credential flows must not write process, user, or machine environment variables.
 
@@ -670,15 +726,11 @@ Desktop/UI service for managing multi-provider configurations:
 - Failover rule management
 - Rate limit monitoring
 
-### ProviderHealthService
+### Provider health on the desktop
 
-**Location:** `src/Meridian.Ui.Services/Services/ProviderHealthService.cs`
-
-UI-side health monitoring service:
-
-- Periodic health polling (5-second interval)
-- Health history tracking per provider
-- `HealthUpdated` and `HealthAlert` events for UI updates
+The WPF provider health page reads the host's status through `StatusService` and `ConnectionService`.
+`ProviderDegradationScorer` on the host owns health scoring. The `ProviderHealthService` that scored
+providers a second time in the client was never used by a screen and was removed on 2026-12-25.
 
 ---
 
@@ -704,9 +756,131 @@ UI-side health monitoring service:
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/api/provider-routing/connections` | GET | Configured provider-routing connections with safe credential references and production-ready state |
+| `/api/provider-routing/connection-capabilities` | GET | For each owned connection, every capability it offers or is bound to, why it is taken to offer it, and whether configuration would let the router use it. `runtime` says whether this host's running market-data, sync and order adapters act for the connection. No institution is contacted |
+| `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Each connection carries the same `runtime` answer. No institution is contacted |
+| `/api/provider-routing/connection-entitlements` | GET | For each owned connection and capability: what the adapter declares, what configuration would route, and what the institution last reported for the linked accounts (trading and account blocks, with times and whether each report is past the sync's staleness limit). Needs credential administration and trade viewing. Retained sync evidence only; it authorizes nothing and order admission does not read it |
+| `/api/provider-routing/connections/{connectionId}/institution` | PUT | States, corrects or clears the institution label on one owned connection; nothing else on the connection changes |
+| `/api/provider-routing/connections/{connectionId}/bindings` | POST | Adds one binding per named capability of an owned connection, limited to its scope and ranked after existing bindings, and returns its capability report. The report's `routing` states whether anything is routed; `canBind` and `bindNote` say what this command accepts. Order capabilities, any that would replace the host default source, a reconciliation feed on a connection not limited to one fund account, and account data while the connection syncs more than one account are a 409 |
+| `/api/provider-routing/connections/{connectionId}/bindings/{bindingId}` | DELETE | Removes one retained binding of an owned connection and returns its capability report. The report's `bindings` list each one with `canRemove` and `removeNote`, which says what removing it does. Order bindings, and a binding no longer retained, are a 409 |
+| `/api/provider-routing/connections/{connectionId}/accounts/discover` | POST | Asks the institution, with this connection's own login, which accounts it reaches, and returns them beside the listed ones. Records connection health; saves no account. A login that does not reach the connection's own account returns none of its accounts |
+| `/api/provider-routing/connections/{connectionId}/accounts` | PUT | Saves which accounts the connection lists and which sync; nothing else changes. `expectedAccounts` is the list the operator was shown, and a save over a changed list is a 409 |
+| `/api/provider-routing/account-lookup` | POST | Uses submitted credentials for one read-only request and returns the account they belong to (Alpaca only). Reads no saved credential and saves nothing |
 | `/api/provider-routing/bindings` | GET | Capability bindings used by the routing engine |
 | `/api/provider-routing/trust-snapshots` | GET | Trust-score snapshots for configured routing connections |
 | `/api/provider-routing/preview` | POST | Deterministic route preview for a requested provider capability |
+
+`ProviderFailoverEligibility` is the one rule for which of a binding's listed backups may stand in
+for its primary; the router and the institution view both read it. Under `SameInstitutionOnly` it
+defers to `ProviderInstitutionIdentity`, which requires the same stated institution, the same
+external account, the same environment and the same owner, and never infers an institution.
+`SameInstitutionOnly` ranks between `HealthAwareFailover` and `NoAutomaticFailover` in strictness.
+
+`ProviderConnectionRuntimeService` answers whether the running host uses a connection. Adapters are
+created per provider family, so it reports each path on its own: market data from
+`ProviderRuntimeProvenance`, account sync from the host's runtime credential selection, and orders
+from `BrokerageConfiguration` and the account the gateway is connected to. The composing host
+supplies the brokerage facts through `IProviderRuntimeBindingSource`. Imports and Plaid transfers read
+through `LegacyProviderRuntimeCredentialStore`, so they are reported as refusing owned connections;
+Plaid linking and sync are reported from `PlaidSyncScopeResolver`, which also enforces them. A path is `Serving` only on
+evidence from the running adapter, never on configuration alone.
+
+`OrderConnectionRules` decides whether a disabled or retired connection stops new broker orders. Both
+the runtime report and `ConfiguredOrderConnectionAuthority` use it. The authority implements
+`IOrderConnectionAuthority` (`Meridian.Execution.Sdk`), which the OMS consults at admission, in the
+preview and again immediately before dispatch, and for amendments that are not a pure quantity
+reduction. Cancellation, the kill switch and recovery never consult it. A gateway account that no
+connection names is unaffected; unreadable settings refuse every session except a verified paper one.
+Once a connection whose mode passes `ProviderConnectionCapabilitySupport.ModeAllowsInstructions` names
+the account, current or retired, only such connections can allow its orders; when none does, the mode is
+ignored, because `ReadOnly` is the default. A disabled connection whose `ExternalAccountId` is the
+account is not overridden by a login that only lists it. A gateway that names no account, such as an
+Interactive Brokers login with several, is judged for every account it could have reached: at least one
+must have an enabled connection, and every one that has must allow orders. Accounts whose connections are
+all off do not count there. The rule ignores `TenantId`, because the host has one order gateway.
+
+`SharedResiliencePolicies` retries only read-only HTTP methods (GET, HEAD, OPTIONS, TRACE). A POST,
+PUT, PATCH or DELETE is sent once, because a lost response does not prove the first attempt was
+refused. A request whose repeat is harmless opts in with `RetryIsRepeatSafe` and states why; the
+NYSE client-credentials token call and the Robinhood cancel do. OpenFIGI lookups and historical
+downloads own their retries through `ProviderOwnsRetries`. The circuit breaker observes every request.
+
+`IConnectionBrokerageSyncSource` lets one host read several logins at one broker. When a fund
+account's link names a connection the host has not selected, `BrokeragePortfolioSyncService` opens a
+sync-only adapter from that connection's scoped vault record, uses it for one sync and disposes it.
+`ConnectionBrokerageSyncRules` decides which connections qualify; a missing record never falls back
+to host-wide credentials. The host-selected connection keeps the shared adapter. The source returns
+no order gateway, and it is registered with the hosted gateways, so a host that composes no
+brokerage sync has none. Only Alpaca is supported: Interactive Brokers is session-backed and the
+Robinhood adapter is configured for the whole host. Account
+discovery uses the same source: it returns one outcome per connection and labels each account with
+the connection that listed it.
+
+This source is the only connection-scoped read path. There is no general factory by capability, because
+nothing else may use one: [ADR-023](../adr/023-host-wide-provider-credential-ownership.md) fixes one
+credential owner per market-data family when providers are built, never per request, so historical bars
+cannot be read with a chosen connection's credentials until a decision changes that.
+
+One login can reach several accounts, as an Interactive Brokers session does.
+`ProviderConnectionConfig.Accounts` lists them, and each can be turned off; a connection without the
+list has one account, its `ExternalAccountId`. That account stays the login's identity: vault records,
+and the host's selection use it alone, and the list never selects credentials or an order route. Disabling
+the whole connection stops new orders for every listed account; turning one account off stops only its sync.
+`ConnectionBrokerageSyncRules.RequireAccounts` is what sync and discovery read. Each sync resolves its
+scope for the one account its fund-account link names, so an unlisted or turned-off account is refused
+before the broker is asked, and changing one account does not discard a read of another. A list that is
+edited by hand into something invalid refuses every account. Failover under `SameInstitutionOnly`
+requires both connections to list the same accounts.
+
+A binding targets the whole connection, or one of its accounts when it sets `ExternalAccountId`. The
+route decision and the preview then carry that account, and a backup must reach it too.
+`ProviderBindingAccounts` holds the one rule the router, `ProviderBindingService` and the configuration
+views share: a binding whose account the connection does not list, or has turned off, is skipped with a
+reason and never widened to the connection. Order capabilities accept only the connection's own account.
+Tenant routing ranks such a binding by `GetAccountHealthAsync`: the shared login's tests and discovery,
+and that account's own syncs; a later sync of any account also ends a failed test or discovery.
+`ProviderRouteAccount` fixes the route's account from the best-matching binding that names one. If that
+binding is refused or blocked, a candidate for another account, or a no-better match for the whole
+connection, is listed with a policy gate and never selected. Brokerage sync takes its account from the fund-account link, not a binding.
+
+`IProviderConnectionHealthSource.GetConnectionHealthAsync`, which tenant routing and trust use, reports
+a connection from its own last test, discovery and sync. The vault retains the test;
+`ProviderConnectionOutcomeStore` retains the last discovery and sync in
+`_status/connection-outcomes.json`, keyed by tenant, connection, external account and environment.
+A failure stands until the same check or a deeper one (test, then discovery, then sync) succeeds.
+A success counts only for the saved credentials it signed in with: replacing or deleting them returns the
+connection to unknown. A read with the connection's own login retains the vault's random id for those
+credentials, never a secret. The host-selected connection reads through the shared adapter, which cannot
+name its credentials, so its success counts while it is no older than the saved ones; until the host
+restarts, that adapter can still hold the earlier ones. A retained file that cannot be opened is left
+alone, so one failed read never drops other connections' outcomes.
+Each listed account keeps its own sync outcome, and the connection is impaired while any account that is
+turned on has a failed one. Tests and discovery are about the login, so any account's later sync clears them.
+The snapshot carries the failure kind in `Status` and the outcome's time in `CheckedAt`. A read refused
+over scope, discarded because the link changed, cancelled by the caller, or stopped by a fault in the
+host's own retained activity files records nothing, and a
+connection with no outcome is unknown, never healthy. An impaired connection is unhealthy to the
+router: it can fail over, or be refused where its policy forbids failover.
+
+`ProviderCapabilityKind` is the one capability vocabulary. Integration manifests keep their own
+names, because a manifest version is identified by a digest over its content;
+`IntegrationCapabilityMap` converts them when a report is built. `Accounts`, `MarketPrices`, `Alerts`
+and `Events` have no canonical kind, and the report says so. `ManifestConnectionReports` adds a
+tenant's manifest connections to the capability, entitlement and institution reports with
+`Source = IntegrationManifest` and state `NotRouted`. The router does not read them. Connection
+identifiers are chosen separately in the two places, so match on `Source` as well as `ConnectionId`.
+
+An operator can link a manifest connection to a routed one
+(`PUT /api/provider-routing/manifest-connections/{connectionId}/link`). `ManifestConnectionLinkService`
+retains the link, with who set it and when, apart from both connection records: saving a link cannot
+restore an old activation state, and saving setup again cannot erase the link. A linked connection
+takes the routed connection's institution in the reports. The link changes no route, credential or
+account evidence.
+
+`ProviderConnectionCapabilitySupport` is the one rule for whether a connection offers a
+capability; the router and the capability report both call it. A capability is offered when the
+family's adapter registered it, or, for account relationships no adapter describes, when the
+connection type implies it (reported as *assumed*). `OrderExecution` is additionally refused on a
+connection whose mode is `ReadOnly` or `Research`, whatever the adapter or type says.
 
 ### Failover API (`/api/failover/`)
 
@@ -836,7 +1010,7 @@ export TIINGO__TOKEN=your-token
 - Documented the `IDataSource` / `DataSourceCapabilities` contract system alongside `IProviderMetadata` / `ProviderCapabilities`.
 - Added `IProviderModule` and credential management (`CredentialValidator`, `ProviderCredentialField`).
 - Added configuration examples for failover rules and degradation scoring.
-- Added UI services (`ProviderManagementService`, `ProviderHealthService`) and API endpoint reference.
+- Added UI services (`ProviderManagementService`; `ProviderHealthService`, since removed) and API endpoint reference.
 - Documented gap detection/repair pipeline (`DataGapAnalyzer`, `DataGapRepair`, `DataQualityMonitor`).
 - Documented `PriorityBackfillQueue` and `BackfillWorkerService` for historical backfill job management.
 
@@ -912,3 +1086,27 @@ export TIINGO__TOKEN=your-token
   `PingSender` callback concurrency, and timeout/cancellation handling that observes late faults.
 - Added coordinated synchronous/asynchronous disposal so cooperative probes are drained while
   non-cooperative provider callbacks cannot hold monitor shutdown open indefinitely.
+
+## Migration Notes (v3.8 -> v3.9)
+
+- Account capabilities (order execution, execution history, balances, positions, cash transactions,
+  bank statements, reconciliation feed) are declared by the adapter types in
+  `ProviderAccountCapabilityCatalog`. Brokerage families are read from the gateway and account-sync
+  types the adapter catalog names; Plaid and Interactive Brokers Flex are listed with the client or
+  connector that backs them. A family with a declaration offers exactly what it declares, bounded by
+  the connection's type; a family without one keeps the assumption from its connection type.
+- `SettlementStatus`, `MarginAndFinancing`, `MarginRequirements`, `FinancingTerms`,
+  `SecuritiesBorrow`, `BorrowAvailability` and `CollateralHoldings` are declared and reported only
+  (`ProviderSafetyModes.IsReportedOnly`). They come from the ordinary account read, are never assumed
+  from a connection type, cannot be requested by a template, and no caller routes by them. The
+  entitlement report is their only consumer.
+  Each reported figure belongs to one kind: `MarginAndFinancing` is the loan amount alone. No adapter
+  declares `FinancingTerms` until one reads a limit, rate or maturity.
+- `ProviderHistoricalAccessLog` keeps the vendor's last answer and last refusal (401, 402, 403, or a refusal
+  in the response body) per connection and kind of historical request, in memory. `BaseHistoricalDataProvider` writes it; the
+  entitlement report reads it. It changes no retry, failover or health status. A provider that can refuse
+  inside a success response overrides `RefusesInResponseBody` and calls `RecordHistoricalAccess` itself.
+- `ProviderConnectionCapabilitySupport` applies the declarations, so the router, the capability
+  report, the institution view and connection templates agree.
+- `GET /api/provider-routing/connection-entitlements` sets each capability's configuration beside
+  what the institution last reported for the linked accounts.

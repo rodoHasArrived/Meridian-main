@@ -11,9 +11,10 @@ using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Alpaca;
+using Meridian.FinancialOperations.Reconciliation.Connectors.Camt;
 using Meridian.FinancialOperations.Reconciliation.Connectors.IbFlex;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Ofx;
-using Meridian.Infrastructure.Reconciliation;
+using Meridian.DataIntegration.Reconciliation;
 using Meridian.Tests.TestHelpers;
 using Xunit;
 
@@ -25,8 +26,287 @@ namespace Meridian.Tests.Reconciliation.Connectors;
 /// workflow into breaks and reconciliation cases, duplicate idempotency, deterministic
 /// canonical artifacts, and scheduled fetch execution.
 /// </summary>
-public sealed class StatementImportServiceTests : IDisposable
+public sealed partial class StatementImportServiceTests : IDisposable
 {
+    [Fact]
+    public async Task OfxInvalidUtf8_BlocksPreviewValidationAndCommit()
+    {
+        var bytes = StatementConnectorTestData.ReadFixture("ofx-102-bank.ofx")
+            .Concat(new byte[] { 0xE9 }).ToArray();
+        var document = new StatementSourceDocument("bank.ofx", bytes);
+
+        var preview = await _service.PreviewAsync(document, OfxStatementConnector.ConnectorId);
+        preview.Status.Should().Be("NeedsAttention");
+        preview.RecordCount.Should().Be(0);
+        preview.Issues.Should().Contain(issue => issue.Code == "OFX_INVALID_UTF8");
+        var validation = await _service.ValidateAsync(document, OfxStatementConnector.ConnectorId);
+        validation.IsValid.Should().BeFalse();
+        validation.RecordCount.Should().Be(0);
+        validation.Errors.Should().Contain(error => error.Contains("OFX_INVALID_UTF8", StringComparison.Ordinal));
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            _service.CommitAsync(CommitRequest(document, connectorId: OfxStatementConnector.ConnectorId)));
+        exception.Message.Should().Contain("OFX_INVALID_UTF8");
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CamtSelection_BindsReviewedRowsAndRetainsIdenticalSiblingsIndependently()
+    {
+        const string balance = "<Acct><Id><Othr><Id>FUND-A</Id></Othr></Id><Ccy>USD</Ccy></Acct>"
+            + "<Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy=\"USD\">123.45</Amt>"
+            + "<CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-06-30</Dt></Dt></Bal>";
+        const string period = "<FrToDt><FrDtTm>2026-06-01T00:00:00Z</FrDtTm><ToDtTm>2026-06-30T23:59:59Z</ToDtTm></FrToDt>";
+        var xml = $"<Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:camt.053.001.02\"><BkToCstmrStmt>"
+            + $"<Stmt><Id>FIRST</Id>{period}{balance}</Stmt><Stmt><Id>SECOND</Id>{period}{balance}</Stmt></BkToCstmrStmt></Document>";
+        var document = new StatementSourceDocument("bank.xml", Encoding.UTF8.GetBytes(xml), ExternalAccountId: "FUND-A");
+        var request = CommitRequest(document) with { TenantId = "tenant", CompanyId = "company" };
+        var wrongAccount = await _service.PreviewReviewAsync(request with
+        {
+            ExternalAccountId = "ANOTHER",
+            Document = document with { ExternalAccountId = null }
+        });
+        wrongAccount.StatementChoices.Should().BeEmpty();
+        wrongAccount.RecordCount.Should().Be(0);
+        var inventory = await _service.PreviewReviewAsync(request);
+        inventory.StatementChoices.Should().HaveCount(2);
+        inventory.Rows.Should().BeEmpty();
+        inventory.ReviewId.Should().BeNull();
+
+        var first = request with { Document = document with { StatementSelector = inventory.StatementChoices[0].Selector } };
+        var second = request with { Document = document with { StatementSelector = inventory.StatementChoices[1].Selector } };
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(first with { PeriodStart = new DateOnly(2026, 5, 1) }));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+        var review = await _service.PreviewReviewAsync(first);
+        var secondReview = await _service.PreviewReviewAsync(second);
+        secondReview.ReviewId.Should().NotBe(review.ReviewId);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CommitAsync(second with { ReviewId = review.ReviewId }));
+        var result = await _service.CommitAsync(first with { ReviewId = review.ReviewId });
+        var sibling = await _service.CommitAsync(second);
+        sibling.Duplicate.Should().BeFalse();
+        sibling.RunId.Should().NotBe(result.RunId);
+        sibling.RetainedCanonicalEvidencePath.Should().NotBe(result.RetainedCanonicalEvidencePath);
+        var sidecar = Path.Combine(_root, result.RetainedCanonicalEvidencePath!);
+        var originalEvidence = await File.ReadAllBytesAsync(sidecar);
+        var replays = await Task.WhenAll(_service.CommitAsync(first), _service.CommitAsync(first));
+        replays.Should().OnlyContain(replay => replay.Duplicate && replay.RunId == result.RunId);
+        (await File.ReadAllBytesAsync(sidecar)).Should().Equal(originalEvidence);
+        (await _workflow.ListImportsAsync()).Should().HaveCount(2);
+        var evidence = await File.ReadAllTextAsync(sidecar);
+        evidence.Should().Contain(inventory.StatementChoices[0].Selector);
+        (await File.ReadAllTextAsync(Path.Combine(_root, result.RetainedSourcePath!))).Should().Be(xml);
+    }
+
+    [Fact]
+    public async Task MislabelledUtf16BankDelivery_CannotBeStagedThroughAnotherConnector()
+    {
+        var source = "<?xml version=\"1.0\" encoding=\"utf-16\"?><!--" + new string('x', 1500)
+            + "--><Document><BkToCstmrStmt><Stmt/></BkToCstmrStmt></Document>";
+        var bytes = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(source)).ToArray();
+        var request = CommitRequest(new("bank.csv", bytes), connectorId: CsvStatementConnector.ConnectorId);
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.ValidateRetentionScopeAsync(request));
+    }
+
+    [Fact]
+    public async Task StatementSelector_OnCsvIsRejectedBeforeRetention()
+    {
+        var doc = FixtureDocument("csv-mixed-kinds.csv") with { StatementSelector = "statement-1" };
+        (await _service.PreviewAsync(doc, null)).Issues.Should().Contain(issue => issue.Code == "STATEMENT_SELECTION_UNSUPPORTED");
+        (await _service.ValidateAsync(doc, null)).IsValid.Should().BeFalse();
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(CommitRequest(doc)));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReviewedImport_quarantines_only_rejected_lines_then_matches_the_completed_statement_once()
+    {
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + string.Join('\n', Enumerable.Range(0, 200).Select(index =>
+                $"FUND-A,STK{index},1,10,0,position,{(index is 1 or 105 or 199 ? "30_06_2026" : "2026-06-30")},USD"));
+        var request = CommitRequest(new StatementSourceDocument("june.csv", Encoding.UTF8.GetBytes(csv))) with
+        {
+            TenantId = "tenant-review",
+            CompanyId = "company-review",
+            AccountingScope = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 6, 30))
+        };
+        var preview = await _service.PreviewReviewAsync(request);
+        preview.RecordCount.Should().Be(197);
+        preview.QuarantinedRows.Should().Equal(3, 107, 201);
+        preview.QuarantineToken.Should().NotBeNullOrEmpty();
+        var partial = request with { ReviewId = preview.ReviewId, QuarantineToken = preview.QuarantineToken };
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(partial with { QuarantineToken = "stale" }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(partial with { QuarantineToken = null }));
+        var staged = await _service.CommitAsync(partial);
+        staged.RecordCount.Should().Be(197);
+        staged.Status.Should().Be("Quarantined");
+        staged.RowOutcomes.Should().OnlyContain(row => row.Status == "AcceptedPendingRepair");
+        (await _service.CommitAsync(partial)).Duplicate.Should().BeTrue();
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+        var corrected = StatementBuiltInProfiles.All.Single(profile =>
+            profile.ProfileId == StatementMappingProfileRegistry.CanonicalCsvV1ProfileId) with
+        {
+            ProfileId = "june-custodian-v1",
+            DisplayName = "June custodian",
+            DateFormats = ["yyyy-MM-dd", "dd_MM_yyyy"],
+            IsBuiltIn = false
+        };
+        await _catalog.UpsertAsync(corrected);
+        var retry = request with
+        {
+            RetryReviewId = staged.ReviewId,
+            Document = request.Document with { MappingProfileId = corrected.ProfileId }
+        };
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.PreviewReviewAsync(retry with { CompanyId = "other" }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.PreviewReviewAsync(retry with
+        {
+            Document = retry.Document with { Content = Encoding.UTF8.GetBytes(csv.Replace("STK2,", "STKX,", StringComparison.Ordinal)) }
+        }));
+        var changed = corrected with
+        {
+            ProfileId = "june-reclassified",
+            ActivityCodes = [new StatementProfileActivityCode("position", "trade")]
+        };
+        await _catalog.UpsertAsync(changed);
+        var reclassification = await Assert.ThrowsAsync<InvalidDataException>(() => _service.PreviewReviewAsync(retry with
+        {
+            Document = retry.Document with { MappingProfileId = changed.ProfileId }
+        }));
+        reclassification.Message.Should().Contain("previously accepted rows");
+        var repaired = await _service.PreviewReviewAsync(retry);
+        repaired.RecordCount.Should().Be(200);
+        repaired.Status.Should().Be("ReadyToImport");
+        var complete = retry with { ReviewId = repaired.ReviewId };
+        var imported = await _service.CommitAsync(complete);
+        imported.RecordCount.Should().Be(200);
+        imported.RetryReviewId.Should().Be(staged.ReviewId);
+        (await _service.CommitAsync(complete)).Duplicate.Should().BeTrue();
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("OTHER,XYZ,1,10,0,position,bad-date,USD")]
+    [InlineData("FUND-A,XYZ,1")]
+    [InlineData(",XYZ,1,10,0,position,2026-06-30,USD")]
+    public async Task ReviewedImport_cannot_quarantine_structural_or_account_errors(string rejectedLine)
+    {
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + "FUND-A,STK,1,10,0,position,2026-06-30,USD\n" + rejectedLine;
+        var request = CommitRequest(new StatementSourceDocument("june.csv", Encoding.UTF8.GetBytes(csv))) with
+        {
+            TenantId = "tenant-review",
+            CompanyId = "company-review",
+            AccountingScope = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 6, 30))
+        };
+        var preview = await _service.PreviewReviewAsync(request);
+        preview.QuarantineToken.Should().BeNull();
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request with
+        {
+            ReviewId = preview.ReviewId,
+            QuarantineToken = "force"
+        }));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReviewedImport_retains_scoped_rows_exclusion_reasons_and_repeat_outcomes()
+    {
+        var request = CommitRequest(FixtureDocument("csv-mixed-kinds.csv")) with { TenantId = "tenant-review", CompanyId = "company-review" };
+        var preview = await _service.PreviewReviewAsync(request);
+        preview.ReviewId.Should().StartWith("sir-");
+        preview.Rows.Should().HaveCount(preview.RecordCount);
+        preview.Rows.Should().OnlyContain(row => row.SourceRowNumber == null && row.Record.QuantityExact != null);
+        var excluded = preview.Rows.First();
+        var commit = request with
+        {
+            ReviewId = preview.ReviewId,
+            RowDispositions = [new(excluded.RowId, "Exclude", "Retained duplicate source activity.")]
+        };
+
+        var result = await _service.CommitAsync(commit);
+        var replay = await _service.CommitAsync(commit);
+
+        result.RecordCount.Should().Be(preview.RecordCount - 1);
+        result.RowOutcomes.Should().HaveCount(preview.RecordCount);
+        result.RowOutcomes.Single(row => row.RowId == excluded.RowId).Should().Match<StatementImportRowOutcomeDto>(
+            row => row.Status == "Excluded" && row.Reason == "Retained duplicate source activity.");
+        replay.Duplicate.Should().BeTrue();
+        replay.RowOutcomes.Should().BeEquivalentTo(result.RowOutcomes);
+        (await _service.GetReviewAsync(preview.ReviewId!, "another-tenant", "company-review")).Should().BeNull();
+        var review = (await _service.GetReviewAsync(preview.ReviewId!, "tenant-review", "company-review"))!;
+        var page = await _service.GetReviewOutcomesAsync(review, 1, 1);
+        page!.TotalRows.Should().Be(preview.RecordCount);
+        page.RowOutcomes.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ReviewedImport_refuses_changed_scope_unknown_rows_missing_reason_and_changed_decisions()
+    {
+        var request = CommitRequest(FixtureDocument("csv-mixed-kinds.csv")) with { TenantId = "tenant-review", CompanyId = "company-review" };
+        var preview = await _service.PreviewReviewAsync(request);
+        var reviewed = request with { ReviewId = preview.ReviewId };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.ValidateReviewedCommitAsync(reviewed with { PeriodEnd = new DateOnly(2026, 7, 1) }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(reviewed with
+        { RowDispositions = [new("unknown", "Exclude", "Duplicate")] }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(reviewed with
+        { RowDispositions = [new(preview.Rows[0].RowId, "Exclude", " ")] }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(reviewed with
+        { RowDispositions = [new(preview.Rows[0].RowId, "AcceptAsBreak", "Investigate")] }));
+        await _service.CommitAsync(reviewed);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CommitAsync(reviewed with
+        { RowDispositions = [new(preview.Rows[0].RowId, "Exclude", "Changed after confirmation")] }));
+    }
+
+    [Fact]
+    public async Task Review_rows_remain_scoped_and_page_bounds_are_explicit()
+    {
+        var request = CommitRequest(FixtureDocument("csv-mixed-kinds.csv")) with { TenantId = "tenant-review", CompanyId = "company-review" };
+        var preview = await _service.PreviewReviewAsync(request);
+        var review = (await _service.GetReviewAsync(preview.ReviewId!, "tenant-review", "company-review"))!;
+        var page = StatementImportService.ReviewRows(review, 1, 2);
+        page.Rows.Should().HaveCount(2);
+        page.TotalRows.Should().Be(preview.RecordCount);
+        page.Rows[0].NormalizedIndex.Should().Be(1);
+        Assert.Throws<InvalidDataException>(() => StatementImportService.ReviewRows(review, -1, 100));
+        Assert.Throws<InvalidDataException>(() => StatementImportService.ReviewRows(review, 0, 201));
+    }
+
+    [Fact]
+    public async Task ReviewedImport_pages_all_outcomes_and_rejects_corrupted_row_order()
+    {
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + string.Join('\n', Enumerable.Range(0, 151).Select(index => $"FUND-A,STK{index},1,10,0,position,2026-06-30,USD"));
+        var request = CommitRequest(new StatementSourceDocument("many.csv", Encoding.UTF8.GetBytes(csv))) with
+        { TenantId = "tenant-review", CompanyId = "company-review" };
+        var preview = await _service.PreviewReviewAsync(request);
+        preview.TotalRows.Should().Be(151);
+        preview.Rows.Should().HaveCount(100);
+        var result = await _service.CommitAsync(request with { ReviewId = preview.ReviewId });
+        result.TotalRows.Should().Be(151);
+        result.RowOutcomes.Should().HaveCount(100);
+        var review = (await _service.GetReviewAsync(preview.ReviewId!, "tenant-review", "company-review"))!;
+        (await _service.GetReviewOutcomesAsync(review, 100, 100))!.RowOutcomes.Should().HaveCount(51);
+
+        var path = Path.Combine(_root, "reconciliation", "statement-import-reviews", preview.ReviewId + ".preview.json");
+        var corrupted = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
+        corrupted["rows"]![0]!["normalizedIndex"] = 1;
+        await File.WriteAllTextAsync(path, corrupted.ToJsonString());
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.GetReviewAsync(preview.ReviewId!, "tenant-review", "company-review"));
+    }
+
+    [Fact]
+    public async Task ReviewedImport_supplementary_financial_evidence_cannot_be_excluded_without_row_mapping()
+    {
+        var request = CommitRequest(RichAlpacaDocument("USD"), externalAccountId: "PA3ALPACA01") with
+        { TenantId = "tenant-review", CompanyId = "company-review" };
+        var preview = await _service.PreviewReviewAsync(request);
+        preview.Rows.Should().NotBeEmpty();
+        preview.Rows.Should().OnlyContain(row => !row.CanExclude);
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request with
+        {
+            ReviewId = preview.ReviewId,
+            RowDispositions = [new(preview.Rows[0].RowId, "Exclude", "Would orphan supplemental evidence")]
+        }));
+    }
+
     private readonly string _root = StatementConnectorTestData.CreateTempRoot("mdc_stmt_import_svc");
     private readonly StatementMappingProfileCatalog _catalog;
     private readonly StatementConnectorRegistry _registry;
@@ -40,6 +320,7 @@ public sealed class StatementImportServiceTests : IDisposable
         _fetchingConnector = new FakeFetchingConnector();
         _registry = new StatementConnectorRegistry(
         [
+            new Camt053StatementConnector(),
             new CsvStatementConnector(_catalog),
             new OfxStatementConnector(_catalog),
             new IbFlexStatementConnector(_catalog),
@@ -83,6 +364,57 @@ public sealed class StatementImportServiceTests : IDisposable
 
     private static StatementSourceDocument FixtureDocument(string fileName, string? mappingProfileId = null)
         => new(fileName, StatementConnectorTestData.ReadFixture(fileName), mappingProfileId);
+
+    [Theory]
+    [InlineData("FUND-A,SPY,1,10,-10,trade,2026-06-02,\"USD", "CSV_INVALID_SYNTAX")]
+    [InlineData("FUND-A,SP\"Y\",1,10,-10,trade,2026-06-02,USD", "CSV_INVALID_SYNTAX")]
+    [InlineData("FUND-A,\"SPY\"junk,1,10,-10,trade,2026-06-02,USD", "CSV_INVALID_SYNTAX")]
+    [InlineData("FUND-A,SPY,1,10,-10,trade,2026-06-02,USD,discarded", "COLUMN_COUNT_MISMATCH")]
+    [InlineData("FUND-A,SPY,1,10,-10,trade,2026-06-02", "COLUMN_COUNT_MISMATCH")]
+    [InlineData("FUND-A,SP\0Y,1,10,-10,trade,2026-06-02,USD", "CSV_INVALID_SYNTAX")]
+    public async Task CsvMalformedTail_BlocksWholeImportThenAllowsCorrectedReplay(string malformedRow, string code)
+    {
+        const string header = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n";
+        const string firstRow = "FUND-A,AAPL,1,10,-10,trade,2026-06-01,USD\n";
+        var document = new StatementSourceDocument("malformed-tail.csv", Encoding.UTF8.GetBytes(header + firstRow + malformedRow + "\n"));
+
+        var preview = await _service.PreviewAsync(document, "csv-mapped");
+        preview.Status.Should().Be("NeedsAttention");
+        var validation = await _service.ValidateAsync(document, "csv-mapped");
+        validation.IsValid.Should().BeFalse();
+        validation.Errors.Should().Contain(error => error.Contains(code, StringComparison.Ordinal));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(CommitRequest(document)));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty("the valid prefix cannot make a refused tail complete");
+        Directory.Exists(Path.Combine(_root, "reconciliation", "statement-connector-imports")).Should().BeFalse();
+
+        var corrected = document with { Content = Encoding.UTF8.GetBytes(header + firstRow + "FUND-A,SPY,1,10,-10,trade,2026-06-02,USD\n") };
+        var result = await _service.CommitAsync(CommitRequest(corrected));
+        var retainedSource = await File.ReadAllBytesAsync(Path.Combine(_root, result.RetainedSourcePath));
+        retainedSource.Should().Equal(corrected.Content.ToArray());
+        var import = (await _workflow.ListImportsAsync()).Should().ContainSingle().Which;
+        import.SourceFileHash.Should().Be(Sha256Digest.Compute(retainedSource));
+        import.NormalizedRowCount.Should().Be(2);
+
+        var restarted = new StatementImportService(_registry,
+            new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(_root)), _workflow, _root);
+        var duplicate = await restarted.CommitAsync(CommitRequest(corrected));
+        duplicate.Duplicate.Should().BeTrue();
+        duplicate.RunId.Should().Be(result.RunId);
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CsvMalformedHeader_IsAValidationFailureWithoutThrowingOrRetention()
+    {
+        var document = new StatementSourceDocument("bad-header.csv", Encoding.UTF8.GetBytes(
+            "\"account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n" +
+            "FUND-A,SPY,1,10,-10,trade,2026-06-02,USD\n"));
+
+        (await _service.ValidateAsync(document, "csv-mapped")).IsValid.Should().BeFalse();
+        (await _service.PreviewAsync(document, "csv-mapped")).Status.Should().Be("NeedsAttention");
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(CommitRequest(document)));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
 
     [Theory]
     [InlineData("commission", "1,25")]
@@ -574,6 +906,9 @@ public sealed class StatementImportServiceTests : IDisposable
             var result = await _service.CommitAsync(CommitRequest(document));
             var evidencePath = Path.Combine(_root, Path.GetDirectoryName(result.RetainedCanonicalPath)!, "canonical-evidence.json");
             (await File.ReadAllTextAsync(evidencePath)).Should().Contain("GBP");
+            // Margin views scope retained evidence by the fund account the import was checked for.
+            (await new StatementCanonicalEvidenceReader(_root).ListAsync()).Should().ContainSingle()
+                .Which.Artifact.FundAccountId.Should().Be("FUND-A");
             return;
         }
 
@@ -705,6 +1040,59 @@ public sealed class StatementImportServiceTests : IDisposable
         (await _workflow.ListImportsAsync()).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("accountSnapshot")]
+    [InlineData("taxLots")]
+    [InlineData("borrowPositions")]
+    public async Task ScopedAlpacaImport_ConflictingSupplementalIdentityRefusesAllEvidence(string dataset)
+    {
+        const string selected = "PA3ALPACA01";
+        var snapshot = JsonNode.Parse(StatementConnectorTestData.ReadFixture("alpaca-combined-snapshot.json"))!;
+        var item = JsonNode.Parse(dataset switch
+        {
+            "accountSnapshot" => """{"providerId":"alpaca","currency":"USD","status":"ACTIVE","marginRegime":"Cash","cash":200,"equity":350,"buyingPower":200,"asOf":"2026-06-30T21:00:00Z"}""",
+            "taxLots" => """{"lotId":"L1","symbol":"TLT","acquiredDate":"2026-06-01","quantity":2,"costBasis":150,"currency":"USD"}""",
+            _ => """{"symbol":"TLT","quantity":2,"status":"Located","currency":"USD"}"""
+        })!;
+        item["accountId"] = "SECOND-PAPER-ACCOUNT";
+        snapshot["portfolio"]![dataset] = dataset == "accountSnapshot" ? item : new JsonArray(item);
+        var document = new StatementSourceDocument("portfolio.json", Encoding.UTF8.GetBytes(snapshot.ToJsonString()),
+            ExternalAccountId: selected);
+        var request = CommitRequest(document, externalAccountId: selected) with { TenantId = "tenant", CompanyId = "company" };
+
+        var preview = await _service.PreviewAsync(document, null);
+        preview.Status.Should().Be("NeedsAttention");
+        preview.Issues.Should().Contain(issue => issue.Code == "ACCOUNT_SCOPE_MISMATCH");
+        preview.KindSummaries.Should().BeEmpty();
+        preview.AccountSnapshots.Should().BeEmpty();
+        (await _service.ValidateAsync(document, null)).IsValid.Should().BeFalse();
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.PreviewReviewAsync(request));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request));
+        Directory.Exists(Path.Combine(_root, "reconciliation", "statement-import-reviews")).Should().BeFalse();
+        Directory.Exists(Path.Combine(_root, "reconciliation", "statement-connector-imports")).Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+
+        item["accountId"] = selected;
+        var corrected = document with { Content = Encoding.UTF8.GetBytes(snapshot.ToJsonString()) };
+        (await _service.PreviewAsync(corrected, null)).Status.Should().Be("ReadyToImport");
+        (await _service.CommitAsync(request with { Document = corrected })).RecordCount.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task EmptyParse_ReportsBlockingPreflightWithoutCreatingReview()
+    {
+        var service = new StatementImportService(new StatementConnectorRegistry([new FixedRecordConnector()]), _catalog, _workflow, _root);
+        var document = new StatementSourceDocument("empty.fixed", "empty"u8.ToArray());
+        var request = CommitRequest(document, connectorId: "fixed-record") with { TenantId = "tenant", CompanyId = "company" };
+
+        var preview = await service.PreviewReviewAsync(request);
+        preview.Status.Should().Be("NeedsAttention");
+        preview.Issues.Should().Contain(issue => issue.Code == "STATEMENT_EMPTY");
+        preview.ReviewId.Should().BeNull();
+        (await service.ValidateAsync(document, null)).IsValid.Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Commit_MixedParsedAccounts_FailsBeforeEvidenceRetentionOrMatching()
     {
@@ -716,6 +1104,13 @@ public sealed class StatementImportServiceTests : IDisposable
             "mixed-accounts.csv",
             Encoding.UTF8.GetBytes(source),
             ExternalAccountId: "FUND-A");
+
+        (await _service.ValidateAsync(document, null)).IsValid.Should().BeFalse();
+        var preview = await _service.PreviewAsync(document, null);
+        preview.Issues.Should().Contain(issue => issue.Code == "ACCOUNT_SCOPE_MISMATCH");
+        preview.KindSummaries.Should().BeEmpty();
+        var unscoped = document with { ExternalAccountId = null };
+        (await _service.ValidateAsync(unscoped, null)).IsValid.Should().BeTrue("unscoped validation inspects only the file format");
 
         var commit = () => _service.CommitAsync(CommitRequest(document));
 
@@ -979,6 +1374,21 @@ public sealed class StatementImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Commit_SameStatementForAnotherFundAccount_KeepsEachImportsRecordedOwner()
+    {
+        var document = FixtureDocument("csv-mixed-kinds.csv");
+
+        var first = await _service.CommitAsync(CommitRequest(document, fundAccountId: "FUND-OWNER-1"));
+        var second = await _service.CommitAsync(CommitRequest(document, fundAccountId: "FUND-OWNER-2"));
+
+        first.RetainedCanonicalPath.Should().NotBe(second.RetainedCanonicalPath,
+            "the evidence sidecar records its owning fund account, so another owner must not overwrite it");
+        var owners = (await new StatementCanonicalEvidenceReader(_root).ListAsync())
+            .Select(static envelope => envelope.Artifact.FundAccountId);
+        owners.Should().BeEquivalentTo(["FUND-OWNER-1", "FUND-OWNER-2"]);
+    }
+
+    [Fact]
     public async Task Commit_SameStatementForDifferentLedgerBooks_RetainsDistinctScopedImports()
     {
         var document = FixtureDocument("csv-mixed-kinds.csv");
@@ -1127,6 +1537,21 @@ public sealed class StatementImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FetchPreview_SelectedAccountIsPreservedAndConflictingProviderScopeIsRejected()
+    {
+        var request = new StatementFetchRequest(FakeFetchingConnector.FakeConnectorId, "EXT-002");
+        var fetched = await _service.FetchDocumentAsync(request);
+        fetched.ExternalAccountId.Should().Be("EXT-002");
+        var preview = await _service.PreviewAsync(fetched, request.ConnectorId);
+        preview.Issues.Should().Contain(issue => issue.Code == "ACCOUNT_SCOPE_MISMATCH");
+        preview.KindSummaries.Should().BeEmpty();
+
+        _fetchingConnector.ReturnedAccountId = "EXT-001";
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.FetchDocumentAsync(request));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ScheduleStore_LegacySnapshot_DefaultsSourceKindToBroker()
     {
         var schedulePath = Path.Combine(_root, "reconciliation", "statement-fetch-schedules.json");
@@ -1225,9 +1650,10 @@ public sealed class StatementImportServiceTests : IDisposable
         {
             var scheduleId = $"authority-change-{index}";
             await scheduleStore.UpsertAsync(original with { ScheduleId = scheduleId });
-            await scheduleStore.RecordRunAsync(scheduleId, ranAt, "Imported prior authority");
+            await scheduleStore.RecordRunAsync(scheduleId, original.AccountingScope, ranAt, "Imported prior authority");
             await scheduleStore.RecordFailureAsync(
                 scheduleId,
+                original.AccountingScope,
                 ranAt.AddHours(1),
                 "Failed: prior authority");
 
@@ -1253,7 +1679,7 @@ public sealed class StatementImportServiceTests : IDisposable
             new DateOnly(2026, 6, 30));
         var ranAt = new DateTimeOffset(2026, 7, 1, 6, 0, 0, TimeSpan.Zero);
         await scheduleStore.UpsertAsync(schedule);
-        await scheduleStore.RecordRunAsync(schedule.ScheduleId, ranAt, "Imported");
+        await scheduleStore.RecordRunAsync(schedule.ScheduleId, schedule.AccountingScope, ranAt, "Imported");
 
         var updated = await scheduleStore.UpsertAsync(schedule with
         {
@@ -1334,6 +1760,44 @@ public sealed class StatementImportServiceTests : IDisposable
         // Just ran: not due again until the cadence elapses.
         (await runner.RunDueSchedulesAsync(now.AddHours(1))).Should().Be(0);
         (await runner.RunDueSchedulesAsync(now.AddHours(25))).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true, 2, false)]  // Too soon: corrections for June can still arrive.
+    [InlineData(true, 3, true)]
+    [InlineData(false, 3, false)] // The default keeps the exact period it was saved with.
+    public async Task ScheduleRunner_RollsToTheNextOpenPeriod_OnlyWhenAskedAndSettled(bool rollForward, int daysAfterEnd, bool moves)
+    {
+        var scheduleStore = new FileStatementFetchScheduleStore(_root);
+        var june = CreateScopedSchedule("rolling", new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30)) with { RollForward = rollForward };
+        await scheduleStore.UpsertAsync(june);
+        var july = june.AccountingScope! with { AccountingPeriodId = Guid.NewGuid(), AsOfDate = new DateOnly(2026, 7, 31) };
+        var ingestion = new RecordingStatementFetchIngestionAuthority(_service) { NextPeriod = new(new DateOnly(2026, 7, 1), july) };
+        var runner = new StatementFetchScheduleRunner(scheduleStore, _service, ingestion);
+        var settled = new DateTimeOffset(2026, 6, 30, 6, 0, 0, TimeSpan.Zero).AddDays(daysAfterEnd);
+
+        (await runner.RunDueSchedulesAsync(settled)).Should().Be(1);
+        ingestion.LastCommand!.PeriodEnd.Should().Be(new DateOnly(2026, 6, 30), "June is fetched before it is left");
+        (await runner.RunDueSchedulesAsync(settled.AddHours(48))).Should().Be(1);
+
+        var saved = (await scheduleStore.ListAsync()).Single();
+        saved.PeriodEnd.Should().Be(moves ? new DateOnly(2026, 7, 31) : new DateOnly(2026, 6, 30));
+        ingestion.LastCommand!.AccountingScope.Should().Be(moves ? july : june.AccountingScope);
+        saved.RollForward.Should().Be(rollForward);
+    }
+
+    [Fact]
+    public async Task ScheduleRunner_WithNoNextPeriod_KeepsTheOneItHas()
+    {
+        var scheduleStore = new FileStatementFetchScheduleStore(_root);
+        await scheduleStore.UpsertAsync(CreateScopedSchedule("rolling", new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30)) with { RollForward = true });
+        var runner = new StatementFetchScheduleRunner(scheduleStore, _service, new RecordingStatementFetchIngestionAuthority(_service));
+        var settled = new DateTimeOffset(2026, 7, 5, 6, 0, 0, TimeSpan.Zero);
+
+        await runner.RunDueSchedulesAsync(settled);
+        await runner.RunDueSchedulesAsync(settled.AddHours(48));
+
+        (await scheduleStore.ListAsync()).Single().PeriodEnd.Should().Be(new DateOnly(2026, 6, 30));
     }
 
     [Fact]
@@ -1486,7 +1950,7 @@ public sealed class StatementImportServiceTests : IDisposable
                 Guid.Parse("22222222-2222-2222-2222-222222222222"),
                 periodEnd)));
         var lastSuccessfulRun = new DateTimeOffset(2026, 7, 17, 6, 0, 0, TimeSpan.Zero);
-        await scheduleStore.RecordRunAsync("sched-bad", lastSuccessfulRun, "Imported prior run");
+        await scheduleStore.RecordRunAsync("sched-bad", (await scheduleStore.ListAsync()).Single().AccountingScope, lastSuccessfulRun, "Imported prior run");
 
         var ran = await runner.RunDueSchedulesAsync(lastSuccessfulRun.AddHours(25));
 
@@ -1502,6 +1966,133 @@ public sealed class StatementImportServiceTests : IDisposable
         updated.LastRunStatus.Should().Be("Failed: NotSupportedException");
         (await runner.RunDueSchedulesAsync(failedAt.AddMinutes(1))).Should().Be(0);
         (await runner.RunDueSchedulesAsync(failedAt.AddHours(24))).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_ReplayUsesDuplicateControlAndChangedEnvelopeCannotDuplicateEvent()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = Guid.NewGuid().ToString("D") });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+        _fetchingConnector.EventId = "provider-123";
+        var first = (await runner.BackfillAsync(schedule, default)).Result;
+        first.Should().NotBeNull();
+        var replay = (await runner.BackfillAsync(schedule, default)).Result;
+        replay!.Duplicate.Should().BeTrue();
+        replay.RunId.Should().Be(first!.RunId);
+        _fetchingConnector.Revised = true;
+        var refused = await runner.BackfillAsync(schedule, default);
+        refused.Result.Should().BeNull();
+        refused.Refusal.Should().StartWith("The provider's statement was fetched, but its import did not finish.");
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_ExactReplayIgnoresUnrelatedRetainedImportsWithoutActivityIds()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var account = Guid.NewGuid().ToString("D");
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill-replay", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = account });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+        _fetchingConnector.EventId = "provider-456";
+        var first = (await runner.BackfillAsync(schedule, default)).Result;
+        first.Should().NotBeNull();
+
+        // A manual CSV for a disjoint period carries no provider activity identifiers.
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + "EXT-001,AAPL,5,100,-500,trade,2026-05-20,USD\n";
+        await _service.CommitAsync(CommitRequest(new StatementSourceDocument("may.csv", Encoding.UTF8.GetBytes(csv)),
+            fundAccountId: account, externalAccountId: "EXT-001") with
+        {
+            PeriodStart = new DateOnly(2026, 5, 1),
+            PeriodEnd = new DateOnly(2026, 5, 31)
+        });
+        (await _workflow.ListImportsAsync()).Should().HaveCount(2);
+
+        var replay = (await runner.BackfillAsync(schedule, default)).Result;
+        replay.Should().NotBeNull("an exact replay resolves to the retained run before unrelated imports are inspected");
+        replay!.Duplicate.Should().BeTrue();
+        replay.RunId.Should().Be(first!.RunId);
+        (await _workflow.ListImportsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_FirstDeliveryIgnoresDisjointRetainedImportsWithoutActivityIds()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var account = Guid.NewGuid().ToString("D");
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill-disjoint", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = account });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+
+        // A manual CSV for an earlier, disjoint period carries no provider activity identifiers.
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + "EXT-001,AAPL,5,100,-500,trade,2026-05-20,USD\n";
+        await _service.CommitAsync(CommitRequest(new StatementSourceDocument("may.csv", Encoding.UTF8.GetBytes(csv)),
+            fundAccountId: account, externalAccountId: "EXT-001") with
+        {
+            PeriodStart = new DateOnly(2026, 5, 1),
+            PeriodEnd = new DateOnly(2026, 5, 31)
+        });
+
+        _fetchingConnector.EventId = "provider-disjoint";
+        var first = (await runner.BackfillAsync(schedule, default)).Result;
+
+        first.Should().NotBeNull("a retained import outside the backfill window cannot hold the same activity");
+        first!.Duplicate.Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_ReplayWithChangedProviderEnvelopeResolvesToRetainedRun()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill-envelope", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = Guid.NewGuid().ToString("D") });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+        _fetchingConnector.EventId = "provider-789";
+        _fetchingConnector.EnvelopeStamp = "2026-07-01T00:00:00Z";
+        var first = (await runner.BackfillAsync(schedule, default)).Result;
+        first.Should().NotBeNull();
+
+        // A refetch of the same activity carries a new retrieval stamp, so the raw bytes differ.
+        _fetchingConnector.EnvelopeStamp = "2026-07-02T00:00:00Z";
+        var replay = (await runner.BackfillAsync(schedule, default)).Result;
+
+        replay.Should().NotBeNull("a refetch of the same activity is a replay, not an overlapping delivery");
+        replay!.Duplicate.Should().BeTrue();
+        replay.RunId.Should().Be(first!.RunId);
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CommitAsync_WaitsForConcurrentAccountLeaseInsteadOfFailing()
+    {
+        var account = Guid.NewGuid();
+        var lockDirectory = Path.Combine(_root, "reconciliation", "statement-import-locks");
+        Directory.CreateDirectory(lockDirectory);
+        var csv = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency\n"
+            + "EXT-001,AAPL,5,100,-500,trade,2026-06-20,USD\n";
+
+        Task<StatementImportCommitResultDto> commit;
+        using (new FileStream(Path.Combine(lockDirectory, $"{account:N}.lock"), FileMode.OpenOrCreate,
+                   FileAccess.ReadWrite, FileShare.None))
+        {
+            commit = _service.CommitAsync(CommitRequest(new StatementSourceDocument("june.csv", Encoding.UTF8.GetBytes(csv)),
+                fundAccountId: account.ToString("D"), externalAccountId: "EXT-001"));
+            await Task.Delay(200);
+            commit.IsCompleted.Should().BeFalse("the import waits while another import holds the account lease");
+        }
+
+        var result = await commit.WaitAsync(TimeSpan.FromSeconds(20));
+        result.Duplicate.Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
     }
 
     private static StatementFetchSchedule CreateScopedSchedule(
@@ -1538,6 +2129,26 @@ public sealed class StatementImportServiceTests : IDisposable
         public StatementFetchAuthorizationCommand? LastAuthorizationCommand { get; private set; }
         public StatementFetchIngestionCommand? LastCommand { get; private set; }
         public string? AuthorizationTenant { get; private set; }
+        public StatementAccountingPeriod? NextPeriod { get; init; }
+
+        /// <summary>The closed periods between the schedule's own and <see cref="NextPeriod"/>.</summary>
+        public IReadOnlyList<DateOnly> ClosedPeriodEnds { get; init; } = [];
+
+        public Task<StatementPeriodSearch> FindNextPeriodAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+            => Task.FromResult(new StatementPeriodSearch(NextPeriod, ClosedPeriodEnds, AmbiguousStart));
+
+        /// <summary>The day more than one period starts on.</summary>
+        public DateOnly? AmbiguousStart { get; init; }
+
+        /// <summary>The period that refuses new statements because it is closed.</summary>
+        public StatementAccountingScope? ClosedScope { get; init; }
+
+        /// <summary>What the operator does while a fetch is in progress.</summary>
+        public Func<Task>? DuringIngest { get; init; }
+
+        public Task<bool> IsPeriodClosedAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+            => Task.FromResult(command.AccountingScope == ClosedScope);
+
         public string? IngestionTenant { get; private set; }
 
         public Task<StatementAccountingScope> AuthorizeAsync(
@@ -1547,6 +2158,8 @@ public sealed class StatementImportServiceTests : IDisposable
             ct.ThrowIfCancellationRequested();
             LastAuthorizationCommand = command;
             AuthorizationTenant = FundScopeTenantAuthority.CurrentTenantId;
+            if (command.AccountingScope == ClosedScope)
+                return Task.FromException<StatementAccountingScope>(new InvalidOperationException("The period is closed."));
             return authorizationFailure is null
                 ? Task.FromResult(authorizedScope ?? command.AccountingScope)
                 : Task.FromException<StatementAccountingScope>(authorizationFailure);
@@ -1558,6 +2171,8 @@ public sealed class StatementImportServiceTests : IDisposable
         {
             LastCommand = command;
             IngestionTenant = FundScopeTenantAuthority.CurrentTenantId;
+            if (DuringIngest is not null)
+                await DuringIngest();
             return await imports.CommitAsync(
                     new StatementImportCommitRequest(
                         command.Document,
@@ -1621,8 +2236,15 @@ public sealed class StatementImportServiceTests : IDisposable
     private sealed class FakeFetchingConnector : IFetchingStatementConnector
     {
         public const string FakeConnectorId = "fake-fetch";
+        private const string EnvelopePrefix = "#retrieved=";
+        public string? EventId { get; set; }
+        public bool Revised { get; set; }
+        // Simulates a provider envelope field (such as a retrieval timestamp) that changes the raw
+        // document on every fetch without changing the activity it carries.
+        public string? EnvelopeStamp { get; set; }
 
         public StatementFetchRequest? LastRequest { get; private set; }
+        public string? ReturnedAccountId { get; set; }
 
         public StatementConnectorDescriptor Descriptor { get; } = new(
             FakeConnectorId,
@@ -1642,14 +2264,31 @@ public sealed class StatementImportServiceTests : IDisposable
             const string content =
                 "account,symbol,quantity,price,cashAmount,activityType,tradeDate,settlementDate,currency\n" +
                 "EXT-001,AAPL,5,100,-500,trade,2026-06-20,,USD\n";
-            return Task.FromResult(new StatementSourceDocument("fetched.fake", Encoding.UTF8.GetBytes(content)));
+            var body = (Revised ? content.Replace("100", "101") : content)
+                + (EnvelopeStamp is null ? string.Empty : $"{EnvelopePrefix}{EnvelopeStamp}\n");
+            return Task.FromResult(new StatementSourceDocument("fetched.fake", Encoding.UTF8.GetBytes(body), ExternalAccountId: ReturnedAccountId));
         }
 
         public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
         {
             // Delegate to the CSV pipeline shape by parsing canonical CSV inline.
             var catalog = new StatementMappingProfileCatalog(new NullProfileStore());
-            return await new CsvStatementConnector(catalog).ParseAsync(document, ct).ConfigureAwait(false);
+            var text = Encoding.UTF8.GetString(document.Content.Span);
+            if (text.Contains(EnvelopePrefix, StringComparison.Ordinal))
+            {
+                document = document with
+                {
+                    Content = Encoding.UTF8.GetBytes(text[..text.IndexOf(EnvelopePrefix, StringComparison.Ordinal)])
+                };
+            }
+
+            var parsed = await new CsvStatementConnector(catalog).ParseAsync(document, ct).ConfigureAwait(false);
+            return EventId == null ? parsed : parsed with
+            {
+                ConnectorId = FakeConnectorId,
+                Records = parsed.Records.Select(r => r with { ExternalTransactionId = EventId }).ToArray(),
+                ActivityCursors = [new(EventId, null, 1, 1, true)]
+            };
         }
 
         private sealed class NullProfileStore : IStatementMappingProfileStore

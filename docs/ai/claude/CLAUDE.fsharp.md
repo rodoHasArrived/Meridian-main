@@ -36,7 +36,8 @@ src/Meridian.FSharp/
 ├── Calculations/
 │   ├── Spread.fs          # Bid-ask spread calculations
 │   ├── Imbalance.fs       # Order book imbalance metrics
-│   └── Aggregations.fs    # VWAP, TWAP, volume analysis
+│   ├── Aggregations.fs    # VWAP, TWAP, volume analysis
+│   └── Completeness.fs    # Data completeness score, session window, calibration
 ├── Pipeline/
 │   └── Transforms.fs      # Stream transformation functions
 └── Interop.fs             # C# interoperability helpers
@@ -920,7 +921,7 @@ let validate trade =
 ## Related Documentation
 
 - [docs/integrations/fsharp-integration.md](../../integrations/fsharp-integration.md) - Full integration guide
-- [docs/integrations/language-strategy.md](../../integrations/language-strategy.md) - Language strategy
+- [archive/docs/summaries/language-strategy.md](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/summaries/language-strategy.md) - Language strategy
 - [F# for Fun and Profit](https://fsharpforfunandprofit.com/) - F# learning resource
 - [Railway-Oriented Programming](https://fsharpforfunandprofit.com/rop/) - Error handling pattern
 

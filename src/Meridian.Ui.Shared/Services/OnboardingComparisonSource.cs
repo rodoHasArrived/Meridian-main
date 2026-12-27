@@ -164,7 +164,9 @@ public sealed class OnboardingComparisonSource(
                     var internalSource = balances.Where(balance => balance.RecordedAt <= comparison.Summary.CreatedAt)
                         .OrderByDescending(balance => balance.RecordedAt).ThenBy(balance => balance.SnapshotId).FirstOrDefault();
                     var raw = JsonSerializer.Deserialize<BrokerageSourceSnapshot>(retainedProvider!.RawPayloadJson, JsonOptions)!;
-                    var completeSource = raw.Portfolio!.IsComplete;
+                    var completeSource = raw.Portfolio!.IsComplete
+                        && raw.Portfolio.Balance.Gaps == BrokerageBalanceGaps.None
+                        && raw.Portfolio.AccountSnapshot is not { Gaps: not BrokerageBalanceGaps.None };
                     var currentRun = openingRuns.Where(run => run.AccountId == account.AccountId
                             && run.AsOfDate == request.AsOfDate && run.CompletedAt is not null)
                         .OrderByDescending(run => run.CompletedAt).ThenBy(run => run.ReconciliationRunId).FirstOrDefault();
@@ -217,11 +219,11 @@ public sealed class OnboardingComparisonSource(
                                  || internalSource.AccruedInterest is null || internalSource.PendingSettlement is null))
                             reason = "NAV requires explicit securities, accrual, and settlement components; absent components are not zero.";
                         else if (kind == "Balance" && (line.InternalAmount != internalSource.CashBalance
-                                 || line.ProviderAmount != raw.Portfolio.Balance.Cash))
+                                 || line.ProviderAmount != raw.Portfolio.Balance.ReportedCash))
                             reason = "The retained balance comparison does not match its exact source amounts.";
                         else if (kind == "Nav" && (line.InternalAmount != internalSource.CashBalance
                                  + internalSource.SecuritiesMarketValue + internalSource.AccruedInterest + internalSource.PendingSettlement
-                                 || line.ProviderAmount != raw.Portfolio.Balance.Equity))
+                                 || line.ProviderAmount != raw.Portfolio.Balance.ReportedEquity))
                             reason = "The retained NAV comparison does not match its exact source amounts.";
                         else if (kind == "Position" && (positions.Any(position => !string.Equals(position.Currency, shadow.Currency, StringComparison.OrdinalIgnoreCase))
                                  || raw.Portfolio.Positions.Any(position => !string.Equals(position.Currency ?? raw.Portfolio.Balance.Currency,
@@ -405,6 +407,8 @@ public sealed class OnboardingComparisonSource(
         var rawJson = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
         var raw = JsonSerializer.Deserialize<BrokerageSourceSnapshot>(rawJson, JsonOptions);
         if (raw?.Portfolio is null || raw.CapturedAt != projection.SyncedAt
+            || raw.ConnectionId != projection.Link.ConnectionId || raw.Environment != projection.Link.Environment
+            || raw.LinkId != projection.Link.LinkId
             || !string.Equals(raw.ProviderId, projection.Link.ProviderId, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(raw.ExternalAccountId, projection.Link.ExternalAccountId, StringComparison.Ordinal)
             || !string.Equals(raw.Portfolio.Account.AccountId, projection.Link.ExternalAccountId, StringComparison.Ordinal)
@@ -412,8 +416,8 @@ public sealed class OnboardingComparisonSource(
                 && (!string.Equals(accountSnapshot.AccountId, projection.Link.ExternalAccountId, StringComparison.Ordinal)
                     || !string.Equals(accountSnapshot.ProviderId, projection.Link.ProviderId, StringComparison.OrdinalIgnoreCase)))
             throw new OnboardingValidationException("The retained provider source identity does not match the scoped comparison.");
-        if (projection.Balance is null || projection.Balance.Cash != raw.Portfolio.Balance.Cash
-            || projection.Balance.Equity != raw.Portfolio.Balance.Equity
+        if (projection.Balance is null || projection.Balance.Cash != raw.Portfolio.Balance.ReportedCash
+            || projection.Balance.Equity != raw.Portfolio.Balance.ReportedEquity
             || !string.Equals(projection.Balance.Currency, raw.Portfolio.Balance.Currency, StringComparison.OrdinalIgnoreCase))
             throw new OnboardingValidationException("The retained provider projection balance does not match its source snapshot.");
         var sourcePositions = raw.Portfolio.Positions.Select(position => new
@@ -433,7 +437,8 @@ public sealed class OnboardingComparisonSource(
     }
 
     private sealed record BrokerageSourceSnapshot(DateTimeOffset CapturedAt, string ProviderId,
-        string ExternalAccountId, BrokeragePortfolioSnapshotDto? Portfolio);
+        string ExternalAccountId, BrokeragePortfolioSnapshotDto? Portfolio,
+        Guid? LinkId = null, string? ConnectionId = null, string? Environment = null);
 
     private sealed record RetainedProviderInputs(FundAccountBrokerageSyncActivityDto Projection,
         string RawPayloadJson, DateOnly AsOfDate);

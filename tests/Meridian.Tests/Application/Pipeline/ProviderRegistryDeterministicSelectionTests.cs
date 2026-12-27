@@ -1,7 +1,7 @@
 using FluentAssertions;
 using Meridian.Infrastructure;
 using Meridian.Infrastructure.Adapters.Core;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Application.Pipeline;
@@ -14,8 +14,8 @@ public sealed class ProviderRegistryDeterministicSelectionTests
     public void Streaming_registration_apis_share_one_alias_normalized_factory(bool replaceThroughCapabilityApi)
     {
         using var registry = new ProviderRegistry();
-        var original = Mock.Of<IMarketDataClient>();
-        var replacement = Mock.Of<IMarketDataClient>();
+        var original = Substitute.For<IMarketDataClient>();
+        var replacement = Substitute.For<IMarketDataClient>();
 
         if (replaceThroughCapabilityApi)
         {
@@ -53,8 +53,8 @@ public sealed class ProviderRegistryDeterministicSelectionTests
         var zulu = CreateBackfillProvider("zulu", priority: 10, isAvailable: true);
         var alpha = CreateBackfillProvider("alpha", priority: 10, isAvailable: true);
 
-        registry.Register(zulu.Object);
-        registry.Register(alpha.Object);
+        registry.Register(zulu);
+        registry.Register(alpha);
 
         var best = await registry.GetBestBackfillProviderAsync();
 
@@ -70,9 +70,9 @@ public sealed class ProviderRegistryDeterministicSelectionTests
         var zulu = CreateBackfillProvider("zulu", priority: 10, isAvailable: true);
         var beta = CreateBackfillProvider("beta", priority: 10, isAvailable: true);
 
-        registry.Register(zulu.Object);
-        registry.Register(beta.Object);
-        registry.Register(degraded.Object);
+        registry.Register(zulu);
+        registry.Register(beta);
+        registry.Register(degraded);
 
         var best = await registry.GetBestBackfillProviderAsync();
 
@@ -80,18 +80,18 @@ public sealed class ProviderRegistryDeterministicSelectionTests
         best!.ProviderId.Should().Be("beta");
     }
 
-    private static Mock<IHistoricalDataProvider> CreateBackfillProvider(string id, int priority, bool isAvailable)
+    private static IHistoricalDataProvider CreateBackfillProvider(string id, int priority, bool isAvailable)
     {
-        var mock = new Mock<IHistoricalDataProvider>();
-        mock.SetupGet(x => x.ProviderId).Returns(id);
-        mock.SetupGet(x => x.ProviderDisplayName).Returns($"{id} provider");
-        mock.SetupGet(x => x.ProviderDescription).Returns("test");
-        mock.SetupGet(x => x.ProviderPriority).Returns(priority);
-        mock.SetupGet(x => x.ProviderCapabilities).Returns(ProviderCapabilities.BackfillBarsOnly);
-        mock.SetupGet(x => x.Name).Returns(id);
-        mock.SetupGet(x => x.Description).Returns("test");
-        mock.SetupGet(x => x.Capabilities).Returns(new HistoricalDataCapabilities());
-        mock.Setup(x => x.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(isAvailable);
+        var mock = Substitute.For<IHistoricalDataProvider>();
+        mock.ProviderId.Returns(id);
+        mock.ProviderDisplayName.Returns($"{id} provider");
+        mock.ProviderDescription.Returns("test");
+        mock.ProviderPriority.Returns(priority);
+        mock.ProviderCapabilities.Returns(ProviderCapabilities.BackfillBarsOnly);
+        mock.Name.Returns(id);
+        mock.Description.Returns("test");
+        mock.Capabilities.Returns(new HistoricalDataCapabilities());
+        mock.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(isAvailable);
         return mock;
     }
 }

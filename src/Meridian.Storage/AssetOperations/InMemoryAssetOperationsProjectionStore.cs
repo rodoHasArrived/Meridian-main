@@ -38,6 +38,7 @@ public sealed partial class InMemoryAssetOperationsProjectionStore :
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(approval);
         ct.ThrowIfCancellationRequested();
+        AssetOperationsProjectionRules.ValidateSubject(projection);
         projection = ClonePayload(projection);
         approval = ClonePayload(approval);
 
@@ -120,10 +121,14 @@ public sealed partial class InMemoryAssetOperationsProjectionStore :
             .ToDictionary(static state => state.EconomicStateId);
         foreach (var state in incoming)
         {
-            if (byId.TryGetValue(state.EconomicStateId, out var persisted) && persisted != state)
+            if (byId.TryGetValue(state.EconomicStateId, out var persisted))
             {
-                throw new InvalidOperationException(
-                    $"Economic state '{state.EconomicStateId:D}' is append-only and cannot be replaced.");
+                if (!PayloadEquals(persisted, state))
+                {
+                    throw new InvalidOperationException(
+                        $"Economic state '{state.EconomicStateId:D}' is append-only and cannot be replaced.");
+                }
+                continue;
             }
 
             byId[state.EconomicStateId] = state;
@@ -150,10 +155,7 @@ public sealed partial class InMemoryAssetOperationsProjectionStore :
         foreach (var lineage in incoming)
         {
             if (byId.TryGetValue(lineage.ProjectionRunId, out var persisted) &&
-                (persisted.ProjectionEventId != lineage.ProjectionEventId ||
-                 persisted.TriggerEvent.EventId != lineage.TriggerEvent.EventId ||
-                 !string.Equals(persisted.ModelKey, lineage.ModelKey, StringComparison.OrdinalIgnoreCase) ||
-                 persisted.BookPositionId != lineage.BookPositionId))
+                !PayloadEquals(persisted, lineage))
             {
                 throw new InvalidOperationException(
                     $"Projection lineage '{lineage.ProjectionRunId:D}' is append-only and cannot be replaced.");

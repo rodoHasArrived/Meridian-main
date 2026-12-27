@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Meridian.Infrastructure.Http;
 
 namespace Meridian.Ui.Services;
 
@@ -99,7 +100,8 @@ public sealed class ApiClientService : IDisposable
         {
             ThrowIfDisposed();
             var current = _session;
-            var urlChanged = !string.Equals(current.BaseUrl, newUrl, StringComparison.OrdinalIgnoreCase);
+            // Deployment paths can differ only by case, including on the same host.
+            var urlChanged = !string.Equals(current.BaseUrl, newUrl, StringComparison.Ordinal);
             if (!urlChanged
                 && current.TimeoutSeconds == newTimeout
                 && current.BackfillTimeoutMinutes == newBackfillTimeout)
@@ -208,13 +210,33 @@ public sealed class ApiClientService : IDisposable
     /// <summary>
     /// Performs a GET request and returns the raw response.
     /// </summary>
-    public async Task<ApiResponse<T>> GetWithResponseAsync<T>(string endpoint, CancellationToken ct = default) where T : class
+    public Task<ApiResponse<T>> GetWithResponseAsync<T>(string endpoint, CancellationToken ct = default) where T : class =>
+        GetResponseAsync<T>(endpoint, ct, requireComplete: false);
+
+    /// <summary>Read a complete snapshot. A queued or ranged reply cannot establish coverage.</summary>
+    internal Task<ApiResponse<T>> GetCompleteResponseAsync<T>(string endpoint, CancellationToken ct = default) where T : class =>
+        GetResponseAsync<T>(endpoint, ct, requireComplete: true);
+
+    private async Task<ApiResponse<T>> GetResponseAsync<T>(string endpoint, CancellationToken ct, bool requireComplete) where T : class
     {
         using var lease = AcquireSession();
         var url = BuildUrl(lease.Session.BaseUrl, endpoint);
-        return await SendWithResponseAsync<T>(
+        var response = await SendWithResponseAsync<T>(
             () => lease.Session.ApiClient.GetAsync(url, ct),
-            ct).ConfigureAwait(false);
+            ct, incompleteMessage: requireComplete ? "No complete snapshot was returned. Refresh the evidence." : null,
+            expectedUrl: requireComplete ? url : null).ConfigureAwait(false);
+        return requireComplete && Configuration != lease.Session.Configuration
+            ? ApiResponse<T>.Fail("The service changed during the read. Refresh the evidence.", 409)
+            : response;
+    }
+
+    /// <summary>Downloads a text response through the current authenticated session.</summary>
+    public async Task<ApiResponse<string>> GetTextWithResponseAsync(string endpoint, CancellationToken ct = default)
+    {
+        using var lease = AcquireSession();
+        var url = BuildUrl(lease.Session.BaseUrl, endpoint);
+        return await SendWithResponseAsync<string>(
+            () => lease.Session.ApiClient.GetAsync(url, ct), ct, static text => text).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -254,7 +276,83 @@ public sealed class ApiClientService : IDisposable
             () => client.SendAsync(
                 CreateMutationRequest(lease.Session.BaseUrl, HttpMethod.Post, url, CreateJsonContent(body)),
                 ct),
-            ct).ConfigureAwait(false);
+            ct, allowEmpty: true).ConfigureAwait(false);
+    }
+
+    // Check the endpoint under the request lease. A concurrent reconfiguration must not
+    // redirect the desktop's file metadata or disposition token to a different server.
+    internal async Task<ApiResponse<RetentionScopeResponse>> PostRetentionScopeAsync(
+        ApiEndpointConfiguration expected, string endpoint, RetentionScopeRequest body, CancellationToken ct)
+    {
+        using var lease = AcquireSession();
+        if (!ReferenceEquals(expected, lease.Session.Configuration))
+            throw new InvalidOperationException("The connected host changed. Run a new preview.");
+
+        using var client = lease.Session.Factory.CreateClient(HttpClientNames.RetentionScope);
+        client.Timeout = TimeSpan.FromSeconds(expected.TimeoutSeconds);
+        var url = BuildUrl(expected.BaseUrl, endpoint);
+        using var request = CreateMutationRequest(expected.BaseUrl, HttpMethod.Post, url, CreateJsonContent(body));
+        return await SendWithResponseAsync<RetentionScopeResponse>(() => client.SendAsync(request, ct), ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Send a command that cannot be safely replayed to the reviewed endpoint generation.
+    /// Preserve the session and CSRF token. The transport never retries or follows
+    /// redirects. A transport failure cannot establish whether the service acted.
+    /// </summary>
+    public async Task<ApiResponse<T>> PostAtEndpointOnceAsync<T>(
+        ApiEndpointConfiguration expectedEndpoint, string endpoint, object? body,
+        CancellationToken ct = default) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(expectedEndpoint);
+        ct.ThrowIfCancellationRequested();
+        using var lease = AcquireSession();
+        if (lease.Session.Configuration != expectedEndpoint)
+            return ApiResponse<T>.Fail("The configured host changed. Review the active connection before continuing.", 409);
+
+        var url = BuildUrl(lease.Session.BaseUrl, endpoint);
+        return await SendWithResponseAsync<T>(
+            async () =>
+            {
+                using var client = lease.Session.CreateCommandClient(endpoint);
+                using var request = CreateMutationRequest(lease.Session.BaseUrl, HttpMethod.Post, url, CreateJsonContent(body));
+                request.Options.Set(SharedResiliencePolicies.ProviderOwnsRetries, true);
+                return await client.SendAsync(request, ct).ConfigureAwait(false);
+            }, ct, incompleteMessage: "No complete command receipt was returned. Verify the outcome before retrying.").ConfigureAwait(false);
+    }
+
+    /// <summary>Downloads a binary artifact with a GET through the current authenticated session.</summary>
+    public async Task<ApiResponse<byte[]>> GetArtifactAsync(string endpoint, CancellationToken ct = default)
+    {
+        using var lease = AcquireSession();
+        try
+        {
+            var url = BuildUrl(lease.Session.BaseUrl, endpoint);
+            using var response = await lease.Session.ApiClient.GetAsync(url, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return ApiResponse<byte[]>.Fail(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)response.StatusCode);
+            return ApiResponse<byte[]>.Ok(await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (HttpRequestException ex) { return ApiResponse<byte[]>.Fail(ex.Message, isConnectionError: true); }
+    }
+
+    /// <summary>Downloads authoritative bytes with one captured authenticated endpoint session.</summary>
+    public async Task<ApiResponse<byte[]>> PostArtifactAsync(string endpoint, object body, CancellationToken ct = default)
+    {
+        using var lease = AcquireSession();
+        try
+        {
+            var url = BuildUrl(lease.Session.BaseUrl, endpoint);
+            using var request = CreateMutationRequest(lease.Session.BaseUrl, HttpMethod.Post, url, CreateJsonContent(body));
+            using var response = await lease.Session.ApiClient.SendAsync(request, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return ApiResponse<byte[]>.Fail(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)response.StatusCode);
+            return ApiResponse<byte[]>.Ok(await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (HttpRequestException ex) { return ApiResponse<byte[]>.Fail(ex.Message, isConnectionError: true); }
     }
 
     /// <summary>
@@ -265,7 +363,18 @@ public sealed class ApiClientService : IDisposable
         using var lease = AcquireSession();
         var url = BuildUrl(lease.Session.BaseUrl, endpoint);
         return await SendWithResponseAsync<T>(() => lease.Session.ApiClient.SendAsync(
-            CreateMutationRequest(lease.Session.BaseUrl, HttpMethod.Put, url, CreateJsonContent(body)), ct), ct).ConfigureAwait(false);
+            CreateMutationRequest(lease.Session.BaseUrl, HttpMethod.Put, url, CreateJsonContent(body)), ct), ct, allowEmpty: true).ConfigureAwait(false);
+    }
+
+    /// <summary>Uploads a multipart form using the current authenticated session and CSRF protection.</summary>
+    public async Task<ApiResponse<T>> PostMultipartWithResponseAsync<T>(
+        string endpoint, MultipartFormDataContent form, CancellationToken ct = default) where T : class
+    {
+        using var lease = AcquireSession();
+        var url = BuildUrl(lease.Session.BaseUrl, endpoint);
+        using var request = CreateMutationRequest(lease.Session.BaseUrl, HttpMethod.Post, url, form);
+        return await SendWithResponseAsync<T>(
+            () => lease.Session.ApiClient.SendAsync(request, ct), ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -281,7 +390,7 @@ public sealed class ApiClientService : IDisposable
             () => lease.Session.ApiClient.SendAsync(
                 CreateMutationRequest(lease.Session.BaseUrl, HttpMethod.Delete, url, content: null),
                 ct),
-            ct).ConfigureAwait(false);
+            ct, allowEmpty: true).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -331,7 +440,10 @@ public sealed class ApiClientService : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 LoggingService.Instance.LogWarning(
-                    $"Workstation API login failed with {(int)response.StatusCode} {response.StatusCode}.");
+                    "Workstation API login failed with {StatusCode} {Status}.",
+                    null,
+                    ("StatusCode", ((int)response.StatusCode).ToString()),
+                    ("Status", response.StatusCode.ToString()));
             }
 
             return response.IsSuccessStatusCode;
@@ -367,7 +479,9 @@ public sealed class ApiClientService : IDisposable
         catch (Exception ex)
         {
             LoggingService.Instance.LogWarning(
-                $"Workstation API logout failed ({ex.Message}); expiring local session cookies anyway.");
+                "Workstation API logout failed ({Error}); expiring local session cookies anyway.",
+                ex,
+                ("Error", ex.Message));
         }
         finally
         {
@@ -401,8 +515,13 @@ public sealed class ApiClientService : IDisposable
                 if (response.StatusCode != System.Net.HttpStatusCode.NotFound)
                 {
                     LoggingService.Instance.LogWarning(
-                        $"API {method} {url} failed with {(int)response.StatusCode} {response.StatusCode}; returning null. " +
-                        "Callers on the legacy null-based seam cannot distinguish this failure from absent data.");
+                        "API {Method} {Url} failed with {StatusCode} {Status}; returning null. " +
+                        "Callers on the legacy null-based seam cannot distinguish this failure from absent data.",
+                        null,
+                        ("Method", method.ToString()),
+                        ("Url", url),
+                        ("StatusCode", ((int)response.StatusCode).ToString()),
+                        ("Status", response.StatusCode.ToString()));
                 }
 
                 return null;
@@ -417,7 +536,8 @@ public sealed class ApiClientService : IDisposable
         }
         catch (Exception ex)
         {
-            LoggingService.Instance.LogError($"API {method} {url} threw; returning null.", ex);
+            LoggingService.Instance.LogError("API {Method} {Url} threw; returning null.", ex,
+                ("Method", method.ToString()), ("Url", url));
             return null;
         }
     }
@@ -430,11 +550,18 @@ public sealed class ApiClientService : IDisposable
     /// </summary>
     private static async Task<ApiResponse<T>> SendWithResponseAsync<T>(
         Func<Task<HttpResponseMessage>> send,
-        CancellationToken ct) where T : class
+        CancellationToken ct,
+        Func<string, T?>? deserialize = null,
+        bool allowEmpty = false,
+        string? incompleteMessage = null,
+        string? expectedUrl = null) where T : class
     {
         try
         {
             using var response = await send().ConfigureAwait(false);
+            if (expectedUrl is not null && response.RequestMessage?.RequestUri is { } actual &&
+                !actual.Equals(new Uri(expectedUrl, UriKind.Absolute)))
+                return ApiResponse<T>.Fail("The evidence came from a different endpoint. Review the configured service.", 409);
             var json = await response.Content.ReadAsStringAsync(ct);
 
             if (!response.IsSuccessStatusCode)
@@ -447,7 +574,14 @@ public sealed class ApiClientService : IDisposable
                 };
             }
 
-            var data = JsonSerializer.Deserialize<T>(json, JsonOptions);
+            if (incompleteMessage is not null && (response.StatusCode != System.Net.HttpStatusCode.OK ||
+                response.Content.Headers.Contains("Content-Range") || string.IsNullOrWhiteSpace(json)))
+                return ApiResponse<T>.Fail(incompleteMessage, (int)response.StatusCode);
+
+            var data = deserialize is not null ? deserialize(json)
+                : allowEmpty && string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<T>(json, JsonOptions);
+            if (incompleteMessage is not null && data is null)
+                return ApiResponse<T>.Fail(incompleteMessage, (int)response.StatusCode);
             return new ApiResponse<T>
             {
                 Success = true,
@@ -632,6 +766,7 @@ public sealed class ApiClientService : IDisposable
             int timeoutSeconds,
             int backfillTimeoutMinutes,
             long revision,
+            IHttpClientFactory factory,
             HttpClient apiClient,
             HttpClient backfillClient)
         {
@@ -639,6 +774,7 @@ public sealed class ApiClientService : IDisposable
             TimeoutSeconds = timeoutSeconds;
             BackfillTimeoutMinutes = backfillTimeoutMinutes;
             Revision = revision;
+            Factory = factory;
             ApiClient = apiClient;
             BackfillClient = backfillClient;
             Configuration = new ApiEndpointConfiguration(
@@ -652,9 +788,22 @@ public sealed class ApiClientService : IDisposable
         public int TimeoutSeconds { get; }
         public int BackfillTimeoutMinutes { get; }
         public long Revision { get; }
+        public IHttpClientFactory Factory { get; }
         public HttpClient ApiClient { get; }
         public HttpClient BackfillClient { get; }
         public ApiEndpointConfiguration Configuration { get; }
+
+        public HttpClient CreateCommandClient(string endpoint)
+        {
+            var client = Factory.CreateClient(endpoint switch
+            {
+                UiApiRoutes.ExecutionControlsCircuitBreaker => HttpClientNames.EmergencyStop,
+                UiApiRoutes.ExecutionOrdersCancelAll => HttpClientNames.SafetyCommand,
+                _ => HttpClientNames.EndpointCommand
+            });
+            client.Timeout = endpoint == UiApiRoutes.BackfillRun ? BackfillClient.Timeout : ApiClient.Timeout;
+            return client;
+        }
 
         public static EndpointSession Create(
             IHttpClientFactory factory,
@@ -675,6 +824,7 @@ public sealed class ApiClientService : IDisposable
                     timeoutSeconds,
                     backfillTimeoutMinutes,
                     revision,
+                    factory,
                     apiClient,
                     backfillClient);
             }

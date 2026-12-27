@@ -27,6 +27,38 @@ public sealed record BboQuotePayload(
     bool IsProviderSequence = false
 ) : MarketEventPayload
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public QuoteOrigin? Origin { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasBid => BidPrice > 0;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasAsk => AskPrice > 0;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsTwoSided => HasBid && HasAsk && BidPrice <= AskPrice;
+
+    /// <summary>Replayed snapshots from the same feed may be archived but cannot restore withdrawn sides.</summary>
+    public bool Supersedes(BboQuotePayload prior, bool sameSource = true)
+    {
+        // Compare source clocks across a handoff. Sequence numbers only order events
+        // within a single feed. On an ambiguous tie a withdrawal must stay withdrawn.
+        if (Timestamp != prior.Timestamp)
+            return Timestamp > prior.Timestamp;
+        if (sameSource && Origin?.Feed == prior.Origin?.Feed)
+        {
+            if (IsProviderSequence && prior.IsProviderSequence)
+                return SequenceNumber > prior.SequenceNumber;
+            if (Origin is null && prior.Origin is null)
+                return true;
+        }
+        return (!HasBid || prior.HasBid) && (!HasAsk || prior.HasAsk);
+    }
+
+    public bool IsFresh(DateTimeOffset asOf, TimeSpan maximumAge) =>
+        asOf >= Timestamp && asOf - Timestamp <= maximumAge;
+
     /// <summary>
     /// Creates a BboQuotePayload from a MarketQuoteUpdate (adapter input).
     /// Calculates mid-price and spread automatically.
@@ -42,8 +74,9 @@ public sealed record BboQuotePayload(
         string? streamId = null,
         string? venue = null)
     {
-        var midPrice = (bidPrice + askPrice) / 2m;
-        var spread = askPrice - bidPrice;
+        var available = bidPrice > 0 && askPrice >= bidPrice;
+        decimal? midPrice = available ? (bidPrice + askPrice) / 2m : null;
+        decimal? spread = available ? askPrice - bidPrice : null;
 
         return new BboQuotePayload(
             Timestamp: timestamp,
@@ -102,6 +135,7 @@ public sealed record BboQuotePayload(
             StreamId: update.StreamId,
             Venue: update.Venue,
             IsProviderSequence: isProviderSequence
-        );
+        )
+        { Origin = update.Origin };
     }
 }

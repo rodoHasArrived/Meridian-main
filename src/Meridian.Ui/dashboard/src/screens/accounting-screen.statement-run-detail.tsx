@@ -7,12 +7,13 @@
  * Breaks & Cases described breaks without showing one. The three per-run routes
  * were mapped the whole time and never called.
  *
- * This component owns the tab bodies. Validation and Breaks & Cases render the
- * server's rows; the remaining tabs keep their existing descriptive banner,
- * because no route on this run supplies their contents.
+ * Validation and Breaks & Cases render the statement service's rows. The Cash
+ * tab also opens an independent, account-scoped broker comparison. Its history
+ * and open findings stay separate from statement-to-book totals.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BrokerStatementCash } from "@/screens/broker-statement-cash";
 import { RefreshCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,8 @@ import { cn } from "@/lib/utils";
 import {
   getStatementRunBreaks,
   getStatementRunValidation,
-  reconcileStatementRun
+  reconcileStatementRun,
+  resumeBankComparison
 } from "@/lib/api/statement-run-detail.api";
 import {
   buildStatementRunBreaksViewModel,
@@ -39,8 +41,10 @@ import type {
   StatementRunValidation
 } from "@/types/statement-run-detail.types";
 import type { ReconciliationRunDetailTabViewModel } from "@/screens/accounting-screen.view-model";
+import { TimeText } from "@/components/ui/time-text";
 
 export interface StatementRunDetailTabsProps {
+  bankReportWorkflowId?: string | null;
   panelId: string;
   runId: string | null;
   tabs: ReconciliationRunDetailTabViewModel[];
@@ -48,20 +52,40 @@ export interface StatementRunDetailTabsProps {
   onRunReconciled?: (runId: string) => void;
 }
 
-export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }: StatementRunDetailTabsProps) {
-  const [validation, setValidation] = useState<StatementRunValidation | null>(null);
-  const [breaks, setBreaks] = useState<StatementRunBreak[] | null>(null);
+export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled, bankReportWorkflowId }: StatementRunDetailTabsProps) {
+  // Validation and breaks are only ever read for the run they were served for. The
+  // selected run can change while a read is in flight, and a verdict from the previous
+  // run must never decide whether this run's Reconcile action is enabled.
+  const [activeTab, setActiveTab] = useState<string>(tabs[0]?.id ?? "");
+  const currentRunId = useRef(runId);
+  currentRunId.current = runId;
+  const refreshRevision = useRef(0);
+  const [loadedRunId, setLoadedRunId] = useState<string | null>(null);
+  const [validationState, setValidation] = useState<StatementRunValidation | null>(null);
+  const [breaksState, setBreaks] = useState<StatementRunBreak[] | null>(null);
+  const validation = loadedRunId === runId ? validationState : null;
+  const breaks = loadedRunId === runId ? breaksState : null;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<{ id: string; message: string } | null>(null);
   const [reconcileInFlight, setReconcileInFlight] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [acknowledgement, setAcknowledgement] = useState<StatementRunReconcileAcknowledgement | null>(null);
 
   const refresh = useCallback(async () => {
+    // A refresh captured for a run that is no longer selected (for example the refetch
+    // that follows a reconcile pass) must not supersede the selected run's own read.
+    if (currentRunId.current !== runId) {
+      return;
+    }
+
+    const requestRevision = ++refreshRevision.current;
     if (!runId) {
+      setLoadedRunId(null);
       setValidation(null);
       setBreaks(null);
       setError(null);
+      setLoading(false);
       return;
     }
 
@@ -72,6 +96,13 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
       getStatementRunBreaks(runId)
     ]);
 
+    // Only the latest read for the selected run is applied; a late response for an
+    // earlier run, or an older read of this run, is discarded.
+    if (currentRunId.current !== runId || refreshRevision.current !== requestRevision) {
+      return;
+    }
+
+    setLoadedRunId(runId);
     // Each half is reported on its own: a run can validate cleanly and still
     // fail to return breaks, and collapsing both into one error would hide that.
     setValidation(validationResult.status === "fulfilled" ? validationResult.value : null);
@@ -104,6 +135,27 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
     [acknowledgement, forbidden, reconcileInFlight, runId, validationView.blocked]
   );
 
+  async function resumeReport() {
+    if (!runId || !bankReportWorkflowId || reconcileInFlight) return;
+    setReconcileInFlight(true);
+    setRecovery(null);
+    setError(null);
+    try {
+      const report = await resumeBankComparison(bankReportWorkflowId, runId);
+      if (currentRunId.current !== runId) return;
+      setRecovery({
+        id: report.statementRunId,
+        message: report.recoveryAction || `Statement report status is ${report.status}.`
+      });
+      onRunReconciled?.(report.statementRunId);
+      if (runId === report.statementRunId) await refresh();
+    } catch (reason) {
+      if (currentRunId.current === runId) setError(errorMessage(reason));
+    } finally {
+      setReconcileInFlight(false);
+    }
+  }
+
   async function runReconcile() {
     if (!runId || !reconcileAction.enabled) {
       return;
@@ -113,9 +165,11 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
     setError(null);
     try {
       const result = await reconcileStatementRun(runId);
-      setAcknowledgement(result);
-      await refresh();
-      onRunReconciled?.(runId);
+      if (currentRunId.current === runId) {
+        setAcknowledgement(result);
+        await refresh();
+        if (currentRunId.current === runId) onRunReconciled?.(runId);
+      }
     } catch (reason) {
       if (isForbidden(reason)) {
         setForbidden(true);
@@ -129,13 +183,13 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>Validation issues</span>
           <Badge variant={validationView.blocked ? "danger" : "outline"}>{validationView.countLabel}</Badge>
           <span>Breaks</span>
           <Badge variant={breaksView.breachedCount > 0 ? "danger" : "outline"}>{breaksView.countLabel}</Badge>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="outline"
@@ -155,9 +209,18 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
           >
             {reconcileAction.label}
           </Button>
+          {bankReportWorkflowId && runId ? (
+            <Button size="sm" onClick={() => void resumeReport()} disabled={loading || reconcileInFlight}
+              title="Retain a new comparison if the evidence changed and check whether the report can be issued.">
+              Resume statement report
+            </Button>
+          ) : null}
         </div>
       </div>
 
+      {recovery?.id === runId ? (
+        <StatusBanner role="status" tone="info" title="Bank reconciliation" detail={recovery.message} />
+      ) : null}
       {reconcileAction.disabledReason && runId ? (
         <p className="text-xs text-muted-foreground">{reconcileAction.disabledReason}</p>
       ) : null}
@@ -168,6 +231,9 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
 
       <Tabs
         id={panelId}
+        className="min-w-0 grid-cols-1"
+        value={activeTab}
+        onValueChange={setActiveTab}
         aria-label="Statement run detail tabs"
         tabs={tabs.map((tab) => ({
           ariaLabel: tab.ariaLabel,
@@ -179,7 +245,10 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
       >
         {tabs.map((tab) => (
           <TabPanel key={tab.id}>
-            {renderTabBody(tab, validationView, breaksView, loading)}
+            {tab.id === "cash" && runId && !tab.disabled
+              ? activeTab === "cash" && <BrokerStatementCash key={runId} runId={runId}
+                  validationReady={validationView.loaded && !validationView.blocked && !loading} />
+              : renderTabBody(tab, validationView, breaksView, loading)}
           </TabPanel>
         ))}
       </Tabs>
@@ -334,7 +403,7 @@ const breakColumns: DenseDataTableColumn<StatementRunBreakRowViewModel>[] = [
   {
     id: "created",
     label: "Raised",
-    render: (row) => <span className="font-mono text-muted-foreground">{row.createdAtUtc}</span>
+    render: (row) => <span className="font-mono text-muted-foreground"><TimeText value={row.createdAtUtc} precision="second" /></span>
   }
 ];
 

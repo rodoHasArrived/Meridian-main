@@ -29,6 +29,7 @@ internal static class CertifiedReportingSnapshotBuilder
             .OrderBy(static row => row.AccountType, StringComparer.Ordinal)
             .ThenBy(static row => row.AccountName, StringComparer.Ordinal)
             .ThenBy(static row => row.Symbol, StringComparer.Ordinal)
+            .ThenBy(static row => row.SecurityId)
             .ThenBy(static row => BuildDimensionsKey(row.Dimensions), StringComparer.Ordinal)
             .ToArray();
         var blockers = BuildCertificationBlockers(source, orderedInputs);
@@ -98,9 +99,9 @@ internal static class CertifiedReportingSnapshotBuilder
             blockers.Add($"ledger-source-checkpoint-missing:{source.SourceKind}");
         }
 
-        foreach (var row in rows.Where(static row => !string.IsNullOrWhiteSpace(row.Symbol)))
+        foreach (var row in rows.Where(static row => row.SecurityId.HasValue || !string.IsNullOrWhiteSpace(row.Symbol)))
         {
-            var symbol = row.Symbol!.Trim();
+            var symbol = string.IsNullOrWhiteSpace(row.Symbol) ? row.SecurityId!.Value.ToString("D") : row.Symbol.Trim();
             if (row.SecurityReference is null)
             {
                 blockers.Add($"security-master-missing:{symbol}");
@@ -137,14 +138,19 @@ internal static class CertifiedReportingSnapshotBuilder
             AssetClass: detail?.AssetClass,
             PrimaryIdentifierKind: primaryIdentifier?.Kind.ToString(),
             PrimaryIdentifierValue: primaryIdentifier?.Value,
-            SubType: economicDefinition?.SubType,
-            AssetFamily: economicDefinition?.AssetFamily,
+            // Decision D2 (Security Master review slice 3): rows group and display by the canonical
+            // label, so a record retained with the legacy F# rendering (Some(PreferredEquity),
+            // OtherFamily "x") joins its canonical peers. The content hash below still fingerprints
+            // the retained economic definition exactly as read; no stored label is rewritten.
+            SubType: ClassificationLabelReader.Normalize(economicDefinition?.SubType),
+            AssetFamily: ClassificationLabelReader.Normalize(economicDefinition?.AssetFamily),
             IssuerType: economicDefinition?.IssuerType,
             RiskCountry: economicDefinition?.RiskCountry,
             LookupQuality: ResolveLookupQuality(detail, economicDefinition, primaryIdentifier),
             DisplayName: detail?.DisplayName,
             NetBalance: input.NetBalance,
-            Dimensions: input.Dimensions);
+            Dimensions: input.Dimensions,
+            SecurityId: input.SecurityId);
     }
 
     private static string ResolveLookupQuality(
@@ -230,6 +236,12 @@ internal static class CertifiedReportingSnapshotBuilder
         writer.WriteString("accountName", row.AccountName);
         writer.WriteString("accountType", row.AccountType);
         WriteNullableString(writer, "symbol", row.Symbol);
+        // Written only for identity-keyed accounts, so ticker-keyed snapshots keep their hash.
+        if (row.SecurityId is { } securityId)
+        {
+            writer.WriteString("securityId", securityId);
+        }
+
         writer.WriteNumber("netBalance", row.NetBalance);
         WriteDimensions(writer, row.Dimensions);
         WriteSecurityReference(writer, row.SecurityReference);

@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
 
@@ -12,10 +13,10 @@ namespace Meridian.Wpf.Models;
 public sealed class BlotterEntry : INotifyPropertyChanged
 {
     private static readonly SolidColorBrush PnlPositiveBrush =
-        new(Color.FromRgb(0x4C, 0xAF, 0x50));
+        BrushRegistry.Success;
 
     private static readonly SolidColorBrush PnlNegativeBrush =
-        new(Color.FromRgb(0xF4, 0x43, 0x36));
+        BrushRegistry.Error;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private bool _isSelected;
@@ -32,11 +33,20 @@ public sealed class BlotterEntry : INotifyPropertyChanged
     /// <summary>Stable key used for broker-aware position actions.</summary>
     public string PositionKey { get; set; } = string.Empty;
 
-    /// <summary>Executed unit price of the position.</summary>
+    /// <summary>Average cost per unit of the position, as reported by the execution source.</summary>
     public decimal UnitPrice { get; set; }
 
-    /// <summary>Formatted unit price string for display.</summary>
+    /// <summary>Formatted average cost for display.</summary>
     public string UnitPriceText => UnitPrice > 0 ? UnitPrice.ToString("N4") : "—";
+
+    /// <summary>
+    /// Market value reported by the execution source, or null when it supplied none. The row shows
+    /// this value so it can be reconciled with the account's exposure totals.
+    /// </summary>
+    public decimal? MarketValue { get; set; }
+
+    /// <summary>Formatted market value; a dash when the source supplied no value.</summary>
+    public string MarketValueText => MarketValue is { } value ? value.ToString("#,0.00;-#,0.00;0.00") : "—";
 
     /// <summary>Signed quantity (positive = long, negative = short).</summary>
     public decimal Quantity { get; set; }
@@ -100,10 +110,10 @@ public sealed class BlotterEntry : INotifyPropertyChanged
 public sealed class BlotterGroup : INotifyPropertyChanged
 {
     private static readonly SolidColorBrush PnlPositiveBrush =
-        new(Color.FromRgb(0x4C, 0xAF, 0x50));
+        BrushRegistry.Success;
 
     private static readonly SolidColorBrush PnlNegativeBrush =
-        new(Color.FromRgb(0xF4, 0x43, 0x36));
+        BrushRegistry.Error;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private bool _isExpanded = true;

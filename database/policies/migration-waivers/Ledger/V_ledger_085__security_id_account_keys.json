@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_085__security_id_account_keys.sql",
+      "reason": "Authorized by the repository owner on 2026-11-25 (Security Master review F2: key ledger security accounts by SecurityId). Replaces only ux_tax_lots_book_account_lot, ix_tax_lots_book_account_open and ux_tax_lot_policies_book_account_effective with equivalents keyed on coalesce(account_security_id::text, symbol, '') so a SecurityId-keyed account is one identity across ticker renames. The replacement indexes are created in the same migration transaction; no rows, columns, constraints or triggers are removed, and legacy ticker-keyed rows keep the same uniqueness they had. Failure rolls back the original indexes.",
+      "review_after": "2027-02-25",
+      "rule_id": "migration-drop-object"
+    }
+  ],
+  "version": 1
+}

@@ -107,7 +107,7 @@ public sealed class PortfolioResult
 /// <summary>
 /// Factory for constructing portfolio weighting schemes.
 /// </summary>
-public static class PortfolioBuilder
+public static partial class PortfolioBuilder
 {
     /// <summary>Equal-weight portfolio across all provided series.</summary>
     public static PortfolioResult EqualWeight(params PriceSeries[] series)
@@ -137,6 +137,10 @@ public static class PortfolioBuilder
     /// constraint. All arithmetic is pure .NET — no external optimisation library is required.
     /// Falls back to equal-weight when the input has fewer than two assets or degenerate
     /// (zero-variance) return streams.
+    /// </para>
+    /// <para>
+    /// This approximate solver never reports infeasibility. Prefer <see cref="MinimumVariance"/>,
+    /// which solves the same problem exactly with HiGHS and verifies every constraint.
     /// </para>
     /// </summary>
     public static PortfolioResult EfficientFrontier(

@@ -72,6 +72,10 @@ snapshot. If action and evidence cannot be committed atomically in the owning tr
 the remaining gap must stay visible in the production-readiness tracker until an outbox or
 transactional boundary closes it.
 
+The file store verifies the whole retained chain on every read and append. It may reuse records it has
+already verified only after recomputing the SHA-256 of all their retained bytes and finding it unchanged.
+File length or modification time alone is never sufficient.
+
 ### Artifact and continuity rules
 
 Artifact postconditions are satisfied only by retained non-empty bytes with a verified content hash

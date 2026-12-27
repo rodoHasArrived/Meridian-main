@@ -12,6 +12,7 @@ import type {
   ExecutionBlotterSnapshot,
   ExecutionGatewayHealth
 } from "@/types/execution-blotter.types";
+import { formatMoney, formatPnl, formatQuantity, VALUE_STATE_LABELS } from "@/lib/format";
 
 export type ExecutionBlotterTone = "default" | "success" | "warning" | "danger";
 
@@ -41,6 +42,16 @@ export interface ExecutionBlotterRow {
   contractDetail: string | null;
   canUpsize: boolean;
   ariaLabel: string;
+  /** Raw figures behind the formatted columns, for sorting. */
+  values: ExecutionBlotterRowValues;
+}
+
+export interface ExecutionBlotterRowValues {
+  quantity: number;
+  averageCostBasis: number;
+  marketPrice: number;
+  marketValue: number;
+  unrealisedPnl: number;
 }
 
 export interface ExecutionProvenance {
@@ -72,6 +83,24 @@ export function buildExecutionProvenance(snapshot: ExecutionBlotterSnapshot | nu
   };
 }
 
+/**
+ * A configured gateway is not a connected one: the routed broker gateway's own connection report
+ * decides, and when there is none to report (the in-process paper gateway) the detail says so.
+ */
+export function describeGatewayConnection(health: ExecutionGatewayHealth): string {
+  if (!health.isAvailable) return "unavailable";
+  if (health.isConnected === true) return "connected";
+  if (health.isConnected === false) return health.connectionDetail ?? "not connected; orders are refused until it connects";
+  return health.connectionDetail ?? "configured; connection not reported";
+}
+
+function gatewayTone(health: ExecutionGatewayHealth | null): ExecutionBlotterTone {
+  if (health === null) return "default";
+  if (!health.isAvailable) return "danger";
+  if (health.isConnected === false) return "warning";
+  return health.isConnected === true ? "success" : "default";
+}
+
 export function buildExecutionBlotterMetrics(
   health: ExecutionGatewayHealth | null,
   account: ExecutionAccountSnapshot | null
@@ -80,30 +109,30 @@ export function buildExecutionBlotterMetrics(
     {
       id: "gateway",
       label: "Execution gateway",
-      value: health === null ? "—" : health.brokerName,
+      value: health === null ? VALUE_STATE_LABELS.unavailable : health.brokerName,
       detail: health === null
         ? "Gateway health has not loaded."
-        : `${health.mode}${health.selectedGatewayId ? ` · ${health.selectedGatewayId}` : ""} · ${health.isAvailable ? "available" : "unavailable"}`,
-      tone: health === null ? "default" : health.isAvailable ? "success" : "danger"
+        : `${health.mode}${health.selectedGatewayId ? ` · ${health.selectedGatewayId}` : ""} · ${describeGatewayConnection(health)}`,
+      tone: gatewayTone(health)
     },
     {
       id: "cash",
       label: "Cash",
-      value: account === null ? "—" : formatCurrency(account.cash),
-      detail: account === null ? "Account snapshot has not loaded." : `Portfolio value ${formatCurrency(account.portfolioValue)}`,
+      value: account === null ? VALUE_STATE_LABELS.unavailable : formatMoney(account.cash, { context: "trading", decimals: 2 }),
+      detail: account === null ? "Account snapshot has not loaded." : `Portfolio value ${formatMoney(account.portfolioValue, { context: "trading", decimals: 2 })}`,
       tone: "default"
     },
     {
       id: "unrealised",
       label: "Unrealised P&L",
-      value: account === null ? "—" : formatSignedCurrency(account.unrealisedPnl),
-      detail: account === null ? "Account snapshot has not loaded." : `Realised ${formatSignedCurrency(account.realisedPnl)}`,
+      value: account === null ? VALUE_STATE_LABELS.unavailable : formatPnl(account.unrealisedPnl),
+      detail: account === null ? "Account snapshot has not loaded." : `Realised ${formatPnl(account.realisedPnl)}`,
       tone: account === null ? "default" : pnlTone(account.unrealisedPnl)
     },
     {
       id: "positions",
       label: "Open positions",
-      value: account === null ? "—" : String(account.positionCount),
+      value: account === null ? VALUE_STATE_LABELS.unavailable : String(account.positionCount),
       detail: account === null ? "Account snapshot has not loaded." : `As of ${account.asOf}`,
       tone: "default"
     }
@@ -123,17 +152,24 @@ export function buildExecutionBlotterRow(position: ExecutionBlotterPosition): Ex
     product: position.productDescription,
     side: position.side,
     quantity: formatNumber(position.quantity),
-    averageCostBasis: formatCurrency(position.averageCostBasis),
-    marketPrice: formatCurrency(position.marketPrice),
-    marketValue: formatCurrency(position.marketValue),
-    unrealisedPnl: formatSignedCurrency(position.unrealisedPnl),
+    averageCostBasis: formatMoney(position.averageCostBasis, { context: "trading", decimals: 2 }),
+    marketPrice: formatMoney(position.marketPrice, { context: "trading", decimals: 2 }),
+    marketValue: formatMoney(position.marketValue, { context: "trading", decimals: 2 }),
+    unrealisedPnl: formatPnl(position.unrealisedPnl),
     unrealisedTone: pnlTone(position.unrealisedPnl),
     assetClass: position.assetClass,
     contractDetail,
     // The server decides which positions an upsize applies to; absence of the
     // flag is treated as "not offered" rather than assumed to be allowed.
     canUpsize: position.supportsUpsize === true,
-    ariaLabel: `${position.side} ${formatNumber(position.quantity)} ${position.symbol}, market value ${formatCurrency(position.marketValue)}, unrealised ${formatSignedCurrency(position.unrealisedPnl)}`
+    values: {
+      quantity: position.quantity,
+      averageCostBasis: position.averageCostBasis,
+      marketPrice: position.marketPrice,
+      marketValue: position.marketValue,
+      unrealisedPnl: position.unrealisedPnl
+    },
+    ariaLabel: `${position.side} ${formatNumber(position.quantity)} ${position.symbol}, market value ${formatMoney(position.marketValue, { context: "trading", decimals: 2 })}, unrealised ${formatPnl(position.unrealisedPnl)}`
   };
 }
 
@@ -159,14 +195,6 @@ function pnlTone(value: number): ExecutionBlotterTone {
   return value < 0 ? "danger" : "default";
 }
 
-function formatCurrency(value: number): string {
-  return value.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
-}
-
-function formatSignedCurrency(value: number): string {
-  return `${value > 0 ? "+" : ""}${formatCurrency(value)}`;
-}
-
 function formatNumber(value: number): string {
-  return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+  return formatQuantity(value, { maxDecimals: 4 });
 }

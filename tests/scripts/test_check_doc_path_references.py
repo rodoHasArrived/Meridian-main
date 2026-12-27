@@ -1,0 +1,19 @@
+"""Include the canonical-doc path reference regressions in the canonical script lane."""
+import importlib.util
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location(
+    "canonical_doc_path_reference_cases", ROOT / "build/scripts/docs/tests/test_check_doc_path_references.py")
+cases = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = cases
+SPEC.loader.exec_module(cases)
+
+
+class CheckDocPathReferencesTests(cases.CheckDocPathReferencesTests):
+    """Keep the canonical runner module identity while reusing the regressions."""
+
+    def test_repository_canonical_docs_have_no_new_missing_paths(self) -> None:
+        new, _, _ = cases.check.evaluate(ROOT)
+        self.assertEqual([finding.render() for finding in new], [])

@@ -660,6 +660,16 @@ public sealed partial class SecurityAssetTermsSchemaRoundTripTests
     {
         var create = () => SecurityMasterMapping.ToCreateCommand(CreateRequest(assetClass, terms));
         var amend = () => SecurityMasterMapping.ToAmendCommand(AmendRequest(terms), CurrentProjection(assetClass));
+        if (assetClass == "Swap")
+        {
+            // These frozen historical legs omit stable IDs. They remain readable, but cannot
+            // assert the complete vanilla profile. Valid authoring is covered independently by
+            // SecurityVanillaSwapProfileTests.GovernedLegDeclarations_RoundTripCalculateAndRetainTheExistingReplayPacket.
+            const string incomplete = "Each leg requires an explicit stable legId and currency.";
+            create.Should().Throw<InvalidOperationException>().WithMessage(incomplete);
+            amend.Should().Throw<InvalidOperationException>().WithMessage(incomplete);
+            return;
+        }
         if (SecurityAssetClassCatalog.GetTermsVersion(assetClass) < HistoricalScheduleReadCeiling(assetClass))
         {
             create.Should().Throw<InvalidOperationException>().WithMessage(oldReadOnlyReason);
@@ -1225,8 +1235,7 @@ public sealed partial class SecurityAssetTermsSchemaRoundTripTests
                 new SecurityMasterAggregateRebuilder(eventStore, snapshotStore),
                 new SecurityMasterOptions
                 {
-                    SnapshotIntervalVersions = 50,
-                    ResolveInactiveByDefault = true
+                    SnapshotIntervalVersions = 50
                 },
                 NullLogger<SecurityMasterService>.Instance);
         }

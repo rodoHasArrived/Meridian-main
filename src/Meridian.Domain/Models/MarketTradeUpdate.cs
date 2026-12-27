@@ -42,4 +42,15 @@ public sealed record MarketTradeUpdate(
     bool SequenceIsContiguous = true,
     string? SequenceStreamId = null,
     DateOnly? SequenceSessionDate = null
-);
+)
+{
+    public decimal? ExactSize { get; init; }
+
+    /// <summary>
+    /// Set only by an adapter whose feed supplies neither a trade ID nor a sequence and never
+    /// resends a print. See <see cref="Meridian.Contracts.Domain.Models.Trade.ArrivalId"/>.
+    /// </summary>
+    public string? ArrivalId { get; init; }
+
+    public Meridian.Contracts.Domain.Models.TradeOrigin? Origin { get; init; }
+}

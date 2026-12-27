@@ -46,7 +46,8 @@ public sealed class TradingOperatorReadinessAggregationTests
             [.. ReadyGates(), new("brokerage-portfolio-recovery", "Broker portfolio", status, "Synchronization required.")];
 
         var blockers = Invoke<IReadOnlyList<string>>(
-            "BuildLiveOperationBlockers", TradingAcceptanceGateStatusDto.Ready, gates, null, null, null);
+            "BuildLiveOperationBlockers", TradingAcceptanceGateStatusDto.Ready, gates, null, null, null,
+            new TradingControlReadinessDto(false, null, null, null, 0, 0, null));
 
         blockers.Should().Contain("acceptanceGate:brokerage-portfolio-recovery");
         blockers.Where(static blocker => blocker.StartsWith("acceptanceGate:", StringComparison.Ordinal))

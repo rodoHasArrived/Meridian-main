@@ -97,7 +97,7 @@ public sealed class ScriptRunner : IScriptRunner
         try
         {
             currentCell = CreateCell(source, parameters);
-            dataRoot = Path.GetFullPath(_options.DefaultDataRoot);
+            dataRoot = _options.TrustedLocalExecution ? Path.GetFullPath(_options.DefaultDataRoot) : LinuxWorkerSandbox.DataRoot;
         }
         catch (Exception ex) when (ex is WorkerProtocolException or ArgumentException or NotSupportedException or IOException)
         {
@@ -216,7 +216,8 @@ public sealed class ScriptRunner : IScriptRunner
                 diagnostics.Add(new ScriptDiagnostic(
                     "RuntimeLimit",
                     $"Worker-tree memory limit exceeded: observed {outcome.PeakMemoryBytes} bytes; " +
-                    $"absolute limit {_options.MaxWorkerMemoryBytes} bytes; delta limit {_options.MaxMemoryDeltaBytes} bytes.",
+                    $"absolute limit {_options.MaxWorkerMemoryBytes} bytes; delta limit {_options.MaxMemoryDeltaBytes} bytes." +
+                    (string.IsNullOrWhiteSpace(outcome.Detail) ? string.Empty : $" {outcome.Detail}"),
                     0,
                     0));
                 runtimeError = "Script exceeded configured worker-tree memory limit.";
@@ -290,7 +291,8 @@ public sealed class ScriptRunner : IScriptRunner
             default:
                 diagnostics.Add(new ScriptDiagnostic(
                     "RuntimeIsolation",
-                    "The isolated QuantScript worker exited before returning a complete result.",
+                    "The isolated QuantScript worker exited before returning a complete result." +
+                    (string.IsNullOrWhiteSpace(outcome.Detail) ? string.Empty : $" {outcome.Detail}"),
                     0,
                     0));
                 runtimeError = "Script worker exited before returning a result.";

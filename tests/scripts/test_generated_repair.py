@@ -12,6 +12,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+import urllib.parse
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -167,7 +168,7 @@ class MetadataTests(unittest.TestCase):
 
 class GitBoundaryTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temp.cleanup)
         self.repo = Path(self.temp.name)
         self.git("init", "-b", "main")
@@ -202,6 +203,34 @@ class GitBoundaryTests(unittest.TestCase):
         (self.repo / "assets/old.js").unlink()
         self.write("assets/new.js", "new asset\n")
         self.assertEqual(self.violations(), [])
+
+    def test_ci_output_file_and_tree_cannot_be_committed_by_publisher(self):
+        policy = copy.deepcopy(POLICY)
+        policy["delivery"] = {"ci_files": ["docs/generated.md"], "ci_trees": ["assets"]}
+        self.write("docs/generated.md", "machine snapshot\n")
+        (self.repo / "assets/old.js").unlink()
+        self.write("assets/new.js", "machine bundle\n")
+        self.assertEqual(
+            repair.validate_delta(self.repo, self.head, self.tree(), policy),
+            ["assets/new.js", "docs/generated.md"],
+        )
+
+    def test_unchanged_ci_outputs_in_final_tree_are_also_rejected(self):
+        policy = copy.deepcopy(POLICY)
+        policy["delivery"] = {"ci_files": ["docs/generated.md"], "ci_trees": ["assets"]}
+        # A head can force-add ignored outputs. Restricting only its generated
+        # delta would let the publisher preserve and commit those stale files.
+        self.assertEqual(
+            repair.validate_delta(self.repo, self.head, self.head, policy),
+            ["assets/old.js", "docs/generated.md"],
+        )
+
+    def test_removing_ci_outputs_keeps_reviewed_generation_publishable(self):
+        policy = copy.deepcopy(POLICY)
+        policy["delivery"] = {"ci_files": [], "ci_trees": ["assets"]}
+        (self.repo / "assets/old.js").unlink()
+        self.write("docs/generated.md", "reviewed generated view\n")
+        self.assertEqual(repair.validate_delta(self.repo, self.head, self.tree(), policy), [])
 
     def test_source_changes_cannot_hide_in_full_patch(self):
         self.write("src/code.py", "injected code\n")
@@ -280,6 +309,9 @@ class GitBoundaryTests(unittest.TestCase):
 
 class PublishTests(unittest.TestCase):
     def setUp(self):
+        pause = mock.patch("time.sleep")
+        self.sleep = pause.start()
+        self.addCleanup(pause.stop)
         self.api = mock.Mock(repository=REPOSITORY, token="app-secret")
         self.pr = pull()
         self.api.get.side_effect = lambda path: copy.deepcopy(self.pr)
@@ -366,37 +398,116 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(result["status"], "retry")
         self.assertEqual(result["request"]["head_sha"], "6" * 40)
 
-    def test_refresh_bounded_fanout_and_duplicate_pair_suppression(self):
+    def configure_refresh(self, pulls, runs=(), current_heads=()):
+        def get(path):
+            if path.startswith("/branches/"):
+                return {"commit": {"sha": BASE}}
+            if path.startswith("/actions/") or path.startswith("/pulls?"):
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+                page = int(query["page"][0])
+                size = int(query["per_page"][0])
+                values = runs if path.startswith("/actions/") else pulls
+                batch = values[(page - 1) * size:page * size]
+                return {"workflow_runs": batch} if path.startswith("/actions/") else batch
+            if path.startswith("/compare/"):
+                head = path.split("...")[1]
+                return {"merge_base_commit": {"sha": BASE if head in current_heads else "7" * 40}}
+            self.fail(f"Unexpected refresh API request: {path}")
+        self.api.get.side_effect = get
+
+    def test_refresh_dispatches_all_stale_pairs_without_ten_pr_cap(self):
         pulls = []
         for number in range(1, 14):
             pr = pull(number=number, created_at="2020-01-01T00:00:00Z")
             pulls.append(pr)
         existing = source_run(display_title=run_title(pr_number=1))
-        def get(path):
-            if path.startswith("/branches/"):
-                return {"commit": {"sha": BASE}}
-            if path.startswith("/actions/"):
-                return {"workflow_runs": [existing]}
-            if path.startswith("/pulls?"):
-                return pulls
-            return {"merge_base_commit": {"sha": "7" * 40}}
-        self.api.get.side_effect = get
+        self.configure_refresh(pulls, [existing])
         with mock.patch.object(repair, "datetime") as clock:
             clock.now.return_value = datetime(2026, 10, 20, 12, 34, 56, tzinfo=timezone.utc)
             result = repair.refresh(self.api, "main")
             clock.now.assert_called_once_with(timezone.utc)
-        self.assertEqual(result["dispatched"], 10)
-        self.assertEqual(result["backlog"], 2)
+        self.assertEqual(result["dispatched"], 12)
+        self.assertEqual(result["backlog"], 0)
         numbers = [call.args[2]["inputs"]["pr_number"] for call in self.api.request.call_args_list]
         self.assertNotIn("1", numbers)
-        self.assertEqual(len(numbers), 10)
+        self.assertEqual(numbers, [str(number) for number in range(2, 14)])
+        self.assertEqual(self.sleep.call_args_list, [mock.call(1)] * 11)
         self.assertEqual(result["observed_at"], "2026-10-20T12:34:56Z")
-        self.assertEqual(result["waiting_requests"], [
-            {"pr_number": number, "head_sha": HEAD, "base_sha": BASE} for number in (12, 13)])
+        self.assertEqual(result["waiting_requests"], [])
         self.assertEqual(result["backlog"], len(result["waiting_requests"]))
         self.assertNotIn("created_at", json.dumps(result))
         for call in self.api.request.call_args_list:
             self.assertEqual(set(call.args[2]["inputs"]), set(repair.DISPATCH_INPUTS))
+
+    def test_refresh_dispatches_all_pr_pages_after_first_hundred(self):
+        self.configure_refresh([pull(number=number) for number in range(1, 106)])
+        result = repair.refresh(self.api, "main")
+        self.assertEqual(result["dispatched"], 105)
+        self.assertEqual(result["backlog"], 0)
+        sent = [call.args[2]["inputs"]["pr_number"] for call in self.api.request.call_args_list]
+        self.assertEqual(sent, [str(number) for number in range(1, 106)])
+        pull_pages = [call.args[0] for call in self.api.get.call_args_list if call.args[0].startswith("/pulls?")]
+        self.assertEqual([urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)["page"] for path in pull_pages],
+                         [["1"], ["2"]])
+        self.assertEqual(self.sleep.call_count, 104)
+
+    def test_refresh_skips_forks_deleted_repositories_default_and_current_branches(self):
+        fork, deleted, default, current = [pull(number=n) for n in range(1, 5)]
+        fork["head"]["repo"]["full_name"] = "contributor/fork"
+        deleted["head"]["repo"] = None
+        default["head"]["ref"] = "main"
+        current["head"]["sha"] = NEW
+        conflicted = pull(number=5, mergeable=False, mergeable_state="dirty")
+        draft = pull(number=6, draft=True)
+        self.configure_refresh([fork, deleted, default, current, conflicted, draft], current_heads={NEW})
+        result = repair.refresh(self.api, "main")
+        # Drafts are skipped until they are marked ready for review (ci-health-013).
+        self.assertEqual(result["dispatched"], 1)
+        self.assertEqual([call.args[2]["inputs"]["pr_number"] for call in self.api.request.call_args_list], ["5"])
+        for call in self.api.request.call_args_list:
+            self.assertEqual(call.args[2]["ref"], "main")
+            self.assertEqual(call.args[2]["inputs"]["base_sha"], BASE)
+
+    def test_refresh_deduplicates_only_trusted_active_or_successful_dispatches(self):
+        variants = [
+            ({"status": "queued", "conclusion": None}, True),
+            ({"status": "in_progress", "conclusion": None}, True),
+            ({"status": "waiting", "conclusion": None}, True),
+            ({"status": "completed", "conclusion": "success"}, True),
+            ({"status": "completed", "conclusion": "failure"}, False),
+            ({"status": "completed", "conclusion": "cancelled"}, False),
+            ({"event": "pull_request_target"}, False),
+            ({"head_sha": NEW}, False),
+            ({"display_title": run_title(workflow_sha=NEW)}, False),
+            ({"display_title": run_title(execution_ref="refs/heads/topic")}, False),
+            ({"display_title": run_title(base_sha=NEW)}, False),
+            ({"display_title": "unrelated workflow title"}, False),
+        ]
+        for updates, suppressed in variants:
+            with self.subTest(updates=updates):
+                self.api.reset_mock()
+                self.configure_refresh([pull()], [source_run(**updates)])
+                result = repair.refresh(self.api, "main")
+                self.assertEqual(result["dispatched"], 0 if suppressed else 1)
+                self.assertEqual(self.api.request.call_count, 0 if suppressed else 1)
+
+    def test_refresh_deduplication_reads_every_run_page(self):
+        runs = [source_run(display_title="unrelated") for _ in range(100)] + [source_run()]
+        self.configure_refresh([pull()], runs)
+        result = repair.refresh(self.api, "main")
+        self.assertEqual(result["dispatched"], 0)
+        self.api.request.assert_not_called()
+        run_pages = [call.args[0] for call in self.api.get.call_args_list if call.args[0].startswith("/actions/")]
+        self.assertEqual([urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)["page"] for path in run_pages],
+                         [["1"], ["2"]])
+
+    def test_refresh_has_no_thousand_pr_pagination_cutoff(self):
+        self.configure_refresh([pull(number=number) for number in range(1, 1002)])
+        result = repair.refresh(self.api, "main")
+        self.assertEqual(result["dispatched"], 1001)
+        self.assertEqual(result["backlog"], 0)
+        self.assertEqual(self.api.request.call_args_list[-1].args[2]["inputs"]["pr_number"], "1001")
+        self.assertEqual(self.sleep.call_count, 1000)
 
     def test_refresh_empty_backlog_has_no_waiting_requests(self):
         def get(path):
@@ -415,6 +526,82 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(result["backlog"], 0)
         self.assertEqual(result["waiting_requests"], [])
         self.assertEqual(result["observed_at"], "2026-10-20T12:34:56Z")
+
+
+class ShallowCheckoutTests(unittest.TestCase):
+    """The workflows check out one commit; history is completed only when something reads it."""
+
+    def setUp(self):
+        self.fixture = InspectIntegrationTests("test_pinned_merge_and_generated_patch_pass_without_source_or_prose_loss")
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.checkout = Path(temp.name) / "checkout"
+        # Mirror actions/checkout for a commit SHA: one commit, detached, and no refs at all.
+        # A clone would add refs/remotes/origin/main and hide a repeated history download.
+        self.checkout.mkdir()
+        repair.git(self.fixture.repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+        repair.git(self.checkout, "init", "--quiet")
+        repair.git(self.checkout, "remote", "add", "origin", self.fixture.repo.as_uri())
+        repair.git(self.checkout, "fetch", "--quiet", "--no-tags", "--depth", "1", "origin", self.fixture.base)
+        repair.git(self.checkout, "checkout", "--quiet", "--detach", self.fixture.base)
+        repair.git(self.checkout, "config", "user.name", "Repair test")
+        repair.git(self.checkout, "config", "user.email", "repair@example.invalid")
+
+    def shallow(self):
+        return repair.git(self.checkout, "rev-parse", "--is-shallow-repository").strip() == b"true"
+
+    def test_publication_inspection_matches_a_full_checkout(self):
+        self.assertTrue(self.shallow())
+        with mock.patch.object(repair, "load_policy", return_value=POLICY):
+            result = repair.inspect(self.checkout, self.fixture.api, 99, 1, "main")
+        self.assertEqual(result, self.fixture.inspect())
+        self.assertEqual(result["status"], "ready")
+        self.assertFalse(self.shallow())
+
+    def test_fetch_pr_completes_history_even_when_main_advanced_past_the_pinned_base(self):
+        base = repair.git(self.fixture.repo, "rev-parse", f"{self.fixture.base}^").decode().strip()
+        repair.fetch_pr(self.checkout, 7, self.fixture.head, base)
+        self.assertFalse(self.shallow())
+        self.assertEqual(repair.git(self.checkout, "merge-base", self.fixture.head, self.fixture.base),
+                         repair.git(self.fixture.repo, "merge-base", self.fixture.head, self.fixture.base))
+
+    def test_history_is_downloaded_once(self):
+        repair.complete_history(self.checkout)
+
+        packs = self.checkout / ".git/objects/pack"
+        before = set(packs.glob("*.idx"))
+        repair.git(self.checkout, "config", "fetch.unpackLimit", "1")
+        repair.fetch_pr(self.checkout, 7, self.fixture.head, self.fixture.base)
+        received = {line.split()[1] for index in set(packs.glob("*.idx")) - before
+                    for line in repair.git(self.checkout, "show-index", data=index.read_bytes()).decode().splitlines()}
+        self.assertIn(self.fixture.head, received)
+        history = repair.git(self.checkout, "rev-list", "HEAD").decode().split()
+        self.assertFalse(received & set(history), "main's history was sent again")
+
+    def test_unavailable_history_fails_closed(self):
+        repair.git(self.checkout, "remote", "set-url", "origin", str(self.checkout / "missing"))
+        with self.assertRaises(repair.RepairError):
+            repair.fetch_pr(self.checkout, 7, self.fixture.head, self.fixture.base)
+
+    def test_relay_runs_without_stale_output_decide_without_history(self):
+        run = source_run(event="workflow_run", display_title=self.fixture.run["display_title"])
+        api = mock.Mock(repository=REPOSITORY)
+        api.get.side_effect = lambda path: (copy.deepcopy(self.fixture.pr) if path == "/pulls/7" else run)
+        with mock.patch.object(repair, "relay_skip_reason", return_value="not stale"), \
+                mock.patch.object(repair, "git") as git, mock.patch.dict("os.environ", {}, clear=True):
+            prepared = repair.prepare_generation(self.checkout, api, 99, "main", self.checkout / "result.json")
+            inspected = repair.inspect(self.checkout, api, 99, 1, "main")
+        self.assertEqual((prepared["status"], inspected["status"]), ("noop", "noop"))
+        git.assert_not_called()
+
+    def test_workflows_check_out_one_commit(self):
+        for name, job in (("generated-repair.yml", "generate"), ("generated-repair-publish.yml", "publish")):
+            with self.subTest(workflow=name):
+                text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+                self.assertNotIn("fetch-depth: 0", text)
+                self.assertIn("fetch-depth: 1", text.split(f"  {job}:\n", 1)[1])
 
 
 class InspectIntegrationTests(unittest.TestCase):
@@ -468,7 +655,7 @@ class InspectIntegrationTests(unittest.TestCase):
             ("repair.patch", self.patch), ("report.json", json.dumps(self.report).encode())])
 
     def with_blob(self, before, path, content):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
             env = {"GIT_INDEX_FILE": str(Path(temp) / "index")}
             repair.git(self.repo, "read-tree", before, env=env)
             blob = repair.git(self.repo, "hash-object", "-w", "--stdin", data=content).decode().strip()
@@ -508,6 +695,27 @@ class InspectIntegrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(repair.RepairError, "report does not match"):
                     self.inspect()
                 self.report[field] = original
+
+    def test_neutral_review_required_run_is_a_manual_outcome_with_nothing_published(self):
+        # The sandbox reports review_required as a successful run that exports a report but no
+        # patch. The publisher must neither fail nor treat it as a candidate.
+        self.report = {"successful": False, "status": "review_required", "head_sha": self.head,
+                       "base_sha": self.base, "conflicts": ["docs/source/generated/source-hashes/A.json"]}
+        self.api.download.side_effect = lambda _: MetadataTests.archive(self, [
+            ("report.json", json.dumps(self.report).encode())])
+        with mock.patch.object(repair, "recreate_merge") as recreate:
+            result = self.inspect()
+        self.assertEqual((result["status"], result["outcome"]), ("manual", "review-required"))
+        recreate.assert_not_called()
+        self.api.request.assert_not_called()
+        # Bound to the pinned revisions: a report for other inputs is still rejected, and only
+        # review_required may arrive without a patch.
+        for updates in ({"head_sha": "f" * 40}, {"status": "failed"}, {"successful": True}):
+            with self.subTest(updates=updates):
+                self.report = {**self.report, "status": "review_required", "successful": False,
+                               "head_sha": self.head, **updates}
+                with self.assertRaisesRegex(repair.RepairError, "incomplete"):
+                    self.inspect()
 
     def test_validly_bound_patch_still_cannot_inject_source(self):
         bad = self.with_blob(self.candidate, "src/base.py", b"injected source\n")

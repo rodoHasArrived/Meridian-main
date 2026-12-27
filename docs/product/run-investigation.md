@@ -21,7 +21,7 @@ The baseline is revision `86a1689f20`. Counts below describe the necessary inter
 | Evaluate a proposed allocation | Trading's `buildOrderPreview` estimates position impact from symbol, size and a reference price | A strategy-wide feasibility decision still needs account, marked holdings, financing, limits and a server-owned scenario. No trade proposal is inferred from historical fills. |
 | Monitor execution | Trading exposes paper sessions, strategy lifecycle controls and broker recovery | A retained promotion is distinct from an active session. A future monitoring link needs an authoritative run-to-session mapping. No lifecycle command runs on navigation. |
 
-The existing Strategy and Portfolio destinations already own experiment selection and financial evidence. An additional opportunity workspace would duplicate their selectors before a stable opportunity identity exists. Links alone could not expose the complete attribution and fill sets. The first release extends those destinations, keeps the existing approval controls and removes generated PlotTool observations from production responses.
+The existing Strategy and Portfolio destinations already own experiment selection and financial evidence. An additional opportunity workspace would duplicate their selectors before a stable opportunity identity exists. Links alone could not expose the complete attribution and fill sets. The first release extends those destinations, keeps the existing approval controls and retains the current strategy service's measured Sharpe methodology.
 
 ## WPF consistency audit
 
@@ -43,6 +43,6 @@ In the dashboard directory, set `MERIDIAN_API_BASE_URL` to that URL and `MERIDIA
 
 ## Browser verification
 
-Chromium exercised a production web build against loopback Kestrel with seeded history. The analyst opened the ninth result by keyboard, selected SPY and a fill, tried an unmatched order search, opened the simulated ledger and recovered the selection and filter. The trial balance and journal each returned HTTP 200. The equity curve survived reload. The review packet loaded on request. The comparison table displayed the retained Sharpe ratio of 1.20, and returning to the ordered pair reloaded comparison and differences.
+On the initial implementation at c735a0033b, Chromium exercised a production web build against loopback Kestrel with seeded history. The analyst opened the ninth result by keyboard, selected SPY and a fill, tried an unmatched order search, opened the simulated ledger and recovered the selection and filter. The trial balance and journal each returned HTTP 200. The equity curve survived reload. The review packet loaded on request. The comparison table displayed the retained Sharpe ratio of 1.20, and returning to the ordered pair reloaded comparison and differences.
 
 The same session checked an unknown fill, a run without metrics, missing and foreign run IDs, browser back and forward, an approved paper decision and a mismatched promotion link. Both missing and foreign run reads returned HTTP 404. The host supplies only the relevant services, so unrelated shell requests such as feature capabilities may report unavailable. This exercise does not certify production market data, order routing, live permissions or desktop runtime behavior.

@@ -2,7 +2,7 @@ using FluentAssertions;
 using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -38,17 +38,16 @@ public sealed class PublishedRevisionHandlerTests
     [Fact]
     public async Task CoverageInvalidation_InvokesInvalidatorWithEvent()
     {
-        var invalidator = new Mock<IMultiAssetCoverageInvalidator>(MockBehavior.Strict);
-        invalidator
-            .Setup(i => i.InvalidateAsync(It.IsAny<SecurityMasterRevisionPublishedEvent>(), It.IsAny<CancellationToken>()))
+        var invalidator = Substitute.For<IMultiAssetCoverageInvalidator>();
+        invalidator.InvalidateAsync(Arg.Any<SecurityMasterRevisionPublishedEvent>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         var handler = new CoverageInvalidationHandler(
-            invalidator.Object, NullLogger<CoverageInvalidationHandler>.Instance);
+            invalidator, NullLogger<CoverageInvalidationHandler>.Instance);
         var evt = Event();
 
         await handler.HandleAsync(evt);
 
-        invalidator.Verify(i => i.InvalidateAsync(evt, It.IsAny<CancellationToken>()), Times.Once);
+        _ = invalidator.Received(1).InvalidateAsync(evt, Arg.Any<CancellationToken>());
     }
 
     [Fact]

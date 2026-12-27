@@ -2,6 +2,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services;
 using Meridian.Ui.Shared.Services;
+using Meridian.Wpf.Copy;
 using Meridian.Wpf.Models;
 using WpfLoggingService = Meridian.Wpf.Services.LoggingService;
 
@@ -43,6 +44,17 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
     }
 
     public event EventHandler? PresentationInvalidated;
+    internal event EventHandler? SafetyScopeChanged;
+
+    // This check only governs display of the returned identifiers. The execution host
+    // remains responsible for authorizing each command against its full lifetime scope.
+    internal bool CanInspectSafetyReceipt =>
+        (_authenticationSession is null || _authenticationSession.TryGetAuthenticatedActor(out _))
+        && DesktopWorkflowReadScopeResolver.Resolve(_authenticationSession).Trading;
+
+    internal (string? Context, string? Account, string? Fund) SafetyDisplayScope =>
+        (_operatingContextService?.CurrentContext?.ContextKey, _operatingContextService?.CurrentContext?.AccountId,
+            _fundContextService.CurrentFundProfile?.FundProfileId);
 
     public void Start()
     {
@@ -55,8 +67,14 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
         _fundContextService.ActiveFundProfileChanged += OnActiveFundProfileChanged;
         _runService.ActiveRunContextChanged += OnActiveRunContextChanged;
         _shellContextService.SignalsChanged += OnSignalsChanged;
+        if (_authenticationSession is not null)
+        {
+            _authenticationSession.SignedIn += OnSafetyScopeChanged;
+            _authenticationSession.SignedOut += OnSafetyScopeChanged;
+        }
         if (_operatingContextService is not null)
         {
+            _operatingContextService.ActiveContextChanging += OnOperatingContextChanging;
             _operatingContextService.ActiveContextChanged += OnOperatingContextChanged;
             _operatingContextService.WindowModeChanged += OnSignalsChanged;
         }
@@ -73,8 +91,14 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
         _fundContextService.ActiveFundProfileChanged -= OnActiveFundProfileChanged;
         _runService.ActiveRunContextChanged -= OnActiveRunContextChanged;
         _shellContextService.SignalsChanged -= OnSignalsChanged;
+        if (_authenticationSession is not null)
+        {
+            _authenticationSession.SignedIn -= OnSafetyScopeChanged;
+            _authenticationSession.SignedOut -= OnSafetyScopeChanged;
+        }
         if (_operatingContextService is not null)
         {
+            _operatingContextService.ActiveContextChanging -= OnOperatingContextChanging;
             _operatingContextService.ActiveContextChanged -= OnOperatingContextChanged;
             _operatingContextService.WindowModeChanged -= OnSignalsChanged;
         }
@@ -179,6 +203,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
             "AcknowledgeRisk" => new(actionId, "RunRisk", PaneDropAction.SplitRight, null, false, false, null),
             "LiveData" => new(actionId, "LiveData", PaneDropAction.Replace, null, true, false, null),
             "PositionBlotter" => new(actionId, "PositionBlotter", PaneDropAction.SplitRight, null, false, false, null),
+            "WorkingOrders" => new(actionId, "WorkingOrders", PaneDropAction.OpenTab, null, false, false, null),
             "RunPortfolio" => CreatePortfolioActionRequest(activeRun),
             "PortfolioImport" => new(actionId, "PortfolioImport", PaneDropAction.Replace, null, true, false, null),
             "OrderBook" => new(actionId, "OrderBook", PaneDropAction.FloatWindow, null, false, false, null),
@@ -553,7 +578,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
                 // shared service" or "disabled with an explicit not-wired state". An enabled
                 // control that quietly does nothing is the third option the criterion forbids.
                 new WorkspaceCommandItem { Id = "Pause", Label = "Pause", Description = "Pause trading", DisabledReason = "Pause is not wired to an execution service. Use Stop to halt the desk.", ShortcutHint = "Desk", Glyph = "\uE769", Tone = WorkspaceTone.Primary, IsEnabled = false },
-                new WorkspaceCommandItem { Id = "Stop", Label = "Stop", Description = "Halt the desk: open the circuit breaker and sweep the open book", ShortcutHint = "Desk", Glyph = "\uE71A", Tone = WorkspaceTone.Secondary },
+                new WorkspaceCommandItem { Id = "Stop", Label = "Stop", Description = "Open the desk circuit breaker and request a sweep of the configured order book across all filters.", ShortcutHint = "Desk", Glyph = "\uE71A", Tone = WorkspaceTone.Secondary },
                 // Flatten is disabled rather than wired: every close route the execution API
                 // exposes takes a single position key, and a command-bar Flatten has no selection
                 // to supply. Looping the client over a position list would rebuild, client-side,
@@ -562,7 +587,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
             ],
             SecondaryCommands =
             [
-                new WorkspaceCommandItem { Id = "CancelAll", Label = "Cancel All", Description = "Cancel every open order through the shared kill-switch sweep", Glyph = "\uE711" },
+                new WorkspaceCommandItem { Id = "CancelAll", Label = "Cancel All", Description = "Request cancellation across the configured order manager. Account, run and blotter filters do not limit this action.", Glyph = "\uE711" },
                 // Acknowledgement has no durable home: the old copy said it was "captured locally
                 // for this workstation session", which is an enabled safety control admitting it
                 // changes nothing.
@@ -640,8 +665,8 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
         CancellationToken ct)
         => await _shellContextService.CreateAsync(new WorkspaceShellContextInput
         {
-            WorkspaceTitle = "Trading Cockpit",
-            WorkspaceSubtitle = "Risk-aware trading shell for live posture, blotter review, safe staging, and docked execution detail.",
+            WorkspaceTitle = WorkspaceCopyCatalog.Trading.ShellTitle,
+            WorkspaceSubtitle = WorkspaceCopyCatalog.Trading.ShellSubtitle,
             PrimaryScopeLabel = "Desk",
             PrimaryScopeValue = summary.ActiveRunContext?.StrategyName ?? (_fundContextService.CurrentFundProfile?.DisplayName ?? "No active trading run"),
             AsOfValue = DateTimeOffset.Now.ToString("MMM dd yyyy HH:mm"),
@@ -689,7 +714,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
             capitalSummary.TotalCash.ToString("C0"),
             capitalSummary.GrossExposure.ToString("C0"),
             capitalSummary.NetExposure.ToString("C0"),
-            capitalSummary.FinancingCost.ToString("C0"),
+            capitalSummary.FinancingCost?.ToString("C0") ?? "Unavailable",
             capitalSummary.Highlights.FirstOrDefault()
                 ?? "Capital and financing posture is available for the active fund.");
     }
@@ -706,8 +731,8 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
         if (profile is null)
         {
             return new ActiveFundPresentation(
-                "No operating context selected",
-                "Runs, allocations, and accounting posture scope to the active operating context.");
+                WorkspaceCopyCatalog.Scope.AllAuthorized,
+                "Runs, allocations, and accounting status narrow to an operating context once one is selected.");
         }
 
         return new ActiveFundPresentation(profile.DisplayName, $"{profile.LegalEntityName} · {profile.BaseCurrency}");
@@ -823,7 +848,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
         }
 
         var syncAsOf = readiness.BrokerageSync.LastSuccessfulSyncAt is { } successfulSync
-            ? successfulSync.ToLocalTime().ToString("MMM dd HH:mm")
+            ? FormatHelpers.FormatDisplayTimestamp(successfulSync)
             : "never";
         return $"Brokerage sync {readiness.BrokerageSync.Health.ToString().ToLowerInvariant()} as of {syncAsOf}; {readiness.BrokerageSync.PositionCount} position(s), {readiness.BrokerageSync.OpenOrderCount} open order(s).";
     }
@@ -848,7 +873,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
                 Tone: "Primary"),
             PrimaryBlocker: new WorkflowBlockerSummary(
                 Code: hasOperatingContext ? "fallback" : "choose-context",
-                Label: hasOperatingContext ? "Workflow summary unavailable" : "No operating context selected",
+                Label: hasOperatingContext ? "Workflow summary unavailable" : WorkspaceCopyCatalog.Scope.NoneSelected,
                 Detail: hasOperatingContext
                     ? "Fallback guidance keeps one stable desk action visible while shared workflow data refreshes."
                     : "Paper review, live posture, and Accounting-linked trading actions scope to the active operating context.",
@@ -1036,7 +1061,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
         }
 
         var syncAsOf = readiness.BrokerageSync.LastSuccessfulSyncAt is { } successfulSync
-            ? successfulSync.ToLocalTime().ToString("MMM dd HH:mm")
+            ? FormatHelpers.FormatDisplayTimestamp(successfulSync)
             : "never";
         var trustDetail = string.IsNullOrWhiteSpace(readiness.TrustGate.Detail)
             ? fallbackDetail
@@ -1201,7 +1226,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
     };
 
     private void OnActiveFundProfileChanged(object? sender, FundProfileChangedEventArgs e)
-        => PresentationInvalidated?.Invoke(this, EventArgs.Empty);
+        => OnSafetyScopeChanged(sender, EventArgs.Empty);
 
     private void OnActiveRunContextChanged(object? sender, ActiveRunContext? e)
         => PresentationInvalidated?.Invoke(this, EventArgs.Empty);
@@ -1209,8 +1234,17 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
     private void OnSignalsChanged(object? sender, EventArgs e)
         => PresentationInvalidated?.Invoke(this, EventArgs.Empty);
 
+    private void OnOperatingContextChanging(object? sender, WorkstationOperatingContextChangingEventArgs e)
+        => SafetyScopeChanged?.Invoke(this, EventArgs.Empty);
+
     private void OnOperatingContextChanged(object? sender, WorkstationOperatingContextChangedEventArgs e)
-        => PresentationInvalidated?.Invoke(this, EventArgs.Empty);
+        => OnSafetyScopeChanged(sender, EventArgs.Empty);
+
+    private void OnSafetyScopeChanged(object? sender, EventArgs e)
+    {
+        SafetyScopeChanged?.Invoke(this, EventArgs.Empty);
+        PresentationInvalidated?.Invoke(this, EventArgs.Empty);
+    }
 
     private readonly record struct ActiveFundPresentation(string Title, string Detail);
 

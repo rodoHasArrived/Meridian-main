@@ -15,6 +15,7 @@ using Meridian.Infrastructure.Adapters.Robinhood;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
+using Meridian.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -30,6 +31,195 @@ public sealed class ExecutionGovernanceEndpointsTests
 {
     private const string ApprovedLiveRunId = "run-live";
     private static readonly Guid LiveFundAccountId = Guid.Parse("53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
+
+    [Fact]
+    public async Task Preview_RequiresAccountAccessBeforeCallingObservationService()
+    {
+        var preview = Substitute.For<IOrderPreviewService>();
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterFundAccountScope(services, LiveFundAccountId);
+            services.AddSingleton(preview);
+        });
+        var response = await app.GetTestClient().PostAsync("/api/execution/orders/preview", JsonContent(new
+        { fundAccountId = Guid.NewGuid(), symbol = "SPY", type = 1, side = 0, quantity = 1, clientOrderId = "preview-test" }));
+        response.IsSuccessStatusCode.Should().BeFalse();
+        await preview.DidNotReceive().PreviewAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+        var missingAccount = await app.GetTestClient().PostAsync("/api/execution/orders/preview", JsonContent(new
+        { symbol = "SPY", type = 1, side = 0, quantity = 1 }));
+        missingAccount.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("/api/execution/journal/orders")]
+    [InlineData("/api/execution/journal/orders/ord-1/timeline")]
+    [InlineData("/api/execution/journal/summary")]
+    [InlineData("/api/execution/journal/execution-quality")]
+    [InlineData("/api/execution/notifications")]
+    public async Task WorkflowReads_RejectUnauthorizedAccountsBeforeResolvingJournal(string path)
+    {
+        await using var app = await CreateAppAsync(services => RegisterFundAccountScope(services, LiveFundAccountId));
+        var response = await app.GetTestClient().GetAsync($"{path}?accountId={Guid.NewGuid():D}");
+        response.IsSuccessStatusCode.Should().BeFalse();
+        response.StatusCode.Should().NotBe(HttpStatusCode.InternalServerError);
+    }
+
+    [Fact]
+    public async Task OrderTimeline_ReadsTheRetainedJournalWithoutClaimingABrokerOutcome()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            await using var journal = new ExecutionJournal(root);
+            var at = new DateTimeOffset(2026, 4, 6, 14, 30, 0, TimeSpan.Zero);
+            const string scope = "local-paper:fixture";
+            await journal.AppendAsync(new(1, "dispatch:timeline", scope, LiveFundAccountId, "timeline", "Dispatch", at, Request: new()
+            {
+                ClientOrderId = "timeline",
+                FundAccountId = LiveFundAccountId,
+                Symbol = "SPY",
+                Type = OrderType.Market,
+                Side = OrderSide.Buy,
+                Quantity = 10m
+            }));
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterFundAccountScope(services, LiveFundAccountId);
+                var gateway = Substitute.For<IExecutionGateway>();
+                gateway.GatewayId.Returns("fixture");
+                services.AddSingleton(journal);
+                services.AddSingleton<ExecutionWorkflowWorker>(_ => new(journal, new ExecutionAlertService(journal),
+                    new LiveBrokeragePortfolioSyncService(() => null, () => null,
+                        new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance)),
+                    Substitute.For<IHttpClientFactory>(), NullLogger<ExecutionWorkflowWorker>.Instance, TimeProvider.System, gateway));
+            }, UserPermission.ViewTrades);
+            using var client = app.GetTestClient();
+
+            using var response = JsonDocument.Parse(await client.GetStringAsync(
+                $"/api/execution/journal/orders/timeline/timeline?accountId={LiveFundAccountId:D}"));
+            var timeline = response.RootElement;
+            timeline.GetProperty("orderId").GetString().Should().Be("timeline");
+            timeline.GetProperty("steps").EnumerateArray().Select(step => step.GetProperty("stage").GetString())
+                .Should().Equal("Intent", "Controls", "Approval", "Submission", "BrokerAcknowledgement", "Fills", "Booking");
+            var acknowledgement = timeline.GetProperty("steps").EnumerateArray()
+                .Single(step => step.GetProperty("stage").GetString() == "BrokerAcknowledgement");
+            acknowledgement.GetProperty("status").GetString().Should().Be("InProgress");
+
+            using var missing = await client.GetAsync($"/api/execution/journal/orders/absent/timeline?accountId={LiveFundAccountId:D}");
+            missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExecutionQuality_ChecksAccountBeforeBudgetAndRequiresTradeReadAccess()
+    {
+        const string path = "/api/execution/journal/execution-quality";
+        await using var scoped = await CreateAppAsync(services => RegisterFundAccountScope(services, LiveFundAccountId));
+        using var denied = await scoped.GetTestClient().GetAsync($"{path}?accountId={Guid.NewGuid():D}&budgetBasisPoints=invalid");
+        denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        await using var restricted = await CreateAppAsync(services => RegisterFundAccountScope(services, LiveFundAccountId),
+            UserPermission.ViewStrategies);
+        using var unreadable = await restricted.GetTestClient().GetAsync($"{path}?accountId={LiveFundAccountId:D}&budgetBasisPoints=50");
+        unreadable.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ExecutionQuality_BudgetPricesOnlyTheSelectedAccountsScopedRunAndFilledQuantity()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            await using var journal = new ExecutionJournal(root);
+            var at = new DateTimeOffset(2026, 4, 6, 14, 30, 0, TimeSpan.Zero);
+            async Task RecordSaleAsync(string id, string run, string scope, Guid account)
+            {
+                await journal.AppendAsync(new(1, $"dispatch:{id}", scope, account, id, "Dispatch", at, Request: new()
+                {
+                    ClientOrderId = id,
+                    FundAccountId = account,
+                    Symbol = "SPY",
+                    Type = OrderType.Market,
+                    Side = OrderSide.Sell,
+                    Quantity = 10m,
+                    Metadata = new Dictionary<string, string> { ["runId"] = run }
+                }, Reference: new(100m, at, "test quote"), ReportingAssetClass: "USD_US_EQUITY"));
+                await journal.AppendAsync(new(1, $"fill:{id}", scope, account, id, "PartialFill", at.AddSeconds(1), Report: new()
+                {
+                    OrderId = id,
+                    Symbol = "SPY",
+                    Side = OrderSide.Sell,
+                    FilledQuantity = 4m,
+                    FillPrice = 99.50m,
+                    Commission = 0.20m,
+                    Fees = 0.05m,
+                    SlippageCost = 0.15m,
+                    OrderStatus = Meridian.Execution.Sdk.OrderStatus.PartiallyFilled,
+                    ReportType = ExecutionReportType.PartialFill,
+                    Timestamp = at.AddSeconds(1)
+                }));
+            }
+
+            const string scope = "local-paper:fixture";
+            await RecordSaleAsync("covered", "Run-A", scope, LiveFundAccountId);
+            await RecordSaleAsync("different-case", "run-a", scope, LiveFundAccountId);
+            await RecordSaleAsync("other-scope", "Run-A", "local-paper:other", LiveFundAccountId);
+            await RecordSaleAsync("other-account", "Run-A", scope, Guid.NewGuid());
+            var retained = await journal.ReadAsync();
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterFundAccountScope(services, LiveFundAccountId);
+                var gateway = Substitute.For<IExecutionGateway>();
+                gateway.GatewayId.Returns("fixture");
+                services.AddSingleton(journal);
+                services.AddSingleton<ExecutionWorkflowWorker>(_ => new(journal, new ExecutionAlertService(journal),
+                    new LiveBrokeragePortfolioSyncService(() => null, () => null,
+                        new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance)),
+                    Substitute.For<IHttpClientFactory>(), NullLogger<ExecutionWorkflowWorker>.Instance, TimeProvider.System, gateway));
+            }, UserPermission.ViewTrades);
+            using var client = app.GetTestClient();
+            var path = $"/api/execution/journal/execution-quality?accountId={LiveFundAccountId:D}";
+            var window = "&from=2026-04-06T16:30:00%2B02:00&to=2026-04-06T14:30:00.500Z";
+            using var response = JsonDocument.Parse(await client.GetStringAsync($"{path}{window}&runId=Run-A&budgetBasisPoints=50"));
+            var quality = response.RootElement;
+            quality.GetProperty("accountId").GetGuid().Should().Be(LiveFundAccountId);
+            quality.GetProperty("runId").GetString().Should().Be("Run-A");
+            quality.GetProperty("budgetBasisPoints").GetDecimal().Should().Be(50m);
+            var order = quality.GetProperty("orders").EnumerateArray().Single();
+            order.GetProperty("orderId").GetString().Should().Be("covered");
+            order.GetProperty("costCoverage").GetString().Should().Be("measured");
+            order.GetProperty("unfilledQuantity").GetDecimal().Should().Be(6m);
+            order.GetProperty("netFillCashFlow").GetDecimal().Should().Be(397.60m);
+            // 4 sold 0.50 below the reference, plus 0.40 in charges. The 50 bp allowance covers 4 x 100.
+            order.GetProperty("cost").GetProperty("totalCost").GetDecimal().Should().Be(2.40m);
+            var total = quality.GetProperty("total").GetProperty("cost");
+            total.GetProperty("budgetAmount").GetDecimal().Should().Be(2m);
+            total.GetProperty("excessCost").GetDecimal().Should().Be(0.40m);
+
+            using var all = JsonDocument.Parse(await client.GetStringAsync(path));
+            all.RootElement.GetProperty("orders").GetArrayLength().Should().Be(2);
+            all.RootElement.GetProperty("total").GetProperty("cost").TryGetProperty("budgetAmount", out _).Should().BeFalse();
+            using var zero = JsonDocument.Parse(await client.GetStringAsync($"{path}&budgetBasisPoints=0&runId=Run-A"));
+            zero.RootElement.GetProperty("total").GetProperty("cost").GetProperty("excessCost").GetDecimal().Should().Be(2.40m);
+
+            foreach (var invalid in new[] { "budgetBasisPoints=-1", "budgetBasisPoints=10000.1", "budgetBasisPoints=1,2",
+                "budgetBasisPoints=", "budgetBasisPoints=5&budgetBasisPoints=6", "runId=%20", "runId=A&runId=B",
+                "from=unknown", "from=2026-04-06&to=2026-04-06", "from=2026-04-07&to=2026-04-06" })
+            {
+                using var rejected = await client.GetAsync($"{path}&{invalid}");
+                rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest, "invalid query {0} must not widen the result", invalid);
+            }
+            (await journal.ReadAsync()).Should().Equal(retained, "reading a budget cannot change retained execution evidence");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 
     [Fact]
     public async Task ControlsEndpoints_UpdateCircuitBreakerAndExposeAuditTrail()
@@ -56,7 +246,12 @@ public sealed class ExecutionGovernanceEndpointsTests
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        await oms.Received(1).CancelAllAsync(Arg.Any<CancellationToken>());
+        // The sweep runs under the operator's kill-switch authority, so each cancellation it makes
+        // records who opened the breaker.
+        await oms.Received(1).CancelAllAsync(
+            Arg.Is<OrderCancelAllCommand>(command =>
+                command.Authority.Origin == OrderCommandOrigin.KillSwitch && command.Authority.Actor == "ops-user"),
+            Arg.Any<CancellationToken>());
 
         var controlsResponse = await client.GetAsync("/api/execution/controls");
         controlsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -77,6 +272,89 @@ public sealed class ExecutionGovernanceEndpointsTests
             entry.Action == "CircuitBreakerCancelAll" &&
             entry.Outcome == "Completed",
             because: "opening the breaker is the kill switch and must sweep the open book with an audited outcome");
+    }
+
+    [Theory]
+    [InlineData("uncertified", false)]
+    [InlineData("uncertified", true)]
+    [InlineData("certified", false)]
+    [InlineData("certified", true)]
+    [InlineData("paper", false)]
+    public async Task CircuitBreaker_UncertifiedBrokerListing_RequiresManualVerification(string book, bool hasKnownOrder)
+    {
+        var tempRoot = CreateTempRoot();
+        // The OMS-level derivation of these flags from the gateway is covered by
+        // KillSwitchBrokerTruthTests in the execution assembly. Here the endpoint must carry them
+        // into the response and the audit trail without reading the uncertified case as emptied.
+        var known = hasKnownOrder ? 1 : 0;
+        var sweepResult = KillSwitchSweepResult.From(known, known, []) with
+        {
+            BrokerVerified = book == "certified",
+            LocalBookOnly = book == "paper",
+            BrokerListingUncertified = book == "uncertified"
+        };
+        var oms = Substitute.For<IOrderManager>();
+        oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
+        oms.CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>()).Returns(sweepResult);
+
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(new ExecutionAuditTrailOptions(Path.Combine(tempRoot, "audit")));
+            services.AddSingleton(new ExecutionOperatorControlOptions(Path.Combine(tempRoot, "controls")));
+            services.AddSingleton<ExecutionAuditTrailService>();
+            services.AddSingleton<ExecutionOperatorControlService>();
+            services.AddSingleton(oms);
+        });
+        var client = app.GetTestClient();
+
+        var response = await client.PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = true, reason = "manual halt" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var sweep = body.RootElement.GetProperty("sweep");
+        var uncertified = book == "uncertified";
+
+        // Known cancellations and broker convergence are separate facts: the former succeeds
+        // either way, the latter is proven only by a certified listing or a local paper book.
+        sweep.GetProperty("outcome").GetInt32().Should().Be((int)KillSwitchSweepOutcome.Completed);
+        sweep.GetProperty("cancelled").GetInt32().Should().Be(hasKnownOrder ? 1 : 0);
+        sweep.GetProperty("brokerVerified").GetBoolean().Should().Be(book == "certified");
+        sweep.GetProperty("localBookOnly").GetBoolean().Should().Be(book == "paper");
+        sweep.GetProperty("brokerListingUncertified").GetBoolean().Should().Be(uncertified);
+        sweep.GetProperty("requiresOperatorAction").GetBoolean().Should().Be(uncertified);
+
+        // The public audit projection redacts sweep prose; read the retained entry itself.
+        var retained = await app.Services.GetRequiredService<ExecutionAuditTrailService>().GetRecentAsync(10);
+        var audit = retained.Single(entry => entry.Action == "CircuitBreakerCancelAll");
+        audit.Outcome.Should().Be(nameof(KillSwitchSweepOutcome.Completed));
+        if (uncertified)
+            audit.Message.Should().ContainEquivalentOf("verify", "the audit must not read as an emptied broker book");
+        else
+            audit.Message.Should().NotContainEquivalentOf("verify");
+    }
+
+    [Fact]
+    public async Task CancelAll_SweepsUnderKillSwitchAuthorityCorrelatedToTheAction()
+    {
+        OrderCancelAllCommand? command = null;
+        var oms = Substitute.For<IOrderManager>();
+        oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
+        oms.CancelAllAsync(Arg.Do<OrderCancelAllCommand>(received => command = received), Arg.Any<CancellationToken>())
+            .Returns(KillSwitchSweepResult.Empty);
+        await using var app = await CreateAppAsync(services => services.AddSingleton(oms),
+            UserPermission.ViewTrades | UserPermission.ManageOrders | UserPermission.AdminMaintenance);
+
+        var response = await app.GetTestClient().PostAsync("/api/execution/orders/cancel-all", content: null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        command.Should().NotBeNull("the operator's sweep carries kill-switch authority into the OMS");
+        command!.Authority.Origin.Should().Be(OrderCommandOrigin.KillSwitch);
+        command.Authority.Actor.Should().NotBeNullOrWhiteSpace();
+        command.Authority.CorrelationId.Should().Be(body.RootElement.GetProperty("actionId").GetString(),
+            "the sweep's records correlate to the action the operator was shown");
     }
 
     [Fact]
@@ -308,6 +586,8 @@ public sealed class ExecutionGovernanceEndpointsTests
             services.AddSingleton<ExecutionOperatorControlService>();
             services.AddSingleton<IPortfolioState, EmptyPortfolioState>();
             services.AddSingleton<ILiveOrderReadinessGate>(_ => new ApprovedLiveOrderReadinessGate(ApprovedLiveRunId));
+            services.AddSingleton(LiveRuns.Source);
+            services.AddSingleton<IOrderAccountPermissionSource>(LiveRuns);
             RegisterFundAccountScope(services, LiveFundAccountId);
             services.AddSingleton(sp => new AlpacaBrokerageGateway(
                 sp.GetRequiredService<IHttpClientFactory>(),
@@ -323,28 +603,12 @@ public sealed class ExecutionGovernanceEndpointsTests
         var client = app.GetTestClient();
         client.DefaultRequestHeaders.Add("X-Meridian-Actor", "ops");
 
-        var submitResponse = await client.PostAsync(
-            "/api/execution/orders/submit",
-            JsonContent(new
-            {
-                clientOrderId,
-                symbol = "AAPL",
-                side = 0,
-                type = 0,
-                timeInForce = 0,
-                quantity = 1,
-                strategyId = "strategy-live",
-                fundAccountId = LiveFundAccountId,
-                metadata = new Dictionary<string, string>
-                {
-                    ["runId"] = ApprovedLiveRunId
-                }
-            }));
+        // Live authority comes from a promoted strategy run, which only server-side callers may
+        // stamp (clients are refused "runId" metadata), so submit the way LiveStrategyRunSession does.
+        var submitResult = await SubmitAsPromotedLiveRunAsync(app, clientOrderId);
 
-        submitResponse.StatusCode.Should().Be(HttpStatusCode.Created);
-        using var submitJson = JsonDocument.Parse(await submitResponse.Content.ReadAsStringAsync());
-        submitJson.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
-        submitJson.RootElement.GetProperty("orderId").GetString().Should().Be(clientOrderId);
+        submitResult.Success.Should().BeTrue("the broker accepted the order; error: {0}", submitResult.ErrorMessage);
+        submitResult.OrderId.Should().Be(clientOrderId);
 
         var healthResponse = await client.GetAsync("/api/execution/health");
         healthResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -388,6 +652,8 @@ public sealed class ExecutionGovernanceEndpointsTests
             services.AddSingleton<ExecutionOperatorControlService>();
             services.AddSingleton<IPortfolioState, EmptyPortfolioState>();
             services.AddSingleton<ILiveOrderReadinessGate>(_ => new ApprovedLiveOrderReadinessGate(ApprovedLiveRunId));
+            services.AddSingleton(LiveRuns.Source);
+            services.AddSingleton<IOrderAccountPermissionSource>(LiveRuns);
             RegisterFundAccountScope(services, LiveFundAccountId);
             services.AddSingleton(sp => new RobinhoodBrokerageGateway(
                 sp.GetRequiredService<IHttpClientFactory>(),
@@ -403,26 +669,9 @@ public sealed class ExecutionGovernanceEndpointsTests
         var client = app.GetTestClient();
         client.DefaultRequestHeaders.Add("X-Meridian-Actor", "ops");
 
-        var submitResponse = await client.PostAsync(
-            "/api/execution/orders/submit",
-            JsonContent(new
-            {
-                symbol = "AAPL",
-                side = 0,
-                type = 0,
-                timeInForce = 0,
-                quantity = 1,
-                strategyId = "strategy-live",
-                fundAccountId = LiveFundAccountId,
-                metadata = new Dictionary<string, string>
-                {
-                    ["runId"] = ApprovedLiveRunId
-                }
-            }));
+        var submitResult = await SubmitAsPromotedLiveRunAsync(app, clientOrderId: null);
 
-        submitResponse.StatusCode.Should().Be(HttpStatusCode.Created);
-        using var submitJson = JsonDocument.Parse(await submitResponse.Content.ReadAsStringAsync());
-        submitJson.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+        submitResult.Success.Should().BeTrue("the broker accepted the order; error: {0}", submitResult.ErrorMessage);
 
         var healthResponse = await client.GetAsync("/api/execution/health");
         healthResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -471,6 +720,233 @@ public sealed class ExecutionGovernanceEndpointsTests
         }));
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Theory]
+    [InlineData("runId")]
+    [InlineData("RUNID")]
+    [InlineData("run_id")]
+    [InlineData("sessionId")]
+    [InlineData("session_id")]
+    [InlineData("orderOrigin")]
+    public async Task SubmitOrder_ClientSuppliesRunOrSessionAuthorityMetadata_ReturnsForbiddenBeforeOms(string key)
+    {
+        // A manual ticket carrying the promoted run's id used to pass the live readiness gate,
+        // which approves when the order's runId equals the promotion's target run. Run and session
+        // identity is server-owned: the ticket is refused before the OMS sees it.
+        var oms = Substitute.For<IOrderManager>();
+        await using var app = await CreateAppAsync(services => services.AddSingleton(oms));
+
+        var response = await app.GetTestClient().PostAsync("/api/execution/orders/submit", JsonContent(new
+        {
+            symbol = "AAPL",
+            side = 0,
+            type = 0,
+            quantity = 1,
+            strategyId = "strategy-live",
+            metadata = new Dictionary<string, string> { [key] = ApprovedLiveRunId }
+        }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var result = JsonSerializer.Deserialize<OrderResult>(await response.Content.ReadAsStringAsync(), JsonOptions());
+        result.Should().NotBeNull();
+        result!.Success.Should().BeFalse();
+        await oms.DidNotReceive().PlaceOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PreviewOrder_ClientSuppliesRunIdMetadata_ReturnsForbiddenBeforePreview()
+    {
+        // Preview requires an accessible execution account before it reads metadata, so the
+        // request names one; the refusal must then come from the server-owned run key.
+        var preview = Substitute.For<IOrderPreviewService>();
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterFundAccountScope(services, LiveFundAccountId);
+            services.AddSingleton(preview);
+        });
+
+        var response = await app.GetTestClient().PostAsync("/api/execution/orders/preview", JsonContent(new
+        {
+            fundAccountId = LiveFundAccountId,
+            symbol = "AAPL",
+            side = 0,
+            type = 0,
+            quantity = 1,
+            metadata = new Dictionary<string, string> { ["runId"] = ApprovedLiveRunId }
+        }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await preview.DidNotReceive().PreviewAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SubmitOrder_RequiresFundAccountBeforeCallingOms()
+    {
+        var oms = Substitute.For<IOrderManager>();
+        await using var app = await CreateAppAsync(services => services.AddSingleton(oms));
+
+        var response = await app.GetTestClient().PostAsync("/api/execution/orders/submit",
+            JsonContent(new { clientOrderId = "missing-account", symbol = "AAPL", side = 0, type = 0, quantity = 1 }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await oms.DidNotReceive().SubmitAsync(Arg.Any<OrderSubmitCommand>(), Arg.Any<CancellationToken>());
+        await oms.DidNotReceive().PlaceOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SubmitOrder_BrowserShapedTicket_ReachesOmsWithServerStampedIdentityOnly()
+    {
+        // The browser ticket (OrderSubmitRequest) sends no metadata; closing the run-authority path
+        // must not change its route to the OMS.
+        OrderRequest? forwarded = null;
+        var oms = Substitute.For<IOrderManager>();
+        oms.SubmitAsync(Arg.Do<OrderSubmitCommand>((OrderSubmitCommand command) => forwarded = command.Order), Arg.Any<CancellationToken>())
+            .Returns(new OrderResult { Success = true, OrderId = "browser-ticket-1" });
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterFundAccountScope(services, LiveFundAccountId);
+            services.AddSingleton(oms);
+        });
+
+        var response = await app.GetTestClient().PostAsync("/api/execution/orders/submit", JsonContent(new
+        {
+            clientOrderId = "browser-ticket-1",
+            symbol = "AAPL",
+            side = 0,
+            type = 1,
+            quantity = 1,
+            limitPrice = 190.25m,
+            fundAccountId = LiveFundAccountId
+        }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        forwarded.Should().NotBeNull();
+        forwarded!.Metadata.Should().ContainKey("actor");
+        forwarded.Metadata.Should().NotContainKeys("runId", "sessionId");
+    }
+
+    [Fact]
+    public async Task SubmitOrder_WithVerifiedAccount_SubmitsUnderOperatorTicketAuthority()
+    {
+        // The account check verifies the operator for the named account; that verification is
+        // the grant the typed authority carries into the OMS.
+        OrderSubmitCommand? submitted = null;
+        var oms = Substitute.For<IOrderManager>();
+        oms.SubmitAsync(Arg.Do<OrderSubmitCommand>(command => submitted = command), Arg.Any<CancellationToken>())
+            .Returns(new OrderResult { Success = true, OrderId = "ticket-1" });
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterFundAccountScope(services, LiveFundAccountId);
+            services.AddSingleton(oms);
+        });
+        var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Meridian-Actor", "ops");
+
+        var response = await client.PostAsync("/api/execution/orders/submit", JsonContent(new
+        {
+            clientOrderId = "ticket-1",
+            symbol = "AAPL",
+            side = 0,
+            type = 1,
+            quantity = 1,
+            limitPrice = 190.25m,
+            fundAccountId = LiveFundAccountId
+        }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        submitted.Should().NotBeNull();
+        submitted!.Authority.Origin.Should().Be(OrderCommandOrigin.OperatorTicket);
+        submitted.Authority.AccountGrant!.FundAccountId.Should().Be(LiveFundAccountId);
+        submitted.Authority.AccountGrant.Source.Should().Be(ExecutionAccountGrantSources.HttpPrincipal);
+        submitted.Authority.RunId.Should().BeNull("a manual ticket never carries strategy-run authority");
+        await oms.DidNotReceive().PlaceOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SubmitPaperOrder_ExplicitSessionMustBelongToTheAuthorizedAccount(bool sameAccount)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"scoped-paper-ticket-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new JsonlFilePaperSessionStore(root, NullLogger<JsonlFilePaperSessionStore>.Instance);
+            await using var persistence = new PaperSessionPersistenceService(
+                NullLogger<PaperSessionPersistenceService>.Instance, store,
+                resolveAccountCurrency: static (_, _) => Task.FromResult<string?>("USD"));
+            var retained = await persistence.CreateSessionAsync(new("scoped", null)
+            {
+                FinancialAccountId = (sameAccount ? LiveFundAccountId : Guid.NewGuid()).ToString("D")
+            });
+            OrderSubmitCommand? submitted = null;
+            var oms = Substitute.For<IOrderManager>();
+            oms.SubmitAsync(Arg.Do<OrderSubmitCommand>(command => submitted = command), Arg.Any<CancellationToken>())
+                .Returns(new OrderResult { Success = true, OrderId = "paper-ticket" });
+            var gateway = Substitute.For<IExecutionGateway>();
+            gateway.GatewayId.Returns("paper");
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterFundAccountScope(services, LiveFundAccountId);
+                services.AddSingleton(oms);
+                services.AddSingleton(gateway);
+                services.AddSingleton(persistence);
+            });
+
+            var client = app.GetTestClient();
+            client.DefaultRequestHeaders.Add("X-Meridian-Actor", "ops");
+            var response = await client.PostAsync($"/api/execution/orders/submit?paperSessionId={Uri.EscapeDataString(retained.SessionId)}",
+                JsonContent(new { symbol = "AAPL", side = 0, type = 0, quantity = 1, fundAccountId = LiveFundAccountId }));
+
+            response.StatusCode.Should().Be(sameAccount ? HttpStatusCode.Created : HttpStatusCode.Forbidden);
+            if (sameAccount)
+                submitted!.Authority.SessionId.Should().Be(retained.SessionId);
+            else
+                submitted.Should().BeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SubmitOrder_ClientCorrelationId_IsKeptAsClientTraceButNeverNamesTheOrder()
+    {
+        // A client-chosen correlation id would flow into the authority, journal, audit and any
+        // escalation; one shaped like a governed release's would make the order's records look
+        // like a release. The server mints the order's correlation and keeps the client's value
+        // under its own key.
+        OrderSubmitCommand? submitted = null;
+        var oms = Substitute.For<IOrderManager>();
+        oms.SubmitAsync(Arg.Do<OrderSubmitCommand>(command => submitted = command), Arg.Any<CancellationToken>())
+            .Returns(new OrderResult { Success = true, OrderId = "ticket-corr" });
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterFundAccountScope(services, LiveFundAccountId);
+            services.AddSingleton(oms);
+        });
+        var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Meridian-Actor", "ops");
+
+        var response = await client.PostAsync("/api/execution/orders/submit", JsonContent(new
+        {
+            clientOrderId = "ticket-corr",
+            symbol = "AAPL",
+            side = 0,
+            type = 1,
+            quantity = 1,
+            limitPrice = 190.25m,
+            fundAccountId = LiveFundAccountId,
+            metadata = new Dictionary<string, string> { ["correlationId"] = "risk-escalation-forged" }
+        }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        submitted.Should().NotBeNull();
+        submitted!.Authority.CorrelationId.Should().NotBe("risk-escalation-forged");
+        submitted.Order.Metadata!["correlationId"].Should().Be(submitted.Authority.CorrelationId);
+        submitted.Order.Metadata["clientCorrelationId"].Should().Be("risk-escalation-forged");
     }
 
     [Fact]
@@ -552,6 +1028,93 @@ public sealed class ExecutionGovernanceEndpointsTests
         result!.Success.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false, HttpStatusCode.BadRequest)]
+    [InlineData(true, HttpStatusCode.BadGateway)]
+    public async Task SubmitOrder_DistinguishesDefinitiveRefusalsFromReconciliation(bool requiresReconciliation, HttpStatusCode expectedStatus)
+    {
+        const string orderId = "client-order-1";
+        var oms = Substitute.For<IOrderManager>();
+        oms.SubmitAsync(Arg.Any<OrderSubmitCommand>(), Arg.Any<CancellationToken>()).Returns(new OrderResult
+        {
+            Success = false,
+            OrderId = orderId,
+            RequiresOrderReconciliation = requiresReconciliation
+        });
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterFundAccountScope(services, LiveFundAccountId);
+            services.AddSingleton(oms);
+        });
+
+        var response = await app.GetTestClient().PostAsync("/api/execution/orders/submit", JsonContent(new
+        {
+            clientOrderId = orderId,
+            symbol = "AAPL",
+            side = 0,
+            type = 0,
+            quantity = 1,
+            fundAccountId = LiveFundAccountId
+        }));
+
+        response.StatusCode.Should().Be(expectedStatus);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("orderId").GetString().Should().Be(orderId);
+        body.RootElement.TryGetProperty("requiresOrderReconciliation", out var flag).Should().Be(requiresReconciliation);
+        if (requiresReconciliation)
+            flag.GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SubmitOrder_WhenOrderManagerThrows_ReturnsUnconfirmedOutcome()
+    {
+        var oms = Substitute.For<IOrderManager>();
+        oms.SubmitAsync(Arg.Any<OrderSubmitCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<OrderResult>(new ArgumentException("Could not retain the acknowledgement.")));
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterFundAccountScope(services, LiveFundAccountId);
+            services.AddSingleton(oms);
+        });
+
+        var response = await app.GetTestClient().PostAsync("/api/execution/orders/submit", JsonContent(new
+        {
+            symbol = "AAPL",
+            side = 0,
+            type = 0,
+            quantity = 1,
+            fundAccountId = LiveFundAccountId
+        }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadGateway);
+    }
+
+    [Fact]
+    public async Task SubmitOrder_WhenOrderManagerHasStopped_ReturnsDefinitiveUnavailability()
+    {
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterFundAccountScope(services, LiveFundAccountId);
+            services.AddSingleton<IExecutionGateway, PaperTradingGateway>();
+            services.AddSingleton<IOrderManager>(sp => new OrderManagementSystem(
+                sp.GetRequiredService<IExecutionGateway>(), NullLogger<OrderManagementSystem>.Instance));
+        });
+        await ((IOrderManagementLifecycle)app.Services.GetRequiredService<IOrderManager>()).StopAsync();
+
+        var response = await app.GetTestClient().PostAsync("/api/execution/orders/submit", JsonContent(new
+        {
+            symbol = "AAPL",
+            side = 0,
+            type = 0,
+            quantity = 1,
+            fundAccountId = LiveFundAccountId
+        }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("type").GetString().Should().Be("https://meridian.io/errors/execution-pre-dispatch-unavailable");
+    }
+
     private static async Task<WebApplication> CreateAppAsync(
         Action<IServiceCollection> configureServices,
         UserPermission permissions = UserPermission.ViewTrades | UserPermission.ExecuteTrades | UserPermission.ManageOrders)
@@ -578,6 +1141,30 @@ public sealed class ExecutionGovernanceEndpointsTests
         }
         return app;
     }
+
+    /// <summary>
+    /// Submits a live order the way LiveStrategyRunSession does: server-side, under typed
+    /// strategy-run authority for the promoted run. Clients cannot supply run authority through
+    /// the REST ticket, and live routing refuses untyped orders.
+    /// </summary>
+    private static Task<OrderResult> SubmitAsPromotedLiveRunAsync(WebApplication app, string? clientOrderId) =>
+        app.Services.GetRequiredService<IOrderManager>().SubmitLiveRunAsync(new OrderRequest
+        {
+            ClientOrderId = clientOrderId,
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Market,
+            TimeInForce = TimeInForce.Day,
+            Quantity = 1,
+            StrategyId = "strategy-live",
+            FundAccountId = LiveFundAccountId,
+            Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["runId"] = ApprovedLiveRunId
+            }
+        }, LiveRuns);
+
+    private static readonly LiveRunOrderAuthority LiveRuns = new(LiveFundAccountId);
 
     private static void ConfigureReadyBrokerage(BrokerageConfiguration config, string gatewayId)
     {

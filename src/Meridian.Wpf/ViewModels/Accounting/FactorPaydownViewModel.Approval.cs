@@ -1,5 +1,6 @@
 using Meridian.Contracts.Integrity;
 using System.Text;
+using System.Text.Json;
 using Meridian.Contracts.Ledger;
 
 namespace Meridian.Wpf.ViewModels.Accounting;
@@ -29,8 +30,10 @@ public sealed partial class FactorPaydownViewModel
         get => _approvalNotes;
         set
         {
-            if (_approvalCommand is not null) { RaisePropertyChanged(nameof(ApprovalNotes)); return; }
-            if (!SetProperty(ref _approvalNotes, value)) return;
+            if (_approvalCommand is not null)
+            { RaisePropertyChanged(nameof(ApprovalNotes)); return; }
+            if (!SetProperty(ref _approvalNotes, value))
+                return;
             _approvalCommand = null;
             ApprovalConfirmed = false;
         }
@@ -61,7 +64,9 @@ public sealed partial class FactorPaydownViewModel
         && !string.IsNullOrWhiteSpace(capability.AuthenticatedActor)
         && SamePrincipal(capability.AuthenticatedActor, _capabilityActor)
         && !string.IsNullOrWhiteSpace(capability.CandidateFingerprint)
-        && capability.CandidateFingerprint == draft.AssetAccountingDraft?.Spine.DraftedCandidateFingerprint;
+        && capability.CandidateFingerprint == draft.AssetAccountingDraft?.Spine.DraftedCandidateFingerprint
+        && capability.CandidateResultFingerprint == (draft.AssetAccountingDraft?.Candidate.ResolvedAccounts is { Count: > 0 }
+            ? draft.AssetAccountingDraft.Spine.DraftedCandidateResultFingerprint : null);
 
     private void InvalidateApprovalState(bool clearCommands = false)
     {
@@ -90,13 +95,15 @@ public sealed partial class FactorPaydownViewModel
 
     private async Task ReloadApprovalStateAsync()
     {
-        if (SelectedRetainedDraft is not { } draft || _client is null) return;
+        if (SelectedRetainedDraft is not { } draft || _client is null)
+            return;
         InvalidateApprovalState();
         var generation = _generation;
         using var operation = new CancellationTokenSource();
         _operation = operation;
         IsBusy = true;
-        try { await LoadApprovalStateCoreAsync(draft, generation, operation.Token); }
+        try
+        { await LoadApprovalStateCoreAsync(draft, generation, operation.Token); }
         catch (OperationCanceledException) { if (generation == _generation) ApprovalStateText = "Authorization read cancelled. Reload before acting."; }
         catch (Exception ex) { if (generation == _generation) { InvalidateApprovalState(); ApprovalStateText = $"Approval and posting remain read-only: {ex.Message}"; } }
         finally { if (generation == _generation) { _operation = null; IsBusy = false; } }
@@ -105,7 +112,8 @@ public sealed partial class FactorPaydownViewModel
     private async Task LoadApprovalStateCoreAsync(ManualJournalEntryDraftDto draft, long generation, CancellationToken ct)
     {
         var capability = await _client!.GetCapabilitiesAsync(draft.FundProfileId, draft.LedgerBookId!.Value, draft.JournalEntryId, ct);
-        if (generation != _generation || SelectedRetainedDraft?.JournalEntryId != draft.JournalEntryId) return;
+        if (generation != _generation || SelectedRetainedDraft?.JournalEntryId != draft.JournalEntryId)
+            return;
         if (capability is null)
         {
             ApprovalStateText = "This server does not report approval/posting support. The selected draft is read-only.";
@@ -152,6 +160,14 @@ public sealed partial class FactorPaydownViewModel
                 && !string.IsNullOrWhiteSpace(approval.SubjectId) && !string.IsNullOrWhiteSpace(approval.ApprovalId)
                 && !string.IsNullOrWhiteSpace(approval.Approver) && approval.ApprovedAtUtc != default
                 && approval.CandidateFingerprint == capability.CandidateFingerprint;
+            if (_approvalProofVerified && capability.CandidateResultFingerprint is { } expectedResult)
+            {
+                using var decision = JsonDocument.Parse(bytes);
+                _approvalProofVerified = decision.RootElement.TryGetProperty("protocolVersion", out var version)
+                    && version.TryGetInt32(out var protocol) && protocol == 2
+                    && decision.RootElement.TryGetProperty("candidateResultFingerprint", out var fingerprint)
+                    && fingerprint.ValueKind == JsonValueKind.String && fingerprint.GetString() == expectedResult;
+            }
             if (!_approvalProofVerified)
                 throw new InvalidOperationException("The retained approval content digest or candidate binding does not verify.");
             ApprovalProofText = $"Approval {approval.ApprovalId}\nIndependent approver {approval.Approver} · {approval.ApprovedAtUtc:O}\n"
@@ -174,7 +190,8 @@ public sealed partial class FactorPaydownViewModel
     private async Task ApplyRetainedDraftActionAsync(JournalEntryLifecycleActionDto action)
     {
         if ((action == JournalEntryLifecycleActionDto.Approve ? !CanApproveRetainedDraft : !CanPostRetainedDraft)
-            || SelectedRetainedDraft is not { } draft) return;
+            || SelectedRetainedDraft is not { } draft)
+            return;
         var command = action == JournalEntryLifecycleActionDto.Approve
             ? (_approvalCommand ??= NewCommand(draft, action, ApprovalNotes.Trim()))
             : (_postCommand ??= NewCommand(draft, action, "Post the retained approved factor paydown through the atomic asset boundary."));
@@ -189,7 +206,8 @@ public sealed partial class FactorPaydownViewModel
         {
             var result = await _client!.ApplyLifecycleAsync(command, operation.Token);
             if (generation != _generation || principalGeneration != _principalGeneration
-                || !SamePrincipal(_capabilities?.AuthenticatedActor, command.Actor) || SelectedRetainedDraft?.JournalEntryId != draft.JournalEntryId) return;
+                || !SamePrincipal(_capabilities?.AuthenticatedActor, command.Actor) || SelectedRetainedDraft?.JournalEntryId != draft.JournalEntryId)
+                return;
             if (result.JournalEntry.JournalEntryId != draft.JournalEntryId || result.JournalEntry.Version < draft.Version
                 || result.JournalEntry.FundProfileId != draft.FundProfileId
                 || result.JournalEntry.LedgerBookId != draft.LedgerBookId
@@ -209,7 +227,8 @@ public sealed partial class FactorPaydownViewModel
             _postedJournal = result.PostedJournal;
             RaisePropertyChanged(nameof(CanonicalPostingText));
             await LoadApprovalStateCoreAsync(result.JournalEntry, generation, operation.Token);
-            if (generation != _generation) return;
+            if (generation != _generation)
+                return;
             if (!SamePrincipal(_capabilities?.AuthenticatedActor, command.Actor))
             {
                 ClearRetainedDraftSelection();
@@ -225,7 +244,8 @@ public sealed partial class FactorPaydownViewModel
         catch (OperationCanceledException) { if (generation == _generation) StatusText = $"{action} request cancelled. Reload authorization; retry preserves the retained command identity."; }
         catch (Exception ex)
         {
-            if (generation != _generation) return;
+            if (generation != _generation)
+                return;
             InvalidateApprovalState();
             StatusText = $"{action} outcome requires review: {ex.Message}. Reload authorization before retrying the same command.";
         }

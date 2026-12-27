@@ -4,6 +4,7 @@ using System.Text.Json;
 using Meridian.Contracts.Integrations;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using static Meridian.Application.Integrations.ProviderIntegrationJsonMapping;
 using Meridian.Contracts.Integrity;
 
 namespace Meridian.Application.Integrations;
@@ -488,73 +489,4 @@ public sealed class ProviderIntegrationSyncOrchestrationService
         return $"run-due-{Sha256Digest.ComputeUtf8(input)[..24]}";
     }
 
-    private static IReadOnlyList<JsonElement> ExtractRecords(JsonElement responseBody, string recordsPath)
-    {
-        if (string.IsNullOrWhiteSpace(recordsPath) ||
-            StringComparer.Ordinal.Equals(recordsPath.Trim(), "$"))
-        {
-            if (responseBody.ValueKind == JsonValueKind.Array)
-            {
-                return responseBody.EnumerateArray().Select(record => record.Clone()).ToArray();
-            }
-
-            return responseBody.ValueKind == JsonValueKind.Object ? [responseBody.Clone()] : [];
-        }
-
-        var current = responseBody;
-        foreach (var part in NormalizeSourcePath(recordsPath).Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (current.ValueKind != JsonValueKind.Object ||
-                !current.TryGetProperty(part, out current))
-            {
-                return [];
-            }
-        }
-
-        if (current.ValueKind == JsonValueKind.Array)
-        {
-            return current.EnumerateArray().Select(record => record.Clone()).ToArray();
-        }
-
-        return current.ValueKind == JsonValueKind.Object ? [current.Clone()] : [];
-    }
-
-    private static string? ReadJsonString(JsonElement root, string sourcePath)
-    {
-        var current = root;
-        foreach (var part in NormalizeSourcePath(sourcePath).Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (current.ValueKind != JsonValueKind.Object ||
-                !current.TryGetProperty(part, out current))
-            {
-                return null;
-            }
-        }
-
-        return current.ValueKind switch
-        {
-            JsonValueKind.String => current.GetString(),
-            JsonValueKind.Number => current.GetRawText(),
-            JsonValueKind.True => bool.TrueString,
-            JsonValueKind.False => bool.FalseString,
-            _ => null
-        };
-    }
-
-    private static string NormalizeSourcePath(string sourcePath)
-    {
-        var normalized = sourcePath.Trim();
-        if (normalized.StartsWith("$.", StringComparison.Ordinal))
-        {
-            normalized = normalized[2..];
-        }
-
-        if (normalized.StartsWith("$['", StringComparison.Ordinal) &&
-            normalized.EndsWith("']", StringComparison.Ordinal))
-        {
-            normalized = normalized[3..^2];
-        }
-
-        return normalized;
-    }
 }

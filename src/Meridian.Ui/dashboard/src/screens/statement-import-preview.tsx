@@ -1,3 +1,4 @@
+import { formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -7,6 +8,10 @@ import {
   statementIssueBadgeVariant
 } from "@/screens/statement-import-panel.view-model";
 import type { StatementImportPreview } from "@/types";
+import { usesTrackedCaps } from "@/design-system/label-case";
+import { formatMoney } from "@/lib/format";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { FinancialValue } from "@/components/meridian/financial-value";
 
 export interface StatementImportPreviewDetailsProps {
   onSelectKind: (kind: string) => void;
@@ -37,6 +42,7 @@ export function StatementImportPreviewDetails({
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
+        {preview.bankStatement && <BankPreview summary={preview.bankStatement} />}
         <StatementEvidenceSummary preview={preview} />
         <StatementColumnMappingTable preview={preview} />
         <StatementKindSummarySection
@@ -44,10 +50,71 @@ export function StatementImportPreviewDetails({
           selectedKind={selectedKindSummary?.kind ?? null}
           onSelectKind={onSelectKind}
         />
+        {!preview.rows?.length && selectedKindSummary?.sampleRecords.map((record, index) =>
+          <StatementJournalPreview key={index} record={record} />)}
         <StatementIssueList preview={preview} />
       </CardContent>
     </Card>
   );
+}
+
+export function StatementJournalPreview({ record }: {
+  record: StatementImportPreview["kindSummaries"][number]["sampleRecords"][number];
+}) {
+  const draft = record.journalPreview;
+  if (!draft) return null;
+  const cash = draft.cash;
+  const rows = [...draft.components, cash].map(part => ({
+    part,
+    line: draft.journalLines.find(item => (item.economicComponentId ?? "cash") === part.componentId)
+  }));
+  return (
+    <section aria-label="Journal preview" className="space-y-2 rounded-md border p-3 text-sm">
+      <h3 className="font-semibold">{record.account} · {cash.sourceTransactionId} · Revision {cash.sourceRevision}</h3>
+      <p>{record.tradeDate} · {record.symbol} · {record.activityType} · Proposed {draft.classification} · {draft.ruleId}</p>
+      {draft.reviewReason && <p role="alert">Review required · {draft.reviewReason}</p>}
+      <DenseDataTable
+        ariaLabel="Source measurements and proposed journal lines"
+        caption="Source measurements and proposed journal lines"
+        emptyText="No source measurements"
+        maxVisibleRows={null}
+        rows={rows}
+        getRowId={row => row.part.componentId}
+        columns={[
+          { id: "sourceField", label: "Source field", rowHeader: true, className: "font-mono", render: ({ part }) => part.sourceField },
+          { id: "component", label: "Component", render: ({ part }) => part.componentId.replace("component.", "") },
+          { id: "sourceAmount", label: "Source amount", render: ({ part }) => part.amount == null ? "Missing" : `${part.amount} ${part.currency ?? ""}` },
+          { id: "account", label: "Account", render: ({ line }) => line?.accountPath },
+          { id: "debit", label: "Debit", render: ({ line }) => line?.side === "Debit" && line.amount },
+          { id: "credit", label: "Credit", render: ({ line }) => line?.side === "Credit" && line.amount }
+        ]}
+      />
+      <p>Remaining cash difference · {draft.remainingCashDifference == null
+        ? VALUE_STATE_LABELS.unavailable : `${draft.remainingCashDifference} ${cash.currency}`}</p>
+    </section>
+  );
+}
+
+function BankPreview({ summary: s }: { summary: NonNullable<StatementImportPreview["bankStatement"]> }) {
+  const amounts = [["Inflows", s.inflows], ["Outflows", s.outflows], ["Closing balance", s.closingBalance]] as const;
+  return <section aria-label="Bank statement totals" className="space-y-2 rounded-md border p-3 tabular-nums">
+    <h3 className="font-semibold">Bank statement · {s.statementDate ?? VALUE_STATE_LABELS.unavailable} · Revision {s.revision}</h3>
+    <p className="text-sm">{s.profileId} · Mapping version {s.profileVersion}</p>
+    <p className="text-sm">Received {s.received} · Accepted {s.accepted} · Duplicate {s.duplicates} · Rejected {s.rejected}</p>
+    <dl className="grid gap-3 md:grid-cols-3">
+      {amounts.map(([title, amount]) => <div key={title}>
+        <dt className="text-sm text-muted-foreground">{title}</dt>
+        <dd>{amount == null ? VALUE_STATE_LABELS.unavailable : <FinancialValue value={amount} currency={s.currency ?? undefined}
+          condition="provisional" reason="Totals cover unique, valid bank rows before review." decimals={6} inspectionLabel={title} />}</dd>
+      </div>)}
+    </dl>
+    {s.driftDetected && <p role="alert">The bank changed its columns. Verify each mapping before committing.</p>}
+    <details className="text-sm"><summary>Source and mapping evidence</summary>
+      <p className="break-all">File · {s.sourceDigest}</p>
+      <p className="break-all">Profile · {s.profileDigest}</p>
+      <p className="break-all">Normalized rows · {s.normalizedDigest}</p>
+    </details>
+  </section>;
 }
 
 function StatementEvidenceSummary({ preview }: { preview: StatementImportPreview }) {
@@ -90,11 +157,11 @@ function StatementEvidenceSummary({ preview }: { preview: StatementImportPreview
 }
 
 function EvidenceMetric({ label, value }: { label: string; value: string }) {
-  return <div><p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{label}</p><p className="mt-1 font-mono">{value}</p></div>;
+  return <div><p className={cn("text-xs text-muted-foreground", usesTrackedCaps(label) && "type-label--caps")}>{label}</p><p className="mt-1 font-mono">{value}</p></div>;
 }
 
 function formatAmount(value: number | null, currency: string) {
-  return value == null ? "Not reported" : new Intl.NumberFormat(undefined, { style: "currency", currency }).format(value);
+  return formatMoney(value, { currency, fallback: "Not reported" });
 }
 
 function StatementColumnMappingTable({ preview }: { preview: StatementImportPreview }) {
@@ -104,32 +171,27 @@ function StatementColumnMappingTable({ preview }: { preview: StatementImportPrev
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-xs" aria-label="Statement column mappings">
-        <caption className="sr-only">Detected statement columns mapped onto canonical Meridian fields</caption>
-        <thead>
-          <tr className="border-b border-border text-left font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-            <th scope="col" className="px-2 py-1.5">Source column</th>
-            <th scope="col" className="px-2 py-1.5">Canonical field</th>
-            <th scope="col" className="px-2 py-1.5">Confidence</th>
-          </tr>
-        </thead>
-        <tbody>
-          {preview.columnMappings.map((mapping) => (
-            <tr key={mapping.sourceColumn} className="border-b border-border/60">
-              <td className="px-2 py-1.5 font-mono">{mapping.sourceColumn}</td>
-              <td className="px-2 py-1.5 font-mono">{mapping.canonicalField ?? "—"}</td>
-              <td className="px-2 py-1.5">
+      <DenseDataTable
+          columns={[
+            { id: "column-1", label: "Source column", className: "px-2 py-1.5 font-mono", render: (mapping) => <>{mapping.sourceColumn}</> },
+            { id: "column-2", label: "Canonical field", className: "px-2 py-1.5 font-mono", render: (mapping) => <>{mapping.canonicalField ?? VALUE_STATE_LABELS.unavailable}</> },
+            { id: "column-3", label: "Confidence", className: "px-2 py-1.5", render: (mapping) => <>
                 <Badge
                   variant={statementColumnConfidenceBadgeVariant(mapping.confidence)}
-                  title={`${mapping.rationale} (score ${mapping.score.toFixed(2)})`}
+                  title={`${mapping.rationale} (score ${formatNumber(mapping.score, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
                 >
                   {mapping.confidence}
                 </Badge>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              </> }
+          ]}
+          rows={preview.columnMappings}
+          getRowId={(mapping) => String(mapping.sourceColumn)}
+          getRowClassName={() => "border-b border-border/60"}
+          ariaLabel={"Statement column mappings"}
+          tableClassName={"w-full border-collapse text-xs"}
+          emptyText={"No records."}
+          maxVisibleRows={null}
+        />
     </div>
   );
 }
@@ -156,7 +218,7 @@ function StatementKindSummarySection({
             type="button"
             aria-pressed={summary.kind === selected?.kind}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em]",
+              "inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-1 font-mono text-xs font-semibold uppercase tracking-[0.14em]",
               "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
               summary.kind === selected?.kind
                 ? "border-primary bg-primary/15 text-primary"
@@ -171,37 +233,23 @@ function StatementKindSummarySection({
         ))}
       </div>
       {selected && selected.sampleRecords.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs" aria-label={`Sample ${selected.kind} records`}>
-            <caption className="sr-only">Sample records parsed for the {selected.kind} kind</caption>
-            <thead>
-              <tr className="border-b border-border text-left font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                <th scope="col" className="px-2 py-1.5">Account</th>
-                <th scope="col" className="px-2 py-1.5">Symbol</th>
-                <th scope="col" className="px-2 py-1.5">Activity</th>
-                <th scope="col" className="px-2 py-1.5">Trade date</th>
-                <th scope="col" className="px-2 py-1.5 text-right">Quantity</th>
-                <th scope="col" className="px-2 py-1.5 text-right">Price</th>
-                <th scope="col" className="px-2 py-1.5 text-right">Cash</th>
-              </tr>
-            </thead>
-            <tbody>
-              {selected.sampleRecords.map((record, index) => (
-                <tr key={`${record.externalTransactionId ?? record.symbol}-${index}`} className="border-b border-border/60">
-                  <td className="px-2 py-1.5 font-mono">{record.account}</td>
-                  <td className="px-2 py-1.5 font-mono">{record.symbol}</td>
-                  <td className="px-2 py-1.5" title={record.providerActivityCode ?? undefined}>
-                    {record.activitySubtype ?? record.activityType}
-                  </td>
-                  <td className="px-2 py-1.5 font-mono">{record.tradeDate}</td>
-                  <td className="px-2 py-1.5 text-right font-mono">{record.quantity}</td>
-                  <td className="px-2 py-1.5 text-right font-mono">{record.price}</td>
-                  <td className="px-2 py-1.5 text-right font-mono">{record.cashAmount}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DenseDataTable
+          ariaLabel={`Sample ${selected.kind} records`}
+          caption={`Sample records parsed for the ${selected.kind} kind`}
+          emptyText="No sample records"
+          maxVisibleRows={null}
+          rows={selected.sampleRecords.map((record, index) => ({ record, index }))}
+          getRowId={({ record, index }) => `${record.externalTransactionId ?? record.symbol}-${index}`}
+          columns={[
+            { id: "account", label: "Account", className: "font-mono", render: ({ record }) => record.account },
+            { id: "symbol", label: "Symbol", className: "font-mono", render: ({ record }) => record.symbol },
+            { id: "activity", label: "Activity", render: ({ record }) => <span title={record.providerActivityCode ?? undefined}>{record.activitySubtype ?? record.activityType}</span> },
+            { id: "tradeDate", label: "Trade date", className: "font-mono", render: ({ record }) => record.tradeDate },
+            { id: "quantity", label: "Quantity", numeric: true, className: "font-mono", render: ({ record }) => record.quantity },
+            { id: "price", label: "Price", numeric: true, className: "font-mono", render: ({ record }) => record.price },
+            { id: "cash", label: "Cash", numeric: true, className: "font-mono", render: ({ record }) => record.cashAmount }
+          ]}
+        />
       ) : null}
     </div>
   );
@@ -220,7 +268,7 @@ function StatementIssueList({ preview }: { preview: StatementImportPreview }) {
           className="flex flex-wrap items-center gap-2 rounded-[2px] border border-border/60 bg-card px-2 py-1.5 text-xs"
         >
           <Badge variant={statementIssueBadgeVariant(issue.severity)}>{issue.severity}</Badge>
-          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+          <span className="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
             {issue.code}
             {issue.rowNumber !== null ? ` · row ${issue.rowNumber}` : ""}
             {issue.field ? ` · ${issue.field}` : ""}

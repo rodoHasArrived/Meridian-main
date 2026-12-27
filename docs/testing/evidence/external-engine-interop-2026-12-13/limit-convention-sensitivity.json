@@ -1,0 +1,305 @@
+{
+  "schema": "meridian.limit-convention-sensitivity/v1",
+  "provenance": "external-simulation-observation",
+  "scenarioId": "synthetic.time-in-force-ladder",
+  "scenarioContentHash": "3c9353ca68fa977a952585aa4861d3523cda5e7374c74d56a7578ad321a80933",
+  "marketFillConvention": "next-bar-open-close-midpoint",
+  "outcomes": [
+    {
+      "limitFillConvention": "next-bar-trade-through-gap-at-open",
+      "status": "Completed",
+      "resultContentHash": "be6b453bbaa4f0e09b8189d73158e8d477c5cbb77b8170dc18a3c203f4c1d42b",
+      "fills": [
+        {
+          "submittedBarIndex": 0,
+          "orderType": "market",
+          "limitPrice": null,
+          "stopPrice": null,
+          "timeInForce": null,
+          "side": "buy",
+          "quantity": "300",
+          "price": "100.8",
+          "fee": "3",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "stopmarket",
+          "limitPrice": null,
+          "stopPrice": "101.2",
+          "timeInForce": "day",
+          "side": "buy",
+          "quantity": "100",
+          "price": "101.2",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "100.6",
+          "stopPrice": null,
+          "timeInForce": "ioc",
+          "side": "buy",
+          "quantity": "100",
+          "price": "100.6",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "100.8",
+          "stopPrice": null,
+          "timeInForce": "ioc",
+          "side": "sell",
+          "quantity": "100",
+          "price": "100.8",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        }
+      ],
+      "endingCash": {
+        "USD": "59654"
+      },
+      "warnings": [
+        "Limit buy at bar 0 (99.8) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "Limit sell at bar 0 (101.5) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "StopMarket sell at bar 0 (stop 99.5) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "Limit buy at bar 0 (99.5) is immediate-or-cancel, does not fill on bar 1 under next-bar-trade-through-gap-at-open, and is cancelled."
+      ]
+    },
+    {
+      "limitFillConvention": "next-bar-open-at-or-through-else-trade-through",
+      "status": "Completed",
+      "resultContentHash": "be6b453bbaa4f0e09b8189d73158e8d477c5cbb77b8170dc18a3c203f4c1d42b",
+      "fills": [
+        {
+          "submittedBarIndex": 0,
+          "orderType": "market",
+          "limitPrice": null,
+          "stopPrice": null,
+          "timeInForce": null,
+          "side": "buy",
+          "quantity": "300",
+          "price": "100.8",
+          "fee": "3",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "stopmarket",
+          "limitPrice": null,
+          "stopPrice": "101.2",
+          "timeInForce": "day",
+          "side": "buy",
+          "quantity": "100",
+          "price": "101.2",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "100.6",
+          "stopPrice": null,
+          "timeInForce": "ioc",
+          "side": "buy",
+          "quantity": "100",
+          "price": "100.6",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "100.8",
+          "stopPrice": null,
+          "timeInForce": "ioc",
+          "side": "sell",
+          "quantity": "100",
+          "price": "100.8",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        }
+      ],
+      "endingCash": {
+        "USD": "59654"
+      },
+      "warnings": [
+        "Limit buy at bar 0 (99.8) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "Limit sell at bar 0 (101.5) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "StopMarket sell at bar 0 (stop 99.5) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "Limit buy at bar 0 (99.5) is immediate-or-cancel, does not fill on bar 1 under next-bar-open-at-or-through-else-trade-through, and is cancelled."
+      ]
+    },
+    {
+      "limitFillConvention": "next-bar-touch-at-limit",
+      "status": "Completed",
+      "resultContentHash": "c287c92e2fe84381b987d167804f879a6bea74eb4f955c287eeca7ecd8c263e2",
+      "fills": [
+        {
+          "submittedBarIndex": 0,
+          "orderType": "market",
+          "limitPrice": null,
+          "stopPrice": null,
+          "timeInForce": null,
+          "side": "buy",
+          "quantity": "300",
+          "price": "100.8",
+          "fee": "3",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "99.8",
+          "stopPrice": null,
+          "timeInForce": "day",
+          "side": "buy",
+          "quantity": "100",
+          "price": "99.8",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "stopmarket",
+          "limitPrice": null,
+          "stopPrice": "101.2",
+          "timeInForce": "day",
+          "side": "buy",
+          "quantity": "100",
+          "price": "101.2",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "100.6",
+          "stopPrice": null,
+          "timeInForce": "ioc",
+          "side": "buy",
+          "quantity": "100",
+          "price": "100.6",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "100.8",
+          "stopPrice": null,
+          "timeInForce": "ioc",
+          "side": "sell",
+          "quantity": "100",
+          "price": "100.8",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        }
+      ],
+      "endingCash": {
+        "USD": "49673"
+      },
+      "warnings": [
+        "Limit sell at bar 0 (101.5) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "StopMarket sell at bar 0 (stop 99.5) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "Limit buy at bar 0 (99.5) is immediate-or-cancel, does not fill on bar 1 under next-bar-touch-at-limit, and is cancelled."
+      ]
+    },
+    {
+      "limitFillConvention": "submission-close-if-marketable-else-touch-at-limit",
+      "status": "Completed",
+      "resultContentHash": "c287c92e2fe84381b987d167804f879a6bea74eb4f955c287eeca7ecd8c263e2",
+      "fills": [
+        {
+          "submittedBarIndex": 0,
+          "orderType": "market",
+          "limitPrice": null,
+          "stopPrice": null,
+          "timeInForce": null,
+          "side": "buy",
+          "quantity": "300",
+          "price": "100.8",
+          "fee": "3",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "99.8",
+          "stopPrice": null,
+          "timeInForce": "day",
+          "side": "buy",
+          "quantity": "100",
+          "price": "99.8",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "stopmarket",
+          "limitPrice": null,
+          "stopPrice": "101.2",
+          "timeInForce": "day",
+          "side": "buy",
+          "quantity": "100",
+          "price": "101.2",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "100.6",
+          "stopPrice": null,
+          "timeInForce": "ioc",
+          "side": "buy",
+          "quantity": "100",
+          "price": "100.6",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        },
+        {
+          "submittedBarIndex": 0,
+          "orderType": "limit",
+          "limitPrice": "100.8",
+          "stopPrice": null,
+          "timeInForce": "ioc",
+          "side": "sell",
+          "quantity": "100",
+          "price": "100.8",
+          "fee": "1",
+          "feeCurrency": "USD",
+          "eventTimeUtc": "2026-02-03T21:00:00.0000000\u002B00:00"
+        }
+      ],
+      "endingCash": {
+        "USD": "49673"
+      },
+      "warnings": [
+        "Limit sell at bar 0 (101.5) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "StopMarket sell at bar 0 (stop 99.5) is a day order that expired after bar 1 under day-expires-at-first-session-close-after-submission and does not fill.",
+        "Limit buy at bar 0 (99.5) is immediate-or-cancel, does not fill on bar 1 under submission-close-if-marketable-else-touch-at-limit, and is cancelled."
+      ]
+    }
+  ]
+}

@@ -19,7 +19,7 @@ requirements for every customer.
 
 Strategy formulation, order management, and governed execution are explicit objectives alongside
 financial operations. The [strategy, order, and execution dictionary](../../domain/strategy-order-execution.md)
-owns their business meanings. The [expanded-objective tracker](../../product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives)
+owns their business meanings. The [expanded-objective tracker](../../product/history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives)
 owns remaining work; a scope decision is not implementation, acceptance, or live authority.
 
 ## Meridian Evidence Rules
@@ -27,6 +27,7 @@ owns remaining work; a scope decision is not implementation, acceptance, or live
 - Meridian should prove operational records, not just display them.
 - Source evidence must retain enough identity to reconstruct origin, receipt time, source hash or version, provider/file/API context, and review state.
 - Normalized records must remain traceable back to source evidence and mapping or extraction version.
+- For [designer replay](../../architecture/strategy-builder-integration.md#executable-rules), distinguish the document revision from dataset selection, and submissions from confirmed fills.
 - Strategy runs retain exact definition and input versions, parameters, data and runtime assumptions, mode, results, and applicable account scope; dependent promotion review binds those same operands.
 - Orders retain their operator or strategy origin, authenticated account authority, pre-trade evidence, durable command identity, and broker observations. Submission, amendment, or cancellation intent cannot stand in for confirmed broker state.
 - Uncertain dispatches, replacements, and partial fills remain explicit and recoverable. Duplicate or out-of-order reports cannot duplicate portfolio or accounting effects; recovery reconciles retained outcomes before new dispatch.
@@ -80,3 +81,5 @@ and retained fund/book/period scope; names, symbols, and general navigation link
 - Are browser and WPF surfaces using shared identifiers, status definitions, read models, and endpoint contracts?
 - Are strategy versions, order intents, broker observations, and financial posting authority distinct and joined by exact evidence identities?
 - Does any model-generated suggestion remain a reviewed draft, while approved deterministic execution preserves its separate authority and control gates?
+
+For hypothetical comparisons see [offline economic scenarios](../../operators/economic-scenarios.md). Keep supplied evidence distinct from observed transactions and governed authority.

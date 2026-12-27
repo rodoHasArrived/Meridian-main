@@ -70,6 +70,16 @@ public sealed partial class IBBrokerageGateway
         }
     }
 
+    public string? VerifiedDispatchAccountId => _verifiedAccounts is { Count: 1 } accounts && IsConnected &&
+        TryGetVerifiedEnvironment(accounts, out _) ? accounts.Single() : null;
+
+    /// <summary>
+    /// True only when every account IB reported for the connected session is a DU paper account. The
+    /// configured paper setting can refuse the claim, but never makes it.
+    /// </summary>
+    public bool IsVerifiedPaperSession => IsConnected &&
+        TryGetVerifiedEnvironment(_verifiedAccounts, out var environment) && environment == "paper";
+
     private bool TryGetVerifiedEnvironment(IReadOnlySet<string> accounts, out string environment)
     {
         environment = string.Empty;
@@ -263,7 +273,7 @@ public sealed partial class IBBrokerageGateway
         // completed order as working, so evidence that advanced past the row stays unresolved
         // until the next snapshot describes the order consistently.
         if (latest is not null && (latest.FilledQuantity != order.FilledQuantity
-            || IsTerminalOrderStatus(latest.OrderStatus) != IsTerminalOrderStatus(order.Status)))
+            || OrderStatusFacts.IsTerminal(latest.OrderStatus) != OrderStatusFacts.IsTerminal(order.Status)))
             return Current(null);
         var filled = Math.Max(order.FilledQuantity, latest?.FilledQuantity ?? 0m);
         var fillPrice = latest?.FillPrice;

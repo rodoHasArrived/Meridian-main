@@ -113,10 +113,12 @@ public sealed class CorporateActionDividendEventProducer
             {
                 // A ticker without a security id is resolved as of the production instant, so the
                 // journal names the security that carried the ticker then.
-                var securityId = representative.SecurityId
-                    ?? (await _securityMaster
+                var resolvedByTicker = representative.SecurityId is null
+                    ? await _securityMaster
                         .GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, provider: null, ct, request.AsOf)
-                        .ConfigureAwait(false))?.SecurityId;
+                        .ConfigureAwait(false)
+                    : null;
+                var securityId = representative.SecurityId ?? resolvedByTicker?.SecurityId;
                 if (securityId is null)
                 {
                     skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -127,18 +129,37 @@ public sealed class CorporateActionDividendEventProducer
                 var actions = await _securityMaster
                     .GetCorporateActionsAsync(securityId.Value, ct)
                     .ConfigureAwait(false);
+                // The amount comes from the typed cash-distribution terms, not the wide per-event
+                // column, so every consumer reads one definition of "amount per unit".
                 var effectiveDividends = CorporateActionEffectiveStateProjector
                     .Project(actions, request.AsOf)
                     .Where(static state => !state.IsCancelled)
-                    .Where(state =>
-                        state.Effective.EventType is CorporateActionEventTypes.Dividend or CorporateActionEventTypes.SpecialDividend &&
-                        state.Effective.DividendPerShare is > 0m &&
-                        state.Effective.ExDate >= request.WindowStart &&
-                        state.Effective.ExDate <= request.WindowEnd);
+                    .Select(static state => (State: state, Terms: CorporateActionTerms.From(state.Effective) as CashDistributionCorporateActionTerms))
+                    .Where(candidate =>
+                        candidate.Terms is { EventType: CorporateActionEventTypes.Dividend or CorporateActionEventTypes.SpecialDividend, PositiveAmountPerUnit: not null } &&
+                        candidate.State.Effective.ExDate >= request.WindowStart &&
+                        candidate.State.Effective.ExDate <= request.WindowEnd)
+                    .ToArray();
+                if (effectiveDividends.Length == 0)
+                    continue;
 
-                foreach (var effectiveState in effectiveDividends)
+                // The held quantity is unitized through the asset-class registry, so a dividend is
+                // paid on economic units and only on lots counted in shares or fund units. An
+                // ID-keyed position reads the record as of the run, like a ticker-resolved one, so a
+                // later reclassification cannot change how a historical dividend is unitized.
+                var security = resolvedByTicker
+                    ?? await _securityMaster.GetByIdAsOfAsync(securityId.Value, request.AsOf, ct).ConfigureAwait(false);
+                if (security is null)
+                {
+                    skipped.Add(new AutomatedJournalEventProductionSkip(
+                        symbol, "The Security Master record is unavailable, so the held quantity cannot be unitized."));
+                    continue;
+                }
+
+                foreach (var (effectiveState, terms) in effectiveDividends)
                 {
                     var dividend = effectiveState.Effective;
+                    var amountPerUnit = terms!.PositiveAmountPerUnit!.Value;
                     var exDateEndUtc = new DateTimeOffset(dividend.ExDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
                     var minimumAsOfUtc = exDateEndUtc.AddDays(-request.MaximumPositionAgeDays);
                     var datedSamples = positionGroup
@@ -188,8 +209,24 @@ public sealed class CorporateActionDividendEventProducer
                     }
 
                     var currencySuffix = dividend.Currency is null ? "" : " " + dividend.Currency;
-                    var amount = decimal.Round(
-                        position.Quantity * dividend.DividendPerShare!.Value, 2, MidpointRounding.AwayFromZero);
+                    if (!LotQuantity.TryFor(security.AssetClass, position.Quantity, security.AssetSpecificTerms, out var holding, out var unitError))
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(symbol, unitError));
+                        continue;
+                    }
+
+                    if (terms.GrossAmountFor(holding) is not { } grossAmount)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"Corporate action {dividend.CorpActId:N} pays per unit, but {security.AssetClass} lots are measured in {holding.UnitKind}, which has no per-unit reading.")));
+                        continue;
+                    }
+
+                    // Round to the dividend currency's minor unit (verified equal to the scope
+                    // currency above): a JPY dividend is posted in whole yen, a KWD one in fils.
+                    var amount = RoundCurrency(grossAmount, expectedCurrency);
                     if (amount <= 0m)
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -228,7 +265,7 @@ public sealed class CorporateActionDividendEventProducer
                         new DateTimeOffset(dividend.ExDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
                         FinancialAccountId: position.FinancialAccountId,
                         Description: FormattableString.Invariant(
-                            $"Dividend declared for {symbol}: {position.Quantity} × {dividend.DividendPerShare.Value}{currencySuffix} (ex {dividend.ExDate:yyyy-MM-dd})"),
+                            $"Dividend declared for {symbol}: {holding.EconomicUnits} × {amountPerUnit}{currencySuffix} (ex {dividend.ExDate:yyyy-MM-dd})"),
                         SecurityId: securityId,
                         SourceEventId: dividend.CorpActId.ToString("N"),
                         EffectiveDate: dividend.ExDate,
@@ -239,8 +276,7 @@ public sealed class CorporateActionDividendEventProducer
                     if (request.WithholdingTaxRate <= 0m)
                         continue;
 
-                    var withholding = decimal.Round(
-                        amount * request.WithholdingTaxRate, 2, MidpointRounding.AwayFromZero);
+                    var withholding = RoundCurrency(amount * request.WithholdingTaxRate, expectedCurrency);
                     if (withholding <= 0m)
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -251,7 +287,7 @@ public sealed class CorporateActionDividendEventProducer
                     }
 
                     var withholdingIdempotencyKey = FormattableString.Invariant(
-                        $"corp-act-dividend-wht|{dividend.CorpActId:N}|{position.FinancialAccountId ?? "-"}");
+                        $"{AutomatedJournalEvent.DividendWithholdingAccrualKeyPrefix}{dividend.CorpActId:N}|{position.FinancialAccountId ?? "-"}");
                     events.Add(new AutomatedJournalEvent(
                         AutomatedJournalEventKind.WithholdingTaxAccrued,
                         symbol,
@@ -315,7 +351,7 @@ public sealed class CorporateActionDividendEventProducer
         else
             confidence += 0.05m;
 
-        if (action.DividendPerShare is > 0m)
+        if (CorporateActionTerms.From(action) is CashDistributionCorporateActionTerms { PositiveAmountPerUnit: not null })
             confidence += 0.10m;
 
         confidence = Math.Min(1m, confidence);
@@ -349,7 +385,7 @@ public sealed class CorporateActionDividendEventProducer
 /// Request to produce period fee accruals from fund fee terms. Amount conventions match
 /// <see cref="PartnershipInvestorAccountingProjector"/>: the management fee is the period
 /// rate applied to beginning NAV; the performance fee applies to the high-water-mark
-/// excess net of the management fee.
+/// excess net of the management fee. Both round to the minor unit of <paramref name="Currency"/>.
 /// </summary>
 public sealed record FeeScheduleAccrualRequest(
     string FundId,
@@ -359,7 +395,8 @@ public sealed record FeeScheduleAccrualRequest(
     decimal EndingNavBeforeFees,
     decimal HighWaterMark,
     decimal ManagementFeeRate,
-    decimal PerformanceFeeRate);
+    decimal PerformanceFeeRate,
+    string Currency);
 
 /// <summary>
 /// Produces <see cref="AutomatedJournalEventKind.ManagementFeeAccrued"/> and
@@ -375,6 +412,8 @@ public sealed class FeeScheduleAccrualEventProducer
             throw new ArgumentException("Fund identifier is required.", nameof(request));
         if (string.IsNullOrWhiteSpace(request.PeriodId))
             throw new ArgumentException("Period identifier is required.", nameof(request));
+        if (string.IsNullOrWhiteSpace(request.Currency))
+            throw new ArgumentException("Currency is required.", nameof(request));
         if (request.BeginningNav < 0m || request.EndingNavBeforeFees < 0m || request.HighWaterMark < 0m)
             throw new ArgumentOutOfRangeException(nameof(request), "NAV figures cannot be negative.");
         if (request.ManagementFeeRate is < 0m or > 1m)
@@ -385,9 +424,9 @@ public sealed class FeeScheduleAccrualEventProducer
         var fundId = request.FundId.Trim();
         var periodId = request.PeriodId.Trim();
         var effectiveDate = DateOnly.FromDateTime(request.AsOf.UtcDateTime);
-        var managementFee = RoundCurrency(request.BeginningNav * request.ManagementFeeRate);
+        var managementFee = RoundCurrency(request.BeginningNav * request.ManagementFeeRate, request.Currency);
         var incentiveBase = Math.Max(0m, request.EndingNavBeforeFees - request.HighWaterMark - managementFee);
-        var performanceFee = RoundCurrency(incentiveBase * request.PerformanceFeeRate);
+        var performanceFee = RoundCurrency(incentiveBase * request.PerformanceFeeRate, request.Currency);
 
         var events = new List<AutomatedJournalEvent>(2);
         if (managementFee > 0m)

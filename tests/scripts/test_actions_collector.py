@@ -22,6 +22,7 @@ END = "2026-09-28T00:00:03Z"
 
 def run(number=1, **overrides):
     return dict(dict(id=number, name="CI", head_sha=HEAD, head_branch="feature", event="pull_request",
+                     head_repository=dict(id=42),
                      run_attempt=1, status="completed", conclusion="success", created_at=START,
                      referenced_workflows=[dict(sha=MERGE, ref="refs/pull/7/merge")],
                      pull_requests=[dict(number=7, base=dict(sha=BASE), head=dict(sha=HEAD))]), **overrides)
@@ -78,6 +79,85 @@ class ActionsCollectorTests(unittest.TestCase):
         self.assertEqual(15368, result["workflow_runs"][0]["jobs"][0]["check_app_id"])
         self.assertEqual("current_only", result["requiredCheckConfiguration"]["provenance"])
         self.assertEqual(1, sum("/check-runs?" in url for url in api.requests))
+
+    def test_final_retry_check_batches_runs(self):
+        routes = self.fixture()
+        window = PREFIX + f"/actions/runs?created={START}..{END}&per_page=100&page=1"
+        for number in range(2, 11):
+            extra = run(number)
+            routes[window]["workflow_runs"].append(extra)
+            routes[PREFIX + f"/actions/runs/{number}"] = extra
+            routes[PREFIX + f"/actions/runs/{number}/attempts/1"] = extra
+            jobs_path = "/attempts/1/jobs?per_page=100&page=1"
+            routes[PREFIX + f"/actions/runs/{number}" + jobs_path] = routes[PREFIX + "/actions/runs/1" + jobs_path]
+        routes[window]["total_count"] = 10
+        result, api = self.collect(routes)
+        self.assertTrue(result["collection"]["complete"], result["collection"]["errors"])
+        self.assertEqual(10, len(result["workflow_runs"]))
+        self.assertEqual(2, sum("/actions/runs?created=" in path for path in api.requests))
+        for number in range(1, 11):
+            endpoint = PREFIX + f"/actions/runs/{number}"
+            self.assertNotIn(endpoint, api.requests)
+            self.assertEqual(1, api.requests.count(endpoint + "/attempts/1"))
+            self.assertEqual(1, api.requests.count(endpoint + jobs_path))
+
+    def test_completed_inventory_and_refreshed_run_export_the_same_attempts(self):
+        expected, api = self.collect(self.fixture(attempts=3))
+        endpoint = PREFIX + "/actions/runs/1"
+        self.assertNotIn(endpoint, api.requests)
+        for changes in (dict(status="in_progress"), dict(conclusion=None), dict(head_sha=None),
+                        dict(head_branch=None), dict(head_repository=None)):
+            with self.subTest(changes=changes):
+                routes = self.fixture(attempts=3)
+                window = PREFIX + f"/actions/runs?created={START}..{END}&per_page=100&page=1"
+                routes[window]["workflow_runs"] = [run(run_attempt=3, **changes)]
+                result, api = self.collect(routes)
+                self.assertEqual(1, api.requests.count(endpoint))
+                self.assertTrue(result["collection"]["complete"], result["collection"]["errors"])
+                self.assertEqual(expected["workflow_runs"], result["workflow_runs"])
+
+    def test_conflicting_attempt_identity_cannot_supply_a_success(self):
+        for changes in (dict(id=2), dict(id=True), dict(head_sha=BASE), dict(event="push"),
+                        dict(run_attempt=True), None):
+            with self.subTest(changes=changes):
+                routes = self.fixture()
+                endpoint = PREFIX + "/actions/runs/1/attempts/1"
+                routes[endpoint] = run(**changes) if changes is not None else None
+                result, _ = self.collect(routes)
+                self.assertFalse(result["collection"]["runDataComplete"])
+                self.assertFalse(result["workflow_runs"][0]["collectionComplete"])
+                self.assertIsNone(result["workflow_runs"][0]["conclusion"])
+
+    def test_final_inventory_change_or_read_failure_keeps_evidence_but_rejects_snapshot(self):
+        for final in ([run(run_attempt=2)], [], [run(), run(2)], [dict(run_attempt=1)],
+                      [run(number=[])], [run(run_attempt=True)], None):
+            with self.subTest(final=final):
+                class ChangingAPI(FakeAPI):
+                    def get(self, endpoint):
+                        if "/actions/runs?created=" in endpoint and endpoint in self.requests:
+                            if final is None:
+                                raise collector.CollectionError("Final inventory unavailable")
+                            return dict(total_count=len(final), workflow_runs=final)
+                        return super().get(endpoint)
+
+                export = collector.Collector(ChangingAPI(self.fixture()), "acme/repo",
+                                             collector.timestamp(START), collector.timestamp(END))
+                result = export.collect()
+                self.assertFalse(result["collection"]["runDataComplete"])
+                self.assertFalse(result["collection"]["complete"])
+                self.assertEqual(1, len(result["workflow_runs"]))
+
+    def test_initially_empty_window_gaining_a_run_is_incomplete(self):
+        class DelayedRunAPI(FakeAPI):
+            def get(self, endpoint):
+                first_listing = "/actions/runs?created=" in endpoint and endpoint not in self.requests
+                response = super().get(endpoint)
+                return dict(total_count=0, workflow_runs=[]) if first_listing else response
+
+        api = DelayedRunAPI(self.fixture())
+        result = collector.Collector(api, "acme/repo", collector.timestamp(START), collector.timestamp(END)).collect()
+        self.assertFalse(result["collection"]["runDataComplete"])
+        self.assertEqual([], result["workflow_runs"])
 
     def test_workflows_runs_and_jobs_are_paginated(self):
         routes = self.fixture()
@@ -279,7 +359,7 @@ class ActionsCollectorTests(unittest.TestCase):
 
     def test_checkout_saved_log_digest_is_checked_against_actual_bytes(self):
         routes, evidence = self.checkout_fixture()
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             log_path = Path(directory) / "checkout.log"
             log_path.write_text(routes[PREFIX + "/actions/jobs/88/logs"], encoding="utf-8")
             evidence["logPath"] = str(log_path)

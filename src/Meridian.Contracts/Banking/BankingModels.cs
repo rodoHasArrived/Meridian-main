@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Contracts.Banking;
@@ -15,6 +16,19 @@ public enum PaymentApprovalStatus : byte
     Cancelled = 3
 }
 
+/// <summary>
+/// Which way money moves between Meridian's side and the external bank account a payment names.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PaymentDirection>))]
+public enum PaymentDirection : byte
+{
+    /// <summary>Money is pulled out of the external bank account.</summary>
+    Debit = 1,
+
+    /// <summary>Money is paid into the external bank account.</summary>
+    Credit = 2
+}
+
 /// <summary>Request body to submit a payment for approval before it is applied.</summary>
 public sealed record InitiatePaymentRequest(
     decimal Amount,
@@ -25,7 +39,43 @@ public sealed record InitiatePaymentRequest(
     /// Recognized three-letter currency code. This trailing nullable member preserves transport
     /// compatibility with older clients; banking services require it for every new intent.
     /// </summary>
-    string? Currency = null);
+    string? Currency = null,
+    /// <summary>
+    /// Ledger book the payment is released from. When set, the server confirms the book belongs to
+    /// the authenticated tenant and company and binds the intent to it, and approval then requires
+    /// the book to be the book of record (a shadow book cannot release payments).
+    /// </summary>
+    Guid? LedgerBookId = null,
+    /// <summary>
+    /// Which way the money moves. Supplied together with <paramref name="ExternalBankAccountId"/> or
+    /// not at all. A bank transfer can only be created for a payment that was approved with both.
+    /// </summary>
+    PaymentDirection? Direction = null,
+    /// <summary>
+    /// Provider account id of the linked external bank account the payment uses (for Plaid, the
+    /// item's <c>account_id</c>). Never an account or routing number.
+    /// </summary>
+    string? ExternalBankAccountId = null,
+    /// <summary>
+    /// Caller-chosen key for this one request, unique within the entity. Repeating the request with
+    /// the same key returns the payment it created, whatever has been decided since; the same key
+    /// with other details is refused. Without a key every request creates a payment.
+    /// Use a random value such as a UUID: every caller for the entity shares the same keys.
+    /// </summary>
+    string? RequestKey = null)
+{
+    /// <summary>Authenticated tenant the server bound the intent to; never read from the request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BoundTenantId { get; init; }
+
+    /// <summary>Authenticated company the server bound the intent to; never read from the request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BoundCompanyId { get; init; }
+
+    /// <summary>Authenticated operator who initiated the intent; never read from the request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BoundInitiatedBy { get; init; }
+}
 
 /// <summary>A payment that is awaiting an approval decision.</summary>
 public sealed record PendingPaymentDto(
@@ -51,7 +101,37 @@ public sealed record PendingPaymentDto(
     /// <summary>Retained explanation for the legacy currency repair.</summary>
     string? CurrencyRemediationReason = null,
     /// <summary>When the legacy currency repair was retained.</summary>
-    DateTimeOffset? CurrencyRemediatedAt = null);
+    DateTimeOffset? CurrencyRemediatedAt = null,
+    /// <summary>
+    /// Tenant, company and ledger book the intent is released from. All three are set together or
+    /// not at all; an unbound legacy intent cannot be checked against shadow-mode book status.
+    /// </summary>
+    string? TenantId = null,
+    string? CompanyId = null,
+    Guid? LedgerBookId = null,
+    /// <summary>
+    /// Operator who initiated the intent. Null for an intent retained before initiators were
+    /// recorded; approval cannot check separation for such an intent.
+    /// </summary>
+    string? InitiatedBy = null,
+    /// <summary>
+    /// The calling operator's approver-separation result, computed per request on the pending
+    /// listing from the rule approval enforces. Never persisted.
+    /// </summary>
+    PaymentApproverSeparationDto? ApproverSeparation = null,
+    /// <summary>
+    /// Which way the approved money moves. Set together with <see cref="ExternalBankAccountId"/> at
+    /// initiation and never changed afterwards. Null identifies an intent that did not state it: a
+    /// bank transfer is refused for such a payment, and the direction is never inferred.
+    /// </summary>
+    PaymentDirection? Direction = null,
+    /// <summary>Provider account id of the external bank account the approval covers.</summary>
+    string? ExternalBankAccountId = null,
+    /// <summary>The caller's key for the request that created this payment, when it sent one.</summary>
+    string? RequestKey = null);
+
+/// <summary>Whether the calling operator may approve a pending payment, and why not.</summary>
+public sealed record PaymentApproverSeparationDto(bool CanApprove, string? Reason, string Approver);
 
 /// <summary>
 /// Governed repair request for a legacy Pending payment whose currency was never retained.

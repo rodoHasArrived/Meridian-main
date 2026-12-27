@@ -140,7 +140,8 @@ Apply the decision-kernel pattern in this order.
 
 Best-fit boundaries:
 
-- `CompletenessScoreCalculator`
+- `CompletenessScoreCalculator` — done: `Calculations/Completeness.fs` holds the score, session-window, and
+  calibration rules; the C# class keeps state, locking, cleanup, and logging
 - `GapAnalyzer`
 - `SequenceErrorTracker`
 
@@ -158,7 +159,12 @@ Why first:
 Best-fit boundaries:
 
 - `ProviderTrustScoringService` in `src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs`
+  — done: `Operations/ProviderTrustScoring.fs` holds the penalties and reasons; the C# class keeps config
+  loading, tenant scoping, and health reads
 - `ProviderDegradationScorer` in `src/Meridian.DataIntegration/Monitoring/ProviderDegradationScorer.cs`
+  — done: `Operations/ProviderDegradationScoring.fs` holds component scores, weights, and the threshold
+  decision, and calibration shares its composite; the C# class keeps timers, error windows, events, and
+  explanation text
 
 Scope guidance:
 
@@ -173,7 +179,7 @@ Why second:
 
 Current state:
 
-- Promotion already has an F# seam (`BacktestToLivePromoter` via `Interop.PromotionInterop`).
+- Promotion already has an F# seam (`PromotionService` via `Interop.PromotionInterop.EvaluatePromotionPolicy`).
 
 Next boundary:
 

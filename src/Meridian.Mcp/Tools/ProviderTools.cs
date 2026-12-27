@@ -6,26 +6,17 @@ namespace Meridian.Mcp.Tools;
 [McpServerToolType]
 public sealed class ProviderTools(RepoPathService repo)
 {
-    private static readonly Dictionary<string, string> TemplateFileMap = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["streaming"] = "TemplateMarketDataClient.cs",
-        ["historical"] = "TemplateHistoricalDataProvider.cs",
-        ["symbol-search"] = "TemplateSymbolSearchProvider.cs",
-        ["symbolsearch"] = "TemplateSymbolSearchProvider.cs",
-        ["factory"] = "TemplateFactory.cs",
-        ["config"] = "TemplateConfig.cs",
-        ["constants"] = "TemplateConstants.cs",
-    };
-
     [McpServerTool(Name = "get_provider_template")]
     [Description("Get a scaffold template file for implementing a new Meridian provider. Type: streaming | historical | symbol-search | factory | config | constants")]
     public string GetProviderTemplate(
-        [Description("Provider type: streaming | historical | symbol-search | factory | config | constants")] string type)
+        [Description("Provider type: streaming | historical | symbol-search | factory | config | constants")] string type,
+        CancellationToken ct = default)
     {
-        if (!TemplateFileMap.TryGetValue(type, out var fileName))
+        ct.ThrowIfCancellationRequested();
+        if (!ProviderTemplateCatalog.TryGetFileName(type, out var fileName))
         {
             return $"Unknown provider type '{type}'.\n\n" +
-                   $"Available types: {string.Join(", ", TemplateFileMap.Keys.Where(k => !k.Contains("symbol") || k == "symbol-search").Distinct())}";
+                   $"Available types: {string.Join(", ", ProviderTemplateCatalog.Types)}";
         }
 
         var path = Path.Combine(repo.TemplatesPath, fileName);
@@ -44,7 +35,7 @@ public sealed class ProviderTools(RepoPathService repo)
 
     [McpServerTool(Name = "list_providers")]
     [Description("List all registered data providers in the Meridian codebase by scanning [DataSource] attributes. Returns provider name, type, class, and location.")]
-    public string ListProviders()
+    public string ListProviders(CancellationToken ct = default)
     {
         if (!Directory.Exists(repo.AdaptersPath))
             return $"Adapters directory not found at: {repo.AdaptersPath}";
@@ -58,6 +49,7 @@ public sealed class ProviderTools(RepoPathService repo)
 
         foreach (var file in Directory.EnumerateFiles(repo.AdaptersPath, "*.cs", SearchOption.AllDirectories))
         {
+            ct.ThrowIfCancellationRequested();
             var content = File.ReadAllText(file);
             if (!content.Contains("[DataSource("))
                 continue;
@@ -104,7 +96,10 @@ public sealed class ProviderTools(RepoPathService repo)
             if (trimmed.StartsWith("public sealed class ") || trimmed.StartsWith("public class "))
             {
                 var parts = trimmed.Split(' ');
-                return parts.Length >= 3 ? parts[2].Split('(')[0].Split(':')[0].Trim() : "Unknown";
+                var classIndex = Array.IndexOf(parts, "class");
+                return classIndex >= 0 && classIndex + 1 < parts.Length
+                    ? parts[classIndex + 1].Split('(')[0].Split(':')[0].Trim()
+                    : "Unknown";
             }
         }
         return "Unknown";

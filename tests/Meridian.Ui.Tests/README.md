@@ -14,11 +14,16 @@ dotnet test tests/Meridian.Ui.Tests
 
 - **Collections**:
   - `BoundedObservableCollection` (8 tests)
-  - `CircularBuffer` (11 tests)
 - **Services**:
+  - `UnreferencedServiceRatchetTests` (fails when only tests use a `Meridian.Ui.Services` service)
+  - `ColorPalette` (C#/XAML color parity and retained status-mapping boundaries)
   - `FormValidationRules` (4 tests)
-  - `ApiClientService` (7 tests)
-  - `BackfillService` (9 tests)
+  - `ApiClientService` and `ApiClientServiceCommandTests` (endpoint generation, redirects, replay and receipt completeness)
+  - `BackfillService` and `BackfillRecoveryTests` (temporary checkpoints, interrupted attempts and retained coverage)
+  - `DataQualityApiClientTests` and `DataQualitySourceAgreementPresentationTests` (UTC scope, acknowledgements and matching repair receipts)
+  - `DataQualityRefreshCoordinatorTests` (interrupted startup and refresh cancellation across sessions)
+  - `AggregatePortfolioExposurePresentationTests` (authorized costs, quantities and older hosts)
+  - `ExecutionSafetyReceiptTests` (broker, paper and unknown outcomes with inert responses)
   - `WatchlistService` (9 tests)
   - `SystemHealthService` (10 tests)
   - `FixtureDataService` (13 tests)
@@ -55,7 +60,6 @@ Those belong in:
 ```
 Collections/
   BoundedObservableCollectionTests.cs (8 tests)
-  CircularBufferTests.cs (11 tests)
 Services/
   FormValidationServiceTests.cs (4 tests)
   ApiClientServiceTests.cs (7 tests)

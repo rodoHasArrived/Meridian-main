@@ -276,10 +276,14 @@ public sealed class EndpointStubDetectionTests
             ["SecurityMaster"] = routes.Count(r => r.Route.StartsWith("/api/security-master")),
             ["Workstation"] = routes.Count(r => r.Route.StartsWith("/api/workstation")),
             ["ReferenceData"] = routes.Count(r => r.Route.StartsWith("/api/reference-data")),
+            ["ReferenceRates"] = routes.Count(r => r.Route.StartsWith("/api/reference-rates")),
             ["FundStructure"] = routes.Count(r => r.Route.StartsWith("/api/fund-structure")),
             ["FundAccounts"] = routes.Count(r => r.Route.StartsWith("/api/fund-accounts")),
-            ["DirectLending"] = routes.Count(r => r.Route.StartsWith("/api/loans")),
+            ["DirectLending"] = routes.Count(r => r.Route.StartsWith("/api/loans") || r.Route.StartsWith("/api/journals/", StringComparison.Ordinal)),
+            ["FinancialArrangements"] = routes.Count(r => r.Route.StartsWith("/api/financial-arrangements")),
+            ["FinancialSync"] = routes.Count(r => r.Route.StartsWith("/api/financial-sync/", StringComparison.Ordinal)),
             ["Ledger"] = routes.Count(r => r.Route.StartsWith("/api/ledger")),
+            ["Reconciliation"] = routes.Count(r => r.Route.StartsWith("/api/reconciliation/", StringComparison.Ordinal)),
             ["AccountingSystem"] = routes.Count(r => r.Route.StartsWith("/api/accounting-system")),
             ["AccountingOnboarding"] = routes.Count(r => r.Route.StartsWith("/api/accounting/onboarding/", StringComparison.Ordinal)),
             ["Plaid"] = routes.Count(r => r.Route.StartsWith("/api/plaid")),
@@ -306,6 +310,7 @@ public sealed class EndpointStubDetectionTests
         categories["Backfill"].Should().BeGreaterThan(0);
         categories["Provider"].Should().BeGreaterThan(0);
         categories["AccountingOnboarding"].Should().BeGreaterThan(0);
+        categories["FinancialSync"].Should().Be(7, "the monitor exposes four evidence reads and three controlled mutations");
     }
 
     #endregion

@@ -50,6 +50,8 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
   const entities = overview.entities.map((entity) => {
     const scope = descendants.get(entity.entityId) ?? new Set([entity.entityId]);
     const accounts = overview.accounts.filter((account) => scope.has(account.entityId));
+    // Entity figures are shown in the family's base currency, so other currencies are not added in.
+    const baseAccounts = accounts.filter((account) => isBaseCurrency(account.currency, overview));
     const isRoot = entity.entityId === overview.familyOfficeId;
 
     const node: FamilyOfficeEntityNode = {
@@ -58,9 +60,9 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
       entityType: entity.entityType,
       parentEntityId: entity.parentEntityId ?? null,
       ownershipPercent: entity.ownershipPercent ?? null,
-      netWorth: sumOver(accounts, (account) => account.totalEquity)
+      netWorth: sumOver(baseAccounts, (account) => account.totalEquity)
         + sumOver(privateAssets.filter((asset) => scope.has(asset.entityId)), (asset) => asset.value),
-      cash: sumOver(accounts, (account) => account.cashBalance),
+      cash: sumOver(baseAccounts, (account) => account.cashBalance),
       // The contract reports liabilities only for the consolidated household, so
       // every non-root entity stays at zero rather than carrying a made-up split.
       liabilities: 0,
@@ -82,11 +84,19 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
     displayName: overview.displayName,
     baseCurrency: overview.baseCurrency,
     asOfDate: overview.asOfDate,
+    ownershipGraph: overview.ownershipGraph,
+    publicAssets: overview.publicAssets,
+    warnings: overview.readiness.blockers,
+    ownershipSource: { graph: overview.ownershipGraph, publicAssets: overview.publicAssets, privateAssets: overview.privateAssets },
+    capitalLifecycle: { commitments: overview.capitalCommitments, activities: overview.recentCapitalActivity, asOfDate: overview.asOfDate },
+    sourceWarnings: overview.readiness.blockers,
     entities: hasRoot(entities, overview.familyOfficeId)
       ? entities
       : [buildSyntheticRoot(overview, entities, privateAssets), ...entities],
     assetClassExposures: buildAssetClassExposures(overview),
     privateAssets,
+    otherCurrencyBalances: overview.balanceSheet.otherCurrencyBalances ?? [],
+    consolidatedNetWorth: { amount: overview.balanceSheet.netWorth, currency: overview.balanceSheet.baseCurrency },
     commitments: overview.capitalCommitments.map<FamilyOfficeCommitmentSummary>((commitment) => ({
       commitmentId: commitment.commitmentId,
       entityId: commitment.entityId,
@@ -146,10 +156,10 @@ function buildSyntheticRoot(
   );
 }
 
-/** Asset-class exposure rolled up from the public asset register. */
+/** Asset-class exposure in the base currency, rolled up from the public asset register. */
 function buildAssetClassExposures(overview: FamilyOfficeOverview): FamilyOfficeAssetClassExposure[] {
   const totals = new Map<string, number>();
-  for (const asset of overview.publicAssets) {
+  for (const asset of overview.publicAssets.filter((entry) => isBaseCurrency(entry.currency, overview))) {
     totals.set(asset.assetClass, (totals.get(asset.assetClass) ?? 0) + asset.marketValue);
   }
 
@@ -227,6 +237,10 @@ function buildDescendantIndex(overview: FamilyOfficeOverview): Map<string, Set<s
   }
 
   return index;
+}
+
+function isBaseCurrency(currency: string, overview: FamilyOfficeOverview): boolean {
+  return currency.trim().toUpperCase() === overview.baseCurrency.trim().toUpperCase();
 }
 
 function hasRoot(entities: readonly FamilyOfficeEntityNode[], familyOfficeId: string): boolean {

@@ -59,6 +59,9 @@ public sealed record MarkPriceQuote(
     }
 
     public DateOnly? ObservedOn => PriceAsOf;
+
+    /// <summary>The provider's data feed that supplied the price, when the source declares one.</summary>
+    public string? Feed { get; init; }
 }
 
 /// <summary>
@@ -317,6 +320,8 @@ public sealed class DailyMarkToMarketService
         var marks = new List<DailyPortfolioPriceMark>(request.Positions.Count);
         var rejected = new List<MarkPriceRejection>();
         var stalePriced = new List<string>();
+        // A sold holding without an admissible price is reported but does not hold up the others.
+        var blocked = false;
 
         var positionKeys = request.Positions
             .Select(MarkToMarketCarryingValueKey.FromPosition)
@@ -357,6 +362,10 @@ public sealed class DailyMarkToMarketService
             ct.ThrowIfCancellationRequested();
             var position = request.Positions[positionIndex];
             var carryingValue = carryingValues[positionKeys[positionIndex]];
+            // A zero quantity releases what earlier marks left behind on a sold holding.
+            var isClosed = position.Quantity == 0m;
+            if (isClosed && (carryingValue.Amount ?? 0m) == 0m)
+                continue;
 
             var quote = await _priceSource.GetMarkPriceAsync(position.Symbol, asOfDate, ct).ConfigureAwait(false);
             var assessment = freshnessPolicy.Assess(position.Symbol, position.SecurityId,
@@ -366,6 +375,7 @@ public sealed class DailyMarkToMarketService
             {
                 rejected.Add(new MarkPriceRejection(position.Symbol, rejectionReason, quote?.PriceAsOf,
                     quote?.Confidence, quote?.EvidenceReference));
+                blocked |= !isClosed;
                 if (assessment.AgeDays is { } age && (age < 0 || age > freshnessPolicy.MaximumAgeDays))
                     stalePriced.Add(position.Symbol);
                 continue;
@@ -418,7 +428,7 @@ public sealed class DailyMarkToMarketService
         if (previewOnly)
             return new DailyMarkToMarketRun(null, null, unpriced, rejected) { MarkFreshness = assessments };
 
-        if (rejected.Count > 0)
+        if (blocked)
         {
             _log.Warning(
                 "Daily mark-to-market run for fund {FundId} period {PeriodId} blocked because {RejectedCount} marks failed completeness policy",

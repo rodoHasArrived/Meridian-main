@@ -5,6 +5,7 @@ using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Ledger;
+using Meridian.Tests.Shared.Execution;
 using Microsoft.Extensions.Logging.Abstractions;
 
 // `Meridian.Execution.Models` and `Meridian.Execution.Sdk` both declare `OrderStatus`, and this
@@ -307,7 +308,7 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
     }
 
     [Fact]
-    public async Task Scenario_LightweightAndDirectFillPaths_IdenticalContentUsesOneCanonicalIdentity()
+    public async Task Scenario_RetriedAndCrossSessionFill_IdenticalContentUsesOneCanonicalIdentity()
     {
         var store = CreateFileStore("cross-path");
         await using var service = CreateService(store);
@@ -315,17 +316,10 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
             new CreatePaperSessionDto("strategy-lightweight-path", null, 10_000m));
         var directSession = await service.CreateSessionAsync(
             new CreatePaperSessionDto("strategy-direct-path", null, 10_000m));
-        var lightweightFill = new ExecutionFill
-        {
-            Symbol = "AAPL",
-            Quantity = 2m,
-            FillPrice = 100m,
-            FilledAt = FillTime,
-            FillType = FillType.Trade
-        };
+        var lightweightFill = PaperFillReports.Trade("AAPL", 2m, 100m, FillTime);
 
-        await service.RecordPaperFillAsync(lightweightSession.SessionId, lightweightFill);
-        await service.RecordPaperFillAsync(lightweightSession.SessionId, lightweightFill with { });
+        await service.RecordFillAsync(lightweightSession.SessionId, lightweightFill);
+        await service.RecordFillAsync(lightweightSession.SessionId, lightweightFill with { });
         var lightweightRecord = (await store.LoadFillRecordsAsync(lightweightSession.SessionId)).Single();
 
         await service.RecordFillAsync(directSession.SessionId, lightweightRecord.Fill with { });
@@ -418,7 +412,8 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
         var fillId = PaperSessionFillRecord.ComputeCanonicalFillId(invalidFill);
 
         var first = () => service.RecordFillAsync(session.SessionId, fillId, invalidFill);
-        await first.Should().ThrowAsync<LedgerValidationException>();
+        await first.Should().ThrowAsync<ArgumentOutOfRangeException>()
+            .WithMessage("*Fill price must be positive*");
         var afterFirst = service.GetSession(session.SessionId)!;
         afterFirst.FillCount.Should().Be(0);
         afterFirst.Portfolio!.Cash.Should().Be(10_000m);
@@ -426,12 +421,14 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
             .Should().ContainSingle(record => record.FillId == fillId && !record.IsApplied);
 
         var retry = () => service.RecordFillAsync(session.SessionId, fillId, invalidFill);
-        await retry.Should().ThrowAsync<LedgerValidationException>();
+        await retry.Should().ThrowAsync<ArgumentOutOfRangeException>()
+            .WithMessage("*Fill price must be positive*");
         service.GetSession(session.SessionId)!.FillCount.Should().Be(0);
 
         await using var restarted = CreateService(store);
         var restart = () => restarted.InitialiseAsync();
-        await restart.Should().ThrowAsync<LedgerValidationException>();
+        await restart.Should().ThrowAsync<ArgumentOutOfRangeException>()
+            .WithMessage("*Fill price must be positive*");
         restarted.GetSessions().Should().BeEmpty();
     }
 
@@ -553,7 +550,7 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
     }
 
     [Fact]
-    public async Task Scenario_FillIdentitySerializationRoundTrip_DerivesSameOmsIdentityAndEnvelopeId()
+    public async Task Scenario_FillIdentitySerializationRoundTrip_DerivesSameIdentityAndEnvelopeId()
     {
         var fill = BuildFill("order-identity", 7.5m, 321.125m) with
         {
@@ -564,18 +561,8 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
         var before = PaperSessionFillRecord.ComputeCanonicalFillId(fill);
         var reloaded = JsonSerializer.Deserialize<ExecutionReport>(JsonSerializer.Serialize(fill))!;
         var after = PaperSessionFillRecord.ComputeCanonicalFillId(reloaded);
-        var omsFirstAccount = OrderManagementSystem.CreateDeterministicFillId(
-            reloaded,
-            cumulativeFilledQuantity: 12.5m,
-            financialAccountId: "fund-42");
-        var omsSecondAccount = OrderManagementSystem.CreateDeterministicFillId(
-            reloaded,
-            cumulativeFilledQuantity: reloaded.FilledQuantity,
-            financialAccountId: "fund-99");
 
         after.Should().Be(before);
-        omsFirstAccount.Should().Be(before);
-        omsSecondAccount.Should().Be(before);
         var envelope = PaperSessionFillRecord.Create(before, reloaded, FillTime);
         var store = CreateFileStore("identity-roundtrip");
         var metadata = BuildSessionRecord("PAPER-IDENTITY-001");

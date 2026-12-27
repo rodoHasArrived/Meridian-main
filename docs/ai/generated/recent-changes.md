@@ -1,49 +1,49 @@
 # Meridian AI Recent Changes
 
-> Auto-generated on 2026-10-21T15:53:39Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-24T23:51:35Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 Rolling source-file activity for the last 14 days.
 
 | File | Subsystem | Last modified | Commit | Summary | Touches |
 |---|---|---|---|---|---|
-| `src/Meridian.Contracts/SecurityMaster/FaceValueLot.cs` | Host and Composition | 2026-10-21T05:33:44Z | `468399d31` | feat(security-master): one lot model keyed on the lot unit, with a notional lot | 10 |
-| `src/Meridian.FinancialOperations/Ledger/AccountingPostingCandidateService.cs` | Unmapped | 2026-10-21T05:33:44Z | `468399d31` | feat(security-master): one lot model keyed on the lot unit, with a notional lot | 5 |
-| `src/Meridian.Application/SecurityMaster/AlternativeAssetLotExtensions.cs` | Host and Composition | 2026-10-21T05:33:44Z | `468399d31` | feat(security-master): one lot model keyed on the lot unit, with a notional lot | 2 |
-| `src/Meridian.Contracts/SecurityMaster/NotionalLot.cs` | Host and Composition | 2026-10-21T05:33:44Z | `468399d31` | feat(security-master): one lot model keyed on the lot unit, with a notional lot | 1 |
-| `src/Meridian.Contracts/SecurityMaster/SecurityLotModel.cs` | Host and Composition | 2026-10-21T05:33:44Z | `468399d31` | feat(security-master): one lot model keyed on the lot unit, with a notional lot | 1 |
-| `src/Meridian.Contracts/SecurityMaster/SecurityAssetClassCatalog.cs` | Host and Composition | 2026-10-20T20:28:18Z | `0bd7b0bc4` | Fifth review round: mapper-faithful term reads, multi-word labels, late capability gate | 16 |
-| `src/Meridian.Application/SecurityMaster/SecurityMasterDataQualityService.cs` | Host and Composition | 2026-10-20T20:28:18Z | `0bd7b0bc4` | Fifth review round: mapper-faithful term reads, multi-word labels, late capability gate | 7 |
-| `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.cs` | Desktop and UI Workflows | 2026-10-20T20:28:18Z | `0bd7b0bc4` | Fifth review round: mapper-faithful term reads, multi-word labels, late capability gate | 3 |
-| `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.CorporateActions.cs` | Desktop and UI Workflows | 2026-10-20T20:14:06Z | `7d276fc6d` | Fourth review round: exact term keys, deposit rate units, reconciliation-time classes | 5 |
-| `src/Meridian.Instruments/AssetOperations/AssetObligationProjectionService.cs` | Unmapped | 2026-10-20T20:14:06Z | `7d276fc6d` | Fourth review round: exact term keys, deposit rate units, reconciliation-time classes | 2 |
-| `src/Meridian.Contracts/Workstation/BrokerageSyncDtos.cs` | Host and Composition | 2026-10-20T20:14:06Z | `7d276fc6d` | Fourth review round: exact term keys, deposit rate units, reconciliation-time classes | 1 |
-| `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.SecurityCoverage.cs` | Desktop and UI Workflows | 2026-10-20T20:14:06Z | `7d276fc6d` | Fourth review round: exact term keys, deposit rate units, reconciliation-time classes | 1 |
-| `src/Meridian.Contracts/SecurityMaster/CorporateActionTypeDescriptorCatalog.cs` | Host and Composition | 2026-10-20T19:34:19Z | `53223bf3b` | Tighten the registry-lookup rules on the second review round | 2 |
-| `src/Meridian.Ui/dashboard/src/screens/settings-screen.tsx` | Desktop and UI Workflows | 2026-10-20T19:26:20Z | `0aa3eeb19` | Count and label the aggregate profile projection figures as declared | 3 |
-| `src/Meridian.Ui/dashboard/src/screens/settings-screen.operations-control.ts` | Desktop and UI Workflows | 2026-10-20T19:26:20Z | `0aa3eeb19` | Count and label the aggregate profile projection figures as declared | 2 |
-| `src/Meridian.Wpf/Views/SettingsPage.xaml` | Desktop and UI Workflows | 2026-10-20T19:26:20Z | `0aa3eeb19` | Count and label the aggregate profile projection figures as declared | 1 |
-| `src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterStore.cs` | Providers and Storage | 2026-10-20T17:45:32Z | `07233cb6e` | Move the Bond projection onto SecurityTermsProjectionRegistry satellites | 15 |
-| `src/Meridian.Application/SecurityMaster/SecurityMasterService.cs` | Host and Composition | 2026-10-20T17:45:32Z | `07233cb6e` | Move the Bond projection onto SecurityTermsProjectionRegistry satellites | 13 |
-| `src/Meridian.Storage/SecurityMaster/SecurityTermsProjectionRegistry.cs` | Providers and Storage | 2026-10-20T17:45:32Z | `07233cb6e` | Move the Bond projection onto SecurityTermsProjectionRegistry satellites | 9 |
-| `src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterStore.TermsProjection.cs` | Providers and Storage | 2026-10-20T17:45:32Z | `07233cb6e` | Move the Bond projection onto SecurityTermsProjectionRegistry satellites | 5 |
-| `src/Meridian.Storage/SecurityMaster/PostgresBondReferenceProjectionStore.cs` | Providers and Storage | 2026-10-20T17:45:32Z | `07233cb6e` | Move the Bond projection onto SecurityTermsProjectionRegistry satellites | 2 |
-| `src/Meridian.Application/SecurityMaster/SecurityAssetProfileGovernanceService.cs` | Host and Composition | 2026-10-20T17:34:25Z | `ae83757a3` | Mark custom-profile IsProjected/IsSearchable as promotion intent, not live (A4) | 2 |
-| `src/Meridian.Contracts/SecurityMaster/SecurityAssetProfiles.cs` | Host and Composition | 2026-10-20T17:34:25Z | `ae83757a3` | Mark custom-profile IsProjected/IsSearchable as promotion intent, not live (A4) | 1 |
-| `src/Meridian.ReferenceData/SecurityMaster/SecurityAssetProfileCatalog.cs` | Unmapped | 2026-10-20T17:34:25Z | `ae83757a3` | Mark custom-profile IsProjected/IsSearchable as promotion intent, not live (A4) | 1 |
-| `src/Meridian.Wpf/ViewModels/SettingsViewModel.AssetProfiles.cs` | Desktop and UI Workflows | 2026-10-20T17:34:25Z | `ae83757a3` | Mark custom-profile IsProjected/IsSearchable as promotion intent, not live (A4) | 1 |
-| `src/Meridian.Strategies/Services/SecurityMasterAccountingEventService.cs` | Execution, Risk, and Strategies | 2026-10-20T17:20:11Z | `408bf146f` | Replace asset-class name and substring checks with registry lookups (E5/E6) | 1 |
-| `src/Meridian.Storage/README.md` | Providers and Storage | 2026-10-20T16:05:10-07:00 | `2ed48d5db` | refactor(storage): partition account cash continuity stores per scope (#3201) | 60 |
-| `src/Meridian.FinancialOperations/README.md` | Unmapped | 2026-10-20T16:05:10-07:00 | `2ed48d5db` | refactor(storage): partition account cash continuity stores per scope (#3201) | 22 |
-| `src/Meridian.FinancialOperations/Reconciliation/AccountCashReconciliationService.cs` | Unmapped | 2026-10-20T16:05:10-07:00 | `2ed48d5db` | refactor(storage): partition account cash continuity stores per scope (#3201) | 4 |
-| `src/Meridian.FinancialOperations/Reconciliation/FileAccountCashReconciliationStore.cs` | Unmapped | 2026-10-20T16:05:10-07:00 | `2ed48d5db` | refactor(storage): partition account cash continuity stores per scope (#3201) | 3 |
-| `src/Meridian.Storage/AssetOperations/FileAccountCashForecastStore.cs` | Providers and Storage | 2026-10-20T16:05:10-07:00 | `2ed48d5db` | refactor(storage): partition account cash continuity stores per scope (#3201) | 3 |
-| `src/Meridian.FinancialOperations/Reconciliation/AccountCashReconciliationModels.cs` | Unmapped | 2026-10-20T16:05:10-07:00 | `2ed48d5db` | refactor(storage): partition account cash continuity stores per scope (#3201) | 2 |
-| `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs` | Desktop and UI Workflows | 2026-10-20T15:38:53Z | `3b3e24a81` | Reject stale patch bases on Security Master term amends (E1) | 10 |
-| `src/Meridian.Application/README.md` | Host and Composition | 2026-10-20T08:15:36Z | `ebe59f45d` | Extract shared fund-structure query projections | 21 |
-| `src/Meridian.Execution/README.md` | Execution, Risk, and Strategies | 2026-10-20T08:15:36Z | `19d59dd7b` | Give OMS report intake and shutdown an explicit lifecycle | 12 |
-| `src/Meridian.Strategies/README.md` | Execution, Risk, and Strategies | 2026-10-20T08:15:36Z | `19d59dd7b` | Give OMS report intake and shutdown an explicit lifecycle | 8 |
-| `src/Meridian.Execution/OrderManagementSystem.cs` | Execution, Risk, and Strategies | 2026-10-20T08:15:36Z | `19d59dd7b` | Give OMS report intake and shutdown an explicit lifecycle | 4 |
-| `src/Meridian.Strategies/Live/LiveTradingEngine.cs` | Execution, Risk, and Strategies | 2026-10-20T08:15:36Z | `19d59dd7b` | Give OMS report intake and shutdown an explicit lifecycle | 4 |
-| `src/Meridian.Execution/BrokerageServiceRegistration.cs` | Execution, Risk, and Strategies | 2026-10-20T08:15:36Z | `19d59dd7b` | Give OMS report intake and shutdown an explicit lifecycle | 1 |
-| `src/Meridian.Execution/IOrderManagementLifecycle.cs` | Execution, Risk, and Strategies | 2026-10-20T08:15:36Z | `19d59dd7b` | Give OMS report intake and shutdown an explicit lifecycle | 1 |
+| `src/Meridian.Contracts.Workflows/README.md` | Host and Composition | 2026-12-24T23:21:48+00:00 | `91e0f3cec` | Refresh navigation and reviewed docs for Meridian.Contracts.Workflows | 2 |
+| `src/Meridian.Application/Meridian.Application.csproj` | Host and Composition | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 27 |
+| `src/Meridian.Contracts/Meridian.Contracts.csproj` | Host and Composition | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 26 |
+| `src/Meridian.Ui.Shared/Meridian.Ui.Shared.csproj` | Desktop and UI Workflows | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 26 |
+| `src/Meridian.Wpf/Meridian.Wpf.csproj` | Desktop and UI Workflows | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 26 |
+| `src/README.md` | Unmapped | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 26 |
+| `src/Meridian.Entities/Meridian.Entities.csproj` | Fund structure, legal entities, and scoped access | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 25 |
+| `src/Meridian.FinancialOperations/Meridian.FinancialOperations.csproj` | Accounting preparation, reconciliation, and close | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 25 |
+| `src/Meridian.Reporting.ReadModels/Meridian.Reporting.ReadModels.csproj` | Governed reporting, retained populations, and shared read models | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 25 |
+| `src/Meridian.Reporting/Meridian.Reporting.csproj` | Governed reporting, retained populations, and shared read models | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 25 |
+| `src/Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj` | Accounting preparation, reconciliation, and close | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 25 |
+| `src/Meridian.Ui.Services/Meridian.Ui.Services.csproj` | Desktop and UI Workflows | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 25 |
+| `src/Meridian.Contracts.Workflows/Meridian.Contracts.Workflows.csproj` | Host and Composition | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 1 |
+| `src/Meridian.Contracts/WorkflowContractSources.props` | Host and Composition | 2026-12-24T22:29:07+00:00 | `ac3ba4fae` | Compile workflow contracts in their own assembly | 1 |
+| `src/Meridian/UiServer.cs` | Host and Composition | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 33 |
+| `src/Meridian.Ui/dashboard/src/lib/api/execution-workflows.api.ts` | Desktop and UI Workflows | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 29 |
+| `src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBBrokerageGateway.cs` | Providers and Storage | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 27 |
+| `src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs` | Desktop and UI Workflows | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 27 |
+| `src/Meridian.Execution.Sdk/ExecutionWorkflows.cs` | Execution, Risk, and Strategies | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian.Execution.Sdk/IBrokerageGateway.cs` | Execution, Risk, and Strategies | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian.Execution/OrderManagement/OrderAdmissionPolicy.BrokerOrderTerms.cs` | Execution, Risk, and Strategies | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian.Execution/OrderManagement/OrderAdmissionPolicy.cs` | Execution, Risk, and Strategies | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaBrokerageGateway.cs` | Providers and Storage | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian.Ui.Shared/Endpoints/ExecutionEndpointDtos.cs` | Desktop and UI Workflows | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian.Ui.Shared/Services/EquityOrderSessionPolicy.cs` | Desktop and UI Workflows | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian.Ui/dashboard/src/screens/trading-screen.broker-order-terms.test.tsx` | Desktop and UI Workflows | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian.Ui/dashboard/src/screens/trading-screen.broker-order-terms.tsx` | Desktop and UI Workflows | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian.Wpf/Views/TradingHoursPage.xaml` | Desktop and UI Workflows | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 26 |
+| `src/Meridian/ExchangeCalendarCli.cs` | Host and Composition | 2026-12-24T19:49:48+00:00 | `2f9d4175b` | Block Alpaca's early-close late session and finish the review follow-ups | 3 |
+| `src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs` | Desktop and UI Workflows | 2026-12-24T18:58:44+00:00 | `5bd33440b` | Decide a corrected year end by whether it is still in effect | 33 |
+| `src/Meridian.Ledger/PerformanceFeeBasis.cs` | Domain, Ledger, and F# | 2026-12-24T18:58:44+00:00 | `5bd33440b` | Decide a corrected year end by whether it is still in effect | 7 |
+| `src/Meridian.FinancialOperations/FundAdministration/PerformanceFeeScheduleHistory.cs` | Accounting preparation, reconciliation, and close | 2026-12-24T18:58:44+00:00 | `5bd33440b` | Decide a corrected year end by whether it is still in effect | 4 |
+| `src/Meridian.FinancialOperations/FundAdministration/RecurringJournalSettlement.cs` | Accounting preparation, reconciliation, and close | 2026-12-24T18:58:44+00:00 | `5bd33440b` | Decide a corrected year end by whether it is still in effect | 3 |
+| `src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs` | Providers and Storage | 2026-12-24T18:01:21+00:00 | `d80450607` | perf(fund-accounts): find a statement's lines by index and store them together | 28 |
+| `src/Meridian.Storage/FundAccounts/Migrations/022_bank_statement_line_batch_index.sql` | Providers and Storage | 2026-12-24T18:01:21+00:00 | `d80450607` | perf(fund-accounts): find a statement's lines by index and store them together | 1 |
+| `src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.StatementLines.cs` | Providers and Storage | 2026-12-24T18:01:21+00:00 | `d80450607` | perf(fund-accounts): find a statement's lines by index and store them together | 1 |
+| `src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs` | Desktop and UI Workflows | 2026-12-24T17:53:39+00:00 | `236243a6a` | Keep performance fees from being charged twice or hidden by a new version | 30 |
+| `src/Meridian.FinancialOperations/FundAdministration/FundFeeScheduleService.cs` | Accounting preparation, reconciliation, and close | 2026-12-24T17:53:39+00:00 | `236243a6a` | Keep performance fees from being charged twice or hidden by a new version | 9 |
+| `src/Meridian.Ui/dashboard/src/screens/fund-fees-schedule-form.tsx` | Desktop and UI Workflows | 2026-12-24T17:53:39+00:00 | `236243a6a` | Keep performance fees from being charged twice or hidden by a new version | 6 |
+| `src/Meridian.Ui/dashboard/src/screens/fund-fees.view-model.ts` | Desktop and UI Workflows | 2026-12-24T17:53:39+00:00 | `236243a6a` | Keep performance fees from being charged twice or hidden by a new version | 6 |
 

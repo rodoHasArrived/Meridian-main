@@ -1,0 +1,1291 @@
+[
+  {
+    "id": "DATA-01",
+    "project": "OpenBB",
+    "component": "Provider Fetcher extension contract",
+    "upstream_repository": "https://github.com/openbq-org/OpenBB",
+    "source_locations": [
+      "openbb_platform/core/openbb_core/provider/abstract/fetcher.py",
+      "openbb_platform/core/pyproject.toml"
+    ],
+    "inspected_version_or_commit": "97d575ea360144bafb71e986040f27f9df5d6cef",
+    "license": "Apache-2.0",
+    "capability": "Fetcher<Q,R> separates query validation, extraction and transformation, supports sync/async extractors and Pydantic output validation.",
+    "meridian_paths": [
+      "src/Meridian.ProviderSdk/IProviderModule.cs",
+      "src/Meridian.ProviderSdk/ConfigurableProviderModuleBase.cs",
+      "src/Meridian.Infrastructure/Adapters/Core/IHistoricalDataProvider.cs"
+    ],
+    "current_gap": "Meridian already owns provider discovery and provenance; a second provider platform would duplicate those. Reuse only selected upstream fetchers through a bounded optional worker.",
+    "integration_mechanism": "Existing Meridian provider module invokes an explicitly allowed upstream fetcher; OpenBB objects never become authority.",
+    "dependencies": [
+      "Python >=3.11.5",
+      "openbb-core 2.0.1 at inspected commit",
+      "Pydantic, HTTP clients and selected pandas extra"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 10–25 engineer-days of provider framework plumbing avoided only if at least two complex source adapters are adopted; a single simple HTTP feed may be faster natively.",
+    "correctness_implications": "Output model validation does not establish instrument identity, observation availability, currency or complete acquisition; Meridian admission remains separate.",
+    "user_value": "Broader data access through existing Data workflows without another workstation frontend.",
+    "implementation_effort_estimate": "Judgment, not measured: 8–15 engineer-days for one worker protocol and two fixture-backed adapters.",
+    "maintenance_burden": "Medium-high: schema changes and upstream organizational transition; lock complete environment.",
+    "security_implications": "Allowlisted commands/endpoints; resource limits, cancellation and credential isolation; block arbitrary router/function execution.",
+    "licensing_complexity": "Low for inspected Apache-2.0 files; retain notices and review exact transitive lock. Older AGPL releases retain their licenses.",
+    "required_validation": [
+      "Missing runtime and wrong version return unavailable",
+      "Timeout/cancellation kills bounded worker without partial admission",
+      "Malformed/duplicate/identity-conflicting output refused",
+      "Raw response and model version retained"
+    ],
+    "prerequisites": [
+      "Typed non-price economic observation seam",
+      "Pinned package lock with transitive license/vulnerability review",
+      "At least two concrete adapters justify shared worker"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/core/openbb_core/provider/abstract/fetcher.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/core/pyproject.toml",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 97d575ea3601 dated 2026-11-29T20:30:53Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-02",
+    "project": "OpenBB",
+    "component": "ECB yield-curve fetcher",
+    "upstream_repository": "https://github.com/openbq-org/OpenBB",
+    "source_locations": [
+      "openbb_platform/providers/ecb/openbb_ecb/models/yield_curve.py",
+      "openbb_platform/providers/ecb/tests/test_yield_curve_model.py",
+      "openbb_platform/providers/ecb/pyproject.toml"
+    ],
+    "inspected_version_or_commit": "97d575ea360144bafb71e986040f27f9df5d6cef",
+    "license": "Apache-2.0",
+    "capability": "ECBYieldCurveFetcher builds YC SDMX keys, fetches bounded date windows, maps maturities and normalizes spot, instantaneous-forward and par yields.",
+    "meridian_paths": [
+      "src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs",
+      "src/Meridian.Contracts/SecurityMaster/SecurityCurves.cs"
+    ],
+    "current_gap": "Existing ECB adapter supplies reference FX only; inspected adapters contain no ECB sovereign term-curve acquisition path.",
+    "integration_mechanism": "Optional OpenBB ECB worker returning raw SDMX rows plus explicit normalized research curve; do not replace governed Security Master curve terms.",
+    "dependencies": [
+      "openbb-ecb 2.0.0",
+      "openbb-core[pandas] >=2.0.0",
+      "requests",
+      "Python >=3.11.5"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 8–20 engineer-days of SDMX keys, maturity mapping and response normalization avoided.",
+    "correctness_implications": "Transform uses last-write-wins for duplicate (date,maturity), chooses prior available date with pandas asof, and divides percent values by 100; Meridian must reject conflicting duplicates and distinguish requested/observed date and curve type.",
+    "user_value": "Inspectable euro-area yield curves for bond comparison and rate scenarios.",
+    "implementation_effort_estimate": "Judgment, not measured: 6–12 engineer-days for typed curve admission, fixtures, source receipt and existing workflow exposure.",
+    "maintenance_burden": "Medium: ECB data structure and maturity key drift; snapshot schema and units.",
+    "security_implications": "Bound response size/time, preserve source URL without secrets, no silent network fallback.",
+    "licensing_complexity": "Apache-2.0; source data rights and attribution require separate ECB review.",
+    "required_validation": [
+      "3.8 percent becomes 0.038 exactly at Meridian boundary",
+      "Weekend requested date retains earlier source date",
+      "Conflicting duplicate maturity refused",
+      "Par and spot curves cannot share model identity",
+      "Missing tenor remains absent"
+    ],
+    "prerequisites": [
+      "Typed research-curve adapter",
+      "Explicit curve-type/unit contract",
+      "Existing curve governance remains unchanged"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/ecb/openbb_ecb/models/yield_curve.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/ecb/tests/test_yield_curve_model.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/ecb/pyproject.toml",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 97d575ea3601 dated 2026-11-29T20:30:53Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-03",
+    "project": "OpenBB",
+    "component": "IMF economic-indicator and dimension modeling",
+    "upstream_repository": "https://github.com/openbq-org/OpenBB",
+    "source_locations": [
+      "openbb_platform/providers/imf/openbb_imf/models/economic_indicators.py",
+      "openbb_platform/providers/imf/tests/test_economic_indicators_model.py",
+      "openbb_platform/providers/imf/pyproject.toml"
+    ],
+    "inspected_version_or_commit": "97d575ea360144bafb71e986040f27f9df5d6cef",
+    "license": "Apache-2.0",
+    "capability": "ImfEconomicIndicatorsFetcher validates country/dataflow dimensions, builds constrained SDMX keys and maps frequencies, units, scale and observation status.",
+    "meridian_paths": [
+      "src/Meridian.Contracts/ReferenceRates/FredEconomicDataset.cs",
+      "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.AsOfSnapshot.cs"
+    ],
+    "current_gap": "No IMF adapter found in inspected current provider tree; FRED-specific economic snapshots do not represent arbitrary SDMX dimension keys.",
+    "integration_mechanism": "Optional IMF worker feeding typed research datasets with complete key/DSD/unit/status metadata.",
+    "dependencies": [
+      "openbb-imf 3.0.0",
+      "openbb-core[pandas] >=2.0.0",
+      "requests",
+      "Python >=3.11.5"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 15–35 engineer-days of country/dimension/catalog/query handling avoided.",
+    "correctness_implications": "Period values, transformations, seasonal adjustment and multiplier must remain explicit; publication availability cannot be inferred from observation period.",
+    "user_value": "Cross-country macro research with reproducible dataset definitions.",
+    "implementation_effort_estimate": "Judgment, not measured: 8–15 engineer-days for bounded integration and retained metadata fixtures.",
+    "maintenance_burden": "Medium-high: IMF dataflow/constraint and cache changes; pin metadata and provide explicit stale outcome.",
+    "security_implications": "Limit dataflow breadth and wildcard queries; retain raw source response; no unrestricted query URLs.",
+    "licensing_complexity": "Apache-2.0 at exact head; IMF dataset terms remain independent.",
+    "required_validation": [
+      "Invalid dimension combination rejected",
+      "Unit multiplier and missing values preserved",
+      "Quarter/month dates not fabricated publication instants",
+      "Different dataflow revisions produce different evidence"
+    ],
+    "prerequisites": [
+      "General economic dataset schema",
+      "Explicit metadata revision retention",
+      "Worker limits and installation diagnostic"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/imf/openbb_imf/models/economic_indicators.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/imf/tests/test_economic_indicators_model.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/imf/pyproject.toml",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 97d575ea3601 dated 2026-11-29T20:30:53Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-04",
+    "project": "OpenBB",
+    "component": "Federal Reserve SOFR fetcher",
+    "upstream_repository": "https://github.com/openbq-org/OpenBB",
+    "source_locations": [
+      "openbb_platform/providers/federal_reserve/openbb_federal_reserve/models/sofr.py",
+      "openbb_platform/providers/federal_reserve/tests/test_federal_reserve_fetchers.py",
+      "openbb_platform/providers/federal_reserve/pyproject.toml"
+    ],
+    "inspected_version_or_commit": "97d575ea360144bafb71e986040f27f9df5d6cef",
+    "license": "Apache-2.0",
+    "capability": "FederalReserveSOFRFetcher requests New York Fed SOFR JSON and normalizes percent values to fractional floats.",
+    "meridian_paths": [
+      "src/Meridian.Infrastructure/Adapters/NewYorkFed/NewYorkFedReferenceRateProvider.cs"
+    ],
+    "current_gap": "Already adequately implemented natively with publisher units, exact decimal parsing, duplicate refusal and revision-indicator retention; replacing it with this fetcher would lose evidence.",
+    "integration_mechanism": "Optional independent fixture comparison only; retain the native provider.",
+    "dependencies": [
+      "openbb-federal-reserve 2.0.0",
+      "openbb-core[pandas]",
+      "openbb-platform-api",
+      "Python >=3.11.5"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: No primary-provider implementation saved because Meridian already has the capability; 2–4 engineer-days of independent fixture normalization can be reused.",
+    "correctness_implications": "Upstream drops type, footnoteId and revisionIndicator and converts through float; compare values under documented unit tolerance, never transfer authoritative fixing status.",
+    "user_value": "Detect normalization regressions without changing publisher-of-record semantics.",
+    "implementation_effort_estimate": "Judgment, not measured: 2–4 engineer-days for test-only comparison.",
+    "maintenance_burden": "Medium for a test-only pinned worker; high if mistakenly used as primary reference source.",
+    "security_implications": "Network-disabled fixtures by default; no source-fixing mutations.",
+    "licensing_complexity": "Apache-2.0; separate NYFed source terms.",
+    "required_validation": [
+      "5.25 percent equals 0.0525 fractional rate within justified conversion tolerance",
+      "Revision metadata survives native path",
+      "Wrong rate type refused",
+      "Zero distinct from missing"
+    ],
+    "prerequisites": [
+      "Offline synthetic NYFed JSON fixtures",
+      "Independent decimal expectations"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/federal_reserve/openbb_federal_reserve/models/sofr.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/federal_reserve/tests/test_federal_reserve_fetchers.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/federal_reserve/pyproject.toml",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 97d575ea3601 dated 2026-11-29T20:30:53Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-05",
+    "project": "OpenBB",
+    "component": "FRED release-table fetcher",
+    "upstream_repository": "https://github.com/openbq-org/OpenBB",
+    "source_locations": [
+      "openbb_platform/providers/fred/openbb_fred/models/release_table.py",
+      "openbb_platform/providers/fred/openbb_fred/models/series.py",
+      "openbb_platform/providers/fred/tests/test_native_models.py",
+      "openbb_platform/providers/fred/pyproject.toml"
+    ],
+    "inspected_version_or_commit": "97d575ea360144bafb71e986040f27f9df5d6cef",
+    "license": "Apache-2.0",
+    "capability": "FredReleaseTableFetcher resolves release metadata and table hierarchy; FredSeriesFetcher acquires observations plus series metadata with rate-limited HTTP helpers.",
+    "meridian_paths": [
+      "src/Meridian.Infrastructure/Adapters/Fred/FredSymbolSearchProvider.cs",
+      "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.AsOfSnapshot.cs",
+      "src/Meridian.Contracts/ReferenceRates/FredEconomicDataset.cs"
+    ],
+    "current_gap": "Native FRED observation/vintage acquisition is implemented; richer release-table hierarchy and grouped release discovery are not in the inspected native search provider.",
+    "integration_mechanism": "Use a narrow optional release-discovery worker and route selected series back into native FRED snapshot admission.",
+    "dependencies": [
+      "openbb-fred 2.0.0",
+      "openbb-core[pandas]",
+      "FRED API key under existing credential governance"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 5–12 engineer-days of release hierarchy/query normalization avoided.",
+    "correctness_implications": "Release-date, observation-period and revision availability are separate; discovery must not imply intraday point-in-time certification.",
+    "user_value": "Easier macro dataset selection without duplicating native history retention.",
+    "implementation_effort_estimate": "Judgment, not measured: 4–8 engineer-days for discovery results and native acquisition handoff.",
+    "maintenance_burden": "Medium: release tree/metadata changes; avoid unbounded metapackage dependency.",
+    "security_implications": "Credential redaction; bounded parallel requests and paging; no credentials in cache keys or receipts.",
+    "licensing_complexity": "Apache-2.0; FRED underlying series redistribution rights remain dataset-specific.",
+    "required_validation": [
+      "Release tree preserves parent/child IDs",
+      "Ambiguous or absent units remain explicit",
+      "Selected series uses native as-of acquisition",
+      "429/incomplete metadata not treated as empty success"
+    ],
+    "prerequisites": [
+      "Existing FRED credential mapping",
+      "Typed discovery result distinct from dataset receipt"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/fred/openbb_fred/models/release_table.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/fred/openbb_fred/models/series.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/fred/tests/test_native_models.py",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/openbb_platform/providers/fred/pyproject.toml",
+      "https://github.com/openbq-org/OpenBB/blob/97d575ea360144bafb71e986040f27f9df5d6cef/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 97d575ea3601 dated 2026-11-29T20:30:53Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-06",
+    "project": "edgartools",
+    "component": "Structured N-PORT derivative and securities-lending interpretation",
+    "upstream_repository": "https://github.com/dgunning/edgartools",
+    "source_locations": [
+      "edgar/httprequests.py",
+      "edgar/funds/reports.py",
+      "tests/funds/test_fundreports_derivatives.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "35d5e1227372626fbfe6c947fa08890aa54142bc",
+    "license": "MIT",
+    "capability": "FundReport/InvestmentOrSecurity model structured holdings and derivative detail, including receive/pay swap fields and securities-lending indicators; HTTP layer provides identity and throttling.",
+    "meridian_paths": [
+      "src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs",
+      "src/Meridian.Infrastructure/Adapters/Edgar/EdgarSecurityDocumentParser.cs",
+      "src/Meridian.Contracts/SecurityMaster/EdgarFundamentalResearch.cs"
+    ],
+    "current_gap": "Native parser already handles basic N-PORT and 13F holdings; derivative leg and collateral/lending detail are not represented by the inspected basic holding mapping.",
+    "integration_mechanism": "Optional structured XML parser worker for retained filings; compare with native summary and return richer non-authoritative research observations.",
+    "dependencies": [
+      "edgartools at pinned commit",
+      "Python >=3.11",
+      "lxml",
+      "Pydantic",
+      "pandas >=2.2.2",
+      "httpx2/stamina for optional network acquisition"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 15–30 engineer-days of SEC derivative schema handling avoided; no claim of savings on already-native CIK/companyfacts access.",
+    "correctness_implications": "Decimal values and period/currency/counterparty identity must survive; positive notional is not signed exposure; no hidden inference from absent flags.",
+    "user_value": "Institutional fund-look-through and derivative research with filing lineage.",
+    "implementation_effort_estimate": "Judgment, not measured: 8–15 engineer-days for typed detail DTOs, fixture mapping and evidence UI.",
+    "maintenance_burden": "Medium-high: SEC form revisions and rapidly changing upstream package; prefer parsing retained bytes.",
+    "security_implications": "XML limits and offline processing; no unrestricted attachment retrieval; preserve SEC user-agent policy for any acquisition.",
+    "licensing_complexity": "MIT parser; transitive dependencies and SEC content rights reviewed separately.",
+    "required_validation": [
+      "Synthetic receive/pay legs preserve direction",
+      "Notional and fair value remain distinct",
+      "Missing lending flag remains unknown",
+      "Amended filing remains distinct revision",
+      "Malformed XML produces explicit unsupported result"
+    ],
+    "prerequisites": [
+      "Retained filing bytes and source accession",
+      "Typed research-only derivative model",
+      "Resource-bounded worker"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/dgunning/edgartools/blob/35d5e1227372626fbfe6c947fa08890aa54142bc/edgar/httprequests.py",
+      "https://github.com/dgunning/edgartools/blob/35d5e1227372626fbfe6c947fa08890aa54142bc/edgar/funds/reports.py",
+      "https://github.com/dgunning/edgartools/blob/35d5e1227372626fbfe6c947fa08890aa54142bc/tests/funds/test_fundreports_derivatives.py",
+      "https://github.com/dgunning/edgartools/blob/35d5e1227372626fbfe6c947fa08890aa54142bc/pyproject.toml",
+      "https://github.com/dgunning/edgartools/blob/35d5e1227372626fbfe6c947fa08890aa54142bc/LICENSE.txt"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 35d5e1227372 dated 2026-12-21T01:00:47Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-07",
+    "project": "Arelle",
+    "component": "XBRL semantic and taxonomy validation",
+    "upstream_repository": "https://github.com/Arelle/Arelle",
+    "source_locations": [
+      "arelle/ModelXbrl.py",
+      "tests/unit_tests/arelle/test_modelxbrl.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "8e8396d6baf62368510c302998331cfb0627ab85",
+    "license": "Apache-2.0 core; separately licensed dependencies and plugins",
+    "capability": "ModelXbrl provides model loading, facts, contexts, units and validation integration; upstream tests reject unsupported document types.",
+    "meridian_paths": [
+      "src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs",
+      "src/Meridian.Contracts/SecurityMaster/EdgarFundamentalResearch.cs"
+    ],
+    "current_gap": "Native companyfacts parsing does not establish complete taxonomy/context/dimensional validity for a retained XBRL instance.",
+    "integration_mechanism": "Optional isolated Arelle validation worker returns diagnostics and model/version pins, never accounting postings.",
+    "dependencies": [
+      "arelle-release at pinned commit",
+      "Python >=3.11",
+      "lxml",
+      "Python-dateutil",
+      "Optional taxonomy/plugin dependencies only when enabled"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 20–50 engineer-days of XBRL standards/taxonomy validation avoided for a bounded validation workflow.",
+    "correctness_implications": "Duplicate facts, contexts, units, period type and dimensions determine comparability; a technically valid filing is not proof of economic correctness.",
+    "user_value": "Explain why fundamental data is comparable or requires review.",
+    "implementation_effort_estimate": "Judgment, not measured: 8–15 engineer-days for offline taxonomy bundle, JSON diagnostics and fixture conformance.",
+    "maintenance_burden": "Medium-high: taxonomy bundles and plugins require separate versions and license review.",
+    "security_implications": "Disable network taxonomy resolution by default; restrict file access, XML resources, process time and memory.",
+    "licensing_complexity": "Apache-2.0 core; LICENSE.md explicitly lists separately licensed dependencies/plugins.",
+    "required_validation": [
+      "Synthetic unit/context mismatch detected",
+      "Deliberately inconsistent calculation linkbase detected",
+      "Unsupported document cannot return pass",
+      "Missing taxonomy explicit unavailable"
+    ],
+    "prerequisites": [
+      "Pinned taxonomy bundle",
+      "Plugin allowlist",
+      "Versioned diagnostic schema"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/Arelle/Arelle/blob/8e8396d6baf62368510c302998331cfb0627ab85/arelle/ModelXbrl.py",
+      "https://github.com/Arelle/Arelle/blob/8e8396d6baf62368510c302998331cfb0627ab85/tests/unit_tests/arelle/test_modelxbrl.py",
+      "https://github.com/Arelle/Arelle/blob/8e8396d6baf62368510c302998331cfb0627ab85/pyproject.toml",
+      "https://github.com/Arelle/Arelle/blob/8e8396d6baf62368510c302998331cfb0627ab85/LICENSE.md"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 8e8396d6baf6 dated 2026-12-18T16:46:02Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-08",
+    "project": "exchange_calendars",
+    "component": "Exchange-session and ad-hoc closure calendars",
+    "upstream_repository": "https://github.com/gerrymanoim/exchange_calendars",
+    "source_locations": [
+      "exchange_calendars/exchange_calendar_xnys.py",
+      "tests/test_xnys_calendar.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "eb6e13dbd430ab3dfc9770d19a419defa99b626f",
+    "license": "Apache-2.0",
+    "capability": "ExchangeCalendar/XNYSExchangeCalendar supplies historical sessions, regular/ad-hoc holidays and early closes.",
+    "meridian_paths": [
+      "build/scripts/verification/exchange-calendar-differential.py",
+      "tests/scripts/test_exchange_calendar_differential.py",
+      "src/Meridian.ProviderSdk/ITradingCalendarProvider.cs",
+      "src/Meridian.Platform/Scheduling/TradingCalendar.cs"
+    ],
+    "current_gap": "XNYS differential checker already exists and pins 4.13.4; remaining gap is bounded international session snapshot acquisition and provenance, not first independent comparison.",
+    "integration_mechanism": "Optional exporter into existing provider-calendar contract; retain source-versioned snapshots distinct from operational and settlement calendars.",
+    "dependencies": [
+      "exchange_calendars",
+      "Python >=3.10",
+      "pandas >=1.5",
+      "numpy",
+      "python-dateutil"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 10–25 engineer-days per several exchanges avoided by reusing rules/ad-hoc history; integration still needs authoritative-source checks.",
+    "correctness_implications": "Exchange sessions are not payment/settlement business days; maintain local date, UTC instants, timezone and historical coverage.",
+    "user_value": "International research/replay without inventing market open/close assumptions.",
+    "implementation_effort_estimate": "Judgment, not measured: 5–10 engineer-days for snapshot admission for two exchanges.",
+    "maintenance_burden": "Medium: ad-hoc closures and timezone data need review; version drift must remain visible.",
+    "security_implications": "Optional offline worker; limit date range/output size; absent package cannot change scheduling behavior.",
+    "licensing_complexity": "Apache-2.0; preserve copyright and exact snapshot provenance.",
+    "required_validation": [
+      "DST and early-close UTC expectations",
+      "Historical ad-hoc closure",
+      "Market identity mismatch refused",
+      "Unknown coverage explicit",
+      "Version change produces different receipt"
+    ],
+    "prerequisites": [
+      "Market identifier mapping",
+      "Source attribution retention",
+      "Do not replace IBusinessDayCalendar"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/exchange_calendars/exchange_calendar_xnys.py",
+      "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/tests/test_xnys_calendar.py",
+      "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/pyproject.toml",
+      "https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit eb6e13dbd430 dated 2026-11-29T11:39:42Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-09",
+    "project": "pandas_market_calendars",
+    "component": "Trading-time history and interruption model",
+    "upstream_repository": "https://github.com/rsheftel/pandas_market_calendars",
+    "source_locations": [
+      "pandas_market_calendars/market_calendar.py",
+      "tests/test_nyse_calendar.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "4d7203ee8f94345d74abd191eca4a066f4dd6d11",
+    "license": "MIT with retained Apache-2.0-derived source notices",
+    "capability": "MarketCalendar supports historical session times, breaks, interruptions and source descriptors; NYSE tests verify historic open/close changes.",
+    "meridian_paths": [
+      "src/Meridian.ProviderSdk/ITradingCalendarProvider.cs",
+      "build/scripts/verification/exchange-calendar-differential.py"
+    ],
+    "current_gap": "No independent second-family calendar comparison or interruption import found in inspected current calendar seam.",
+    "integration_mechanism": "Optional test/reference worker for calendar drift; avoid combining with exchange_calendars as two authorities.",
+    "dependencies": [
+      "pandas_market_calendars 5.7.2",
+      "Python >=3.10",
+      "pandas >=2.3",
+      "timezone dependencies in lock"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 5–12 engineer-days of historical/interruption fixtures avoided.",
+    "correctness_implications": "Some source is derived from the same Quantopian lineage as exchange_calendars; agreement is correlated evidence, not independent exchange certification.",
+    "user_value": "Diagnose session assumptions affecting replay and data completeness.",
+    "implementation_effort_estimate": "Judgment, not measured: 3–6 engineer-days for independently retained comparison against current exported calendar snapshots.",
+    "maintenance_burden": "Medium: calendar-specific revisions and shared ancestry require review.",
+    "security_implications": "Offline bounded fixtures; do not execute arbitrary calendar plugins.",
+    "licensing_complexity": "MIT root with Apache-derived source headers/NOTICE retained.",
+    "required_validation": [
+      "Interrupted session differs from full close",
+      "Historic schedule change preserved",
+      "Same-parent implementation does not count as independent oracle",
+      "Empty sessions distinguished from unavailable"
+    ],
+    "prerequisites": [
+      "Current snapshot export",
+      "Independent published session expectations"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/rsheftel/pandas_market_calendars/blob/4d7203ee8f94345d74abd191eca4a066f4dd6d11/pandas_market_calendars/market_calendar.py",
+      "https://github.com/rsheftel/pandas_market_calendars/blob/4d7203ee8f94345d74abd191eca4a066f4dd6d11/tests/test_nyse_calendar.py",
+      "https://github.com/rsheftel/pandas_market_calendars/blob/4d7203ee8f94345d74abd191eca4a066f4dd6d11/pyproject.toml",
+      "https://github.com/rsheftel/pandas_market_calendars/blob/4d7203ee8f94345d74abd191eca4a066f4dd6d11/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 4d7203ee8f94 dated 2026-12-14T12:14:11Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-10",
+    "project": "ta-lib",
+    "component": "RSI and technical-indicator reference calculations",
+    "upstream_repository": "https://github.com/TA-Lib/ta-lib",
+    "source_locations": [
+      "src/ta_func/ta_RSI.c",
+      "src/tools/ta_regtest/ta_test_func/test_rsi.c",
+      "CMakeLists.txt"
+    ],
+    "inspected_version_or_commit": "aec670e6080ceffd5555be90bee1a66660b38e01",
+    "license": "BSD-3-Clause",
+    "capability": "TA_RSI and lookback/stream APIs implement Wilder-style smoothing, warmup and numerical edge behavior.",
+    "meridian_paths": [
+      "src/Meridian.Instruments/Indicators/TechnicalIndicatorService.cs"
+    ],
+    "current_gap": "Meridian already integrates Skender indicators; an independent numerical comparator could reveal differences in warmup, flat prices and price-scale handling.",
+    "integration_mechanism": "Optional native/reference worker for test conformance, not a second default indicator service.",
+    "dependencies": [
+      "Pinned TA-Lib native build",
+      "C runtime",
+      "Optional generated C# wrapper reviewed separately"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 5–15 engineer-days of independent indicator implementation avoided across multiple supported indicators.",
+    "correctness_implications": "Binary floating point, initialization, unstable periods and timestamp alignment can differ; do not treat matching labels as matching economics.",
+    "user_value": "Expose unexplained model differences before strategy research relies on them.",
+    "implementation_effort_estimate": "Judgment, not measured: 3–6 engineer-days for RSI/SMA/ATR fixture protocol and tolerances.",
+    "maintenance_burden": "Low-medium for a small pinned test surface; native build matrix adds cost.",
+    "security_implications": "Native parser/build provenance and resource limits; consume synthetic numeric arrays only.",
+    "licensing_complexity": "BSD-3-Clause; retain source/binary notice and no endorsement.",
+    "required_validation": [
+      "Constant prices",
+      "Monotone price path",
+      "Zero/negative prices explicitly supported or refused",
+      "Warmup absence not zero",
+      "Scaling property and rounding budget"
+    ],
+    "prerequisites": [
+      "Indicator input quality checks",
+      "Version-specific warmup contract"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/TA-Lib/ta-lib/blob/aec670e6080ceffd5555be90bee1a66660b38e01/src/ta_func/ta_RSI.c",
+      "https://github.com/TA-Lib/ta-lib/blob/aec670e6080ceffd5555be90bee1a66660b38e01/src/tools/ta_regtest/ta_test_func/test_rsi.c",
+      "https://github.com/TA-Lib/ta-lib/blob/aec670e6080ceffd5555be90bee1a66660b38e01/CMakeLists.txt",
+      "https://github.com/TA-Lib/ta-lib/blob/aec670e6080ceffd5555be90bee1a66660b38e01/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit aec670e6080c dated 2026-12-20T15:00:25Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-11",
+    "project": "stock-indicators-dotnet",
+    "component": "RSI series and streaming indicator APIs",
+    "upstream_repository": "https://github.com/facioquo/stock-indicators-dotnet",
+    "source_locations": [
+      "src/Indicators/r-s/Rsi/Rsi.Series.cs",
+      "tests/Library/Indicators/r-s/Rsi/RsiSeriesTests.cs",
+      "src/Indicators.csproj"
+    ],
+    "inspected_version_or_commit": "0b875b4e1c94c94ae4e32efc47c18207cdf2abac",
+    "license": "Apache-2.0",
+    "capability": "Rsi.ToRsi handles warmup, NaN recovery and bounded outputs; latest source contains streaming hub/buffer tests.",
+    "meridian_paths": [
+      "src/Meridian.Instruments/Indicators/TechnicalIndicatorService.cs",
+      "Directory.Packages.props"
+    ],
+    "current_gap": "Already integrated as Skender.Stock.Indicators 2.7.4; current upstream source uses changed namespace/API and net10/net11 targets, so upgrade is a separate compatibility batch.",
+    "integration_mechanism": "Continue native package integration; evaluate only a measured streaming migration, preserving current outputs and version attribution.",
+    "dependencies": [
+      "Existing Skender.Stock.Indicators 2.7.4",
+      "Reviewed future package matching inspected API",
+      "net10.0 compatible build"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: No savings from reintegrating existing indicators; 5–12 engineer-days may be avoided when adopting upstream streaming state rather than maintaining repeated batch calculation.",
+    "correctness_implications": "Current Meridian converts double indicator output to decimal; NaN/infinity and early outputs need explicit admission; results are research indicators, not prices.",
+    "user_value": "Lower repeated work and clearer indicator readiness for large watchlists if benchmarks support it.",
+    "implementation_effort_estimate": "Judgment, not measured: 5–10 engineer-days for upgrade/migration plus differential regression and throughput measurement.",
+    "maintenance_burden": "Medium: repository ownership/API and framework changes; current package should remain pinned until reviewed.",
+    "security_implications": "Dependency provenance and locking; no runtime network required.",
+    "licensing_complexity": "Apache-2.0; preserve NOTICE and pinned version record.",
+    "required_validation": [
+      "Old/new version comparison on synthetic bars",
+      "NaN/infinity refusal",
+      "Out-of-order bars",
+      "State reset and warmup",
+      "Measured per-symbol update throughput"
+    ],
+    "prerequisites": [
+      "Source/API compatibility review",
+      "Independent numeric expectations",
+      "No automatic dependency bump"
+    ],
+    "recommendation": "Integrate as a library",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/facioquo/stock-indicators-dotnet/blob/0b875b4e1c94c94ae4e32efc47c18207cdf2abac/src/Indicators/r-s/Rsi/Rsi.Series.cs",
+      "https://github.com/facioquo/stock-indicators-dotnet/blob/0b875b4e1c94c94ae4e32efc47c18207cdf2abac/tests/Library/Indicators/r-s/Rsi/RsiSeriesTests.cs",
+      "https://github.com/facioquo/stock-indicators-dotnet/blob/0b875b4e1c94c94ae4e32efc47c18207cdf2abac/src/Indicators.csproj",
+      "https://github.com/facioquo/stock-indicators-dotnet/blob/0b875b4e1c94c94ae4e32efc47c18207cdf2abac/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 0b875b4e1c94 dated 2026-12-19T23:08:00Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-12",
+    "project": "api-examples",
+    "component": "Mapping/search wire examples",
+    "upstream_repository": "https://github.com/OpenFIGI/api-examples",
+    "source_locations": [
+      "python/example.py",
+      "README.md"
+    ],
+    "inspected_version_or_commit": "56a0f365185f6ef42d0190407470f76d216b8a55",
+    "license": "Apache-2.0",
+    "capability": "api_call demonstrates v3 mapping/search JSON and X-OPENFIGI-APIKEY header using standard-library HTTP.",
+    "meridian_paths": [
+      "src/Meridian.Infrastructure/Adapters/OpenFigi/OpenFigiClient.cs",
+      "src/Meridian.Infrastructure/Adapters/OpenFigi/OpenFigiSymbolResolver.cs"
+    ],
+    "current_gap": "Core lookup, batching and rate limits already implemented; simple examples are not a production replacement and contain no upstream test suite.",
+    "integration_mechanism": "Use request/response shapes as architectural/conformance references only.",
+    "dependencies": [
+      "None for reference use",
+      "Optional Python standard library example"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: At most 1–2 engineer-days of wire-contract discovery; little implementation saving over native client.",
+    "correctness_implications": "Mapping may be one-to-many; FIGI/provider aliases cannot overwrite canonical security identity or economic terms.",
+    "user_value": "Keep identifier matching auditable as endpoint schemas evolve.",
+    "implementation_effort_estimate": "Judgment, not measured: 1–3 engineer-days for fixture refresh only.",
+    "maintenance_burden": "Low code burden; provider terms and mapping changes still require review.",
+    "security_implications": "Do not copy unbounded example transport; keep native timeout, credential and batching controls.",
+    "licensing_complexity": "Apache-2.0 examples; OpenFIGI service/dataset rights separate.",
+    "required_validation": [
+      "Ambiguous multi-match retained",
+      "Missing and error response distinct",
+      "Batch result cardinality checked",
+      "No canonical identity mutation"
+    ],
+    "prerequisites": [
+      "Current native request fixtures",
+      "Verified provider terms"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/OpenFIGI/api-examples/blob/56a0f365185f6ef42d0190407470f76d216b8a55/python/example.py",
+      "https://github.com/OpenFIGI/api-examples/blob/56a0f365185f6ef42d0190407470f76d216b8a55/README.md",
+      "https://github.com/OpenFIGI/api-examples/blob/56a0f365185f6ef42d0190407470f76d216b8a55/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 56a0f365185f dated 2026-10-28T01:31:11Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-13",
+    "project": "sdmx",
+    "component": "SDMX information model and client",
+    "upstream_repository": "https://github.com/khaeru/sdmx",
+    "source_locations": [
+      "sdmx/client.py",
+      "sdmx/tests/test_client.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "beaac45bd1e8ad15fb4525d3373d3bacbb3dece0",
+    "license": "Apache-2.0",
+    "capability": "Client validates dimension keys against DSDs, dispatches source-specific requests and parses typed SDMX messages.",
+    "meridian_paths": [
+      "src/Meridian.Contracts/ReferenceRates/FredEconomicDataset.cs",
+      "src/Meridian.Infrastructure/Adapters/Ecb/EcbReferenceFxSource.cs"
+    ],
+    "current_gap": "No generic SDMX model/client found in inspected native source; native ECB CSV/FRED models cover narrower feeds.",
+    "integration_mechanism": "Optional typed SDMX worker for ECB/OECD/IMF-style research datasets using retained raw payload/DSD.",
+    "dependencies": [
+      "sdmx1 v2.28.0 commit",
+      "Python >=3.11",
+      "pandas",
+      "requests",
+      "lxml",
+      "Optional requests-cache"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 20–40 engineer-days of standardized structure parsing and source quirks avoided.",
+    "correctness_implications": "Units, observation status, frequency, dimensions, metadata versions and missing values are essential, not optional labels.",
+    "user_value": "Reusable international economic data access across institutions.",
+    "implementation_effort_estimate": "Judgment, not measured: 10–18 engineer-days for two institutions, strict metadata preservation and admission.",
+    "maintenance_burden": "Medium: source endpoint/schema variations; DSD revisions require explicit replay handling.",
+    "security_implications": "Bounded XML/JSON parsing, allowlisted source IDs and URLs, no arbitrary file access.",
+    "licensing_complexity": "Apache-2.0; dataset licenses per agency and series reviewed separately.",
+    "required_validation": [
+      "Invalid dimension rejected against pinned DSD",
+      "Multiplier remains explicit",
+      "Missing observation not zero",
+      "Revised DSD changes evidence identity",
+      "Timeout leaves no partial successful dataset"
+    ],
+    "prerequisites": [
+      "Generic economic dataset contracts",
+      "Two concrete source use cases",
+      "Worker/runtime review"
+    ],
+    "recommendation": "Integrate through an external worker",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/khaeru/sdmx/blob/beaac45bd1e8ad15fb4525d3373d3bacbb3dece0/sdmx/client.py",
+      "https://github.com/khaeru/sdmx/blob/beaac45bd1e8ad15fb4525d3373d3bacbb3dece0/sdmx/tests/test_client.py",
+      "https://github.com/khaeru/sdmx/blob/beaac45bd1e8ad15fb4525d3373d3bacbb3dece0/pyproject.toml",
+      "https://github.com/khaeru/sdmx/blob/beaac45bd1e8ad15fb4525d3373d3bacbb3dece0/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit beaac45bd1e8 dated 2026-10-18T16:33:33Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-14",
+    "project": "fredapi",
+    "component": "ALFRED first-release and as-of helpers",
+    "upstream_repository": "https://github.com/mortada/fredapi",
+    "source_locations": [
+      "fredapi/fred.py",
+      "fredapi/tests/test_fred.py",
+      "setup.py"
+    ],
+    "inspected_version_or_commit": "d0a0ba3001ebbbceafdcbdd3eb23828f0537cdff",
+    "license": "Apache-2.0",
+    "capability": "Fred.get_series_first_release/get_series_as_of_date/all_releases preserve realtime_start and observation period in pandas frames.",
+    "meridian_paths": [
+      "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.AsOfSnapshot.cs",
+      "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.Vintages.cs"
+    ],
+    "current_gap": "Native FRED as-of pagination, identity checks and retained response already cover primary need; use an independent expected-selection comparison.",
+    "integration_mechanism": "Optional offline verification with synthetic revision histories.",
+    "dependencies": [
+      "fredapi at pinned commit",
+      "pandas",
+      "Python urllib"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 2–5 engineer-days of independent revision-selection implementation avoided.",
+    "correctness_implications": "Source as-of helper filters releases by realtime_start; multiple releases require explicit observation grouping before selecting latest known. No intraday availability claim.",
+    "user_value": "Catch look-ahead from revised economic observations.",
+    "implementation_effort_estimate": "Judgment, not measured: 2–4 engineer-days for pure mocked-response comparator.",
+    "maintenance_burden": "Low: slow activity and small API; avoid primary production dependency.",
+    "security_implications": "Never log API key URLs; fixture-only test path.",
+    "licensing_complexity": "Apache-2.0; FRED/ALFRED data rights separate.",
+    "required_validation": [
+      "Initial release versus subsequent revision",
+      "Known-before cutoff",
+      "Missing values",
+      "Duplicate release refusal",
+      "No later revision leakage"
+    ],
+    "prerequisites": [
+      "Synthetic multi-vintage fixture",
+      "Independent decimal/date selection"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/mortada/fredapi/blob/d0a0ba3001ebbbceafdcbdd3eb23828f0537cdff/fredapi/fred.py",
+      "https://github.com/mortada/fredapi/blob/d0a0ba3001ebbbceafdcbdd3eb23828f0537cdff/fredapi/tests/test_fred.py",
+      "https://github.com/mortada/fredapi/blob/d0a0ba3001ebbbceafdcbdd3eb23828f0537cdff/setup.py",
+      "https://github.com/mortada/fredapi/blob/d0a0ba3001ebbbceafdcbdd3eb23828f0537cdff/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit d0a0ba3001eb dated 2026-01-28T02:23:55Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-15",
+    "project": "quickfixn",
+    "component": "FIX session recovery and authenticated stream support",
+    "upstream_repository": "https://github.com/connamara/quickfixn",
+    "source_locations": [
+      "QuickFIXn/Session.cs",
+      "QuickFIXn/Transport/SslStreamFactory.cs",
+      "UnitTests/SessionCmeEnhancedResendTest.cs",
+      "UnitTests/SslStreamFactoryTest.cs",
+      "QuickFIXn/QuickFix.csproj"
+    ],
+    "inspected_version_or_commit": "87a13bb25afd4eb3bff13128e9424f003c48c397",
+    "license": "QuickFIX Software License 1.0 (acknowledgment and naming clauses)",
+    "capability": "Session handles logon, sequence/resend and persistence; SslStreamFactory supports client/server authentication and revocation settings.",
+    "meridian_paths": [
+      "src/Meridian.Connectivity.Fix/FixDropCopySession.cs",
+      "src/Meridian.Connectivity.Fix/FixDropCopyOptions.cs",
+      "src/Meridian.Connectivity.Fix/FixDropCopyApplication.cs",
+      "tests/Meridian.Connectivity.Fix.Tests/FixDropCopyLoopbackTests.cs"
+    ],
+    "current_gap": "Read-only FIX44 drop-copy foundation is already implemented at 1.14.1. Current Meridian session options omit TLS; README requires an external tunnel.",
+    "integration_mechanism": "Extend existing package-backed adapter with explicit TLS settings and loopback conformance; keep outbound application messages refused.",
+    "dependencies": [
+      "Existing QuickFIXn.Core/FIX44 1.14.1",
+      "Reviewed API compatibility if newer package is needed",
+      "OS trust/certificate facilities"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 5–12 engineer-days of transport/session implementation avoided by configuring existing QuickFIX/n support.",
+    "correctness_implications": "Secure transport does not establish economic admission; duplicate/bust/correction, account/currency and exact decimal checks remain Meridian-owned.",
+    "user_value": "Directly deployable institutional read-only connectivity with actionable certificate diagnostics.",
+    "implementation_effort_estimate": "Judgment, not measured: 4–8 engineer-days for authenticated loopback tests and operator diagnostics.",
+    "maintenance_burden": "Medium: certificate lifecycle and package APIs; no new order-routing stack.",
+    "security_implications": "Require identity/chain validation, protect certificate credentials and fail closed; no live sessions in tests.",
+    "licensing_complexity": "Custom permissive QuickFIX 1.0 includes end-user acknowledgment and name restrictions; preserve existing notice.",
+    "required_validation": [
+      "Correct loopback peer authenticates",
+      "Wrong host/untrusted/expired cert refuses",
+      "Cancellation/shutdown bounded",
+      "Reconnect retains sequence and journal",
+      "ToApp still blocks outbound business messages"
+    ],
+    "prerequisites": [
+      "Exact pinned-version API check",
+      "Operator certificate configuration",
+      "Independent human security review"
+    ],
+    "recommendation": "Integrate as a library",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/QuickFIXn/Session.cs",
+      "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/QuickFIXn/Transport/SslStreamFactory.cs",
+      "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/UnitTests/SessionCmeEnhancedResendTest.cs",
+      "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/UnitTests/SslStreamFactoryTest.cs",
+      "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/QuickFIXn/QuickFix.csproj",
+      "https://github.com/connamara/quickfixn/blob/87a13bb25afd4eb3bff13128e9424f003c48c397/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 87a13bb25afd dated 2026-11-30T21:45:27Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-16",
+    "project": "ccxt",
+    "component": "Native C# exchange metadata and account-history adapters",
+    "upstream_repository": "https://github.com/ccxt/ccxt",
+    "source_locations": [
+      "cs/ccxt/exchanges/kraken.cs",
+      "cs/ccxt/base/Throttler.cs",
+      "cs/tests/Generated/Exchange/test.fetchBalance.cs",
+      "cs/ccxt/ccxt.csproj"
+    ],
+    "inspected_version_or_commit": "a0ac70d6ff40c0b891efcd53d27bb70377810209",
+    "license": "MIT",
+    "capability": "Generated Kraken C# adapter exposes market metadata, balances, trades and ledgers; shared C# throttler supplies leaky-bucket/rolling-window scheduling.",
+    "meridian_paths": [
+      "src/Meridian.ProviderSdk/IProviderModule.cs",
+      "src/Meridian.Execution.Sdk/IBrokerageAccountSync.cs"
+    ],
+    "current_gap": "No CCXT package/adapters found in inspected native source; specific read-only venue history could broaden coverage.",
+    "integration_mechanism": "Narrow native package integration for one venue/read-only surface after generated API and transitive lock review; optional worker if package footprint is excessive.",
+    "dependencies": [
+      "CCXT C# netstandard2.0/netstandard2.1",
+      "Newtonsoft.Json (upstream project wildcard must be resolved/pinned)",
+      "Selected exchange credentials"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 15–30 engineer-days per several supported REST mappings avoided, not blanket support for all exchanges.",
+    "correctness_implications": "Alias normalization, wallet/network identity, fees and numeric precision require Meridian admission. Unified API does not guarantee completeness or equal semantics across exchanges.",
+    "user_value": "Broader observation-only account reconciliation.",
+    "implementation_effort_estimate": "Judgment, not measured: 10–18 engineer-days for one read-only venue, paging and canonical asset mapping.",
+    "maintenance_burden": "High: frequent API changes and generated broad surface; scope/lock strictly.",
+    "security_implications": "Disable all order/transfer/withdraw paths at wrapper boundary; read-only credentials; bounded paging and no silent partial success.",
+    "licensing_complexity": "MIT software; venue terms, geographic eligibility and market data rights separate.",
+    "required_validation": [
+      "Multi-currency balance cannot aggregate without FX",
+      "Missing fee distinct zero",
+      "Cursor/paging completeness",
+      "Duplicate trade IDs",
+      "Read-only command allowlist"
+    ],
+    "prerequisites": [
+      "Named venue requirement",
+      "Canonical currency/network identity",
+      "Package lock and audit"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/ccxt/ccxt/blob/a0ac70d6ff40c0b891efcd53d27bb70377810209/cs/ccxt/exchanges/kraken.cs",
+      "https://github.com/ccxt/ccxt/blob/a0ac70d6ff40c0b891efcd53d27bb70377810209/cs/ccxt/base/Throttler.cs",
+      "https://github.com/ccxt/ccxt/blob/a0ac70d6ff40c0b891efcd53d27bb70377810209/cs/tests/Generated/Exchange/test.fetchBalance.cs",
+      "https://github.com/ccxt/ccxt/blob/a0ac70d6ff40c0b891efcd53d27bb70377810209/cs/ccxt/ccxt.csproj",
+      "https://github.com/ccxt/ccxt/blob/a0ac70d6ff40c0b891efcd53d27bb70377810209/LICENSE.txt"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit a0ac70d6ff40 dated 2026-12-19T17:30:44Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-17",
+    "project": "hummingbot",
+    "component": "Weighted linked-pool throttling",
+    "upstream_repository": "https://github.com/hummingbot/hummingbot",
+    "source_locations": [
+      "hummingbot/core/api_throttler/async_throttler.py",
+      "test/hummingbot/core/api_throttler/test_async_throttler.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "3351adad0a09f6a57a202219d3e52fe794672421",
+    "license": "Apache-2.0",
+    "capability": "AsyncThrottler/AsyncRequestContext enforces FIFO tasks against multiple weighted rate-limit pools using a common lock.",
+    "meridian_paths": [
+      "src/Meridian.ProviderSdk/IProviderRateLimitDiagnosticsSource.cs",
+      "src/Meridian.Infrastructure/Adapters/Core/RateLimiting/RateLimiter.cs",
+      "src/Meridian.Infrastructure/Adapters/Core/RateLimiting/RequestBudgetConfiguration.cs",
+      "tests/Meridian.Tests/Infrastructure/Providers/SharedProviderRequestBudgetTests.cs"
+    ],
+    "current_gap": "Weighted short/daily admission, cancellation, shared credential/quota groups and cooldown already exist with focused tests. Additional attributed upstream linked-pool scenarios can extend independently generated test coverage; no new limiter foundation is justified.",
+    "integration_mechanism": "Use upstream test/scenario design or a narrowly licensed Python fixture oracle; do not import the trading application.",
+    "dependencies": [
+      "Python async runtime for oracle",
+      "Hummingbot rate-limit data classes",
+      "Whole app would add Cython/numpy and is not recommended"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 3–8 engineer-days of multi-pool rate-limit scenario design avoided.",
+    "correctness_implications": "Throttling affects completeness and timeliness but never financial authority; time/weight rounding must be explicit.",
+    "user_value": "Fewer self-induced provider limits and clearer diagnostics.",
+    "implementation_effort_estimate": "Judgment, not measured: 2–5 engineer-days for deterministic conformance fixtures.",
+    "maintenance_burden": "Low for fixtures; high for whole Hummingbot framework.",
+    "security_implications": "No trading credentials or connectors executed; fake clock and synthetic traffic only.",
+    "licensing_complexity": "Apache-2.0, retain attribution for any incorporated tests/source.",
+    "required_validation": [
+      "One request consumes two pools",
+      "Cancellation releases no phantom capacity",
+      "FIFO bounded queue",
+      "429 recovery does not retry non-idempotent actions"
+    ],
+    "prerequisites": [
+      "Named overlapping provider budgets",
+      "Deterministic time injection"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/hummingbot/core/api_throttler/async_throttler.py",
+      "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/test/hummingbot/core/api_throttler/test_async_throttler.py",
+      "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/pyproject.toml",
+      "https://github.com/hummingbot/hummingbot/blob/3351adad0a09f6a57a202219d3e52fe794672421/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 3351adad0a09 dated 2026-11-18T13:29:45Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-18",
+    "project": "StockSharp",
+    "component": "Message-adapter framework (licensing blocked)",
+    "upstream_repository": "https://github.com/StockSharp/StockSharp",
+    "source_locations": [
+      "Messages/MessageAdapter.cs"
+    ],
+    "inspected_version_or_commit": "085fc220d6578aef47a3c77350499b547d3c1db8",
+    "license": "Proprietary StockSharp Custom License Notice; website EULA controls",
+    "capability": "MessageAdapter declares inbound message capabilities, subscriptions, identity and lifecycle abstractions.",
+    "meridian_paths": [
+      "src/Meridian/HostedBrokerageGatewayServiceCollectionExtensions.cs",
+      "src/Meridian/HostedBrokerageGatewayRuntimeSurfaceCatalog.cs"
+    ],
+    "current_gap": "Meridian has optional type-based StockSharp gateway discovery, not proof of a compatible shipped adapter. Current upstream source is proprietary under website-controlled EULA.",
+    "integration_mechanism": "No source/dependency incorporation from inspected head; retain explicit unavailable/unsupported diagnostics.",
+    "dependencies": [
+      "Commercial permission and exact distributable terms unresolved",
+      "Framework dependencies not acquired"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: No acquisition saving credited while legal rights unresolved.",
+    "correctness_implications": "Gateway capability claims must reflect actually loadable adapters and verified account data, not historical product marketing.",
+    "user_value": "Avoid introducing unsupported or legally unresolved connectivity.",
+    "implementation_effort_estimate": "Judgment, not measured: License assessment required before an implementation estimate; no implementation selected.",
+    "maintenance_burden": "High: mutable EULA/redistribution posture and framework breadth.",
+    "security_implications": "Do not install or activate unreviewed connector packages; current runtime type presence alone is insufficient certification.",
+    "licensing_complexity": "Blocked: LICENSE explicitly proprietary and not general-purpose open source; website EULA controls.",
+    "required_validation": [
+      "No unavailable placeholder account data",
+      "Exact component permission before use",
+      "Separate vendor dependency review"
+    ],
+    "prerequisites": [
+      "Explicit licensing approval and distribution model",
+      "Named connector need"
+    ],
+    "recommendation": "Reject",
+    "evidence_level": "License and MessageAdapter source inspected only; stopped short of package adoption due unresolved rights.",
+    "evidence_urls": [
+      "https://github.com/StockSharp/StockSharp/blob/085fc220d6578aef47a3c77350499b547d3c1db8/Messages/MessageAdapter.cs",
+      "https://github.com/StockSharp/StockSharp/blob/085fc220d6578aef47a3c77350499b547d3c1db8/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 085fc220d657 dated 2026-12-19T12:04:44Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-19",
+    "project": "ExchangeSharp",
+    "component": "Native exchange abstraction and order-book models",
+    "upstream_repository": "https://github.com/DigitalRuby/ExchangeSharp",
+    "source_locations": [
+      "src/ExchangeSharp/API/Exchanges/_Base/ExchangeAPI.cs",
+      "tests/ExchangeSharpTests/ExchangeOrderBookTests.cs",
+      "src/ExchangeSharp/ExchangeSharp.csproj"
+    ],
+    "inspected_version_or_commit": "7aebe46b6485ec2ab7679645e8f86c57c28e5d14",
+    "license": "MIT",
+    "capability": "ExchangeAPI exposes cached market metadata, symbol normalization and decimal price/quantity operations across REST/WebSocket adapters.",
+    "meridian_paths": [
+      "src/Meridian.ProviderSdk/IProviderModule.cs",
+      "src/Meridian.Infrastructure/Adapters/Core/WebSocketProviderBase.cs"
+    ],
+    "current_gap": "No ExchangeSharp package found; overlaps CCXT/CryptoExchange.Net, so only one venue stack should be selected for a demonstrated need.",
+    "integration_mechanism": "Native adapter alternative for one venue; do not import its frontend or exchange factory as authority.",
+    "dependencies": [
+      "ExchangeSharp netstandard20 project declaration",
+      "Newtonsoft.Json 13.0.3",
+      "SignalR/SocketIOClient",
+      "BouncyCastle.Cryptography 2.6.2",
+      "NLog"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 10–20 engineer-days of connector plumbing avoided for matching supported venue.",
+    "correctness_implications": "Explicit decimal models help but do not solve canonical asset identity, corrections or snapshot completeness.",
+    "user_value": "Read-only exchange data/accounts through Meridian if venue requirements justify it.",
+    "implementation_effort_estimate": "Judgment, not measured: 8–15 engineer-days for one venue conformance and lifecycle integration.",
+    "maintenance_burden": "Medium-high: latest default commit January 2026 and several transport dependencies; freshness per venue uncertain.",
+    "security_implications": "Endpoint/credential restriction, cancellation adapter and no order/fund-movement exposure.",
+    "licensing_complexity": "MIT library; transitive license and venue terms separate.",
+    "required_validation": [
+      "Symbol alias collision",
+      "Decimal increments",
+      "Order-book gap/reconnect",
+      "Complete balance snapshot",
+      "Unavailability does not block host"
+    ],
+    "prerequisites": [
+      "Named venue comparison against CCXT/CryptoExchange.Net",
+      "Pinned package provenance"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/DigitalRuby/ExchangeSharp/blob/7aebe46b6485ec2ab7679645e8f86c57c28e5d14/src/ExchangeSharp/API/Exchanges/_Base/ExchangeAPI.cs",
+      "https://github.com/DigitalRuby/ExchangeSharp/blob/7aebe46b6485ec2ab7679645e8f86c57c28e5d14/tests/ExchangeSharpTests/ExchangeOrderBookTests.cs",
+      "https://github.com/DigitalRuby/ExchangeSharp/blob/7aebe46b6485ec2ab7679645e8f86c57c28e5d14/src/ExchangeSharp/ExchangeSharp.csproj",
+      "https://github.com/DigitalRuby/ExchangeSharp/blob/7aebe46b6485ec2ab7679645e8f86c57c28e5d14/LICENSE.txt"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 7aebe46b6485 dated 2026-01-11T07:30:07Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-20",
+    "project": "ib_async",
+    "component": "IBKR session-readiness and request sequencing",
+    "upstream_repository": "https://github.com/ib-api-reloaded/ib_async",
+    "source_locations": [
+      "ib_async/client.py",
+      "tests/test_client_session_properties.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "a99250062f825edf9bf273e041183220039eab10",
+    "license": "BSD-2-Clause; IBKR protocol artifacts have separate terms",
+    "capability": "Client implements async readiness after server handshake, account list and next valid ID, request throttling and typed server-version gating.",
+    "meridian_paths": [
+      "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBBrokerageGateway.cs",
+      "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBBrokerageGateway.Recovery.cs",
+      "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBApiVersionValidator.cs"
+    ],
+    "current_gap": "Native IBKR gateway/recovery already exists; independent session fixtures can detect readiness/order-ID drift without replacing it.",
+    "integration_mechanism": "Optional read-only/test worker or source-informed synthetic protocol fixture generator.",
+    "dependencies": [
+      "ib_async 3.1.0",
+      "Python >=3.11",
+      "aeventkit",
+      "anest-asyncio",
+      "protobuf >=7.36.2,<8",
+      "Pinned IBKR protocol bindings"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 5–12 engineer-days of independent IB session-state scenario work avoided.",
+    "correctness_implications": "Connected transport is not account/order readiness; preserve request identity and late callback generation, unknown commissions and account scope.",
+    "user_value": "More reliable reconnect and account synchronization diagnostics.",
+    "implementation_effort_estimate": "Judgment, not measured: 4–8 engineer-days for cross-client synthetic replay and capability comparison.",
+    "maintenance_burden": "Medium-high: IB protocol minimums and generated artifacts change; native existing code remains primary.",
+    "security_implications": "Read-only/no-order test process, fake server, bounded responses and no credentials.",
+    "licensing_complexity": "BSD-2-Clause code; IBKR artifacts/API access conditions separately reviewed.",
+    "required_validation": [
+      "nextValidId/account ordering permutations",
+      "Disconnect/reconnect invalidates prior generation",
+      "Out-of-order callbacks",
+      "Unsupported server version",
+      "No outbound order methods accessible"
+    ],
+    "prerequisites": [
+      "Synthetic IB wire fixtures",
+      "Exact API version match",
+      "No production TWS required"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/ib-api-reloaded/ib_async/blob/a99250062f825edf9bf273e041183220039eab10/ib_async/client.py",
+      "https://github.com/ib-api-reloaded/ib_async/blob/a99250062f825edf9bf273e041183220039eab10/tests/test_client_session_properties.py",
+      "https://github.com/ib-api-reloaded/ib_async/blob/a99250062f825edf9bf273e041183220039eab10/pyproject.toml",
+      "https://github.com/ib-api-reloaded/ib_async/blob/a99250062f825edf9bf273e041183220039eab10/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit a99250062f82 dated 2026-12-15T17:59:13Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-21",
+    "project": "CryptoExchange.Net",
+    "component": "RateLimitGate and shared native client lifecycle",
+    "upstream_repository": "https://github.com/JKorf/CryptoExchange.Net",
+    "source_locations": [
+      "CryptoExchange.Net/RateLimiting/RateLimitGate.cs",
+      "CryptoExchange.Net.UnitTests/RateLimitTests.cs",
+      "CryptoExchange.Net/CryptoExchange.Net.csproj"
+    ],
+    "inspected_version_or_commit": "3580b944048af70a754ce842ab1fd5ddca520061",
+    "license": "MIT",
+    "capability": "RateLimitGate composes weighted guards, fail/wait outcomes, cancellation and diagnostics; shared REST/socket clients expose reusable venue plumbing.",
+    "meridian_paths": [
+      "src/Meridian.ProviderSdk/IProviderModule.cs",
+      "src/Meridian.ProviderSdk/IProviderRateLimitDiagnosticsSource.cs"
+    ],
+    "current_gap": "No CryptoExchange.Net integration found; useful as a shared foundation only with a concrete compatible venue client.",
+    "integration_mechanism": "Optional native venue adapter using established shared SDK; map diagnostics into Meridian contracts.",
+    "dependencies": [
+      "CryptoExchange.Net 13.1.0 source",
+      "net10.0 target available",
+      "Microsoft.Extensions 11.0.1 for net10 target at inspected head",
+      "System.Text.Json 11.0.1",
+      "Optional NSec.Cryptography"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 8–20 engineer-days of connection/throttle/response plumbing avoided per first compatible venue; less for later venue.",
+    "correctness_implications": "SDK success/capability flags do not prove full financial population; units, precision, absent fields and source timestamps stay explicit.",
+    "user_value": "Shared connectivity maintenance instead of independent per-venue lifecycle code.",
+    "implementation_effort_estimate": "Judgment, not measured: 8–14 engineer-days including .NET dependency compatibility review.",
+    "maintenance_burden": "Medium: SDK version churn and .NET 11 package transitive pressure on Meridian .NET10.",
+    "security_implications": "Credentials under Meridian store, read-only capability wrapper, bounded socket buffers and backoff.",
+    "licensing_complexity": "MIT; exact venue packages and transitive licenses still reviewed.",
+    "required_validation": [
+      "Canceled wait cannot consume request allowance",
+      "Fail outcome distinct unavailable",
+      "Shared budget fairness",
+      "Reconnect no duplicate economic event",
+      "Dependency compatibility on .NET10"
+    ],
+    "prerequisites": [
+      "One selected venue package",
+      "Central version alignment",
+      "Reference fixtures"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/JKorf/CryptoExchange.Net/blob/3580b944048af70a754ce842ab1fd5ddca520061/CryptoExchange.Net/RateLimiting/RateLimitGate.cs",
+      "https://github.com/JKorf/CryptoExchange.Net/blob/3580b944048af70a754ce842ab1fd5ddca520061/CryptoExchange.Net.UnitTests/RateLimitTests.cs",
+      "https://github.com/JKorf/CryptoExchange.Net/blob/3580b944048af70a754ce842ab1fd5ddca520061/CryptoExchange.Net/CryptoExchange.Net.csproj",
+      "https://github.com/JKorf/CryptoExchange.Net/blob/3580b944048af70a754ce842ab1fd5ddca520061/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit 3580b944048a dated 2026-12-17T11:29:28Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-22",
+    "project": "vnpy",
+    "component": "BaseGateway event and adapter contracts",
+    "upstream_repository": "https://github.com/vnpy/vnpy",
+    "source_locations": [
+      "vnpy/trader/gateway.py",
+      "tests/test_event.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "c521d911ad326dadb7b987a5adab209dedcc25c5",
+    "license": "MIT core; gateway/vendor licenses separate",
+    "capability": "BaseGateway defines account/position/trade/order events, lifecycle and subscription methods; event test verifies one delivery and clean worker termination.",
+    "meridian_paths": [
+      "src/Meridian.Execution.Sdk/IBrokerageGateway.cs",
+      "src/Meridian.ProviderSdk/IProviderModule.cs"
+    ],
+    "current_gap": "Meridian already has execution/provider SDK authority boundaries; integrating the full platform would duplicate them. Specific regional gateway reuse may justify isolation later.",
+    "integration_mechanism": "Reference gateway state semantics; optional isolated named gateway only after separate vendor review.",
+    "dependencies": [
+      "Python >=3.10",
+      "numpy/pandas",
+      "TA-Lib",
+      "pyzmq",
+      "Optional PySide6 GUI excluded",
+      "Separate gateway packages/vendor SDKs"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 5–15 engineer-days for a proven regional gateway, zero credited for replacing Meridian SDK.",
+    "correctness_implications": "Abstract gateway requests are not exchange-confirmed state; enforce canonical identity, quantities, multipliers and venue rules.",
+    "user_value": "Potential regional-market connectivity when a real venue requirement exists.",
+    "implementation_effort_estimate": "Judgment, not measured: 12–25 engineer-days for a named gateway with conformance; no blanket platform integration.",
+    "maintenance_burden": "High if whole framework acquired; medium for one worker gateway.",
+    "security_implications": "No arbitrary gateway loading, order commands disabled until separately authorized; vendor SDK supply chain assessed.",
+    "licensing_complexity": "MIT core, independent gateway and vendor licenses; market data rights separate.",
+    "required_validation": [
+      "Synthetic order-state event ordering",
+      "Duplicate events",
+      "Gateway failure",
+      "Unsupported market/units",
+      "No fabricated success"
+    ],
+    "prerequisites": [
+      "Named regional gateway requirement",
+      "Vendor SDK terms",
+      "Existing Meridian SDK mapping"
+    ],
+    "recommendation": "Use as an architectural reference",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/vnpy/vnpy/blob/c521d911ad326dadb7b987a5adab209dedcc25c5/vnpy/trader/gateway.py",
+      "https://github.com/vnpy/vnpy/blob/c521d911ad326dadb7b987a5adab209dedcc25c5/tests/test_event.py",
+      "https://github.com/vnpy/vnpy/blob/c521d911ad326dadb7b987a5adab209dedcc25c5/pyproject.toml",
+      "https://github.com/vnpy/vnpy/blob/c521d911ad326dadb7b987a5adab209dedcc25c5/LICENSE"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit c521d911ad32 dated 2026-12-20T05:53:15Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-23",
+    "project": "python-fints",
+    "component": "FinTS read-only banking statements and dialog resume",
+    "upstream_repository": "https://github.com/raphaelm/python-fints",
+    "source_locations": [
+      "fints/client.py",
+      "tests/test_client.py",
+      "pyproject.toml"
+    ],
+    "inspected_version_or_commit": "eda20b4fec2e612dc7942234884be2e8c4fe632f",
+    "license": "LGPL-3.0-or-later",
+    "capability": "FinTS3Client handles account discovery, bank protocol parameters and retry/resume responses; client tests cover wrong/locked PIN and resumed dialog identity.",
+    "meridian_paths": [
+      "src/Meridian.FinancialOperations/Reconciliation/Connectors/StatementConnectorContracts.cs",
+      "src/Meridian.DataIntegration/AccountingSystem/IConnectionBoundAccountingProvider.cs"
+    ],
+    "current_gap": "No FinTS institution connector found; structured statement import exists and can accept normalized external observations.",
+    "integration_mechanism": "Optional read-only FinTS worker feeding existing statement evidence/mapping pipeline; payment methods omitted.",
+    "dependencies": [
+      "fints 5.0.1 commit",
+      "Python >=3.11",
+      "requests",
+      "mt-940",
+      "sepaxml ~=2.7",
+      "bleach",
+      "enum-tools",
+      "lxml >=6.0.2,<7"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 20–40 engineer-days of FinTS dialog/account/statement protocol work avoided.",
+    "correctness_implications": "Bank transaction IDs, value versus posting dates, currency and reversal/correction semantics remain preserved; imported observations cannot post automatically.",
+    "user_value": "Structured German-bank statement acquisition without OCR or a competing ledger.",
+    "implementation_effort_estimate": "Judgment, not measured: 12–20 engineer-days for one supported institution family and operator challenge/resume handling.",
+    "maintenance_burden": "Medium-high: bank-specific protocol/security challenges and library beta classifiers.",
+    "security_implications": "Sensitive authentication/TAN handling and encrypted local state must use established secure facilities; read-only method allowlist and no credential logs.",
+    "licensing_complexity": "LGPL-3.0-or-later; modification/relink/source obligations reviewed for actual worker distribution. Process separation is not automatic exemption.",
+    "required_validation": [
+      "Synthetic challenge and resume",
+      "Wrong/locked PIN explicit failure",
+      "Statement pagination complete",
+      "Same transaction repeat idempotent",
+      "Payment methods inaccessible"
+    ],
+    "prerequisites": [
+      "Operator demand and institution support",
+      "Licensing/distribution review",
+      "Credential and challenge UI approval"
+    ],
+    "recommendation": "Defer",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/raphaelm/python-fints/blob/eda20b4fec2e612dc7942234884be2e8c4fe632f/fints/client.py",
+      "https://github.com/raphaelm/python-fints/blob/eda20b4fec2e612dc7942234884be2e8c4fe632f/tests/test_client.py",
+      "https://github.com/raphaelm/python-fints/blob/eda20b4fec2e612dc7942234884be2e8c4fe632f/pyproject.toml",
+      "https://github.com/raphaelm/python-fints/blob/eda20b4fec2e612dc7942234884be2e8c4fe632f/LICENSE.txt"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit eda20b4fec2e dated 2026-10-09T20:57:56Z. Activity is evidence of changes, not a maintenance SLA."
+  },
+  {
+    "id": "DATA-24",
+    "project": "libofx",
+    "component": "OFX transaction semantics as independent reference",
+    "upstream_repository": "https://github.com/libofx/libofx",
+    "source_locations": [
+      "lib/ofx_container_transaction.cpp",
+      "configure.ac"
+    ],
+    "inspected_version_or_commit": "ea5d1cb71a6319b689a87249d53c96f719821113",
+    "license": "GPL-2.0-or-later in inspected transaction parser",
+    "capability": "OfxTransactionContainer reads FITID, CORRECTFITID/CORRECTACTION, posted/user/available dates and currency/original currency.",
+    "meridian_paths": [
+      "src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxDocumentParser.cs",
+      "src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxStatementConnector.cs"
+    ],
+    "current_gap": "Meridian already parses OFX1/2 with bounded ingress and declarative mapping; independent correction/currency normalization comparison remains useful. Existing parser is not copied LibOFX code.",
+    "integration_mechanism": "User-installed optional verifier comparing synthetic normalized records; no direct source copying or ledger replacement without license approval.",
+    "dependencies": [
+      "LibOFX 0.10.9 source",
+      "C/C++ runtime",
+      "OpenSP and build-configured networking/XML dependencies"
+    ],
+    "development_acceleration_estimate": "Judgment, not measured: 8–18 engineer-days of independent OFX semantics implementation avoided for a verifier.",
+    "correctness_implications": "Upstream normalized numeric values require precision review; compare raw decimal tokens and correction identity, not just totals.",
+    "user_value": "Detect dropped corrections, dates or currency identity during statement import.",
+    "implementation_effort_estimate": "Judgment, not measured: 5–10 engineer-days for bounded worker protocol and synthetic monetary/identity fixtures.",
+    "maintenance_burden": "Medium-high: last default-branch commit 2023; malformed-input sample corpus exists, not proof of current robustness.",
+    "security_implications": "Run untrusted statement parser under strict process/time/memory/file limits; no network ofxconnect path.",
+    "licensing_complexity": "GPL-2.0-or-later; explicit distribution/combined-work review required. External process does not automatically resolve obligations.",
+    "required_validation": [
+      "Replacement/delete correction detected",
+      "Two-currency entries never combined",
+      "SGML/XML equivalent normalization",
+      "Fractional shares and small amounts preserved",
+      "Deliberately altered transaction detected"
+    ],
+    "prerequisites": [
+      "License approval for intended use/distribution",
+      "Offline synthetic fixtures",
+      "Strict worker limits"
+    ],
+    "recommendation": "Use as an independent verification engine",
+    "evidence_level": "Pinned source and license read; selected package/test source inspected where listed. Upstream tests not executed. No live provider validation.",
+    "evidence_urls": [
+      "https://github.com/libofx/libofx/blob/ea5d1cb71a6319b689a87249d53c96f719821113/lib/ofx_container_transaction.cpp",
+      "https://github.com/libofx/libofx/blob/ea5d1cb71a6319b689a87249d53c96f719821113/configure.ac",
+      "https://github.com/libofx/libofx/blob/ea5d1cb71a6319b689a87249d53c96f719821113/COPYING"
+    ],
+    "maintenance_status": "Repository not archived at inspection; default-branch commit ea5d1cb71a63 dated 2023-12-17T15:47:36Z. Activity is evidence of changes, not a maintenance SLA.",
+    "upstream_tests": "Tree contains doc/ofx_sample_files malformed/standard examples; no automated suite executed or completeness claim."
+  }
+]

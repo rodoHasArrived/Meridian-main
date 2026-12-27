@@ -58,6 +58,8 @@ public static class AccountCashForecastProjectionAdapter
             AccountCashFlowStatus.Expected, "FactorPaydown", result.PrincipalPaydown!.Value, factor.Currency,
             factor.EffectiveDate, settlementDate, cashReceiptDate, provenance, factor.SecurityId,
             result.Lineage.ProjectionRunId, FactorPaydownProjectionService.EngineVersion,
-            TermsHash: factor.SourceContentHash, SupersedesVersionId: supersedesVersionId);
+            TermsHash: factor.SourceContentHash, SupersedesVersionId: supersedesVersionId,
+            FactorReceipt: new(factor.PositionId, factor.PositionVersion, factor.HeldFace, factor.PriorFactor,
+                factor.CurrentFactor, result.EconomicState!.CurrentFaceAmount!.Value, factor.OccurredAtUtc));
     }
 }

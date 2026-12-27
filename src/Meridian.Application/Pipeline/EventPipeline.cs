@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -43,7 +44,7 @@ namespace Meridian.Application.Pipeline;
 /// replay; legacy version-1 entries are untrusted and their records are replayed, then upgraded.
 /// </para>
 /// </remarks>
-public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IBackpressureSignal, IAsyncDisposable, IFlushable, IFlushableQueueDiagnostics
+public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IBackpressureSignal, IAsyncDisposable, IFlushable
 {
     private readonly Channel<TracedMarketEvent> _channel;
     private readonly IStorageSink _sink;
@@ -60,6 +61,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     private readonly IEventValidator? _validator;
     private readonly DeadLetterSink? _deadLetterSink;
     private readonly IDedupStore? _dedupLedger;
+    private readonly PipelineCheckpointer? _checkpointer;
+    private readonly Task? _checkpointLoop;
     private readonly int _consumerCount;
     private readonly bool _includePerEventLogScopes;
     private int _disposed;
@@ -80,9 +83,22 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     private long _recoveredCount;
     private long _rejectedCount;
     private long _deduplicatedCount;
+
+    // data-pipeline-009: the aggregate count alone cannot show which feed or event type dedup is
+    // suppressing, so a broken identity rule (data-pipeline-006) was indistinguishable from real
+    // redelivery. Keyed by (source, type); both are small closed sets.
+    private readonly ConcurrentDictionary<(string Source, MarketEventType Type), long> _deduplicatedBySourceAndType = new();
     private long _peakQueueSize;
     private long _totalProcessingTimeNs;
     private long _lastFlushTimestamp;
+    // Stamped on every accepted publish; meaningful only once _publishedCount > 0.
+    private long _lastPublishTimestamp;
+
+    // Processing latency is reported for one persisted event in this many (power of two).
+    private const long LatencySampleStride = 8;
+    // Consumer-side sample counter. Consumers may race on it; a lost increment only shifts which
+    // event is sampled, never what is measured.
+    private long _latencySampleCounter;
     private bool _highWaterMarkWarned;
 
     // WAL tracking: last sequence committed to primary storage
@@ -95,6 +111,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
     // Configuration
     private readonly TimeSpan _flushInterval;
+    private readonly TimeProvider _timeProvider;
     private readonly int _batchSize;
     private readonly int _maxAdaptiveBatchSize;
     private readonly bool _enablePeriodicFlush;
@@ -107,6 +124,10 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     // Reader.Count sampling: check queue size every 64 events to reduce per-publish overhead.
     // Uses a bitmask (& 63) for a branch-friendly, division-free sampling check.
     private const int ReaderCountSampleMask = 63; // sample every 64th event
+
+    // Attempts to dead-letter one validation-rejected event before the reject is discarded so
+    // the rest of its batch can proceed.
+    private const int MaxDeadLetterAdmissionAttempts = 3;
 
     /// <summary>
     /// Default maximum time to wait for the final flush during shutdown before giving up.
@@ -144,6 +165,10 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     /// <param name="deadLetterSink">Optional dead-letter sink for rejected events.</param>
     /// <param name="dedupLedger">Optional persistent deduplication ledger for suppressing duplicate events.</param>
     /// <param name="consumerCount">Requested number of consumer tasks for the slow path. Values greater than 1 are honored only when WAL, validation, dead-letter routing, and deduplication are disabled.</param>
+    /// <param name="timeProvider">Clock for flush and checkpoint timing. Defaults to the system clock.</param>
+    /// <param name="checkpointInterval">How often stored batches are flushed and committed together. Takes
+    /// effect with a WAL, a dedup ledger and an <see cref="ICheckpointedStorageSink"/>; otherwise, and when
+    /// unset or not positive, every batch is flushed and committed on its own.</param>
     public EventPipeline(
         IStorageSink sink,
         int capacity = 100_000,
@@ -160,7 +185,9 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         IEventValidator? validator = null,
         DeadLetterSink? deadLetterSink = null,
         IDedupStore? dedupLedger = null,
-        int consumerCount = 1)
+        int consumerCount = 1,
+        TimeProvider? timeProvider = null,
+        TimeSpan? checkpointInterval = null)
         : this(
             sink,
             new EventPipelinePolicy(capacity, fullMode),
@@ -176,7 +203,9 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             validator,
             deadLetterSink,
             dedupLedger,
-            consumerCount)
+            consumerCount,
+            timeProvider,
+            checkpointInterval)
     {
     }
 
@@ -199,6 +228,10 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     /// <param name="deadLetterSink">Optional dead-letter sink for events rejected by the validator.</param>
     /// <param name="dedupLedger">Optional persistent deduplication ledger for suppressing duplicate events.</param>
     /// <param name="consumerCount">Requested number of consumer tasks for the slow path. Values greater than 1 are honored only when WAL, validation, dead-letter routing, and deduplication are disabled.</param>
+    /// <param name="timeProvider">Clock for flush and checkpoint timing. Defaults to the system clock.</param>
+    /// <param name="checkpointInterval">How often stored batches are flushed and committed together. Takes
+    /// effect with a WAL, a dedup ledger and an <see cref="ICheckpointedStorageSink"/>; otherwise, and when
+    /// unset or not positive, every batch is flushed and committed on its own.</param>
     public EventPipeline(
         IStorageSink sink,
         EventPipelinePolicy policy,
@@ -214,9 +247,12 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         IEventValidator? validator = null,
         DeadLetterSink? deadLetterSink = null,
         IDedupStore? dedupLedger = null,
-        int consumerCount = 1)
+        int consumerCount = 1,
+        TimeProvider? timeProvider = null,
+        TimeSpan? checkpointInterval = null)
     {
         _sink = sink ?? throw new ArgumentNullException(nameof(sink));
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<EventPipeline>.Instance;
         _auditTrail = auditTrail;
         _wal = wal;
@@ -241,7 +277,24 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         _enablePeriodicFlush = enablePeriodicFlush;
         _consumerCount = DetermineConsumerCount(consumerCount, _wal, _validator, _deadLetterSink, _dedupLedger, _logger);
 
-        _channel = policy.CreateChannel<TracedMarketEvent>(singleReader: _consumerCount == 1, singleWriter: false);
+        if (checkpointInterval is { } interval && interval > TimeSpan.Zero &&
+            _wal is not null && _dedupLedger is not null && _sink is ICheckpointedStorageSink checkpointed)
+        {
+            _checkpointer = new PipelineCheckpointer(checkpointed, _dedupLedger, _wal, interval, _timeProvider,
+                sequence => Interlocked.Exchange(ref _lastCommittedWalSequence, sequence),
+                RecordCheckpointFailure, _logger);
+        }
+
+        // In the evicting modes a write succeeds while the channel silently discards an event
+        // that was already queued, so the producer path never sees the loss. Count those
+        // evictions through the channel's drop callback; DropWrite is already counted by the
+        // capacity pre-check in TryPublish and must not be counted twice.
+        _channel = _fullMode is BoundedChannelFullMode.DropOldest or BoundedChannelFullMode.DropNewest
+            ? policy.CreateChannel<TracedMarketEvent>(
+                evicted => RecordDrop(evicted.Event),
+                singleReader: _consumerCount == 1,
+                singleWriter: false)
+            : policy.CreateChannel<TracedMarketEvent>(singleReader: _consumerCount == 1, singleWriter: false);
 
         // Start one or more long-running consumers. Multi-consumer mode is enabled only
         // when WAL / dedup / validation side effects are disabled so ordering-sensitive
@@ -254,14 +307,30 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                 TaskScheduler.Default).Unwrap())
             .ToArray();
 
+        if (_checkpointer is not null)
+            _checkpointLoop = Task.Run(() => _checkpointer.RunAsync(_cts.Token));
+
         // Start periodic flusher if enabled
         if (_enablePeriodicFlush)
         {
             _flusher = PeriodicFlushAsync();
         }
 
-        Interlocked.Exchange(ref _lastFlushTimestamp, Stopwatch.GetTimestamp());
+        Interlocked.Exchange(ref _lastFlushTimestamp, _timeProvider.GetTimestamp());
     }
+
+    private void RecordCheckpointFailure(Exception ex)
+    {
+        Interlocked.Increment(ref _consumerIterationFailures);
+        Interlocked.Exchange(ref _lastConsumerFaultTicks, DateTimeOffset.UtcNow.UtcTicks);
+        _logger.LogError(ex,
+            "Pipeline checkpoint failed; the stored events stay in the write-ahead log and the checkpoint is retried");
+    }
+
+    // With a checkpointer the sink alone is not the durable boundary: identities and the WAL horizon
+    // have to advance with it, so every flush goes through the same ordered path.
+    private Task FlushStoredAsync(CancellationToken ct) =>
+        _checkpointer?.CheckpointAsync(ct) ?? _sink.FlushAsync(ct);
 
     private static int DetermineConsumerCount(
         int requestedConsumerCount,
@@ -307,6 +376,13 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     /// <summary>Gets the total number of duplicate events filtered by the dedup ledger.</summary>
     public long DeduplicatedCount => Interlocked.Read(ref _deduplicatedCount);
 
+    /// <summary>
+    /// Suppressed duplicates broken down by event source and type, for diagnosing which feed or
+    /// identity rule is responsible for <see cref="DeduplicatedCount"/>.
+    /// </summary>
+    public IReadOnlyDictionary<(string Source, MarketEventType Type), long> GetDeduplicatedBySourceAndType()
+        => new Dictionary<(string Source, MarketEventType Type), long>(_deduplicatedBySourceAndType);
+
     /// <summary>Gets whether deduplication is enabled for this pipeline.</summary>
     public bool IsDeduplicationEnabled => _dedupLedger != null;
 
@@ -315,9 +391,6 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
     /// <summary>Gets the current number of events in the queue.</summary>
     public int CurrentQueueSize => _channel.Reader.Count;
-
-    /// <summary>Gets the approximate number of events pending flush during shutdown diagnostics.</summary>
-    public long PendingFlushItemCount => CurrentQueueSize;
 
     /// <summary>Gets the queue capacity utilization as a percentage (0-100).</summary>
     public double QueueUtilization => (double)CurrentQueueSize / _capacity * 100;
@@ -344,8 +417,23 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         get
         {
             var lastTs = Interlocked.Read(ref _lastFlushTimestamp);
-            return TimeSpan.FromTicks((long)((Stopwatch.GetTimestamp() - lastTs) *
-                (TimeSpan.TicksPerSecond / (double)Stopwatch.Frequency)));
+            return _timeProvider.GetElapsedTime(lastTs);
+        }
+    }
+
+    /// <summary>
+    /// Gets the time since an event was last accepted into the channel, or <c>null</c> when nothing
+    /// has been published yet. Unlike <see cref="TimeSinceLastFlush"/>, which the periodic flusher
+    /// refreshes on every interval whether or not events arrived, this grows while a feed is stalled.
+    /// </summary>
+    public TimeSpan? TimeSinceLastPublish
+    {
+        get
+        {
+            if (Interlocked.Read(ref _publishedCount) == 0)
+                return null;
+
+            return _timeProvider.GetElapsedTime(Volatile.Read(ref _lastPublishTimestamp));
         }
     }
 
@@ -365,287 +453,6 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     // backwards compatibility with callers that already use it for display purposes.
     double IBackpressureSignal.QueueUtilization => QueueUtilization / 100.0;
 
-
-    /// <summary>
-    /// Recovers uncommitted events from the WAL and replays them to the storage sink.
-    /// Call this method once on startup, before publishing new events, to ensure
-    /// data from a prior crash is not lost.
-    /// </summary>
-    /// <remarks>
-    /// This method initializes the WAL and reads any records that were written but not committed
-    /// (i.e., not yet confirmed persisted to the primary sink). Replay honours the dedup trust
-    /// rules: only durability-confirmed (version 2) entries suppress a record; legacy version-1
-    /// identities are untrusted here, so their records are replayed to the sink and upgraded to
-    /// version 2 only after the sink flush succeeds. Sink failures propagate — recovery fails
-    /// closed rather than acknowledging records it could not replay, and it likewise fails
-    /// closed when a record's identity is claimed by an in-flight reservation this recovery
-    /// pass does not hold (recovery must complete before live ingestion starts). A replay
-    /// interrupted before its durable boundary releases all pending identity claims so it can
-    /// be retried. If no WAL is configured, this method is a no-op.
-    /// </remarks>
-    public async Task RecoverAsync(CancellationToken ct = default)
-    {
-        if (_wal == null)
-            return;
-
-        // [3.1] E2E trace propagation: wrap recovery in a dedicated activity so WAL replay
-        // appears as a structured span in distributed traces and can be correlated to the
-        // startup sequence.
-        using var recoveryActivity = MarketDataTracing.StartWalRecoveryActivity();
-
-        _logger.LogInformation("Initializing WAL for pipeline recovery");
-        await _wal.InitializeAsync(ct).ConfigureAwait(false);
-
-        var recovered = 0;
-        var skipped = 0;
-        var unrecoverable = 0;
-        long maxRecoveredSequence = 0;
-        var chunkAppended = 0;
-        var chunkProcessed = 0;
-        var heldReservations = new List<DedupReservation>();
-        var chunkClaimKeys = new HashSet<string>(StringComparer.Ordinal);
-
-        // A cumulative WAL commit acknowledges every sequence at or below its horizon, so an
-        // intermediate one is only safe when enumeration cannot yield a lower sequence later.
-        // Segment names prove that (see RecoveryEnumerationIsSequenceOrdered); a clock rollback
-        // across a rotation breaks it, and committing mid-enumeration would then let the next
-        // pass filter still-unreplayed records as committed and lose them. When unproven, the
-        // sink flush and dedup commits still run per chunk — keeping memory bounded — and only
-        // the WAL horizon commit waits for the final, post-enumeration call.
-        var sequenceOrderedEnumeration = _wal.RecoveryEnumerationIsSequenceOrdered();
-        if (!sequenceOrderedEnumeration)
-        {
-            _logger.LogWarning(
-                "WAL segment names do not prove sequence-ordered recovery enumeration; deferring the " +
-                "cumulative WAL commit until every record has been replayed");
-        }
-
-        // Drives the current chunk through its durable boundary: sink flush, then dedup commit,
-        // then a best-effort cumulative WAL commit through the horizon processed so far.
-        async Task CommitRecoveredChunkAsync(bool finalChunk = false)
-        {
-            if (chunkAppended > 0)
-                await _sink.FlushAsync(ct).ConfigureAwait(false);
-
-            // Replayed identities become durability-confirmed only after the sink flush above.
-            // An unavailable dedup store fails recovery closed here; the sink data is durable,
-            // so a retried recovery replays at most a duplicate, never a loss.
-            if (_dedupLedger != null && heldReservations.Count > 0)
-            {
-                await _dedupLedger.CommitDurableAsync(heldReservations, ct).ConfigureAwait(false);
-                heldReservations.Clear();
-            }
-
-            // Committed identities suppress later duplicates as version-2 entries, so the
-            // per-chunk claim-key set resets with the reservations it described.
-            chunkClaimKeys.Clear();
-
-            // [1.2] WAL-sink transaction: update local sequence tracking BEFORE committing the
-            // WAL.  If CommitAsync fails (e.g. transient disk error), _lastCommittedWalSequence
-            // still reflects the successfully flushed extent so the next startup does not
-            // re-replay already-persisted events.  The commit itself is best-effort: a failure
-            // here is non-fatal because sink data is already durable.
-            if ((sequenceOrderedEnumeration || finalChunk) && maxRecoveredSequence > _lastCommittedWalSequence)
-            {
-                _lastCommittedWalSequence = maxRecoveredSequence;
-                try
-                {
-                    await _wal.CommitAsync(maxRecoveredSequence, ct).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex,
-                        "WAL commit failed after successful sink flush during recovery (sequence {Seq}). " +
-                        "Sink data is safe; WAL records may be replayed again on the next startup but are " +
-                        "suppressed by their durability-confirmed dedup entries when a dedup store is configured",
-                        maxRecoveredSequence);
-                }
-            }
-
-            // Publish the statistic per committed chunk: these events crossed their durable
-            // boundary and their WAL records will not be enumerated again, so deferring the
-            // count to the end of the pass would permanently underreport them if a later
-            // chunk fails.
-            if (chunkAppended > 0)
-            {
-                Interlocked.Add(ref _recoveredCount, chunkAppended);
-
-                // Publish the replay metric here too, for the same reason: these records are
-                // durable and will not be enumerated again, so a later chunk failure must not
-                // strand their telemetry — a retry recovers only what remains and could never
-                // restore it. This chunk's own count, not the running total: the series is a
-                // cumulative counter that must keep accumulating across recovery passes.
-                PrometheusMetrics.RecordWalReplay(chunkAppended);
-            }
-
-            chunkAppended = 0;
-            chunkProcessed = 0;
-        }
-
-        try
-        {
-            await foreach (var walRecord in _wal.GetUncommittedRecordsAsync(ct).ConfigureAwait(false))
-            {
-                if (walRecord.RecordType == "COMMIT")
-                    continue;
-
-                chunkProcessed++;
-
-                MarketEvent? evt;
-                try
-                {
-                    evt = walRecord.DeserializePayload<MarketEvent>();
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    unrecoverable++;
-                    if (_wal.CorruptionMode == WalCorruptionMode.Halt)
-                    {
-                        // Count the corruption before failing closed — the halt exists because
-                        // corruption was found, so metrics must reflect it — without claiming
-                        // the record was skipped (Halt does not skip it).
-                        _wal.ReportUnreadablePayload(recordSkip: false);
-                        throw new InvalidDataException(
-                            $"WAL recovery halted: record {walRecord.Sequence} has a checksum-valid but " +
-                            "undeserializable payload. Repair or remove the record before restarting.", ex);
-                    }
-
-                    // Route the semantic payload failure through the WAL corruption policy so
-                    // Alert mode raises its monitoring signal, then advance the processed
-                    // horizon: like checksum corruption, a non-Halt unreadable record is
-                    // dropped once (with its signal) rather than re-alerting on every startup
-                    // and pinning the WAL segment forever.
-                    _wal.ReportUnreadablePayload();
-                    _logger.LogError(ex,
-                        "WAL record {Sequence} has an undeserializable payload and cannot be replayed; " +
-                        "it will be dropped once the recovery horizon is committed",
-                        walRecord.Sequence);
-                    maxRecoveredSequence = Math.Max(maxRecoveredSequence, walRecord.Sequence);
-                    continue;
-                }
-
-                if (evt == null)
-                {
-                    unrecoverable++;
-                    if (_wal.CorruptionMode == WalCorruptionMode.Halt)
-                    {
-                        _wal.ReportUnreadablePayload(recordSkip: false);
-                        throw new InvalidDataException(
-                            $"WAL recovery halted: record {walRecord.Sequence} deserialized to a null event. " +
-                            "Repair or remove the record before restarting.");
-                    }
-
-                    _wal.ReportUnreadablePayload();
-                    _logger.LogError(
-                        "WAL record {Sequence} deserialized to a null event and cannot be replayed",
-                        walRecord.Sequence);
-                    maxRecoveredSequence = Math.Max(maxRecoveredSequence, walRecord.Sequence);
-                    continue;
-                }
-
-                if (_dedupLedger != null)
-                {
-                    // Recovery-scope lookup: only durability-confirmed identities (or an earlier
-                    // record in this same pass) suppress the replay. Legacy version-1 identities
-                    // fall through and are replayed, then upgraded at the chunk commit.
-                    var reservationResult = await _dedupLedger
-                        .TryReserveAsync(evt, DedupLookupScope.WalRecovery, ct).ConfigureAwait(false);
-                    if (reservationResult.IsSuppressed)
-                    {
-                        // A pending claim only suppresses a record when this recovery pass holds
-                        // it (an earlier record in the current chunk). An external, memory-only
-                        // claim proves nothing durable: its holder may abandon without persisting,
-                        // and committing the horizon past this record would lose its only WAL
-                        // copy — fail closed instead; recovery must run before live ingestion.
-                        if (reservationResult.Status == DedupReservationStatus.PendingElsewhere &&
-                            (reservationResult.Reservation.Key is null ||
-                             !chunkClaimKeys.Contains(reservationResult.Reservation.Key)))
-                        {
-                            throw new InvalidOperationException(
-                                $"WAL recovery found an in-flight dedup claim for record {walRecord.Sequence} " +
-                                "that this recovery pass does not hold. Recovery must complete before live " +
-                                "ingestion starts; acknowledging the record past an external memory-only " +
-                                "claim could lose it.");
-                        }
-
-                        skipped++;
-                        maxRecoveredSequence = Math.Max(maxRecoveredSequence, walRecord.Sequence);
-                        continue;
-                    }
-
-                    heldReservations.Add(reservationResult.Reservation);
-                    chunkClaimKeys.Add(reservationResult.Reservation.Key);
-                }
-
-                // Sink failures propagate: recovery must fail closed instead of acknowledging
-                // records it could not replay.
-                await _sink.AppendAsync(evt, ct).ConfigureAwait(false);
-                maxRecoveredSequence = Math.Max(maxRecoveredSequence, walRecord.Sequence);
-                recovered++;
-                chunkAppended++;
-
-                // Bounded chunks keep pending reservations and the recovery horizon from
-                // accumulating across an arbitrarily large backlog — exactly the startup
-                // scenario recovery exists for.
-                if (chunkProcessed >= RecoveryCommitBatchSize)
-                {
-                    await CommitRecoveredChunkAsync().ConfigureAwait(false);
-                }
-            }
-
-            recoveryActivity?.SetTag("pipeline.recovered_count", recovered);
-            recoveryActivity?.SetTag("pipeline.skipped_dedup_count", skipped);
-            recoveryActivity?.SetTag("pipeline.unrecoverable_count", unrecoverable);
-
-            if (recovered > 0 || skipped > 0 || unrecoverable > 0)
-            {
-                // Enumeration is complete, so the full horizon is durably acknowledgeable even
-                // when segment names could not prove ordering.
-                await CommitRecoveredChunkAsync(finalChunk: true).ConfigureAwait(false);
-
-                try
-                {
-                    await _wal.TruncateAsync(_lastCommittedWalSequence, ct).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex,
-                        "WAL truncate failed after recovery committed through sequence {Seq}; " +
-                        "committed segments are reclaimed by a later periodic truncation",
-                        _lastCommittedWalSequence);
-                }
-
-                _logger.LogInformation(
-                    "Recovered {RecoveredCount} uncommitted events from WAL through sequence {MaxSequence} " +
-                    "({SkippedCount} suppressed as durability-confirmed duplicates, {UnrecoverableCount} unrecoverable)",
-                    recovered, maxRecoveredSequence, skipped, unrecoverable);
-            }
-            else
-            {
-                _logger.LogInformation("WAL recovery complete, no uncommitted events found");
-            }
-        }
-        catch
-        {
-            // Recovery failed before the current chunk's durable boundary: release its pending
-            // identity claims so a retried recovery (or live ingress) can process these events
-            // again. Earlier chunks already committed and are unaffected.
-            if (_dedupLedger != null)
-            {
-                foreach (var reservation in heldReservations)
-                {
-                    _dedupLedger.Release(in reservation);
-                }
-            }
-
-            throw;
-        }
-
-        // No emission here: every committed chunk already added its own count as it crossed the
-        // durability boundary, including the final one, and adding the pass total on top would
-        // count each record twice. A pass that replays nothing has nothing to report — the WAL
-        // scan tally and recovery duration are published by the WAL itself, for every consumer.
-    }
 
     /// <summary>
     /// Attempts to publish an event to the pipeline without blocking.
@@ -676,6 +483,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
         if (written)
         {
+            Volatile.Write(ref _lastPublishTimestamp, _timeProvider.GetTimestamp());
             var count = Interlocked.Increment(ref _publishedCount);
             if (_metricsEnabled)
             {
@@ -709,7 +517,10 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         return _highWaterMarkWarned ? PublishResult.AcceptedUnderPressure : PublishResult.Accepted;
     }
 
-    /// <summary>Records a dropped event — shared by DropWrite pre-check and Wait-mode TryWrite failure.</summary>
+    /// <summary>
+    /// Records a dropped event — shared by the DropWrite pre-check, a Wait-mode TryWrite failure,
+    /// and the channel's eviction callback in DropOldest/DropNewest mode.
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // keep off the hot inlined path
     private void RecordDrop(in MarketEvent evt)
     {
@@ -752,6 +563,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     public async ValueTask PublishAsync(MarketEvent evt, CancellationToken ct = default)
     {
         await _channel.Writer.WriteAsync(CaptureTraceContext(evt), ct).ConfigureAwait(false);
+        Volatile.Write(ref _lastPublishTimestamp, _timeProvider.GetTimestamp());
         var count = Interlocked.Increment(ref _publishedCount);
         if (_metricsEnabled)
         {
@@ -861,8 +673,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             }
         }
 
-        await _sink.FlushAsync(ct).ConfigureAwait(false);
-        Interlocked.Exchange(ref _lastFlushTimestamp, Stopwatch.GetTimestamp());
+        await FlushStoredAsync(ct).ConfigureAwait(false);
+        Interlocked.Exchange(ref _lastFlushTimestamp, _timeProvider.GetTimestamp());
 
         // Warn callers if events were dropped during this flush window so they
         // understand that the returned flush is not a full-fidelity confirmation.
@@ -905,8 +717,21 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             ActiveConsumers: Volatile.Read(ref _activeConsumers),
             FaultedConsumers: _consumers.Count(static t => t.IsFaulted),
             ConsumerIterationFailures: Interlocked.Read(ref _consumerIterationFailures),
-            LastConsumerFaultAtUtc: lastFaultTicks > 0 ? new DateTimeOffset(lastFaultTicks, TimeSpan.Zero) : null
+            LastConsumerFaultAtUtc: lastFaultTicks > 0 ? new DateTimeOffset(lastFaultTicks, TimeSpan.Zero) : null,
+            TimeSinceLastPublish: TimeSinceLastPublish
         );
+    }
+
+    internal async ValueTask<bool> HasDurableBackfillRowAsync(MarketEvent row, CancellationToken ct)
+    {
+        if (_dedupLedger is null)
+            return false;
+
+        // Recovery trusts only identities committed after the primary sink flushed.
+        var lookup = await _dedupLedger.TryReserveAsync(row, DedupLookupScope.WalRecovery, ct).ConfigureAwait(false);
+        if (lookup.IsReserved)
+            _dedupLedger.Release(lookup.Reservation);
+        return lookup.Status == DedupReservationStatus.Duplicate;
     }
 
     // Each consumer reuses its own scratch storage, including when listeners sample
@@ -956,6 +781,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             var walBatchFlushed = false;
             var sinkBatchFlushed = false;
             var dedupBatchCommitted = false;
+            var deadLetterAdmissionFailures = 0;
 
             while (retryPendingBatch || await _channel.Reader.WaitToReadAsync(_cts.Token).ConfigureAwait(false))
             {
@@ -979,6 +805,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                         walBatchFlushed = false;
                         sinkBatchFlushed = false;
                         dedupBatchCommitted = false;
+                        deadLetterAdmissionFailures = 0;
                         while (batchBuffer.Count < targetBatchSize && _channel.Reader.TryRead(out var evt))
                         {
                             batchBuffer.Add(evt);
@@ -1050,7 +877,30 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                                 {
                                     if (_deadLetterSink != null)
                                     {
-                                        await _deadLetterSink.RecordAsync(evt, validationResult.Errors, _cts.Token).ConfigureAwait(false);
+                                        try
+                                        {
+                                            await _deadLetterSink.RecordAsync(evt, validationResult.Errors, _cts.Token).ConfigureAwait(false);
+                                            deadLetterAdmissionFailures = 0;
+                                        }
+                                        catch (Exception deadLetterEx) when (deadLetterEx is not OperationCanceledException)
+                                        {
+                                            // A dead-letter fault concerns this one rejected event.
+                                            // Retry it a few times with the batch retained; if the
+                                            // sink stays down, give up on recording this reject only
+                                            // — the valid events around it must still be persisted.
+                                            if (++deadLetterAdmissionFailures < MaxDeadLetterAdmissionAttempts)
+                                            {
+                                                throw new AdmissionDependencyException(
+                                                    "Dead-letter recording failed during batch admission; the batch is retained and retried.",
+                                                    deadLetterEx);
+                                            }
+
+                                            deadLetterAdmissionFailures = 0;
+                                            _logger.LogError(deadLetterEx,
+                                                "Dead-letter recording failed {Attempts} times for a validation-rejected {EventType} event " +
+                                                "for {Symbol} (sequence {Sequence}); the rejected event is discarded without a dead-letter record",
+                                                MaxDeadLetterAdmissionAttempts, GetEventTypeName(evt.Type), evt.EffectiveSymbol, evt.Sequence);
+                                        }
                                     }
 
                                     Interlocked.Increment(ref _rejectedCount);
@@ -1064,8 +914,24 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                             // claim is pending and memory-only until the sink flush confirms it.
                             if (_dedupLedger != null)
                             {
-                                var reservationResult = await _dedupLedger
-                                    .TryReserveAsync(evt, DedupLookupScope.LiveIngress, _cts.Token).ConfigureAwait(false);
+                                DedupReservationResult reservationResult;
+                                try
+                                {
+                                    reservationResult = await _dedupLedger
+                                        .TryReserveAsync(evt, evt.BackfillRevisionId is null
+                                            ? DedupLookupScope.LiveIngress : DedupLookupScope.WalRecovery, _cts.Token).ConfigureAwait(false);
+                                }
+                                catch (Exception dedupEx) when (dedupEx is not OperationCanceledException)
+                                {
+                                    // Nothing in this batch has reached the sink, so abandoning it
+                                    // would discard every event in it over a store hiccup. An
+                                    // unavailable identity store is treated like an unavailable
+                                    // WAL: the batch waits, resuming admission at this event.
+                                    throw new AdmissionDependencyException(
+                                        "Dedup reservation failed during batch admission; the batch is retained and retried.",
+                                        dedupEx);
+                                }
+
                                 if (reservationResult.IsSuppressed)
                                 {
                                     // A pending claim justifies discarding this delivery only when
@@ -1077,7 +943,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                                     // or release (then this batch claims it).
                                     if (reservationResult.Status == DedupReservationStatus.PendingElsewhere &&
                                         (reservationResult.Reservation.Key is null ||
-                                         !IsBatchLocalClaim(batchBuffer, reservationResult.Reservation.Key)))
+                                         !(IsBatchLocalClaim(batchBuffer, reservationResult.Reservation.Key) ||
+                                           _checkpointer?.Holds(reservationResult.Reservation.Key) == true)))
                                     {
                                         // Never wait on an external claim while holding claims of our
                                         // own: two consumers admitting crossed identity orders would
@@ -1094,6 +961,9 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                                     }
 
                                     Interlocked.Increment(ref _deduplicatedCount);
+                                    var dedupSource = string.IsNullOrWhiteSpace(evt.Source) ? "unknown" : evt.Source;
+                                    _deduplicatedBySourceAndType.AddOrUpdate((dedupSource, evt.Type), 1, static (_, count) => count + 1);
+                                    PrometheusMetrics.RecordDeduplicated(dedupSource, evt.Type);
                                     batchBuffer[i] = tracedEvent with { Suppressed = true };
                                     admittedThroughIndex = i + 1;
                                     continue; // Skip duplicate events
@@ -1140,6 +1010,13 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                         }
                     }
 
+                    // A pipeline without a WAL is a bounded backfill run, which keeps its own metrics.
+                    if (_wal is not null)
+                    {
+                        PipelineStageMetrics.BatchSize.Observe(batchBuffer.Count);
+                        PipelineStageMetrics.Observe(PipelineStageMetrics.Admit, startTs);
+                    }
+
                     Activity.Current = batchActivity;
                     long maxWalSequence = _lastCommittedWalSequence;
                     var heldReservationCount = 0;
@@ -1158,13 +1035,20 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                     // a crash can only ever replay, never lose.
                     if (walAdvanced && !walBatchFlushed)
                     {
+                        var walFlushStart = Stopwatch.GetTimestamp();
                         await _wal!.FlushAsync(_cts.Token).ConfigureAwait(false);
+                        PipelineStageMetrics.Observe(PipelineStageMetrics.WalFlush, walFlushStart);
                         walBatchFlushed = true;
                     }
 
                     // Phase 3 — sink appends (resumable per event). A failure here retries from
                     // the same index without touching the dedup ledger: a sink failure must not
                     // cause a premature dedup mark.
+                    if (_checkpointer is not null)
+                        await _checkpointer.BeginBatchAsync(_cts.Token).ConfigureAwait(false);
+
+                    var sinkAppendStart = Stopwatch.GetTimestamp();
+
                     for (var i = nextPendingEventIndex; i < batchBuffer.Count; i++)
                     {
                         var tracedEvent = batchBuffer[i];
@@ -1204,16 +1088,43 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                     // Phase 4 — sink flush: the batch's events become durable in primary storage.
                     // Required before any dedup identity may be durably committed, whether or not
                     // a WAL is configured.
-                    if ((walAdvanced || heldReservationCount > 0) && !sinkBatchFlushed)
+                    if (_wal is not null)
+                        PipelineStageMetrics.Observe(PipelineStageMetrics.SinkAppend, sinkAppendStart);
+                    if (_checkpointer is not null)
                     {
+                        // Every event is durable in the WAL and accepted by the sink. Hand the batch to
+                        // the checkpointer, which flushes and commits it together with its neighbours.
+                        reservationScratch.Clear();
+                        var stored = 0;
+                        for (var i = 0; i < batchBuffer.Count; i++)
+                        {
+                            if (batchBuffer[i].Reservation.IsHeld)
+                                reservationScratch.Add(batchBuffer[i].Reservation);
+                            if (batchBuffer[i].WalSequence > 0)
+                                stored++;
+                        }
+
+                        await _checkpointer.CompleteBatchAsync(reservationScratch, maxWalSequence, stored, _cts.Token).ConfigureAwait(false);
+                        reservationScratch.Clear();
+                        for (var i = 0; i < batchBuffer.Count; i++)
+                        {
+                            if (batchBuffer[i].Reservation.IsHeld)
+                                batchBuffer[i] = batchBuffer[i] with { Reservation = default };
+                        }
+                    }
+                    else if ((walAdvanced || heldReservationCount > 0) && !sinkBatchFlushed)
+                    {
+                        var sinkFlushStart = Stopwatch.GetTimestamp();
                         await _sink.FlushAsync(_cts.Token).ConfigureAwait(false);
+                        if (_wal is not null)
+                            PipelineStageMetrics.Observe(PipelineStageMetrics.SinkFlush, sinkFlushStart);
                         sinkBatchFlushed = true;
                     }
 
                     // Phase 5 — dedup commit/flush: identities become durability-confirmed
                     // (version 2) only now that the sink flush proved them. A failure here
                     // retries just this phase — the sink is never re-appended.
-                    if (_dedupLedger != null && heldReservationCount > 0 && !dedupBatchCommitted)
+                    if (_checkpointer is null && _dedupLedger != null && heldReservationCount > 0 && !dedupBatchCommitted)
                     {
                         reservationScratch.Clear();
                         for (var i = 0; i < batchBuffer.Count; i++)
@@ -1222,7 +1133,10 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                                 reservationScratch.Add(batchBuffer[i].Reservation);
                         }
 
+                        var dedupCommitStart = Stopwatch.GetTimestamp();
                         await _dedupLedger.CommitDurableAsync(reservationScratch, _cts.Token).ConfigureAwait(false);
+                        if (_wal is not null)
+                            PipelineStageMetrics.Observe(PipelineStageMetrics.DedupCommit, dedupCommitStart);
                         dedupBatchCommitted = true;
                         reservationScratch.Clear();
 
@@ -1238,12 +1152,14 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                     // Phase 6 — WAL commit: best-effort cleanup. Local sequence tracking updates
                     // first so a commit failure cannot re-flush the same batch; replayed records
                     // are suppressed on the next startup by their durability-confirmed entries.
-                    if (walAdvanced)
+                    if (_checkpointer is null && walAdvanced)
                     {
                         _lastCommittedWalSequence = maxWalSequence;
                         try
                         {
+                            var walCommitStart = Stopwatch.GetTimestamp();
                             await _wal!.CommitAsync(maxWalSequence, _cts.Token).ConfigureAwait(false);
+                            PipelineStageMetrics.Observe(PipelineStageMetrics.WalCommit, walCommitStart);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
                         {
@@ -1257,6 +1173,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                     }
 
                     Interlocked.Add(ref _consumedCount, batchBuffer.Count);
+                    RecordBatchLatency(batchBuffer);
                     retryPendingBatch = false;
                     Volatile.Write(ref _retainedBatchEventCount, 0);
                     admittedThroughIndex = 0;
@@ -1284,7 +1201,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                         (sinkBatchFlushed && _dedupLedger != null && !dedupBatchCommitted &&
                          batchBuffer.Any(static traced => traced.Reservation.IsHeld)) ||
                         ex is PendingExternalDedupClaimException ||
-                        ex is WalAdmissionException;
+                        ex is WalAdmissionException ||
+                        ex is AdmissionDependencyException;
                     // A retained batch is outstanding work that is no longer visible in the
                     // channel and not yet counted as consumed: publish it so FlushAsync's
                     // idle check cannot acknowledge a flush while its events are undelivered.
@@ -1420,6 +1338,9 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                 // Track processing time amortized across the batch
                 var elapsedNs = (long)(HighResolutionTimestamp.GetElapsedNanoseconds(startTs));
                 Interlocked.Add(ref _totalProcessingTimeNs, elapsedNs);
+
+                if (_checkpointer is not null && !retryPendingBatch)
+                    await _checkpointer.WaitForRoomAsync(_cts.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) { }
@@ -1435,7 +1356,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                 try
                 {
                     using var flushTimeoutCts = new CancellationTokenSource(_finalFlushTimeout);
-                    await _sink.FlushAsync(flushTimeoutCts.Token).ConfigureAwait(false);
+                    await FlushStoredAsync(flushTimeoutCts.Token).ConfigureAwait(false);
 
                     // The final flush just made any partially appended batch prefix durable in
                     // the sink. Commit those events' identity claims BEFORE the release below:
@@ -1520,7 +1441,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         {
             while (!_cts.Token.IsCancellationRequested)
             {
-                await Task.Delay(_flushInterval, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(_flushInterval, _timeProvider, _cts.Token).ConfigureAwait(false);
 
                 try
                 {
@@ -1529,8 +1450,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                     using var flushTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
                     flushTimeoutCts.CancelAfter(_sinkFlushTimeout);
 
-                    await _sink.FlushAsync(flushTimeoutCts.Token).ConfigureAwait(false);
-                    Interlocked.Exchange(ref _lastFlushTimestamp, Stopwatch.GetTimestamp());
+                    await FlushStoredAsync(flushTimeoutCts.Token).ConfigureAwait(false);
+                    Interlocked.Exchange(ref _lastFlushTimestamp, _timeProvider.GetTimestamp());
 
                     // Periodically truncate committed WAL files to reclaim disk space
                     if (_wal != null && _lastCommittedWalSequence > 0)
@@ -1590,8 +1511,26 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
                 await _cts.CancelAsync().ConfigureAwait(false);
 
-                // Give a short grace period after force-cancel
-                await Task.WhenAny(allConsumers, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+                // Cancellation moves each consumer into its final flush and WAL commit, which
+                // allow themselves _finalFlushTimeout. Wait that long (plus scheduling slack)
+                // before the sink and WAL are disposed below; a shorter grace would dispose them
+                // underneath a flush that is still legitimately running.
+                var afterCancel = await Task.WhenAny(
+                    allConsumers,
+                    Task.Delay(_disposeTaskTimeout)).ConfigureAwait(false);
+
+                if (afterCancel == allConsumers)
+                {
+                    await allConsumers.ConfigureAwait(false); // Observe any exception
+                }
+                else
+                {
+                    _logger.LogError(
+                        "{ConsumerCount} consumer task(s) still running {TimeoutSeconds}s after force-cancel; " +
+                        "disposing the sink and WAL underneath them. The final flush did not honour its timeout " +
+                        "and buffered events may be lost. Published: {PublishedCount}, consumed: {ConsumedCount}",
+                        _consumerCount, _disposeTaskTimeout.TotalSeconds, _publishedCount, _consumedCount);
+                }
             }
             else
             {
@@ -1628,6 +1567,12 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             {
                 _logger.LogError(ex, "Flusher task failed during disposal. Last flush was {TimeSinceLastFlush} ago", TimeSinceLastFlush);
             }
+        }
+
+        if (_checkpointLoop is not null)
+        {
+            await Task.WhenAny(_checkpointLoop, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+            _checkpointer!.ReleaseUncommitted();
         }
 
         _cts.Dispose();
@@ -1671,7 +1616,12 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             ? evt.StampTraceContext(traceContext.ParentContext)
             : evt;
 
-        return new TracedMarketEvent(tracedEvent, traceContext);
+        // Capture arrival once, before any WAL or sink retry. Never invent a source sequence.
+        if (tracedEvent.ReceivedAtUtc == default && AggregateRevision.IsStreaming(tracedEvent))
+            tracedEvent = tracedEvent.StampReceiveTime();
+
+        // The publish timestamp feeds per-event processing latency once the batch completes.
+        return new TracedMarketEvent(tracedEvent, traceContext, PublishedTimestamp: Stopwatch.GetTimestamp());
     }
 
     private static Dictionary<string, object?> CreateLogScope(
@@ -1704,6 +1654,31 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    /// <summary>
+    /// Reports per-event processing latency (publish to the end of the batch's WAL, sink append and
+    /// flush) for a sample of a completed batch's persisted events, through the injected
+    /// <see cref="IEventMetrics"/>. One event in <see cref="LatencySampleStride"/> is sampled, on a
+    /// counter that runs across batches, so a slow feed still reports and a fast one pays for a
+    /// fraction of its events. Runs on the consumer, never on the publish path.
+    /// </summary>
+    private void RecordBatchLatency(List<TracedMarketEvent> batch)
+    {
+        if (!_metricsEnabled)
+            return;
+
+        for (var i = 0; i < batch.Count; i++)
+        {
+            var traced = batch[i];
+            if (traced.Suppressed || traced.PublishedTimestamp == 0)
+                continue;
+
+            if ((_latencySampleCounter++ & (LatencySampleStride - 1)) != 0)
+                continue;
+
+            _metrics.RecordLatency(traced.PublishedTimestamp);
+        }
+    }
+
     private void TrackQueueDepthOnPublish(long publishedCount)
     {
         if ((publishedCount & ReaderCountSampleMask) != 0)
@@ -1771,6 +1746,20 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         }
     }
 
+    /// <summary>
+    /// Raised when a dependency consulted before the WAL append (the dead-letter sink or the
+    /// dedup store) fails during batch admission. Retryable by design: no event in the batch has
+    /// been persisted on account of this step, so abandoning the batch would turn a transient
+    /// dependency fault into the loss of every event in it.
+    /// </summary>
+    private sealed class AdmissionDependencyException : InvalidOperationException
+    {
+        public AdmissionDependencyException(string message, Exception innerException)
+            : base(message, innerException)
+        {
+        }
+    }
+
     private void ReleaseReservationAt(List<TracedMarketEvent> batchBuffer, int index)
     {
         if (_dedupLedger == null)
@@ -1807,5 +1796,6 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         long WalSequence = 0,
         DedupReservation Reservation = default,
         bool Suppressed = false,
-        ActivityContext ProcessContext = default);
+        ActivityContext ProcessContext = default,
+        long PublishedTimestamp = 0);
 }

@@ -212,20 +212,70 @@ public static class AdminEndpoints
         .Produces(200)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
-        // Apply retention
-        group.MapPost(UiApiRoutes.AdminRetentionApply, (HttpContext ctx) =>
+        // Apply retention: runs the guarded Retention enforcement task. It used to answer
+        // { applied: true } without doing anything, which the desktop reported as a completed run.
+        group.MapPost(UiApiRoutes.AdminRetentionApply, async (
+            HttpContext ctx,
+            [FromServices] ScheduledArchiveMaintenanceService? maintService,
+            AdminRetentionApplyRequest? req,
+            CancellationToken ct) =>
         {
             if (!HasManageStoragePermission(ctx))
                 return EndpointHelpers.Forbidden();
 
+            if (maintService is null)
+                return Results.Json(new { error = "Maintenance service not available" }, jsonOptions, statusCode: 503);
+
+            // Without the disposition guard the sweep deletes by age alone, ignoring preservation
+            // holds and retained backtests. That path is not started from an operator request.
+            if (!maintService.IsRetentionDispositionGuarded)
+            {
+                return Results.Problem(
+                    "Retention enforcement on this host is not guarded by preservation holds and retained dependents, so it is not started from here.",
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Retention enforcement is not guarded");
+            }
+
+            var dryRun = req?.DryRun ?? false;
+            var execution = await maintService.ExecuteMaintenanceAsync(
+                MaintenanceTaskType.RetentionEnforcement,
+                new MaintenanceTaskOptions { DryRun = dryRun },
+                null,
+                ct);
+            var result = execution.Result;
+            var summary = result?.Summary ?? execution.ErrorMessage ?? "Retention enforcement did not report a result.";
+
+            if (execution.Status is not (MaintenanceExecutionStatus.Completed or MaintenanceExecutionStatus.CompletedWithWarnings))
+            {
+                return Results.Problem(
+                    $"Retention enforcement execution {execution.ExecutionId} ended {execution.Status}: {summary}",
+                    statusCode: StatusCodes.Status500InternalServerError,
+                    title: "Retention enforcement did not complete");
+            }
+
             return Results.Json(new
             {
-                applied = true,
+                executionId = execution.ExecutionId,
+                status = execution.Status.ToString(),
+                wasDryRun = dryRun,
+                // A dry run deletes nothing; what it would delete is reported separately.
+                filesDeleted = dryRun ? 0 : result?.FilesProcessed ?? 0,
+                bytesFreed = dryRun ? 0L : result?.BytesSaved ?? 0L,
+                filesWouldDelete = dryRun ? result?.FilesProcessed ?? 0 : (int?)null,
+                bytesWouldFree = dryRun ? result?.BytesSaved ?? 0L : (long?)null,
+                filesPreserved = result?.FilesSkipped ?? 0,
+                filesFailed = result?.FilesFailed ?? 0,
+                summary,
+                receipts = UiApiRoutes.StorageLifecycleDispositionReceipts,
                 timestamp = DateTimeOffset.UtcNow
             }, jsonOptions);
         })
         .WithName("ApplyAdminRetention").RequirePermission(UserPermission.ManageStorage)
+        .WithDescription("Runs the Retention enforcement maintenance task, which deletes only expired market data that no preservation hold or retained dependent covers, and retains receipts. Send { \"dryRun\": true } to report what it would delete without deleting.")
         .Produces(200)
+        .Produces(409)
+        .Produces(500)
+        .Produces(503)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         // Cleanup preview
@@ -437,4 +487,7 @@ public static class AdminEndpoints
     }
 
     private sealed record MaintenanceRunRequest(string? TaskType, string[]? TargetPaths);
+
+    /// <summary>Body for <c>POST /api/admin/retention/apply</c>; an empty body runs for real.</summary>
+    public sealed record AdminRetentionApplyRequest(bool DryRun = false);
 }

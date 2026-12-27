@@ -3,26 +3,30 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Evidence;
+using Meridian.Ui.Shared.Endpoints;
 
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>Resolves immutable posted-line identities without account-name, symbol, or case searches.</summary>
-public sealed class PostedLedgerAmountProvenanceService(
+public sealed partial class PostedLedgerAmountProvenanceService(
     ILedgerJournalStore? journals,
     ILedgerBookService? books,
     IFundProfileTenancyRegistry? tenancy,
     IEvidenceArtifactStore? artifacts)
 {
     public static string BuildRetainedSubjectId(string subjectId, LedgerAmountScopeDto scope)
-        => $"{Uri.EscapeDataString(scope.FundProfileId)}:{scope.LedgerBookId:D}:{scope.PeriodId:D}:{subjectId}";
+        => PostedLedgerEvidenceScope.CreateRetainedSubjectId(subjectId, scope.FundProfileId,
+            scope.LedgerBookId, scope.PeriodId);
 
     public async Task<EvidencePacketDto?> GetPacketAsync(
         string subjectId,
         LedgerAmountScopeDto scope,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        AmountPassportIdentityDto? passport = null)
     {
         if (journals is null || books is null || tenancy is null ||
             !IsComplete(scope) || !TryParseSubject(subjectId, out var journalId, out var entryId, out var debit))
@@ -41,7 +45,7 @@ public sealed class PostedLedgerAmountProvenanceService(
             return null;
 
         var records = await journals.QueryAsync(new LedgerJournalEntryQuery(
-            LedgerBookId: scope.LedgerBookId, PeriodId: scope.PeriodId), ct).ConfigureAwait(false);
+            LedgerBookId: scope.LedgerBookId, PeriodId: scope.PeriodId, JournalEntryId: journalId), ct).ConfigureAwait(false);
         var matches = records.Where(record => record.PeriodId == scope.PeriodId &&
             record.Entry.JournalEntryId == journalId).ToArray();
         if (matches.Length == 0)
@@ -51,35 +55,44 @@ public sealed class PostedLedgerAmountProvenanceService(
                 ["The retained journal identity is ambiguous. Amount proof is blocked."]);
 
         var record = matches[0];
-        return await GetRetainedPacketAsync(subjectId, scope, record, book.BaseCurrency, ct).ConfigureAwait(false);
+        var posting = RetainedJournalLine.Select(record, scope, new HashSet<Guid> { entryId }, ct).SingleOrDefault();
+        if (passport is not null)
+        {
+            if (posting is null || record.AccountingBasis != book.AccountingBasis ||
+                AmountPassportFacts.PostedReference(record, posting.Line, scope, book.BaseCurrency).Identity != passport)
+                throw new AmountPassportScopeMismatchException();
+            var dimensions = LedgerEndpoints.ResolveLineDimensions(record, posting.Line);
+            if (dimensions?.FundId is { } fund && fund != scope.FundProfileId ||
+                Guid.TryParse(dimensions?.BookId, out var dimensionBook) && dimensionBook != scope.LedgerBookId)
+                throw new AmountPassportScopeMismatchException();
+        }
+        if (posting is null || debit != (posting.Line.Debit > 0m))
+            return null;
+        return await GetRetainedPacketAsync(posting, book.BaseCurrency, ct,
+            passport is not null ? period : null).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Verifies source support for a journal captured inside an integrity-checked report snapshot.
-    /// The caller must authenticate the retained report and verify its population digest first;
-    /// this path deliberately never substitutes a journal from the current database.
+    /// Verifies source support for the selected posting. Aggregate callers first authenticate
+    /// their report or trial-balance checkpoint and verify its population digest.
+    /// This path never substitutes a journal from the current database.
     /// </summary>
-    internal async Task<EvidencePacketDto?> GetRetainedPacketAsync(
-        string subjectId, LedgerAmountScopeDto scope, LedgerJournalEntryRecord record,
-        string baseCurrency, CancellationToken ct = default)
+    internal async Task<EvidencePacketDto?> GetRetainedPacketAsync(RetainedJournalLine posting,
+        string baseCurrency, CancellationToken ct = default, LedgerAccountingPeriod? passportPeriod = null)
     {
-        if (!IsComplete(scope) || !TryParseSubject(subjectId, out var journalId, out var entryId, out var debit)
-            || record.PeriodId != scope.PeriodId || record.Entry.JournalEntryId != journalId)
+        ct.ThrowIfCancellationRequested();
+        var record = posting.Record;
+        var scope = posting.Scope;
+        var line = posting.Line;
+        if (!IsComplete(scope) || record.PeriodId != scope.PeriodId || line.EntryId == Guid.Empty
+            || line.JournalEntryId == Guid.Empty || line.JournalEntryId != record.Entry.JournalEntryId)
             return null;
-        var lines = record.Entry.Lines.Where(line => line.EntryId == entryId).ToArray();
-        if (lines.Length != 1 || lines[0].JournalEntryId != journalId ||
-            (debit ? lines[0].Debit : lines[0].Credit) <= 0m)
-            return null;
-        var line = lines[0];
         if ((line.Dimensions?.FundId is { } fund && fund != scope.FundProfileId) ||
             (line.Dimensions?.BookId is { } lineBook && lineBook != scope.LedgerBookId.ToString("D")))
             return null;
 
-        var canonicalId = $"{journalId:D}:{entryId:D}:{(debit ? "debit" : "credit")}";
-        var retainedSubject = BuildRetainedSubjectId(canonicalId, scope);
-        var siblingSubjects = record.Entry.Lines.Where(other => other.EntryId != entryId)
-            .Select(other => BuildRetainedSubjectId($"{journalId:D}:{other.EntryId:D}:{(other.Debit > 0m ? "debit" : "credit")}", scope))
-            .ToHashSet(StringComparer.Ordinal);
+        var canonicalId = posting.SubjectId;
+        var retainedSubject = posting.RetainedSubjectId;
         var evidence = new List<LedgerAmountProofEvidenceDto>
         {
             new($"journal-line:{canonicalId}", "ledger-record", "Retained ledger record", null,
@@ -87,9 +100,9 @@ public sealed class PostedLedgerAmountProvenanceService(
         };
         var warnings = new List<string>();
         var status = EvidenceStatusDto.Ready;
-        var references = record.Entry.Metadata.EvidenceReferences.Where(reference =>
-            reference.SubjectType != EvidenceSubjectResolver.LedgerAmountKind || reference.SubjectId is null ||
-            !siblingSubjects.Contains(reference.SubjectId)).ToArray();
+        var evaluatedAt = DateTimeOffset.UtcNow;
+        var stale = false;
+        var references = posting.References().ToArray();
         var duplicates = references.GroupBy(reference => reference.EvidenceId, StringComparer.Ordinal)
             .Where(group => group.Count() != 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         if (references.Any(reference => reference.EvidenceId == evidence[0].EvidenceId))
@@ -155,8 +168,10 @@ public sealed class PostedLedgerAmountProvenanceService(
                 continue;
             }
             if (reference.RetainedAtUtc != identity.RetainedAt || identity.RetainedAt > record.CreatedAt ||
-                identity.RetainedAt > DateTimeOffset.UtcNow || identity.Artifacts.Count == 0)
+                identity.RetainedAt > evaluatedAt || identity.Artifacts.Count == 0)
             {
+                stale |= reference.RetainedAtUtc != identity.RetainedAt ||
+                    identity.RetainedAt > record.CreatedAt || identity.RetainedAt > evaluatedAt;
                 Review("Supporting evidence is stale or its retained source artifact is missing.");
                 continue;
             }
@@ -175,8 +190,9 @@ public sealed class PostedLedgerAmountProvenanceService(
                     lifecycle.ValueKind == JsonValueKind.Object &&
                     lifecycle.TryGetProperty("expiresAt", out var expiration) &&
                     expiration.ValueKind != JsonValueKind.Null &&
-                    (expiration.ValueKind != JsonValueKind.String || !expiration.TryGetDateTimeOffset(out var expiresAt) || expiresAt <= DateTimeOffset.UtcNow))
+                    (expiration.ValueKind != JsonValueKind.String || !expiration.TryGetDateTimeOffset(out var expiresAt) || expiresAt <= evaluatedAt))
                 {
+                    stale = true;
                     Review("Supporting evidence has expired and requires renewed review.");
                     continue;
                 }
@@ -204,8 +220,15 @@ public sealed class PostedLedgerAmountProvenanceService(
         if (evidence.Count == 1)
             Review("No verified retained source evidence supports this amount. Review is required.");
 
-        return Packet(canonicalId, scope, debit ? line.Debit : line.Credit,
-            line.Currency?.FunctionalCurrency ?? baseCurrency, status, evidence, warnings.Distinct().ToArray());
+        var packet = Packet(canonicalId, scope, line.Debit > 0m ? line.Debit : line.Credit,
+            line.Currency?.FunctionalCurrency ?? baseCurrency, status, evidence, warnings.Distinct().ToArray(),
+            posting.Attestations, stale);
+        if (passportPeriod is null)
+            return packet;
+
+        var proof = packet.LedgerAmount!;
+        var passport = await BuildPassportAsync(record, line, proof, passportPeriod, evaluatedAt, stale, ct).ConfigureAwait(false);
+        return packet with { LedgerAmount = proof with { AmountPassport = passport } };
 
         void Review(string warning)
         {
@@ -217,7 +240,8 @@ public sealed class PostedLedgerAmountProvenanceService(
 
     private static EvidencePacketDto Packet(string subjectId, LedgerAmountScopeDto scope, decimal amount,
         string currency, EvidenceStatusDto status, IReadOnlyList<LedgerAmountProofEvidenceDto> evidence,
-        IReadOnlyList<string> warnings)
+        IReadOnlyList<string> warnings,
+        IReadOnlyList<AccountingPreparerAttestationDisclosureDto>? accountingAttestations = null, bool stale = false)
     {
         var subject = new EvidenceSubjectDto(subjectId, EvidenceSubjectResolver.LedgerAmountKind,
             "Posted ledger amount", "Accounting", null, "AccountingLedgerExplorer", scope.LedgerBookId);
@@ -245,7 +269,12 @@ public sealed class PostedLedgerAmountProvenanceService(
             new EvidenceEdgeDto(id, ledgerIds[0], "supports", "Exact retained scope and source digest support this posted amount.")).ToArray();
         return new EvidencePacketDto(subject, DateTimeOffset.UtcNow, nodes, edges, completeness, [], warnings)
         {
-            LedgerAmount = new LedgerAmountProofDto(subjectId, scope, amount, currency, status, evidence, warnings),
+            LedgerAmount = new LedgerAmountProofDto(subjectId, scope, amount, currency, status, evidence, warnings)
+            {
+                AccountingPreparerAttestations = accountingAttestations,
+                OrdinaryRecordedApprovalSatisfied = accountingAttestations is { Count: > 0 } ? false : null,
+                RetainedSupportStale = stale
+            },
             ProofChain = new EvidenceProofChainDto(completeness.Score, status,
                 status == EvidenceStatusDto.Ready ? 2 : evidence.Count > 0 ? 1 : 0, 2,
                 [new EvidenceProofChainLayerDto(EvidenceProofChainLayerKindDto.Source, "Retained source", status,

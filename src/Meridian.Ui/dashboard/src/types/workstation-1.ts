@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type {
   EvidenceStatus,
   OrderResult,
@@ -30,7 +31,16 @@ export interface SessionInfo {
 
 export interface FeatureCapabilitySettingsResponse {
   capabilities: FeatureCapabilityToggle[];
+  /** Configured overrides whose key matches no declared capability; they change nothing at runtime. */
+  unrecognizedOverrides?: FeatureCapabilityUnrecognizedOverride[] | null;
 }
+
+export interface FeatureCapabilityUnrecognizedOverride {
+  capabilityKey: string;
+  configuredValue: boolean;
+}
+
+export type FeatureCapabilityStateSource = "Default" | "Override" | "Permanent";
 
 export interface FeatureCapabilityToggle {
   capabilityKey: string;
@@ -42,7 +52,24 @@ export interface FeatureCapabilityToggle {
   isOverridden: boolean;
   canToggle: boolean;
   disabledReason: string | null;
+  /** Operator workspace the capability belongs to, when declared. */
+  workspace?: string | null;
+  /** Which rule decided `isEnabled`. */
+  stateSource?: FeatureCapabilityStateSource;
+  /** True when configuration turns a permanent capability off; the override has no effect. */
+  isOverrideIgnored?: boolean;
+  /** Workstation surfaces whose behaviour changes when the switch is off; empty when none reads it. */
+  enforcedBy?: FeatureCapabilitySurface[] | null;
+  /** What switching the capability off would fail to change; null when every surface honours it. */
+  enforcementGap?: string | null;
+  /** Desktop page tags the switch hides when off. */
+  desktopPageTags?: string[] | null;
+  /** Setup Assistant capability the feature depends on; a switch that is on is not configured by itself. */
+  setupCapabilityId?: string | null;
+  setupCapabilityLabel?: string | null;
 }
+
+export type FeatureCapabilitySurface = "BrowserWorkstation" | "WpfWorkstation";
 
 export interface FeatureCapabilityToggleRequest {
   isEnabled: boolean;
@@ -275,6 +302,8 @@ export interface FinancialRecordExplorerScopeItemDto {
 }
 
 export interface FinancialRecordExplorerSavedViewDto {
+  isReadOnly?: boolean;
+  origin?: string | null;
   viewId: string;
   label: string;
   description: string;
@@ -458,7 +487,6 @@ export interface LedgerMappingWorkbench {
 export interface LedgerMappingAssignmentRequest {
   accountId: string;
   ledgerGroupId: string;
-  requestedBy: string;
   rationale: string;
   effectiveFrom?: string | null;
   correlationId?: string | null;
@@ -520,7 +548,6 @@ export interface RolePermissionProfileUpsertRequest {
   description?: string | null;
   baseRole: string;
   permissionNames: string[];
-  requestedBy: string;
   rationale: string;
   correlationId?: string | null;
 }
@@ -688,7 +715,6 @@ export interface UserAccessAssignmentCreateRequest {
   permissionNames: string[];
   effectiveFrom?: string | null;
   effectiveTo?: string | null;
-  requestedBy: string;
   rationale: string;
   approvalLimitAmount?: number | null;
   approvalLimitCurrency?: string | null;
@@ -699,7 +725,6 @@ export interface UserAccessAssignmentCreateRequest {
 export interface UserAccessAssignmentRevokeRequest {
   assignmentId: string;
   expectedVersion: number;
-  requestedBy: string;
   rationale: string;
   correlationId?: string | null;
 }
@@ -744,23 +769,67 @@ export interface WorkspaceSummary {
   maturity: ProductMaturity;
 }
 
+/** Where a headline figure comes from, so it can be traced without cross-checking another panel. */
+export interface MetricProvenance {
+  /** The read model or feed the figure is taken from, e.g. "Portfolio workspace". */
+  source: string;
+  /** When the figure was last confirmed: an ISO timestamp, or display text when none exists. */
+  asOf?: string | null;
+  /** The accounts, fund or run the figure covers, e.g. "All loaded accounts". */
+  scope?: string | null;
+}
+
+/** Whether the data behind a figure is current: `stale` is past its budget, `unverified` has no evidence. */
+export type MetricFreshness = "fresh" | "stale" | "unverified";
+
 export interface MetricSnapshot {
+  financialValue?: WorkstationFinancialValueDto | null;
   id: string;
   label: string;
   value: string;
+  /**
+   * A change or a short caption under the figure. A bare change ("+8%", "+2") is shown only with a
+   * `baseline`; see `resolveMetricDelta` in `@/lib/metric-trust`.
+   */
   delta: string;
   tone: "default" | "success" | "warning" | "danger";
+  /** What `delta` is measured against, e.g. "vs prior session". */
+  baseline?: string;
+  provenance?: MetricProvenance;
+  freshness?: MetricFreshness;
+
+  /** Producer-declared comparison window; never inferred from the magnitude. */
+  comparisonPeriod?: string | null;
+  basis?: string | null;
+  asOf?: string | null;
+  source?: string | null;
+  numberPassport?: import("./number-passport-reference").NumberPassportReference | null;
+  amountPassport?: import("./amount-passport").AmountPassportReference | null;
+  /** Producer-built history, oldest first; a null value is a day the source could not establish. */
+  history?: MetricHistoryPoint[] | null;
+  /** How the producer rebuilt `history`, shown with the sparkline. */
+  historyBasis?: string | null;
+}
+
+export interface MetricHistoryPoint {
+  date: string;
+  value: number | null;
 }
 
 
 
+/**
+ * `GET /api/strategies/{strategyId}/runs` row (`StrategyRunSummary`). The mode, engine and status
+ * enums carry `JsonStringEnumConverter`, so they arrive as names such as "Backtest" or "Completed".
+ */
 export interface StrategyRunSummaryApiRecord {
+  parameters?: Record<string, string> | null;
   runId: string;
   strategyId: string;
   strategyName: string;
-  mode: number;
-  engine: number;
-  status: number;
+  mode: "Backtest" | "Paper" | "Live" | string;
+  engine: string;
+  status: "Pending" | "Running" | "Paused" | "Completed" | "Failed" | "Cancelled" | "Stopped" | string;
   startedAt: string;
   completedAt: string | null;
   datasetReference: string | null;
@@ -773,8 +842,20 @@ export interface StrategyRunSummaryApiRecord {
   fillCount: number;
   lastUpdatedAt: string;
   auditReference?: string | null;
+  strategyVersionSha256?: string | null;
+  dataProvenanceToken?: string | null;
+  fundAccountId?: string | null;
+  reproducibility?: StrategyRunReproducibility | null;
+  datasetIdentity?: string | null;
 }
+/** "sealed" when the input hash fixes the market data a backtest read; absent for paper and live runs. */
+export type StrategyRunReproducibility = "sealed" | "mutable";
 export interface StrategyRunRecord {
+  reproducibility?: StrategyRunReproducibility | null;
+  searchText?: string | null;
+  maxDrawdown?: number | null;
+  trendValues?: number[] | null;
+  trendDates?: string[] | null;
   id: string;
   strategyName: string;
   engine: string;
@@ -791,11 +872,15 @@ export interface StrategyRunRecord {
   totalReturn?: number | null;
   finalEquity?: number | null;
   biasDisclosure?: import("./workstation-6").BiasDisclosure | null;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 // --- Promotion workflow types ---
 
 export interface PromotionEvaluationResult {
+  strategyArtifactId?: string | null;
   runId: string;
   strategyId: string | null;
   strategyName: string | null;
@@ -812,6 +897,112 @@ export interface PromotionEvaluationResult {
   requiresManualOverride?: boolean;
   requiredManualOverrideKind?: string | null;
   blockingReasons?: string[] | null;
+  /** True when the policy needs recorded walk-forward evidence for this promotion (paper to live). */
+  requiresWalkForwardEvidence?: boolean;
+  /** Walk-forward evidence recorded on the source run, as the policy judged it. */
+  walkForwardEvidence?: StrategyRunWalkForwardEvidence | null;
+  /** Facts to weigh before approving. None changes eligibility. */
+  disclosures?: PromotionDisclosure[] | null;
+  /** The figures behind the selection disclosure; for a paper run, of the backtest it was promoted from. */
+  selection?: PromotionSelectionAssessment | null;
+  /** The items an approval must confirm, in review order. */
+  checklistItems?: string[] | null;
+  /** Evidence Vault references recorded with the run that its checklist items can cite. */
+  citableEvidenceReferences?: string[] | null;
+  /** Reasons the approval cannot go ahead whatever the reviewer enters. */
+  approvalBlockers?: Array<{ code: string; message: string }> | null;
+}
+
+/** `id` changes with the text, so an acknowledgement names what was read. */
+export interface PromotionDisclosure {
+  id: string;
+  code: string;
+  severity: "info" | "warning" | string;
+  title: string;
+  detail: string;
+  requiresAcknowledgement: boolean;
+}
+
+/** Ratios are annualized; the probability runs from 0 to 1. */
+export interface PromotionSelectionAssessment {
+  /** Probability that the true ratio is above zero, before allowing for other variants. */
+  probabilisticSharpeRatio?: number | null;
+  trialCount: number;
+  rawSharpeRatio: number;
+  expectedMaximumSharpeRatio?: number | null;
+  deflatedSharpeProbability?: number | null;
+  returnsRetained: boolean;
+  notComputedReason?: string | null;
+}
+
+export interface PromotionChecklistReview {
+  item: string;
+  evidenceReference?: string | null;
+  note?: string | null;
+}
+
+/** Out-of-sample evidence recorded on a run from a retained walk-forward report. Drawdown is a fraction (0.12 = 12%). */
+export interface StrategyRunWalkForwardEvidence {
+  outOfSampleSharpeRatio: number;
+  outOfSampleMaxDrawdownPercent: number;
+  degradationRatio: number;
+  windowCount: number;
+  recordedAt: string;
+  sourceReference?: string | null;
+  /** The retained report the figures were derived from; absent on older evidence, which the live gate refuses. */
+  reportId?: string | null;
+}
+
+/** Body of POST /api/promotion/runs/{runId}/walk-forward-evidence. */
+export interface RecordWalkForwardEvidenceRequest {
+  reportId: string;
+}
+
+export interface WalkForwardWindowRequest {
+  trainingRunId: string;
+  testRunId: string;
+}
+
+/** Body of POST /api/promotion/runs/{runId}/walk-forward-reports. */
+export interface CreateWalkForwardReportRequest {
+  windows: WalkForwardWindowRequest[];
+}
+
+export interface RetainedWalkForwardWindow {
+  trainingRunId: string;
+  trainFrom: string;
+  trainTo: string;
+  trainSharpeRatio: number;
+  testRunId: string;
+  testFrom: string;
+  testTo: string;
+  testSharpeRatio: number;
+}
+
+/** A report the server derived from retained backtests of the exact strategy revision under review. Drawdown is a fraction. */
+export interface RetainedWalkForwardReport {
+  reportId: string;
+  runId: string;
+  windows: RetainedWalkForwardWindow[];
+  outOfSampleSharpeRatio: number;
+  outOfSampleMaxDrawdownPercent: number;
+  degradationRatio: number;
+  outOfSampleDays: number;
+  disclosures: string[];
+  recordedBy: string;
+  recordedAt: string;
+}
+
+export interface WalkForwardCandidateRun {
+  runId: string;
+  from: string;
+  to: string;
+  sharpeRatio: number;
+}
+
+export interface WalkForwardReportList {
+  reports: RetainedWalkForwardReport[];
+  candidates: WalkForwardCandidateRun[];
 }
 
 export interface PromotionDecisionResult {
@@ -824,6 +1015,16 @@ export interface PromotionDecisionResult {
 }
 
 export interface PromotionRecord {
+  strategyArtifactId?: string | null;
+  liveAuthorizationStatus?: { state: string; reason?: string | null } | null;
+  runBudget?: { maxGrossNotional: number; maxLoss: number; maxCumulativeNotional?: number | null } | null;
+  liveAuthorization?: {
+    fundAccountId: string;
+    allowedSymbols: string[];
+    maxOrderNotional: number;
+    currency: string;
+    expiresAt: string;
+  } | null;
   promotionId: string;
   strategyId: string;
   strategyName: string;
@@ -838,6 +1039,11 @@ export interface PromotionRecord {
   reviewNotes?: string | null;
   approvalChecklist?: string[] | null;
   evidenceReferences?: string[] | null;
+  /** What was confirmed item by item; absent when the approval gave only the checklist. */
+  checklistReviews?: PromotionChecklistReview[] | null;
+  /** What the evaluation disclosed at approval, and which of it was acknowledged. */
+  disclosures?: PromotionDisclosure[] | null;
+  acknowledgedDisclosures?: string[] | null;
   auditReference?: string | null;
   manualOverrideId?: string | null;
   qualifyingSharpe: number;
@@ -949,7 +1155,19 @@ export interface ExecutionManualOverride {
   runId: string | null;
 }
 
+export interface CancelAllPreview {
+  scope: "ConfiguredOrderManager";
+  eligible: boolean;
+  scopeDescription: string;
+  verificationLimit: string;
+  unavailableReason?: string | null;
+  observedAt: string;
+  openOrderCount?: number | null;
+  orderIds?: string[] | null;
+}
+
 export interface ExecutionControlSnapshot {
+  cancelAll?: CancelAllPreview | null;
   circuitBreaker: ExecutionCircuitBreakerState;
   defaultMaxPositionSize: number | null;
   symbolPositionLimits: Record<string, number>;
@@ -982,8 +1200,12 @@ export interface KillSwitchSweepResult {
   requested: number;
   cancelled: number;
   stillWorking: KillSwitchSweepFailure[];
+  brokerVerified?: boolean | null;
+  localBookOnly?: boolean | null;
   brokerViewUnavailable?: boolean | null;
   brokerViewError?: string | null;
+  /** The broker listing carried no completeness guarantee, so an empty listing does not prove an empty book. */
+  brokerListingUncertified?: boolean | null;
 }
 
 /**
@@ -1051,6 +1273,44 @@ export interface RiskRuleConfigUpdateRequest {
    * the collar never fires.
    */
   priceCollarPercent?: number | null;
+  /**
+   * DrawdownCircuitBreaker only: clears the persisted equity high-water mark so drawdown is measured
+   * from the current book. Requires `reason`; the reset is audited.
+   */
+  resetDrawdownHighWaterMark?: boolean | null;
+}
+
+/**
+ * Option contract identity on a parked order or one of its legs, as the server serializes
+ * `OptionContractIdentity`. Every member is nullable server-side and is written as `null`
+ * rather than omitted.
+ */
+export interface RiskEscalationOptionContract {
+  underlyingSymbol: string | null;
+  /** Calendar date, e.g. "2026-12-18". */
+  expirationDate: string | null;
+  strikePrice: number | null;
+  /** Normalized right code ("C" or "P") where available. */
+  right: string | null;
+  multiplier: string | null;
+  contractMonth: string | null;
+  tradingClass: string | null;
+  localSymbol: string | null;
+}
+
+/**
+ * One leg of a parked multi-leg order, as the server serializes `OrderLeg`. The order-level
+ * `side` and `positionIntent` are written as enum names by the escalation projection; the enums
+ * of a leg arrive as ordinals because the endpoint serializes the leg record directly.
+ */
+export interface RiskEscalationOrderLeg {
+  symbol: string;
+  /** `OrderSide` ordinal: 0 Buy, 1 Sell. */
+  side: number;
+  ratioQuantity: number;
+  /** `PositionIntent` ordinal: 0 BuyToOpen, 1 BuyToClose, 2 SellToOpen, 3 SellToClose. */
+  positionIntent: number | null;
+  optionContract: RiskEscalationOptionContract | null;
 }
 
 /** A parked risk escalation awaiting (or resolved by) governed operator approval. */
@@ -1068,6 +1328,44 @@ export interface RiskEscalation {
   resolvedBy: string | null;
   resolutionReason: string | null;
   resolvedAt: string | null;
+  // The rest of what the approver is authorizing. The server writes each of these on every
+  // escalation and uses null where the order does not carry the term.
+  stopPrice: number | null;
+  /** Trailing-stop offset as a price amount. */
+  trailPrice: number | null;
+  /** Trailing-stop offset in percent units (2.5 means 2.5%). */
+  trailPercent: number | null;
+  /** `TimeInForce` name: "Day", "GoodTilCancelled", "ImmediateOrCancel" or "FillOrKill". */
+  timeInForce: string | null;
+  /**
+   * Dollar amount the broker routes when the order is sized in dollars rather than quantity;
+   * null for a quantity-sized order. When set, `quantity` is not the size of the order.
+   */
+  routedNotional: number | null;
+  fundAccountId: string | null;
+  strategyId: string | null;
+  /** `PositionIntent` name: "BuyToOpen", "BuyToClose", "SellToOpen" or "SellToClose". */
+  positionIntent: string | null;
+  optionContract: RiskEscalationOptionContract | null;
+  legs: RiskEscalationOrderLeg[] | null;
+  /** Who submitted the parked order; null when the entry predates submitter binding. */
+  submittedBy?: string | null;
+  releasedBy?: string | null;
+  releasedAt?: string | null;
+  /**
+   * Approver-separation result for the listing caller, computed by the server from the rule the
+   * approve endpoint enforces. Absent on resolution responses and from older servers.
+   */
+  approverSeparation?: RiskEscalationApproverSeparation | null;
+  /** The reason the submitter gave with the order, when they gave one. */
+  submitterRationale?: string | null;
+}
+
+export interface RiskEscalationApproverSeparation {
+  canApprove: boolean;
+  reason: string | null;
+  /** The identity the server resolved for this session. */
+  approver: string;
 }
 
 /** Result of approving a parked escalation, with the release attempt when one was made. */
@@ -1086,7 +1384,11 @@ export type OperatorWorkItemKind =
   | "ProviderTrustGate"
   | "ExecutionControl"
   | "LedgerPeriodClose"
-  | "BrokerExecutionReconciliation";
+  | "BrokerExecutionReconciliation"
+  | "RunEvidenceGap"
+  | "DiscoveryMembershipChange"
+  | "StrategyRunReview"
+  | "BackupRecovery";
 
 export type OperatorWorkItemTone = "Info" | "Success" | "Warning" | "Critical";
 export type TradingAcceptanceGateStatus = "Ready" | "ReviewRequired" | "Blocked" | "Unknown";
@@ -1507,7 +1809,26 @@ export interface OperationsReviewedAutomationArtifact {
   reviewChecklist?: string[] | null;
 }
 
+export interface OperationsApproverSeparation {
+  canDecide: boolean;
+  reason: string | null;
+  /** The identity the server resolved for this session. */
+  reviewer: string;
+}
+
 export interface OperationsContinuityWorkflow extends OperationsContinuityWorkflowSummary {
+  closeSubject?: {
+    scope: { fundProfileId: string; ledgerBookId: string; fundAccountId: string; entityId: string; periodId: string };
+    accountName: string;
+    bookName: string;
+    periodLabel: string;
+    canonicalPeriodId?: string;
+    asOfDate: string;
+    ledgerStatus: "Open" | "SoftClosed" | "HardClosed";
+    certification: string | null;
+  } | null;
+  /** Eligibility of the current session to decide the pending approval, from the detail read; null when none is pending. */
+  approverSeparation?: OperationsApproverSeparation | null;
   brokerIntakeState: OperationsBrokerIntakeState;
   securityMasterState: OperationsSecurityMasterState;
   ledgerPostingState: OperationsLedgerPostingState;

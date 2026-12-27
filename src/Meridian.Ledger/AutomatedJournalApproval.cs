@@ -1,8 +1,16 @@
+using JournalApprovalTransitions = Meridian.FSharp.Ledger.JournalApprovalTransitions;
+
 namespace Meridian.Ledger;
 
 /// <summary>
 /// Governed approval aggregate for a projected automated journal draft.
 /// </summary>
+/// <remarks>
+/// In production this aggregate only carries a submitted draft: the intake runner queues
+/// <see cref="Draft"/> as a manual journal workbench draft, and the workbench lifecycle owns approval,
+/// rejection and posting. <see cref="Approve"/>, <see cref="Reject"/> and the posting methods remain for
+/// in-memory and test hosts; do not drive production posting through them alongside the workbench.
+/// </remarks>
 public sealed record AutomatedJournalApproval
 {
     private AutomatedJournalApproval(
@@ -64,6 +72,7 @@ public sealed record AutomatedJournalApproval
             requireEvidence: false);
     }
 
+    [PostingCalculationNotYetConnected("Superseded, do not connect: production hands each submitted approval's Draft to the manual journal workbench (AutomatedJournalIntakeRunner via AutomatedJournalDraftIntakeService), whose lifecycle approves, rejects and posts it; approving here and posting through IAutomatedJournalPostingTarget would add a second approval authority and could post the same journal twice.")]
     public AutomatedJournalApproval Approve(
         string actor,
         DateTimeOffset occurredAtUtc,
@@ -77,6 +86,7 @@ public sealed record AutomatedJournalApproval
             evidenceLinks,
             requireEvidence: true);
 
+    [PostingCalculationNotYetConnected("Superseded, do not connect: production hands each submitted approval's Draft to the manual journal workbench (AutomatedJournalIntakeRunner via AutomatedJournalDraftIntakeService), whose lifecycle approves, rejects and posts it; approving here and posting through IAutomatedJournalPostingTarget would add a second approval authority and could post the same journal twice.")]
     public AutomatedJournalApproval Reject(
         string actor,
         DateTimeOffset occurredAtUtc,
@@ -106,7 +116,10 @@ public sealed record AutomatedJournalApproval
                 line.debit,
                 line.credit,
                 Draft.Description,
-                line.dimensions))
+                line.dimensions)
+            {
+                Memo = Draft.LineMemos?.GetValueOrDefault(index)
+            })
             .ToArray();
 
         return new JournalEntry(JournalEntryId, Draft.Event.Timestamp, Draft.Description, entries, metadata);
@@ -166,7 +179,7 @@ public sealed record AutomatedJournalApproval
             actorRequiredMessage: "Approval actor is required.",
             reasonRequiredMessage: "Approval reason is required.",
             evidenceRequiredMessage: "Approval evidence is required for this transition.",
-            transitionAllowed: IsAllowedTransition(Status, toStatus),
+            transitionAllowed: JournalApprovalTransitions.CanTransition(Status.ToString(), toStatus.ToString()),
             transitionNotAllowedMessage: $"Cannot transition automated journal approval from {Status} to {toStatus}.");
 
         var transitionedEvents = Events.Concat(
@@ -209,13 +222,4 @@ public sealed record AutomatedJournalApproval
 
         return Draft.Metadata with { Tags = tags };
     }
-
-    private static bool IsAllowedTransition(AutomatedJournalApprovalStatus from, AutomatedJournalApprovalStatus to)
-        => from switch
-        {
-            AutomatedJournalApprovalStatus.Draft => to is AutomatedJournalApprovalStatus.Submitted,
-            AutomatedJournalApprovalStatus.Submitted => to is AutomatedJournalApprovalStatus.Approved or AutomatedJournalApprovalStatus.Rejected,
-            AutomatedJournalApprovalStatus.Approved => to is AutomatedJournalApprovalStatus.Posted,
-            _ => false
-        };
 }

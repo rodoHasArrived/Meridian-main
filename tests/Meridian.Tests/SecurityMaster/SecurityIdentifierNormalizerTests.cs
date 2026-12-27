@@ -11,6 +11,22 @@ namespace Meridian.Tests.SecurityMaster;
 public sealed class SecurityIdentifierNormalizerTests
 {
     [Theory]
+    [InlineData("X250117C00100000", true)]
+    [InlineData("ABCDEF250117P00100000", true)]
+    [InlineData(" spy   250117c00100000 ", true)]
+    [InlineData("SPY", false)]
+    [InlineData("SP1250117C00100000", false)]
+    [InlineData("SPY25A117C00100000", false)]
+    [InlineData("SPY250117X00100000", false)]
+    [InlineData("SPY250117P0010000A", false)]
+    [InlineData("SPY250117P0010000١", false)]
+    public void OccValidation_RequiresAnAsciiRootExpiryRightAndStrike(string symbol, bool valid)
+    {
+        SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, symbol, out _)
+            .Should().Be(valid);
+    }
+
+    [Theory]
     [InlineData("HWUPKR0MPOU8FGXBT394")] // Apple Inc. LEI (valid ISO 7064 mod 97-10 checksum).
     [InlineData("hwupkr0mpou8fgxbt394")] // Case-insensitive: normalized to upper before validation.
     public void TryValidateFormat_ValidLei_Succeeds(string value)

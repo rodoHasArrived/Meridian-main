@@ -13,6 +13,8 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "production-certification.yml"
 INTEGRATIONS_PATH = REPO_ROOT / ".github" / "workflows" / "service-backed-integrations.yml"
+# The suite commands live in this composite action; the workflow keeps the service and env.
+INTEGRATION_ACTION_PATH = REPO_ROOT / ".github" / "actions" / "service-backed-integrations" / "action.yml"
 COVERLET_SETTINGS_PATH = REPO_ROOT / "tests" / "coverlet.runsettings"
 LIVE_PROVIDER_TESTS = (
     REPO_ROOT / "tests" / "Meridian.Tests" / "Integration" / "YahooFinancePcgPreferredIntegrationTests.cs",
@@ -24,8 +26,23 @@ class ProductionCertificationWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
-        cls.integrations = INTEGRATIONS_PATH.read_text(encoding="utf-8")
+        cls.integrations = (INTEGRATIONS_PATH.read_text(encoding="utf-8") + "\n"
+                            + INTEGRATION_ACTION_PATH.read_text(encoding="utf-8"))
         cls.coverlet_settings = COVERLET_SETTINGS_PATH.read_text(encoding="utf-8")
+
+    def test_documentation_evidence_uses_the_merge_gate_generation_and_drift_policy(self) -> None:
+        workflow = yaml.load(self.workflow, Loader=yaml.BaseLoader)
+        steps = workflow["jobs"]["documentation-evidence"]["steps"]
+        commands = [" ".join(step.get("run", "").split()) for step in steps]
+        generation = "python build/scripts/run-maintained-generation.py --docs-only --report artifacts/docs/generation.json"
+        freshness = "python build/scripts/ci/check-generated-output.py"
+        self.assertIn(generation, commands)
+        self.assertIn(freshness, commands)
+        self.assertLess(commands.index(generation), commands.index(freshness))
+        # check-generated-output accepts declared CI-only outputs; a bare git diff does not.
+        self.assertNotIn("git diff --exit-code", commands)
+        publish = next(command for command in commands if "production-certification.json" in command)
+        self.assertIn("cp docs/status/docs-automation-summary.json artifacts/docs/production-certification.json", publish)
 
     def test_runs_on_schedule_dispatch_and_release_calls_but_not_ordinary_main_pushes(self) -> None:
         # BaseLoader keeps the YAML 1.1 word "on" as a string, as GitHub does.
@@ -50,10 +67,16 @@ class ProductionCertificationWorkflowTests(unittest.TestCase):
         })
         self.assertIn("image: postgres:17", self.integrations)
         self.assertIn('MERIDIAN_DISABLE_DOCKER_TESTS: "false"', self.integrations)
-        self.assertEqual(self.integrations.count('--collect:"XPlat Code Coverage"'), 2)
-        self.assertEqual(self.integrations.count("--settings tests/coverlet.runsettings"), 2)
-        self.assertIn('"Category=Integration&Category!=LiveProvider"', self.integrations)
-        self.assertIn('"Category=Integration"', self.integrations)
+        # Every suite collects in every process the runner starts, with the same settings file;
+        # the action itself runs no test command of its own.
+        self.assertNotIn("dotnet test", self.integrations)
+        self.assertIn("python build/scripts/ci/run-service-backed-integrations.py", self.integrations)
+        runner = (REPO_ROOT / "build/scripts/ci/run-service-backed-integrations.py").read_text(encoding="utf-8")
+        self.assertIn('"--collect", "XPlat Code Coverage", "--settings", settings,', runner)
+        self.assertIn('parser.add_argument("--settings", default="tests/coverlet.runsettings")', runner)
+        contract = (REPO_ROOT / "build/scripts/ci/integration_evidence.py").read_text(encoding="utf-8")
+        self.assertIn('"Category=Integration&Category!=LiveProvider"', contract)
+        self.assertIn('"Category=Integration"', contract)
 
         # Coverlet 10 rejects DeterministicReport with its OpenCover reporter.
         # Cobertura is the repository's consumed coverage format, so keep the
@@ -70,6 +93,7 @@ class ProductionCertificationWorkflowTests(unittest.TestCase):
         self.assertIn("validate-test-results.py", self.integrations)
         self.assertIn("--require-trx-prefix meridian-integrations", self.integrations)
         self.assertIn("--require-trx-prefix direct-lending-integrations", self.integrations)
+        self.assertIn("--require-trx-prefix demo-integrations", self.integrations)
 
     def test_postgres_client_tools_match_the_service_major(self) -> None:
         # Integrations use clients inside the service container; the recovery drill
@@ -124,7 +148,7 @@ class ProductionCertificationCheckpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self.pwsh = shutil.which("pwsh")
         self.assertIsNotNone(self.pwsh, "PowerShell 7 is required for recovery checkpoint tests.")
-        self.temporary = tempfile.TemporaryDirectory()
+        self.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         steps = yaml.load(WORKFLOW_PATH.read_text(), Loader=yaml.BaseLoader)["jobs"]["recovery-drill"]["steps"]

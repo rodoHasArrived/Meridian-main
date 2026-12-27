@@ -40,3 +40,12 @@ public interface ISecurityReferenceLookup
 
     Task<WorkstationSecurityReference?> GetBySymbolAsync(string symbol, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Prepares a lookup for one bounded group of current IDs. Each request still validates its
+/// identifiers and venue independently. Callers must discard the lookup after the group.
+/// </summary>
+public interface IBatchSecurityReferenceLookup : ISecurityReferenceLookup
+{
+    Task<ISecurityReferenceLookup> PrepareAsync(IReadOnlyCollection<Guid> securityIds, CancellationToken ct);
+}

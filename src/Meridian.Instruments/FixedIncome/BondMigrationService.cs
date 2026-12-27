@@ -107,8 +107,17 @@ public sealed class BondMigrationService : IBondMigrationService
         {
             ct.ThrowIfCancellationRequested();
             var detail = ToDetail(bond);
-            var declared = ScheduleSpecFactory.Resolve(detail, StructuredCashFlowTermsResolver.Resolve(detail), _calendars);
-            var reason = FileBondCalculationPolicy.DeclarationBlocker(declared);
+            string? reason;
+            try
+            {
+                reason = FileBondCalculationPolicy.DeclarationBlocker(
+                    ScheduleSpecFactory.Resolve(detail, StructuredCashFlowTermsResolver.Resolve(detail), _calendars));
+            }
+            catch (SecurityScheduleValidationException exception)
+            {
+                // One unreadable bond is an inventory row with its reason, not a lost inventory.
+                reason = exception.Message;
+            }
             rows.Add(new(bond.SecurityId, bond.Version, OpenLotAmortization.SecurityHash(bond), bond.DisplayName,
                 reason is null, reason));
         }

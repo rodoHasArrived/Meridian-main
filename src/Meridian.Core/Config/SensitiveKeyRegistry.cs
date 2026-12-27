@@ -19,7 +19,9 @@ public static class SensitiveKeyRegistry
         "password", "pwd", "secret", "key", "token", "credential",
         "connectionstring", "connection_string",
         "auth", "authorization", "session", "refresh", "bearer",
-        "certificate", "otlpheaders"
+        "certificate", "otlpheaders",
+        "accountnumber", "account_number", "accountno", "account_no",
+        "acctnumber", "acct_number", "accountid", "account_id"
     ];
 
     /// <summary>

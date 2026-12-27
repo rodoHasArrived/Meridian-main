@@ -36,9 +36,6 @@ public interface IPosition
     /// <summary>Absolute number of shares without sign.</summary>
     long AbsoluteQuantity => Math.Abs(Quantity);
 
-    /// <summary>Signed notional market value at <paramref name="lastPrice"/>.</summary>
-    decimal NotionalValue(decimal lastPrice) => Quantity * lastPrice;
-
     /// <summary>
     /// Signed quantity attributed to each owning fund account, when fills carried one. A
     /// shared execution book holds several funds' flow under one account id, so without
@@ -65,6 +62,15 @@ public interface IPosition
     /// by the multiplier.
     /// </summary>
     decimal ContractMultiplier => 1m;
+
+    /// <summary>
+    /// How market quotes for this symbol relate to <see cref="AverageCostBasis"/>, which is
+    /// always money per unit of quantity. A bond whose quantity is face amount is quoted as a
+    /// percentage of par, so a live quote must go through
+    /// <see cref="PositionPriceQuotations.ToUnitPrice"/> before it is compared with cost or
+    /// multiplied by quantity.
+    /// </summary>
+    PositionPriceQuotation MarkQuotation => PositionPriceQuotation.PerUnit;
 
     private static IReadOnlyDictionary<string, decimal> EmptyOwnerQuantities { get; } =
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);

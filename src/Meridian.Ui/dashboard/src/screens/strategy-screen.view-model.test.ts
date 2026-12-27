@@ -1,3 +1,4 @@
+import { retainedPlot } from "@/test/strategy-plot-fixture";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -11,8 +12,6 @@ import {
   buildPlotStudyRows,
   buildPlotToolState,
   buildPlotToolTabs,
-  buildPaperPromotionApprovalRequest,
-  buildPromotionApprovalForm,
   buildPromotionHistoryDetail,
   buildPromotionPanelState,
   buildPromotionHistoryTable,
@@ -22,13 +21,15 @@ import {
   buildRunDetail,
   buildRunTable,
   nextPlotToolViewForKey,
+  parseLinkedComparisonRunIds,
   plotToolTabIdForView,
   shouldCloseRunDetailForKey,
   toggleRunSelection,
   useStrategyRunLibraryViewModel,
   type StrategyRunLibraryServices
 } from "@/screens/strategy-screen.view-model";
-import type { MetricSnapshot, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, StrategyPlotToolPayload, StrategyRunRecord, StrategyRunReviewPacket, RunDiff, RunComparisonRow } from "@/types";
+import { eligiblePromotionEvaluation } from "@/test/promotion-evaluation";
+import type { MetricSnapshot, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, StrategyRunRecord, RunDiff, RunComparisonRow } from "@/types";
 
 const runs: StrategyRunRecord[] = [
   {
@@ -80,6 +81,8 @@ const comparison: RunComparisonRow[] = [
     engine: "MeridianNative",
     status: "Running",
     netPnl: 3200,
+    netPnlValue: { exactValue: "3200", availability: "Complete", basis: "NetPnl", currency: "USD" },
+    totalReturnValue: { exactValue: "0.042", availability: "Complete", basis: "TotalReturn" },
     totalReturn: 0.042,
     finalEquity: null,
     maxDrawdown: -0.018,
@@ -111,6 +114,8 @@ const diff: RunDiff = {
   parameterChanges: [],
   metrics: {
     netPnlDelta: 1200,
+    netPnlDeltaValue: { exactValue: "1200", availability: "Complete", basis: "NetPnlDelta", currency: "USD" },
+    totalReturnDeltaValue: { exactValue: "0.01", availability: "Complete", basis: "TotalReturnDelta" },
     totalReturnDelta: 0.01,
     fillCountDelta: 5,
     baseNetPnl: 3200,
@@ -184,54 +189,6 @@ const promotionEvaluation: PromotionEvaluationResult = {
   blockingReasons: ["Sharpe ratio below promotion threshold.", "Drawdown exceeds paper gate."]
 };
 
-function buildPromotionReviewPacket(
-  retainedEvidenceReferences: string[] = ["evidence://evidence-vault/ev-0123456789abcdef01234567"]
-): StrategyRunReviewPacket {
-  return {
-    runId: "run-2",
-    generatedAt: "2026-08-03T12:00:00Z",
-    run: {
-      summary: {
-        runId: "run-2",
-        strategyId: "strat-2",
-        strategyName: "Index Momentum",
-        mode: "Backtest",
-        engine: "QuantConnect",
-        status: "Completed",
-        startedAt: "2026-08-01T12:00:00Z",
-        completedAt: "2026-08-02T12:00:00Z",
-        datasetReference: "US Equities",
-        feedReference: null,
-        portfolioId: "portfolio-run-2",
-        ledgerReference: "ledger-run-2",
-        netPnl: 1900,
-        totalReturn: 0.019,
-        finalEquity: 101900,
-        fillCount: 8,
-        lastUpdatedAt: "2026-08-02T12:00:00Z",
-        auditReference: "audit-run-2"
-      },
-      parameters: {},
-      portfolio: null,
-      ledger: null,
-      evidenceLoop: {
-        operatorAcceptanceCriteria: ["Review the retained Backtest-to-Paper source."],
-        retainedEvidenceReferences,
-        accountingRecordReferences: [],
-        approvalReferences: [],
-        paperValidationReferences: [],
-        governedReportReferences: []
-      }
-    },
-    continuity: null,
-    fills: null,
-    attribution: null,
-    brokerageSync: null,
-    workItems: [],
-    warnings: []
-  };
-}
-
 const metrics: MetricSnapshot[] = [
   { id: "runs", label: "Runs", value: "24", delta: "+8%", tone: "success" },
   { id: "queued", label: "Queued", value: "3", delta: "0%", tone: "default" },
@@ -253,10 +210,11 @@ describe("strategy-screen view model", () => {
     });
   });
 
-  it("keeps run selection capped to the latest two ids and supports deselection", () => {
+  it("selects up to four runs, refuses a fifth without dropping one, and supports deselection", () => {
     expect(toggleRunSelection([], "run-1")).toEqual(["run-1"]);
     expect(toggleRunSelection(["run-1"], "run-2")).toEqual(["run-1", "run-2"]);
-    expect(toggleRunSelection(["run-1", "run-2"], "run-3")).toEqual(["run-2", "run-3"]);
+    expect(toggleRunSelection(["run-1", "run-2"], "run-3")).toEqual(["run-1", "run-2", "run-3"]);
+    expect(toggleRunSelection(["run-1", "run-2", "run-3", "run-4"], "run-5")).toEqual(["run-1", "run-2", "run-3", "run-4"]);
     expect(toggleRunSelection(["run-1", "run-2"], "run-1")).toEqual(["run-2"]);
   });
 
@@ -276,7 +234,7 @@ describe("strategy-screen view model", () => {
     expect(state.canDiff).toBe(true);
     expect(state.compareCommand).toMatchObject({
       label: "Compare 2 runs",
-      ariaLabel: "Compare 2 runs: Mean Reversion FX and Index Momentum",
+      ariaLabel: "Compare 2 runs: Mean Reversion FX, Index Momentum",
       disabled: false,
       disabledReason: null,
       busy: false
@@ -346,7 +304,7 @@ describe("strategy-screen view model", () => {
     expect(requestedState.inspectedRunDetail?.title).toBe("Index Momentum");
     expect(requestedState.runTable.rows[1]).toMatchObject({
       detailExpanded: true,
-      rowAriaLabel: "Index Momentum: Completed, BACKTEST, P&L +1.9%, Sharpe 0.91."
+      rowAriaLabel: "Index Momentum: Completed, BACKTEST, P&L Not available, Return Not available, Sharpe Not available."
     });
   });
 
@@ -426,7 +384,34 @@ describe("strategy-screen view model", () => {
     expect(diffed.statusAnnouncement).toBe("Run diff ready for Mean Reversion FX and Index Momentum.");
   });
 
+  it("keeps full-run drawdown in run units, including known zero, without manufacturing study analytics", () => {
+    const rows = [
+      { ...comparison[0], runId: "run-2", maxDrawdown: 0, netPnl: 0, netPnlValue: { ...comparison[0].netPnlValue!, exactValue: "0" } },
+      { ...comparison[0], maxDrawdown: 1500, netPnl: -83.125, netPnlValue: { ...comparison[0].netPnlValue!, exactValue: "-83.125" }, finalEquity: 9876.54 },
+      { ...comparison[0], runId: "run-3", maxDrawdown: null, netPnl: null, netPnlValue: null }
+    ];
+    const table = buildComparisonTable(rows);
+    expect(table.rows.map((row) => row.maxDrawdownText)).toEqual(["0", "1,500", "Not available"]);
+    expect(table.rows.every((row) => row.maxDrawdownTone === "muted")).toBe(true);
+    expect(table.rows[1].rowSelectAriaLabel).toBe("Inspect Mean Reversion FX (run-1) comparison evidence");
+    expect(table.rows[1].equityText).toBe("Equity 9,876.54");
+    expect(table.rows.map((row) => row.netPnlText)).toEqual(["$0.00", "-$83.125", "Not available"]);
+
+    const { plotTool } = buildStrategyRunLibraryState({
+      metrics, runs, selectedIds: ["run-1", "run-2"], selectedRun: null, comparison: rows,
+      runDiff: null, promotionHistory: [], activeCommand: null, actionError: null
+    });
+    expect(plotTool.statistics.momentsTable.rows).toEqual([]);
+    expect(plotTool.statistics.summaryTiles).toEqual([]);
+  });
+
   it("derives result table captions, empty copy, and unavailable placeholders", () => {
+    expect(buildRunTable([
+      { ...runs[1], id: "sealed", reproducibility: "sealed" },
+      { ...runs[1], id: "mutable", reproducibility: "mutable" },
+      runs[0]
+    ]).rows.map((row) => row.marketData?.label ?? null)).toEqual(["Sealed", "Mutable", null]);
+
     const runTable = buildRunTable([]);
     expect(runTable.caption).toBe("Strategy runs available for compare, diff, and detail review.");
     expect(runTable.emptyText).toContain("No strategy runs available");
@@ -441,13 +426,13 @@ describe("strategy-screen view model", () => {
     expect(comparisonTable.caption).toBe("Run comparison evidence returned by the workstation API.");
     expect(comparisonTable.rows[0].modeBadgeVariant).toBe("paper");
     expect(comparisonTable.rows[0].statusBadgeVariant).toBe("warning");
-    expect(comparisonTable.rows[0].netPnlText).toBe("+3,200");
+    expect(comparisonTable.rows[0].netPnlText).toBe("$3,200.00");
     expect(comparisonTable.rows[0].netPnlTone).toBe("success");
     expect(comparisonTable.rows[0].totalReturnText).toBe("+4.20%");
     expect(comparisonTable.rows[0].totalReturnTone).toBe("success");
     expect(comparisonTable.rows[0].maxDrawdownText).toBe("-0.018");
-    expect(comparisonTable.rows[0].maxDrawdownTone).toBe("danger");
-    expect(comparisonTable.rows[0].equityText).toBe("Equity Unavailable");
+    expect(comparisonTable.rows[0].maxDrawdownTone).toBe("muted");
+    expect(comparisonTable.rows[0].equityText).toBe("Equity Not available");
     expect(comparisonTable.rows[0].promotionStateText).toBe("Candidate for paper");
     expect(comparisonTable.rows[0].evidenceText).toBe("Ledger missing; Audit missing");
     expect(comparisonTable.rows[0].artifactCompletenessText).toBe("Ready 3/5 (portfolio, cash-flow, fills); missing ledger, audit");
@@ -455,9 +440,9 @@ describe("strategy-screen view model", () => {
     expect(comparisonTable.rows[0].detailExpanded).toBe(true);
     expect(comparisonTable.rows[0].detailPanelId).toBe("strategy-run-comparison-selected-detail");
     expect(comparisonTable.rows[0].rowSelectAriaLabel).toBe("Inspect Mean Reversion FX comparison evidence");
-    expect(comparisonTable.rows[0].ariaLabel).toContain("Mean Reversion FX: Running; net P&L +3,200");
-    expect(comparisonTable.rows[0].sharpeRatioText).toBe("Unavailable");
-    expect(comparisonTable.rows[0].fillCountText).toBe("Unavailable");
+    expect(comparisonTable.rows[0].ariaLabel).toContain("Mean Reversion FX: Running; net P&L $3,200.00");
+    expect(comparisonTable.rows[0].sharpeRatioText).toBe("Not available");
+    expect(comparisonTable.rows[0].fillCountText).toBe("Not available");
     expect(buildComparisonTable([]).emptyText).toBe("No comparison rows returned for the selected pair.");
 
     const comparisonDetailState = buildStrategyRunLibraryState({
@@ -483,15 +468,15 @@ describe("strategy-screen view model", () => {
 
     const emptyDiff = buildDiffPanel(diff);
     expect(emptyDiff.summaryLabel).toBe("Run diff metric summary");
-    expect(emptyDiff.metrics[0]).toMatchObject({ label: "Net P&L delta", value: "+1,200", tone: "success" });
+    expect(emptyDiff.metrics[0]).toMatchObject({ label: "Net P&L delta", value: "$1,200.00", tone: "success" });
     expect(emptyDiff.metrics[1]).toMatchObject({ label: "Return delta", value: "+1.00%", tone: "success" });
-    expect(emptyDiff.metrics[2]).toMatchObject({ label: "Fill delta", value: "+5", tone: "success" });
+    expect(emptyDiff.metrics[2]).toMatchObject({ label: "Fill delta", value: "+5", tone: "muted" });
     expect(emptyDiff.metrics[3]).toMatchObject({ label: "Final equity delta", value: "+2,500", tone: "success" });
     expect(emptyDiff.metrics[4]).toMatchObject({ label: "Drawdown delta", value: "-750", tone: "success" });
     expect(emptyDiff.metrics[5]).toMatchObject({ label: "Sharpe delta", value: "+0.250", tone: "success" });
     expect(emptyDiff.compatibilityWarnings).toEqual(["Fill-level evidence is incomplete for at least one run."]);
     expect(emptyDiff.metadataSummary).toBe(
-      "Compatibility CrossEngine | Lineage DirectChild | Base strategy-alpha @ v1.0.0 | Target strategy-alpha @ v1.1.0"
+      "Compatibility CrossEngine | Lineage DirectChild | Base strategy-alpha @ v1.0.0 (run run-1, artifact Not available) | Target strategy-alpha @ v1.1.0 (run run-2, artifact Not available)"
     );
     expect(emptyDiff.compatibilityLevel).toBe("CrossEngine");
     expect(emptyDiff.lineageRelation).toBe("DirectChild");
@@ -548,6 +533,25 @@ describe("strategy-screen view model", () => {
     expect(detail.description).toBe("Approved for paper promotion decision with Gate metrics passed.");
     expect(detail.fields).toContainEqual({ label: "Source run", value: "run-backtest-1" });
     expect(detail.fields).toContainEqual({ label: "Target run", value: "run-paper-1" });
+  });
+
+  it("shows an auditor what was reviewed for each item and which warnings were acknowledged", () => {
+    const disclosure = {
+      id: "SELECTION:1a", code: "SELECTION", severity: "warning", title: "Chosen from 12 recorded variants",
+      detail: "Deflated Sharpe 41%.", requiresAcknowledgement: true
+    };
+    const detail = buildPromotionHistoryDetail({
+      ...history[0],
+      checklistReviews: [
+        { item: "RISK_CONTROLS_REVIEWED", evidenceReference: "evidence://evidence-vault/ev-1", note: "Limits match." },
+        { item: "RUN_LINEAGE_REVIEWED" }
+      ],
+      disclosures: [disclosure],
+      acknowledgedDisclosures: [disclosure.id]
+    });
+    expect(detail.fields).toContainEqual({ label: "Risk controls", value: "Limits match. · evidence://evidence-vault/ev-1" });
+    expect(detail.fields).toContainEqual({ label: "Run lineage", value: "Confirmed without evidence" });
+    expect(detail.fields).toContainEqual({ label: disclosure.title, value: "Deflated Sharpe 41%. Acknowledged." });
   });
 
   it("tracks empty command result panels after successful commands return no rows", () => {
@@ -607,6 +611,11 @@ describe("strategy-screen view model", () => {
 
   it("derives modal detail copy with unavailable fallback", () => {
     const detail = buildRunDetail({ ...runs[0], notes: "  " });
+    expect(detail.summaryRows).not.toContainEqual(expect.objectContaining({ label: "Market data" }));
+    expect(buildRunDetail({ ...runs[1], reproducibility: "sealed" }).summaryRows)
+      .toContainEqual(expect.objectContaining({ label: "Market data", value: expect.stringContaining("Sealed.") }));
+    expect(buildRunDetail({ ...runs[1], reproducibility: "mutable" }).summaryRows)
+      .toContainEqual(expect.objectContaining({ value: expect.stringContaining("Not reproducible by construction") }));
 
     expect(detail.dialogTitleId).toBe("strategy-run-detail-run-1-title");
     expect(detail.dialogDescriptionId).toBe("strategy-run-detail-run-1-description");
@@ -617,6 +626,90 @@ describe("strategy-screen view model", () => {
     expect(detail.technicalRows).toContainEqual({ id: "run-id", label: "Run ID", value: "run-1" });
     expect(detail.notesText).toBe("No operator notes were recorded for this run.");
     expect(detail.closeButtonAriaLabel).toBe("Close Mean Reversion FX run detail");
+    expect(detail.executionAssumptions).toBeNull();
+  });
+
+  it("carries the review packet's execution assumptions into run detail", () => {
+    const assumptions = {
+      origin: "Recorded" as const,
+      executionModel: "Auto",
+      fillTiming: "NextBar",
+      fillConservatism: "Conservative",
+      commissionKind: "Free",
+      commissionRate: 0,
+      commissionMinimum: 0,
+      commissionMaximum: null,
+      slippageBasisPoints: 0,
+      maxParticipationRate: 0,
+      marketImpactCoefficient: 0.1,
+      adjustForCorporateActions: true,
+      delistingPolicy: "LiquidateAtLastPrice",
+      delistingHaircutPercent: 0,
+      delistingGraceDays: 5,
+      riskFreeRate: 0.04,
+      annualMarginRate: 0,
+      annualShortRebateRate: 0
+    };
+
+    const detail = buildRunDetail(runs[0], null, "ready", [], null, assumptions);
+
+    expect(detail.executionAssumptions).toBe(assumptions);
+  });
+
+  it("retains distinct artifact identities when both runs share a version label", () => {
+    const panel = buildDiffPanel({
+      ...diff,
+      targetStrategyVersion: diff.baseStrategyVersion,
+      baseStrategyArtifactId: "artifact-initial",
+      targetStrategyArtifactId: "artifact-revised"
+    });
+    expect(panel.metadataSummary).toContain("v1.0.0 (run run-1, artifact artifact-initial)");
+    expect(panel.metadataSummary).toContain("v1.0.0 (run run-2, artifact artifact-revised)");
+  });
+
+  it("shows assumption changes and never claims identical assumptions without both runs", () => {
+    const changed = buildDiffPanel({
+      ...diff,
+      assumptionChanges: [{ key: "slippageBasisPoints", label: "Slippage", baseValue: "5 bps", targetValue: "0 bps" }]
+    });
+    const same = buildDiffPanel({ ...diff, assumptionChanges: [] });
+    const unavailable = buildDiffPanel({ ...diff, assumptionChanges: null });
+
+    expect(changed.assumptionChanges).toEqual([{ key: "slippageBasisPoints", label: "Slippage", baseValue: "5 bps", targetValue: "0 bps" }]);
+    expect(changed.assumptionSummary).toBe("1 cost and fill setting differs between the runs.");
+    expect(same.assumptionSummary).toBe("Both runs used the same cost and fill assumptions.");
+    expect(unavailable.assumptionChanges).toEqual([]);
+    expect(unavailable.assumptionSummary).toBe(
+      "Cost and fill assumptions are unavailable for at least one run, so differences cannot be shown or ruled out.");
+    expect(buildDiffPanel({ ...diff, assumptionChanges: undefined }).assumptionSummary).toBe(unavailable.assumptionSummary);
+  });
+
+  it("preserves retained fractional quantities, source time and currency context", () => {
+    const observation = { quantity: "0.250000000000000000001", averageCostBasis: 10, realizedPnl: 0, unrealizedPnl: "9007199254740993.125",
+      totalPnl: "9007199254740993.125", quantityUnit: "shares", asOf: "2026-01-06T16:00:00Z", ledgerCurrency: "CAD" };
+    const panel = buildDiffPanel({ ...diff, modifiedPositions: [{
+      symbol: "SYN", baseQuantity: 0, targetQuantity: 0, basePnl: 1, targetPnl: 1,
+      changeType: "Modified", changedFields: ["quantity"],
+      baseObservation: observation, targetObservation: { ...observation, quantity: "0.250000000000000000002" }
+    }] });
+    expect(panel.positionChanges[0].quantityText).toBe("0.250000000000000000001 shares → 0.250000000000000000002 shares");
+    expect(panel.positionChanges[0].pnlText).toBe("9,007,199,254,740,993.125 → 9,007,199,254,740,993.125");
+    expect(panel.selectedPositionDetail?.fields).toContainEqual({ label: "Changed fields", value: "Quantity" });
+    expect(panel.selectedPositionDetail?.observations).toEqual(expect.arrayContaining([
+      { label: "As of", base: "2026-01-06T16:00:00Z", target: "2026-01-06T16:00:00Z" },
+      { label: "Ledger currency", base: "CAD", target: "CAD" },
+      { label: "Realized P&L", base: "0", target: "0" }
+    ]));
+  });
+
+  it("keeps ambiguous matches separate from confirmed position changes", () => {
+    const group = { symbol: "SYN", reason: "Duplicate position symbol",
+      baseObservations: [{ quantity: 1, averageCostBasis: 0, realizedPnl: 0, unrealizedPnl: 0 }],
+      targetObservations: [] };
+    const panel = buildDiffPanel({ ...diff, unresolvedPositions: [group] });
+    expect(panel.positionChanges).toEqual([]);
+    expect(panel.positionEmptyText).toBe("No unambiguous position changes returned.");
+    expect(panel.unresolvedPositions).toEqual([group]);
   });
 
   it("derives accessible diff rows for position and parameter changes", () => {
@@ -633,14 +726,14 @@ describe("strategy-screen view model", () => {
     expect(panel.positionChanges[0]).toMatchObject({
       symbolText: "AAPL",
       changeTypeText: "Added",
-      baseQuantityText: "0",
+      baseQuantityText: "Absent",
       targetQuantityText: "100",
-      quantityText: "Qty +100",
-      basePnlText: "0",
+      quantityText: "Absent → 100",
+      basePnlText: "Absent",
       targetPnlText: "250",
-      pnlText: "P&L +250",
+      pnlText: "Absent → 250",
       badgeVariant: "success",
-      ariaLabel: "AAPL Added. Qty +100. P&L +250.",
+      ariaLabel: "AAPL Added. Quantity Absent to 100. Reported P&L Absent to 250.",
       rowSelectAriaLabel: "Inspect AAPL added position diff",
       detailPanelId: "strategy-run-diff-selected-position-detail",
       detailExpanded: true
@@ -651,10 +744,13 @@ describe("strategy-screen view model", () => {
       title: "AAPL",
       statusLabel: "Added"
     });
+    expect(panel.selectedPositionDetail?.observations).toContainEqual({
+      label: "Realized P&L", base: "Absent", target: "Not available"
+    });
     expect(panel.hasParameterChanges).toBe(true);
     expect(panel.parameterChanges[0]).toMatchObject({
       key: "lookback",
-      valueText: "20 -> 30",
+      valueText: "20 → 30",
       ariaLabel: "lookback changed from 20 to 30.",
       rowSelectAriaLabel: "Inspect lookback parameter diff",
       detailPanelId: "strategy-run-diff-selected-parameter-detail",
@@ -684,106 +780,83 @@ describe("strategy-screen view model", () => {
     expect(selectedSecond.selectedPositionKey).toBe("MSFT-Modified");
     expect(selectedSecond.positionChanges[1]).toMatchObject({
       detailExpanded: true,
-      quantityText: "Qty +15",
-      pnlText: "P&L +60"
+      quantityText: "25 → 40",
+      pnlText: "120 → 180"
     });
     expect(selectedSecond.selectedParameterKey).toBe("threshold");
     expect(selectedSecond.parameterChanges[1]).toMatchObject({
       detailExpanded: true,
-      valueText: "1.5 -> 2.0"
+      valueText: "1.5 → 2.0"
     });
   });
 
-  it("builds plottool workstation and statistics state from strategy runs", () => {
-    const plotTool = buildPlotToolState({
-      metrics,
-      runs,
-      selectedRuns: [runs[0], runs[1]],
-      comparison,
-      runDiff: diff
+  it.each([{ input: [] }, { input: runs }])("does not create studies, observations or statistics from run history (%#)", ({ input }) => {
+    const { plotTool, runTable } = buildStrategyRunLibraryState({
+      runs: input, selectedIds: [], selectedRun: null, comparison: [], runDiff: null,
+      promotionHistory: [], activeCommand: null, actionError: null
     });
-
-    expect(plotTool.workspace.title).toBe("Mean Reversion FX vs Index Momentum workstation");
-    expect(plotTool.workspace.statusBadgeLabel).toBe("PAPER");
-    expect(plotTool.workspace.expression).toContain("mean_reversion_fx.spread()");
-    expect(plotTool.workspace.studySummary[0]).toMatchObject({ label: "Primary notebook", value: "Mean Reversion FX" });
-    expect(plotTool.workspace.notebookToolbarItems).toEqual([
-      { id: "count", label: "Notebook set", value: "3 retained" },
-      { id: "selected", label: "Selected", value: "Mean Reversion FX", active: true },
-      { id: "lane", label: "Lane", value: "Strategy" }
-    ]);
-    expect(plotTool.studies[0]).toMatchObject({
-      id: "run-1",
-      detailPanelId: "plottool-selected-study-detail",
-      rowSelectAriaLabel: "Inspect Mean Reversion FX PlotTool study detail"
-    });
-    expect(plotTool.workspace.legendItems[1]).toMatchObject({ label: "Current", detail: "88.40 / 73.80", tone: "current" });
-    expect(plotTool.workspace.focusPoint).toMatchObject({ label: "Current marker", xValueText: "88.40", yValueText: "73.80" });
-    expect(plotTool.workspace.scatterChart).toMatchObject({
-      ariaLabel: "Mean Reversion FX vs Index Momentum PlotTool scatter chart. Current marker 88.40, 73.80.",
-      xAxisLabel: "Spread (bps)",
-      yAxisLabel: "3m implied vol"
-    });
-    expect(plotTool.workspace.scatterChart.gridLines[0]).toMatchObject({ stroke: "var(--chart-grid)" });
-    expect(plotTool.workspace.scatterChart.trendLine).toMatchObject({ stroke: "var(--chart-up)", strokeDasharray: "5 4" });
-    expect(plotTool.workspace.scatterChart.marker).toMatchObject({
-      fill: "var(--state-warn-fg)",
-      labelText: "88.40, 73.80"
-    });
-    expect(plotTool.workspace.signalCards[2]).toMatchObject({
-      label: "Queued studies",
-      value: "3",
-      tone: "warning"
-    });
-    expect(plotTool.workspace.overlayItems[1]).toContain("Ledger missing; Audit missing");
-    expect(plotTool.statistics.title).toBe("Mean Reversion FX vs Index Momentum analysis");
-    expect(plotTool.statistics.summaryTiles).toHaveLength(9);
-    expect(plotTool.statistics.distributionSummary).toContain("2,211 samples");
-    expect(plotTool.statistics.distributionFootnote).toContain("Latest observation 2026-04-25");
-    expect(plotTool.statistics.distributionChart.bars[0]).toMatchObject({
-      id: "distribution-bar-0",
-      heightPercent: 12,
-      tone: "base"
-    });
-    expect(plotTool.statistics.distributionChart.bars[8]).toMatchObject({
-      heightPercent: 94,
-      tone: "selected"
-    });
-    expect(plotTool.statistics.summaryTiles[7]).toMatchObject({ label: "Sharpe (5d)", value: "1.41", tone: "success" });
-    expect(plotTool.statistics.regression.detailItems[2]).toContain("position changes linked");
-    expect(plotTool.statistics.sampleRows[0]).toMatchObject({ signalText: "Crowded vol", tone: "warning" });
-    expect(plotTool.statistics.momentsTable).toMatchObject({
-      hasRows: true,
-      caption: "PlotTool moments for the active strategy pair.",
-      emptyText: "No PlotTool moments are available for the active strategy context."
-    });
-    expect(plotTool.statistics.momentsTable.rows[0]).toMatchObject({ label: "Net P&L", benchmark: "Pair summary" });
-    expect(plotTool.statistics.sampleTable).toMatchObject({
-      hasRows: true,
-      caption: "Recent PlotTool observations with spread, implied volatility, z-score, and signal.",
-      emptyText: "No PlotTool observation rows are available for the active strategy context."
-    });
-    expect(plotTool.statistics.sampleTable.rows[0]).toMatchObject({ signalText: "Crowded vol", tone: "warning" });
+    expect(runTable.rows).toHaveLength(input.length);
+    expect(plotTool.studies).toEqual([]);
+    expect(plotTool.analyticsEvidenceStatus).toBe("Unavailable");
+    expect(plotTool.statistics.sampleTable.rows).toEqual([]);
+    expect(plotTool.statistics.distributionBars).toEqual([]);
+    expect(plotTool.statistics.regression).toBeNull();
   });
 
-  it("uses Strategy as the PlotTool badge when no run is active", () => {
-    const plotTool = buildPlotToolState({
-      metrics,
-      runs: [],
-      selectedRuns: [],
-      comparison: [],
-      runDiff: null
+  it("retains source values even without scatter points, distribution bars or regression results", () => {
+    const { statistics } = buildPlotToolState({
+      ...retainedPlot, workspace: {}, statistics: { sampleRows: retainedPlot.statistics.sampleRows }
     });
+    expect(statistics.sampleTable.rows).toEqual(retainedPlot.statistics.sampleRows);
+    expect(statistics.distributionBars).toEqual([]);
+    expect(statistics.regression).toBeNull();
+    expect(statistics.summaryTiles).toEqual([]);
+  });
 
-    expect(plotTool.workspace.statusBadgeLabel).toBe("STRATEGY");
-    expect(plotTool.workspace.statusBadgeLabel).not.toBe("RESEARCH");
+  it("does not infer samples or claims from SVG coordinates, incomplete records or prebuilt chart state", () => {
+    const { statistics, analyticsEvidenceStatus } = buildPlotToolState({
+      ...retainedPlot,
+      statistics: {
+        ...retainedPlot.statistics, sampleRows: [{ ...retainedPlot.statistics.sampleRows[0], timestamp: null }],
+        distributionBars: [0, -1], distributionChart: { bars: [{ heightPercent: 60 }] },
+        sampleTable: { rows: retainedPlot.statistics.sampleRows },
+        summaryTiles: [{ id: "r2", label: "R²", value: "0.9", detail: "Regression" }]
+      }
+    });
+    expect(analyticsEvidenceStatus).toBe("Unavailable");
+    expect(statistics.sampleTable.hasRows).toBe(false);
+    expect(statistics.momentsTable.hasRows).toBe(false);
+    expect(statistics.distributionBars).toEqual([]);
+    expect(statistics.summaryTiles).toEqual([]);
+    expect(statistics.regression).toBeNull();
+  });
+
+  it("does not assign one study's statistics to another or guess between multiple active studies", () => {
+    const selected = buildPlotToolState(retainedPlot, "run-2");
+    const ambiguous = buildPlotToolState({
+      ...retainedPlot, studies: retainedPlot.studies.map((study) => ({ ...study, isActive: true }))
+    });
+    const duplicate = buildPlotToolState({
+      ...retainedPlot, studies: retainedPlot.studies.map((study) => ({ ...study, id: "run-1" }))
+    });
+    const missing = buildPlotToolState({ ...retainedPlot, studies: [] });
+    const revoked = buildPlotToolState(retainedPlot, "missing-study");
+    expect(duplicate.studies).toEqual([]);
+    expect(revoked.studies.every((study) => !study.detailExpanded)).toBe(true);
+    for (const state of [selected, ambiguous, duplicate, missing, revoked]) {
+      expect(state.analyticsEvidenceStatus).toBe("Unavailable");
+      expect(state.statistics.sampleTable.hasRows).toBe(false);
+      expect(state.statistics.distributionBars).toEqual([]);
+      expect(state.statistics.regression).toBeNull();
+    }
+    expect(buildPlotToolState(retainedPlot, "run-1").statistics.distributionBars).toEqual([0, 3, 1]);
   });
 
   it("builds PlotTool table states with explicit empty copy", () => {
     expect(buildPlotToolMomentsTable([])).toEqual({
       rows: [],
       hasRows: false,
-      caption: "PlotTool moments for the active strategy pair.",
+      caption: "PlotTool moments for the selected study.",
       emptyText: "No PlotTool moments are available for the active strategy context."
     });
     expect(buildPlotToolSampleTable([])).toEqual({
@@ -795,13 +868,7 @@ describe("strategy-screen view model", () => {
   });
 
   it("derives PlotTool study row detail state outside the view", () => {
-    const plotTool = buildPlotToolState({
-      metrics,
-      runs,
-      selectedRuns: [runs[0], runs[1]],
-      comparison,
-      runDiff: diff
-    });
+    const plotTool = buildPlotToolState(retainedPlot);
     const rows = buildPlotStudyRows(plotTool.studies, "run-2");
     const detail = buildPlotStudyDetail(rows[1]);
 
@@ -812,7 +879,7 @@ describe("strategy-screen view model", () => {
     });
     expect(rows[1]).toMatchObject({
       detailExpanded: true,
-      ariaLabel: "Index Momentum PlotTool study. Completed. +1.9% · Sharpe 0.91."
+      ariaLabel: "Index Momentum PlotTool study. Completed. Return +1.9%."
     });
     expect(detail).toMatchObject({
       id: "run-2",
@@ -822,19 +889,16 @@ describe("strategy-screen view model", () => {
       statusLabel: "BACKTEST",
       statusVariant: "research"
     });
-    expect(detail.fields).toContainEqual({ label: "Notebook", value: "Retained notebook" });
+    expect(detail.fields).toContainEqual({ label: "Notebook", value: "Other notebook" });
     expect(buildPlotNotebookToolbarItems(rows, "run-2")).toEqual([
-      { id: "count", label: "Notebook set", value: "3 retained" },
+      { id: "count", label: "Notebook set", value: "2" },
       { id: "selected", label: "Selected", value: "Index Momentum", active: true },
-      { id: "lane", label: "Lane", value: "Strategy" }
+      { id: "lane", label: "Workspace", value: "Strategy" }
     ]);
 
     const state = buildStrategyRunLibraryState({
       runs,
-      plotToolFromApi: {
-        ...plotTool,
-        tabs: []
-      },
+      plotToolFromApi: retainedPlot,
       selectedIds: [],
       selectedRun: null,
       comparison: [],
@@ -891,102 +955,6 @@ describe("strategy-screen view model", () => {
     expect(shouldCloseRunDetailForKey("Enter")).toBe(false);
   });
 
-  it("derives governed paper-promotion acknowledgement and disabled command state", () => {
-    const valid = buildPromotionApprovalForm({
-      eligible: true,
-      promoteState: "evaluated",
-      acknowledged: true
-    });
-
-    expect(valid.canSubmit).toBe(true);
-    expect(valid.disabledReason).toBeNull();
-    expect(valid.acknowledgementChecked).toBe(true);
-    expect(valid.acknowledgementLabel).toBe(
-      "I reviewed the four canonical promotion checks and the exact retained Evidence Vault source."
-    );
-    expect(valid.acknowledgementDescribedBy).toBeUndefined();
-    expect(valid.submitLabel).toBe("Approve Paper promotion");
-
-    const unacknowledged = buildPromotionApprovalForm({
-      eligible: true,
-      promoteState: "evaluated",
-      acknowledged: false
-    });
-
-    expect(unacknowledged.canSubmit).toBe(false);
-    expect(unacknowledged.disabledReason).toBe(
-      "Acknowledge the canonical checklist and retained source evidence before approving Paper promotion."
-    );
-    expect(unacknowledged.submitAriaLabel).toContain("unavailable");
-
-    const approving = buildPromotionApprovalForm({
-      eligible: true,
-      promoteState: "approving",
-      acknowledged: true
-    });
-
-    expect(approving.canSubmit).toBe(false);
-    expect(approving.disabledReason).toBe("Governed promotion approval is already running.");
-    expect(approving.submitLabel).toBe("Approving Paper promotion...");
-    expect(approving.acknowledgementDisabled).toBe(true);
-    expect(approving.acknowledgementDisabledReason).toBe(
-      "Governed promotion approval is already running; wait before changing acknowledgement."
-    );
-    expect(approving.acknowledgementDisabledReasonId).toBe(
-      "promote-paper-approval-acknowledgement-disabled-reason"
-    );
-    expect(approving.acknowledgementDescribedBy).toBe(
-      "promote-paper-approval-acknowledgement-disabled-reason"
-    );
-    expect(approving.cancelDisabled).toBe(true);
-    expect(approving.cancelDisabledReason).toBe(
-      "Governed promotion approval is already running; wait for the durable decision before closing review."
-    );
-    expect(approving.cancelAriaLabel).toBe(
-      "Governed promotion approval is already running; wait for the durable decision before closing review."
-    );
-  });
-
-  it("builds the governed approval request from the exact source-retained Evidence Vault reference", () => {
-    const request = buildPaperPromotionApprovalRequest("run-2", buildPromotionReviewPacket());
-
-    expect(request).toEqual({
-      runId: "run-2",
-      approvalReason: "Operator reviewed the canonical Backtest-to-Paper controls and retained source evidence.",
-      reviewNotes: "Strategy review used exact source-retained Evidence Vault reference evidence://evidence-vault/ev-0123456789abcdef01234567.",
-      approvalChecklist: [
-        "DK1_TRUST_PACKET_REVIEWED",
-        "RUN_LINEAGE_REVIEWED",
-        "PORTFOLIO_LEDGER_CONTINUITY_REVIEWED",
-        "RISK_CONTROLS_REVIEWED"
-      ],
-      evidenceReferences: [
-        "DK1_TRUST_PACKET_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567",
-        "RUN_LINEAGE_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567",
-        "PORTFOLIO_LEDGER_CONTINUITY_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567",
-        "RISK_CONTROLS_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567"
-      ]
-    });
-  });
-
-  it.each([
-    "evidence://strategy-runs/run-2",
-    "evidence://evidence-vault/parent%2Fchild",
-    "evidence://evidence-vault/vault-covered-call",
-    "evidence://evidence-vault/ev-0123456789abcdef0123456",
-    "evidence://evidence-vault/ev-0123456789abcdef0123456g",
-    "evidence://evidence-vault:443/ev-0123456789abcdef01234567",
-    "evidence://operator@evidence-vault/ev-0123456789abcdef01234567",
-    "evidence://evidence-vault/%65v-0123456789abcdef01234567",
-    "evidence://evidence-vault/ev-0123456789abcdef01234567?download=true",
-    "evidence://evidence-vault/ev-0123456789abcdef01234567#review"
-  ])("fails closed when the review packet lacks an exact retained Evidence Vault source (%s)", (reference) => {
-    expect(() => buildPaperPromotionApprovalRequest(
-      "run-2",
-      buildPromotionReviewPacket([reference])
-    )).toThrow(/requires an exact evidence:\/\/evidence-vault/);
-  });
-
   it("derives disabled command reasons for incomplete selections", () => {
     const noSelection = buildStrategyCommandStates({
       selectedRuns: [],
@@ -1002,7 +970,7 @@ describe("strategy-screen view model", () => {
       label: "Compare 2 runs",
       ariaLabel: "Compare 2 runs unavailable",
       disabled: true,
-      disabledReason: "Select exactly two runs before using this command. 0 selected."
+      disabledReason: "Select two to 4 runs before comparing. 0 selected."
     });
     expect(noSelection.diff.disabledReason).toBe("Select exactly two runs before using this command. 0 selected.");
     expect(noSelection.promote.disabledReason).toBe("Select one completed backtest run before promoting to paper. 0 selected.");
@@ -1055,7 +1023,7 @@ describe("strategy-screen view model", () => {
 
     const eligible = buildPromotionPanelState({
       promoteState: "evaluated",
-      promotionEval: { ...promotionEvaluation, isEligible: true, reason: "", blockingReasons: [] },
+      promotionEval: eligiblePromotionEvaluation({ reason: "" }),
       promotionDecision: null
     });
 
@@ -1065,9 +1033,35 @@ describe("strategy-screen view model", () => {
     expect(eligible.showApprovalForm).toBe(true);
     expect(eligible.showIneligibleDismiss).toBe(false);
 
+    const uncitable = buildPromotionPanelState({
+      promoteState: "evaluated",
+      promotionEval: eligiblePromotionEvaluation({
+        citableEvidenceReferences: [],
+        approvalBlockers: [{ code: "EVIDENCE_REFERENCE_MISSING", message: "This run recorded no Evidence Vault reference." }]
+      }),
+      promotionDecision: null
+    });
+
+    expect(uncitable.reviewBlockers).toHaveLength(1);
+    expect(uncitable.showApprovalForm).toBe(false);
+    expect(uncitable.showIneligibleDismiss).toBe(true);
+
+    const selected = buildPromotionPanelState({
+      promoteState: "evaluated",
+      promotionEval: eligiblePromotionEvaluation({
+        selection: { trialCount: 12, rawSharpeRatio: 1.25, deflatedSharpeProbability: 0.41, returnsRetained: true }
+      }),
+      promotionDecision: null
+    });
+
+    expect(selected.evaluation?.metricRows.slice(1, 3)).toEqual([
+      { id: "variants", label: "Variants tried", value: "12" },
+      { id: "deflated-sharpe", label: "Deflated Sharpe", value: "41%" }
+    ]);
+
     const approving = buildPromotionPanelState({
       promoteState: "approving",
-      promotionEval: { ...promotionEvaluation, isEligible: true, reason: "", blockingReasons: [] },
+      promotionEval: eligiblePromotionEvaluation({ reason: "" }),
       promotionDecision: null
     });
 
@@ -1090,12 +1084,12 @@ describe("strategy-screen view model", () => {
     expect(done.approval).toMatchObject({
       title: "Paper promotion approved - target run paper-run-123",
       detail: "Strategy promoted from Backtest to Paper. Durable promotion promotion-123 is retained with audit audit-123.",
-      actionAriaLabel: "Open governed Trading promotion record for target run paper-run-123",
-      actionHref: "/trading?runId=paper-run-123&promotionId=promotion-123#promotion-gate-panel"
+      actionAriaLabel: "Open Trading promotion record for target run paper-run-123",
+      actionHref: "/trading?runId=paper-run-123#promotion-gate-panel"
     });
   });
 
-  it("preserves canonical run-pair ordering across toggle churn for compare continuity", () => {
+  it("keeps the selection order across toggles and separates three-run compare from two-run diff", () => {
     let selected = toggleRunSelection([], "run-1");
     selected = toggleRunSelection(selected, "run-2");
     selected = toggleRunSelection(selected, "run-3");
@@ -1111,11 +1105,14 @@ describe("strategy-screen view model", () => {
       actionError: null
     });
 
-    expect(selected).toEqual(["run-2", "run-3"]);
-    expect(state.selectedRuns.map((run) => run.id)).toEqual(["run-2", "run-3"]);
+    // Three runs stay selected in the order chosen: compare takes all three, diff needs exactly two.
+    expect(selected).toEqual(["run-1", "run-2", "run-3"]);
+    expect(state.selectedRuns.map((run) => run.id)).toEqual(["run-1", "run-2", "run-3"]);
     expect(state.canCompare).toBe(true);
-    expect(state.canDiff).toBe(true);
-    expect(state.selectionText).toBe("Index Momentum vs Carry Alpha");
+    expect(state.canDiff).toBe(false);
+    expect(state.compareCommand.label).toBe("Compare 3 runs");
+    expect(state.diffCommand.disabledReason).toBe("Select exactly two runs before using this command. 3 selected.");
+    expect(state.selectionText).toBe("Mean Reversion FX vs Index Momentum vs Carry Alpha");
   });
 
   it("summarizes shared run history across backtest, paper, and engines", () => {
@@ -1176,86 +1173,61 @@ describe("strategy-screen view model", () => {
     expect(state.statusAnnouncement).toBe("No comparison rows returned for the selected pair.");
   });
 
-  it("prefers API-backed PlotTool payload when provided", () => {
-    const apiPlotTool: StrategyPlotToolPayload = {
-      activeView: "workspace",
-      tabs: [],
-      studies: [],
-      workspace: {
-        eyebrow: "API",
-        title: "API workspace",
-        description: "From backend",
-        statusBadgeLabel: "PAPER",
-        statusBadgeVariant: "paper",
-        expression: "api.expr()",
-        toolbarPills: [],
-        metaItems: [],
-        xAxisLabel: "X",
-        yAxisLabel: "Y",
-        xTicks: [],
-        yTicks: [],
-        points: [],
-        studySummary: [],
-        legendItems: [],
-        focusPoint: { label: "focus", xValueText: "1", yValueText: "2", detail: "api" },
-        signalCards: [],
-        consoleTitle: "console",
-        consoleBody: "body",
-        overlayTitle: "overlay",
-        overlayItems: []
-      },
-      statistics: {
-        eyebrow: "API",
-        title: "API stats",
-        description: "From backend",
-        summaryTiles: [],
-        distributionBars: [],
-        distributionSummary: "summary",
-        distributionFootnote: "footnote",
-        moments: [],
-        regression: { equation: "y=x", detailItems: [] },
-        sampleRows: []
-      }
-    };
-
-    const state = buildStrategyRunLibraryState({
-      runs,
-      metrics,
-      plotToolFromApi: apiPlotTool,
-      selectedIds: [],
-      selectedRun: null,
-      comparison: [],
-      runDiff: null,
-      promotionHistory: [],
-      activeCommand: null,
-      actionError: null
-    });
-
-    expect(state.plotTool.workspace.title).toBe("API workspace");
-    expect(state.plotTool.statistics.title).toBe("API stats");
+  it.each(["Unavailable", "Unverified", undefined] as const)("withholds untrusted PlotTool observations (%s)", (status) => {
+    const plotTool = buildPlotToolState({ ...retainedPlot, analyticsEvidenceStatus: status });
+    expect(plotTool.analyticsEvidenceStatus).toBe(status ?? "Unverified");
+    expect(plotTool.studies).toEqual([]);
+    expect(plotTool.statistics.distributionBars).toEqual([]);
+    expect(plotTool.statistics.sampleTable.rows).toEqual([]);
   });
 
-  it("uses an honest empty PlotTool state when no API payload is provided", () => {
-    const state = buildStrategyRunLibraryState({
-      runs,
-      selectedIds: [],
-      selectedRun: null,
-      comparison: [],
-      runDiff: null,
-      promotionHistory: [],
-      activeCommand: null,
-      actionError: null
-    });
+  it("requires explicit development fixtures for illustrative analytics", () => {
+    const demo = { ...retainedPlot, analyticsEvidenceStatus: "Illustrative" as const };
+    try {
+      vi.stubEnv("VITE_MERIDIAN_DEV_MODE", "backend-connected");
+      expect(buildPlotToolState(demo).statistics.sampleTable.hasRows).toBe(false);
+      vi.stubEnv("VITE_MERIDIAN_DEV_MODE", "fixture-only");
+      expect(buildPlotToolState(demo).statistics.sampleTable.hasRows).toBe(true);
+      vi.stubEnv("DEV", false);
+      expect(buildPlotToolState(demo).statistics.sampleTable.hasRows).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
-    expect(state.plotTool.studies).toEqual([]);
-    expect(state.selectedPlotStudyId).toBeNull();
-    expect(state.selectedPlotStudyDetail).toBeNull();
-    expect(state.plotTool.workspace.title).toBe("PlotTool catalog not connected");
-    expect(state.plotTool.workspace.studyTableEmptyText).toBe("No retained PlotTool studies are available. Connect a governed PlotTool catalog before selecting notebooks.");
-    expect(state.plotTool.workspace.points).toEqual([]);
-    expect(state.plotTool.workspace.scatterChart.points).toEqual([]);
-    expect(state.plotTool.statistics.title).toBe("PlotTool statistics not connected");
-    expect(state.plotTool.statistics.sampleTable.rows).toEqual([]);
+  it("discards an evaluation for another run and an acknowledgement for a revoked selection", async () => {
+    const eligible = eligiblePromotionEvaluation();
+    const services: StrategyRunLibraryServices = {
+      compareRuns: vi.fn(), diffRuns: vi.fn(), getPromotionHistory: vi.fn(), approvePromotion: vi.fn(), getRunReviewPacket: vi.fn(),
+      evaluatePromotion: vi.fn().mockResolvedValueOnce({ ...eligible, runId: "wrong" }).mockResolvedValue(eligible)
+    };
+    const { result, rerender } = renderHook(
+      (library: StrategyRunRecord[]) => useStrategyRunLibraryViewModel({ metrics, runs: library }, services), { initialProps: runs });
+    act(() => result.current.toggleRun("run-2"));
+    await act(async () => { await result.current.promoteSelectedRun(); });
+    expect(result.current.promotionEval).toBeNull();
+    await act(async () => { await result.current.promoteSelectedRun(); });
+    act(() => result.current.updatePromotionReview((draft) => ({ ...draft, rationale: "Reviewed." })));
+    expect(result.current.promotionApprovalForm.rationale).toBe("Reviewed.");
+    rerender([]);
+    rerender(runs);
+    expect(result.current.selectedIds).toEqual([]);
+    expect(result.current.promotionApprovalForm.rationale).toBe("");
+    expect(result.current.promotionEval).toBeNull();
+    expect(services.approvePromotion).not.toHaveBeenCalled();
+  });
+
+  it("rejects reversed base and target IDs even when the compared strategies share a name", async () => {
+    const services: StrategyRunLibraryServices = {
+      compareRuns: vi.fn(), getPromotionHistory: vi.fn(), approvePromotion: vi.fn(), getRunReviewPacket: vi.fn(), evaluatePromotion: vi.fn(),
+      diffRuns: vi.fn().mockResolvedValue({ ...diff, baseRunId: "run-2", targetRunId: "run-1", targetStrategyName: diff.baseStrategyName })
+    };
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+    act(() => result.current.toggleRun("run-1"));
+    act(() => result.current.toggleRun("run-2"));
+    await act(async () => { await result.current.diffSelectedRuns(); });
+    expect(result.current.runDiff).toBeNull();
+    expect(result.current.actionError).toContain("does not match the selected base and target");
   });
 
   it("ignores duplicate governed approval attempts while the durable decision is unresolved", async () => {
@@ -1264,15 +1236,9 @@ describe("strategy-screen view model", () => {
       compareRuns: vi.fn(),
       diffRuns: vi.fn(),
       getPromotionHistory: vi.fn(),
-      evaluatePromotion: vi.fn().mockResolvedValue({
-        ...promotionEvaluation,
-        isEligible: true,
-        ready: true,
-        reason: "Promotion gates passed.",
-        blockingReasons: []
-      }),
+      evaluatePromotion: vi.fn().mockResolvedValue(eligiblePromotionEvaluation()),
       approvePromotion: vi.fn().mockReturnValue(pendingDecision.promise),
-      getRunReviewPacket: vi.fn().mockResolvedValue(buildPromotionReviewPacket())
+      getRunReviewPacket: vi.fn()
     };
 
     const { result } = renderHook(() =>
@@ -1288,7 +1254,11 @@ describe("strategy-screen view model", () => {
     });
 
     act(() => {
-      result.current.setPromotionAcknowledgement(true);
+      result.current.updatePromotionReview((draft) => ({
+        ...draft,
+        rationale: "Holds up out of sample.",
+        items: Object.fromEntries(Object.entries(draft.items).map(([item, review]) => [item, { ...review, confirmed: true }]))
+      }));
     });
 
     act(() => {
@@ -1301,6 +1271,7 @@ describe("strategy-screen view model", () => {
     });
     expect(services.approvePromotion).toHaveBeenCalledWith(expect.objectContaining({
       runId: "run-2",
+      approvalReason: "Holds up out of sample.",
       approvalChecklist: [
         "DK1_TRUST_PACKET_REVIEWED",
         "RUN_LINEAGE_REVIEWED",
@@ -1310,15 +1281,15 @@ describe("strategy-screen view model", () => {
     }));
 
     act(() => {
-      result.current.setPromotionAcknowledgement(false);
+      result.current.updatePromotionReview((draft) => ({ ...draft, rationale: "changed" }));
       result.current.cancelPromotion();
     });
 
     expect(result.current.showPromotePanel).toBe(true);
     expect(result.current.promoteState).toBe("approving");
-    expect(result.current.promotionApprovalForm.acknowledgementChecked).toBe(true);
+    expect(result.current.promotionApprovalForm.rationale).toBe("Holds up out of sample.");
     expect(result.current.promotionApprovalForm.submitLabel).toBe("Approving Paper promotion...");
-    expect(result.current.promotionApprovalForm.acknowledgementDisabled).toBe(true);
+    expect(result.current.promotionApprovalForm.lockedReason).toMatch(/already running/);
     expect(result.current.promotionApprovalForm.cancelDisabled).toBe(true);
 
     await act(async () => {
@@ -1348,3 +1319,113 @@ function createDeferred<T>() {
 
   return { promise, resolve, reject };
 }
+
+describe("linked run comparison", () => {
+  const olderRow = (runId: string): RunComparisonRow => ({ ...comparison[0], runId, strategyName: "Designer equity filter" });
+
+  function linkedServices(rows: RunComparisonRow[]): StrategyRunLibraryServices {
+    return {
+      compareRuns: vi.fn().mockResolvedValue(rows),
+      diffRuns: vi.fn().mockResolvedValue(diff),
+      getPromotionHistory: vi.fn(),
+      evaluatePromotion: vi.fn(),
+      approvePromotion: vi.fn(),
+      getRunReviewPacket: vi.fn()
+    };
+  }
+
+  it("accepts two to four distinct run ids and refuses anything else", () => {
+    expect(parseLinkedComparisonRunIds([" a ", "b", "a"])).toEqual({ ok: true, runIds: ["a", "b"] });
+    expect(parseLinkedComparisonRunIds(["a", "a"])).toMatchObject({ ok: false });
+    expect(parseLinkedComparisonRunIds(["a", "b", "c", "d", "e"])).toMatchObject({ ok: false });
+  });
+
+  it("compares runs that are older than the recent library and keeps them selected", async () => {
+    const services = linkedServices([olderRow("designer-old-1"), olderRow("run-1")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["designer-old-1", "run-1"]);
+    });
+
+    expect(services.compareRuns).toHaveBeenCalledWith(["designer-old-1", "run-1"]);
+    expect(result.current.showComparisonPanel).toBe(true);
+    expect(result.current.comparisonTable.rows.map((row) => row.runId)).toEqual(["designer-old-1", "run-1"]);
+    expect(result.current.selectedIds).toEqual(["designer-old-1", "run-1"]);
+    expect(result.current.selectionNotice).toBe("Comparing 2 runs from a link. 1 of them is not among the recent runs listed here.");
+
+    // Diff works on the linked pair too: it reads by run id, not from the library rows.
+    await act(async () => {
+      await result.current.diffSelectedRuns();
+    });
+    expect(services.diffRuns).toHaveBeenCalledWith("designer-old-1", "run-1");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenCalledTimes(2);
+    await act(async () => { await result.current.compareLinkedRuns(["bad"]); });
+    expect(result.current.showComparisonPanel).toBe(false);
+    expect(result.current.selectedIds).toEqual([]);
+  });
+
+  it("retains other linked runs on removal and allows a fresh pick even at the limit", async () => {
+    const ids = ["old-a", "old-b", "old-c", "old-d"];
+    const services = linkedServices(ids.map(olderRow));
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    expect(result.current.comparisonSelection.map((item) => item.id)).toEqual(ids);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+    act(() => { result.current.toggleRun("old-b"); });
+    expect(result.current.selectedIds).toEqual(["old-a", "old-c", "old-d"]);
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareLinkedRuns(ids); });
+    act(() => { result.current.toggleRun("run-2"); });
+    expect(result.current.selectedIds).toEqual(["run-2"]);
+  });
+
+  it("explains an invalid link without calling the compare read", async () => {
+    const services = linkedServices([]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["only-one"]);
+    });
+
+    expect(services.compareRuns).not.toHaveBeenCalled();
+    expect(result.current.actionError).toBe("A comparison link must name two to 4 different runs.");
+  });
+
+  it("starts a fresh library selection when the operator picks a run after a linked comparison", async () => {
+    const services = linkedServices([olderRow("designer-old-1"), olderRow("designer-old-2")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => {
+      await result.current.compareLinkedRuns(["designer-old-1", "designer-old-2"]);
+    });
+    act(() => {
+      result.current.toggleRun("run-2");
+    });
+
+    expect(result.current.selectedIds).toEqual(["run-2"]);
+    expect(result.current.showComparisonPanel).toBe(false);
+  });
+
+  it("compares a linked pair again after a diff, and never offers promotion for a linked run outside the library", async () => {
+    const services = linkedServices([olderRow("old-1"), olderRow("old-2")]);
+    const { result } = renderHook(() => useStrategyRunLibraryViewModel({ metrics, runs }, services));
+
+    await act(async () => { await result.current.compareLinkedRuns(["old-1", "old-2"]); });
+    await act(async () => { await result.current.diffSelectedRuns(); });
+    expect(services.diffRuns).toHaveBeenCalledWith("old-1", "old-2");
+    expect(result.current.compareCommand.disabled).toBe(false);
+    await act(async () => { await result.current.compareSelectedRuns(); });
+    expect(services.compareRuns).toHaveBeenLastCalledWith(["old-1", "old-2"]);
+
+    act(() => { result.current.toggleRun("old-2"); });
+    expect(result.current.selectedIds).toEqual(["old-1"]);
+    expect(result.current.promoteCommand.disabled).toBe(true);
+
+    act(() => { result.current.clearRunSelection(); });
+    expect(result.current.selectedIds).toEqual([]);
+  });
+});
+

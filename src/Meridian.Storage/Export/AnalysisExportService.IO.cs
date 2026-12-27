@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Replay;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Storage.Export;
 
@@ -27,6 +28,31 @@ public sealed partial class AnalysisExportService
         sb.AppendLine($"Format: {profile.Format}");
         sb.AppendLine();
 
+        if (string.Equals(profile.TargetTool, "PostgreSQL", StringComparison.OrdinalIgnoreCase))
+        {
+            sb.AppendLine("meridian_observation_v2 retains each distinct JSON line with its SHA-256 digest. Reruns are idempotent.");
+            sb.AppendLine("meridian_observation_measurements_v2 exposes numeric quantity, optional exact_quantity and legacy_quantity.");
+            sb.AppendLine("These rows are raw publications. Resolve amendments and revisions before calculating financial totals.");
+            sb.AppendLine();
+        }
+
+        if (profile.Format == ExportFormat.Parquet)
+        {
+            sb.AppendLine("Each artifact holds one event type. Use load_data.py with lineage_manifest.json and pandas with PyArrow.");
+            sb.AppendLine("All JSON numbers use DECIMAL(38, scale) based on the entire column. Types below are illustrative. Strings remain text.");
+            sb.AppendLine();
+        }
+
+        if (profile.Format == ExportFormat.Arrow)
+        {
+            sb.AppendLine("Arrow numeric columns retain exact values: Int64 for integers within the Int64 range; Decimal128/Decimal256 for other exactly representable values.");
+            sb.AppendLine("Precision and scale come from the complete column and are recorded in the IPC schema; illustrative types below are not fixed scales.");
+            sb.AppendLine("Numbers outside exact CLR decimal capacity fail the export. Nulls remain missing; amounts in different currencies are not aggregated.");
+            sb.AppendLine("Use the supplied loader to retain decimal and nullable integer types in pandas. Legacy double exports cannot recover lost digits.");
+            sb.AppendLine("Validated optional consumer: pyarrow==23.0.0 and pandas==2.2.3. Install with: python -m pip install pyarrow==23.0.0 pandas==2.2.3");
+            sb.AppendLine();
+        }
+
         foreach (var eventType in eventTypes)
         {
             sb.AppendLine($"## {eventType} Event");
@@ -40,7 +66,8 @@ public sealed partial class AnalysisExportService
                     sb.AppendLine("| Timestamp | datetime64[ns] | Event timestamp in UTC | 2026-01-03T14:30:00.123456789Z |");
                     sb.AppendLine("| Symbol | string | Ticker symbol | AAPL |");
                     sb.AppendLine("| Price | decimal(18,8) | Trade price | 185.2500 |");
-                    sb.AppendLine("| Size | int64 | Trade size in shares | 100 |");
+                    sb.AppendLine("| Size | int64 | Legacy reported share count | 100 |");
+                    sb.AppendLine("| ExactSize | decimal | Exact shares if reported | 100.125 |");
                     sb.AppendLine("| Side | enum | Aggressor side (Buy/Sell/Unknown) | Buy |");
                     sb.AppendLine("| Exchange | string | Exchange code | XNAS |");
                     sb.AppendLine("| TradeId | string | Unique trade identifier | T123456789 |");
@@ -52,9 +79,9 @@ public sealed partial class AnalysisExportService
                     sb.AppendLine("| Timestamp | datetime64[ns] | Event timestamp in UTC | 2026-01-03T14:30:00.123456789Z |");
                     sb.AppendLine("| Symbol | string | Ticker symbol | AAPL |");
                     sb.AppendLine("| BidPrice | decimal(18,8) | Best bid price | 185.2400 |");
-                    sb.AppendLine("| BidSize | int64 | Bid size in shares | 500 |");
+                    sb.AppendLine("| BidSize | int64 | Bid size in the recorded unit | 500 |");
                     sb.AppendLine("| AskPrice | decimal(18,8) | Best ask price | 185.2600 |");
-                    sb.AppendLine("| AskSize | int64 | Ask size in shares | 300 |");
+                    sb.AppendLine("| AskSize | int64 | Ask size in the recorded unit | 300 |");
                     sb.AppendLine("| Exchange | string | Exchange code | XNAS |");
                     break;
             }
@@ -77,6 +104,11 @@ public sealed partial class AnalysisExportService
 
         switch (profile.TargetTool.ToLowerInvariant())
         {
+            case "python" or "pyarrow" when profile.Format == ExportFormat.Parquet:
+                scriptPath = Path.Combine(outputDir, "load_data.py");
+                script = ParquetLoader.Replace("__EVENT_TYPES__", JsonSerializer.Serialize(
+                    Enum.GetNames<Meridian.Contracts.Domain.Enums.MarketEventType>().Except(["Unknown"])));
+                break;
             case "python":
                 scriptPath = Path.Combine(outputDir, "load_data.py");
                 script = GeneratePythonLoader(files, profile);
@@ -120,29 +152,7 @@ public sealed partial class AnalysisExportService
         sb.AppendLine("DATA_DIR = Path(__file__).parent");
         sb.AppendLine();
 
-        if (profile.Format == ExportFormat.Parquet)
-        {
-            sb.AppendLine("""
-def load_trades(symbol: str = None) -> pd.DataFrame:
-    \"\"\"Load trade data into a pandas DataFrame.\"\"\"
-    pattern = f"{symbol}_*.parquet" if symbol else "*.parquet"
-    files = list(DATA_DIR.glob(pattern))
-    if not files:
-        raise FileNotFoundError(f"No parquet files found matching {pattern}")
-    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
-
-
-def load_quotes(symbol: str = None) -> pd.DataFrame:
-    \"\"\"Load quote data into a pandas DataFrame.\"\"\"
-    pattern = f"{symbol}_*.parquet" if symbol else "*quote*.parquet"
-    files = list(DATA_DIR.glob(pattern))
-    if not files:
-        raise FileNotFoundError(f"No quote files found matching {pattern}")
-    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
-
-""");
-        }
-        else if (profile.Format == ExportFormat.Csv)
+        if (profile.Format == ExportFormat.Csv)
         {
             sb.AppendLine("""
 def load_trades(symbol: str = None) -> pd.DataFrame:
@@ -161,52 +171,6 @@ if __name__ == "__main__":
     # Example usage
     df = load_trades()
     print(f"Loaded {len(df):,} records")
-    print(df.head())
-""");
-
-        return sb.ToString();
-    }
-
-    private string GeneratePyArrowLoader(List<ExportedFile> files, ExportProfile profile)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("#!/usr/bin/env python3");
-        sb.AppendLine("\"\"\"");
-        sb.AppendLine("Market Data Loader - Apache Arrow / Feather");
-        sb.AppendLine($"Generated by Meridian - {profile.Name}");
-        sb.AppendLine("\"\"\"");
-        sb.AppendLine();
-        sb.AppendLine("import pyarrow as pa");
-        sb.AppendLine("import pyarrow.ipc as ipc");
-        sb.AppendLine("import pandas as pd");
-        sb.AppendLine("from pathlib import Path");
-        sb.AppendLine();
-        sb.AppendLine("DATA_DIR = Path(__file__).parent");
-        sb.AppendLine();
-        sb.AppendLine("""
-def load_arrow(symbol: str = None) -> pa.Table:
-    \"\"\"Load Arrow IPC files into a PyArrow Table (zero-copy).\"\"\"
-    pattern = f"{symbol}_*.arrow" if symbol else "*.arrow"
-    files = sorted(DATA_DIR.glob(pattern))
-    if not files:
-        raise FileNotFoundError(f"No Arrow files found matching {pattern}")
-    tables = []
-    for f in files:
-        reader = ipc.open_file(f)
-        tables.append(reader.read_all())
-    return pa.concat_tables(tables)
-
-
-def load_dataframe(symbol: str = None) -> pd.DataFrame:
-    \"\"\"Load Arrow IPC files into a pandas DataFrame.\"\"\"
-    return load_arrow(symbol).to_pandas()
-
-
-if __name__ == "__main__":
-    table = load_arrow()
-    print(f"Schema: {table.schema}")
-    print(f"Rows: {table.num_rows:,}")
-    df = table.to_pandas()
     print(df.head())
 """);
 
@@ -244,34 +208,6 @@ load_trades <- function(symbol = NULL) {
 # trades <- load_trades("AAPL")
 # head(trades)
 """);
-
-        return sb.ToString();
-    }
-
-    private string GeneratePostgresLoader(List<ExportedFile> files, ExportProfile profile)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("#!/bin/bash");
-        sb.AppendLine("# Market Data PostgreSQL Loader");
-        sb.AppendLine($"# Generated by Meridian - {profile.Name}");
-        sb.AppendLine();
-        sb.AppendLine("DB_NAME=${1:-marketdata}");
-        sb.AppendLine("DB_USER=${2:-postgres}");
-        sb.AppendLine("SCRIPT_DIR=$(dirname \"$0\")");
-        sb.AppendLine();
-        sb.AppendLine("# Create tables");
-        sb.AppendLine("psql -U $DB_USER -d $DB_NAME -f \"$SCRIPT_DIR/create_tables.sql\"");
-        sb.AppendLine();
-        sb.AppendLine("# Load data");
-
-        foreach (var file in files.Where(f => f.Format == "csv"))
-        {
-            var tableName = $"market_{file.EventType?.ToLowerInvariant() ?? "data"}";
-            sb.AppendLine($"psql -U $DB_USER -d $DB_NAME -c \"\\copy {tableName} FROM '$SCRIPT_DIR/{file.RelativePath}' WITH CSV HEADER\"");
-        }
-
-        sb.AppendLine();
-        sb.AppendLine("echo \"Data loaded successfully\"");
 
         return sb.ToString();
     }
@@ -354,6 +290,7 @@ load_trades <- function(symbol = NULL) {
         ExportProfile profile,
         List<SourceFile> sourceFiles,
         List<ExportedFile> exportedFiles,
+        Meridian.Contracts.Export.ExportUsageRightsAssessment? usageRights,
         CancellationToken ct)
     {
         var manifestPath = Path.Combine(outputDir, "lineage_manifest.json");
@@ -361,6 +298,8 @@ load_trades <- function(symbol = NULL) {
         var manifest = new
         {
             version = "1.0.0",
+            parquetProfile = profile.Format == ExportFormat.Parquet ? "exact-v1" : null,
+            splitBySymbol = profile.SplitBySymbol,
             generatedAtUtc = DateTime.UtcNow.ToString("o"),
             generator = "Meridian",
             exportProfile = new
@@ -377,11 +316,16 @@ load_trades <- function(symbol = NULL) {
                 startDate = request.StartDate.ToString("o"),
                 endDate = request.EndDate.ToString("o"),
                 sessionFilter = request.SessionFilter.ToString(),
-                minQualityScore = request.MinQualityScore
+                minQualityScore = request.MinQualityScore,
+                intendedUse = request.IntendedUse
             },
+            // Travels with the artifact so a later reader sees which provider rights it was exported under.
+            usageRights = usageRights is null
+                ? (object)new { status = "not-evaluated", basis = "No intended use was requested; provider usage rights were not checked." }
+                : usageRights,
             sources = sourceFiles.Select(f =>
             {
-                var fi = new FileInfo(f.Path);
+                var fi = new FileInfo(f.ReadPath);
                 return new
                 {
                     path = Path.GetRelativePath(_dataRoot, f.Path),
@@ -395,6 +339,7 @@ load_trades <- function(symbol = NULL) {
             outputs = exportedFiles.Select(f => new
             {
                 relativePath = f.RelativePath,
+                symbols = f.MemberSymbols,
                 symbol = f.Symbol,
                 eventType = f.EventType,
                 format = f.Format,
@@ -411,12 +356,11 @@ load_trades <- function(symbol = NULL) {
                 totalRecords = exportedFiles.Sum(f => f.RecordCount),
                 totalSourceBytes = sourceFiles.Sum(f =>
                 {
-                    var fi = new FileInfo(f.Path);
+                    var fi = new FileInfo(f.ReadPath);
                     return fi.Exists ? fi.Length : 0L;
                 }),
                 totalOutputBytes = exportedFiles.Sum(f => f.SizeBytes),
-                distinctSymbols = exportedFiles.Where(f => f.Symbol != null)
-                    .Select(f => f.Symbol!).Distinct().Count()
+                distinctSymbols = exportedFiles.SelectMany(f => f.GetSymbols()).Distinct().Count()
             }
         };
 
@@ -434,7 +378,8 @@ load_trades <- function(symbol = NULL) {
 
     private async IAsyncEnumerable<Dictionary<string, object?>> ReadJsonlRecordsAsync(
         string path,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct,
+        ExportFormat? numericFormat = null)
     {
         await using var source = File.OpenRead(path);
         using var reader = new StreamReader(CompressedJsonlStream.Decompress(source, path));
@@ -446,13 +391,19 @@ load_trades <- function(symbol = NULL) {
                 continue;
 
             using var doc = JsonDocument.Parse(line);
-            var dict = new Dictionary<string, object?>();
+            var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var prop in doc.RootElement.EnumerateObject())
             {
+                if (numericFormat is ExportFormat.Arrow or ExportFormat.Parquet && dict.ContainsKey(prop.Name))
+                    throw new InvalidDataException($"{numericFormat} export contains duplicate column '{prop.Name}'.");
                 dict[prop.Name] = prop.Value.ValueKind switch
                 {
                     JsonValueKind.String => prop.Value.GetString(),
+                    JsonValueKind.Number when numericFormat is ExportFormat.Parquet or ExportFormat.Arrow =>
+                        ReadExactNumber(prop.Value, prop.Name, numericFormat.Value),
+                    JsonValueKind.Object or JsonValueKind.Array when numericFormat == ExportFormat.Parquet &&
+                        prop.Name.Equals("Payload", StringComparison.OrdinalIgnoreCase) => prop.Value.Clone(),
                     JsonValueKind.Number => prop.Value.GetDouble(),
                     JsonValueKind.True => true,
                     JsonValueKind.False => false,
@@ -461,8 +412,23 @@ load_trades <- function(symbol = NULL) {
                 };
             }
 
+            AddHistoricalPriceBasisMetadata(doc.RootElement, dict);
             yield return dict;
         }
+    }
+
+    private static object ReadExactNumber(JsonElement value, string column, ExportFormat format)
+    {
+        if (value.TryGetInt64(out var integer))
+            return format == ExportFormat.Parquet ? new ExactNumber(integer, 0) : integer;
+        if (format == ExportFormat.Parquet)
+            return ExactNumber.Parse(value.GetRawText(), column);
+        // Reuse Meridian's established no-rounding admission, including scientific notation and
+        // underflow checks. TryGetDecimal alone may silently round or turn a tiny amount into zero.
+        if (SecurityScheduleDecimal.TryRead(value, out var amount))
+            return amount;
+        throw new InvalidDataException(
+            $"Arrow column '{column}' contains a number that cannot be represented exactly as a CLR decimal. Export the original JSONL to preserve unsupported numeric ranges.");
     }
 
     private async Task<long> CountRecordsAsync(string path, CancellationToken ct)
@@ -485,16 +451,22 @@ load_trades <- function(symbol = NULL) {
     private static string EscapeCsvValue(string value)
         => SpreadsheetFormulaGuard.EscapeCsvCell(value);
 
-    private static string SqlEscape(object? value)
+    private static string GeneratePostgresLoader(List<ExportedFile> files, ExportProfile profile)
     {
-        if (value == null)
-            return "NULL";
-        if (value is string s)
-            return $"'{s.Replace("'", "''")}'";
-        if (value is bool b)
-            return b ? "TRUE" : "FALSE";
-        if (value is DateTime dt)
-            return $"'{dt:yyyy-MM-dd HH:mm:ss.ffffff}'";
-        return value.ToString() ?? "NULL";
+        const string preamble = """
+            #!/usr/bin/env bash
+            set -euo pipefail
+            cd -- "$(dirname -- "$0")"
+            psql -X -v ON_ERROR_STOP=1 -1 -U "${2:-postgres}" -d "${1:-marketdata}" -f create_tables.sql \
+            """;
+        if (profile.Format == ExportFormat.Sql && files.Single().RelativePath == "observations.sql")
+            return preamble + "\n    -f observations.sql\n";
+        if (profile.Format != ExportFormat.Csv || files.Single().RelativePath != "observations.csv")
+            throw new InvalidOperationException("The PostgreSQL loader requires the matching observation export.");
+        return preamble + "\n" + """
+                -c 'CREATE TEMP TABLE staged_observations (line_sha256 text, event_json text) ON COMMIT DROP' \
+                -c '\copy staged_observations FROM observations.csv WITH CSV HEADER' \
+                -c 'INSERT INTO meridian_observation_v2 SELECT * FROM staged_observations ON CONFLICT DO NOTHING'
+            """ + "\n";
     }
 }

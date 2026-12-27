@@ -18,7 +18,7 @@ public sealed class PostgresReportingAccessGrantStore : IReportingAccessGrantSto
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.ConnectionString);
-        ReportingDistributionStoreGuard.ValidateIdentifier(_options.Schema, nameof(options.Schema));
+        PostgresIdentifier.Require(_options.Schema, nameof(options.Schema));
         _grantTable = $"\"{_options.Schema}\".\"reporting_access_grants\"";
     }
 

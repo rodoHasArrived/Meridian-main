@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using Meridian.Backtesting.RunStudies;
+using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.StrategyEngine;
 using Meridian.Contracts.Workstation;
@@ -8,8 +10,9 @@ using Meridian.QuantScript.Compilation;
 using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
-using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
+using Meridian.Strategies.Storage;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -49,6 +52,13 @@ public static partial class WorkstationEndpoints
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerDrafts), async (HttpContext context) =>
         {
+            if (context.RequestServices.GetService<ScopedStrategyDesignStore>() is { } scoped)
+            {
+                var scope = ResolveStrategyRunReadScope(context);
+                var ownedDrafts = await scoped.ListAsync(scope, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(ownedDrafts.Select(draft => WithRetainedStrategyId(draft, scope)).ToArray(), jsonOptions);
+            }
+
             var repository = context.RequestServices.GetService<IStrategyDesignRepository>();
             if (repository is null)
             {
@@ -59,11 +69,21 @@ public static partial class WorkstationEndpoints
             return Results.Json(drafts, jsonOptions);
         })
         .WithName("GetStrategyDesignerDrafts").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
         .Produces<IReadOnlyList<StrategyDesignDraftSummary>>(200)
         .Produces(501);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerDraftById), async (string documentId, HttpContext context) =>
         {
+            if (context.RequestServices.GetService<ScopedStrategyDesignStore>() is { } scoped)
+            {
+                var ownedDraft = await scoped.GetAsync(ResolveStrategyRunReadScope(context), documentId, revision: null,
+                    context.RequestAborted).ConfigureAwait(false);
+                return ownedDraft is null
+                    ? Results.NotFound(new { error = "Strategy design draft was not found." })
+                    : Results.Json(ownedDraft, jsonOptions);
+            }
+
             var repository = context.RequestServices.GetService<IStrategyDesignRepository>();
             if (repository is null)
             {
@@ -76,6 +96,7 @@ public static partial class WorkstationEndpoints
                 : Results.Json(document, jsonOptions);
         })
         .WithName("GetStrategyDesignerDraft").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
         .Produces<StrategyDesignDocument>(200)
         .Produces(404)
         .Produces(501);
@@ -93,26 +114,53 @@ public static partial class WorkstationEndpoints
             }
 
             var service = context.RequestServices.GetService<StrategyDesignService>();
-            var repository = context.RequestServices.GetService<IStrategyDesignRepository>();
-            if (service is null || repository is null)
+            if (service is null)
             {
                 return StrategyDesignerUnavailable(jsonOptions);
             }
 
             var document = service.Normalize(request.Document);
             var validation = service.Validate(document);
-            await repository.SaveAsync(document, context.RequestAborted).ConfigureAwait(false);
+            var scoped = context.RequestServices.GetService<ScopedStrategyDesignStore>();
+            if (scoped is not null)
+            {
+                if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                    return Results.Unauthorized();
+
+                var saved = await scoped.SaveAsync(ResolveStrategyRunReadScope(context), actor, document,
+                    request.ExpectedRevision, context.RequestAborted).ConfigureAwait(false);
+                if (saved is null)
+                    return Results.Conflict(new { error = "The saved draft changed. Reopen the latest revision before saving." });
+                document = saved;
+            }
+            else if (context.RequestServices.GetService<IStrategyDesignRepository>() is { } repository)
+            {
+                if (validation.IsValid && context.RequestServices.GetService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>() is { } artifacts)
+                {
+                    await artifacts.RetainAsync(Meridian.Strategies.Artifacts.StrategyArtifact.FromDesigner(document),
+                        context.RequestAborted).ConfigureAwait(false);
+                }
+                await repository.SaveAsync(document, context.RequestAborted).ConfigureAwait(false);
+            }
+            else
+            {
+                return StrategyDesignerUnavailable(jsonOptions);
+            }
+            var summary = StrategyDesignService.CreateDraftSummary(document);
             var response = new StrategyDesignDraftSaveResponse(
                 document,
-                StrategyDesignService.CreateDraftSummary(document),
+                scoped is null ? summary : WithRetainedStrategyId(summary, ResolveStrategyRunReadScope(context)),
                 validation,
                 service.BuildRunTrace(document, validation));
             return Results.Json(response, jsonOptions);
         })
         .WithName("SaveStrategyDesignerDraft").RequirePermission(UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<StrategyDesignDraftSaveResponse>(200)
         .Produces(400)
         .Produces(403)
+        .Produces(409)
         .Produces(501);
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerValidate), (StrategyDesignDocument? document, HttpContext context) =>
@@ -195,6 +243,15 @@ public static partial class WorkstationEndpoints
                 return StrategyDesignerUnavailable(jsonOptions);
             }
 
+            if (context.RequestServices.GetService<ScopedStrategyDesignStore>() is { } scopedStore)
+                return await RunScopedDesignerAsync(request, evidenceLoop!, scopedStore, service, context, jsonOptions, ct)
+                    .ConfigureAwait(false);
+
+            if (request.FundAccountId is { } account &&
+                (account == Guid.Empty || !await EndpointAuthorization.HasScopedPermissionAsync(
+                    context, UserPermission.ExecuteTrades, AccessScopeKindDto.Account, account, ct).ConfigureAwait(false)))
+                return EndpointHelpers.Forbidden();
+
             var document = service.Normalize(request.Document);
             var preview = service.Preview(document);
             if (!preview.Validation.IsValid)
@@ -204,6 +261,9 @@ public static partial class WorkstationEndpoints
                     jsonOptions,
                     statusCode: StatusCodes.Status400BadRequest);
             }
+
+            if (document.Version == StrategyDesignService.RulesVersion)
+                return Results.BadRequest(new { error = "Rules replay requires the scoped Designer and a saved revision." });
 
             var runner = context.RequestServices.GetService<IScriptRunner>();
             var repository = context.RequestServices.GetService<IStrategyRepository>();
@@ -237,6 +297,9 @@ public static partial class WorkstationEndpoints
                     static item => item.Key,
                     static item => (object?)item.Value,
                     StringComparer.OrdinalIgnoreCase);
+            var storage = context.RequestServices.GetService<Meridian.Storage.StorageOptions>();
+            using var readLease = storage is null ? null
+                : await Meridian.Storage.Lifecycle.MarketDataEvidenceLock.AcquireReadLeaseAsync(storage.RootPath, ct).ConfigureAwait(false);
             var result = await runner.RunAsync(preview.Compiled.Source, parameters, ct).ConfigureAwait(false);
             var metrics = result.Metrics.ToDictionary(
                 static item => item.Key,
@@ -288,6 +351,7 @@ public static partial class WorkstationEndpoints
             }
 
             var runId = Guid.NewGuid().ToString("N");
+            var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             var entry = (StrategyRunEntry
                 .StartWithEvidence(
                     document.DocumentId,
@@ -302,6 +366,8 @@ public static partial class WorkstationEndpoints
                         ["designerDocumentId"] = document.DocumentId,
                         ["datasetFingerprint"] = preview.Compiled.DatasetFingerprint,
                         ["cellCount"] = document.Cells.Count.ToString(CultureInfo.InvariantCulture),
+                        ["workstationTenantId"] = scope.TenantId ?? string.Empty,
+                        ["workstationCompanyId"] = scope.CompanyId ?? string.Empty,
 
                         // The document's universe is carried as 'symbols' because promotion copies
                         // this parameter set verbatim and LiveTradingEngine.ResolveUniverse reads
@@ -321,16 +387,114 @@ public static partial class WorkstationEndpoints
                     approvalReferences: evidenceLoop.ApprovalReferences,
                     paperValidationReferences: evidenceLoop.PaperValidationReferences,
                     governedReportReferences: evidenceLoop.GovernedReportReferences))
-                .Complete(capturedBacktest);
+                .Complete(capturedBacktest with
+                {
+                    ProviderProvenance = ResearchProviderProvenance.FromWorkerResult(capturedBacktest, DateTimeOffset.UtcNow)
+                });
+            if (request.FundAccountId is { } fundAccount)
+            {
+                var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                var scoped = new Dictionary<string, string>(entry.ParameterSet!, StringComparer.OrdinalIgnoreCase);
+                if (!string.IsNullOrWhiteSpace(tenant.TenantId) && !string.IsNullOrWhiteSpace(tenant.CompanyId))
+                {
+                    scoped["workstationTenantId"] = tenant.TenantId;
+                    scoped["workstationCompanyId"] = tenant.CompanyId;
+                }
+                entry = entry with { FundAccountId = fundAccount, ParameterSet = scoped };
+                entry = entry with { InputHashSha256 = StrategyRunEntry.ComputeAccountBoundInputHash(entry) };
+            }
+            if (context.RequestServices.GetService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>() is { } artifacts)
+            {
+                var artifact = Meridian.Strategies.Artifacts.StrategyArtifact.FromDesigner(
+                    document, request.Parameters, capturedBacktest.Request);
+                entry = entry.WithStrategyArtifact(await artifacts.RetainAsync(artifact, ct).ConfigureAwait(false));
+            }
             await repository.RecordRunAsync(entry, ct).ConfigureAwait(false);
 
-            return Results.Json(CreateBacktestResponse(document, preview, runId, metrics, null, biasDisclosure), jsonOptions);
+            return Results.Json(CreateBacktestResponse(document, preview, runId, metrics, null, biasDisclosure) with
+            {
+                ProviderProvenance = entry.ProviderProvenance
+            }, jsonOptions);
         })
         .WithName("RunStrategyDesignerBacktest").RequirePermission(UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<StrategyDesignRunBacktestResponse>(200)
         .Produces(400)
         .Produces(403)
         .Produces(503);
+    }
+
+    private static StrategyDesignDraftSummary WithRetainedStrategyId(StrategyDesignDraftSummary draft, StrategyRunReadScope scope)
+        => draft with { RetainedStrategyId = DesignerStrategyVersion.ComputeStrategyId(scope, draft.DocumentId) };
+
+    private static async Task<IResult> RunScopedDesignerAsync(
+        StrategyDesignRunBacktestRequest request,
+        StrategyRunEvidenceLoop evidenceLoop,
+        ScopedStrategyDesignStore store,
+        StrategyDesignService designService,
+        HttpContext context,
+        JsonSerializerOptions jsonOptions,
+        CancellationToken ct)
+    {
+        if (request.FundAccountId is not { } accountId || accountId == Guid.Empty ||
+            request.From is not { } from || request.To is not { } to ||
+            string.IsNullOrWhiteSpace(request.Document.DocumentId) || string.IsNullOrWhiteSpace(request.Document.Revision))
+            return Results.BadRequest(new { error = "Save the design and select an execution account and historical dates before running." });
+
+        if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            return Results.Unauthorized();
+
+        if (await ExecutionEndpoints.RequireExecutionFundAccountAccessAsync(accountId, UserPermission.ManageStrategies,
+                context, jsonOptions).ConfigureAwait(false) is { } denied)
+            return denied;
+
+        var scope = ResolveStrategyRunReadScope(context);
+        var document = await store.GetAsync(scope, request.Document.DocumentId, revision: null, ct).ConfigureAwait(false);
+        if (document is null || !string.Equals(document.Revision, request.Document.Revision, StringComparison.Ordinal))
+            return Results.Conflict(new { error = "Reopen the latest saved revision before running the design." });
+
+        var service = context.RequestServices.GetService<DesignerBacktestService>();
+        if (service is null)
+            return StrategyDesignerUnavailable(jsonOptions);
+
+        var preview = designService.Preview(document);
+        preview = preview with { Trace = preview.Trace.Where(static step => step.StepId != "quant-script").ToArray() };
+        try
+        {
+            var run = await service.RunAsync(document, scope, actor, accountId, from, to, evidenceLoop, ct,
+                request.CostPresetId, request.Parameters).ConfigureAwait(false);
+            var runMetrics = run.Metrics!.Metrics;
+            var metrics = new Dictionary<string, string>
+            {
+                ["Fill count"] = run.RetainedFillCount.ToString(CultureInfo.InvariantCulture),
+                ["Net P&L"] = runMetrics.NetPnl.ToString(CultureInfo.InvariantCulture),
+                ["Final equity"] = runMetrics.FinalEquity.ToString(CultureInfo.InvariantCulture)
+            };
+            if (run.OutputMetadata.TryGetValue("designerRecentOrders", out var orders))
+            {
+                metrics["Complete selections"] = run.OutputMetadata["designerSelections"];
+                metrics["Unresolved orders"] = run.OutputMetadata["designerUnresolvedOrders"];
+                var submissions = JsonSerializer.Deserialize<StrategyDesignRunTraceEntry[]>(orders) ?? [];
+                preview = preview with { Trace = [.. preview.Trace, .. submissions] };
+            }
+            var response = CreateBacktestResponse(document, preview, run.RunId, metrics, null,
+                StrategyRunReadService.MapBiasDisclosure(run.Metrics.BiasDisclosure)) with
+            {
+                StrategyVersionSha256 = DesignerStrategyVersion.Read(run),
+                DataSnapshotSha256 = run.ParameterSet?.GetValueOrDefault(DesignerStrategyVersion.DataSnapshotKey),
+                DataProvenanceToken = run.DataProvenanceToken,
+                ProviderProvenance = run.ProviderProvenance,
+                PromotionCandidatePath = string.Equals(run.DataProvenanceToken, "real", StringComparison.Ordinal)
+                    ? $"/api/promotion/evaluate/{run.RunId}" : null
+            };
+            return Results.Json(response, jsonOptions);
+        }
+        catch (DesignerBacktestBlockedException ex)
+        {
+            return Results.Json(CreateBacktestResponse(document, preview, null, new Dictionary<string, string>(), ex.Message),
+                jsonOptions, statusCode: StatusCodes.Status400BadRequest);
+        }
     }
 
     private static StrategyDesignRunBacktestResponse CreateBacktestResponse(
@@ -379,6 +543,171 @@ public static partial class WorkstationEndpoints
 
     private static void MapStrategyEngineEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        // Read-only arithmetic over two retained runs in the caller's scope; it writes nothing.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsResearchComparison), async (string runId, string? researchRunId, HttpContext context) =>
+        {
+            var repository = context.RequestServices.GetService<IStrategyRepository>();
+            if (repository is null)
+            {
+                return Results.Problem("Strategy run repository is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var comparison = await new StrategyRunResearchComparisonService(repository)
+                .GetAsync(runId, researchRunId, ResolveStrategyRunReadScope(context), context.RequestAborted)
+                .ConfigureAwait(false);
+            return comparison is null
+                ? Results.NotFound()
+                : Results.Json(comparison, jsonOptions);
+        })
+        .WithName("GetRunResearchComparison")
+        .Produces<StrategyRunResearchComparisonDto>(200)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
+        group.MapPost(WorkstationSubroute(UiApiRoutes.RunsPortfolioStudy), async (StrategyRunPortfolioStudyRequest? request, HttpContext context) =>
+        {
+            var repository = context.RequestServices.GetService<IStrategyRepository>();
+            var readService = context.RequestServices.GetService<StrategyRunReadService>();
+            if (repository is null || readService is null)
+            {
+                return Results.Problem("Strategy run service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            if (request is null)
+            {
+                return Results.BadRequest(new { error = "Name the runs to study." });
+            }
+
+            try
+            {
+                var study = await new StrategyRunPortfolioStudyService(repository, readService)
+                    .StudyAsync(request, ResolveStrategyRunReadScope(context), context.RequestAborted)
+                    .ConfigureAwait(false);
+                return study is null
+                    ? Results.NotFound(new { error = "One or more run IDs not found." })
+                    : Results.Json(study, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message.Split(" (Parameter", 2)[0] });
+            }
+        })
+        .WithName("StudyRunsAsPortfolio").DeclareNonMutating("Adds the daily values several retained strategy runs already hold and returns the result; StrategyRunPortfolioStudyService reads through IStrategyRepository.GetRunByIdAsync and StrategyRunReadService.IsRunAccessibleAsync and writes nothing.")
+        .Produces<StrategyRunPortfolioStudyDto>(200)
+        .Produces(400)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies);
+
+        // The reviews retained for a run and whether the latest still describes it. Writes nothing.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsReviews), async (string runId, int? maxAgeDays, HttpContext context) =>
+        {
+            var reviews = context.RequestServices.GetService<StrategyRunReviewService>();
+            if (reviews is null)
+                return Results.Problem("Strategy run review service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            if (maxAgeDays is < 1 or > 3650)
+                return Results.BadRequest(new { error = "maxAgeDays must be between 1 and 3650." });
+
+            var history = await reviews
+                .GetAsync(runId, ResolveStrategyRunReadScope(context), maxAgeDays, context.RequestAborted)
+                .ConfigureAwait(false);
+            return history is null ? Results.NotFound() : Results.Json(history, jsonOptions);
+        })
+        .WithName("GetRunReviews")
+        .Produces<StrategyRunReviewHistoryDto>(200)
+        .Produces(400)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
+        // Retains one review. It records a reading; it promotes, starts and stops nothing.
+        group.MapPost(WorkstationSubroute(UiApiRoutes.RunsReviews), async (string runId, RecordStrategyRunReviewRequest? request, HttpContext context) =>
+        {
+            var reviews = context.RequestServices.GetService<StrategyRunReviewService>();
+            if (reviews is null)
+                return Results.Problem("Strategy run review service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                return Results.Unauthorized();
+            if (request is null)
+                return Results.BadRequest(new { error = "A review is required." });
+
+            var result = await reviews
+                .RecordAsync(runId, request, actor, ResolveStrategyRunReadScope(context), context.RequestAborted)
+                .ConfigureAwait(false);
+            return result?.Status switch
+            {
+                null => Results.NotFound(),
+                StrategyRunReviewTokens.ResultRecorded => Results.Json(result, jsonOptions, statusCode: StatusCodes.Status201Created),
+                StrategyRunReviewTokens.ResultConflict => Results.Json(result, jsonOptions, statusCode: StatusCodes.Status409Conflict),
+                _ => Results.Json(result, jsonOptions, statusCode: StatusCodes.Status400BadRequest)
+            };
+        })
+        .WithName("RecordRunReview")
+        .Produces<StrategyRunReviewResultDto>(201)
+        .Produces<StrategyRunReviewResultDto>(400)
+        .Produces(401)
+        .Produces(404)
+        .Produces<StrategyRunReviewResultDto>(409)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequirePermission(UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        // What a paper or live run has done so far. It reads retained observations and the trading
+        // engine's current activity, and pauses, stops and writes nothing.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsMonitoring), async (string runId, DateTimeOffset? asOf, HttpContext context) =>
+        {
+            var monitoring = context.RequestServices.GetService<StrategyRunMonitoringService>();
+            if (monitoring is null)
+                return Results.Problem("Strategy run monitoring service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            if (asOf > (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow())
+                return Results.BadRequest(new { error = "asOf must not be in the future." });
+
+            var reading = await monitoring
+                .GetAsync(runId, ResolveStrategyRunReadScope(context), asOf, context.RequestAborted)
+                .ConfigureAwait(false);
+            return reading is null ? Results.NotFound() : Results.Json(reading, jsonOptions);
+        })
+        .WithName("GetRunMonitoring")
+        .Produces<StrategyRunMonitoringDto>(200)
+        .Produces(400)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
+        // Which paper and live runs need a reviewer. It reads the retained runs and reviews of the
+        // caller's tenant and company and writes nothing.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunReviewQueue), async (int? maxAgeDays, int? limit, HttpContext context) =>
+        {
+            var queue = context.RequestServices.GetService<StrategyRunReviewQueueService>();
+            if (queue is null)
+                return Results.Problem("Strategy run review queue service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            if (maxAgeDays is < 1 or > 3650)
+                return Results.BadRequest(new { error = "maxAgeDays must be between 1 and 3650." });
+            if (limit is < 1 or > StrategyRunReviewQueueService.MaxLimit)
+                return Results.BadRequest(new { error = $"limit must be between 1 and {StrategyRunReviewQueueService.MaxLimit}." });
+
+            var result = await queue
+                .GetAsync(ResolveStrategyRunReadScope(context), maxAgeDays, limit ?? StrategyRunReviewQueueService.DefaultLimit, context.RequestAborted)
+                .ConfigureAwait(false);
+            return Results.Json(result, jsonOptions);
+        })
+        .WithName("GetRunReviewQueue")
+        .Produces<StrategyRunReviewQueueDto>(200)
+        .Produces(400)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyEngineDefinitions), (HttpContext context) =>
         {
             var registry = context.RequestServices.GetService<StrategyEngineRegistry>();
@@ -422,7 +751,7 @@ public static partial class WorkstationEndpoints
             jsonOptions,
             statusCode: StatusCodes.Status501NotImplemented);
 
-    private static StrategyRunReadScope ResolveStrategyRunReadScope(HttpContext context)
+    internal static StrategyRunReadScope ResolveStrategyRunReadScope(HttpContext context)
     {
         var accessor = context.RequestServices.GetService<IWorkstationTenantContextAccessor>();
         var tenantContext = accessor is not null && accessor.TryGetCurrent(out var current)
@@ -432,7 +761,7 @@ public static partial class WorkstationEndpoints
         return new StrategyRunReadScope(tenantContext.TenantId, tenantContext.CompanyId);
     }
 
-    private static async ValueTask<object?> RequireStrategyRunReadAccessAsync(
+    internal static async ValueTask<object?> RequireStrategyRunReadAccessAsync(
         EndpointFilterInvocationContext invocationContext,
         EndpointFilterDelegate next)
     {

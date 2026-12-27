@@ -83,7 +83,7 @@ let ``PeriodStatus isValidTransition matches the exhaustive status matrix`` () =
         [
             Open, Open, false
             Open, SoftClosed, true
-            Open, HardClosed, true
+            Open, HardClosed, false
             SoftClosed, Open, false
             SoftClosed, SoftClosed, false
             SoftClosed, HardClosed, true
@@ -102,7 +102,6 @@ let ``PeriodManagement close accepts valid period status transitions`` () =
     let cases =
         [
             Open, SoftClosed
-            Open, HardClosed
             SoftClosed, HardClosed
         ]
 
@@ -131,6 +130,7 @@ let ``PeriodManagement close rejects invalid non-terminal transitions`` () =
     let cases =
         [
             Open, Open
+            Open, HardClosed
             SoftClosed, Open
             SoftClosed, SoftClosed
         ]
@@ -212,3 +212,41 @@ let ``PeriodManagement generateCalendarMonthPeriods creates a complete fiscal ca
     let december = periods |> List.find (fun period -> period.PeriodNo = 12)
     december.StartDate |> should equal (date 2024 12 1)
     december.EndDate |> should equal (date 2024 12 31)
+
+[<Fact>]
+let ``PeriodRules posting decisions cover every status and entry kind`` () =
+    let originating, adjustment, closing = (false, false), (true, false), (false, true)
+    let cases =
+        [
+            "Open", originating, false, PeriodPostingDecision.Allowed
+            "Open", adjustment, false, PeriodPostingDecision.Allowed
+            "Open", closing, true, PeriodPostingDecision.ClosingEntryNeedsSoftClose
+            "SoftClosed", originating, true, PeriodPostingDecision.SoftClosed
+            "SoftClosed", adjustment, false, PeriodPostingDecision.AdjustmentNeedsApproval
+            "SoftClosed", adjustment, true, PeriodPostingDecision.Allowed
+            "SoftClosed", closing, false, PeriodPostingDecision.Allowed
+            "HardClosed", originating, true, PeriodPostingDecision.HardClosed
+            "HardClosed", adjustment, true, PeriodPostingDecision.HardClosed
+            "HardClosed", closing, true, PeriodPostingDecision.HardClosed
+            "open", originating, true, PeriodPostingDecision.UnknownStatus
+            null, originating, true, PeriodPostingDecision.UnknownStatus
+        ]
+
+    for status, (isAdjustment, isClosingEntry), isApproved, expected in cases do
+        Assert.Equal(expected, PeriodRules.DecidePosting(status, isAdjustment, isClosingEntry, isApproved))
+
+[<Fact>]
+let ``PeriodRules close in two steps and reopen only from hard-closed`` () =
+    Assert.True(PeriodRules.CanClose("Open", "SoftClosed"))
+    Assert.True(PeriodRules.CanClose("SoftClosed", "HardClosed"))
+    Assert.False(PeriodRules.CanClose("Open", "HardClosed"))
+    Assert.False(PeriodRules.CanClose("open", "SoftClosed"))
+    Assert.True(PeriodRules.CanReopen "HardClosed")
+    Assert.False(PeriodRules.CanReopen "SoftClosed")
+    Assert.False(PeriodRules.CanReopen null)
+
+[<Fact>]
+let ``PeriodRules normalize known status names without accepting others`` () =
+    Assert.Equal("SoftClosed", PeriodRules.NormalizeStatus "softclosed")
+    Assert.Equal("0", PeriodRules.NormalizeStatus "0")
+    Assert.Null(PeriodRules.NormalizeStatus null)

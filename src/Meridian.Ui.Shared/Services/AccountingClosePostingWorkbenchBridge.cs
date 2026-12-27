@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Meridian.Contracts.AccountingSystem;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
@@ -9,6 +10,7 @@ using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.AccountingClose;
 using Meridian.FinancialOperations.OperationsContinuity;
+using Meridian.Ledger;
 using Meridian.Reporting;
 using Meridian.Strategies.Services;
 
@@ -35,6 +37,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
     private readonly IReconciliationBreakQueueRepository? _breakQueue;
     private readonly IOperationsContinuityWorkflowService? _operationsWorkflowService;
     private readonly IReportingReleaseConsistencyGate? _releaseConsistencyGate;
+    private readonly IExternalGlConfirmationGate? _externalGl;
 
     public AccountingClosePostingWorkbenchBridge(
         AutomatedJournalIntakeRunner runner,
@@ -67,7 +70,8 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         IFundProfileTenancyRegistry? tenancyRegistry,
         IReconciliationBreakQueueRepository? breakQueue,
         IOperationsContinuityWorkflowService? operationsWorkflowService,
-        IReportingReleaseConsistencyGate? releaseConsistencyGate = null)
+        IReportingReleaseConsistencyGate? releaseConsistencyGate = null,
+        IExternalGlConfirmationGate? externalGl = null)
     {
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
         _workbench = workbench ?? throw new ArgumentNullException(nameof(workbench));
@@ -78,6 +82,7 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         _breakQueue = breakQueue;
         _operationsWorkflowService = operationsWorkflowService;
         _releaseConsistencyGate = releaseConsistencyGate;
+        _externalGl = externalGl;
     }
 
     internal IReconciliationBreakQueueRepository? BreakQueueAuthority => _breakQueue;
@@ -128,7 +133,10 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                     context.TenantId,
                     context.CompanyId)
                 .ConfigureAwait(false);
-            return BuildGate(context, scope.Period.PeriodId, preview, workbench.Drafts);
+            var gate = BuildGate(context, scope.Period.PeriodId, preview, workbench.Drafts);
+            return gate.IsReadyForLock && workbench.Drafts.Any(draft => LedgerPeriodCloseControl.IsPending(draft, scope.Period))
+                ? Blocked(context, "Review outstanding manual journals in the selected period before ledger lock.")
+                : gate;
         }
         catch (InvalidOperationException ex)
         {
@@ -230,6 +238,9 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         LedgerPeriodDto closedPeriod;
         LedgerPeriodSummaryDto? closedSummary = null;
         ReconciliationCloseScopeCheckpoint closeCheckpoint;
+        await using (var draftLease = _workbench is ManualJournalEntryWorkbenchService manual
+                         ? await manual.FreezeForPeriodCloseAsync(period, scope.FundProfileId, context.TenantId, context.CompanyId, ct)
+                             .ConfigureAwait(false) : null)
         await using (var closeScopeLease = await breakQueue
                          .AcquireCloseScopeLeaseAsync(
                              new ReconciliationCloseScope(
@@ -295,6 +306,9 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                         .ConfigureAwait(false)
                         ?? throw new InvalidOperationException(
                             $"Ledger period '{boundaryScope.Period.PeriodId:D}' has no retained close summary.");
+                    if (preCloseSummary.LedgerBookId != context.LedgerBookId || preCloseSummary.PeriodId != period.PeriodId
+                        || preCloseSummary.AccountingBasis != period.AccountingBasis || !LedgerPeriodCloseControl.Balanced(preCloseSummary))
+                        throw new InvalidOperationException("The trial balance is out of scope or does not balance to gross ledger activity.");
                     var preCloseBreakEvidence = BuildExactReportingBreakEvidence(
                         closeCheckpoint.Items,
                         scope.FundProfileId,
@@ -303,6 +317,8 @@ public sealed class AccountingClosePostingWorkbenchBridge :
                         boundaryScope.Period.EndDate,
                         preCloseSummary.OpenBreakCount);
                     EnsureNoOpenReportingBreaks(preCloseBreakEvidence, boundaryScope.Period);
+                    if (command.RecheckFinancialEvidenceAsync is { } verify && !await verify(ct).ConfigureAwait(false))
+                        throw new InvalidOperationException("Financial evidence changed before ledger lock. Refresh period close and review current controls.");
                 }
                 catch
                 {
@@ -397,6 +413,9 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         CancellationToken ct,
         LedgerPeriodSummaryDto? summary = null)
     {
+        if (_externalGl is not null)
+            await _externalGl.RequireConfirmationAsync(context.LedgerBookId, period.PeriodId, ct).ConfigureAwait(false);
+
         var completionId = $"hard-close-{period.PeriodId:N}-v{period.Version.ToString(CultureInfo.InvariantCulture)}";
         try
         {
@@ -1600,12 +1619,9 @@ public sealed class AccountingClosePostingWorkbenchBridge :
         var periods = await ledgerBookService
             .ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: context.LedgerBookId), ct)
             .ConfigureAwait(false);
-        var hasGuid = Guid.TryParse(context.PeriodId, out var requestedId);
-        var period = periods.FirstOrDefault(candidate =>
-                         (hasGuid && candidate.PeriodId == requestedId) ||
-                         string.Equals(candidate.Label, context.PeriodId, StringComparison.OrdinalIgnoreCase))
-                     ?? throw new InvalidOperationException(
-                         $"Ledger period '{context.PeriodId}' was not found in book '{context.LedgerBookId:D}'.");
+        var period = LedgerPeriodCloseControl.ResolvePeriod(periods, context.LedgerBookId, context.PeriodId)
+            ?? throw new InvalidOperationException(
+                $"Ledger period '{context.PeriodId}' was not found or is ambiguous in book '{context.LedgerBookId:D}'.");
         return new ResolvedPostingScope(book.FundProfileId, book, period);
     }
 

@@ -64,17 +64,18 @@ public sealed class DirectLendingServicerStatementServiceTests
         await directLending.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
         await directLending.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(100_000m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 24), "wire-1"));
 
-        var service = new DirectLendingServicerStatementService(directLending);
+        var service = ServicerTestSource.Create(directLending, [loan.LoanId]);
         var request = new ServicerStatementImportRequestDto(
             ServicerStatementKind.Remittance,
             "Northwind Servicer",
             new DateOnly(2026, 4, 30),
             "csv",
             "remit.csv",
-            "rowId,kind,securitySymbol,statementDate,effectiveDate,grossAmount,principalAmount,interestAmount,currency,applyMode\n" +
-            "REM-1,Remittance,DL-ACME-2028,2026-04-30,2026-04-30,10500.00,10000.00,500.00,USD,ApplyMixedPayment",
+            "rowId,sourceEventId,kind,securitySymbol,statementDate,effectiveDate,grossAmount,principalAmount,interestAmount,currency,applyMode\n" +
+            "REM-1,R1001,Remittance,DL-ACME-2028,2026-04-30,2026-04-30,10500.00,10000.00,500.00,USD,ApplyMixedPayment",
             FundAccountId: "fund-direct-lending",
-            CashAccountId: "cash-operating");
+            CashAccountId: "cash-operating")
+        { SourceBindingId = ServicerTestSource.BindingId, SourceAccountId = ServicerTestSource.AccountId };
 
         var imported = await service.ImportAsync(request);
         var applied = await service.ApplyAsync(imported.BatchId, new ServicerStatementApplyRequestDto(["REM-1"]));
@@ -95,17 +96,18 @@ public sealed class DirectLendingServicerStatementServiceTests
             loan.LoanId,
             new BookDrawdownRequest(100_000m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 24), "wire-1"));
 
-        var service = new DirectLendingServicerStatementService(directLending);
+        var service = ServicerTestSource.Create(directLending, [loan.LoanId]);
         var request = new ServicerStatementImportRequestDto(
             ServicerStatementKind.Remittance,
             "Northwind Servicer",
             new DateOnly(2026, 4, 30),
             "csv",
             "penalty.csv",
-            "rowId,kind,securitySymbol,statementDate,effectiveDate,grossAmount,penaltyAmount,currency,applyMode\n" +
-            "PEN-1,Remittance,DL-ACME-2028,2026-04-30,2026-04-30,2500.00,2500.00,USD,ChargePenalty",
+            "rowId,sourceEventId,kind,securitySymbol,statementDate,effectiveDate,grossAmount,penaltyAmount,currency,applyMode\n" +
+            "PEN-1,CHG9000,Remittance,DL-ACME-2028,2026-04-30,2026-04-30,2500.00,2500.00,USD,ChargePenalty",
             FundAccountId: "fund-direct-lending",
-            CashAccountId: "cash-operating");
+            CashAccountId: "cash-operating")
+        { SourceBindingId = ServicerTestSource.BindingId, SourceAccountId = ServicerTestSource.AccountId };
 
         var imported = await service.ImportAsync(request);
         var applied = await service.ApplyAsync(imported.BatchId, new ServicerStatementApplyRequestDto(["PEN-1"]));
@@ -125,18 +127,19 @@ public sealed class DirectLendingServicerStatementServiceTests
             loan.LoanId,
             new BookDrawdownRequest(100_000m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 24), "wire-1"));
 
-        var service = new DirectLendingServicerStatementService(directLending);
+        var service = ServicerTestSource.Create(directLending, [loan.LoanId]);
         var request = new ServicerStatementImportRequestDto(
             ServicerStatementKind.Remittance,
             "Northwind Servicer",
             new DateOnly(2026, 4, 30),
             "csv",
             "remittance-with-penalty.csv",
-            "rowId,kind,securitySymbol,statementDate,effectiveDate,grossAmount,principalAmount,penaltyAmount,currency,applyMode\n" +
-            "PAY-1,Remittance,DL-ACME-2028,2026-04-30,2026-04-30,10000.00,10000.00,,USD,ApplyPrincipalPayment\n" +
-            "PEN-1,Remittance,DL-ACME-2028,2026-04-30,2026-04-30,2500.00,,2500.00,USD,ChargePenalty",
+            "rowId,sourceEventId,kind,securitySymbol,statementDate,effectiveDate,grossAmount,principalAmount,penaltyAmount,currency,applyMode\n" +
+            "PAY-1,R2100,Remittance,DL-ACME-2028,2026-04-30,2026-04-30,10000.00,10000.00,,USD,ApplyPrincipalPayment\n" +
+            "PEN-1,CHG9000,Remittance,DL-ACME-2028,2026-04-30,2026-04-30,2500.00,,2500.00,USD,ChargePenalty",
             FundAccountId: "fund-direct-lending",
-            CashAccountId: "cash-operating");
+            CashAccountId: "cash-operating")
+        { SourceBindingId = ServicerTestSource.BindingId, SourceAccountId = ServicerTestSource.AccountId };
 
         var imported = await service.ImportAsync(request);
         var applied = await service.ApplyAsync(
@@ -151,7 +154,7 @@ public sealed class DirectLendingServicerStatementServiceTests
         retainedBatch!.Rows.Should().ContainSingle(row => row.RowId == "PEN-1" && row.PenaltyAmount == 2_500m);
     }
 
-    private static CreateLoanRequest BuildCreateRequest(string symbol, decimal? prepaymentPenaltyRate = null) =>
+    internal static CreateLoanRequest BuildCreateRequest(string symbol, decimal? prepaymentPenaltyRate = null) =>
         new(
             LoanId: Guid.NewGuid(),
             FacilityName: "Acme Unitranche",

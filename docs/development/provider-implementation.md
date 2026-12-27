@@ -15,6 +15,10 @@ This guide replaces the former `Adapters/Streaming`, `Adapters/Backfill`, `Adapt
 and `Adapters/SymbolSearch` recipes. Concrete implementations live in direct provider-family
 folders under `src/Meridian.Infrastructure/Adapters/`; shared adapter machinery lives in `Core/`.
 
+A REST/JSON daily-bar source that needs no custom logic can be added without C# as a
+[declarative connector](declarative-connectors.md). Write an adapter when the provider needs
+streaming, non-daily data, custom authentication or behavior a definition cannot express.
+
 ## Provider SDK (`Meridian.ProviderSdk`)
 
 The runtime inventory is declared by
@@ -28,6 +32,26 @@ The runtime inventory is declared by
 | Options | `IOptionsChainProvider` |
 | Corporate actions | `ICorporateActionProvider` |
 | Brokerage | `IBrokerageGateway` |
+
+**Account capabilities.** A brokerage adapter declares what it does with accounts by the contracts
+it implements; there is no second registration.
+[`ProviderAccountCapabilityCatalog`](../../src/Meridian.Application/ProviderRouting/ProviderAccountCapabilityCatalog.cs)
+reads the catalog's Brokerage type (and any account-sync type listed for the family):
+
+| Contract implemented | Capabilities declared |
+| --- | --- |
+| `IBrokerageGateway` | `OrderExecution` |
+| `IBrokeragePortfolioSync` | `AccountBalances`, `AccountPositions`, `ReconciliationFeed` |
+| `IBrokerageActivitySync` | `ExecutionHistory`, `CashTransactions` |
+
+A family that reaches accounts without a brokerage gateway (a bank aggregator, a statement feed)
+adds explicit entries there naming the implementing type and contract. Once a family has one
+declaration it is described completely: an account capability it does not declare is not offered,
+so declare each one the adapter really implements. If a gateway implements a contract without
+delivering one of its capabilities (the Interactive Brokers gateway returns no cash activity), list
+it in the catalog's `NotDelivered` set with the reason. A declaration states that code exists. It is
+not a connection test, not the institution's permission, and it grants no authority to send
+instructions. `ProviderAccountCapabilityDeclarationTests` holds every declaration to its types.
 
 These contracts do not all live in ProviderSdk. Follow the catalog's actual types and the current
 source declaration rather than deriving a namespace from a project name. For example,
@@ -62,6 +86,160 @@ Connection readiness must reflect provider-specific authentication and subscript
 not merely an open socket. Test failed authentication, unsupported subscriptions, disconnect/reconnect,
 and restoration of acknowledged subscriptions with deterministic fixtures.
 
+### Streaming equity observations
+
+Evidence as of 2026-12-20 is **synthetic-verified** for the offline scenarios below and
+**live-untested** for both vendor connections. Feed rights and completeness remain separate
+decisions. The [offline fixtures](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.cs)
+exercise the same adapters, event envelopes, admission, WAL recovery and storage used by the host.
+
+#### Select a publication without changing history
+
+Use `AggregateRevision.From(event)` on a streaming aggregate. A window groups source, effective
+instrument, feed, timeframe and UTC start. Its content digest covers the exact financial fields,
+end time, available measurements and partial status. A provider revision token can identify a
+new publication that restores an earlier value. The retained event identity also includes the
+original receipt clock. The receipt is never used to turn a reconnect into a fresh revision.
+The backfill branch continues to use a batch revision and canonical row hash.
+
+[Massive minute aggregates](https://massive.com/docs/websocket/stocks/aggregates-per-minute)
+supply a window rather than a monotonic revision token. In its absence a return to previously
+seen identical content is indistinguishable from a redelivery. Meridian chooses the first
+receipt of each distinct content version, then the most recent distinct version at the cutoff.
+For example, closes 25.00, 25.10 and 25.00 with volumes 1,000, 1,500 and 1,000 select 25.10 and
+1,500. An existing window-only ledger entry does not prove which version was retained. The first
+publication after upgrade can therefore produce one additional raw copy. Derive current values
+before aggregation. Preserve the raw files when reproducing earlier research.
+
+* Plain `JsonlReplayer` reads all retained events. Set `EffectiveObservations = true` to select
+  the current financial observations, or add `KnownBy` to require proven receipt by that time.
+  A missing legacy receipt provides no such proof. Partial daily bars stay out of this view.
+* Set `OrderByReceipt = true` for a causal simulation. Do not combine this with the restated view.
+  Source times remain on payloads. Equal receipt ticks use the recorded monotonic order within
+  each symbol before file position.
+* Sealing and physical writes share a cross-process lease. Later observations rotate into a new
+  file and leave the sealed bytes untouched. An already verified replay can pin its partition
+  list. A future replay that discovers an unsealed partition fails closed. Seal the wider scope
+  under a new working-set ID to include the revision.
+
+#### Apply trade changes once
+
+[Alpaca equity streams](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data)
+send `c` and `x` with `t`. A correction joins an immutable original and replacement across the
+source, symbol, feed, session, exchange, tape and native ID. A cancellation or error retires the
+effective print. An unmatched, conflicting or cyclic chain remains unresolved. Only an effective
+print contributes to volume and VWAP. Replacing 1,000 shares at 25.00 with 800 at 24.75 changes
+notional by −5,200. A second delivery makes no further change. A correction cannot inherit
+an aggressor inferred from the original price. Reject an equity trade without a positive
+native ID before updating the session. A derived order-flow snapshot refers to the native
+print or amendment that caused it. Two cancellations can update the same rolling window
+and share a timestamp without losing the second snapshot. The active collector retains original trades
+and an index for the current session of each amendable symbol and feed. Provide capacity for
+that population. Prior-session changes remain replay evidence.
+
+`Alpaca.SubscribeBars` adds `b`, `u` and `d` channels to the trade request when enabled.
+Daily updates are partial. `Polygon.SubscribeAggregates` includes both `A` and `AM` with trades.
+Select one resolution before summing any interval. An absent aggregate alone cannot establish
+an outage.
+
+#### Preserve native measurements
+
+| Native evidence | Interpretation |
+| --- | --- |
+| [Massive trades](https://massive.com/docs/websocket/stocks/trades) | Keep SIP time, participant time, TRF time, reporting facility, tape, trade ID and ticker sequence separate. Sequence gaps can be normal. |
+| [Exchange directory](https://massive.com/docs/rest/stocks/market-operations/exchanges) | Retain the resolved record and page digest. The offline snapshot is labeled separately. ID 1 is XASE. ID 4 is FINRA reporting, with no inferred execution MIC. Unknown IDs remain unresolved. |
+| [Fractional quantities](https://massive.com/blog/massive-now-returns-fractional-share-precision) | Preserve `ds`, `dv`, `dav` and [REST](https://massive.com/docs/rest/stocks/trades-quotes/trades) `decimal_size` as decimals alongside reported integer fields. Use `Quantity` for calculations. Fractional evidence never upgrades a legacy observation. |
+| [Equity quotes](https://massive.com/docs/websocket/stocks/quotes) | `bx` and `ax` identify independent sides. An absent pair withdraws the side. A fully withdrawn BBO has no midpoint or spread. Preserve the reported sizes as round lots before 2025-11-03 and shares from that date. Use the source timestamp and a caller-selected maximum age for freshness. |
+| [Overnight trade dates](https://massive.com/blog/us-equities-move-to-23-5-trading) | From Sunday 2026-12-06 at 21:00 New York time, Sunday through Thursday evenings belong to the next trade date. Midnight does not reset a session. Use the trade date in custom-bar requests and the previous evening's opening for the daily and split boundary. Daily volume covers the full session. Daily prices and VWAP cover regular hours. |
+
+#### Admit subscriptions and failures
+
+A failover candidate publishes control traffic while waiting for all requested channel
+acknowledgments. Its financial messages produce integrity receipts with code 1012 and a digest
+until the transition commits. A denied, timed-out or disconnected request cannot close the
+switch successfully. The switch marker discloses the uncertain interval. Historical recovery
+requires separate evidence. A quiet but acknowledged market remains subscribed.
+Alpaca must also confirm each equity trade symbol on both automatic channels, `corrections` and
+`cancelErrors`. A later subscription snapshot can revoke this proof. Missing channel lists can
+keep a legacy connection open but cannot prove full coverage for a handoff.
+A malformed Alpaca financial element produces code 1011 with a safe reason and leaves other
+elements in the frame eligible. Control acknowledgments still undergo whole-frame validation.
+
+#### Read US equity market status
+
+Use `PolygonHistoricalDataProvider.GetEquityMarketStatusAsync` for the
+[provider's current state](https://massive.com/docs/rest/stocks/market-operations/market-status).
+The market may be `extended-hours` during any of three sessions. Use the nullable overnight
+flag to distinguish a reported overnight session. Receipt and server clocks are separate.
+An omitted flag stays unknown. A closed market carries no active trading date. Do not use this
+status as an exchange calendar, trading permission or proof of streaming coverage.
+
+#### Compare live minutes with retained history
+
+Call `HistoricalBackfillService.ReconcilePolygonMinutesAsync(storage, symbol, from, toExclusive)`
+with aligned, completed UTC minute boundaries in a single US equity trade date. Set
+`delayedFeed: true` only for a delayed subscription. The existing Polygon acquisition path reads
+the raw minute population for that session under its request budget. The comparison selects the
+requested half-open interval. A raw historical row can agree with the selected publication,
+match an earlier revision, or disagree. An integer historical volume cannot establish exact
+fractional agreement. The receipt reports which optional measurements were actually compared.
+
+Only complete, unadjusted and undelayed page evidence can distinguish no eligible activity from
+a missing capture. Every received row must be admitted or accounted for as an identical duplicate.
+An out-of-session response cannot establish that a minute was empty. Review a missing streaming minute against the original tape and target that
+minute for recovery. Reacquire incomplete history before concluding there was a gap. Retrieve
+the retained report with `StreamingMinuteReconciliation.ReadAsync(storage, receipt.Digest)`.
+It includes the acquisition, publication identities, discrepancy samples and per-minute recovery
+reasons. Reconciliation never overwrites observations, authorizes a trade, or automatically
+promotes a closing price.
+
+#### Research, execution and storage boundaries
+
+* A receipt-order backtest keeps prior decisions and fills. A correction can replace the latest
+  mark or retire it. A revision cannot generate another fill and an aggregate cannot consume a
+  Day order's first executable opportunity. Portfolio valuation and current strategy availability
+  remain distinct. Only an eligible fill model receives an order. An aggregate without a proven
+  feed and receipt, or one still marked partial, cannot establish backtest coverage.
+* Queue rejection of a withdrawal, correction or cancellation can retire an affected executable
+  price and its evidence. It cannot supply a new mark. On retry, the same native amendment is
+  still eligible for admission. A rejected or stale item cannot trigger a fill.
+* Snapshot capture time orders trade and session replacements in the workstation. BBO time and
+  comparable sequence numbers order quote availability independently. A cancellation may leave
+  an empty last trade or reveal an earlier one without moving the BBO.
+* For time-series alignment, select a single source resolution and a compatible price basis.
+  Compare the resulting series with at least one other provider. The observation retains its
+  source line and the correction chain. Exchange and reporting facility distinguish native IDs.
+  Original receipt order breaks Alpaca execution-time ties across exchange-local IDs.
+* PostgreSQL exports preserve the event text and checked line digest. Read numeric quantities in
+  `meridian_observation_measurements_v2`. The nullable exact fields establish whether extra
+  precision is supported. Reimporting an unchanged line is idempotent. A raw portable package
+  retains original and amendment events. The standalone PostgreSQL loader reads `observations.csv`
+  beside `create_tables.sql`. Lean exports a corrected trade projection. Both use inclusive
+  UTC dates from individual observations. Legacy offset-free ISO timestamps are interpreted as UTC.
+  A timestamp with no identifiable day fails the export. Lean stages one symbol and type in
+  temporary day files before deduplicating, so allow space for the uncompressed inputs.
+  Integer-only execution interfaces must decline unsupported quantities
+  to prevent silent rounding in fills.
+
+#### Read-only binary and KPI research
+
+[Massive's binary and KPI listings](https://massive.com/blog/binary-options-and-kpi-options-expand-massives-options-data)
+use existing options endpoints. `PolygonOptionsChainProvider.GetBinaryResearchContractAsync`
+requires a single exact native ticker. The separate observation validates the cash leg, contract
+right, encoded expiry and strike. Supported cash amounts are USD 100 for equity binaries and
+USD 1 for KPI binaries. The provider price is quoted per dollar of payout. KPI thresholds
+multiply the listing strike by its scale in the stated metric and period.
+
+`IndicativePayoutUsd` returns an unresolved result for ties, unsupported evidence, mismatched
+identity, or evidence unavailable at the cutoff. A KPI report can arrive early, but an outcome
+requires the expiry date to have arrived. An equity observation requires an official close instant
+on the expiration date, no later than the evidence became available. The caller supplies the
+retained document hash, close instant where applicable and reported observation. No automatic settlement feed, probability calibration, standard
+option pricing, exercise, position, accounting or order route is enabled. The standard resolver
+continues to decline nonstandard contracts. The [research fixtures](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.Research.cs)
+and [binary reference tests](../../tests/Meridian.Tests/Infrastructure/Providers/PolygonOptionsChainProviderTests.cs)
+are synthetic. Vendor access and settlement compatibility remain live-untested.
+
 ## 2. Historical (Backfill) Providers (`IHistoricalDataProvider`)
 
 Use the current
@@ -74,9 +252,90 @@ Implement `GetDailyBarsAsync` and only advertise extended capabilities that the 
 implements. Default quote/trade/auction methods can return empty results; this is not evidence that
 those capabilities work. Preserve `IsSimulated` and per-bar provenance through composite providers.
 
+Corporate-action adapters should implement `ICorporateActionProvider.FetchWithOutcomeAsync`, returning explicit coverage and sanitized failure metadata. `Complete` describes the adapter's supported request scope, not release certification. Preserve usable observations from a partial fetch without claiming complete coverage; propagate caller cancellation. Collection-only implementations remain compatible but default to `Unknown` coverage, including empty results. Ingestion exposes these outcomes separately from the retained-evidence and approval gates.
+
 Define interval, timestamp, adjustment, symbol, ordering, pagination, and empty-result semantics.
 Test authentication failure, throttling, malformed rows, incomplete pages, and cancellation distinctly
 from a verified empty response. Repository pacing values are not a guarantee of commercial quotas.
+
+### Historical price bases
+
+`HistoricalBar.PriceBasis` describes the whole OHLC price set: `Raw`, `SplitAdjusted`,
+`DividendAdjusted`, `FullyAdjusted`, or `Unknown`. It does not prove source authenticity, volume
+units, adjustment vintage, currency, session identity, or accounting eligibility. Even matching
+bases require compatible source methodology and adjustment horizons before cross-provider comparison.
+
+`AdjustedHistoricalBar.PriceBasis` belongs to the primary OHLC fields; `AdjustedPriceBasis` belongs
+to the optional adjusted OHLC fields. Primary fields are not implicitly raw. Never deduce either
+basis from `AdjustedClose`, a split ratio, equality of prices, or the presence of optional fields.
+
+- `ToHistoricalBar()` / `preferAdjusted: true` select the complete optional set when present,
+  otherwise the complete primary set, retaining its declared basis.
+- `ToHistoricalBar(preferAdjusted: false)` requires an explicitly Raw set.
+- `ToHistoricalBar(HistoricalPriceBasis.X)` requires exactly that known basis. Unsupported requests
+  throw; the conversion neither reverses adjustments nor fabricates missing components.
+- Any partially populated optional OHLC set is refused when selected. Raw projection can still use
+  a separately complete, explicitly raw primary set.
+- Basis strings must name exactly one supported value. Compound enum strings, duplicate export
+  declarations and contradictory flags are refused. Property-level converters keep this rule when
+  callers install a generic enum converter.
+- `IsAdjusted` is a legacy coarse flag. Known new bases derive it consistently and contradictory
+  flags are rejected. Legacy JSON without `PriceBasis` stays Unknown even when its flag is false.
+
+| Historical adapter | Primary OHLC basis | Optional OHLC basis / notes |
+| --- | --- | --- |
+| Alpaca | Exact requested mode | Raw, split, dividend, or fully adjusted for `all` / split-and-dividend modes; unrepresentable partial spin-off combinations are Unknown |
+| Polygon | SplitAdjusted | SplitAdjusted; `adjusted=true` does not include dividends; contradictory response flags are rejected |
+| Tiingo | Raw | FullyAdjusted |
+| Yahoo Finance | SplitAdjusted | FullyAdjusted; ordinary history does not supply raw prices |
+| Alpha Vantage | Raw | FullyAdjusted |
+| Interactive Brokers | FullyAdjusted | Daily `ADJUSTED_LAST` request; no raw claim |
+| Finnhub | SplitAdjusted | Daily stock candles |
+| Twelve Data | SplitAdjusted | Request explicitly pins `adjust=splits` |
+| Nasdaq Data Link | Unknown | Configurable datasets require dataset-specific verification; complete sets are selected atomically |
+| Stooq / Robinhood / NYSE compatibility | Unknown | No verified retained adjustment declaration |
+| FRED compatibility | Unknown | Economic-observation compatibility values are not original exchange prices |
+| Synthetic | Unknown | Simulation remains separately declared; the model does not establish a verified market-price basis |
+
+Documented vendor semantics: [Polygon/Massive](https://massive.com/knowledge-base/article/is-massives-stock-data-adjusted-for-splits-or-dividends),
+[Alpaca](https://docs.alpaca.markets/us/reference/stockbarsingle-1),
+[Tiingo](https://www.tiingo.com/documentation/end-of-day),
+[Yahoo](https://help.yahoo.com/kb/SLN28256.html),
+[IBKR](https://www.interactivebrokers.com/docs/tws-api/doc/md/historical-bars),
+[Alpha Vantage](https://www.alphavantage.co/documentation/),
+[Finnhub](https://github.com/Finnhub-Stock-API/finnhub-ruby/blob/master/docs/DefaultApi.md), and
+[Twelve Data](https://support.twelvedata.com/en/articles/5179064-are-the-prices-adjusted).
+Synthetic fixture validation proves Meridian's mapping behavior; every live provider remains
+**live-untested** until an authorized real-provider run establishes otherwise.
+
+**Retention and migration.** Unknown basis is omitted from typed JSON, preserving legacy payload
+shape and row digests. New known basis declarations participate in row and adjustment-plan identities.
+No historical record is reclassified in place. Reacquire or independently verify old data before
+using it in a raw-only workflow. Historical Parquet writes use `*_historicalbar_v2_YYYYMMDD.parquet`
+with explicit basis columns, leaving v1 files unchanged; catalog discovery recognizes both generations.
+
+Raw accounting marks, canonical replay, Designer replay and active corporate-action adjustment
+require explicit Raw inputs. The daily accounting-source guard returns unavailable for a non-raw
+latest observation. Dedicated raw accounting-close retrieval and its retained provenance remain a
+separate capability; this contract does not add new raw requests or accept accounting treatment.
+Research outputs preserve their basis, including rows whose adjustment factor happens to be one.
+Replay rejects a change of historical basis within an effective symbol before consuming the mixed
+bar; an Unknown-only generic research series remains distinct from raw-only accounting eligibility.
+Projected primary and adjusted columns retain their own distinct basis companions. Derived price
+features require a consistent known historical basis; a raw/adjusted transition cannot become an
+investment return. Incompatible mixed export schemas fail explicitly instead of dropping bar fields.
+
+### Acquisition completeness
+
+A nonempty `GetDailyBarsAsync` result does not establish that the requested window was acquired
+completely. An adapter that can tell (it admits or refuses rows, or knows sessions it could not
+request) should also implement `IHistoricalAcquisitionEvidenceProvider.AcquireDailyBarsAsync` and
+return a `HistoricalAcquisitionAttestation` for that call: completeness, rows received, admitted and
+refused, refusal codes, dated gaps, and the retained receipt ID when it keeps evidence. Return the
+evidence with the call; never derive it from mutable "last acquisition" state. Adapters without the
+capability stay compatible and are classified `Unattested`. Source policies refuse attested-partial
+acquisitions for backtest, valuation and redistribution use, and composite routing reports them as
+`completed-partial`. See [declarative connectors](declarative-connectors.md#acquisition-completeness).
 
 ### Registration in CompositeHistoricalDataProvider
 
@@ -84,6 +343,241 @@ Do not assume that adding a service to DI makes the composite discover it. Add t
 historical descriptor and its typed factory, or use the established module-owned factory path;
 verify the configured host actually supplies the intended provider to historical orchestration.
 Test enabled, disabled, missing-credential, and fallback behavior at that composition boundary.
+
+### Polygon option observation integrity
+
+The Polygon options adapter reads reference contracts and chain snapshots with the existing secure
+`PolygonPagination` helper. Reference pages request at most 1,000 rows, snapshot pages at most 250,
+and each walk stops at 20 pages. Each buffered HTTP response is limited to 8 MiB. Continuations
+must stay on the trusted HTTPS origin and exact requested endpoint path; credentials are replaced
+with the configured key and normalized cursor identities detect loops. The dedicated named client
+refuses HTTP redirects and disables automatic request logging because Polygon uses query-string
+credentials. An injected test client must likewise not follow redirects.
+
+A complete empty array is a legitimate empty result. Missing arrays, body-level errors, invalid JSON
+(including duplicate keys), partial HTTP responses, invalid/looping cursors and page/size exhaustion
+produce `OptionsDataUnavailableException`. `Outcome=Unavailable` means no usable population was
+established; `Incomplete` means already-read pages/rows cannot establish the requested result.
+Partial results are withheld. Existing options routing records unavailable evidence and tries its
+next configured provider; caller cancellation always propagates. Single quotes use the documented
+contract-overview endpoint, not the deprecated listing ticker filter.
+
+Native identity comes from snapshot `details.ticker`. The adapter checks the native OCC date,
+right and strike, requested expiration, reference identity, returned underlying, exercise style,
+integer representable multiplier and equity/index classification. Reference and snapshot universes
+must agree before strike filtering. Identical duplicates collapse; contradictory payloads or page
+posture fail. Additional deliverables, adjusted numeric roots, binary/other payoffs, Bermudan style,
+fractional/out-of-range multipliers and conflicting Security Master terms remain unsupported.
+The adapter does not present Polygon as a listing exchange.
+
+Optional current Security Master queries resolve Polygon/OCC identity, require consistent revisions,
+validate current identity/term windows and bind the underlying before complementing missing terms.
+Explicit equity, ETF and index classifications are supported. An omitted provider `type` does not
+prove a vanilla payoff: it requires a complete governed Option definition with explicit
+`isAdjusted=false`, or the read is unavailable. A CFI code can supply an explicitly classified style
+or underlying; its standardization flag cannot prove a vanilla payoff. This intentionally leaves
+older/incompletely classified references unavailable when no governed definition exists. These
+current reads are not historical transaction-visibility evidence.
+
+Quotes require an observed positive underlying price and actual bid/ask values and sizes, including
+legitimate zeros. Optional volume, open interest, IV, greeks and last trade remain nullable. Session
+`day.close` is not used as a last-trade price. Quote, trade, underlying and session-bar nanoseconds and
+reported timeframes are retained independently from receipt time. Missing component times/feed
+labels remain unknown; response-level `DELAYED` remains explicit even when a component says
+`REAL-TIME`. A quote's timestamp comes from its source quote; a chain uses the oldest retained quote
+and declares that the collection is not atomic. Future timestamps beyond five minutes of receipt
+refuse as malformed; no prior-session observation is refreshed to retrieval time.
+
+The chain selects its latest explicitly timed underlying observation and retains that observation
+and its native source symbol even if strike filtering removes its option row. Conflicting prices
+at the same underlying timestamp, or incomparable undated prices, fail rather than silently setting
+ATM. The optional metadata survives source-generated JSON and existing operator API projections,
+and feeds the existing provenance receipt. Nanoseconds serialize as strings to preserve exact
+values for JavaScript consumers.
+
+**Evidence:** deterministic fixtures are `synthetic-verified`; live Polygon compatibility is
+`live-untested`. Tests cover multi-page acquisition, malformed/adjusted/missing terms, absent prices,
+independent delayed feeds, cancellation, routing and retained JSON/API evidence. The existing
+collector now keys contracts by exact strike, native root and economic terms (Batch M), and binds
+cached chains to the requested strike range. The full chain retains native identity on every quote.
+
+Primary wire-format references (checked 2026-12-09):
+[option chain snapshots](https://massive.com/docs/rest/options/snapshots/option-chain-snapshot),
+[contract references](https://massive.com/docs/rest/options/contracts/all-contracts), and
+[contract overview](https://massive.com/docs/rest/options/contracts/contract-overview).
+
+
+### Alpaca option observation integrity
+
+Batch M uses the merged Polygon observation contracts and the shared `OptionContractValidation`
+Security Master checks. Contract metadata is mandatory, not optional open-interest enrichment.
+`/v2/options/contracts` explicitly requests deliverables and the expiration scope, follows bounded
+20-page/10,000-row pagination, and validates native UUID, OCC root/date/right/strike, requested
+underlying/expiration, style and multiplier. An alternate native root requires a complete governed
+standard-option definition, as in the Polygon admission rule. `/v2/assets/{underlying}` independently verifies native
+underlying UUID, symbol and class. Single quotes use the dedicated contract-by-symbol endpoint.
+Expiration discovery is explicitly limited to the current UTC date through five years ahead;
+it does not claim unbounded future listings. Exact-expiration requests use the supplied date.
+
+Native `multiplier` and share-delivery `size` are separate. Admitted contracts require one verified
+underlying-equity deliverable with amount equal to size and multiplier, 100% allocation, known T+0
+through T+5 settlement and CCC settlement method. Native settlement evidence is retained without
+adding settlement-processing capability. Non-100 positive integral multipliers are retained when
+representable. Missing terms, adjusted numeric roots, mixed/cash/unknown deliverables, delayed or
+undetermined settlement, fractional/oversized multipliers and contradictory governed terms refuse
+explicitly. A delayed deliverable amount of zero or null is unresolved. Verified index classification
+is refused as unsupported: this adapter cannot provide the required index spot observation or
+index settlement semantics and never relabels it as an equity option.
+
+Snapshots use ten pages of at most 1,000 rows, with 8 MiB buffered HTTP response limits. Every native
+snapshot must join to validated metadata and the exhausted populations must agree before strike
+filtering. Identical repeated payloads collapse; conflicting duplicates and reused native UUIDs,
+malformed or partial pages, null rows, duplicate JSON properties, repeated/invalid cursors and
+retrieval bounds refuse the result. Continuation tokens are encoded on fixed HTTPS endpoints;
+credentials are request headers, redirects and request loggers are disabled. A credential-keyed
+options budget charges every physical request (200/minute, 300ms spacing); 429 establishes a bounded
+cooldown. It is shared across options instances, not a claim of quota sharing with all Alpaca
+capabilities. There is no hidden retry or feed substitution. Cancellation remains cancellation.
+
+`Alpaca.OptionsFeed` is explicitly `indicative` or `opra`; legacy null resolves to explicit indicative.
+`Alpaca.OptionsUnderlyingFeed` independently chooses `iex`, `sip` or `delayed_sip`. OPRA entitlement
+failure remains unavailable and never retries indicative. Successful explicit selection proves
+request acceptance, not a separately verified subscription or OPRA agreement. Indicative quotes
+are derived prices; indicative trades are derived and delayed 15 minutes. Feed identity remains
+separate from source age: a stale OPRA observation never becomes indicative or newly observed.
+
+Required bid/ask prices, sizes and quote/underlying timestamps must be present; observed zero stays
+zero, and missing values never become zero or a last-trade substitute. Optional IV, Greeks, last
+trade and open interest remain nullable. Alpaca's documented option snapshot has no session volume;
+last-trade size and undocumented daily-bar fields cannot establish it. Source quote, trade and
+underlying RFC3339 timestamps retain exact nanoseconds and original strings. Open interest keeps
+its native date-only observation and metadata receipt time. Acquisition time never replaces them.
+The chain is a non-atomic collection and DTE uses its acquisition date. `strikeRange=null` means all;
+zero selects ATM, and a positive range selects that many listed strikes either side.
+
+Valid exhausted empty metadata and snapshot populations return a successful empty result; failure
+uses `OptionsDataUnavailableException` with unavailable/incomplete outcomes. Provider order and
+fallback remain intact. `DistinguishesEmptyFromUnavailable` explicitly declares successful-empty
+semantics for Alpaca, Polygon and synthetic options. Legacy adapters that can hide failure behind
+null or empty lists keep the conservative false default; these answers remain unavailable and
+cannot clear retained observations. The browser chain, expiration and strike routes distinguish failed coverage
+from empty results; a failed refresh keeps the previous chain. Native contract identities, exact
+strikes and request range survive collection; component source times, feed/entitlement labels and
+receipt time remain inspectable in the browser. Put/call aggregates remain unknown if any
+component is missing or reported open-interest dates disagree.
+Confirmed-empty acquisition clears the prior matching-range chain from the browser and cache;
+it does not erase a concurrent replacement. An unchanged BBO can still carry newer or newly
+established source-dated underlying, trade or open-interest evidence. The quote cache accepts that
+whole observation only when independent evidence improves without comparable regressions or conflicts; retrieval time alone
+never establishes freshness.
+
+**Evidence:** deterministic synthetic fixtures; live compatibility remains `live-untested`. The
+supported contract profile is intentionally narrower than Alpaca's full product set. Current
+Security Master checks are not historical visibility evidence; exhausted pages do not prove an
+atomic market snapshot. No orders or external financial mutations are involved.
+
+Primary schema references, checked December 10, 2026:
+[contract listing](https://docs.alpaca.markets/us/reference/get-options-contracts),
+[single contract](https://docs.alpaca.markets/us/reference/get-option-contract-symbol_or_id),
+[option chain](https://docs.alpaca.markets/us/reference/optionchain),
+[feed semantics](https://docs.alpaca.markets/us/docs/historical-option-data),
+[November feed-default clarification](https://docs.alpaca.markets/us/changelog/2026-11-10-opra-feed-b3cd237),
+[October deliverable-amount clarification](https://docs.alpaca.markets/us/changelog/2026-10-07-option-deliverable-amount-c94a723),
+[index limitations](https://docs.alpaca.markets/us/docs/index-options).
+
+### FRED point-in-time economic research (Batch N)
+
+FRED observation dates, ALFRED real-time dates, acquisition time and actual publication
+timestamps are different clocks. The new typed research lane does not manufacture bars or
+publication timestamps. The older historical price interface remains a compatibility lane;
+it is not admissible as point-in-time economic evidence.
+
+Use `FredHistoricalDataProvider.GetEconomicDatasetAsync` with a
+`FredEconomicDatasetRequest`. Modes:
+
+| Mode | Acquisition |
+| --- | --- |
+| LatestAvailable | Explicit current UTC real-time date; comparison only |
+| HistoricalAsOf | One completed historical real-time date |
+| InitialRelease | FRED output type 4 through completed cutoff; comparison only |
+| AllVintages | Output type 1 over available real-time history through completed cutoff |
+| RevisionHistory | Output type 1 over explicit real-time start and completed cutoff |
+| SelectedVintageDates | Independently acquired, complete output type 1 snapshots for each selected date |
+
+Historical metadata is retained for each requested real-time window. A change in native
+units, frequency or seasonal adjustment within a window is refused; split the window.
+Only native levels (`units=lin`) and native frequency are admitted. FRED's transformed
+and aggregated historical requests are not silently emulated. Bounds: 32 selected dates,
+100 pages per window, 250,000 total rows and an 8-million-character raw response budget.
+No partial dataset is returned after a failed page, incompatible metadata or conflicting revision.
+Missing values are null; observed zero is a real value. Source response JSON is retained
+with individual hashes. API credentials do not appear in receipts.
+
+The scope-bound file receipt records actor, acquisition time, request identity, native
+units, policy IDs, and exact response content. The immutable receipt SHA-256 is the
+lookup and strategy-binding identity; there is no mutable series/latest alias or
+fallback to an ordinary bar cache. The configured provider instance must attest its owned
+tenant connection and credential generation before and after acquisition. Schema 2 receipts
+retain opaque connection and runtime revision labels, not credentials. Schema 1 receipts
+are inspection-only; reacquire with explicit history through an owned connection.
+Existing legacy FRED bars are not migrated or promoted into this research lane.
+
+Strategy Builder offers a scoped acquire/retain POST and scoped receipt GET:
+`/api/workstation/strategy/builder/economic-datasets` and
+`/api/workstation/strategy/builder/economic-datasets/{receiptSha256}`.
+The response contains metadata and up to 100 preview revisions; raw source evidence
+stays in the retained file. Example request:
+
+```json
+{"seriesId":"DFF","from":"2020-01-01","through":"2020-12-31","mode":"RevisionHistory","vintageStart":"2020-01-01","asOf":"2021-01-01","units":"lin"}
+```
+
+A saved composed strategy binds a named non-instrument series to a receipt digest,
+exact native units and maximum age in calendar days:
+
+```json
+{"name":"macro","expression":"","economicInput":{"receiptSha256":"<64 lowercase hexadecimal characters>","nativeUnits":"Percent","maxObservationAgeDays":90}}
+```
+
+Expressions may consume `macro` after that series is defined; no economic observation
+can create a tradable instrument. The daily research engine admits only information
+already eligible at UTC session start under `fred-date-only-conservative-v1`: the
+completed information date is the UTC decision time less 12 hours, then less one date.
+A midnight UTC evaluation therefore admits at most the vintage two calendar days earlier.
+Uncovered dates, conflicting revisions, explicit missing observations and stale inputs
+remain unavailable. Latest-only and initial-release-only datasets cannot be used as
+revised historical snapshots. The receipt is fixed in the strategy definition; reruns
+read it from the same tenant/company scope and never substitute later values.
+This does not fix look-ahead risks from other datasets, market session conventions or
+strategy expressions. Do not use this research evidence for live promotion or as a
+contractual fixing. FRED is an indicative distributor; the governed loan and observed
+bond fixing write paths refuse FRED as a direct contractual publisher. Separately
+reviewed bond economic intake still requires its explicit series-to-index binding and
+source evidence; a missing vintage is not inferred from the requested date.
+
+The browser offers acquire, preview, reopen and bind controls in Strategy Builder.
+Desktop Backtest opens a native composed research editor: load and save scoped revisions,
+edit the complete JSON schema, acquire/reopen and bind a receipt directly, validate, and execute
+research backtests through the same server API. Review admitted values, warnings, journal,
+equity and fills; the standalone Buy & Hold runner is unchanged.
+
+Universe and signal scans require complete pinned economic admission evidence; incomplete
+candidates are excluded from rankings and not described as quiet signals. Retained research
+binds daily admission digests and immutable, scoped composed artifact identity into the
+existing evidence service. Reproduction compares admitted-input digests as well as outcomes.
+The research readiness review explicitly requires an approved execution adapter, and
+promotion/live authorization refuse composed research artifacts. This is not a paper or
+live deployment implementation. The additional discovery surfaces in #4058 and #4083
+are separate unmerged changes; reconcile their common registration and API surfaces
+before integrating them.
+
+**Validation state:** implementation candidate; synthetic regression fixtures authored.
+Live FRED/ALFRED response conformance, test execution, Windows/browser build and
+generated registry regeneration must be confirmed before readiness or merge.
+
+Official references: [series observations](https://fred.stlouisfed.org/docs/api/fred/series_observations.html),
+[real-time periods](https://fred.stlouisfed.org/docs/api/fred/realtime_period.html),
+[series metadata](https://fred.stlouisfed.org/docs/api/fred/series.html).
 
 ## 3. Symbol Search Providers (`ISymbolSearchProvider`)
 

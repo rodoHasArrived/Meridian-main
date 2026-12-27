@@ -266,7 +266,7 @@ public sealed class ActivityFeedService : IAsyncDisposable
         return LogActivityAsync(
             ActivityType.ExportCompleted,
             "Export Completed",
-            $"Exported {symbols.Length} symbols to {format.ToUpperInvariant()} format ({FormatBytes(bytesExported)})",
+            $"Exported {symbols.Length} symbols to {format.ToUpperInvariant()} format ({FormatHelpers.FormatBytes(bytesExported)})",
             metadata: new Dictionary<string, object>
             {
                 ["format"] = format,
@@ -709,7 +709,6 @@ public sealed class ActivityFeedService : IAsyncDisposable
         }
     }
 
-    private static string FormatBytes(long bytes) => FormatHelpers.FormatBytes(bytes);
 }
 
 /// <summary>

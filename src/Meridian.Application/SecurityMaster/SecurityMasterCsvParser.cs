@@ -44,59 +44,43 @@ public sealed class SecurityMasterCsvParser
         string actor,
         DateTimeOffset? ingestedAtUtc = null)
     {
+        var rows = ParseRows(csvContent, actor, ingestedAtUtc ?? DateTimeOffset.UtcNow).ToList();
+        errors = rows.Select(row => row.Error).OfType<string>().ToArray();
+        return rows.Select(row => row.Request).OfType<CreateSecurityRequest>().ToArray();
+    }
+
+    internal IEnumerable<SecurityMasterImportSourceRow> ParseRows(
+        string csvContent, string actor, DateTimeOffset ingestedAtUtc, CancellationToken ct = default)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
-        var authorityTimestamp = ingestedAtUtc ?? DateTimeOffset.UtcNow;
-
-        var commands = new List<CreateSecurityRequest>();
-        var errorList = new List<string>();
-
-        var lines = csvContent.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
-        if (lines.Length == 0)
-        {
-            errors = errorList;
-            return commands;
-        }
-
+        using var reader = new StringReader(csvContent);
         string[]? headers = null;
-        int rowNumber = 0;
-
-        foreach (var line in lines)
+        var duplicateCurrency = false;
+        int lineNumber = 0;
+        while (reader.ReadLine() is { } line)
         {
-            rowNumber++;
-
-            // Skip blank lines
+            ct.ThrowIfCancellationRequested();
+            lineNumber++;
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
-            var values = ParseCsvLine(line);
-
-            // First non-blank line is the header
+            var values = ParseCsvLine(headers is null ? line.TrimStart('\uFEFF') : line);
             if (headers == null)
             {
                 headers = values.Select(v => v.Trim()).ToArray();
+                duplicateCurrency = headers.Count(header => header.Equals("Currency", StringComparison.OrdinalIgnoreCase)) > 1;
                 continue;
             }
 
-            // Parse data row
-            var record = ParseRow(
-                values.ToArray(),
-                headers,
-                rowNumber,
-                actor,
-                authorityTimestamp,
-                out var rowError);
-            if (rowError != null)
+            if (duplicateCurrency)
             {
-                errorList.Add(rowError);
+                yield return new(lineNumber, null, $"Row {lineNumber}: Repeated field 'Currency'");
+                continue;
             }
-            else if (record != null)
-            {
-                commands.Add(record);
-            }
-        }
 
-        errors = errorList;
-        return commands;
+            var request = ParseRow(values.ToArray(), headers, lineNumber, actor, ingestedAtUtc, out var error);
+            yield return new(lineNumber, request, error);
+        }
     }
 
     private CreateSecurityRequest? ParseRow(
@@ -149,10 +133,11 @@ public sealed class SecurityMasterCsvParser
             return null;
         }
 
-        // Optional fields
-        fields.TryGetValue("Currency", out var currency);
-        if (string.IsNullOrWhiteSpace(currency))
-            currency = "USD";
+        if (!fields.TryGetValue("Currency", out var currency) || string.IsNullOrWhiteSpace(currency))
+        {
+            error = $"Row {rowNumber}: Missing required field 'Currency'";
+            return null;
+        }
 
         fields.TryGetValue("Exchange", out var exchange);
         fields.TryGetValue("ISIN", out var isin);

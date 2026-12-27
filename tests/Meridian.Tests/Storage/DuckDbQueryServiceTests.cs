@@ -104,6 +104,71 @@ public sealed class DuckDbQueryServiceTests
         catalog ?? new StubCatalogService(),
         new StorageOptions { RootPath = rootPath ?? Path.GetTempPath() });
 
+    private static async Task<string> RecipeAsync(string recipe)
+    {
+        var catalog = await MakeService().ExecuteAsync(
+            $"SELECT example_sql FROM meridian_recipes WHERE recipe = '{recipe}'", new DataQueryOptions());
+        catalog.Success.Should().BeTrue(catalog.Error);
+        return catalog.Rows.Single().Single()!;
+    }
+
+    [Theory]
+    [InlineData("unit_cost", "3.333333")]
+    [InlineData("average_price", "100.00000000")]
+    [InlineData("vwap", "100.005000")]
+    public async Task Recipe_ReturnsExactNativeDecimal(string recipe, string expected)
+    {
+        var result = await MakeService().ExecuteAsync(await RecipeAsync(recipe), new DataQueryOptions());
+        result.Success.Should().BeTrue(result.Error);
+        result.ColumnTypes.Last().Should().StartWithEquivalentOf("DECIMAL");
+        result.Rows.Single().Last().Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("10.00, 3", "1.00000050, 1", "1.000000")]
+    [InlineData("10.00, 3", "-1.00000150, 1", "-1.000002")]
+    [InlineData("10.00, 3", "9007199254740993.01, 1", "9007199254740993.010000")]
+    public async Task Recipe_HalfEvenAtSixPlaces(string original, string value, string expected)
+    {
+        var sql = (await RecipeAsync("unit_cost")).Replace(original, value);
+        var result = await MakeService().ExecuteAsync(sql, new DataQueryOptions());
+        result.Success.Should().BeTrue(result.Error);
+        result.Rows.Single().Last().Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("unit_cost", "10.00, 3", "10.00, 0")]
+    [InlineData("unit_cost", "10.00, 3", "10.00, 1.5")]
+    [InlineData("unit_cost", "10.00, 3", "10.00::DOUBLE, 1")]
+    [InlineData("unit_cost", "10.00, 3", "10.000000001, 1")]
+    [InlineData("vwap", "VALUES (2)", "VALUES (3)")]
+    [InlineData("vwap", "T2", "T1")]
+    [InlineData("vwap", "VALUES (2)", "VALUES (NULL)")]
+    [InlineData("vwap", "99.99", "99.99::DECIMAL(38,12) + 0.000000000001")]
+    [InlineData("vwap", ",300)", ",1000000000000)")]
+    [InlineData("vwap", "'T2','ABC'", "'T2','XYZ'")]
+    [InlineData("vwap", "Trade", "BboQuote")]
+    [InlineData("vwap", "'USD','share','Raw',99", "'EUR','share','Raw',99")]
+    [InlineData("average_price", "share", "lot")]
+    [InlineData("average_price", "Raw", "Adjusted")]
+    [InlineData("average_price", "99.99", "NULL")]
+    [InlineData("vwap", "99.99", "99.990000001")]
+    [InlineData("vwap", "99.99", "10000000000.00")]
+    [InlineData("vwap", "99.99", "99.99::DOUBLE")]
+    [InlineData("vwap", ",300)", ",0)")]
+    [InlineData("vwap", ",300)", ",0.5)")]
+    public async Task Recipe_RefusesInvalidInputs(string recipe, string original, string invalid)
+    {
+        var sql = await RecipeAsync(recipe);
+        var boundary = sql.IndexOf("), checked AS", StringComparison.Ordinal);
+        var inputs = sql[..boundary];
+        inputs.Should().Contain(original);
+        var result = await MakeService().ExecuteAsync(inputs.Replace(original, invalid) + sql[boundary..], new DataQueryOptions());
+        result.Success.Should().BeFalse();
+        result.Error.Should().ContainEquivalentOf("exact");
+        result.Rows.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ExecuteAsync_RunsSimpleSelect()
     {

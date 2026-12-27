@@ -16,9 +16,8 @@ namespace Meridian.Storage.Services;
 /// <c>{StorageRoot}/portfolios/owned/{tenant}/{company}/{fund}/{book}/{entity}/{runId}/{accountId}/snapshots.jsonl</c>.
 /// Legacy unowned snapshots retain <c>{StorageRoot}/portfolios/{runId}/{accountId}/snapshots.jsonl</c>
 /// and are never returned by an owned lookup.
-/// This path falls under <c>StorageOptions.RootPath</c> so the
-/// <see cref="LifecyclePolicyEngine"/> automatically picks it up for tiered-storage
-/// lifecycle enforcement (ADR-002).  Each snapshot is a single JSON line appended
+/// Market-data maintenance excludes these fixed paths because recovery reads them directly.
+/// Each snapshot is a single JSON line appended
 /// atomically (ADR-007). A per-partition file lock serializes the conditional
 /// same-timestamp check and append across store instances and cooperating processes.
 /// Recovery streams the file and selects the greatest recorded <c>AsOf</c> timestamp
@@ -27,7 +26,7 @@ namespace Meridian.Storage.Services;
 /// </para>
 /// </summary>
 [ImplementsAdr("ADR-007", "WAL/atomic write pattern for crash-safe position snapshot persistence")]
-[ImplementsAdr("ADR-002", "Snapshot files stored under StorageRoot so LifecyclePolicyEngine governs retention")]
+[ImplementsAdr("ADR-002", "Fixed-path portfolio records are excluded from market-data tiering")]
 [ImplementsAdr("ADR-014", "Serialisation via ExecutionSnapshotJsonContext — no reflection")]
 public sealed class JsonlPositionSnapshotStore : IPositionSnapshotStore
 {

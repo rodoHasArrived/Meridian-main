@@ -7,7 +7,7 @@ using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -33,13 +33,24 @@ public sealed record StatementReconciliationIntakeReceipt(
     StatementAccountingScope AccountingScope,
     Guid OperationsWorkflowId,
     int PublishedCaseCount,
-    IReadOnlyList<string> EvidenceReferences);
+    IReadOnlyList<string> EvidenceReferences)
+{
+    public StatementCloseHandoffDto? CloseHandoff { get; init; }
+}
 
 /// <summary>
 /// Resolves accounting scope and publishes retained statement intake to governed reconciliation workflows.
 /// </summary>
 public interface IStatementReconciliationIntakeAuthority
 {
+    /// <summary>
+    /// Steps from <paramref name="current"/> through adjacent ledger periods of the same book to the
+    /// first open one. Stops at a gap, or where more than one period starts on the next day, open or
+    /// closed. The caller must already hold an authorized scope.
+    /// </summary>
+    Task<StatementPeriodSearch> FindNextOpenPeriodAsync(StatementAccountingScope current, CancellationToken ct = default)
+        => Task.FromResult(new StatementPeriodSearch(null, []));
+
     Task<StatementAccountingScope> ResolveAccountingScopeAsync(
         StatementReconciliationIntakeScopeRequest request,
         CancellationToken ct = default);
@@ -74,6 +85,32 @@ public sealed class StatementReconciliationIntakeAuthorityException(
 /// </summary>
 public sealed partial class StatementReconciliationIntakeAuthority : IStatementReconciliationIntakeAuthority
 {
+    /// <summary>The refusal code for a ledger period that is no longer open.</summary>
+    public const string AccountingPeriodClosedCode = "STATEMENT_ACCOUNTING_PERIOD_CLOSED";
+
+    /// <summary>
+    /// Adapts intake scope resolution for source coverage. A refused binding resolves to
+    /// <see langword="null"/> so coverage reports the source as unbound instead of failing.
+    /// </summary>
+    public static CoverageSourceScopeAuthorization CoverageSourceAuthorization(IStatementReconciliationIntakeAuthority intake)
+    {
+        ArgumentNullException.ThrowIfNull(intake);
+        return async (period, source, retainedWorkflow, ct) =>
+        {
+            try
+            {
+                return await intake.ResolveAccountingScopeAsync(new(period.TenantId, period.CompanyId,
+                    source.AccountId.ToString("D"), source.ExternalAccountId, source.Institution, period.PeriodStart,
+                    period.Scope.AsOfDate, period.Scope)
+                { AllowClosedPeriodForRetainedWorkflow = retainedWorkflow }, ct).ConfigureAwait(false);
+            }
+            catch (StatementReconciliationIntakeAuthorityException)
+            {
+                return null;
+            }
+        };
+    }
+
     private readonly IStatementRunRecoveryRepository? _runRecovery;
     private readonly IAccountQueryService? _accounts;
     private readonly IFundProfileTenancyRegistry? _tenancy;
@@ -82,8 +119,8 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
     private readonly IStatementRunWorkflowService? _statementRuns;
     private readonly IReconciliationApiService? _reconciliation;
     private readonly IReconciliationBreakQueueRepository? _breakQueue;
-    private readonly Meridian.Infrastructure.Reconciliation.ICanonicalStatementStore? _canonicalStatements;
-    private readonly Meridian.Infrastructure.Reconciliation.IStatementRunMatchArtifactStore? _matchArtifacts;
+    private readonly Meridian.DataIntegration.Reconciliation.ICanonicalStatementStore? _canonicalStatements;
+    private readonly Meridian.DataIntegration.Reconciliation.IStatementRunMatchArtifactStore? _matchArtifacts;
 
     public StatementReconciliationIntakeAuthority(
         IAccountQueryService? accounts,
@@ -93,8 +130,8 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
         IStatementRunWorkflowService? statementRuns,
         IReconciliationApiService? reconciliation,
         IReconciliationBreakQueueRepository? breakQueue,
-        Meridian.Infrastructure.Reconciliation.ICanonicalStatementStore? canonicalStatements = null,
-        Meridian.Infrastructure.Reconciliation.IStatementRunMatchArtifactStore? matchArtifacts = null,
+        Meridian.DataIntegration.Reconciliation.ICanonicalStatementStore? canonicalStatements = null,
+        Meridian.DataIntegration.Reconciliation.IStatementRunMatchArtifactStore? matchArtifacts = null,
         IStatementRunRecoveryRepository? runRecovery = null)
     {
         _runRecovery = runRecovery;
@@ -109,9 +146,38 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
         _matchArtifacts = matchArtifacts;
     }
 
+    public async Task<StatementPeriodSearch> FindNextOpenPeriodAsync(StatementAccountingScope current, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        EnsureConfigured();
+        var periods = (await _ledgerBooks!.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: current.LedgerBookId), ct).ConfigureAwait(false))
+            .DistinctBy(static period => period.PeriodId)
+            .ToLookup(static period => period.StartDate);
+        var closed = new List<DateOnly>();
+        for (var end = current.AsOfDate; end < DateOnly.MaxValue; end = closed[^1])
+        {
+            var starting = periods[end.AddDays(1)].ToArray();
+            // A closed period still counts: a quarter that starts with a closed month is not the month's successor.
+            if (starting.Length > 1)
+                return new(null, closed, end.AddDays(1));
+            if (starting.Length == 0 || starting[0].EndDate < starting[0].StartDate)
+                break;
+            var next = starting[0];
+            if (next.Status == LedgerPeriodStatusDto.Open)
+                return new(new(next.StartDate, current with { AccountingPeriodId = next.PeriodId, AsOfDate = next.EndDate }), closed);
+            closed.Add(next.EndDate);
+        }
+
+        return new(null, closed);
+    }
+
     public async Task<StatementAccountingScope> ResolveAccountingScopeAsync(
         StatementReconciliationIntakeScopeRequest request,
         CancellationToken ct = default)
+        => (await ResolveSubjectAsync(request, ct).ConfigureAwait(false)).Scope;
+
+    private async Task<(StatementAccountingScope Scope, Guid? EntityId)> ResolveSubjectAsync(
+        StatementReconciliationIntakeScopeRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         EnsureConfigured();
@@ -127,6 +193,7 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
 
         var account = await _accounts!.GetAccountAsync(fundAccountId, ct).ConfigureAwait(false);
         if (account is null
+            || account.AccountId != fundAccountId
             || !account.IsActive
             || !account.FundId.HasValue
             || account.FundId.Value == Guid.Empty
@@ -210,7 +277,7 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
             && !request.AllowClosedPeriodForRetainedWorkflow)
         {
             throw Failure(
-                "STATEMENT_ACCOUNTING_PERIOD_CLOSED",
+                AccountingPeriodClosedCode,
                 $"Ledger period '{period.PeriodId:D}' is {period.Status} and cannot accept a new statement intake. Reopen it through governed accounting close controls before importing replacement evidence.");
         }
 
@@ -221,11 +288,13 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 "The requested statement as-of date does not match the exact ledger-period end.");
         }
 
-        return new StatementAccountingScope(
-            fundProfileId,
-            book.LedgerBookId,
-            period.PeriodId,
-            period.EndDate);
+        // Legacy reconciliation can proceed without entity membership. Only offer a close
+        // handoff for the same active subject that the command center can independently prove.
+        var now = DateTimeOffset.UtcNow;
+        var eligible = account.EffectiveFrom <= now && (account.EffectiveTo is null || account.EffectiveTo > now)
+            && book.FundProfileId == fundProfileId && CloseReadinessSubjectSource.BelongsToBook(book, account);
+        return (new StatementAccountingScope(fundProfileId, book.LedgerBookId, period.PeriodId, period.EndDate),
+            eligible ? account.EntityId : null);
     }
 
     public async Task<StatementReconciliationIntakeReceipt> PublishAsync(
@@ -255,7 +324,7 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 $"Statement run '{import.RunId}' does not expose its canonical fund-account scope.");
         }
 
-        var authorizedScope = await ResolveAccountingScopeAsync(
+        var (authorizedScope, entityId) = await ResolveSubjectAsync(
                 new StatementReconciliationIntakeScopeRequest(
                     tenantId,
                     companyId,
@@ -289,6 +358,15 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 ct)
             .ConfigureAwait(false);
 
+        if (operationsWorkflow.FundAccountId != fundAccountId || operationsWorkflow.WorkflowId == Guid.Empty
+            || operationsWorkflow.LedgerBookId != accountingScope.LedgerBookId
+            || !Guid.TryParse(operationsWorkflow.PeriodId, out var workflowPeriod)
+            || workflowPeriod != accountingScope.AccountingPeriodId)
+        {
+            throw Failure("OPERATIONS_WORKFLOW_SCOPE_MISMATCH",
+                "The retained Operations workflow does not match this statement account, book and period.");
+        }
+
         var sourceBreaks = (await _reconciliation!
                 .ListOpenStatementBreaksAsync(queueScope, ct)
                 .ConfigureAwait(false))
@@ -301,9 +379,16 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 accountingScope,
                 statementRun.Import.FundAccountId,
                 queueScope);
-            await _breakQueue!
-                .CreateIfMissingAsync(queueScope, item, ct)
-                .ConfigureAwait(false);
+            if (sourceBreak.BreakId is { } sourceBreakId
+                && statementRun.ExecutedTolerancePolicy is { } policy
+                && statementRun.MatchArtifactSha256 is { } artifactHash
+                && statementRun.CaseMatchEvidence?.GetValueOrDefault(sourceBreakId) is { } match)
+                item = item with { StatementEvidence = new(statementRun.Import.ImportId, artifactHash, policy, match) };
+            var legacyId = ReconciliationBreakQueueProjection.LegacyStatementCaseId(item, queueScope, accountingScope);
+            if (legacyId is not null)
+                await _breakQueue!.CreateOrMigrateAsync(item, legacyId, ct).ConfigureAwait(false);
+            else
+                await _breakQueue!.CreateIfMissingAsync(queueScope, item, ct).ConfigureAwait(false);
         }
 
         if (sourceBreaks.Length < Math.Max(import.BreakCount, import.CaseCount))
@@ -336,15 +421,24 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 "The canonical reconciliation queue did not retain the exact statement accounting scope.");
         }
 
-        await ObservePublishedRunAsync(import, statementRun.Import, accountingScope,
-                queueScope, sourceInstitution, retainedItems, ct)
-            .ConfigureAwait(false);
+        // An obsolete bank comparison can retain its cases but cannot clear earlier cases.
+        if ((import.StatementPublication is null && statementRun.BankEvidenceDigest is null) ||
+            (statementRun.BankActivityCurrent == true && statementRun.BankStatementReceiptId is { } receipt &&
+             receipt == import.StatementPublication?.ReceiptId))
+            await ObservePublishedRunAsync(import, statementRun.Import, accountingScope,
+                    queueScope, sourceInstitution, retainedItems, ct)
+                .ConfigureAwait(false);
 
         return new StatementReconciliationIntakeReceipt(
             accountingScope,
             operationsWorkflow.WorkflowId,
             retainedItems.Length,
-            evidence.Select(static item => item.EvidenceId).ToArray());
+            evidence.Select(static item => item.EvidenceId).ToArray())
+        {
+            CloseHandoff = entityId is { } entity && entity != Guid.Empty
+                ? new(fundAccountId, entity, operationsWorkflow.Version)
+                : null
+        };
     }
 
     private async Task<OperationsContinuityWorkflowDto> EnsureOperationsWorkflowAsync(

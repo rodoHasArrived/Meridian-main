@@ -90,6 +90,14 @@ public sealed class IBMarketDataClient :
 
     public bool IsEnabled => _inner.IsEnabled;
 
+    /// <summary>Client ID of the TWS/Gateway socket, or null when this build simulates and opens none.</summary>
+    internal int? ConnectionClientId =>
+#if IBAPI
+        (_inner as IBMarketDataClientIBApi)?.ConnectionClientId;
+#else
+        null;
+#endif
+
 
     /// <inheritdoc/>
     public string ProviderId => "ibkr";
@@ -252,7 +260,6 @@ internal sealed class IBMarketDataClientIBApi :
     private readonly IBOptions _options;
     private readonly ConcurrentDictionary<int, bool> _tradeSubscriptionKinds = new();
 
-    // Track subscription ids if you want per-symbol teardown later
     public bool IsEnabled => true;
 
     public IBMarketDataClientIBApi(
@@ -272,13 +279,15 @@ internal sealed class IBMarketDataClientIBApi :
             _router,
             host: _options.Host,
             port: _options.Port,
-            clientId: _options.ClientId);
+            clientId: _options.ResolveClientIds().Data);
         _conn.ConnectionDiagnosticsChanged += OnConnectionDiagnosticsChanged;
         _conn.PacingViolation += OnPacingViolation;
         _conn.StreamingRequestSent += OnStreamingRequestSent;
     }
 
     public event Action<WebSocketConnectionDiagnostics>? ConnectionDiagnosticsChanged;
+
+    internal int ConnectionClientId => _conn.ClientId;
 
     public event Action<TimeSpan?>? RateLimitHit;
 

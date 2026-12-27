@@ -10,7 +10,7 @@ using Meridian.Wpf.ViewModels.Accounting;
 namespace Meridian.Wpf.Tests.ViewModels;
 
 [Collection("DesktopAuthenticationEnvironment")]
-public sealed class AccountingCloseViewModelTests
+public sealed partial class AccountingCloseViewModelTests
 {
     [Fact]
     public async Task ConfigureClosePlanCommand_RetainsLoadedPlanThroughSharedCloseManagementService()

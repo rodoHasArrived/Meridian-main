@@ -5,7 +5,7 @@ using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -30,11 +30,11 @@ public sealed class RecurringJournalPeriodAuthorityPostgresTests
             period.Version, new(Guid.NewGuid(), period.PeriodId, "Open", "SoftClosed", "close-owner",
                 "Reviewed close evidence", now), ct);
         var scope = new RecurringJournalScope(book.FundProfileId, book.LedgerBookId, "entity", "USD", "tenant", "company");
-        var tenancy = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-        tenancy.Setup(t => t.ResolveAsync(book.FundProfileId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FundProfileOwnership(book.FundProfileId, scope.TenantId, scope.CompanyId));
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(book.FundProfileId, Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(book.FundProfileId, scope.TenantId, scope.CompanyId));
         var restartedStore = new PostgresLedgerJournalStore(database.Options);
-        var restarted = new RecurringJournalPeriodAuthority(restartedStore, tenancy.Object, new VerifiedSubject());
+        var restarted = new RecurringJournalPeriodAuthority(restartedStore, tenancy, new VerifiedSubject());
         var blocked = await restarted.ResolveAsync(scope, new(2026, 10, 1), ct);
         blocked.IsOpen.Should().BeFalse();
         blocked.LockOwner.Should().Be("close-owner");
@@ -44,7 +44,7 @@ public sealed class RecurringJournalPeriodAuthorityPostgresTests
         await restartedStore.SavePeriodAsync(closed with { Status = "Open", ClosedAt = null }, closed.Version,
             new(Guid.NewGuid(), period.PeriodId, "SoftClosed", "Open", "reopen-controller",
                 "Approved reopen evidence", now.AddMinutes(1)), ct);
-        var reopened = await new RecurringJournalPeriodAuthority(new PostgresLedgerJournalStore(database.Options), tenancy.Object, new VerifiedSubject())
+        var reopened = await new RecurringJournalPeriodAuthority(new PostgresLedgerJournalStore(database.Options), tenancy, new VerifiedSubject())
             .ResolveAsync(scope, new(2026, 10, 1), ct);
         reopened.IsOpen.Should().BeTrue();
         reopened.Version.Should().BeGreaterThan(blocked.Version);

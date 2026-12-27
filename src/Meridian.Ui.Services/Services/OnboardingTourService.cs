@@ -442,15 +442,15 @@ public sealed class OnboardingTourService
                 },
                 new()
                 {
-                    Title = "Export Presets",
-                    Content = "Use built-in presets for Python/Pandas, R, QuantConnect, Excel, or PostgreSQL. Each includes optimized settings and helper scripts.",
-                    TargetElement = "PresetSelector",
-                    Placement = TooltipPlacement.Bottom
+                    Title = "Symbols And Dates",
+                    Content = "Add the symbols to export and choose a date range. Each export covers recorded trades and best bid/offer quotes.",
+                    TargetElement = null,
+                    Placement = TooltipPlacement.Center
                 },
                 new()
                 {
-                    Title = "Custom Exports",
-                    Content = "Create custom export configurations with specific date ranges, symbols, and output formats. Save them as presets for reuse.",
+                    Title = "Where Files Go",
+                    Content = "The host checks data usage rights, writes the files and reports their location. It keeps them for about 24 hours.",
                     TargetElement = null,
                     Placement = TooltipPlacement.Center
                 }

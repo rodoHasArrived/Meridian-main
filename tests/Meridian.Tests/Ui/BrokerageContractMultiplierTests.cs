@@ -123,7 +123,7 @@ public sealed class BrokerageContractMultiplierTests
                 new(1000m, 1000m + marketValue, 800m, "USD"),
                 [new(Symbol, 2m, 2m, 3m, marketValue, 20m, "us_option", Currency: "USD")], Now,
                 new("alpaca", "broker-a", Now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                    1000m, 1000m + marketValue, 800m), IsComplete: true);
+                    1000m, 1000m + marketValue, 800m, TradingBlocked: false), IsComplete: true);
             var gateway = Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
             gateway.GatewayId.Returns("alpaca");
             gateway.IsConnected.Returns(true);

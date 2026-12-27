@@ -45,6 +45,21 @@ public sealed record KillSwitchSweepResult(
     int Cancelled,
     IReadOnlyList<KillSwitchSweepFailure> StillWorking)
 {
+    /// <summary>The configured broker supplied an open-order observation and no working orders remained in it.</summary>
+    public bool BrokerVerified { get; init; }
+
+    /// <summary>The configured in-process paper gateway has no separate broker book.</summary>
+    public bool LocalBookOnly { get; init; }
+
+    /// <summary>Stable identity of the retained incident, including an interrupted or unretained sweep.</summary>
+    public string? IncidentId { get; init; }
+
+    /// <summary>True only after the complete structured incident was acknowledged by durable storage.</summary>
+    public bool EvidenceRetained { get; init; }
+
+    /// <summary>Retention failure is distinct from cancellation failure; cancellations still run.</summary>
+    public string? EvidenceError { get; init; }
+
     /// <summary>
     /// True when the broker's own open-order book could not be enumerated, so the sweep covered
     /// only the in-memory book. Distinct from <see cref="Outcome"/> because the two failures call
@@ -57,6 +72,16 @@ public sealed record KillSwitchSweepResult(
 
     /// <summary>Why the broker book could not be enumerated, when <see cref="BrokerViewUnavailable"/>.</summary>
     public string? BrokerViewError { get; init; }
+
+    /// <summary>
+    /// True when the broker returned an open-order listing without an
+    /// <c>ICompleteOpenOrderBookGateway</c> guarantee. Such an adapter may return a single page, or
+    /// normalize missing data to an empty list, without throwing — so an empty final listing does
+    /// not establish an empty broker book. Distinct from <see cref="BrokerViewUnavailable"/> (the
+    /// read failed) and from <see cref="Outcome"/> (what happened to the orders the sweep did
+    /// see): every known cancellation can succeed while undiscovered orders remain executable.
+    /// </summary>
+    public bool BrokerListingUncertified { get; init; }
 
     /// <summary>A sweep over an empty book. Vacuously complete, and honestly so.</summary>
     public static KillSwitchSweepResult Empty { get; } =
@@ -81,12 +106,12 @@ public sealed record KillSwitchSweepResult(
 
     /// <summary>
     /// Whether an operator has to act. True whenever anything is still working — or whenever the
-    /// broker book could not be enumerated, because a sweep that never saw the broker's view
-    /// cannot establish the book is empty, which is the question the audit trail and the endpoint
-    /// response both need answered.
+    /// broker book could not be enumerated or was listed without a completeness guarantee, because
+    /// a sweep that never saw the whole broker view cannot establish the book is empty, which is
+    /// the question the audit trail and the endpoint response both need answered.
     /// </summary>
     public bool RequiresOperatorAction =>
-        Outcome is not KillSwitchSweepOutcome.Completed || BrokerViewUnavailable;
+        Outcome is not KillSwitchSweepOutcome.Completed || BrokerViewUnavailable || BrokerListingUncertified;
 
     /// <summary>
     /// Builds the aggregate from per-order outcomes. Partial rather than failed whenever anything
@@ -124,11 +149,16 @@ public sealed record KillSwitchSweepResult(
             ? " The broker's open-order book could not be enumerated"
               + (string.IsNullOrWhiteSpace(BrokerViewError) ? string.Empty : $" ({BrokerViewError})")
               + "; broker-side orders may still be working — verify the broker book by hand."
-            : string.Empty;
+            : BrokerListingUncertified
+                ? " The broker's open-order listing is not certified complete, so it cannot establish that the broker book is empty;"
+                  + " undiscovered broker-side orders may still be working — verify the broker book by hand."
+                : string.Empty;
+        var evidenceWarning = IncidentId is not null && !EvidenceRetained
+            ? $" Incident {IncidentId} evidence was not retained. {EvidenceError}" : string.Empty;
 
         if (StillWorking.Count == 0)
         {
-            return $"Kill-switch cancel-all cancelled {Cancelled} of {Requested} open order(s).{brokerViewWarning}";
+            return $"Kill-switch cancel-all cancelled {Cancelled} of {Requested} open order(s).{brokerViewWarning}{evidenceWarning}";
         }
 
         // Bounded, and bounded only here: this is the audit/log rendering, while the structured
@@ -149,6 +179,6 @@ public sealed record KillSwitchSweepResult(
 
         return $"Kill-switch cancel-all cancelled {Cancelled} of {Requested} open order(s); "
             + $"{StillWorking.Count} still working and requiring manual cancellation: {names}{overflow}."
-            + brokerViewWarning;
+            + brokerViewWarning + evidenceWarning;
     }
 }

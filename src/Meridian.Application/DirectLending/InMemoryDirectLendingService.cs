@@ -1,9 +1,8 @@
-using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.DirectLending;
+using Meridian.FSharp.DirectLending.Aggregates;
 using Meridian.FSharp.DirectLendingInterop;
 using Meridian.Application.Composition;
-using Meridian.Contracts.Integrity;
 
 namespace Meridian.Application.DirectLending;
 
@@ -12,11 +11,6 @@ namespace Meridian.Application.DirectLending;
 /// </summary>
 public sealed partial class InMemoryDirectLendingService : INonProductionOnlyService, IDirectLendingService
 {
-    private static readonly JsonSerializerOptions HashJsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
-
     private static readonly JsonSerializerOptions EventJsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly object _gate = new();
@@ -29,7 +23,7 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
 
         var loanId = request.LoanId.GetValueOrDefault(Guid.NewGuid());
         var recordedAt = DateTimeOffset.UtcNow;
-        var termsVersion = CreateTermsVersion(1, request.Terms, "LoanCreated", amendmentReason: null, recordedAt);
+        var termsVersion = DirectLendingServiceSupport.CreateTermsVersion(1, request.Terms, "LoanCreated", amendmentReason: null, recordedAt);
         var currentCommitment = request.Terms.CommitmentAmount;
 
         var stored = new StoredLoan(
@@ -91,16 +85,16 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
 
     public Task<LoanAggregateSnapshotDto?> RebuildStateFromHistoryAsync(Guid loanId, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         lock (_gate)
         {
-            return Task.FromResult<LoanAggregateSnapshotDto?>(
-                _loans.TryGetValue(loanId, out var stored)
-                    ? new LoanAggregateSnapshotDto(
-                        loanId,
-                        stored.AggregateVersion,
-                        ToContractDetail(stored),
-                        ToServicingState(stored))
-                    : null);
+            if (!_loans.TryGetValue(loanId, out var stored))
+                return Task.FromResult<LoanAggregateSnapshotDto?>(null);
+
+            var rebuilt = new DirectLendingEventRebuilder().Rebuild(loanId, stored.History);
+            return Task.FromResult(rebuilt is null
+                ? null
+                : new LoanAggregateSnapshotDto(rebuilt.LoanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing));
         }
     }
 
@@ -141,8 +135,11 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 return Task.FromResult<LoanContractDetailDto?>(null);
             }
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "loan.terms-amended", request))
+                return Task.FromResult<LoanContractDetailDto?>(ToContractDetail(stored));
+
             var nextVersion = stored.TermsVersions[^1].VersionNumber + 1;
-            var termsVersion = CreateTermsVersion(nextVersion, request.Terms, "TermsAmended", request.AmendmentReason, DateTimeOffset.UtcNow);
+            var termsVersion = DirectLendingServiceSupport.CreateTermsVersion(nextVersion, request.Terms, "TermsAmended", request.AmendmentReason, DateTimeOffset.UtcNow);
             stored.TermsVersions.Add(termsVersion);
 
             var servicing = stored.Servicing;
@@ -152,7 +149,7 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 CurrentCommitment = updatedCommitment,
                 AvailableToDraw = DirectLendingInterop.CalculateAvailableToDraw(updatedCommitment, servicing.TotalDrawn)
             };
-            AppendEvent(stored, "loan.terms-amended", DateOnly.FromDateTime(DateTime.UtcNow), new
+            AppendEvent(stored, "loan.terms-amended", null, new
             {
                 loanId,
                 request.AmendmentReason,
@@ -174,6 +171,12 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
             {
                 return Task.FromResult<LoanContractDetailDto?>(null);
             }
+
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "loan.activated", request))
+                return Task.FromResult<LoanContractDetailDto?>(ToContractDetail(stored));
+
+            if (DirectLendingServiceSupport.EnsureCanActivate(stored.Status) is { } activationError)
+                throw new DirectLendingCommandException(activationError);
 
             stored.Status = LoanStatus.Active;
             stored.ActivationDate = request.ActivationDate;
@@ -250,6 +253,10 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "loan.drawdown-booked", request))
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            ThrowIfInvalid(DirectLendingAmountPrecision.Validate(
+                request.Amount, stored.TermsVersions[^1].Terms.BaseCurrency, "Drawdown amount"));
             EnsureActive(stored);
 
             if (request.Amount > stored.Servicing.AvailableToDraw)
@@ -305,6 +312,9 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "loan.rate-reset-applied", request))
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+
             var currentTerms = stored.TermsVersions[^1].Terms;
             if (currentTerms.RateTypeKind != RateTypeKind.Floating)
             {
@@ -318,15 +328,28 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 ToNullable(currentTerms.FloorRate),
                 ToNullable(currentTerms.CapRate));
 
+            var reset = new RateResetDto(
+                request.EffectiveDate,
+                currentTerms.InterestIndexName ?? "FloatingIndex",
+                request.ObservedRate,
+                spreadBps,
+                allInRate,
+                request.SourceRef);
+            if (currentTerms.RateResetSchedule is not null)
+            {
+                reset = reset with { ResetKind = RateResetKind.Manual };
+            }
+
             stored.Servicing = stored.Servicing with
             {
-                CurrentRateReset = new RateResetDto(
-                    request.EffectiveDate,
-                    currentTerms.InterestIndexName ?? "FloatingIndex",
-                    request.ObservedRate,
-                    spreadBps,
-                    allInRate,
-                    request.SourceRef)
+                CurrentRateReset = reset,
+                RateResetHistory = currentTerms.RateResetSchedule is null
+                    ? stored.Servicing.RateResetHistory
+                    : (stored.Servicing.RateResetHistory ?? [])
+                        .Where(item => item.EffectiveDate != reset.EffectiveDate)
+                        .Append(reset)
+                        .OrderBy(static item => item.EffectiveDate)
+                        .ToArray()
             };
 
             AppendRevision(stored, "InternalEvent", request.EffectiveDate, $"Rate reset applied at {allInRate:P4}.");
@@ -335,6 +358,7 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 loanId,
                 request.EffectiveDate,
                 request.ObservedRate,
+                RequestedSpreadBps = request.SpreadBps,
                 SpreadBps = spreadBps,
                 AllInRate = allInRate,
                 request.SourceRef
@@ -358,6 +382,11 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 return Task.FromResult<LoanServicingStateDto?>(null);
             }
 
+            ValidateRemittance(stored, metadata, "loan.principal-payment-applied", request);
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "loan.principal-payment-applied", request))
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            ThrowIfInvalid(DirectLendingAmountPrecision.Validate(
+                request.Amount, stored.TermsVersions[^1].Terms.BaseCurrency, "Principal payment amount"));
             var principalBefore = stored.Servicing.Balances.PrincipalOutstanding;
             if (principalBefore <= 0m)
             {
@@ -406,6 +435,14 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                 return Task.FromResult<DailyAccrualEntryDto?>(null);
             }
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "loan.daily-accrual-posted", request))
+            {
+                var retained = stored.Servicing.AccrualEntries.SingleOrDefault(entry => entry.AccrualDate == request.AccrualDate);
+                return Task.FromResult<DailyAccrualEntryDto?>(retained
+                    ?? throw new DirectLendingCommandException(new DirectLendingCommandError(
+                        DirectLendingErrorCode.Conflict, "The committed accrual entry is unavailable; retry after recovery.")));
+            }
+
             EnsureActive(stored);
 
             if (stored.Servicing.LastAccrualDate is not null && request.AccrualDate <= stored.Servicing.LastAccrualDate.Value)
@@ -415,147 +452,70 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
 
             var terms = stored.TermsVersions[^1].Terms;
             var annualRate = ResolveAnnualRate(terms, stored.Servicing.CurrentRateReset);
-            // PIK posture: interest capitalizes into principal instead of accruing as a
-            // cash receivable.
-            var isPikAccrual = stored.Servicing.IsPikToggled;
-            // Date-aware day count: Act/Act accrues against the actual year length of the
-            // accrual date (366 in leap years); other conventions keep fixed denominators.
-            var accruedInterest = isPikAccrual
-                ? DirectLendingInterop.CalculatePikAccrual(
-                    stored.Servicing.Balances.PrincipalOutstanding,
-                    annualRate,
-                    (int)terms.DayCountBasis,
-                    request.AccrualDate)
-                : DirectLendingInterop.CalculateDailyAccrualAmountForDate(
-                    stored.Servicing.Balances.PrincipalOutstanding,
-                    annualRate,
-                    (int)terms.DayCountBasis,
-                    request.AccrualDate);
-            var interestAmount = isPikAccrual ? 0m : accruedInterest;
-            var pikInterestAmount = isPikAccrual ? accruedInterest : 0m;
-
-            var commitmentFeeAmount = terms.CommitmentFeeRate is { } feeRate && feeRate > 0m
-                ? DirectLendingInterop.CalculateDailyAccrualAmountForDate(
-                    stored.Servicing.AvailableToDraw,
-                    feeRate,
-                    (int)terms.DayCountBasis,
-                    request.AccrualDate)
-                : 0m;
-
-            var entry = new DailyAccrualEntryDto(
-                Guid.NewGuid(),
-                request.AccrualDate,
-                interestAmount,
-                commitmentFeeAmount,
-                0m,
-                annualRate,
-                DateTimeOffset.UtcNow,
-                pikInterestAmount);
-
+            if (DirectLendingServiceSupport.EnsureSupportedAccrualRate(terms, annualRate) is { } negativeRate)
+            {
+                throw new DirectLendingCommandException(negativeRate);
+            }
+            var decision = DirectLendingAggregateInterop.PostDailyAccrual(ToServicingState(stored), terms, request);
+            var entry = decision.Entry;
+            var prepaidInterestConsumed = decision.PrepaidInterestConsumed;
             stored.Servicing.AccrualEntries.Add(entry);
             stored.Servicing = stored.Servicing with
             {
-                Balances = stored.Servicing.Balances with
-                {
-                    PrincipalOutstanding = stored.Servicing.Balances.PrincipalOutstanding + pikInterestAmount,
-                    InterestAccruedUnpaid = stored.Servicing.Balances.InterestAccruedUnpaid + interestAmount,
-                    CommitmentFeeAccruedUnpaid = stored.Servicing.Balances.CommitmentFeeAccruedUnpaid + commitmentFeeAmount
-                },
-                LastAccrualDate = request.AccrualDate
+                Balances = decision.Servicing.Balances,
+                PikInterestAccruedUnpaid = decision.Servicing.PikInterestAccruedUnpaid,
+                LastAccrualDate = decision.Servicing.LastAccrualDate,
+                ServicingRevision = decision.Servicing.ServicingRevision,
+                RevisionHistory = decision.Servicing.RevisionHistory.ToList()
             };
-
-            AppendRevision(
-                stored,
-                "InternalEvent",
-                request.AccrualDate,
-                isPikAccrual
-                    ? $"Daily PIK accrual capitalized at annual rate {annualRate:P4}."
-                    : $"Daily accrual posted at annual rate {annualRate:P4}.");
-            AppendEvent(stored, "loan.daily-accrual-posted", request.AccrualDate, new
-            {
-                loanId,
-                entry.AccrualEntryId,
-                request.AccrualDate,
-                entry.InterestAmount,
-                entry.CommitmentFeeAmount,
-                entry.PenaltyAmount,
-                entry.AnnualRateApplied,
-                entry.PikInterestAmount
-            }, metadata);
+            AppendEvent(stored, "loan.daily-accrual-posted", request.AccrualDate, entry.PikCapitalizationDeferred
+                ? new
+                {
+                    loanId,
+                    entry.AccrualEntryId,
+                    request.AccrualDate,
+                    entry.InterestAmount,
+                    entry.CommitmentFeeAmount,
+                    entry.PenaltyAmount,
+                    entry.AnnualRateApplied,
+                    entry.PikInterestAmount,
+                    entry.PikCapitalizationDeferred,
+                    PrepaidInterestConsumed = prepaidInterestConsumed
+                }
+                : (object)new
+                {
+                    loanId,
+                    entry.AccrualEntryId,
+                    request.AccrualDate,
+                    entry.InterestAmount,
+                    entry.CommitmentFeeAmount,
+                    entry.PenaltyAmount,
+                    entry.AnnualRateApplied,
+                    entry.PikInterestAmount,
+                    PrepaidInterestConsumed = prepaidInterestConsumed
+                }, metadata);
             return Task.FromResult<DailyAccrualEntryDto?>(entry);
         }
     }
 
     private static void ValidateCreateRequest(CreateLoanRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.FacilityName))
-        {
-            throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Facility name is required."));
-        }
-
-        ValidateTerms(request.Terms);
+        if (DirectLendingServiceSupport.ValidateCreateRequest(request) is { } error)
+            throw new DirectLendingCommandException(error);
     }
 
     private static void ValidateTerms(DirectLendingTermsDto terms)
     {
-        if (terms.CommitmentAmount <= 0m)
-        {
-            throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Commitment amount must be positive."));
-        }
-
-        if (terms.MaturityDate < terms.OriginationDate)
-        {
-            throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Maturity date cannot be earlier than origination date."));
-        }
-
-        if (terms.RateTypeKind == RateTypeKind.Fixed && terms.FixedAnnualRate is null)
-        {
-            throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Fixed-rate terms require a fixed annual rate."));
-        }
-
-        if (terms.RateTypeKind == RateTypeKind.Floating && string.IsNullOrWhiteSpace(terms.InterestIndexName))
-        {
-            throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Floating-rate terms require an interest index name."));
-        }
-
-        if (terms.EffectiveRateFloor is { } floor && terms.EffectiveRateCap is { } cap && cap < floor)
-        {
-            throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Effective rate cap must be greater than or equal to the effective rate floor."));
-        }
-    }
-
-    private static LoanTermsVersionDto CreateTermsVersion(
-        int versionNumber,
-        DirectLendingTermsDto terms,
-        string sourceAction,
-        string? amendmentReason,
-        DateTimeOffset recordedAt)
-    {
-        return new LoanTermsVersionDto(
-            versionNumber,
-            ComputeTermsHash(terms),
-            terms,
-            sourceAction,
-            amendmentReason,
-            recordedAt);
-    }
-
-    private static string ComputeTermsHash(DirectLendingTermsDto terms)
-    {
-        var json = JsonSerializer.Serialize(terms, HashJsonOptions);
-        var bytes = Sha256Digest.ComputeBytesUtf8(json);
-        return Convert.ToHexString(bytes);
+        if (DirectLendingServiceSupport.ValidateTerms(terms) is { } error)
+            throw new DirectLendingCommandException(error);
     }
 
     private static decimal ResolveAnnualRate(DirectLendingTermsDto terms, RateResetDto? currentRateReset)
     {
-        return terms.RateTypeKind switch
-        {
-            RateTypeKind.Fixed when terms.FixedAnnualRate is { } fixedRate => fixedRate,
-            RateTypeKind.Floating when currentRateReset is not null => currentRateReset.AllInRate,
-            RateTypeKind.Floating => throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Floating-rate loans require a current rate reset before accrual.")),
-            _ => throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Unable to resolve annual rate."))
-        };
+        var result = DirectLendingServiceSupport.ResolveAnnualRate(terms, currentRateReset);
+        if (!result.IsSuccess)
+            throw new DirectLendingCommandException(result.Error!);
+        return result.Value;
     }
 
     public Task<LoanPortfolioSummaryDto> GetPortfolioSummaryAsync(CancellationToken ct = default)
@@ -581,7 +541,9 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                     terms.OriginationDate,
                     terms.MaturityDate,
                     s.LastAccrualDate,
-                    s.LastPaymentDate);
+                    s.LastPaymentDate,
+                    s.Balances.PrepaidInterest,
+                    s.Balances.UnappliedCash);
             }).ToList();
 
             var collateral = _loans.Values.SelectMany(loan => loan.Servicing.Collateral ?? []).ToArray();
@@ -593,11 +555,15 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
 
     public Task<LoanServicingStateDto?> AddCollateralAsync(Guid loanId, AddCollateralRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         lock (_gate)
         {
             if (!_loans.TryGetValue(loanId, out var stored))
                 return Task.FromResult<LoanServicingStateDto?>(null);
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "CollateralAdded", request))
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            ThrowIfInvalid(DirectLendingServiceSupport.ValidateCollateral(request.Description, request.EstimatedValue));
             var collateral = new CollateralDto(
                 Guid.NewGuid(),
                 request.CollateralType,
@@ -609,40 +575,62 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
             var existing = stored.Servicing.Collateral ?? new List<CollateralDto>();
             var updated = new List<CollateralDto>(existing) { collateral };
             stored.Servicing = stored.Servicing with { Collateral = updated };
-            AppendEvent(stored, "CollateralAdded", request.AppraisalDate, collateral, metadata);
             AppendRevision(stored, "CollateralAdded", request.AppraisalDate, $"Added collateral {collateral.CollateralId}");
+            AppendEvent(stored, "CollateralAdded", request.AppraisalDate, new
+            {
+                collateral.CollateralId,
+                collateral.CollateralType,
+                collateral.Description,
+                collateral.EstimatedValue,
+                collateral.Currency,
+                collateral.AppraisalDate,
+                ServicingRevision = stored.Servicing.RevisionHistory[^1]
+            }, metadata);
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
         }
     }
 
     public Task<LoanServicingStateDto?> RemoveCollateralAsync(Guid loanId, RemoveCollateralRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         lock (_gate)
         {
             if (!_loans.TryGetValue(loanId, out var stored))
                 return Task.FromResult<LoanServicingStateDto?>(null);
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "CollateralRemoved", request))
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
             var existing = stored.Servicing.Collateral;
-            if (existing is null)
+            if (existing is null || existing.All(c => c.CollateralId != request.CollateralId))
                 return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
 
             var updated = existing.Where(c => c.CollateralId != request.CollateralId).ToList();
             stored.Servicing = stored.Servicing with { Collateral = updated };
-            AppendEvent(stored, "CollateralRemoved", DateOnly.FromDateTime(DateTime.UtcNow), request, metadata);
-            AppendRevision(stored, "CollateralRemoved", DateOnly.FromDateTime(DateTime.UtcNow), request.Reason);
+            var effectiveDate = DateOnly.FromDateTime(DateTime.UtcNow);
+            AppendRevision(stored, "CollateralRemoved", effectiveDate, request.Reason);
+            AppendEvent(stored, "CollateralRemoved", effectiveDate, new
+            {
+                request.CollateralId,
+                request.Reason,
+                ServicingRevision = stored.Servicing.RevisionHistory[^1]
+            }, metadata);
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
         }
     }
 
     public Task<LoanServicingStateDto?> UpdateCollateralValueAsync(Guid loanId, UpdateCollateralValueRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         lock (_gate)
         {
             if (!_loans.TryGetValue(loanId, out var stored))
                 return Task.FromResult<LoanServicingStateDto?>(null);
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "CollateralValueUpdated", request))
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            ThrowIfInvalid(DirectLendingServiceSupport.ValidateCollateralValue(request.NewEstimatedValue));
             var existing = stored.Servicing.Collateral;
-            if (existing is null)
+            if (existing is null || existing.All(c => c.CollateralId != request.CollateralId))
                 return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
 
             var updated = existing.Select(c =>
@@ -651,8 +639,14 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
                     : c).ToList();
 
             stored.Servicing = stored.Servicing with { Collateral = updated };
-            AppendEvent(stored, "CollateralValueUpdated", request.NewAppraisalDate, request, metadata);
             AppendRevision(stored, "CollateralValueUpdated", request.NewAppraisalDate, $"Revalued collateral {request.CollateralId}");
+            AppendEvent(stored, "CollateralValueUpdated", request.NewAppraisalDate, new
+            {
+                request.CollateralId,
+                request.NewEstimatedValue,
+                request.NewAppraisalDate,
+                ServicingRevision = stored.Servicing.RevisionHistory[^1]
+            }, metadata);
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
         }
     }
@@ -671,72 +665,139 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
 
     public Task<LoanServicingStateDto?> TransitionLoanStatusAsync(Guid loanId, TransitionLoanStatusRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         lock (_gate)
         {
             if (!_loans.TryGetValue(loanId, out var stored))
                 return Task.FromResult<LoanServicingStateDto?>(null);
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "LoanStatusTransitioned", request))
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+            if (DirectLendingServiceSupport.ValidateStatusTransition(stored.Status, ToServicingState(stored), request) is { } transitionError)
+                throw new DirectLendingCommandException(transitionError);
             stored.Status = request.NewStatus;
             stored.Servicing = stored.Servicing with { Status = request.NewStatus };
-            AppendEvent(stored, "LoanStatusTransitioned", request.EffectiveDate, request, metadata);
             AppendRevision(stored, "StatusTransition", request.EffectiveDate, request.Reason);
+            AppendEvent(stored, "LoanStatusTransitioned", request.EffectiveDate, new
+            {
+                request.NewStatus,
+                request.EffectiveDate,
+                request.Reason,
+                ServicingRevision = stored.Servicing.RevisionHistory[^1]
+            }, metadata);
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
         }
     }
 
     public Task<LoanServicingStateDto?> TogglePikAsync(Guid loanId, TogglePikRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         lock (_gate)
         {
             if (!_loans.TryGetValue(loanId, out var stored))
                 return Task.FromResult<LoanServicingStateDto?>(null);
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "PikToggled", request))
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
             stored.Servicing = stored.Servicing with { IsPikToggled = request.EnablePik };
-            AppendEvent(stored, "PikToggled", request.EffectiveDate, request, metadata);
             AppendRevision(stored, "PikToggle", request.EffectiveDate, request.Reason ?? (request.EnablePik ? "PIK enabled" : "PIK disabled"));
+            AppendEvent(stored, "PikToggled", request.EffectiveDate, new
+            {
+                request.EnablePik,
+                request.EffectiveDate,
+                request.Reason,
+                ServicingRevision = stored.Servicing.RevisionHistory[^1]
+            }, metadata);
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
         }
     }
 
     public Task<LoanContractDetailDto?> RestructureLoanAsync(Guid loanId, RestructureLoanRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         lock (_gate)
         {
             if (!_loans.TryGetValue(loanId, out var stored))
                 return Task.FromResult<LoanContractDetailDto?>(null);
 
-            if (request.NewTerms is not null)
+            ThrowIfInvalid(DirectLendingAmountPrecision.Validate(
+                request.HaircutAmount ?? 0m, stored.TermsVersions[^1].Terms.BaseCurrency, "Haircut amount"));
+            var match = DirectLendingServiceSupport.FindCommittedRestructuringCommand(stored.History, metadata?.CommandId, request);
+            if (match == CommittedCommandMatch.Replay)
             {
-                var next = stored.TermsVersions.Max(v => v.VersionNumber) + 1;
-                var hash = Guid.NewGuid().ToString("N")[..8];
-                stored.TermsVersions.Add(new LoanTermsVersionDto(next, hash, request.NewTerms, "Restructuring", request.Reason, DateTimeOffset.UtcNow));
+                return Task.FromResult<LoanContractDetailDto?>(ToContractDetail(stored));
             }
 
-            if (request.HaircutAmount.HasValue)
+            if (match == CommittedCommandMatch.Conflict)
             {
-                var balances = stored.Servicing.Balances;
-                var newPrincipal = Math.Max(0m, balances.PrincipalOutstanding - request.HaircutAmount.Value);
-                stored.Servicing = stored.Servicing with
-                {
-                    Balances = balances with { PrincipalOutstanding = newPrincipal }
-                };
+                throw new DirectLendingCommandException(new DirectLendingCommandError(
+                    DirectLendingErrorCode.Conflict,
+                    $"Direct lending command id {metadata!.CommandId} was already used for a different mutation on loan {loanId}."));
             }
+
+            var error = DirectLendingServiceSupport.ValidateRestructuringRequest(
+                request, stored.Servicing.Balances.PrincipalOutstanding, stored.TermsVersions.Max(static version => version.VersionNumber));
+            if (error is not null)
+                throw new DirectLendingCommandException(error);
+
+            var appliedHaircut = request.HaircutAmount ?? 0m;
+            var recordedAt = DateTimeOffset.UtcNow;
+            var newTermsVersion = request.NewTerms is null
+                ? null
+                : DirectLendingServiceSupport.CreateTermsVersion(
+                    stored.TermsVersions.Max(static version => version.VersionNumber) + 1,
+                    request.NewTerms,
+                    "loan.restructured",
+                    request.Reason,
+                    recordedAt);
+            var servicingRevision = new ServicingRevisionDto(
+                stored.Servicing.ServicingRevision + 1,
+                "Restructuring",
+                request.EffectiveDate,
+                recordedAt,
+                request.Reason);
+            var updatedServicing = DirectLendingServiceSupport.ApplyRestructuringHaircut(ToServicingState(stored), appliedHaircut);
+
+            if (newTermsVersion is not null)
+                stored.TermsVersions.Add(newTermsVersion);
 
             stored.Status = LoanStatus.Workout;
-            stored.Servicing = stored.Servicing with { Status = LoanStatus.Workout };
-            AppendEvent(stored, "LoanRestructured", request.EffectiveDate, request, metadata);
-            AppendRevision(stored, "Restructuring", request.EffectiveDate, request.Reason);
+            stored.Servicing = stored.Servicing with
+            {
+                Status = LoanStatus.Workout,
+                Balances = updatedServicing.Balances,
+                DrawdownLots = updatedServicing.DrawdownLots.ToList(),
+                ServicingRevision = servicingRevision.RevisionNumber,
+                RevisionHistory = new[] { servicingRevision }.Concat(stored.Servicing.RevisionHistory).ToList()
+            };
+            AppendEvent(stored, "loan.restructured", request.EffectiveDate, new
+            {
+                loanId,
+                request.RestructuringType,
+                request.Reason,
+                request.EffectiveDate,
+                request.NewTerms,
+                HaircutAmount = appliedHaircut,
+                PrincipalHaircut = appliedHaircut,
+                AppliedPrincipalHaircut = appliedHaircut,
+                NewTermsVersion = newTermsVersion,
+                ServicingRevision = servicingRevision
+            }, metadata);
             return Task.FromResult<LoanContractDetailDto?>(ToContractDetail(stored));
         }
     }
 
     public Task<LoanServicingStateDto?> AmortizeDiscountPremiumAsync(Guid loanId, AmortizeDiscountPremiumRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         lock (_gate)
         {
             if (!_loans.TryGetValue(loanId, out var stored))
                 return Task.FromResult<LoanServicingStateDto?>(null);
 
+            if (IsCommittedLifecycleReplay(stored, loanId, metadata, "DiscountPremiumAmortized", request))
+                return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
             var terms = stored.TermsVersions.OrderByDescending(v => v.VersionNumber).First().Terms;
             var remaining = (terms.MaturityDate.DayNumber - request.AccrualDate.DayNumber);
             if (remaining <= 0)
@@ -747,44 +808,61 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
             var premiumAmort = Meridian.FSharp.DirectLendingInterop.DirectLendingInterop.CalculateStraightLineAmortization(
                 stored.Servicing.UnamortizedPremium, remaining);
 
+            var discountBefore = stored.Servicing.UnamortizedDiscount;
+            var premiumBefore = stored.Servicing.UnamortizedPremium;
             stored.Servicing = stored.Servicing with
             {
                 UnamortizedDiscount = Math.Max(0m, stored.Servicing.UnamortizedDiscount - discountAmort),
                 UnamortizedPremium = Math.Max(0m, stored.Servicing.UnamortizedPremium - premiumAmort)
             };
 
-            AppendEvent(stored, "DiscountPremiumAmortized", request.AccrualDate, new { discountAmort, premiumAmort }, metadata);
             AppendRevision(stored, "DiscountPremiumAmortization", request.AccrualDate, $"Amortized discount={discountAmort:F4} premium={premiumAmort:F4}");
+            AppendEvent(stored, "DiscountPremiumAmortized", request.AccrualDate, new
+            {
+                request.AccrualDate,
+                discountAmort,
+                premiumAmort,
+                UnamortizedDiscountBefore = discountBefore,
+                UnamortizedDiscountAfter = stored.Servicing.UnamortizedDiscount,
+                UnamortizedPremiumBefore = premiumBefore,
+                UnamortizedPremiumAfter = stored.Servicing.UnamortizedPremium,
+                ServicingRevision = stored.Servicing.RevisionHistory[^1]
+            }, metadata);
             return Task.FromResult<LoanServicingStateDto?>(ToServicingState(stored));
+        }
+    }
+
+    // The test authority serializes claim changes with dispatch via the statement store's
+    // mutation gate. Check the loan and exact command again under the loan write lock.
+    private static void ValidateRemittance<T>(StoredLoan stored, DirectLendingCommandMetadataDto? metadata,
+        string eventType, T request)
+    {
+        if (metadata?.Remittance is not { } fence)
+            return;
+
+        var terms = stored.TermsVersions[^1];
+        if (fence.OwnerId == Guid.Empty || fence.AttemptId == Guid.Empty || fence.CommandId == Guid.Empty ||
+            fence.CommandId != metadata.CommandId || fence.LoanId != stored.LoanId || fence.EventType != eventType ||
+            fence.AggregateVersion != stored.AggregateVersion || fence.TermsVersion != terms.VersionNumber ||
+            fence.TermsHash != terms.TermsHash || fence.RequestHash != RemittanceFence.HashRequest(request) ||
+            stored.History.Any(e => e.CommandId == fence.CommandId))
+        {
+            throw new DirectLendingCommandException(new DirectLendingCommandError(
+                DirectLendingErrorCode.ConcurrencyConflict, "Servicing command no longer matches the admitted remittance."));
         }
     }
 
     private static void EnsureActive(StoredLoan stored)
     {
-        if (stored.Status != LoanStatus.Active)
-        {
-            throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Loan must be active before servicing actions can be applied."));
-        }
+        if (DirectLendingServiceSupport.EnsureActive(stored.Status) is { } error)
+            throw new DirectLendingCommandException(error);
     }
 
     private static void ApplyPaymentToLots(List<DrawdownLotDto> lots, decimal appliedAmount)
     {
-        var remaining = appliedAmount;
-        for (var i = 0; i < lots.Count && remaining > 0m; i++)
-        {
-            var lot = lots[i];
-            if (lot.RemainingPrincipal <= 0m)
-            {
-                continue;
-            }
-
-            var appliedToLot = Math.Min(remaining, lot.RemainingPrincipal);
-            lots[i] = lot with
-            {
-                RemainingPrincipal = lot.RemainingPrincipal - appliedToLot
-            };
-            remaining -= appliedToLot;
-        }
+        var updated = DirectLendingServiceSupport.ApplyPaymentToLots(lots, appliedAmount);
+        for (var i = 0; i < lots.Count; i++)
+            lots[i] = updated[i];
     }
 
     private static void AppendRevision(StoredLoan stored, string sourceType, DateOnly effectiveAsOf, string notes)
@@ -860,7 +938,11 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
             servicing.Collateral?.AsReadOnly(),
             servicing.UnamortizedDiscount,
             servicing.UnamortizedPremium,
-            servicing.IsPikToggled);
+            servicing.IsPikToggled,
+            servicing.PikInterestAccruedUnpaid,
+            servicing.LastPikCapitalizationDate,
+            servicing.RateResetHistory,
+            servicing.PikCapitalizations);
     }
 
     private static System.Nullable<decimal> ToNullable(decimal? value) =>
@@ -933,5 +1015,9 @@ public sealed partial class InMemoryDirectLendingService : INonProductionOnlySer
         List<CollateralDto>? Collateral = null,
         decimal UnamortizedDiscount = 0m,
         decimal UnamortizedPremium = 0m,
-        bool IsPikToggled = false);
+        bool IsPikToggled = false,
+        decimal PikInterestAccruedUnpaid = 0m,
+        DateOnly? LastPikCapitalizationDate = null,
+        IReadOnlyList<RateResetDto>? RateResetHistory = null,
+        IReadOnlyList<PikCapitalizationDto>? PikCapitalizations = null);
 }

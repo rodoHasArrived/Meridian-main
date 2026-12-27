@@ -30,6 +30,17 @@ public sealed record JournalEntryMetadata(
     IReadOnlyDictionary<string, string>? Tags = null,
     IReadOnlyList<JournalEvidenceReference>? EvidenceReferences = null)
 {
+    /// <summary>Immutable native preparer decision; never ordinary approval or independent review.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.AssetOperations.AssetAccountingPreparerAttestationDto? PreparerAttestation { get; init; }
+
+    /// <summary>
+    /// Versioned per-line record of which measured economic component each line posts. Absent on
+    /// journals that have no component lines and on every journal posted before the field existed.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JournalEconomicComponentLineage? EconomicComponentLineage { get; init; }
+
     public IReadOnlyList<JournalEvidenceReference> EvidenceReferences { get; init; } =
         EvidenceReferences ?? [];
 
@@ -38,17 +49,6 @@ public sealed record JournalEntryMetadata(
     /// </summary>
     public JournalEntryMetadata Normalize()
     {
-        IReadOnlyDictionary<string, string>? tags = null;
-        if (Tags is not null && Tags.Count > 0)
-        {
-            tags = new Dictionary<string, string>(
-                Tags.ToDictionary(
-                    pair => pair.Key.Trim(),
-                    pair => pair.Value.Trim(),
-                    StringComparer.OrdinalIgnoreCase),
-                StringComparer.OrdinalIgnoreCase);
-        }
-
         return this with
         {
             ActivityType = string.IsNullOrWhiteSpace(ActivityType) ? null : ActivityType.Trim(),
@@ -67,9 +67,7 @@ public sealed record JournalEntryMetadata(
             InvestorId = string.IsNullOrWhiteSpace(InvestorId) ? null : InvestorId.Trim(),
             PaymentIntentId = string.IsNullOrWhiteSpace(PaymentIntentId) ? null : PaymentIntentId.Trim(),
             SettlementReference = string.IsNullOrWhiteSpace(SettlementReference) ? null : SettlementReference.Trim(),
-            Tags = tags is null
-                ? null
-                : ReadOnlyCollectionHelpers.FreezeDictionary(tags, StringComparer.OrdinalIgnoreCase),
+            Tags = Tags is { Count: > 0 } ? JournalTags.Normalize(Tags) : null,
             EvidenceReferences = ReadOnlyCollectionHelpers.FreezeList(
                 EvidenceReferences.Select(static item => item.Normalize())),
         };

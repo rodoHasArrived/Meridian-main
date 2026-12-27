@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Execution.Sdk;
 
@@ -15,7 +16,7 @@ namespace Meridian.FinancialOperations.Reconciliation.Connectors.Alpaca;
 /// and re-imports of retained snapshots all share one parse path. Degrades to file-only
 /// when no Alpaca gateway is registered in the host.
 /// </summary>
-public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnector
+public sealed partial class AlpacaActivityStatementConnector : IFetchingStatementConnector
 {
     public const string ConnectorId = "alpaca-activity";
     private const string ProviderId = "alpaca";
@@ -61,6 +62,19 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
         {
             MaxDepth = _jsonDepthCeiling
         };
+        // An imported file may omit a numeric member without supplying a gap flag. Require
+        // explicit headline amounts here so a missing JSON property cannot become a reported zero.
+        snapshotOptions.TypeInfoResolver = AlpacaStatementSnapshotJsonContext.Default.WithAddedModifier(static typeInfo =>
+        {
+            AlpacaMaterializationBudget.Attach(typeInfo);
+            if (typeInfo.Type != typeof(BrokerageBalanceSnapshotDto) && typeInfo.Type != typeof(BrokerageAccountSnapshotDto))
+                return;
+            foreach (var property in typeInfo.Properties)
+            {
+                if (property.Name is "cash" or "equity" or "buyingPower" or "currency")
+                    property.IsRequired = true;
+            }
+        });
         _snapshotTypeInfo = (JsonTypeInfo<AlpacaStatementSnapshot>)snapshotOptions.GetTypeInfo(
             typeof(AlpacaStatementSnapshot));
         _activitySync = activitySyncs.FirstOrDefault(static sync =>
@@ -79,18 +93,42 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
 
     public StatementConnectorDescriptor Descriptor { get; }
 
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Structure : StatementDocumentMatch.None;
+
     public bool CanHandle(StatementSourceDocument document)
     {
-        var extension = Path.GetExtension(document.FileName);
-        if (!string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase))
+        // Only a root provider identifier is evidence. Notes or nested activity
+        // rows can mention other providers. The full parser still enforces all limits.
+        var prefix = document.Content.Span;
+        var reader = new Utf8JsonReader(prefix[..Math.Min(4096, prefix.Length)], isFinalBlock: false, state: default);
+        try
         {
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+                return false;
+            while (reader.Read())
+            {
+                if (IsProviderProperty(ref reader))
+                    return reader.Read() && reader.TokenType == JsonTokenType.String
+                        && string.Equals(reader.GetString(), ProviderId, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // An incomplete or malformed UTF-8 discriminator provides no evidence.
             return false;
         }
+        return false;
+    }
 
-        var span = document.Content.Span;
-        var head = Encoding.UTF8.GetString(span.Length > 1024 ? span[..1024] : span);
-        return head.Contains("\"providerId\"", StringComparison.OrdinalIgnoreCase)
-            && head.Contains(ProviderId, StringComparison.OrdinalIgnoreCase);
+    private static bool IsProviderProperty(ref Utf8JsonReader reader)
+    {
+        // Each of the ten characters can be encoded as a six-byte JSON escape.
+        if (reader.CurrentDepth != 1 || reader.TokenType != JsonTokenType.PropertyName || reader.ValueSpan.Length > 60)
+            return false;
+        Span<char> name = stackalloc char[60];
+        var count = reader.CopyString(name);
+        return name[..count].Equals("providerId", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<StatementSourceDocument> FetchAsync(StatementFetchRequest request, CancellationToken ct = default)
@@ -181,11 +219,29 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
         AlpacaStatementSnapshot? snapshot = null;
         try
         {
-            snapshot = JsonSerializer.Deserialize(document.Content.Span, _snapshotTypeInfo);
+            snapshot = new AlpacaMaterializationBudget(_limits.MaxDocumentEntries)
+                .Deserialize(document.Content.Span, _snapshotTypeInfo);
+        }
+        catch (AlpacaMaterializationBudget.ExceededException)
+        {
+            issues.Add(_limits.TooManyEntries());
+            return Task.FromResult(EmptyResult(document.MappingProfileId, issues));
         }
         catch (JsonException ex)
         {
             issues.Add(StatementParseIssue.Error("INVALID_SNAPSHOT", $"The file is not a valid Alpaca statement snapshot: {ex.Message}"));
+        }
+
+        // JSON null can stand where the contract requires an object; mapping would dereference it.
+        if (snapshot is { Portfolio: { Account: null } }
+            || HasNull(snapshot?.Activity?.Activities) || HasNull(snapshot?.Activity?.Fills)
+            || HasNull(snapshot?.Activity?.CashTransactions) || HasNull(snapshot?.Activity?.CorporateActions)
+            || HasNull(snapshot?.Portfolio?.Positions) || HasNull(snapshot?.Portfolio?.TaxLots)
+            || HasNull(snapshot?.Portfolio?.BorrowPositions)
+            || HasNull(snapshot?.Activity?.CashTransactions?.Select(static row => row.TransactionType))
+            || HasNull(snapshot?.Activity?.CorporateActions?.Select(static row => row.EventType)))
+        {
+            snapshot = null;
         }
 
         if (snapshot is null)
@@ -195,6 +251,17 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
                 issues.Add(StatementParseIssue.Error("INVALID_SNAPSHOT", "The file is not a valid Alpaca statement snapshot."));
             }
 
+            return Task.FromResult(EmptyResult(document.MappingProfileId, issues));
+        }
+
+        if (!string.Equals(snapshot.ProviderId, ProviderId, StringComparison.OrdinalIgnoreCase)
+            || snapshot.Activity is { ProviderId: { Length: > 0 } activityProvider }
+                && !string.Equals(activityProvider, ProviderId, StringComparison.OrdinalIgnoreCase)
+            || snapshot.Portfolio?.Account.ProviderId is { Length: > 0 } portfolioProvider
+                && !string.Equals(portfolioProvider, ProviderId, StringComparison.OrdinalIgnoreCase))
+        {
+            issues.Add(StatementParseIssue.Error("ALPACA_PROVIDER_MISMATCH",
+                "The statement snapshot must identify Alpaca as its provider."));
             return Task.FromResult(EmptyResult(document.MappingProfileId, issues));
         }
 
@@ -218,7 +285,9 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
         // IsComplete is independent of the issue list and defaults to false, so an incomplete or older
         // snapshot that lists no issues is still not complete portfolio evidence.
         if (snapshot.Portfolio is { } portfolio
-            && (!portfolio.IsComplete || portfolio.CompletenessIssues is { Count: > 0 }))
+            && (!portfolio.IsComplete || portfolio.CompletenessIssues is { Count: > 0 }
+                || portfolio.Balance is not { Gaps: BrokerageBalanceGaps.None, ReportedCash: not null }
+                || portfolio.AccountSnapshot is { Gaps: not BrokerageBalanceGaps.None } or { ReportedCurrency: null }))
         {
             issues.Add(StatementParseIssue.Error(
                 "INCOMPLETE_PORTFOLIO", "The Alpaca portfolio reports incomplete financial evidence; refresh it before importing."));
@@ -227,6 +296,8 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
 
         return ParseSnapshotAsync(document, snapshot, issues, ct);
     }
+
+    private static bool HasNull<T>(IEnumerable<T>? rows) where T : class => rows?.Any(static row => row is null) == true;
 
     private async Task<StatementParseResult> ParseSnapshotAsync(
         StatementSourceDocument document,
@@ -333,7 +404,15 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
                         "Supplied commission requires an invariant decimal without grouping separators."));
                     return EmptyResult(profileId, issues);
                 }
-                if (!TryRetain(MapRichActivity(account, activity, accountCurrency)))
+                var multiplier = 1m;
+                if (NeedsDerivedCash(activity)
+                    && !TryResolveContractMultiplier(activity.Symbol, snapshot.Portfolio?.Positions, out multiplier))
+                {
+                    issues.Add(OptionMultiplierUnresolved(activity.Symbol, rowNumber));
+                    return EmptyResult(profileId, issues);
+                }
+
+                if (!TryRetain(MapRichActivity(account, activity, accountCurrency, multiplier)))
                 {
                     return EmptyResult(profileId, issues);
                 }
@@ -352,6 +431,12 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
                         "Trade fills require explicit quantity and price evidence."));
                     return EmptyResult(profileId, issues);
                 }
+                if (!TryResolveContractMultiplier(fill.Symbol, snapshot.Portfolio?.Positions, out var multiplier))
+                {
+                    issues.Add(OptionMultiplierUnresolved(fill.Symbol, rowNumber));
+                    return EmptyResult(profileId, issues);
+                }
+
                 var signedQuantity = fill.Side == OrderSide.Sell ? -Math.Abs(fill.Quantity) : Math.Abs(fill.Quantity);
                 if (!TryRetain(new StatementCanonicalRecord(
                     StatementRecordKind.Transaction,
@@ -359,7 +444,7 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
                     fill.Symbol,
                     signedQuantity,
                     fill.Price,
-                    -signedQuantity * fill.Price,
+                    -signedQuantity * fill.Price * multiplier,
                     "trade",
                     DateOnly.FromDateTime(fill.FilledAt.UtcDateTime),
                     Currency: accountCurrency,
@@ -511,13 +596,19 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
             ActivityCursors: activityCursors,
             TaxLots: taxLots,
             BorrowPositions: borrowPositions)
-        { ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile) };
+        {
+            ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile),
+            ReportedStart = snapshot.Activity?.Coverage?.FromInclusive is { } start ? DateOnly.FromDateTime(start.UtcDateTime) : null,
+            ReportedEnd = snapshot.Activity?.Coverage?.UntilExclusive is { } end && end > DateTimeOffset.MinValue
+                ? DateOnly.FromDateTime(end.UtcDateTime.AddTicks(-1)) : null
+        };
     }
 
     private static StatementCanonicalRecord MapRichActivity(
         string account,
         BrokerageActivityEventDto activity,
-        string? accountCurrency)
+        string? accountCurrency,
+        decimal contractMultiplier)
     {
         string? currency = activity.Currency;
         if (string.IsNullOrWhiteSpace(currency)
@@ -536,13 +627,9 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
         var quantity = activity.Quantity ?? 0m;
         var price = activity.Price ?? 0m;
         var cashAmount = activity.NetAmount;
-        if (kind == StatementRecordKind.Transaction &&
-            activity.Category == BrokerageActivityCategory.Trade &&
-            cashAmount == 0m &&
-            activity.Quantity.HasValue &&
-            activity.Price.HasValue)
+        if (NeedsDerivedCash(activity))
         {
-            cashAmount = -quantity * price;
+            cashAmount = -quantity * price * contractMultiplier;
         }
 
         decimal? commission = null;
@@ -572,6 +659,64 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
             OrderId: activity.OrderId,
             Description: activity.Description);
     }
+
+    /// <summary>Alpaca fills report quantity and price but no net amount, so cash is derived from them.</summary>
+    private static bool NeedsDerivedCash(BrokerageActivityEventDto activity)
+        => activity.Category == BrokerageActivityCategory.Trade
+            && activity.NetAmount == 0m
+            && activity.Quantity.HasValue
+            && activity.Price.HasValue;
+
+    /// <summary>
+    /// Finds how many underlying units one traded unit represents. An option premium is quoted per
+    /// underlying share, so 10 contracts at 5.25 move 5,250 of cash, not 52.50.
+    /// </summary>
+    /// <remarks>
+    /// The value the broker states for a holding in the same contract is preferred. Otherwise a root
+    /// made only of letters is a standard contract of 100. An adjusted contract, whose root ends in a
+    /// digit, can have another deliverable; it stays unresolved rather than being assumed standard.
+    /// </remarks>
+    private static bool TryResolveContractMultiplier(
+        string? symbol,
+        IReadOnlyList<BrokeragePositionSnapshotDto>? positions,
+        out decimal multiplier)
+    {
+        multiplier = 1m;
+        if (string.IsNullOrWhiteSpace(symbol) || OptionSymbolPattern().Match(symbol.Trim()) is not { Success: true } option)
+        {
+            return true;
+        }
+
+        var holding = positions?.FirstOrDefault(position =>
+            string.Equals(position.Symbol?.Trim(), symbol.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (holding is not null && holding.Quantity * holding.MarketPrice is not 0m and var quoted)
+        {
+            var implied = decimal.Round(holding.MarketValue / quoted, 0);
+            // A mark rounded to cents must still single out one multiplier: at 0.01, any whole-cent
+            // value is an exact multiple and proves nothing.
+            if (implied > 0m
+                && 0.005m * implied < 0.5m * Math.Abs(holding.MarketPrice)
+                && Math.Abs(holding.MarketValue - quoted * implied) <= 0.01m)
+            {
+                multiplier = implied;
+                return true;
+            }
+        }
+
+        multiplier = 100m;
+        return !char.IsAsciiDigit(option.Groups["root"].ValueSpan[^1]);
+    }
+
+    private static StatementParseIssue OptionMultiplierUnresolved(string? symbol, int rowNumber)
+        => StatementParseIssue.Error(
+            "ALPACA_OPTION_MULTIPLIER_UNRESOLVED",
+            $"Option fill '{symbol}' has no net amount and its contract multiplier cannot be established. Import a snapshot that includes the position, or supply the net amount.",
+            rowNumber,
+            "CashAmount");
+
+    /// <summary>OCC option symbol: root, yyMMdd expiration, call or put, and an eight-digit strike.</summary>
+    [GeneratedRegex(@"^(?<root>[A-Z]{1,5}[0-9]?)\s*[0-9]{6}[CP][0-9]{8}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OptionSymbolPattern();
 
     private static string ResolveActivity(
         string sourceType,
@@ -649,7 +794,7 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
             content,
             new JsonReaderOptions { MaxDepth = _jsonDepthCeiling });
         var tokens = 0;
-        var objects = 0;
+        var hasProvider = false;
 
         try
         {
@@ -660,38 +805,25 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
                     return _limits.TooManyNodes();
                 }
 
-                // An UPPER bound, not an exact count. One JSON object is at most one materialized
-                // object once Deserialize runs, but unknown properties are skipped by the deserializer,
-                // so objects underneath them are charged here and never allocated. The conservatism is
-                // structural rather than sloppy - a pre-scan must refuse before the allocation it
-                // prevents, so it can only bound what the payload contains, not what the deserializer
-                // decides to keep. It is still a prediction, and this comment used to claim it counted
-                // "exactly what the deserializer will allocate", which was not true.
-                //
-                // It also cannot fire at the default limits. Every object costs at least two tokens, so
-                // MaxParseNodes (500,000) is reached at roughly 250,000 objects, well before
-                // MaxDocumentEntries (500,000) - which means the compact-array case below is caught by
-                // the token budget, not by this one. This is an operator knob for deployments wanting a
-                // materialization ceiling stricter than the traversal budget, and only bites when set
-                // below about half of MaxParseNodes.
-                //
-                // Deliberately MaxDocumentEntries and not MaxRecords. MaxRecords bounds retained rows,
-                // and rows and materialized objects are different counts in both directions here: three
-                // rich activities retain six rows, while corporate actions with no Amount retain their
-                // events and no records at all. Deriving an allocation ceiling from the record allowance
-                // is the mistake that produced every false refusal on this branch. This is the same
-                // budget, and the same code, OfxDocumentParser uses for the identical shape - one
-                // materialized object per array element, built before anything is mapped.
-                if (reader.TokenType == JsonTokenType.StartObject && ++objects > _limits.MaxDocumentEntries)
+                if (IsProviderProperty(ref reader))
                 {
-                    return _limits.TooManyEntries();
+                    if (hasProvider)
+                        return StatementParseIssue.Error("ALPACA_PROVIDER_DUPLICATE",
+                            "A statement snapshot must identify its provider exactly once.");
+                    hasProvider = true;
                 }
 
+                // Object count is not predicted here. AlpacaMaterializationBudget charges each object as
+                // the deserializer builds it, so objects under skipped unknown properties cost nothing.
                 if (reader.CurrentDepth > _limits.MaxNestingDepth)
                 {
                     return _limits.NestingTooDeep();
                 }
             }
+        }
+        catch (InvalidOperationException)
+        {
+            return StatementParseIssue.Error("INVALID_SNAPSHOT", "The snapshot has an invalid JSON property name.");
         }
         catch (JsonException)
         {

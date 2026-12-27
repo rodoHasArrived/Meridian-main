@@ -1,10 +1,11 @@
 using System.Globalization;
 using Meridian.Contracts.Tenancy;
+using Meridian.Strategies.Services;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.PortfolioRecords.Accounts;
-using Meridian.Ui.Shared.Contracts.Reconciliation;
+using Meridian.Contracts.Reconciliation;
 using WorkstationStatementMatchTier = Meridian.Contracts.Workstation.StatementMatchTier;
 
 namespace Meridian.Ui.Shared.Services;
@@ -17,16 +18,19 @@ public class ReconciliationApiService : IReconciliationApiService
     private readonly IStatementRunWorkflowService _statementRunWorkflowService;
     private readonly IAccountQueryService? _accounts;
     private readonly IFundProfileTenancyRegistry? _tenancy;
+    private readonly IReconciliationBreakQueueRepository? _queue;
 
     public ReconciliationApiService(
         IStatementRunWorkflowService statementRunWorkflowService,
         IAccountQueryService? accounts = null,
-        IFundProfileTenancyRegistry? tenancy = null)
+        IFundProfileTenancyRegistry? tenancy = null,
+        IReconciliationBreakQueueRepository? queue = null)
     {
         _statementRunWorkflowService = statementRunWorkflowService
             ?? throw new ArgumentNullException(nameof(statementRunWorkflowService));
         _accounts = accounts;
         _tenancy = tenancy;
+        _queue = queue;
     }
 
     public async Task<IReadOnlyList<StatementImportSummaryDto>> ListImportsAsync(
@@ -60,9 +64,78 @@ public class ReconciliationApiService : IReconciliationApiService
             .GroupBy(static item => string.IsNullOrWhiteSpace(item.RunId) ? item.ImportId : item.RunId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(static group => group.Key, static group => group.Count(), StringComparer.OrdinalIgnoreCase);
 
-        return imports
-            .Select(import => ToSummary(import, openBreakCounts))
-            .ToList();
+        var summaries = new List<StatementRunSummaryDto>(imports.Count);
+        foreach (var import in imports)
+        {
+            var summary = ToSummary(import, openBreakCounts);
+            if (import.AccountingScope is not null &&
+                await _statementRunWorkflowService.GetBankReviewAsync(import, ct).ConfigureAwait(false) is { } bank)
+            {
+                summary = summary with
+                {
+                    BankReview = bank,
+                    PositionMatches = 0,
+                    CashMatches = bank.CashMatches,
+                    TransactionMatches = bank.MatchedMovements,
+                    Status = bank.Current ? summary.Status : StatementRunStatus.ReviewRequired,
+                    CompletedAtUtc = bank.Current ? summary.CompletedAtUtc : null
+                };
+            }
+            summaries.Add(summary);
+        }
+        return summaries;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Counts each run's statement rows and the rows the matcher accepted on its own, from the run's retained
+    /// match evidence. Runs without retained evidence are left out and counted as unavailable, rather than guessed.
+    /// </remarks>
+    public async Task<ReconciliationAutoMatchMeasureDto?> MeasureAutoMatchAsync(
+        ReconciliationBreakQueueScope accessScope,
+        string? fundProfileId = null,
+        Guid? ledgerBookId = null,
+        CancellationToken ct = default)
+    {
+        var imports = await ListAuthorizedImportsAsync(accessScope, ct).ConfigureAwait(false);
+        var runs = 0;
+        var rows = 0;
+        var automatic = 0;
+        var unavailable = 0;
+        foreach (var import in imports)
+        {
+            if (!string.IsNullOrWhiteSpace(fundProfileId)
+                && !string.Equals(import.AccountingScope?.FundProfileId, fundProfileId.Trim(), StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (ledgerBookId is { } book && import.AccountingScope?.LedgerBookId != book)
+                continue;
+            if (import.NormalizedRowCount <= 0)
+                continue;
+            StatementRunWorkflowResult? result;
+            try
+            {
+                result = await _statementRunWorkflowService.GetAsync(import.ImportId, ct).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException
+                or System.Text.Json.JsonException or UnauthorizedAccessException)
+            {
+                // One run whose retained files are missing or fail verification is left out of the
+                // measurement and counted, rather than making the whole calibration summary fail.
+                unavailable++;
+                continue;
+            }
+            if (result?.AutoMatchedStatementCount is not { } matched)
+            {
+                // Runs retained before per-match evidence was kept cannot say how many rows matched.
+                unavailable++;
+                continue;
+            }
+            runs++;
+            rows += import.NormalizedRowCount;
+            automatic += Math.Min(matched, import.NormalizedRowCount);
+        }
+
+        return new ReconciliationAutoMatchMeasureDto(runs, rows, automatic) { UnavailableRunCount = unavailable };
     }
 
     public async Task<StatementRunDto?> CreateStatementRunAsync(
@@ -76,6 +149,13 @@ public class ReconciliationApiService : IReconciliationApiService
         if (!await IsAuthorizedFundAccountAsync(request.FundAccountId, accessScope, ct).ConfigureAwait(false))
         {
             return null;
+        }
+
+        // Without a scope the ledger population is read by date across every book in the store.
+        if (request.ResolvedAccountingScope is null)
+        {
+            throw new InvalidOperationException(
+                "A statement run requires an accounting scope resolved by the statement intake authority.");
         }
 
         var result = await _statementRunWorkflowService
@@ -92,8 +172,7 @@ public class ReconciliationApiService : IReconciliationApiService
         }
 
         var breakDtos = result.Breaks.Select(ToRunBreakDto).ToArray();
-        var status = breakDtos.Length == 0 ? StatementRunStatus.Completed : StatementRunStatus.ReviewRequired;
-        return ToRunDto(result.Import, breakDtos, status, request.Notes, result.Cases);
+        return ToRunDto(result, breakDtos, request.Notes, await ManualCountAsync(result, accessScope, ct).ConfigureAwait(false));
     }
 
     public async Task<bool> OwnsStatementRunAsync(
@@ -130,8 +209,13 @@ public class ReconciliationApiService : IReconciliationApiService
         CancellationToken ct = default)
     {
         var result = await GetAuthorizedRunAsync(runId, accessScope, ct).ConfigureAwait(false);
-        if (result is null
-            || !Guid.TryParse(result.Import.FundAccountId, out var fundAccountId)
+        return result is null ? null : await AuthorizeRunAccountingScopeAsync(result, accessScope, ct).ConfigureAwait(false);
+    }
+
+    private async Task<StatementReconciliationRunAuthorization?> AuthorizeRunAccountingScopeAsync(
+        StatementRunWorkflowResult result, ReconciliationBreakQueueScope accessScope, CancellationToken ct)
+    {
+        if (!Guid.TryParse(result.Import.FundAccountId, out var fundAccountId)
             || fundAccountId == Guid.Empty
             || result.Import.AccountingScope is null
             || result.Import.StatementPeriodStart == default
@@ -182,14 +266,10 @@ public class ReconciliationApiService : IReconciliationApiService
         }
 
         var breaks = result.Breaks.Select(ToRunBreakDto).ToArray();
-        var cases = result.Cases;
         return ToRunDto(
-            result.Import,
+            result,
             breaks,
-            breaks.Any(static item => string.Equals(item.Status, "Open", StringComparison.OrdinalIgnoreCase))
-                ? StatementRunStatus.ReviewRequired
-                : StatementRunStatus.Completed,
-            cases: cases);
+            manualCount: await ManualCountAsync(result, accessScope, ct).ConfigureAwait(false));
     }
 
     public async Task<StatementRunValidationDto?> GetStatementRunValidationAsync(
@@ -223,17 +303,18 @@ public class ReconciliationApiService : IReconciliationApiService
     {
         ArgumentNullException.ThrowIfNull(request);
         var result = await GetAuthorizedRunAsync(runId, accessScope, ct).ConfigureAwait(false);
-        if (result is null)
+        if (result is null || await AuthorizeRunAccountingScopeAsync(result, accessScope, ct).ConfigureAwait(false) is null)
         {
             return null;
         }
 
+        var preview = await _statementRunWorkflowService.PreviewMatchingAsync(result, ct).ConfigureAwait(false);
         var breaks = result.Breaks.Select(ToRunBreakDto).ToArray();
         return ToRunDto(
-            result.Import,
+            result,
             breaks,
-            breaks.Length == 0 ? StatementRunStatus.Completed : StatementRunStatus.ReviewRequired,
-            cases: result.Cases);
+            manualCount: await ManualCountAsync(result, accessScope, ct).ConfigureAwait(false)) with
+        { MatchingPreview = preview };
     }
 
     public async Task<IReadOnlyList<StatementRunExceptionDto>> ListOpenExceptionsAsync(
@@ -291,9 +372,20 @@ public class ReconciliationApiService : IReconciliationApiService
                     .First(),
                 StringComparer.OrdinalIgnoreCase);
 
-        return breaks
-            .Select(item => ToStatementBreakDto(item, casesByBreakId))
-            .ToList();
+        var evidence = new Dictionary<(string, string), BankActivityMatchEvidence>();
+        if (_queue is not null && breaks.Length > 0)
+        {
+            var items = await _queue.GetAllAsync(accessScope, ct: ct).ConfigureAwait(false);
+            foreach (var item in items)
+            {
+                if (item.SourceType == "statement" && item.SourceImportId is { } import && authorizedIds.Contains(import) &&
+                    item.SourceBreakId is { } id && item.StatementEvidence is { } proof && proof.RunId == import &&
+                    proof.Match.BankActivity is { } bank && !evidence.TryAdd((import, id), bank))
+                    throw new InvalidDataException("Conflicting bank evidence exists for a retained break.");
+            }
+        }
+        return breaks.Select(item => WithBankEvidence(ToStatementBreakDto(item, casesByBreakId),
+            evidence.GetValueOrDefault((item.ImportId, item.BreakId)))).ToList();
     }
 
     public async Task<IReadOnlyList<ReconciliationCaseSummaryDto>> ListOpenCasesAsync(
@@ -665,14 +757,33 @@ public class ReconciliationApiService : IReconciliationApiService
         IReadOnlyDictionary<string, int> openBreakCounts)
         => openBreakCounts.TryGetValue(import.ImportId, out var runCount) ? runCount : 0;
 
-    private static StatementRunDto ToRunDto(
-        CanonicalStatementImport import,
-        IReadOnlyList<StatementRunBreakDto> breaks,
-        StatementRunStatus status,
-        string? notes = null,
-        IReadOnlyList<ReconciliationCase>? cases = null)
+    private async Task<int> ManualCountAsync(StatementRunWorkflowResult result,
+        ReconciliationBreakQueueScope scope, CancellationToken ct)
     {
-        var casesByBreakId = (cases ?? [])
+        if (_queue is null || result.MatchArtifactSha256 is null)
+            return 0;
+        var rows = await _queue.GetAllAsync(scope, ct: ct).ConfigureAwait(false);
+        var completed = rows.Where(item => item.ManualMatchGroup is not null && StatementManualMatching.BelongsToRun(item, result)
+            && (item.LifecycleState is ReconciliationCaseLifecycleState.Resolved or ReconciliationCaseLifecycleState.SignedOff)
+            && !StatementCaseworkHandoffObligation.HasPending(item))
+            .ToDictionary(item => item.BreakId, item => item.ManualMatchGroup!);
+        return completed.Values.DistinctBy(group => group.MatchGroupId)
+            .Where(group => group.Members.All(member => completed.GetValueOrDefault(member.BreakId)?.MatchGroupId == group.MatchGroupId))
+            .Sum(group => group.Members.Count(row => row.IsStatement));
+    }
+
+    private static StatementRunDto ToRunDto(
+        StatementRunWorkflowResult result,
+        IReadOnlyList<StatementRunBreakDto> breaks,
+        string? notes = null,
+        int manualCount = 0)
+    {
+        var import = result.Import;
+        var reviewCount = breaks.Count(item => ReconciliationBreakQueueProjection.IsOpenStatementBreak(item.Status));
+        var status = reviewCount == 0 && result.BankActivityCurrent != false
+            ? StatementRunStatus.Completed : StatementRunStatus.ReviewRequired;
+        var automatic = result.AutoMatchedStatementCount ?? Math.Max(0, import.NormalizedRowCount - breaks.Count - manualCount);
+        var casesByBreakId = result.Cases
             .SelectMany(static reconciliationCase => ResolveCaseBreakIds(reconciliationCase)
                 .Select(breakId => new KeyValuePair<string, ReconciliationCase>(breakId, reconciliationCase)))
             .GroupBy(static item => item.Key, StringComparer.OrdinalIgnoreCase)
@@ -706,8 +817,8 @@ public class ReconciliationApiService : IReconciliationApiService
             SourceFileHash: import.SourceFileHash,
             MappingProfileId: import.MappingProfileId,
             MappingProfileVersion: null,
-            ToleranceProfileId: import.ToleranceProfileId,
-            ToleranceProfileVersion: null,
+            ToleranceProfileId: result.ExecutedTolerancePolicy?.ProfileId ?? import.ToleranceProfileId,
+            ToleranceProfileVersion: result.ExecutedTolerancePolicy?.Version,
             ImportedBy: import.ImportedBy,
             ImportedAtUtc: import.ImportedAtUtc,
             ValidationIssues: [],
@@ -716,20 +827,29 @@ public class ReconciliationApiService : IReconciliationApiService
             Transactions: [],
             MatchSummary: new StatementMatchSummaryDto(
                 StatementItemCount: import.NormalizedRowCount,
-                MatchedItemCount: Math.Max(0, import.NormalizedRowCount - breaks.Count),
-                AutoMatchedItemCount: Math.Max(0, import.NormalizedRowCount - breaks.Count),
-                ManualMatchedItemCount: 0,
-                ReviewRequiredItemCount: breaks.Count,
+                MatchedItemCount: automatic + manualCount,
+                AutoMatchedItemCount: automatic,
+                ManualMatchedItemCount: manualCount,
+                ReviewRequiredItemCount: reviewCount,
                 BreakCount: breaks.Count,
                 PositionBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.PositionMarketValueMismatch or StatementBreakType.PositionQuantityMismatch),
                 CashBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.CashBalanceMismatch),
-                TransactionBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.TransactionAmountMismatch)),
-            Breaks: breaks.Select(item => ToStatementBreakDto(item, casesByBreakId)).ToList(),
-            Cases: cases?.Select(ToStatementCaseDto).ToList() ?? [],
+                TransactionBreakCount: breaks.Count(static item => item.BreakType is StatementBreakType.TransactionAmountMismatch))
+            {
+                ToleranceAbsorbedCount = result.ToleranceAbsorbed?.Count,
+                ToleranceAbsorbedTotal = result.ToleranceAbsorbed?.Total,
+                ToleranceAbsorbedLargest = result.ToleranceAbsorbed?.Largest,
+                ToleranceAbsorbedCurrency = result.ToleranceAbsorbed?.Currency,
+                ToleranceAbsorbedByCurrency = result.ToleranceAbsorbed?.ByCurrency
+            },
+            Breaks: breaks.Select(item => WithBankEvidence(ToStatementBreakDto(item, casesByBreakId),
+                result.CaseMatchEvidence?.GetValueOrDefault(item.BreakId)?.BankActivity)).ToList(),
+            Cases: result.Cases.Select(ToStatementCaseDto).ToList(),
             ImportId: import.ImportId,
-            FundProfileId: import.FundAccountId,
+            FundProfileId: import.AccountingScope?.FundProfileId,
             FundAccountId: Guid.TryParse(import.FundAccountId, out var accountId) ? accountId : null,
-            Notes: notes);
+            Notes: notes)
+        { BankReview = result.BankReview };
     }
 
     private static StatementRunRequest ToWorkflowRequest(StatementRunCreateDto request)
@@ -745,7 +865,12 @@ public class ReconciliationApiService : IReconciliationApiService
             request.MappingProfileId.Trim(),
             request.ToleranceProfileId.Trim(),
             request.ImportedBy.Trim(),
-            string.IsNullOrWhiteSpace(request.SourceFileHash) ? string.Empty : request.SourceFileHash.Trim());
+            string.IsNullOrWhiteSpace(request.SourceFileHash) ? string.Empty : request.SourceFileHash.Trim())
+        {
+            AccountingScope = request.ResolvedAccountingScope is { } scope
+                ? new StatementAccountingScope(scope.FundProfileId, scope.LedgerBookId, scope.AccountingPeriodId, scope.AsOfDate)
+                : null
+        };
 
     private static StatementRunBreakDto ToRunBreakDto(ReconciliationBreakRecord item)
         => new(
@@ -1025,8 +1150,23 @@ public class ReconciliationApiService : IReconciliationApiService
         }
     }
 
+    private static StatementBreakDto WithBankEvidence(StatementBreakDto dto, BankActivityMatchEvidence? bank)
+    {
+        if (bank is null)
+            return dto;
+        return dto with
+        {
+            BankActivity = bank,
+            MatchTier = WorkstationStatementMatchTier.Manual,
+            StatementAmount = bank.StatementTotal is null ? null : decimal.Parse(bank.StatementTotal, CultureInfo.InvariantCulture),
+            Currency = bank.Currency
+        };
+    }
+
     private static StatementBreakType MapBreakType(string breakCode)
     {
+        if (breakCode.StartsWith("BANK_", StringComparison.Ordinal))
+            return StatementBreakType.TransactionAmountMismatch;
         if (breakCode.Contains("cash", StringComparison.OrdinalIgnoreCase))
         {
             return StatementBreakType.CashBalanceMismatch;

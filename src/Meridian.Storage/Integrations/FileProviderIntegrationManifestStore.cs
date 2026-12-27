@@ -21,6 +21,7 @@ namespace Meridian.Storage.Integrations;
 /// </remarks>
 public sealed partial class FileProviderIntegrationManifestStore :
     IProviderIntegrationManifestStore,
+    IProviderIntegrationIdentityDecisionStore,
     IProviderIntegrationTenantManifestStoreFactory
 {
     private readonly string _rootPath;
@@ -61,6 +62,21 @@ public sealed partial class FileProviderIntegrationManifestStore :
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
         return ReadAsync(GetConnectionPath(connectionId), ProviderIntegrationContractsJsonContext.Default.ProviderConnectionDto, ct);
     }
+
+    public Task<IReadOnlyList<ProviderConnectionDto>> ListConnectionsAsync(CancellationToken ct = default)
+        => ListAsync(GetDirectory("connections"), ProviderIntegrationContractsJsonContext.Default.ProviderConnectionDto, ct);
+
+    public Task SaveConnectionLinkAsync(ManifestConnectionLinkDto link, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        ArgumentException.ThrowIfNullOrWhiteSpace(link.ConnectionId);
+        return WriteAsync(
+            Path.Combine(GetDirectory("connection-links"), $"{HashSegment(link.ConnectionId)}.json"),
+            link, ProviderIntegrationContractsJsonContext.Default.ManifestConnectionLinkDto, ct);
+    }
+
+    public Task<IReadOnlyList<ManifestConnectionLinkDto>> ListConnectionLinksAsync(CancellationToken ct = default)
+        => ListAsync(GetDirectory("connection-links"), ProviderIntegrationContractsJsonContext.Default.ManifestConnectionLinkDto, ct);
 
     public Task<RawIngestionPayloadDto?> GetRawPayloadAsync(string syncRunId, string payloadId, CancellationToken ct = default)
     {

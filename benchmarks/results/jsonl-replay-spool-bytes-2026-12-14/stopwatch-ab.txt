@@ -1,0 +1,56 @@
+== A per=5000 round=1
+ranked n=100000 ms=4968 allocMB=1084.0 digest=8C520B857BA09E06 ws=211MB
+unranked n=100000 ms=1656 allocMB=1080.8 digest=8C520B857BA09E06 ws=217MB
+ranked n=100000 ms=1366 allocMB=1080.8 digest=8C520B857BA09E06 ws=218MB
+unranked n=100000 ms=1390 allocMB=1080.8 digest=8C520B857BA09E06 ws=219MB
+ranked n=100000 ms=1400 allocMB=1080.8 digest=8C520B857BA09E06 ws=219MB
+peakWS=219MB gen0=41 gen1=21 gen2=1
+== A per=20000 round=1
+ranked n=400000 ms=8219 allocMB=4331.6 digest=47411A5C4373055E ws=223MB
+unranked n=400000 ms=5601 allocMB=4327.7 digest=47411A5C4373055E ws=219MB
+ranked n=400000 ms=5877 allocMB=4331.5 digest=47411A5C4373055E ws=222MB
+unranked n=400000 ms=5380 allocMB=4327.7 digest=47411A5C4373055E ws=223MB
+ranked n=400000 ms=5705 allocMB=4331.5 digest=47411A5C4373055E ws=222MB
+peakWS=376MB gen0=172 gen1=88 gen2=5
+== B per=5000 round=1
+ranked n=100000 ms=4333 allocMB=554.3 digest=8C520B857BA09E06 ws=211MB
+unranked n=100000 ms=1382 allocMB=549.8 digest=8C520B857BA09E06 ws=218MB
+ranked n=100000 ms=1225 allocMB=549.8 digest=8C520B857BA09E06 ws=219MB
+unranked n=100000 ms=1131 allocMB=549.8 digest=8C520B857BA09E06 ws=220MB
+ranked n=100000 ms=1162 allocMB=549.9 digest=8C520B857BA09E06 ws=220MB
+peakWS=221MB gen0=21 gen1=5 gen2=1
+== B per=20000 round=1
+ranked n=400000 ms=7678 allocMB=2202.9 digest=47411A5C4373055E ws=218MB
+unranked n=400000 ms=4705 allocMB=2198.4 digest=47411A5C4373055E ws=219MB
+ranked n=400000 ms=4726 allocMB=2198.4 digest=47411A5C4373055E ws=219MB
+unranked n=400000 ms=4436 allocMB=2198.5 digest=47411A5C4373055E ws=220MB
+ranked n=400000 ms=4760 allocMB=2198.3 digest=47411A5C4373055E ws=220MB
+peakWS=220MB gen0=84 gen1=34 gen2=1
+== A per=5000 round=2
+ranked n=100000 ms=5086 allocMB=1084.0 digest=8C520B857BA09E06 ws=211MB
+unranked n=100000 ms=1812 allocMB=1080.8 digest=8C520B857BA09E06 ws=218MB
+ranked n=100000 ms=1396 allocMB=1080.8 digest=8C520B857BA09E06 ws=219MB
+unranked n=100000 ms=1374 allocMB=1080.8 digest=8C520B857BA09E06 ws=219MB
+ranked n=100000 ms=1445 allocMB=1080.8 digest=8C520B857BA09E06 ws=219MB
+peakWS=219MB gen0=41 gen1=21 gen2=1
+== A per=20000 round=2
+ranked n=400000 ms=9316 allocMB=4334.6 digest=47411A5C4373055E ws=218MB
+unranked n=400000 ms=5891 allocMB=4327.7 digest=47411A5C4373055E ws=219MB
+ranked n=400000 ms=6129 allocMB=4331.5 digest=47411A5C4373055E ws=220MB
+unranked n=400000 ms=5672 allocMB=4327.7 digest=47411A5C4373055E ws=219MB
+ranked n=400000 ms=6052 allocMB=4331.5 digest=47411A5C4373055E ws=220MB
+peakWS=222MB gen0=167 gen1=79 gen2=2
+== B per=5000 round=2
+ranked n=100000 ms=4608 allocMB=554.3 digest=8C520B857BA09E06 ws=211MB
+unranked n=100000 ms=1480 allocMB=549.8 digest=8C520B857BA09E06 ws=220MB
+ranked n=100000 ms=1296 allocMB=549.9 digest=8C520B857BA09E06 ws=219MB
+unranked n=100000 ms=1256 allocMB=549.9 digest=8C520B857BA09E06 ws=220MB
+ranked n=100000 ms=1318 allocMB=549.8 digest=8C520B857BA09E06 ws=220MB
+peakWS=220MB gen0=21 gen1=5 gen2=1
+== B per=20000 round=2
+ranked n=400000 ms=7920 allocMB=2202.9 digest=47411A5C4373055E ws=219MB
+unranked n=400000 ms=5762 allocMB=2198.4 digest=47411A5C4373055E ws=220MB
+ranked n=400000 ms=5627 allocMB=2198.4 digest=47411A5C4373055E ws=221MB
+unranked n=400000 ms=5120 allocMB=2198.3 digest=47411A5C4373055E ws=220MB
+ranked n=400000 ms=5500 allocMB=2198.3 digest=47411A5C4373055E ws=220MB
+peakWS=222MB gen0=84 gen1=33 gen2=1

@@ -1,0 +1,133 @@
+{
+  "Scope": {
+    "ScopeId": "synthetic-book",
+    "Currency": "USD",
+    "EvidenceVersion": "fixture-v1",
+    "AsOf": "2026-01-01T00:00:00+00:00",
+    "LatestKnowledge": "2025-12-31T23:00:00+00:00",
+    "ValidThrough": "2026-01-01T01:00:00+00:00"
+  },
+  "Questions": [
+    {
+      "Id": "large-price-gap",
+      "ProbabilityA": 0.5,
+      "ActNetA": 2000,
+      "ActNetB": 1000,
+      "HoldNetA": 0,
+      "HoldNetB": 0,
+      "ResolutionCost": 50,
+      "DelayCost": 0
+    },
+    {
+      "Id": "near-trigger",
+      "ProbabilityA": 0.5,
+      "ActNetA": 900,
+      "ActNetB": -1100,
+      "HoldNetA": 0,
+      "HoldNetB": 0,
+      "ResolutionCost": 20,
+      "DelayCost": 10
+    }
+  ],
+  "Withdrawal": {
+    "Strategy": "hedge",
+    "OpeningCash": 10000,
+    "Full": [
+      {
+        "End": "2026-02-01",
+        "GrossPnl": 200,
+        "Financing": 20,
+        "TradingCost": 10,
+        "OtherCashMovement": 100,
+        "ReservedMargin": 2000,
+        "NetExposure": 200
+      },
+      {
+        "End": "2026-03-01",
+        "GrossPnl": -100,
+        "Financing": 20,
+        "TradingCost": 0,
+        "OtherCashMovement": 0,
+        "ReservedMargin": 2500,
+        "NetExposure": 300
+      }
+    ],
+    "Without": [
+      {
+        "End": "2026-02-01",
+        "GrossPnl": 400,
+        "Financing": 10,
+        "TradingCost": 40,
+        "OtherCashMovement": 100,
+        "ReservedMargin": 4000,
+        "NetExposure": 4000
+      },
+      {
+        "End": "2026-03-01",
+        "GrossPnl": -900,
+        "Financing": 10,
+        "TradingCost": 0,
+        "OtherCashMovement": 0,
+        "ReservedMargin": 5000,
+        "NetExposure": 5000
+      }
+    ]
+  },
+  "Short": {
+    "Id": "short",
+    "Shares": 1000,
+    "Mark": 100,
+    "Target": 94,
+    "Days": 90,
+    "Basis": 360,
+    "AnnualBorrowRate": 0.24,
+    "DividendPerShare": 1,
+    "IncrementalExitCost": 0
+  },
+  "Amendment": {
+    "Id": "cash-to-PIK",
+    "OpeningCash": 4000,
+    "CashFloor": 1000,
+    "OfferedUpfrontFee": 500,
+    "Steps": [
+      {
+        "End": "2026-02-01",
+        "ExistingCash": 5000,
+        "ProposedCash": 0,
+        "OtherNetCash": -5500,
+        "DiscountFactor": 0.99
+      },
+      {
+        "End": "2026-03-01",
+        "ExistingCash": 0,
+        "ProposedCash": 5200,
+        "OtherNetCash": 0,
+        "DiscountFactor": 0.98
+      }
+    ]
+  },
+  "Dependency": {
+    "AnnualBackupPrice": 300,
+    "CostPerUnfundedUnit": 0.1,
+    "States": [
+      {
+        "Id": "custody-delay",
+        "Probability": 0.04,
+        "Due": 100000,
+        "Available": 0,
+        "AvailableWithBackup": 90000,
+        "OtherLoss": 1000,
+        "OtherLossWithBackup": 0
+      },
+      {
+        "Id": "common-outage",
+        "Probability": 0.01,
+        "Due": 100000,
+        "Available": 0,
+        "AvailableWithBackup": 0,
+        "OtherLoss": 1000,
+        "OtherLossWithBackup": 1000
+      }
+    ]
+  }
+}

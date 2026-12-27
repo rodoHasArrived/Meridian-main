@@ -204,6 +204,11 @@ public sealed class FundLedgerReconciliationSectionViewModel : BindableBase
     private string _actionFeedbackText = string.Empty;
     private string _operatorText = "desktop-user";
     private string _noteText = string.Empty;
+    private IReadOnlyList<ReconciliationTaxonomyValue> _rootCauseOptions = [];
+    private IReadOnlyList<ReconciliationTaxonomyValue> _resolutionCodeOptions = [];
+    private string? _rootCauseCode;
+    private string? _resolutionCode;
+    private string _evidenceText = string.Empty;
     private string _detailTitle = "Select a break or run";
     private string _detailSubtitle = "Choose a break queue item or reconciliation run to load break detail.";
     private string _detailStatusText = "Awaiting selection";
@@ -257,6 +262,11 @@ public sealed class FundLedgerReconciliationSectionViewModel : BindableBase
     public string ActionFeedbackText { get => _actionFeedbackText; set => SetProperty(ref _actionFeedbackText, value); }
     public string OperatorText { get => _operatorText; set => SetProperty(ref _operatorText, value); }
     public string NoteText { get => _noteText; set => SetProperty(ref _noteText, value); }
+    public IReadOnlyList<ReconciliationTaxonomyValue> RootCauseOptions { get => _rootCauseOptions; set => SetProperty(ref _rootCauseOptions, value); }
+    public IReadOnlyList<ReconciliationTaxonomyValue> ResolutionCodeOptions { get => _resolutionCodeOptions; set => SetProperty(ref _resolutionCodeOptions, value); }
+    public string? RootCauseCode { get => _rootCauseCode; set => SetProperty(ref _rootCauseCode, value); }
+    public string? ResolutionCode { get => _resolutionCode; set => SetProperty(ref _resolutionCode, value); }
+    public string EvidenceText { get => _evidenceText; set => SetProperty(ref _evidenceText, value); }
     public string DetailTitle { get => _detailTitle; set => SetProperty(ref _detailTitle, value); }
     public string DetailSubtitle { get => _detailSubtitle; set => SetProperty(ref _detailSubtitle, value); }
     public string DetailStatusText { get => _detailStatusText; set => SetProperty(ref _detailStatusText, value); }

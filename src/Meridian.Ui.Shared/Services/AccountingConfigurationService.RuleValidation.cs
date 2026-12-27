@@ -6,6 +6,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Ledger;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
 using Meridian.Storage.Archival;
@@ -233,6 +234,34 @@ public sealed partial class AccountingConfigurationService
             rule.RuleId,
             "Correct the effective-dated rule window.");
 
+    internal const string SelfPromotionApprovalRefusal =
+        "An operator who authored or saved this rule version cannot approve its promotion; a different approver is required.";
+
+    private static bool IsRuleVersionMaker(AccountingRuleVersionDto version, string actor) =>
+        string.Equals(version.CreatedBy?.Trim(), actor.Trim(), StringComparison.OrdinalIgnoreCase)
+        || version.Contributors.Any(contributor => string.Equals(contributor.Trim(), actor.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The retained version a rule is currently at, or null when its history has none.</summary>
+    internal static AccountingRuleVersionDto? CurrentRuleVersion(PostingRuleDto rule)
+    {
+        var current = NormalizeOptional(rule.RuleVersion) ?? "v1";
+        return rule.Versions.LastOrDefault(item => string.Equals(item.Version, current, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The maker-checker rule for promotion approval, for <paramref name="actor"/>: the operators who
+    /// authored or saved the current version cannot approve it. A rule with no retained version
+    /// history cannot name its makers and stays approvable.
+    /// </summary>
+    public static RulePromotionApproverSeparationDto PromotionApproverSeparationFor(PostingRuleDto rule, string actor)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        var version = CurrentRuleVersion(rule);
+        return version is not null && IsRuleVersionMaker(version, actor)
+            ? new RulePromotionApproverSeparationDto(false, SelfPromotionApprovalRefusal, actor)
+            : new RulePromotionApproverSeparationDto(true, null, actor);
+    }
+
     private static PostingRuleDto ResetCarriedForwardPromotionApproval(PostingRuleDto? existingRule, PostingRuleDto incomingRule)
     {
         var existingApproval = existingRule?.PromotionApproval;
@@ -285,23 +314,42 @@ public sealed partial class AccountingConfigurationService
     {
         var versions = new List<AccountingRuleVersionDto>();
         versions.AddRange(existingRule?.Versions ?? []);
+        var author = RequireText(actor, nameof(actor));
         foreach (var version in incomingRule.Versions)
         {
             var index = versions.FindIndex(item => string.Equals(item.Version, version.Version, StringComparison.OrdinalIgnoreCase));
             if (index >= 0)
             {
-                versions[index] = version;
+                // Authorship is server-owned: a client may revise a version's summary or evidence,
+                // never who created or saved it, which is what promotion approval separates from.
+                var retained = versions[index];
+                versions[index] = version with
+                {
+                    CreatedBy = retained.CreatedBy,
+                    CreatedAtUtc = retained.CreatedAtUtc,
+                    Contributors = retained.Contributors
+                };
             }
             else
             {
-                versions.Add(version);
+                versions.Add(version with { CreatedBy = author, CreatedAtUtc = DateTimeOffset.UtcNow, Contributors = [] });
             }
         }
 
         var currentVersion = string.IsNullOrWhiteSpace(incomingRule.RuleVersion)
             ? "v1"
             : incomingRule.RuleVersion.Trim();
-        if (!versions.Any(item => string.Equals(item.Version, currentVersion, StringComparison.OrdinalIgnoreCase)))
+        var currentIndex = versions.FindIndex(item => string.Equals(item.Version, currentVersion, StringComparison.OrdinalIgnoreCase));
+        if (currentIndex >= 0)
+        {
+            // Saving the current version makes this operator one of its makers.
+            var current = versions[currentIndex];
+            if (!IsRuleVersionMaker(current, author))
+            {
+                versions[currentIndex] = current with { Contributors = [.. current.Contributors, author] };
+            }
+        }
+        else
         {
             var summary = existingRule is null
                 ? $"Created posting rule '{incomingRule.RuleId}' at version '{currentVersion}'."
@@ -309,7 +357,7 @@ public sealed partial class AccountingConfigurationService
             versions.Add(new AccountingRuleVersionDto(
                 currentVersion,
                 DateTimeOffset.UtcNow,
-                RequireText(actor, nameof(actor)),
+                author,
                 summary,
                 incomingRule.PromotionApproval,
                 NormalizeRuleEvidenceLinks(evidenceLinks)));
@@ -363,60 +411,19 @@ public sealed partial class AccountingConfigurationService
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-    private static bool MatchesScope(LedgerDimensionSetDto? ruleScope, LedgerDimensionSetDto? eventScope, string? counterpartyId)
-    {
-        if (ruleScope is null)
-        {
-            return true;
-        }
+    /// <summary>
+    /// Scope applicability is owned by <see cref="PostingRuleScope"/>, which evaluates every dimension
+    /// of <see cref="LedgerDimensionSetDto"/>; the event's book falls back to the dry run's ledger book
+    /// and its counterparty to the request's counterparty.
+    /// </summary>
+    private static IReadOnlyList<string> ScopeMismatches(
+        LedgerDimensionSetDto? ruleScope,
+        RuleDryRunRequestDto request,
+        Guid? workspaceLedgerBookId)
+        => PostingRuleScope.Mismatches(ruleScope, request.Dimensions, ScopeFallbacks(request, workspaceLedgerBookId));
 
-        return MatchesScopeValue(ruleScope.FundId, eventScope?.FundId) &&
-               MatchesScopeValue(ruleScope.EntityId, eventScope?.EntityId) &&
-               MatchesScopeValue(ruleScope.SleeveId, eventScope?.SleeveId) &&
-               MatchesScopeValue(ruleScope.StrategyId, eventScope?.StrategyId) &&
-               MatchesScopeValue(ruleScope.InvestorId, eventScope?.InvestorId) &&
-               MatchesScopeValue(ruleScope.CapitalAccountId, eventScope?.CapitalAccountId) &&
-               (!ruleScope.InstrumentId.HasValue || ruleScope.InstrumentId == eventScope?.InstrumentId) &&
-               (!ruleScope.PositionId.HasValue || ruleScope.PositionId == eventScope?.PositionId) &&
-               MatchesScopeValue(ruleScope.TaxLotId, eventScope?.TaxLotId) &&
-               MatchesScopeValue(ruleScope.CostCenterId, eventScope?.CostCenterId) &&
-               MatchesScopeValue(ruleScope.CounterpartyId, eventScope?.CounterpartyId ?? counterpartyId) &&
-               MatchesExternalGlScope(ruleScope.ExternalGlDimensions, eventScope?.ExternalGlDimensions);
-    }
-
-    private static bool MatchesScopeValue(string? expected, string? actual)
-        => string.IsNullOrWhiteSpace(expected) || string.Equals(expected.Trim(), actual?.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private static bool MatchesExternalGlScope(
-        IReadOnlyDictionary<string, string> expected,
-        IReadOnlyDictionary<string, string>? actual)
-    {
-        if (expected.Count == 0)
-        {
-            return true;
-        }
-
-        if (actual is null || actual.Count == 0)
-        {
-            return false;
-        }
-
-        foreach (var pair in expected)
-        {
-            if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
-            {
-                continue;
-            }
-
-            if (!actual.TryGetValue(pair.Key, out var actualValue) ||
-                !string.Equals(pair.Value.Trim(), actualValue?.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    private static PostingRuleScope.EventFallbacks ScopeFallbacks(RuleDryRunRequestDto request, Guid? workspaceLedgerBookId)
+        => new(request.CounterpartyId, request.LedgerBookId ?? workspaceLedgerBookId);
 
     private static bool EvaluateConditions(
         PostingRuleDto rule,
@@ -523,7 +530,9 @@ public sealed partial class AccountingConfigurationService
         return condition.Operator switch
         {
             AccountingRuleConditionOperatorDto.Equals => string.Equals(actual, condition.Value, StringComparison.OrdinalIgnoreCase),
-            AccountingRuleConditionOperatorDto.NotEquals => !string.Equals(actual, condition.Value, StringComparison.OrdinalIgnoreCase),
+            // An absent field is unknown, not "different": NotEquals cannot be established without a value.
+            AccountingRuleConditionOperatorDto.NotEquals => !string.IsNullOrWhiteSpace(actual)
+                && !string.Equals(actual.Trim(), condition.Value?.Trim(), StringComparison.OrdinalIgnoreCase),
             AccountingRuleConditionOperatorDto.Contains => actual?.Contains(condition.Value ?? string.Empty, StringComparison.OrdinalIgnoreCase) == true,
             AccountingRuleConditionOperatorDto.AmountGreaterThanOrEqual => TryParseDecimal(condition.Value, out var minimum) && request.EventAmount >= minimum,
             AccountingRuleConditionOperatorDto.AmountLessThanOrEqual => TryParseDecimal(condition.Value, out var maximum) && request.EventAmount <= maximum,
@@ -550,12 +559,25 @@ public sealed partial class AccountingConfigurationService
             "capitalaccount" or "capitalaccountid" or "capital_account_id" => dimensions?.CapitalAccountId,
             "instrument" or "instrumentid" or "instrument_id" => dimensions?.InstrumentId?.ToString("D"),
             "position" or "positionid" or "position_id" => dimensions?.PositionId?.ToString("D"),
+            "intercompanyagreementid" => dimensions?.IntercompanyAgreementId?.ToString("D"),
+            "intercompanyagreementversion" => dimensions?.IntercompanyAgreementVersion?.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "taxlot" or "taxlotid" or "tax_lot_id" => dimensions?.TaxLotId,
             "costcenter" or "costcenterid" or "cost_center_id" => dimensions?.CostCenterId,
             "instrumentsymbol" or "instrument_symbol" => request.InstrumentSymbol,
-            _ => ResolveExternalGlConditionField(normalizedField, dimensions?.ExternalGlDimensions)
+            _ => ResolveScopeOrExternalGlConditionField(normalizedField, request)
         };
     }
+
+    /// <summary>
+    /// Any other <see cref="PostingRuleScope"/> dimension (portfolio, book, account, project, ...) is a
+    /// condition field too. When the event lacks that dimension the field keeps its earlier meaning: an
+    /// external GL dimension of the same name.
+    /// </summary>
+    private static string? ResolveScopeOrExternalGlConditionField(string field, RuleDryRunRequestDto request)
+        => PostingRuleScope.TryResolveConditionField(field, request.Dimensions, ScopeFallbacks(request, workspaceLedgerBookId: null), out var value)
+           && value is not null
+            ? value
+            : ResolveExternalGlConditionField(field, request.Dimensions?.ExternalGlDimensions);
 
     private static string? ResolveExternalGlConditionField(
         string field,
@@ -748,14 +770,23 @@ public sealed partial class AccountingConfigurationService
             // A lot-mutation component that resolves to zero (a par lot's realized result, or the
             // unused side of a gain/loss pair) generates no line: the draft refuses zero lines and
             // the component is genuinely absent from the journal rather than posted as nothing.
+            // An economic component supplied as zero (a payment with no interest) likewise generates no
+            // line; a component that was not supplied at all is a dry-run issue, never a zero.
             generatedLines = rule.GeneratedPostings
                 .Where(line => !IsZeroLotMutationComponent(line, rule.Formulas, request.LotMutationComponents))
-                .Select(line => line with
+                .Where(line => !IsZeroEconomicComponent(line, rule.Formulas, request.EconomicComponents))
+                .Select(line =>
                 {
-                    Amount = ResolveFormulaAmount(line.AmountFormulaId, line.Amount, rule.Formulas, request.EventAmount,
-                        request.LotMutationComponents),
-                    Currency = string.IsNullOrWhiteSpace(line.Currency) ? NormalizeCurrency(request.Currency) : line.Currency.Trim().ToUpperInvariant(),
-                    Dimensions = MergeDimensions(rule.Scope, eventDimensions, line.Dimensions)
+                    var lineCurrency = string.IsNullOrWhiteSpace(line.Currency) ? NormalizeCurrency(request.Currency) : line.Currency.Trim().ToUpperInvariant();
+                    return line with
+                    {
+                        Amount = ResolveFormulaAmount(line.AmountFormulaId, line.Amount, rule.Formulas, request.EventAmount,
+                            request.LotMutationComponents, lineCurrency, request.EconomicComponents),
+                        Currency = lineCurrency,
+                        Dimensions = MergeDimensions(rule.Scope, eventDimensions, line.Dimensions),
+                        Description = StampEconomicComponent(line.Description, line.AmountFormulaId, rule.Formulas),
+                        EconomicComponentId = EconomicComponentIdFor(line.AmountFormulaId, rule.Formulas)
+                    };
                 })
                 .ToArray();
         }
@@ -784,7 +815,9 @@ public sealed partial class AccountingConfigurationService
         decimal fallbackAmount,
         IReadOnlyList<AccountingRuleFormulaDto> formulas,
         decimal eventAmount,
-        IReadOnlyDictionary<string, decimal>? lotMutationComponents = null)
+        IReadOnlyDictionary<string, decimal>? lotMutationComponents = null,
+        string? lineCurrency = null,
+        IReadOnlyDictionary<string, decimal>? economicComponents = null)
     {
         var formula = formulas.FirstOrDefault(item => string.Equals(item.FormulaId, formulaId, StringComparison.OrdinalIgnoreCase));
         if (formula is null)
@@ -795,13 +828,22 @@ public sealed partial class AccountingConfigurationService
         return formula.Kind switch
         {
             AccountingRuleFormulaKindDto.SourceAmount => eventAmount,
-            AccountingRuleFormulaKindDto.PercentageOfSourceAmount => Math.Round(eventAmount * formula.Value, 2, MidpointRounding.AwayFromZero),
+            // A generated posting amount is rounded to its line currency's minor unit (whole yen,
+            // fils for KWD). Without a line currency (an allocation weight, not money) the
+            // historical two-decimal rounding is kept.
+            AccountingRuleFormulaKindDto.PercentageOfSourceAmount => lineCurrency is null
+                ? Math.Round(eventAmount * formula.Value, 2, MidpointRounding.AwayFromZero)
+                : LedgerCurrencyRounding.RoundCurrency(eventAmount * formula.Value, lineCurrency),
             AccountingRuleFormulaKindDto.FixedAmount => formula.Value,
             AccountingRuleFormulaKindDto.AllocationResidual => fallbackAmount == 0m ? eventAmount : fallbackAmount,
             // The component is the governed lot instruction's figure or nothing; the event amount is
             // never a substitute, since basis relieved and realized result are not derivable from it.
             AccountingRuleFormulaKindDto.LotMutationComponent => lotMutationComponents is not null
                 && lotMutationComponents.TryGetValue(formula.FormulaId, out var component) ? component : 0m,
+            // The measured component or nothing; never the event amount or the line's static amount.
+            // A component the event did not supply is reported by the dry run, which then generates no lines.
+            AccountingRuleFormulaKindDto.EconomicComponent => AccountingEconomicComponents.ResolveAmount(formula.FormulaId, economicComponents),
+            AccountingRuleFormulaKindDto.EconomicComponentTotal => ResolveEconomicComponentTotal(economicComponents),
             _ => fallbackAmount
         };
     }
@@ -863,7 +905,9 @@ public sealed partial class AccountingConfigurationService
             var allocation = allocations[index];
             var amount = index == allocations.Count - 1
                 ? sourceLine.Amount - allocatedAmount
-                : Math.Round(sourceLine.Amount * allocation.Weight / totalWeight, 2, MidpointRounding.AwayFromZero);
+                // Each allocated slice is rounded to the line currency's minor unit; the last slice
+                // takes the residual so the slices sum exactly to the source line.
+                : LedgerCurrencyRounding.RoundCurrency(sourceLine.Amount * allocation.Weight / totalWeight, sourceLine.Currency);
             allocatedAmount += amount;
 
             allocatedLines.Add(sourceLine with
@@ -935,7 +979,20 @@ public sealed partial class AccountingConfigurationService
             VendorId: FirstText(overlay.VendorId, baseDimensions?.VendorId),
             ProjectId: FirstText(overlay.ProjectId, baseDimensions?.ProjectId))
         {
-            PositionId = overlay.PositionId ?? baseDimensions?.PositionId
+            PositionId = overlay.PositionId ?? baseDimensions?.PositionId,
+            AccountingArrangementId = overlay.AccountingArrangementId is not null || overlay.AccountingArrangementRevisionId is not null
+                ? overlay.AccountingArrangementId : baseDimensions?.AccountingArrangementId,
+            AccountingArrangementRevisionId = overlay.AccountingArrangementId is not null || overlay.AccountingArrangementRevisionId is not null
+                ? overlay.AccountingArrangementRevisionId : baseDimensions?.AccountingArrangementRevisionId,
+            ChartAccountNodeId = overlay.ChartAccountNodeId is not null || overlay.AccountBindingRevisionId is not null
+                ? overlay.ChartAccountNodeId : baseDimensions?.ChartAccountNodeId,
+            AccountBindingRevisionId = overlay.ChartAccountNodeId is not null || overlay.AccountBindingRevisionId is not null
+                ? overlay.AccountBindingRevisionId : baseDimensions?.AccountBindingRevisionId,
+            IntercompanyTransactionId = FirstText(overlay.IntercompanyTransactionId, baseDimensions?.IntercompanyTransactionId),
+            IntercompanyAgreementId = overlay.IntercompanyAgreementId.HasValue || overlay.IntercompanyAgreementVersion.HasValue
+                ? overlay.IntercompanyAgreementId : baseDimensions?.IntercompanyAgreementId,
+            IntercompanyAgreementVersion = overlay.IntercompanyAgreementId.HasValue || overlay.IntercompanyAgreementVersion.HasValue
+                ? overlay.IntercompanyAgreementVersion : baseDimensions?.IntercompanyAgreementVersion
         };
     }
 
@@ -1092,6 +1149,8 @@ public sealed partial class AccountingConfigurationService
                string.Equals(NormalizeOptional(expected.CapitalAccountId), NormalizeOptional(actual.CapitalAccountId), StringComparison.OrdinalIgnoreCase) &&
                string.Equals(NormalizeDimensionValue(expected.InstrumentId), NormalizeDimensionValue(actual.InstrumentId), StringComparison.OrdinalIgnoreCase) &&
                string.Equals(NormalizeDimensionValue(expected.PositionId), NormalizeDimensionValue(actual.PositionId), StringComparison.OrdinalIgnoreCase) &&
+               expected.IntercompanyAgreementId == actual.IntercompanyAgreementId &&
+               expected.IntercompanyAgreementVersion == actual.IntercompanyAgreementVersion &&
                string.Equals(NormalizeOptional(expected.TaxLotId), NormalizeOptional(actual.TaxLotId), StringComparison.OrdinalIgnoreCase) &&
                string.Equals(NormalizeOptional(expected.CostCenterId), NormalizeOptional(actual.CostCenterId), StringComparison.OrdinalIgnoreCase) &&
                string.Equals(NormalizeOptional(expected.CounterpartyId), NormalizeOptional(actual.CounterpartyId), StringComparison.OrdinalIgnoreCase) &&

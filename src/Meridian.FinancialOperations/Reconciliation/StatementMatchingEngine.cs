@@ -1,14 +1,17 @@
+using Meridian.FSharp.Ledger;
+
 namespace Meridian.FinancialOperations.Reconciliation;
 
 /// <summary>
 /// Matches normalized broker statement positions, cash balances, and transactions against
-/// Meridian's internal portfolio, cash, and ledger views using deterministic staged rules. Pair
-/// selection routes through <see cref="ReconciliationMatchKernel.SelectDeterministicAssignment{TPair}"/>
-/// with side-qualified member keys, and transactions additionally get bounded one-to-many /
-/// many-to-one split matching over the kernel's split search, so identical populations produce
-/// identical results regardless of input enumeration order.
+/// Meridian's internal portfolio, cash, and ledger views using deterministic staged rules.
+/// The F# <c>StatementMatching</c> kernel decides every match; this class supplies the rows and
+/// turns each decision into a result with its rule ids, evidence, and explanation.
+/// Settlement windows of a day or more, and the candidate trade-date window, are measured in
+/// business days on the supplied <see cref="IAccountingCalendar"/> (weekends only by default), so a
+/// Friday settlement and its Monday booking are one day apart, as in <see cref="ReconciliationMatchingEngine"/>.
 /// </summary>
-public sealed partial class StatementMatchingEngine
+public sealed class StatementMatchingEngine
 {
     private const string PositionExactRuleId = "statement-position-exact-v1";
     private const string PositionToleranceRuleId = "statement-position-tolerance-v1";
@@ -24,7 +27,19 @@ public sealed partial class StatementMatchingEngine
     private const string TransactionSplitRuleId = "statement-transaction-split-v1";
     private const string TransactionCandidateRuleId = "statement-transaction-candidate-v1";
     private const string TransactionBreakRuleId = "statement-transaction-break-v1";
+    private const string AmbiguousTransactionBreakCode = "TRANSACTION_AMBIGUOUS";
+    private const string OutsideWindowBreakCode = "TRANSACTION_OUTSIDE_STATEMENT_WINDOW";
     private const int MaxTransactionSplitLegs = 4;
+
+    /// <summary>Quantity agrees, but no FX rate allowed the stated market value to be compared.</summary>
+    internal const string PositionValueUnavailableBreakCode = "POSITION_MARKET_VALUE_UNAVAILABLE";
+
+    private readonly IAccountingCalendar? _calendar;
+
+    /// <param name="calendar">Business days for settlement and candidate windows; weekends only when omitted.</param>
+    /// <param name="calendarDayWindows">Measure every window in calendar days, as matcher revisions before v7 did.</param>
+    public StatementMatchingEngine(IAccountingCalendar? calendar = null, bool calendarDayWindows = false) =>
+        _calendar = calendarDayWindows ? null : calendar ?? BusinessDayAccountingCalendar.Default;
 
     public StatementMatchingResult Run(StatementMatchingRequest request)
     {
@@ -36,828 +51,283 @@ public sealed partial class StatementMatchingEngine
             + request.InternalPositions.Count + request.InternalCashBalances.Count + request.InternalLedgerTransactions.Count);
 
         MatchPositions(request, results);
-        MatchCash(request, results);
-        MatchTransactions(request, results);
+        Func<DateOnly, DateOnly, int>? businessDays = _calendar is null ? null : _calendar.CountBusinessDaysBetween;
+        MatchCash(request, businessDays, results);
+        MatchTransactions(request, businessDays, results);
 
         return new StatementMatchingResult(results);
     }
 
     private static void MatchPositions(StatementMatchingRequest request, List<StatementMatchResult> results)
     {
-        var matchedStatements = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var matchedInternal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tolerance = request.ToleranceProfile;
+        var rules = tolerance.Rules?.PositionRules;
+        var outcome = StatementMatching.Positions(
+            request.StatementPositions.Select(row => new StatementPositionRow(
+                row.PositionId, row.EvidenceReference, row.Account, row.SecurityId, row.AsOfDate,
+                row.Quantity, row.MarketValue, row.Price,
+                valueNotComparable: request.Revision != StatementMatcherRevision.V4 && row.MarketValueNotCompared is not null)).ToArray(),
+            // v5 also reviewed positions the book states no value for.
+            request.InternalPositions.Select(row => new StatementPositionRow(
+                row.PositionId, row.EvidenceReference, row.Account, row.SecurityId, row.AsOfDate,
+                row.Quantity, row.MarketValue, row.Price,
+                valueNotComparable: request.Revision == StatementMatcherRevision.V5)).ToArray(),
+            tolerance.PositionQuantity,
+            tolerance.PositionMarketValue,
+            rules?.Select(static rule => rule.Limits).ToArray());
 
-        MatchStage(
-            request.StatementPositions,
-            request.InternalPositions,
-            matchedStatements,
-            matchedInternal,
-            (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
-                && statement.Quantity == internalPosition.Quantity
-                && OptionalMarketValueEquals(statement.MarketValue, internalPosition.MarketValue)
-                && (tolerance.Rules is null || OptionalPriceEquals(PositionPrice(statement), PositionPrice(internalPosition))),
-            static (_, _) => 0m,
-            (statement, internalPosition) => CreatePositionResult(
-                statement,
-                internalPosition,
-                StatementMatchTier.Exact,
-                1.00m,
-                [PositionExactRuleId],
-                PositionVariance(statement, internalPosition),
-                new StatementMatchTolerance(0m, 0m),
-                "Exact position match on account, security, as-of date, quantity, and market value when provided."),
-            results);
-
-        if (tolerance.Rules is { } rules)
+        foreach (var pair in outcome.Pairs)
         {
-            MatchConfiguredPositionRules(request, matchedStatements, matchedInternal, rules, results);
-        }
-        else
-        {
-            MatchStage(
-                request.StatementPositions,
-                request.InternalPositions,
-                matchedStatements,
-                matchedInternal,
-                (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
-                    && Abs(statement.Quantity - internalPosition.Quantity) <= tolerance.PositionQuantity
-                    && OptionalMarketValueWithinTolerance(statement.MarketValue, internalPosition.MarketValue, tolerance.PositionMarketValue),
-                static (statement, internalPosition) => PositionVariance(statement, internalPosition).LargestAbsoluteAmount,
-                (statement, internalPosition) => CreatePositionResult(
-                    statement,
-                    internalPosition,
-                    StatementMatchTier.Tolerance,
-                    ConfidenceFromVariance(PositionVariance(statement, internalPosition).LargestAbsoluteAmount, PositionToleranceAmount(statement, internalPosition, tolerance)),
-                    [PositionToleranceRuleId],
-                    PositionVariance(statement, internalPosition),
-                    new StatementMatchTolerance(tolerance.PositionQuantity, StatementMarketValueTolerance(statement, internalPosition, tolerance)),
+            var (ruleIds, explanation) = pair.Stage switch
+            {
+                StatementMatchStage.Exact => (new[] { PositionExactRuleId },
+                    "Exact position match on account, security, as-of date, quantity, and market value when provided."),
+                StatementMatchStage.Tolerance when pair.Rule >= 0 => ([rules![pair.Rule].RuleId, PositionToleranceRuleId],
+                    "Position matched the configured quantity, market-value, and price rule."),
+                StatementMatchStage.Tolerance => ([PositionToleranceRuleId],
                     "Position matched inside configured quantity and market-value tolerances."),
-                results);
-        }
-
-        MatchBestCandidate(
-            request.StatementPositions,
-            request.InternalPositions,
-            matchedStatements,
-            matchedInternal,
-            (statement, internalPosition) => SameText(statement.Account, internalPosition.Account) && SameText(statement.SecurityId, internalPosition.SecurityId),
-            (statement, internalPosition) => PositionVariance(statement, internalPosition).LargestAbsoluteAmount + Math.Abs(statement.AsOfDate.DayNumber - internalPosition.AsOfDate.DayNumber),
-            (statement, internalPosition) => CreatePositionResult(
-                statement,
-                internalPosition,
-                StatementMatchTier.Candidate,
-                0.55m,
-                [PositionCandidateRuleId],
-                PositionVariance(statement, internalPosition),
-                new StatementMatchTolerance(tolerance.PositionQuantity, StatementMarketValueTolerance(statement, internalPosition, tolerance)),
-                "Position candidate shares account and security but requires operator review for date or amount variance."),
-            results);
-
-        AddUnmatchedPositions(request.StatementPositions, request.InternalPositions, matchedStatements, matchedInternal, tolerance, results);
-    }
-
-    private static void MatchCash(StatementMatchingRequest request, List<StatementMatchResult> results)
-    {
-        var matchedStatements = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var matchedInternal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var tolerance = request.ToleranceProfile;
-
-        MatchStage(
-            request.StatementCashBalances,
-            request.InternalCashBalances,
-            matchedStatements,
-            matchedInternal,
-            (statement, internalCash) => SameCashIdentity(statement, internalCash) && statement.EndingBalance == internalCash.Balance,
-            static (_, _) => 0m,
-            (statement, internalCash) => CreateCashResult(
-                statement,
-                internalCash,
-                StatementMatchTier.Exact,
-                1.00m,
-                [CashExactRuleId],
-                CashVariance(statement, internalCash),
-                new StatementMatchTolerance(Amount: tolerance.CashBalance),
-                "Exact cash match on account, currency, statement ending balance, and internal cash balance."),
-            results);
-
-        if (tolerance.Rules is { } rules)
-        {
-            MatchConfiguredCashRules(request, matchedStatements, matchedInternal, rules, results);
-        }
-        else
-        {
-            MatchStage(
-                request.StatementCashBalances,
-                request.InternalCashBalances,
-                matchedStatements,
-                matchedInternal,
-                (statement, internalCash) => SameCashIdentity(statement, internalCash)
-                    && Abs(statement.EndingBalance - internalCash.Balance) <= tolerance.CashBalance,
-                static (statement, internalCash) => Abs(statement.EndingBalance - internalCash.Balance),
-                (statement, internalCash) => CreateCashResult(
-                    statement,
-                    internalCash,
-                    StatementMatchTier.Tolerance,
-                    ConfidenceFromVariance(Abs(statement.EndingBalance - internalCash.Balance), tolerance.CashBalance),
-                    [CashToleranceRuleId],
-                    CashVariance(statement, internalCash),
-                    new StatementMatchTolerance(Amount: tolerance.CashBalance),
-                    "Cash balance matched inside configured balance tolerance."),
-                results);
-        }
-
-        MatchBestCandidate(
-            request.StatementCashBalances,
-            request.InternalCashBalances,
-            matchedStatements,
-            matchedInternal,
-            SameCashIdentity,
-            (statement, internalCash) => Abs(statement.EndingBalance - internalCash.Balance),
-            (statement, internalCash) => CreateCashResult(
-                statement,
-                internalCash,
-                StatementMatchTier.Candidate,
-                0.60m,
-                [CashCandidateRuleId],
-                CashVariance(statement, internalCash),
-                new StatementMatchTolerance(Amount: tolerance.CashBalance),
-                "Cash candidate shares account and currency but exceeds configured balance tolerance."),
-            results);
-
-        AddUnmatchedCash(request.StatementCashBalances, request.InternalCashBalances, matchedStatements, matchedInternal, tolerance, results);
-    }
-
-    private static void MatchTransactions(StatementMatchingRequest request, List<StatementMatchResult> results)
-    {
-        var matchedStatements = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var matchedInternal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var tolerance = request.ToleranceProfile;
-
-        MatchStage(
-            request.StatementTransactions,
-            request.InternalLedgerTransactions,
-            matchedStatements,
-            matchedInternal,
-            (statement, internalTransaction) => HasSameExternalTransactionId(statement, internalTransaction)
-                && SameTransactionIdentity(statement, internalTransaction)
-                && statement.Quantity == internalTransaction.Quantity
-                && statement.NetAmount == internalTransaction.NetAmount
-                && (tolerance.Rules is null || OptionalPriceEquals(TransactionPrice(statement), TransactionPrice(internalTransaction))),
-            static (_, _) => 0m,
-            (statement, internalTransaction) => CreateTransactionResult(
-                statement,
-                internalTransaction,
-                StatementMatchTier.Exact,
-                1.00m,
-                [TransactionExternalIdRuleId],
-                TransactionVariance(statement, internalTransaction),
-                TransactionTolerance(tolerance),
-                "Exact transaction match on external transaction ID and transaction details."),
-            results);
-
-        MatchStage(
-            request.StatementTransactions,
-            request.InternalLedgerTransactions,
-            matchedStatements,
-            matchedInternal,
-            (statement, internalTransaction) => SameTransactionIdentity(statement, internalTransaction)
-                && statement.Quantity == internalTransaction.Quantity
-                && statement.NetAmount == internalTransaction.NetAmount
-                && (tolerance.Rules is null || OptionalPriceEquals(TransactionPrice(statement), TransactionPrice(internalTransaction))),
-            static (_, _) => 0m,
-            (statement, internalTransaction) => CreateTransactionResult(
-                statement,
-                internalTransaction,
-                StatementMatchTier.Exact,
-                1.00m,
-                [TransactionExactRuleId],
-                TransactionVariance(statement, internalTransaction),
-                TransactionTolerance(tolerance),
-                "Exact transaction match on account, instrument and currency, dates, type, quantity, and net amount."),
-            results);
-
-        if (tolerance.Rules is { } rules)
-        {
-            // Exact pairs, then exact splits, then declared rules. Within a rule pairs precede
-            // splits, and both complete before the next rule gets an opportunity to match.
-            MatchTransactionSplits(request, matchedStatements, matchedInternal,
-                tolerance with { TransactionNetAmount = 0m }, results,
-                new TransactionToleranceRule(TransactionSplitRuleId, 0m, TimeSpan.Zero, 0m), exact: true);
-            foreach (var rule in rules.TransactionRules)
-            {
-                MatchConfiguredTransactionRule(request, matchedStatements, matchedInternal, rule, results);
-                MatchTransactionSplits(request, matchedStatements, matchedInternal,
-                    tolerance with { TransactionNetAmount = Math.Abs(rule.AbsoluteCashTolerance) }, results, rule);
-            }
-        }
-        else
-        {
-            MatchStage(
-                request.StatementTransactions,
-                request.InternalLedgerTransactions,
-                matchedStatements,
-                matchedInternal,
-                (statement, internalTransaction) => SameTransactionIdentity(statement, internalTransaction)
-                    && Abs(statement.Quantity - internalTransaction.Quantity) <= tolerance.TransactionQuantity
-                    && Abs(statement.NetAmount - internalTransaction.NetAmount) <= tolerance.TransactionNetAmount,
-                static (statement, internalTransaction) => TransactionVariance(statement, internalTransaction).LargestAbsoluteAmount,
-                (statement, internalTransaction) => CreateTransactionResult(
-                    statement,
-                    internalTransaction,
-                    StatementMatchTier.Tolerance,
-                    ConfidenceFromVariance(TransactionVariance(statement, internalTransaction).LargestAbsoluteAmount, Math.Max(tolerance.TransactionQuantity, tolerance.TransactionNetAmount)),
-                    [TransactionToleranceRuleId],
-                    TransactionVariance(statement, internalTransaction),
-                    TransactionTolerance(tolerance),
-                    "Transaction matched inside configured quantity and net-amount tolerances."),
-                results);
-            MatchTransactionSplits(request, matchedStatements, matchedInternal, tolerance, results);
-        }
-
-        MatchBestCandidate(
-            request.StatementTransactions,
-            request.InternalLedgerTransactions,
-            matchedStatements,
-            matchedInternal,
-            (statement, internalTransaction) => SameText(statement.Account, internalTransaction.Account)
-                && SameText(statement.TransactionType, internalTransaction.TransactionType)
-                && SameTransactionInstrumentAndCurrency(statement, internalTransaction)
-                && Math.Abs(statement.TradeDate.DayNumber - internalTransaction.TradeDate.DayNumber) <= tolerance.CandidateDateWindowDays,
-            (statement, internalTransaction) => TransactionVariance(statement, internalTransaction).LargestAbsoluteAmount
-                + Math.Abs(statement.SettlementDate.DayNumber - internalTransaction.SettlementDate.DayNumber),
-            (statement, internalTransaction) => CreateTransactionResult(
-                statement,
-                internalTransaction,
-                StatementMatchTier.Candidate,
-                0.50m,
-                [TransactionCandidateRuleId],
-                TransactionVariance(statement, internalTransaction),
-                TransactionTolerance(tolerance),
-                "Transaction candidate shares account, instrument and currency, type, and nearby dates but requires operator review."),
-            results);
-
-        AddUnmatchedTransactions(request.StatementTransactions, request.InternalLedgerTransactions, matchedStatements, matchedInternal, tolerance, results);
-    }
-
-    /// <summary>
-    /// Runs one pair-matching stage: every admissible pair competes in a total deterministic order
-    /// (score, then statement id, then internal id) and the kernel selects a non-overlapping
-    /// assignment, so selection depends only on the population contents, never on the order either
-    /// side happens to be enumerated in.
-    /// </summary>
-    private static void MatchStage<TStatement, TInternal>(
-        IReadOnlyList<TStatement> statements,
-        IReadOnlyList<TInternal> internalItems,
-        HashSet<string> matchedStatements,
-        HashSet<string> matchedInternal,
-        Func<TStatement, TInternal, bool> isMatch,
-        Func<TStatement, TInternal, decimal> scorePair,
-        Func<TStatement, TInternal, StatementMatchResult> createResult,
-        List<StatementMatchResult> results)
-        where TStatement : class, IStatementMatchItem
-        where TInternal : class, IStatementMatchItem
-    {
-        var pairs = new List<(TStatement Statement, TInternal Internal, decimal Score)>();
-        foreach (var statement in statements)
-        {
-            if (matchedStatements.Contains(statement.MatchId))
-                continue;
-
-            foreach (var internalItem in internalItems)
-            {
-                if (matchedInternal.Contains(internalItem.MatchId) || !isMatch(statement, internalItem))
-                    continue;
-
-                pairs.Add((statement, internalItem, scorePair(statement, internalItem)));
-            }
-        }
-
-        var ordered = pairs
-            .OrderBy(static pair => pair.Score)
-            .ThenBy(static pair => pair.Statement.MatchId, StringComparer.Ordinal)
-            .ThenBy(static pair => pair.Internal.MatchId, StringComparer.Ordinal)
-            .ThenBy(static pair => pair.Statement.EvidenceReference, StringComparer.Ordinal)
-            .ThenBy(static pair => pair.Internal.EvidenceReference, StringComparer.Ordinal);
-        foreach (var pair in ReconciliationMatchKernel.SelectDeterministicAssignment(
-            ordered,
-            static pair => new[] { StatementMemberKey(pair.Statement), InternalMemberKey(pair.Internal) }))
-        {
-            matchedStatements.Add(pair.Statement.MatchId);
-            matchedInternal.Add(pair.Internal.MatchId);
-            results.Add(createResult(pair.Statement, pair.Internal));
-        }
-    }
-
-    private static void MatchBestCandidate<TStatement, TInternal>(
-        IReadOnlyList<TStatement> statements,
-        IReadOnlyList<TInternal> internalItems,
-        HashSet<string> matchedStatements,
-        HashSet<string> matchedInternal,
-        Func<TStatement, TInternal, bool> isCandidate,
-        Func<TStatement, TInternal, decimal> scoreCandidate,
-        Func<TStatement, TInternal, StatementMatchResult> createResult,
-        List<StatementMatchResult> results)
-        where TStatement : class, IStatementMatchItem
-        where TInternal : class, IStatementMatchItem
-        => MatchStage(
-            statements,
-            internalItems,
-            matchedStatements,
-            matchedInternal,
-            isCandidate,
-            scoreCandidate,
-            createResult,
-            results);
-
-    /// <summary>
-    /// Deterministic one-to-many / many-to-one transaction matching over the sided kernel. Anchors
-    /// are visited in ordinal id order; each anchor's candidate legs are partitioned by the same
-    /// identity constraints the pair stages apply (account, instrument-and-currency, trade and
-    /// settlement dates, type) BEFORE the kernel's bounded search, so the
-    /// <see cref="ReconciliationMatchKernel.MaxSplitSearchCandidates"/> cap lands on legs that could
-    /// actually match instead of being exhausted by larger cross-identity amounts. The accept
-    /// callback then holds the subset's aggregate quantity to the transaction-quantity tolerance —
-    /// legs with the right cash but the wrong share count must stay a break, because a silently
-    /// absorbed quantity mismatch surfaces nowhere. Splits discover legs by net cash movement, so a
-    /// zero-net-amount anchor and zero-amount legs never split (the kernel searches same-sign
-    /// non-zero amounts only); such movements stay in the pair, candidate, and break lanes.
-    /// </summary>
-    private static void MatchTransactionSplits(
-        StatementMatchingRequest request,
-        HashSet<string> matchedStatements,
-        HashSet<string> matchedInternal,
-        StatementMatchingToleranceProfile tolerance,
-        List<StatementMatchResult> results,
-        TransactionToleranceRule? rule = null,
-        bool exact = false)
-    {
-        // Statement-anchored: one statement movement settled internally as several ledger legs.
-        foreach (var statement in request.StatementTransactions
-            .Where(item => !matchedStatements.Contains(((IStatementMatchItem)item).MatchId))
-            .OrderBy(static item => item.TransactionId, StringComparer.Ordinal))
-        {
-            var legs = CollectSplitPool(
-                request.InternalLedgerTransactions,
-                matchedInternal,
-                internalTransaction => SameSplitIdentity(statement, internalTransaction, rule),
-                static internalTransaction => internalTransaction.TransactionId);
-            if (!TryMatchSplit(
-                statement.NetAmount,
-                statement.Quantity,
-                legs,
-                static leg => leg.TransactionId,
-                static leg => leg.NetAmount,
-                static leg => leg.Quantity,
-                tolerance,
-                out var selectedLegs,
-                out var amountVariance,
-                out var quantityVariance,
-                accept: subset => rule is null || AllowsTransaction(rule,
-                    subset.Sum(static leg => leg.NetAmount), statement.NetAmount, TimeSpan.Zero,
-                    SplitPrice(subset, static leg => leg.Quantity, TransactionPrice), TransactionPrice(statement))))
-            {
-                continue;
-            }
-
-            matchedStatements.Add(((IStatementMatchItem)statement).MatchId);
-            foreach (var leg in selectedLegs)
-            {
-                matchedInternal.Add(((IStatementMatchItem)leg).MatchId);
-            }
-
-            results.Add(new StatementMatchResult(
-                StatementMatchKind.Transaction,
-                rule is null ? (amountVariance == 0m && quantityVariance == 0m ? StatementMatchTier.Exact : StatementMatchTier.Tolerance)
-                    : exact ? StatementMatchTier.Exact : StatementMatchTier.Tolerance,
-                SplitConfidence(amountVariance, quantityVariance, tolerance),
-                rule is null || exact ? [TransactionSplitRuleId] : [rule.RuleId, TransactionSplitRuleId],
-                statement.EvidenceReference,
-                null,
-                new StatementMatchVariance(Quantity: quantityVariance, Amount: amountVariance),
-                TransactionTolerance(tolerance),
-                $"Statement transaction settled as {selectedLegs.Count} internal ledger legs sharing account, instrument and currency, dates, and type within configured tolerances.")
-            {
-                InternalEvidenceReferences = selectedLegs.Select(static leg => leg.EvidenceReference).ToArray()
-            });
-        }
-
-        // Internal-anchored mirror: one internal posting the custodian reports as several rows.
-        foreach (var internalTransaction in request.InternalLedgerTransactions
-            .Where(item => !matchedInternal.Contains(((IStatementMatchItem)item).MatchId))
-            .OrderBy(static item => item.TransactionId, StringComparer.Ordinal))
-        {
-            var legs = CollectSplitPool(
-                request.StatementTransactions,
-                matchedStatements,
-                statement => SameSplitIdentity(statement, internalTransaction, rule),
-                static statement => statement.TransactionId);
-            if (!TryMatchSplit(
-                internalTransaction.NetAmount,
-                internalTransaction.Quantity,
-                legs,
-                static leg => leg.TransactionId,
-                static leg => leg.NetAmount,
-                static leg => leg.Quantity,
-                tolerance,
-                out var selectedLegs,
-                out var amountVariance,
-                out var quantityVariance,
-                accept: subset => rule is null || AllowsTransaction(rule,
-                    internalTransaction.NetAmount, subset.Sum(static leg => leg.NetAmount), TimeSpan.Zero,
-                    TransactionPrice(internalTransaction), SplitPrice(subset, static leg => leg.Quantity, TransactionPrice))))
-            {
-                continue;
-            }
-
-            matchedInternal.Add(((IStatementMatchItem)internalTransaction).MatchId);
-            foreach (var leg in selectedLegs)
-            {
-                matchedStatements.Add(((IStatementMatchItem)leg).MatchId);
-            }
-
-            // Variance keeps the statement-minus-internal convention of the pair stages.
-            results.Add(new StatementMatchResult(
-                StatementMatchKind.Transaction,
-                rule is null ? (amountVariance == 0m && quantityVariance == 0m ? StatementMatchTier.Exact : StatementMatchTier.Tolerance)
-                    : exact ? StatementMatchTier.Exact : StatementMatchTier.Tolerance,
-                SplitConfidence(amountVariance, quantityVariance, tolerance),
-                rule is null || exact ? [TransactionSplitRuleId] : [rule.RuleId, TransactionSplitRuleId],
-                null,
-                internalTransaction.EvidenceReference,
-                new StatementMatchVariance(Quantity: -quantityVariance, Amount: -amountVariance),
-                TransactionTolerance(tolerance),
-                $"Internal ledger transaction reported by the custodian as {selectedLegs.Count} statement rows sharing account, instrument and currency, dates, and type within configured tolerances.")
-            {
-                BrokerEvidenceReferences = selectedLegs.Select(static leg => leg.EvidenceReference).ToArray()
-            });
-        }
-    }
-
-    /// <summary>
-    /// Collects the identity-partitioned, still-unmatched candidate legs for one split anchor in a
-    /// deterministic order. A duplicated raw id keeps only its deterministically-first record,
-    /// because the kernel maps legs back by id.
-    /// </summary>
-    private static IReadOnlyList<TLeg> CollectSplitPool<TLeg>(
-        IReadOnlyList<TLeg> population,
-        HashSet<string> matchedKeys,
-        Func<TLeg, bool> sharesIdentity,
-        Func<TLeg, string> legId)
-        where TLeg : class, IStatementMatchItem
-    {
-        var pool = new List<TLeg>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var leg in population
-            .Where(item => !matchedKeys.Contains(item.MatchId) && sharesIdentity(item))
-            .OrderBy(legId, StringComparer.Ordinal)
-            .ThenBy(static item => item.EvidenceReference, StringComparer.Ordinal))
-        {
-            if (seen.Add(legId(leg)))
-            {
-                pool.Add(leg);
-            }
-        }
-
-        return pool;
-    }
-
-    private static bool TryMatchSplit<TLeg>(
-        decimal anchorNetAmount,
-        decimal anchorQuantity,
-        IReadOnlyList<TLeg> legs,
-        Func<TLeg, string> legId,
-        Func<TLeg, decimal> legNetAmount,
-        Func<TLeg, decimal> legQuantity,
-        StatementMatchingToleranceProfile tolerance,
-        out IReadOnlyList<TLeg> selectedLegs,
-        out decimal amountVariance,
-        out decimal quantityVariance,
-        Func<IReadOnlyList<TLeg>, bool>? accept = null)
-        where TLeg : class
-    {
-        selectedLegs = [];
-        amountVariance = 0m;
-        quantityVariance = 0m;
-        if (legs.Count < 2)
-        {
-            return false;
-        }
-
-        var legById = legs.ToDictionary(legId, StringComparer.Ordinal);
-        if (!ReconciliationMatchKernel.TryFindSplit(
-            anchorNetAmount,
-            legs.Select(leg => new ReconciliationMatchKernel.SplitCandidate(legId(leg), legNetAmount(leg))).ToArray(),
-            tolerance.TransactionNetAmount,
-            MaxTransactionSplitLegs,
-            accept: subset => Abs(anchorQuantity - subset.Sum(leg => legQuantity(legById[leg.Id]))) <= tolerance.TransactionQuantity
-                && (accept is null || accept(subset.Select(leg => legById[leg.Id]).ToArray())),
-            out var kernelLegs,
-            out var residual))
-        {
-            return false;
-        }
-
-        selectedLegs = kernelLegs
-            .Select(leg => legById[leg.Id])
-            .OrderBy(legId, StringComparer.Ordinal)
-            .ToArray();
-        amountVariance = residual;
-        quantityVariance = anchorQuantity - selectedLegs.Sum(legQuantity);
-        return true;
-    }
-
-    private static decimal SplitConfidence(
-        decimal amountVariance,
-        decimal quantityVariance,
-        StatementMatchingToleranceProfile tolerance)
-        => ConfidenceFromVariance(
-            Math.Max(Abs(amountVariance), Abs(quantityVariance)),
-            Math.Max(tolerance.TransactionNetAmount, tolerance.TransactionQuantity));
-
-    /// <summary>
-    /// Side-qualified, case-normalized member keys for the kernel's ordinal consumed set. The
-    /// qualification keeps a raw id that legitimately appears on both sides — a bank reference
-    /// propagated into the ledger — from letting one side's consumption block the other side's
-    /// match; upper-casing preserves the engine's case-insensitive id semantics.
-    /// </summary>
-    private static string StatementMemberKey<T>(T item) where T : class, IStatementMatchItem
-        => $"statement:{item.MatchId.ToUpperInvariant()}";
-
-    private static string InternalMemberKey<T>(T item) where T : class, IStatementMatchItem
-        => $"internal:{item.MatchId.ToUpperInvariant()}";
-
-    private static void AddUnmatchedPositions(
-        IReadOnlyList<NormalizedStatementPosition> statements,
-        IReadOnlyList<InternalPortfolioPosition> internalItems,
-        HashSet<string> matchedStatements,
-        HashSet<string> matchedInternal,
-        StatementMatchingToleranceProfile tolerance,
-        List<StatementMatchResult> results)
-    {
-        foreach (var statement in statements.Where(statement => !matchedStatements.Contains(((IStatementMatchItem)statement).MatchId)))
-        {
-            results.Add(new StatementMatchResult(
-                StatementMatchKind.Position,
-                StatementMatchTier.Unmatched,
-                0m,
-                [PositionBreakRuleId],
-                statement.EvidenceReference,
-                null,
-                new StatementMatchVariance(Quantity: statement.Quantity, MarketValue: statement.MarketValue),
-                new StatementMatchTolerance(tolerance.PositionQuantity, tolerance.PositionMarketValue),
-                "Broker statement position did not match any internal portfolio position."));
+                _ when pair.OnlyValueUnavailable => ([PositionCandidateRuleId],
+                    "Position candidate agrees on account, security, as-of date, and quantity, but requires operator review because its market value could not be compared."),
+                _ => ([PositionCandidateRuleId],
+                    "Position candidate shares account and security but requires operator review for date or amount variance.")
+            };
+            results.Add(Matched(StatementMatchKind.Position, pair.Stage, pair.Confidence, ruleIds,
+                request.StatementPositions[pair.Statement], request.InternalPositions[pair.Internal],
+                new StatementMatchVariance(Quantity: pair.QuantityVariance, MarketValue: pair.AmountVariance),
+                new StatementMatchTolerance(pair.AllowedQuantity, pair.AllowedAmount), explanation) with
+            { BreakCode = pair.OnlyValueUnavailable ? PositionValueUnavailableBreakCode : null });
         }
 
         // Statement rows surface in retained-import order; internal records arrive in provider
-        // enumeration order, which is not retained anywhere, so sort them for a permutation-stable
-        // result sequence (break ids derive from the enumeration ordinal downstream).
-        foreach (var internalItem in internalItems
-            .Where(internalItem => !matchedInternal.Contains(((IStatementMatchItem)internalItem).MatchId))
-            .OrderBy(static internalItem => internalItem.PositionId, StringComparer.Ordinal))
+        // enumeration order, which is not retained anywhere, so the kernel sorts them for a
+        // permutation-stable result sequence (break ids derive from the enumeration ordinal downstream).
+        var limits = new StatementMatchTolerance(tolerance.PositionQuantity, tolerance.PositionMarketValue);
+        foreach (var statement in outcome.UnmatchedStatements.Select(index => request.StatementPositions[index]))
         {
-            results.Add(new StatementMatchResult(
-                StatementMatchKind.Position,
-                StatementMatchTier.Unmatched,
-                0m,
-                [PositionBreakRuleId],
-                null,
-                internalItem.EvidenceReference,
-                new StatementMatchVariance(Quantity: -internalItem.Quantity, MarketValue: internalItem.MarketValue is null ? null : -internalItem.MarketValue),
-                new StatementMatchTolerance(tolerance.PositionQuantity, tolerance.PositionMarketValue),
+            results.Add(Unmatched(StatementMatchKind.Position, PositionBreakRuleId, statement, null,
+                new StatementMatchVariance(Quantity: statement.Quantity, MarketValue: statement.MarketValue), limits,
+                "Broker statement position did not match any internal portfolio position."));
+        }
+
+        foreach (var position in outcome.UnmatchedInternals.Select(index => request.InternalPositions[index]))
+        {
+            results.Add(Unmatched(StatementMatchKind.Position, PositionBreakRuleId, null, position,
+                new StatementMatchVariance(Quantity: -position.Quantity, MarketValue: -position.MarketValue), limits,
                 "Internal portfolio position did not match any broker statement position."));
         }
     }
 
-    private static void AddUnmatchedCash(
-        IReadOnlyList<NormalizedStatementCashBalance> statements,
-        IReadOnlyList<InternalCashBalance> internalItems,
-        HashSet<string> matchedStatements,
-        HashSet<string> matchedInternal,
-        StatementMatchingToleranceProfile tolerance,
-        List<StatementMatchResult> results)
+    private static void MatchCash(StatementMatchingRequest request, Func<DateOnly, DateOnly, int>? businessDays, List<StatementMatchResult> results)
     {
-        foreach (var statement in statements.Where(statement => !matchedStatements.Contains(((IStatementMatchItem)statement).MatchId)))
+        var tolerance = request.ToleranceProfile;
+        var rules = tolerance.Rules?.CashRules;
+        var outcome = StatementMatching.Cash(
+            request.StatementCashBalances.Select(static row => new StatementCashRow(
+                row.CashBalanceId, row.EvidenceReference, row.Account, row.Currency, row.AsOfDate,
+                row.EndingBalance, row.IsForStatementPeriodEnd)).ToArray(),
+            request.InternalCashBalances.Select(static row => new StatementCashRow(
+                row.CashBalanceId, row.EvidenceReference, row.Account, row.Currency, row.AsOfDate,
+                row.Balance, isPeriodEnd: true)).ToArray(),
+            tolerance.CashBalance,
+            rules?.Select(static rule => rule.Limits).ToArray(),
+            businessDays);
+
+        foreach (var pair in outcome.Pairs)
         {
-            results.Add(new StatementMatchResult(
-                StatementMatchKind.Cash,
-                StatementMatchTier.Unmatched,
-                0m,
-                [CashBreakRuleId],
-                statement.EvidenceReference,
-                null,
-                new StatementMatchVariance(Amount: statement.EndingBalance),
-                new StatementMatchTolerance(Amount: tolerance.CashBalance),
+            var (ruleIds, explanation) = pair.Stage switch
+            {
+                StatementMatchStage.Exact => (new[] { CashExactRuleId },
+                    "Exact cash match on account, currency, statement ending balance, and internal cash balance."),
+                StatementMatchStage.Tolerance when pair.Rule >= 0 => ([rules![pair.Rule].RuleId, CashToleranceRuleId],
+                    "Cash matched the configured absolute/basis-point amount and settlement-window rule."),
+                StatementMatchStage.Tolerance => ([CashToleranceRuleId],
+                    "Cash balance matched inside configured balance tolerance."),
+                _ => ([CashCandidateRuleId],
+                    "Cash candidate shares account and currency but exceeds configured balance tolerance.")
+            };
+            results.Add(Matched(StatementMatchKind.Cash, pair.Stage, pair.Confidence, ruleIds,
+                request.StatementCashBalances[pair.Statement], request.InternalCashBalances[pair.Internal],
+                new StatementMatchVariance(Amount: pair.AmountVariance),
+                new StatementMatchTolerance(Amount: pair.AllowedAmount), explanation));
+        }
+
+        var limit = new StatementMatchTolerance(Amount: tolerance.CashBalance);
+        foreach (var statement in outcome.UnmatchedStatements.Select(index => request.StatementCashBalances[index]))
+        {
+            results.Add(Unmatched(StatementMatchKind.Cash, CashBreakRuleId, statement, null,
+                new StatementMatchVariance(Amount: statement.EndingBalance), limit,
                 "Broker statement cash balance did not match any internal cash balance."));
         }
 
-        foreach (var internalItem in internalItems
-            .Where(internalItem => !matchedInternal.Contains(((IStatementMatchItem)internalItem).MatchId))
-            .OrderBy(static internalItem => internalItem.CashBalanceId, StringComparer.Ordinal))
+        foreach (var cash in outcome.UnmatchedInternals.Select(index => request.InternalCashBalances[index]))
         {
-            results.Add(new StatementMatchResult(
-                StatementMatchKind.Cash,
-                StatementMatchTier.Unmatched,
-                0m,
-                [CashBreakRuleId],
-                null,
-                internalItem.EvidenceReference,
-                new StatementMatchVariance(Amount: -internalItem.Balance),
-                new StatementMatchTolerance(Amount: tolerance.CashBalance),
+            results.Add(Unmatched(StatementMatchKind.Cash, CashBreakRuleId, null, cash,
+                new StatementMatchVariance(Amount: -cash.Balance), limit,
                 "Internal cash balance did not match any broker statement cash balance."));
         }
     }
 
-    private static void AddUnmatchedTransactions(
-        IReadOnlyList<NormalizedStatementTransaction> statements,
-        IReadOnlyList<InternalLedgerTransaction> internalItems,
-        HashSet<string> matchedStatements,
-        HashSet<string> matchedInternal,
-        StatementMatchingToleranceProfile tolerance,
-        List<StatementMatchResult> results)
+    private static void MatchTransactions(StatementMatchingRequest request, Func<DateOnly, DateOnly, int>? businessDays, List<StatementMatchResult> results)
     {
-        foreach (var statement in statements.Where(statement => !matchedStatements.Contains(((IStatementMatchItem)statement).MatchId)))
+        var tolerance = request.ToleranceProfile;
+        var rules = tolerance.Rules?.TransactionRules;
+        var outcome = StatementMatching.Transactions(
+            request.StatementTransactions.Select(static row => new StatementTransactionRow(
+                row.TransactionId, row.ExternalTransactionId, row.EvidenceReference, row.Account, row.SecurityId, row.Currency,
+                row.TradeDate, row.SettlementDate, row.TransactionType, row.Quantity, row.NetAmount, row.Price)).ToArray(),
+            request.InternalLedgerTransactions.Select(static row => new StatementTransactionRow(
+                row.TransactionId, row.ExternalTransactionId, row.EvidenceReference, row.Account, row.SecurityId, row.Currency,
+                row.TradeDate, row.SettlementDate, row.TransactionType, row.Quantity, row.NetAmount, row.Price)).ToArray(),
+            request.StatementPeriodStart,
+            request.StatementPeriodEnd,
+            new TransactionLimits(tolerance.TransactionQuantity, tolerance.TransactionNetAmount, tolerance.CandidateDateWindowDays),
+            rules?.Select(static rule => rule.Limits).ToArray(),
+            MaxTransactionSplitLegs,
+            ReconciliationMatchKernel.MaxSplitSearchCandidates,
+            businessDays);
+
+        foreach (var decision in outcome.Decisions)
         {
-            results.Add(new StatementMatchResult(
-                StatementMatchKind.Transaction,
-                StatementMatchTier.Unmatched,
-                0m,
-                [TransactionBreakRuleId],
-                statement.EvidenceReference,
-                null,
-                new StatementMatchVariance(Quantity: statement.Quantity, Amount: statement.NetAmount),
-                TransactionTolerance(tolerance),
+            var statements = Array.ConvertAll(decision.Statements, index => request.StatementTransactions[index]);
+            var internals = Array.ConvertAll(decision.Internals, index => request.InternalLedgerTransactions[index]);
+            var ruleId = decision.Rule >= 0 ? rules![decision.Rule].RuleId : null;
+            results.Add(decision.Outcome switch
+            {
+                TransactionOutcome.OutsideWindow => Unmatched(StatementMatchKind.Transaction, TransactionBreakRuleId,
+                    statements.FirstOrDefault(), internals.FirstOrDefault(), new StatementMatchVariance(), Allowed(decision),
+                    "The transaction trade date lies outside the authorized statement window.") with
+                { BreakCode = OutsideWindowBreakCode },
+                TransactionOutcome.RepeatedExternalId => AmbiguousTransaction(statements, internals, TransactionExternalIdRuleId,
+                    "An external transaction ID occurs more than once on one side of this account."),
+                TransactionOutcome.AmbiguousPairs => AmbiguousTransaction(statements, internals, TransactionCandidateRuleId,
+                    "Several transactions satisfy the same fallback rule. Review the retained candidates."),
+                TransactionOutcome.AmbiguousSplits => AmbiguousTransaction(statements, internals, TransactionSplitRuleId,
+                    "The bounded split search cannot establish a unique settlement group."),
+                TransactionOutcome.Split => SplitTransaction(decision, statements, internals, ruleId),
+                _ => PairedTransaction(decision, statements[0], internals[0], ruleId)
+            });
+        }
+
+        var limits = new StatementMatchTolerance(tolerance.TransactionQuantity, tolerance.TransactionNetAmount);
+        foreach (var statement in outcome.UnmatchedStatements.Select(index => request.StatementTransactions[index]))
+        {
+            results.Add(Unmatched(StatementMatchKind.Transaction, TransactionBreakRuleId, statement, null,
+                new StatementMatchVariance(Quantity: statement.Quantity, Amount: statement.NetAmount), limits,
                 "Broker statement transaction did not match any internal ledger transaction."));
         }
 
-        foreach (var internalItem in internalItems
-            .Where(internalItem => !matchedInternal.Contains(((IStatementMatchItem)internalItem).MatchId))
-            .OrderBy(static internalItem => internalItem.TransactionId, StringComparer.Ordinal))
+        foreach (var transaction in outcome.UnmatchedInternals.Select(index => request.InternalLedgerTransactions[index]))
         {
-            results.Add(new StatementMatchResult(
-                StatementMatchKind.Transaction,
-                StatementMatchTier.Unmatched,
-                0m,
-                [TransactionBreakRuleId],
-                null,
-                internalItem.EvidenceReference,
-                new StatementMatchVariance(Quantity: -internalItem.Quantity, Amount: -internalItem.NetAmount),
-                TransactionTolerance(tolerance),
+            results.Add(Unmatched(StatementMatchKind.Transaction, TransactionBreakRuleId, null, transaction,
+                new StatementMatchVariance(Quantity: -transaction.Quantity, Amount: -transaction.NetAmount), limits,
                 "Internal ledger transaction did not match any broker statement transaction."));
         }
     }
 
-    private static StatementMatchResult CreatePositionResult(
-        NormalizedStatementPosition statement,
-        InternalPortfolioPosition internalPosition,
-        StatementMatchTier tier,
-        decimal confidence,
-        IReadOnlyList<string> ruleIds,
-        StatementMatchVariance variance,
-        StatementMatchTolerance tolerance,
-        string explanation) => new(
-            StatementMatchKind.Position,
-            tier,
-            confidence,
-            ruleIds,
-            statement.EvidenceReference,
-            internalPosition.EvidenceReference,
-            variance,
-            tolerance,
-            explanation);
+    private static StatementMatchResult PairedTransaction(TransactionDecision decision,
+        NormalizedStatementTransaction statement, InternalLedgerTransaction transaction, string? ruleId)
+    {
+        var byExternalId = decision.Outcome == TransactionOutcome.SharedExternalId;
+        var (ruleIds, breakCode, explanation) = (decision.Stage, decision.Difference) switch
+        {
+            (StatementMatchStage.Tolerance, _) when ruleId is not null => (new[] { ruleId, TransactionToleranceRuleId }, (string?)null,
+                "Transaction matched the configured amount, settlement-window, and price rule."),
+            (StatementMatchStage.Tolerance, _) => ([TransactionToleranceRuleId], null, byExternalId
+                ? "Transaction matched by external ID inside configured quantity and net-amount tolerances."
+                : "Transaction matched inside configured quantity and net-amount tolerances."),
+            (_, TransactionDifference.Identity) => ([TransactionExternalIdRuleId], "TRANSACTION_IDENTITY_CONFLICT",
+                "The same external ID names different instruments, currencies, or transaction types."),
+            (_, TransactionDifference.AmountAndTiming) => ([TransactionExternalIdRuleId], "TRANSACTION_AMOUNT_AND_TIMING_DIFFERENCE",
+                "The same external ID has different economics and trade or settlement dates."),
+            (_, TransactionDifference.Timing) => ([TransactionExternalIdRuleId], "TRANSACTION_TIMING_DIFFERENCE",
+                "The same external ID has different trade or settlement dates."),
+            (_, TransactionDifference.Amount) => ([TransactionExternalIdRuleId], "TRANSACTION_AMOUNT_DIFFERENCE",
+                "The same external ID has different quantity, amount, or execution price."),
+            (StatementMatchStage.Exact, _) => byExternalId
+                ? ([TransactionExternalIdRuleId], null, "Exact transaction match on external transaction ID and transaction details.")
+                : ([TransactionExactRuleId], null, "Exact transaction match on account, instrument and currency, dates, type, quantity, and net amount."),
+            _ => ([TransactionCandidateRuleId], null,
+                "Transaction candidate shares account, instrument and currency, type, and nearby dates but requires operator review.")
+        };
+        return Matched(StatementMatchKind.Transaction, decision.Stage, decision.Confidence, ruleIds, statement, transaction,
+            new StatementMatchVariance(Quantity: decision.QuantityVariance, Amount: decision.AmountVariance), Allowed(decision),
+            explanation) with
+        { BreakCode = breakCode };
+    }
 
-    private static StatementMatchResult CreateCashResult(
-        NormalizedStatementCashBalance statement,
-        InternalCashBalance internalCash,
-        StatementMatchTier tier,
-        decimal confidence,
-        IReadOnlyList<string> ruleIds,
-        StatementMatchVariance variance,
-        StatementMatchTolerance tolerance,
-        string explanation) => new(
-            StatementMatchKind.Cash,
-            tier,
-            confidence,
-            ruleIds,
-            statement.EvidenceReference,
-            internalCash.EvidenceReference,
-            variance,
-            tolerance,
-            explanation);
-
-    private static StatementMatchResult CreateTransactionResult(
-        NormalizedStatementTransaction statement,
-        InternalLedgerTransaction internalTransaction,
-        StatementMatchTier tier,
-        decimal confidence,
-        IReadOnlyList<string> ruleIds,
-        StatementMatchVariance variance,
-        StatementMatchTolerance tolerance,
-        string explanation) => new(
+    private static StatementMatchResult SplitTransaction(TransactionDecision decision,
+        NormalizedStatementTransaction[] statements, InternalLedgerTransaction[] internals, string? ruleId)
+    {
+        // The side with one row names its evidence directly; the other lists every leg.
+        var statementSettledInLegs = statements.Length == 1;
+        return new StatementMatchResult(
             StatementMatchKind.Transaction,
-            tier,
-            confidence,
-            ruleIds,
-            statement.EvidenceReference,
-            internalTransaction.EvidenceReference,
-            variance,
-            tolerance,
-            explanation);
-
-    private static bool SamePositionIdentity(NormalizedStatementPosition statement, InternalPortfolioPosition internalPosition) =>
-        SameText(statement.Account, internalPosition.Account)
-        && SameText(statement.SecurityId, internalPosition.SecurityId)
-        && statement.AsOfDate == internalPosition.AsOfDate;
-
-    private static bool SameCashIdentity(NormalizedStatementCashBalance statement, InternalCashBalance internalCash) =>
-        statement.IsForStatementPeriodEnd
-        && SameText(statement.Account, internalCash.Account)
-        && SameText(statement.Currency, internalCash.Currency)
-        && statement.AsOfDate == internalCash.AsOfDate;
-
-    private static bool SameTransactionIdentity(NormalizedStatementTransaction statement, InternalLedgerTransaction internalTransaction) =>
-        SameText(statement.Account, internalTransaction.Account)
-        && SameTransactionInstrumentAndCurrency(statement, internalTransaction)
-        && statement.TradeDate == internalTransaction.TradeDate
-        && statement.SettlementDate == internalTransaction.SettlementDate
-        && SameText(statement.TransactionType, internalTransaction.TransactionType);
-
-    private static bool SameTransactionInstrumentAndCurrency(NormalizedStatementTransaction statement, InternalLedgerTransaction internalTransaction)
-    {
-        if (!SameNullableText(statement.Currency, internalTransaction.Currency))
-            return false;
-
-        if (!string.IsNullOrWhiteSpace(statement.SecurityId) || !string.IsNullOrWhiteSpace(internalTransaction.SecurityId))
-            return SameNullableText(statement.SecurityId, internalTransaction.SecurityId);
-
-        return SameNullableText(statement.Currency, internalTransaction.Currency);
+            Tier(decision.Stage),
+            decision.Confidence,
+            ruleId is null ? [TransactionSplitRuleId] : [ruleId, TransactionSplitRuleId],
+            statementSettledInLegs ? statements[0].EvidenceReference : null,
+            statementSettledInLegs ? null : internals[0].EvidenceReference,
+            new StatementMatchVariance(Quantity: decision.QuantityVariance, Amount: decision.AmountVariance),
+            Allowed(decision),
+            statementSettledInLegs
+                ? $"Statement transaction settled as {internals.Length} internal ledger legs sharing account, instrument and currency, dates, and type within configured tolerances."
+                : $"Internal ledger transaction reported by the custodian as {statements.Length} statement rows sharing account, instrument and currency, dates, and type within configured tolerances.")
+        {
+            BrokerEvidenceReferences = statementSettledInLegs ? null : Array.ConvertAll(statements, static leg => leg.EvidenceReference),
+            InternalEvidenceReferences = statementSettledInLegs ? Array.ConvertAll(internals, static leg => leg.EvidenceReference) : null,
+            BrokerRecords = statements,
+            InternalRecords = internals
+        };
     }
 
-    private static bool HasSameExternalTransactionId(NormalizedStatementTransaction statement, InternalLedgerTransaction internalTransaction) =>
-        !string.IsNullOrWhiteSpace(statement.ExternalTransactionId)
-        && SameNullableText(statement.ExternalTransactionId, internalTransaction.ExternalTransactionId);
-
-    private static bool OptionalMarketValueEquals(decimal? statementMarketValue, decimal? internalMarketValue) =>
-        statementMarketValue is null || internalMarketValue is null || statementMarketValue == internalMarketValue;
-
-    private static bool OptionalMarketValueWithinTolerance(decimal? statementMarketValue, decimal? internalMarketValue, decimal tolerance) =>
-        statementMarketValue is null || internalMarketValue is null || Abs(statementMarketValue.Value - internalMarketValue.Value) <= tolerance;
-
-    private static StatementMatchVariance PositionVariance(NormalizedStatementPosition statement, InternalPortfolioPosition internalPosition) =>
-        new(
-            Quantity: statement.Quantity - internalPosition.Quantity,
-            MarketValue: statement.MarketValue is null || internalPosition.MarketValue is null ? null : statement.MarketValue - internalPosition.MarketValue);
-
-    private static StatementMatchVariance CashVariance(NormalizedStatementCashBalance statement, InternalCashBalance internalCash) =>
-        new(Amount: statement.EndingBalance - internalCash.Balance);
-
-    private static StatementMatchVariance TransactionVariance(NormalizedStatementTransaction statement, InternalLedgerTransaction internalTransaction) =>
-        new(
-            Quantity: statement.Quantity - internalTransaction.Quantity,
-            Amount: statement.NetAmount - internalTransaction.NetAmount);
-
-    private static decimal PositionToleranceAmount(
-        NormalizedStatementPosition statement,
-        InternalPortfolioPosition internalPosition,
-        StatementMatchingToleranceProfile tolerance)
+    private static StatementMatchResult AmbiguousTransaction(
+        NormalizedStatementTransaction[] statements,
+        InternalLedgerTransaction[] internals,
+        string ruleId,
+        string explanation)
     {
-        var quantityTolerance = tolerance.PositionQuantity;
-        var marketValueTolerance = StatementMarketValueTolerance(statement, internalPosition, tolerance);
-        return Math.Max(quantityTolerance, marketValueTolerance);
+        var brokerEvidence = statements.Select(static trade => trade.EvidenceReference)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var internalEvidence = internals.Select(static trade => trade.EvidenceReference)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        return new StatementMatchResult(StatementMatchKind.Transaction, StatementMatchTier.Candidate,
+            0m, [ruleId], brokerEvidence.FirstOrDefault(), internalEvidence.FirstOrDefault(),
+            new StatementMatchVariance(), new StatementMatchTolerance(), explanation)
+        {
+            BreakCode = AmbiguousTransactionBreakCode,
+            BrokerEvidenceReferences = brokerEvidence,
+            InternalEvidenceReferences = internalEvidence,
+            BrokerRecords = statements,
+            InternalRecords = internals
+        };
     }
 
-    private static decimal StatementMarketValueTolerance(
-        NormalizedStatementPosition statement,
-        InternalPortfolioPosition internalPosition,
-        StatementMatchingToleranceProfile tolerance) =>
-        statement.MarketValue is null || internalPosition.MarketValue is null ? 0m : tolerance.PositionMarketValue;
+    private static StatementMatchResult Matched(StatementMatchKind kind, StatementMatchStage stage, decimal confidence,
+        IReadOnlyList<string> ruleIds, IStatementMatchItem statement, IStatementMatchItem internalItem,
+        StatementMatchVariance variance, StatementMatchTolerance tolerance, string explanation) =>
+        new(kind, Tier(stage), confidence, ruleIds, statement.EvidenceReference, internalItem.EvidenceReference,
+            variance, tolerance, explanation)
+        { BrokerRecords = [statement], InternalRecords = [internalItem] };
 
-    private static StatementMatchTolerance TransactionTolerance(StatementMatchingToleranceProfile tolerance) =>
-        new(tolerance.TransactionQuantity, tolerance.TransactionNetAmount);
+    private static StatementMatchResult Unmatched(StatementMatchKind kind, string ruleId,
+        IStatementMatchItem? statement, IStatementMatchItem? internalItem,
+        StatementMatchVariance variance, StatementMatchTolerance tolerance, string explanation) =>
+        new(kind, StatementMatchTier.Unmatched, 0m, [ruleId], statement?.EvidenceReference, internalItem?.EvidenceReference,
+            variance, tolerance, explanation)
+        {
+            BrokerRecords = statement is null ? [] : [statement],
+            InternalRecords = internalItem is null ? [] : [internalItem]
+        };
 
-    private static decimal ConfidenceFromVariance(decimal variance, decimal tolerance)
+    private static StatementMatchTolerance Allowed(TransactionDecision decision) =>
+        new(decision.AllowedQuantity, decision.AllowedAmount);
+
+    private static StatementMatchTier Tier(StatementMatchStage stage) => stage switch
     {
-        if (tolerance <= 0m)
-            return variance == 0m ? 1.00m : 0.75m;
-
-        var normalized = Math.Clamp(1m - (variance / tolerance), 0m, 1m);
-        return decimal.Round(0.75m + (normalized * 0.20m), 2);
-    }
-
-    private static bool SameText(string left, string right) => string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private static bool SameNullableText(string? left, string? right)
-    {
-        if (string.IsNullOrWhiteSpace(left) && string.IsNullOrWhiteSpace(right))
-            return true;
-
-        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
-            return false;
-
-        return string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static decimal Abs(decimal value) => Math.Abs(value);
+        StatementMatchStage.Exact => StatementMatchTier.Exact,
+        StatementMatchStage.Tolerance => StatementMatchTier.Tolerance,
+        _ => StatementMatchTier.Candidate
+    };
 }
 
 public sealed record StatementMatchingRequest(
@@ -867,7 +337,15 @@ public sealed record StatementMatchingRequest(
     IReadOnlyList<InternalPortfolioPosition> InternalPositions,
     IReadOnlyList<InternalCashBalance> InternalCashBalances,
     IReadOnlyList<InternalLedgerTransaction> InternalLedgerTransactions,
-    StatementMatchingToleranceProfile ToleranceProfile);
+    StatementMatchingToleranceProfile ToleranceProfile)
+{
+    /// <summary>The authorized inclusive trade-date window of the retained statement run.</summary>
+    public DateOnly? StatementPeriodStart { get; init; }
+    public DateOnly? StatementPeriodEnd { get; init; }
+
+    /// <summary>Rules to apply. Only replay of evidence retained by an earlier revision sets it.</summary>
+    internal StatementMatcherRevision Revision { get; init; }
+}
 
 public sealed record StatementMatchingToleranceProfile(
     decimal PositionQuantity,
@@ -885,7 +363,8 @@ public sealed record StatementMatchingToleranceProfile(
         profile.PositionRules.Select(static rule => Math.Abs(rule.MarketValueTolerance)).DefaultIfEmpty().Max(),
         profile.CashRules.Select(static rule => Math.Abs(rule.AbsoluteCashTolerance)).DefaultIfEmpty().Max(),
         0m,
-        profile.TransactionRules.Select(static rule => Math.Abs(rule.AbsoluteCashTolerance)).DefaultIfEmpty().Max())
+        profile.TransactionRules.Select(static rule => Math.Abs(rule.AbsoluteCashTolerance)).DefaultIfEmpty().Max(),
+        profile.CandidateDateWindowDays)
     {
         Rules = profile
     };
@@ -903,6 +382,13 @@ public sealed record NormalizedStatementPosition(
     /// <summary>Unit price in the same currency as the monetary amount, when explicitly available.</summary>
     public decimal? Price { get; init; }
 
+    /// <summary>
+    /// Why a stated market value could not be normalized for comparison. Such a position can only be a
+    /// candidate: agreement on quantity alone is not enough to accept it.
+    /// </summary>
+    internal string? MarketValueNotCompared { get; init; }
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
+
     string IStatementMatchItem.MatchId => PositionId;
 }
 
@@ -915,6 +401,9 @@ public sealed record NormalizedStatementCashBalance(
     DateOnly AsOfDate,
     bool IsForStatementPeriodEnd = true) : IStatementMatchItem
 {
+    internal string? ComparisonCurrency { get; init; }
+
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => CashBalanceId;
 }
 
@@ -934,6 +423,7 @@ public sealed record NormalizedStatementTransaction(
     /// <summary>Unit price in the same currency as the monetary amount, when explicitly available.</summary>
     public decimal? Price { get; init; }
 
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => TransactionId;
 }
 
@@ -949,6 +439,14 @@ public sealed record InternalPortfolioPosition(
     /// <summary>Unit price in the same currency as the monetary amount, when explicitly available.</summary>
     public decimal? Price { get; init; }
 
+    /// <summary>
+    /// Meridian's accrued interest receivable for the holding (absolute, in the run's base currency),
+    /// when the internal book carries one. Null means the book states no accrued interest; a
+    /// custodian row that states accrued interest against such a holding is a break, not a match.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AccruedInterest { get; init; }
+
     string IStatementMatchItem.MatchId => PositionId;
 }
 
@@ -960,6 +458,9 @@ public sealed record InternalCashBalance(
     string EvidenceReference,
     DateOnly AsOfDate) : IStatementMatchItem
 {
+    internal string? ComparisonCurrency { get; init; }
+
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => CashBalanceId;
 }
 
@@ -979,6 +480,9 @@ public sealed record InternalLedgerTransaction(
     /// <summary>Unit price in the same currency as the monetary amount, when explicitly available.</summary>
     public decimal? Price { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Guid> LedgerEntryIds { get; init; } = [];
+    internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => TransactionId;
 }
 
@@ -995,6 +499,16 @@ public sealed record StatementMatchResult(
     StatementMatchTolerance Tolerance,
     string Explanation)
 {
+    // The evidence reference identifies the underlying statement or journal. A journal can supply
+    // several distinct match operands, such as a separate transaction record for each currency leg.
+    internal IReadOnlyList<IStatementMatchItem> BrokerRecords { get; init; } = [];
+    internal IReadOnlyList<IStatementMatchItem> InternalRecords { get; init; } = [];
+    internal Meridian.Contracts.Reconciliation.BankActivityMatchEvidence? BankActivity { get; init; }
+
+    /// <summary>A specific review condition, when the match tier alone cannot describe the break.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BreakCode { get; init; }
+
     /// <summary>
     /// Every broker-side member of a many-to-one split group. Null for pair and unmatched results,
     /// whose only broker member is <see cref="BrokerEvidenceReference"/>.

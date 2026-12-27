@@ -1,7 +1,6 @@
 using Meridian.Wpf.Copy;
 using Meridian.Wpf.Features.Portfolio.Shell;
 using Meridian.Wpf.Features.Reporting.Shell;
-using Meridian.Wpf.Features.Settings.Shell;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels;
 using Meridian.Wpf.Views;
@@ -64,7 +63,7 @@ public static partial class ShellNavigationCatalog
 
     private static readonly ShellPageDescriptor[] PortfolioPages =
     [
-        Page<PortfolioWorkspaceShellPage>("PortfolioShell", "Portfolio Workspace", "Review account, aggregate, fund, lending, and import workflows.", "portfolio", "Launchpad", "\uE821", 0, ShellNavigationVisibilityTier.Primary, ["portfolio", "home", "workspace", "accounts"], ["AccountPortfolio", "AggregatePortfolio", "FundPortfolio", "FundAccounts"]),
+        Page<PortfolioWorkspaceShellPage>("PortfolioShell", "Portfolio Workspace", "See what the portfolio holds, what it is worth, and how current the prices are.", "portfolio", "Launchpad", "\uE821", 0, ShellNavigationVisibilityTier.Primary, ["portfolio", "home", "workspace", "accounts"], ["AccountPortfolio", "AggregatePortfolio", "FundPortfolio", "FundAccounts"]),
         Page<AccountPortfolioPage>("AccountPortfolio", "Account portfolio", "Review account positions and allocation changes.", "portfolio", "Accounts", "\uE821", 10, ShellNavigationVisibilityTier.Primary, ["account", "portfolio", "review"], ["AggregatePortfolio", "FundPortfolio", "PositionBlotter"]),
         Page<AggregatePortfolioPage>("AggregatePortfolio", "Aggregate portfolio", "Monitor exposure across all accounts.", "portfolio", "Accounts", "\uE821", 20, ShellNavigationVisibilityTier.Primary, ["aggregate", "portfolio", "monitor"], ["AccountPortfolio", "FundPortfolio", "RunPortfolio"]),
         Page<RunPortfolioPage>("RunPortfolio", "Run portfolio", "Review holdings, exposures, and weights for the selected run.", "portfolio", "Run Inspectors", "\uE821", 30, ShellNavigationVisibilityTier.Primary, ["portfolio", "positions", "review"], ["RunLedger", "RunCashFlow", "AccountingShell"], ["PortfolioInspector"]),
@@ -72,36 +71,10 @@ public static partial class ShellNavigationCatalog
         Page<FundLedgerPage>("FundPortfolio", "Fund portfolio", "Inspect fund-scoped positions and exposure detail.", "portfolio", "Fund", "\uE821", 40, ShellNavigationVisibilityTier.Secondary, ["fund portfolio", "exposure"], ["FundAccounts", "FundCashFinancing", "AggregatePortfolio", "PortfolioExplorer"]),
         Page<FundAccountsPage>("FundAccounts", "Fund accounts", "Inspect account balances, routing, and reconciliation readiness.", "portfolio", "Fund", "\uE8C7", 50, ShellNavigationVisibilityTier.Secondary, ["accounts", "balances"], ["FundPortfolio", "FundBanking", "FundReconciliation"]),
         Page<PortfolioImportPage>("PortfolioImport", "Portfolio import", "Import external portfolio snapshots for reconciliation.", "portfolio", "Import", "\uE8B5", 60, ShellNavigationVisibilityTier.Secondary, ["import", "portfolio", "reconcile"], ["AccountPortfolio", "FundPortfolio", "Symbols", "Backtest", "LeanIntegration", "LiveData", "RunLedger"]),
+        Page<WholeUnitAllocationPage>("WholeUnitAllocation", "Whole quantities", "Size target weights into whole quantities that settled cash can pay for.", "portfolio", "Planning", "\uE8EF", 62, ShellNavigationVisibilityTier.Secondary, ["allocation", "whole units", "quantities", "target weights", "rebalance", "cash"], ["AccountPortfolio", "AggregatePortfolio", "RunPortfolio"]),
+        Page<ObligationAgendaPage>("ObligationAgenda", "Obligations", "Review due and overdue loan, bond, dividend, capital-call and intercompany obligations.", "portfolio", "Specialty", "\uE787", 65, ShellNavigationVisibilityTier.Secondary, ["obligations", "agenda", "debt service", "coupon income", "dividends", "capital calls", "overdue"], ["DirectLending", "FundPortfolio", "AccountingShell"]),
         Page<DirectLendingPage>("DirectLending", "Direct lending", "Review lending positions and configure credit workflows.", "portfolio", "Specialty", "\uE8C7", 70, ShellNavigationVisibilityTier.Overflow, ["lending", "credit", "configure"], ["FundPortfolio", "AccountingShell"])
     ];
-
-    private static readonly WorkspaceShellDefinition TradingWorkspaceShellDefinition =
-        new(
-            WorkspaceId: WorkspaceCopyCatalog.Trading.WorkspaceId,
-            LayoutId: "trading-cockpit",
-            DisplayName: WorkspaceCopyCatalog.Trading.Descriptor.ShellDisplayName,
-            DefaultPanes:
-            [
-                Pane("LiveData", PaneDropAction.Replace),
-                Pane("OrderBook", PaneDropAction.SplitLeft),
-                Pane("PositionBlotter", PaneDropAction.SplitRight),
-                Pane("RunRisk", PaneDropAction.SplitBelow),
-                Pane("TradingHours", PaneDropAction.OpenTab)
-            ],
-            PresetPanes: new Dictionary<string, IReadOnlyList<WorkspacePaneDefinition>>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["__workbench__"] =
-                [
-                    Pane("LiveData", PaneDropAction.Replace),
-                    Pane("OrderBook", PaneDropAction.SplitLeft),
-                    Pane("PositionBlotter", PaneDropAction.SplitRight),
-                    Pane("RunRisk", PaneDropAction.SplitBelow),
-                    Pane("TradingHours", PaneDropAction.OpenTab, openWithoutBoundParameter: true)
-                ]
-            },
-            ContextlessPanes: Array.Empty<WorkspacePaneDefinition>(),
-            StateProviderType: typeof(TradingWorkspaceShellStateProvider),
-            ViewModelType: typeof(TradingWorkspaceShellViewModel));
 
     private static readonly WorkspaceShellDefinition PortfolioWorkspaceShellDefinition =
         new(
@@ -203,38 +176,4 @@ public static partial class ShellNavigationCatalog
             ContextlessPanes: Array.Empty<WorkspacePaneDefinition>(),
             StateProviderType: typeof(StrategyWorkspaceShellStateProvider),
             ViewModelType: typeof(StrategyWorkspaceShellViewModel));
-
-    private static readonly WorkspaceShellDefinition DataWorkspaceShellDefinition =
-        new(
-            WorkspaceId: WorkspaceCopyCatalog.Data.WorkspaceId,
-            LayoutId: "data-workspace",
-            DisplayName: WorkspaceCopyCatalog.Data.Descriptor.ShellDisplayName,
-            DefaultPanes:
-            [
-                Pane("Provider", PaneDropAction.Replace),
-                Pane("Backfill", PaneDropAction.SplitRight),
-                Pane("Storage", PaneDropAction.SplitBelow),
-                Pane("DataQuality", PaneDropAction.OpenTab)
-            ],
-            PresetPanes: new Dictionary<string, IReadOnlyList<WorkspacePaneDefinition>>(StringComparer.OrdinalIgnoreCase),
-            ContextlessPanes: Array.Empty<WorkspacePaneDefinition>(),
-            StateProviderType: typeof(DataWorkspaceShellStateProvider),
-            ViewModelType: typeof(DataWorkspaceShellViewModel));
-
-    private static readonly WorkspaceShellDefinition SettingsWorkspaceShellDefinition =
-        new(
-            WorkspaceId: WorkspaceCopyCatalog.Settings.WorkspaceId,
-            LayoutId: "settings-workspace",
-            DisplayName: WorkspaceCopyCatalog.Settings.Descriptor.ShellDisplayName,
-            DefaultPanes:
-            [
-                Pane("Settings", PaneDropAction.Replace),
-                Pane("Diagnostics", PaneDropAction.SplitRight),
-                Pane("SystemHealth", PaneDropAction.SplitBelow),
-                Pane("NotificationCenter", PaneDropAction.OpenTab)
-            ],
-            PresetPanes: new Dictionary<string, IReadOnlyList<WorkspacePaneDefinition>>(StringComparer.OrdinalIgnoreCase),
-            ContextlessPanes: Array.Empty<WorkspacePaneDefinition>(),
-            StateProviderType: typeof(SettingsWorkspaceShellStateProvider),
-            ViewModelType: typeof(Meridian.Wpf.Features.Settings.Shell.SettingsWorkspaceShellViewModel));
 }

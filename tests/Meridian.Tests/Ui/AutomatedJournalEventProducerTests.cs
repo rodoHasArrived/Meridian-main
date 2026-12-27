@@ -45,7 +45,8 @@ public sealed class AutomatedJournalEventProducerTests
             EndingNavBeforeFees: 1_100_000m,
             HighWaterMark: 1_050_000m,
             ManagementFeeRate: 0.02m,
-            PerformanceFeeRate: 0.20m));
+            PerformanceFeeRate: 0.20m,
+            Currency: "USD"));
 
         production.Skipped.Should().BeEmpty();
         production.Events.Should().HaveCount(2);
@@ -84,7 +85,8 @@ public sealed class AutomatedJournalEventProducerTests
             EndingNavBeforeFees: 1_020_000m,
             HighWaterMark: 1_200_000m,
             ManagementFeeRate: 0.02m,
-            PerformanceFeeRate: 0.20m));
+            PerformanceFeeRate: 0.20m,
+            Currency: "USD"));
 
         production.Events.Should().ContainSingle()
             .Which.Kind.Should().Be(AutomatedJournalEventKind.ManagementFeeAccrued);
@@ -101,9 +103,33 @@ public sealed class AutomatedJournalEventProducerTests
             EndingNavBeforeFees: 1_100_000m,
             HighWaterMark: 0m,
             ManagementFeeRate: 0m,
-            PerformanceFeeRate: 0m));
+            PerformanceFeeRate: 0m,
+            Currency: "USD"));
 
         production.Events.Should().BeEmpty("zero-rate schedules accrue nothing, which is correct, not a gap");
+    }
+
+    [Theory]
+    [InlineData("USD", 20_000.01, 5_999.96)]
+    [InlineData("JPY", 20_000, 6_000)]
+    [InlineData("KWD", 20_000.007, 5_999.957)]
+    public void FeeProducer_RoundsBothFeesToTheFundCurrencysOwnUnit(string currency, decimal managementFee, decimal performanceFee)
+    {
+        var production = new FeeScheduleAccrualEventProducer().Produce(new FeeScheduleAccrualRequest(
+            "fund-alpha", "2026-Q2", AsOf,
+            BeginningNav: 1_000_000.35m,
+            EndingNavBeforeFees: 1_099_999.79m,
+            HighWaterMark: 1_050_000m,
+            ManagementFeeRate: 0.02m,
+            PerformanceFeeRate: 0.20m,
+            Currency: currency));
+
+        production.Events.Select(static journalEvent => (journalEvent.Kind, journalEvent.Amount)).Should().Equal(
+            (AutomatedJournalEventKind.ManagementFeeAccrued, managementFee),
+            (AutomatedJournalEventKind.PerformanceFeeAccrued, performanceFee));
+        production.Events.Select(static journalEvent => journalEvent.IdempotencyKey).Should().Equal(
+            ["mgmt-fee|fund-alpha|2026-Q2", "perf-fee|fund-alpha|2026-Q2"],
+            "a rerun of the period must still find the fees it already drafted");
     }
 
     // -------------------------------------------------------------------------
@@ -147,6 +173,30 @@ public sealed class AutomatedJournalEventProducerTests
             "the amendment chain must collapse to the superseding tip's terms");
         production.Events.Should().OnlyContain(e =>
             e.SecurityId == AaplSecurityId && e.IdempotencyKey!.StartsWith("corp-act-dividend|"));
+    }
+
+    [Fact]
+    public async Task DividendProducer_CommitmentMeasuredLot_SkipsInsteadOfMultiplyingTheRateByCommittedCurrency()
+    {
+        // A private fund interest's lots are measured in commitment amount, so a per-unit dividend
+        // has no reading on the held quantity; the producer reports it instead of accruing.
+        var dividend = DividendAction(AaplSecurityId, new DateOnly(2026, 07, 02), 0.26m);
+        var securityMaster = new FakeSecurityMasterQueryService(
+            tickerToSecurityId: new Dictionary<string, Guid> { ["AAPL"] = AaplSecurityId },
+            corporateActions: [dividend],
+            assetClass: "PrivateFundInterest");
+        var producer = new CorporateActionDividendEventProducer(securityMaster);
+
+        var production = await producer.ProduceAsync(new CorporateActionDividendRequest(
+            [new DividendAccrualPosition("AAPL", Quantity: 1_000_000m)],
+            Currency: "USD",
+            WindowStart: new DateOnly(2026, 07, 01),
+            WindowEnd: new DateOnly(2026, 07, 31),
+            AsOf));
+
+        production.Events.Should().BeEmpty();
+        production.Skipped.Should().ContainSingle()
+            .Which.Reason.Should().Contain("Commitment");
     }
 
     [Fact]
@@ -838,6 +888,22 @@ public sealed class AutomatedJournalEventProducerTests
     }
 
     [Fact]
+    public async Task PeriodClose_HoldsTheSameDraftWriterLeaseThroughTheLockAndReleasesIt()
+    {
+        var fixture = CreateIntakeFixture();
+        var workbench = (ManualJournalEntryWorkbenchService)fixture.Workbench;
+        var writes = ManualJournalEntryWorkbenchService.DefaultMutationRecoveryFor(fixture.DraftStore);
+        var book = LedgerBookServiceWithClosedPeriod();
+        var period = (await book.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: BookId))).Single();
+        var lease = await workbench.FreezeForPeriodCloseAsync(period, "fund-alpha", null, null, CancellationToken.None);
+        var writer = writes.OpenSessionAsync();
+        writer.IsCompleted.Should().BeFalse();
+        await lease.DisposeAsync();
+        await using var resumed = await writer.WaitAsync(TimeSpan.FromSeconds(5));
+        (await resumed.ListPendingAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ClosePostingBridge_FinalizeHardClose_UsesCanonicalPeriodFenceThenRechecksPostingGate()
     {
         var fixture = CreateIntakeFixture();
@@ -1143,6 +1209,18 @@ public sealed class AutomatedJournalEventProducerTests
             Role: "Fund Controller",
             CorrelationId: "hard-close-2026-06");
 
+        // The closing entry has posted and the temporary accounts are zero. A single-sided
+        // cash balance must still stop the lock and release the uncommitted queue freeze.
+        var unbalanced = () => bridge.FinalizeHardCloseAsync(context, command);
+        await unbalanced.Should().ThrowAsync<InvalidOperationException>().WithMessage("*trial balance*");
+        await bookService.DidNotReceive().ClosePeriodAsync(
+            Arg.Any<Guid>(), Arg.Any<CloseLedgerPeriodRequest>(), Arg.Any<CancellationToken>());
+        await closeScopeLease.Received(1).AbandonBeforeLedgerCommitAsync(Arg.Any<CancellationToken>());
+        currentSummary = currentSummary with
+        {
+            TrialBalance = [zeroBalance, TrialBalanceLine("Capital", "Equity", 0m, 500m, 500m)],
+            TotalCredits = 500m
+        };
         var closed = await bridge.FinalizeHardCloseAsync(context, command);
         var retry = await bridge.FinalizeHardCloseAsync(context, command);
 
@@ -1560,6 +1638,43 @@ public sealed class AutomatedJournalEventProducerTests
             !string.IsNullOrWhiteSpace(item.AfterHash));
     }
 
+    // Independent expectations (hand-calculated): 1,001 shares x JPY 7.5 = JPY 7,507.5, which is
+    // posted in whole yen as 7,508 (midpoint away from zero), and 15% withholding on 7,508 is 1,126.2
+    // -> JPY 1,126. 1,001 shares x KWD 0.0125 = KWD 12.5125 -> 12.513 fils-precision, withholding
+    // 15% of 12.513 = 1.87695 -> 1.877. Before currency-aware rounding these posted as 7,507.50 /
+    // 1,126.13 JPY and 12.51 / 1.88 KWD.
+    [Theory]
+    [InlineData("JPY", 7.5, 7_508, 1_126)]
+    [InlineData("jpy", 7.5, 7_508, 1_126)]
+    [InlineData("KWD", 0.0125, 12.513, 1.877)]
+    [InlineData("USD", 0.26, 260.26, 39.04)]
+    public async Task DividendProducer_RoundsDividendAndWithholdingToTheCurrencyMinorUnit(
+        string currency, double perShare, double expectedGross, double expectedWithholding)
+    {
+        var dividend = DividendAction(AaplSecurityId, new DateOnly(2026, 07, 02), (decimal)perShare) with
+        {
+            Currency = currency.ToUpperInvariant()
+        };
+        var securityMaster = new FakeSecurityMasterQueryService(
+            tickerToSecurityId: new Dictionary<string, Guid> { ["AAPL"] = AaplSecurityId },
+            corporateActions: [dividend]);
+        var producer = new CorporateActionDividendEventProducer(securityMaster);
+
+        var production = await producer.ProduceAsync(new CorporateActionDividendRequest(
+            [new DividendAccrualPosition("AAPL", Quantity: 1_001m)],
+            currency,
+            new DateOnly(2026, 07, 01),
+            new DateOnly(2026, 07, 31),
+            AsOf,
+            WithholdingTaxRate: 0.15m));
+
+        production.Skipped.Should().BeEmpty();
+        production.Events.Single(e => e.Kind == AutomatedJournalEventKind.DividendDeclared)
+            .Amount.Should().Be((decimal)expectedGross);
+        production.Events.Single(e => e.Kind == AutomatedJournalEventKind.WithholdingTaxAccrued)
+            .Amount.Should().Be((decimal)expectedWithholding);
+    }
+
     private static ChartOfAccountsNodeDto Node(string path, string name, string type)
         => new(NodeId: path, Path: path, AccountName: name, AccountType: type);
 
@@ -1654,13 +1769,16 @@ public sealed class AutomatedJournalEventProducerTests
     {
         private readonly IReadOnlyDictionary<string, Guid> _tickerToSecurityId;
         private readonly IReadOnlyList<CorporateActionDto> _corporateActions;
+        private readonly string _assetClass;
 
         public FakeSecurityMasterQueryService(
             IReadOnlyDictionary<string, Guid> tickerToSecurityId,
-            IReadOnlyList<CorporateActionDto> corporateActions)
+            IReadOnlyList<CorporateActionDto> corporateActions,
+            string assetClass = "Equity")
         {
             _tickerToSecurityId = tickerToSecurityId;
             _corporateActions = corporateActions;
+            _assetClass = assetClass;
         }
 
         public Task<SecurityDetailDto?> GetByIdentifierAsync(
@@ -1706,12 +1824,12 @@ public sealed class AutomatedJournalEventProducerTests
         public Task<ConvertibleEquityTermsDto?> GetConvertibleEquityTermsAsync(Guid securityId, CancellationToken ct = default)
             => Task.FromResult<ConvertibleEquityTermsDto?>(null);
 
-        private static SecurityDetailDto? Detail(Guid securityId)
+        private SecurityDetailDto? Detail(Guid securityId)
         {
             var emptyTerms = JsonDocument.Parse("{}").RootElement;
             return new SecurityDetailDto(
                 securityId,
-                "Equity",
+                _assetClass,
                 SecurityStatusDto.Active,
                 "Test Security",
                 "USD",

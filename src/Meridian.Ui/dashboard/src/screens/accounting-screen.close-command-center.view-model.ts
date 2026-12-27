@@ -1,4 +1,6 @@
+import { openBreaksHref } from "@/lib/reconciliation-break-links";
 import {
+  appendRouteQuery,
   normalizeLocalWorkstationRoute,
   WORKSTATION_ROUTE_CATALOG,
 } from "@/lib/workspace";
@@ -28,6 +30,7 @@ import type {
   OperationsWorkflowBlocker,
 } from "@/types";
 
+import { VALUE_STATE_LABELS } from "@/lib/format";
 interface CloseCommandCenterRawBlocker {
   code: string;
   category: string;
@@ -74,6 +77,7 @@ export function buildCloseCommandCenterViewState({
   }
 
   const openBreakCount = data.breakQueue.filter((item) => isOpenAccountingBreakStatus(item.status)).length;
+  const reviewBreaksHref = openBreaksHref(data.breakQueue);
   const workflowOpenBreakCount = workflow?.breakCases.filter((item) => isOpenAccountingBreakStatus(item.status)).length ?? 0;
   const closeBlockers = workflow ? collectCloseCommandCenterBlockers(workflow) : [];
   const incompleteEvidenceCategories = workflow?.accountingRecordSummary?.evidenceCategories.filter((category) => !category.isComplete) ?? [];
@@ -105,17 +109,20 @@ export function buildCloseCommandCenterViewState({
       id: "period",
       label: "Period status",
       value: readinessLabel,
-      detail: workflow ? `${workflow.status} workflow ${workflow.workflowId}` : "Using workspace close status until workflow detail loads.",
+      detail: workflow ? `${workflow.status} close workflow for ${workflow.periodId}.` : "Using workspace close status until workflow detail loads.",
       tone: statusTone,
       href: workflow ? WORKSTATION_ROUTE_CATALOG.accountingApprovals : null
     },
     {
       id: "breaks",
       label: "Open breaks",
-      value: String(openBreakCount + workflowOpenBreakCount),
-      detail: `${formatCount(openBreakCount, "queue break")} and ${formatCount(workflowOpenBreakCount, "workflow break")} remain open.`,
-      tone: openBreakCount + workflowOpenBreakCount > 0 ? "warning" : "success",
-      href: WORKSTATION_ROUTE_CATALOG.accountingReconciliation
+      // Counted once, from the break queue (A3); summing in the workflow's cases counted breaks twice.
+      value: String(openBreakCount),
+      detail: workflowOpenBreakCount > 0
+        ? `${formatCount(openBreakCount, "queue break")} open; the close workflow also tracks ${formatCount(workflowOpenBreakCount, "break case")}.`
+        : `${formatCount(openBreakCount, "queue break")} open.`,
+      tone: openBreakCount > 0 ? "warning" : "success",
+      href: reviewBreaksHref
     },
     {
       id: "source-files",
@@ -212,13 +219,17 @@ export function buildCloseCommandCenterViewState({
   ].slice(0, 8);
   return {
     title: "CFO / Controller close command center",
-    description: "Controller-facing period readiness, close blockers, evidence gaps, provider warnings, report-pack readiness, and sign-off status from shared Accounting read models.",
+    description: "Shows the controller period readiness, close blockers, evidence gaps, provider warnings, report-pack readiness, and sign-off status from shared Accounting data.",
     ariaLabel: "CFO and controller close command center",
     status,
     statusLabel: status === "loading" ? "Loading" : "Blocked",
     statusTone,
     periodLabel: workflow?.periodId ?? "Current period",
-    fundAccountLabel: workflow?.fundAccountId ?? multiAssetCoverage?.fundAccountId ?? "All accounts",
+    fundAccountLabel: workflow?.fundAccountId || multiAssetCoverage?.fundAccountId ? "Selected fund account" : "All accounts",
+    technicalDetails: [
+      { label: "Fund account ID", value: workflow?.fundAccountId ?? multiAssetCoverage?.fundAccountId ?? VALUE_STATE_LABELS.unavailable },
+      { label: "Workflow ID", value: workflow?.workflowId ?? VALUE_STATE_LABELS.unavailable }
+    ],
     summary: "Shared close readiness is unavailable. Select the full close scope and refresh before sign-off.",
     updatedLabel,
     updatedAtUtc: workflow?.updatedAtUtc ?? accountingSystemReconciliation?.generatedAtUtc ?? multiAssetCoverage?.asOfUtc ?? null,
@@ -228,7 +239,7 @@ export function buildCloseCommandCenterViewState({
       {
         id: "reconciliation",
         label: "Review breaks",
-        href: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
+        href: reviewBreaksHref,
         ariaLabel: "Open Accounting reconciliation breaks from close command center",
         tone: openBreakCount + workflowOpenBreakCount > 0 ? "warning" : "success"
       },
@@ -327,6 +338,21 @@ function buildSharedFinancialOperationsCommandCenterViewState(
       actionLabel: decision.requiredAction,
       impactLabel: decision.category
     }));
+  // FinancialOperationsCommandCenterReadService emits "break:<opaque break id>".
+  // Keep specific evidence routes, but give generic reconciliation links the exact case.
+  const queueRoute = (row: FinancialOperationsCommandCenter["queueRows"][number]) => {
+    const href = localCommandCenterRoute(row.routeHint, row.sourceKind);
+    if (href !== WORKSTATION_ROUTE_CATALOG.accountingReconciliation || row.sourceKind !== "reconciliation-break"
+      || !row.queueId.startsWith("break:") || row.queueId === "break:") return href;
+    return appendRouteQuery(href, {
+      reconciliationBreak: row.queueId.slice("break:".length),
+      workflowId: row.workflowId,
+      fundAccountId: commandCenter.fundAccountId,
+      recordScope: commandCenter.fundAccountId ? "1" : undefined,
+      ledgerBookId: commandCenter.ledgerBookId,
+      periodId: commandCenter.periodId
+    });
+  };
   const queueBlockerRows = commandCenter.queueRows.map((row) => {
     const metadata = [
       row.severityLabel ? `Severity: ${row.severityLabel}.` : null,
@@ -340,7 +366,7 @@ function buildSharedFinancialOperationsCommandCenterViewState(
       label: `${row.kindLabel} - ${row.title}`,
       detail: [row.detail, row.actionLabel, ...metadata].join(" ").trim(),
       tone: row.isBlocked ? "danger" as AccountingToolingTone : "warning" as AccountingToolingTone,
-      href: localCommandCenterRoute(row.routeHint, row.sourceKind),
+      href: queueRoute(row),
       statusLabel: row.statusLabel,
       ownerLabel: row.ownerLabel,
       dueLabel: row.slaLabel ?? row.dueLabel,
@@ -353,20 +379,23 @@ function buildSharedFinancialOperationsCommandCenterViewState(
     .filter((blocker) => !commandCenter.queueRows.some((row) => row.queueId === blocker.code))
     .map((blocker) => ({
       id: blocker.code,
-      label: `${blocker.contributorId} - ${blocker.type}`,
+      label: `${humanizeCloseBlockerCode(blocker.contributorId)} - ${blocker.type}`,
       detail: `${blocker.message} Count: ${blocker.count}. Severity: ${blocker.severity}.`,
       tone: "danger" as AccountingToolingTone,
       href: localCommandCenterRoute(null, blocker.contributorId),
       statusLabel: "Blocked",
       ownerLabel: blocker.owner,
       dueLabel: "Required before close",
-      evidenceLabel: blocker.recordIds.length ? blocker.recordIds.join(", ") : "No source record supplied",
+      // Record identifiers are audit material: the row states how many back the blocker and the
+      // identifiers themselves stay behind the audit-details disclosure.
+      evidenceLabel: blocker.recordIds.length ? formatCount(blocker.recordIds.length, "source record") : "No source record supplied",
+      sourceRecordIds: blocker.recordIds,
       actionLabel: "Resolve this requirement and refresh close readiness.",
       impactLabel: "Blocks close completion"
     }));
   const blockerRows = [...projectionBlockerRows, ...decisionBlockerRows, ...queueBlockerRows].slice(0, 10);
   const routedRows = commandCenter.queueRows
-    .filter((row) => localCommandCenterRoute(row.routeHint, row.sourceKind))
+    .filter(queueRoute)
     .slice(0, 3);
   const routedDecisionRows = (closeSupportDecision?.decisions ?? [])
     .filter((decision) => localCommandCenterRoute(decision.routeHint, decision.category))
@@ -375,7 +404,7 @@ function buildSharedFinancialOperationsCommandCenterViewState(
     ? routedRows.map((row) => ({
       id: row.queueId,
       label: row.actionLabel || row.title,
-      href: localCommandCenterRoute(row.routeHint, row.sourceKind) ?? WORKSTATION_ROUTE_CATALOG.accountingApprovals,
+      href: queueRoute(row) ?? WORKSTATION_ROUTE_CATALOG.accountingApprovals,
       ariaLabel: `Open ${row.title} from close command center`,
       tone: row.isBlocked ? "warning" : "success"
     }))
@@ -469,6 +498,7 @@ function buildSharedFinancialOperationsCommandCenterViewState(
   const actionRows = [...dailyValuationScheduleActions, ...dailyValuationLifecycleAction, ...baseActionRows].slice(0, 4);
 
   return {
+    intercompanyAdvisories: projection?.intercompanyAdvisories ?? null,
     title: "CFO / Controller close command center",
     description: "Controller-facing period readiness, close blockers, evidence gaps, report-pack readiness, and sign-off status from Meridian Financial Operations review data.",
     ariaLabel: "CFO and controller close command center",
@@ -476,7 +506,12 @@ function buildSharedFinancialOperationsCommandCenterViewState(
     statusLabel: status === "ready" ? "Ready" : status === "blocked" ? "Blocked" : status === "loading" ? "Loading" : "At risk",
     statusTone,
     periodLabel: commandCenter.periodId ?? "Current period",
-    fundAccountLabel: commandCenter.fundAccountId ?? commandCenter.fundProfileId ?? "All accounts",
+    fundAccountLabel: commandCenter.fundAccountId ? "Selected fund account" : commandCenter.fundProfileId ? "Selected fund" : "All accounts",
+    technicalDetails: [
+      { label: "Fund account ID", value: commandCenter.fundAccountId ?? VALUE_STATE_LABELS.unavailable },
+      { label: "Fund profile ID", value: commandCenter.fundProfileId ?? VALUE_STATE_LABELS.unavailable },
+      { label: "Source summary", value: closeSupportDecision?.summary ?? commandCenter.summary }
+    ],
     summary: errorText ? `${closeSupportDecision?.summary ?? commandCenter.summary} ${errorText}` : closeSupportDecision?.summary ?? commandCenter.summary,
     updatedLabel: commandCenter.generatedAtUtc,
     updatedAtUtc: commandCenter.generatedAtUtc ?? null,
@@ -530,6 +565,11 @@ function localCommandCenterRoute(route: string | null | undefined, sourceKind: s
 
 function commandCenterFallbackRoute(sourceKind: string): string | null {
   const normalized = sourceKind.trim().toLowerCase();
+  // Shadow-mode agreement is resolved in the onboarding workspace, which lives under External GL evidence.
+  if (normalized.includes("shadow")) {
+    return WORKSTATION_ROUTE_CATALOG.accountingExternalGlReconciliation;
+  }
+
   if (normalized.includes("break") || normalized.includes("reconciliation")) {
     return WORKSTATION_ROUTE_CATALOG.accountingReconciliation;
   }

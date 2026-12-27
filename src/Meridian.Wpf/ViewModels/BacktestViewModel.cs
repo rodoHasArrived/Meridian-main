@@ -298,7 +298,7 @@ public sealed class BacktestViewModel : BindableBase, IPageActivationLifetime, I
         var strategy = new BuyAndHoldStrategy();
 
         var progress = new Progress<BacktestProgressEvent>(OnProgress);
-        var result = await _backtestService.RunAsync(request, strategy, progress);
+        var result = await _backtestService.RunAsync(request, strategy, progress, ct);
         if (result is not null)
         {
             LatestRecordedRunId = await _strategyRunWorkspaceService.RecordBacktestRunAsync(request, strategy.Name, result);

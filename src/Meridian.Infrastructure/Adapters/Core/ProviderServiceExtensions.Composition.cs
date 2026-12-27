@@ -31,6 +31,7 @@ public static partial class ProviderServiceExtensions
         Func<IServiceProvider, AppConfig> configFactory,
         ILogger? log = null,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? sidecars = null,
+        Microsoft.Extensions.Logging.ILogger? discoveryLog = null,
         params Assembly[] pluginAssemblies)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -43,7 +44,7 @@ public static partial class ProviderServiceExtensions
         services.TryAddSingleton<IProviderCredentialResolver, EnvironmentCredentialResolver>();
 
         var contexts = BuildModuleContexts(registrationConfig.ProviderModules?.Modules ?? [], sidecars);
-        var registry = new DataSourceRegistry();
+        var registry = new DataSourceRegistry(discoveryLog);
         registry.ConfigureModules(contexts);
         var assemblies = new[] { typeof(ProviderFactory).Assembly }.Concat(pluginAssemblies).Distinct().ToArray();
         registry.DiscoverFromAssemblies(assemblies);
@@ -99,6 +100,10 @@ public static partial class ProviderServiceExtensions
             if (registration.Contract != typeof(IOptionsChainProvider))
                 services.AddSingleton(registration.Contract, sp => sp.GetRequiredService(registration.Implementation));
         }
+
+        AddDeclarativeCorporateActionProviders(services, registrationConfig, log);
+        AddDeclarativeReferenceFxSources(services, registrationConfig, log);
+        AddDeclarativeReferenceRateSources(services, registrationConfig, log);
 
         var ownedFamilies = ProviderCapabilityDescriptorCatalog.Descriptors
             .Where(static descriptor => descriptor.FactoryOwner == ProviderCapabilityFactoryOwner.Descriptor)
@@ -167,7 +172,12 @@ public static partial class ProviderServiceExtensions
                 }
             }
 
-            factory.CreateAndRegisterAllAsync(providers, CancellationToken.None, includeModuleOwned: false).GetAwaiter().GetResult();
+            // A DI factory cannot await. Hosts call InitializeProvidersAsync, which reads the
+            // credentials first and resolves this registry inside that prepared scope, so the
+            // construction below does no storage I/O. The registry also prepares on its own
+            // before creating a streaming client asynchronously.
+            providers.CredentialPreparer = factory.PrepareCredentialsAsync;
+            factory.CreateAndRegisterAll(providers, includeModuleOwned: false);
             foreach (var implementation in moduleRegistrations.GroupBy(registration => registration.ImplementationType))
             {
                 try

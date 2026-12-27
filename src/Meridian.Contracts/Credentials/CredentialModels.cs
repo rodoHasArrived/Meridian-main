@@ -277,30 +277,3 @@ public sealed class OAuthTokenResponse
         return DateTime.UtcNow.AddSeconds(ExpiresInSeconds);
     }
 }
-
-/// <summary>
-/// Configuration for OAuth-based credential providers.
-/// </summary>
-public sealed class OAuthProviderConfig
-{
-    [JsonPropertyName("providerId")]
-    public string ProviderId { get; set; } = string.Empty;
-
-    [JsonPropertyName("displayName")]
-    public string DisplayName { get; set; } = string.Empty;
-
-    [JsonPropertyName("tokenEndpoint")]
-    public string TokenEndpoint { get; set; } = string.Empty;
-
-    [JsonPropertyName("clientId")]
-    public string ClientId { get; set; } = string.Empty;
-
-    [JsonPropertyName("clientSecret")]
-    public string? ClientSecret { get; set; }
-
-    [JsonPropertyName("scopes")]
-    public string[]? Scopes { get; set; }
-
-    [JsonPropertyName("autoRefreshThresholdMinutes")]
-    public int AutoRefreshThresholdMinutes { get; set; } = 5;
-}

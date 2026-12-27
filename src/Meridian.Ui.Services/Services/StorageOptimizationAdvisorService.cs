@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using ZstdSharp;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Ui.Services;
 
@@ -183,15 +183,13 @@ public sealed class StorageOptimizationAdvisorService
     {
         try
         {
-            using var sha256 = SHA256.Create();
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);
 
             // Only hash first 1MB for performance. This is a candidate filter, NOT proof of
             // identity — FindDuplicatesAsync must full-hash before recommending deletion.
             var buffer = new byte[Math.Min(PrefixHashLength, stream.Length)];
             var bytesRead = await stream.ReadAsync(buffer, ct);
-            var hash = sha256.ComputeHash(buffer, 0, bytesRead);
-            return Convert.ToHexString(hash).ToLowerInvariant();
+            return Sha256Digest.Compute(buffer.AsSpan(0, bytesRead));
         }
         catch
         {
@@ -203,10 +201,8 @@ public sealed class StorageOptimizationAdvisorService
     {
         try
         {
-            using var sha256 = SHA256.Create();
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, true);
-            var hash = await sha256.ComputeHashAsync(stream, ct);
-            return Convert.ToHexString(hash).ToLowerInvariant();
+            return await Sha256Digest.ComputeAsync(stream, ct);
         }
         catch (OperationCanceledException)
         {
@@ -1315,7 +1311,6 @@ public sealed class StorageOptimizationAdvisorService
     }
 }
 
-
 /// <summary>
 /// Options for storage analysis.
 /// </summary>
@@ -1388,25 +1383,24 @@ public sealed class StorageOptimizationReport
         {
             $"Storage Optimization Report - {AnalyzedAt:yyyy-MM-dd HH:mm}",
             new string('-', 50),
-            $"Current Usage: {FormatBytes(TotalBytes)}",
+            $"Current Usage: {FormatHelpers.FormatBytes(TotalBytes)}",
             "Recommended Actions:"
         };
 
         var actionNumber = 1;
         foreach (var rec in Recommendations.OrderByDescending(r => r.PotentialSavingsBytes).Take(5))
         {
-            lines.Add($"  {actionNumber}. {rec.Title} → Save {FormatBytes(rec.PotentialSavingsBytes)}");
+            lines.Add($"  {actionNumber}. {rec.Title} → Save {FormatHelpers.FormatBytes(rec.PotentialSavingsBytes)}");
             actionNumber++;
         }
 
         lines.Add(string.Empty);
-        lines.Add($"Projected Usage After Optimization: {FormatBytes(ProjectedUsageAfterOptimization)}");
+        lines.Add($"Projected Usage After Optimization: {FormatHelpers.FormatBytes(ProjectedUsageAfterOptimization)}");
         lines.Add($"Estimated Time to Complete: {EstimatedOptimizationTime.TotalMinutes:F0} minutes");
 
         return string.Join(Environment.NewLine, lines);
     }
 
-    private static string FormatBytes(long bytes) => FormatHelpers.FormatBytes(bytes);
 }
 
 /// <summary>
@@ -1492,8 +1486,6 @@ public sealed class OptimizationExecutionResult
     public long BytesSaved { get; set; }
     public List<string> Errors { get; set; } = new();
 }
-
-
 
 /// <summary>
 /// Response from /api/storage/tiers/migrate endpoint.

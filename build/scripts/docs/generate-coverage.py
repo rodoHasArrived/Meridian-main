@@ -55,7 +55,7 @@ DOC_FILE_EXTENSIONS: Tuple[str, ...] = (".md",)
 #
 # docs/generated/database/** is included because it is the PostgreSQL data-object catalog
 # (docs/generated/README.md), and pages such as
-# docs/generated/database/contracts/ledger-contracts-page-01.md carry real field-level reference
+# docs/generated/database/contracts/ledger-contracts-c.md carry real field-level reference
 # documentation. An earlier revision excluded that subtree: 41 files left the corpus and 763
 # genuinely documented types were marked as gaps. It is reference material and belongs here.
 #
@@ -799,10 +799,10 @@ def _check_adr_documentation(
     items: List[SourceItem],
     root: Path,
 ) -> CategoryResult:
-    """Check that each referenced ADR has a matching file in docs/adr/ or archive/docs/adr/."""
+    """Check that each referenced ADR has a matching file in docs/adr/ or docs/adr/historical/."""
     existing_adrs: Set[str] = set()
 
-    for adr_dir in (root / "docs" / "adr", root / "archive" / "docs" / "adr"):
+    for adr_dir in (root / "docs" / "adr", root / "docs" / "adr" / "historical"):
         if adr_dir.is_dir():
             for f in adr_dir.iterdir():
                 m = ADR_FILE_RE.match(f.name)
@@ -952,9 +952,13 @@ def generate_markdown(report: CoverageReport) -> str:
     lines.append("## Overall Coverage")
     lines.append("")
     grade = _grade(report.overall_pct)
+    # The committed report omits absolute item counts. Every pull request that added or
+    # removed a public type rewrote them, so this file conflicted between almost all open
+    # pull requests while saying nothing a reviewer acts on. Percentages, grades and the
+    # undocumented-item list change only when documentation coverage itself changes. The
+    # counts remain in the --summary output (CI step summary) and in CoverageReport.
     lines.append(
-        f"**{report.overall_documented} / {report.overall_total}** items documented "
-        f"(**{report.overall_pct:.1f}%**) &mdash; Grade: **{grade}**"
+        f"**{report.overall_pct:.1f}%** of items documented &mdash; Grade: **{grade}**"
     )
     lines.append("")
     lines.append("```text")
@@ -965,12 +969,11 @@ def generate_markdown(report: CoverageReport) -> str:
     # --- Per-category table ---
     lines.append("## Coverage by Category")
     lines.append("")
-    lines.append("| Category | Documented | Total | Coverage | Grade |")
-    lines.append("| ---------- | ----------- | ------- | ---------- | ------- |")
+    lines.append("| Category | Coverage | Grade |")
+    lines.append("| ---------- | ---------- | ------- |")
     for cat in report.categories:
         lines.append(
-            f"| {cat.category} | {cat.documented} | {cat.total} "
-            f"| {cat.coverage_pct:.1f}% | {_grade(cat.coverage_pct)} |"
+            f"| {cat.category} | {cat.coverage_pct:.1f}% | {_grade(cat.coverage_pct)} |"
         )
     lines.append("")
 

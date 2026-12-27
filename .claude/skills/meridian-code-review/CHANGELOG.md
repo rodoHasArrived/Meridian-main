@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- `references/architecture.md` no longer describes the WPF workstation as deferred; it is an active,
+  co-equal UI lane. The hand-maintained solution tree and file, test and documentation counts (779
+  source files against more than 5,000 today) were replaced with links to the maintained module map,
+  project structure, generated navigation and source-module registry. Removed UWP dependency rows
+  for a project that no longer exists, the resolved DashboardPage code-behind debt list, and the
+  nonexistent `tests/Unit/` layout.
 - `scripts/run_eval.py` now accepts the current skill-creator eval manifest shape by reading
   `evals[].prompt` as the trigger query and defaulting omitted `should_trigger` values to `true`.
 - `scripts/run_eval.py` can be invoked by path without relying on the caller to preconfigure

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   getLedgerPeriodJournalEntries,
   getLedgerPeriodPnlSummary,
@@ -18,18 +18,19 @@ import type {
   LedgerPostedJournalEntry,
   LedgerTrialBalanceLine
 } from "@/types";
-import { formatCurrency, formatCurrencyForCode, formatSignedCurrency } from "./accounting-screen.formatting";
 import {
-  countAvailableAccountingBases,
   DEFAULT_ACCOUNTING_BASIS,
   resolveAvailableAccountingBasis
 } from "./accounting-screen.view-model.shared";
 import { accountingBasisDisplayName } from "./accounting-screen.basis-bridge.view-model";
 import {
   buildAccountingTrialBalanceViewState,
+  type AccountingTrialBalanceRowViewModel,
   type AccountingTrialBalanceViewState
 } from "./accounting-screen.view-model";
 import type { AccountingWorkstream } from "./accounting-screen.task-mode-view-model";
+import { formatCount, formatCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
+import { currencyMinorUnits, exactDecimalText, parseExactDecimal, subtractExactDecimals, sumExactDecimals } from "@/lib/exact-financial-value";
 
 /**
  * View model for the Accounting workstream's posted-journal ledger panel.
@@ -117,6 +118,8 @@ export function resolvePostedEntryEntityId(entry: LedgerPostedJournalEntry): str
 }
 
 export interface PostedLedgerJournalLine extends LedgerJournalLine {
+  accountingBasis?: LedgerPostedJournalEntry["accountingBasis"];
+  isBalanced?: boolean;
   postedLines: LedgerPostedJournalEntry["lines"];
   ledgerBookId: string | null;
   periodId: string;
@@ -128,6 +131,8 @@ export function toLedgerJournalLine(entry: LedgerPostedJournalEntry): PostedLedg
   return {
     journalEntryId: entry.journalEntryId,
     postedLines: entry.lines,
+    accountingBasis: entry.accountingBasis,
+    isBalanced: entry.isBalanced,
     ledgerBookId: entry.ledgerBookId,
     periodId: entry.periodId,
     timestamp: entry.timestamp,
@@ -251,6 +256,9 @@ export interface AccountingPostedLedgerViewState {
 
 export interface AccountingPostedLedgerViewModel {
   selectedBook: LedgerBook | null;
+  /** Every ledger book the operator can read, so a surface can offer another book of the same entity. */
+  books: readonly LedgerBook[];
+  selectedPeriod: LedgerPeriod | null;
   view: AccountingPostedLedgerViewState;
   selectBook: (ledgerBookId: string) => void;
   selectPeriod: (periodId: string) => void;
@@ -261,6 +269,8 @@ export interface AccountingPostedLedgerViewModel {
   journalLines: PostedLedgerJournalLine[];
   journalLoading: boolean;
   journalErrorText: string | null;
+  routePeriodUnresolved: boolean;
+  retryJournal: () => void;
   selectedPeriodId: string | null;
   selectedPeriodVersion: number | null;
   selectedPeriodLabel: string | null;
@@ -320,6 +330,13 @@ export function toTrialBalanceLine(line: LedgerPeriodTrialBalanceLine): LedgerTr
     symbol: line.symbol,
     financialAccountId: line.financialAccountId,
     balance: line.balance,
+    ...(line.balanceExact !== undefined ? { balanceExact: line.balanceExact } : {}),
+    balanceProofSubjectId: line.balanceProofSubjectId,
+    balanceProofScope: line.balanceProofScope,
+    balanceProofCurrency: line.balanceProofCurrency,
+    ...(line.balanceAmountPassport ? { balanceAmountPassport: line.balanceAmountPassport } : {}),
+    journalEntryIds: line.journalEntryIds,
+    ledgerEntryIds: line.ledgerEntryIds,
     entryCount: line.entryCount,
     security: null,
     dimensions: line.dimensions ?? null,
@@ -333,7 +350,7 @@ export function toTrialBalanceLine(line: LedgerPeriodTrialBalanceLine): LedgerTr
   };
 }
 
-function periodStatusLabel(status: LedgerPeriod["status"]): string {
+export function periodStatusLabel(status: LedgerPeriod["status"]): string {
   switch (status) {
     case "HardClosed":
       return "Hard closed";
@@ -381,6 +398,7 @@ export function buildPostedLedgerPnlViewState({
   periodLabel,
   selectedBasis = DEFAULT_ACCOUNTING_BASIS,
   baseCurrency = null,
+  trialBalanceRows = [],
   availableBasisCount = 1
 }: {
   pnl: LedgerPeriodPnlSummary | null;
@@ -401,6 +419,7 @@ export function buildPostedLedgerPnlViewState({
    * labelled rather than left to read as the selected basis's own.
    */
   availableBasisCount?: number;
+  trialBalanceRows?: readonly Pick<LedgerTrialBalanceLine, "accountingBasis">[];
 }): PostedLedgerPnlViewState {
   const description = periodLabel
     ? `Revenue, expense, and net-income totals from the posted journal for ${periodLabel}.`
@@ -434,25 +453,58 @@ export function buildPostedLedgerPnlViewState({
     };
   }
 
-  // The endpoint's totalRevenue and totalExpenses are plain sums of the lines it returns, so the
-  // same sums over the basis-filtered lines reproduce them exactly for a single-basis period and
-  // scope them correctly for a mixed one. Net income is derived the way the server derives its own
-  // realized figures -- revenue less expenses -- because the endpoint's netIncome is a period-level
-  // value that cannot be attributed to one basis.
-  const inBasis = (line: LedgerPeriodTrialBalanceLine) =>
-    (line.accountingBasis ?? DEFAULT_ACCOUNTING_BASIS) === selectedBasis;
-  const sumBalances = (lines: LedgerPeriodTrialBalanceLine[]) =>
-    lines.filter(inBasis).reduce((total, line) => total + line.balance, 0);
+  // The period endpoint sums the trial balance lines across all bases. Filter
+  // first so the panel agrees with the basis selected in the adjacent table.
+  const detail = [...pnl.revenueLines, ...pnl.expenseLines];
+  const bases = new Set([...trialBalanceRows, ...detail].map(row => row.accountingBasis ?? DEFAULT_ACCOUNTING_BASIS));
+  if (!bases.size && pnl.accountingBasis) bases.add(pnl.accountingBasis);
+  const basisCount = Math.max(availableBasisCount, bases.size);
+  const hasLineDetail = detail.length > 0;
+  const missingBasis = !bases.has(selectedBasis) && (hasLineDetail || (bases.size === 1 && basisCount === 1));
+  const currency = baseCurrency?.trim().toUpperCase() || null;
+  const places = currencyMinorUnits(currency ?? undefined);
+  function legacyValue(value: number) {
+    if (!Number.isFinite(value)) return null;
+    const parsed = parseExactDecimal(value);
+    if (!parsed || parsed.scale > 28) return null;
+    // Older lines, aggregate-only responses and variance have no exact field.
+    // Do not claim precision if their smallest displayed unit is unsafe.
+    const limit = BigInt(Number.MAX_SAFE_INTEGER);
+    if (parsed.coefficient > limit || parsed.coefficient < -limit
+      || Math.abs(value) > Number.MAX_SAFE_INTEGER / 10 ** places) return null;
+    return exactDecimalText(parsed);
+  }
 
-  const hasLineDetail = pnl.revenueLines.length > 0 || pnl.expenseLines.length > 0;
-  const totalRevenue = hasLineDetail ? sumBalances(pnl.revenueLines) : pnl.totalRevenue;
-  const totalExpenses = hasLineDetail ? sumBalances(pnl.expenseLines) : pnl.totalExpenses;
-  const netIncome = hasLineDetail ? totalRevenue - totalExpenses : pnl.netIncome;
+  function sumBalances(lines: LedgerPeriodTrialBalanceLine[]) {
+    const balances: string[] = [];
+    for (const line of lines) {
+      if ((line.accountingBasis ?? DEFAULT_ACCOUNTING_BASIS) !== selectedBasis) continue;
+      const scope = line.balanceProofScope;
+      if (scope && (scope.periodId !== pnl?.periodId || scope.ledgerBookId !== pnl?.ledgerBookId)) return null;
+      if (line.balanceProofCurrency && line.balanceProofCurrency.trim().toUpperCase() !== currency) return null;
+      const value = line.balanceExact === undefined ? legacyValue(line.balance) : line.balanceExact;
+      const parsed = typeof value === "string" ? parseExactDecimal(value) : null;
+      // Compare the wire representations for compatibility only. The original
+      // decimal digits, including those beyond a JS number, feed the sum.
+      if (!parsed || parsed.scale > 28 || !Number.isFinite(line.balance) || Number(value) !== line.balance) return null;
+      balances.push(exactDecimalText(parsed));
+    }
+    return sumExactDecimals(balances);
+  }
 
-  const money = (value: number) =>
-    baseCurrency ? formatCurrencyForCode(value, baseCurrency) : formatCurrency(value);
-  const signedMoney = (value: number) =>
-    baseCurrency ? `${value > 0 ? "+" : ""}${formatCurrencyForCode(value, baseCurrency)}` : formatSignedCurrency(value);
+  // Only an observed basis can have a confirmed zero on an empty side.
+  const totalRevenue = missingBasis ? null : hasLineDetail ? sumBalances(pnl.revenueLines) : legacyValue(pnl.totalRevenue);
+  const totalExpenses = missingBasis ? null : hasLineDetail ? sumBalances(pnl.expenseLines) : legacyValue(pnl.totalExpenses);
+  const netIncome = missingBasis ? null : hasLineDetail ? subtractExactDecimals(totalRevenue, totalExpenses) : legacyValue(pnl.netIncome);
+  const net = parseExactDecimal(netIncome);
+  const variance = pnl.periodOnPeriodVariance === null ? null : legacyValue(pnl.periodOnPeriodVariance);
+
+  function money(value: string | null, signed = false) {
+    if (value === null) return VALUE_STATE_LABELS.unavailable;
+    const decimals = Math.max(places, value.split(".")[1]?.length ?? 0);
+    const amount = formatCurrencyAmount(value, currency, { signed, decimals });
+    return currency ? amount : `${amount} (currency unavailable)`;
+  }
 
   const items: PostedLedgerPnlItemViewModel[] = [
     { id: "revenue", label: "Total revenue", value: money(totalRevenue), tone: "default" },
@@ -460,8 +512,8 @@ export function buildPostedLedgerPnlViewState({
     {
       id: "net-income",
       label: "Net income",
-      value: signedMoney(netIncome),
-      tone: netIncome < 0 ? "danger" : netIncome > 0 ? "success" : "default"
+      value: money(netIncome, true),
+      tone: !net || net.coefficient === 0n ? "default" : net.coefficient < 0n ? "danger" : "success"
     },
     {
       id: "variance",
@@ -471,15 +523,15 @@ export function buildPostedLedgerPnlViewState({
       // beside a cross-basis variance as though they were one set of figures.
       value: pnl.periodOnPeriodVariance === null
         ? "No prior period"
-        : availableBasisCount > 1
-          ? `${signedMoney(pnl.periodOnPeriodVariance)} (all bases)`
-          : signedMoney(pnl.periodOnPeriodVariance),
+        : basisCount > 1
+          ? `${money(variance, true)} (all bases)`
+          : missingBasis ? `${money(variance, true)} (period total)` : money(variance, true),
       tone: "default"
     },
     {
       id: "open-breaks",
       label: "Open breaks",
-      value: pnl.openBreakCount.toLocaleString(),
+      value: formatCount(pnl.openBreakCount),
       tone: pnl.openBreakCount > 0 ? "warning" : "success"
     }
   ];
@@ -487,11 +539,16 @@ export function buildPostedLedgerPnlViewState({
   // A period whose summary carried no revenue or expense line detail leaves nothing to scope by,
   // so the endpoint's cross-basis totals are all there is. Say so rather than presenting them as
   // the selected basis's own.
-  if (availableBasisCount > 1 && !hasLineDetail) {
+  if (missingBasis) {
+    items.push({
+      id: "basis-scope", label: "Basis scope", tone: "warning",
+      value: `No posted balances confirm the ${accountingBasisDisplayName(selectedBasis)} basis for this period.`
+    });
+  } else if (basisCount > 1 && !hasLineDetail) {
     items.push({
       id: "basis-scope",
       label: "Basis scope",
-      value: `Period total across all ${availableBasisCount} bases, not ${accountingBasisDisplayName(selectedBasis)} alone`,
+      value: `Period total across all ${basisCount} bases, not ${accountingBasisDisplayName(selectedBasis)} alone`,
       tone: "warning"
     });
   }
@@ -516,6 +573,20 @@ export function buildPostedLedgerPnlViewState({
     emptyText: "",
     errorText: null
   };
+}
+
+/** Describe the supplied normal-side amount; never infer an asset or payable from its sign. */
+function postedMovementLabel(row: AccountingTrialBalanceRowViewModel | undefined): string {
+  if (!row) return VALUE_STATE_LABELS.unavailable;
+  const amount = parseExactDecimal(row.balanceExact ?? row.balance);
+  if (!amount) return VALUE_STATE_LABELS.unavailable;
+  if (amount.coefficient === 0n) return "No net movement";
+  // The same normal sides used by TrialBalanceTable for the canonical ledger account types.
+  const accountType = row.accountType.toLowerCase();
+  const debitNormal = accountType === "asset" || accountType === "expense";
+  const creditNormal = accountType === "liability" || accountType === "equity" || accountType === "revenue";
+  if (!debitNormal && !creditNormal) return "Selected-period movement";
+  return (amount.coefficient < 0n ? creditNormal : debitNormal) ? "Net debit movement" : "Net credit movement";
 }
 
 export function buildAccountingPostedLedgerViewState({
@@ -592,6 +663,13 @@ export function buildAccountingPostedLedgerViewState({
     // on the ledger workstream without colliding aria ids or test queries).
     detailPanelId: POSTED_LEDGER_DETAIL_PANEL_ID,
     rows: base.rows.map((row) => ({ ...row, detailPanelId: POSTED_LEDGER_DETAIL_PANEL_ID })),
+    selectedDetail: base.selectedDetail ? {
+      ...base.selectedDetail,
+      description: `${base.selectedDetail.description} Selected-period movement excludes opening balances. Use Closing balances vs prior close for cumulative balances.`,
+      statusLabel: postedMovementLabel(base.rows.find((row) => row.rowId === base.selectedRowId)),
+      fields: base.selectedDetail.fields.map((field) => field.label === "Balance"
+        ? { ...field, label: "Selected-period movement" } : field)
+    } : null,
     emptyTitle: "No posted trial balance lines",
     accountFilterLabel: "Filter posted-journal GL accounts",
     detailEmptyAriaLabel: "No posted-journal trial-balance account selected"
@@ -599,7 +677,7 @@ export function buildAccountingPostedLedgerViewState({
 
   return {
     title: "Posted-journal trial balance",
-    description: "Account balances from the governed, immutable journal — the fund's book of record — scoped by ledger period. Strategy-run ledgers are simulation artifacts and live in the strategy-run explorer below.",
+    description: "Account balances from the immutable journal — the fund's book of record — scoped by ledger period; strategy-run ledgers are simulations and live in the strategy-run explorer below.",
     sourceBadgeLabel: "Source: posted journal",
     periodSelector: {
       label: "Ledger period",
@@ -614,7 +692,7 @@ export function buildAccountingPostedLedgerViewState({
       // would have found one is still in flight or has failed.
       emptyText: periodsLoading || booksLoading || periodsError || booksErrorText || periods.length > 0
         ? null
-        : "No ledger periods exist yet. Create a ledger book and period in Accounting → Configure to start the governed book."
+        : "No ledger periods exist yet. Create a ledger book and period in Accounting → Configure to start the book of record."
     },
     periodNotice,
     selectedBookLabel,
@@ -630,7 +708,7 @@ export function buildAccountingPostedLedgerViewState({
       periodLabel,
       selectedBasis,
       baseCurrency,
-      availableBasisCount: countAvailableAccountingBases(trialBalanceRows)
+      trialBalanceRows
     })
   };
 }
@@ -722,6 +800,7 @@ export function useAccountingPostedLedgerViewModel(
   const [accountFilter, setAccountFilter] = useState("");
   const [journalLines, setJournalLines] = useState<PostedLedgerJournalLine[]>([]);
   const [journalLoading, setJournalLoading] = useState(false);
+  const [journalAttempt, setJournalAttempt] = useState(0);
   const [journalErrorText, setJournalErrorText] = useState<string | null>(null);
 
   /**
@@ -925,7 +1004,7 @@ export function useAccountingPostedLedgerViewModel(
     // in the selector and never loaded anything for it.
     && !periodChosenByOperator;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!selectedPeriodId || workstream !== "ledger" || !enabled || routePeriodUnresolved) {
       setTrialBalanceRows([]);
       setTrialBalanceError(null);
@@ -986,9 +1065,17 @@ export function useAccountingPostedLedgerViewModel(
 
     services.getPnlSummary(selectedPeriodId)
       .then((summary) => {
-        if (!cancelled) {
-          setPnl(summary);
+        if (cancelled) return;
+        if (!selectedBookId || !periodIdsMatch(summary.ledgerBookId, selectedBookId)
+          || !periodIdsMatch(summary.periodId, selectedPeriodId)) {
+          setPnlError({ summary: "The P&L summary does not match the selected book and period.", details: [] });
+          return;
         }
+        if (!Array.isArray(summary.revenueLines) || !Array.isArray(summary.expenseLines)) {
+          setPnlError({ summary: "The P&L summary is missing its revenue or expense detail.", details: [] });
+          return;
+        }
+        setPnl(summary);
       })
       .catch((err) => {
         if (cancelled) {
@@ -1011,10 +1098,10 @@ export function useAccountingPostedLedgerViewModel(
     return () => {
       cancelled = true;
     };
-  }, [enabled, routePeriodUnresolved, selectedPeriodId, services, workstream]);
+  }, [enabled, routePeriodUnresolved, selectedBookId, selectedPeriodId, services, workstream]);
 
-  useEffect(() => {
-    if (!includeJournal || !selectedPeriodId || workstream !== "ledger" || !enabled || routePeriodUnresolved) {
+  useLayoutEffect(() => {
+    if (!includeJournal || !selectedBookId || !selectedPeriodId || workstream !== "ledger" || !enabled || routePeriodUnresolved) {
       setJournalLines([]);
       setJournalErrorText(null);
       setJournalLoading(false);
@@ -1029,9 +1116,18 @@ export function useAccountingPostedLedgerViewModel(
 
     services.getJournalEntries(selectedPeriodId)
       .then((entries) => {
-        if (!cancelled) {
-          setJournalLines(entries.map(toLedgerJournalLine));
+        if (cancelled) return;
+        // A partially matching journal would still mislabel links, counts and
+        // exports. Reject the entire response before projecting any entry.
+        if (!Array.isArray(entries) || entries.some(entry =>
+          !entry?.journalEntryId || !entry.ledgerBookId || !periodIdsMatch(entry.ledgerBookId, selectedBookId)
+          || !entry.periodId || !periodIdsMatch(entry.periodId, selectedPeriodId)
+          || !Array.isArray(entry.lines) || entry.lines.some(line =>
+            !line?.journalEntryId || !periodIdsMatch(line.journalEntryId, entry.journalEntryId)))) {
+          setJournalErrorText("The returned journal does not match the selected book and period. Entries and downloads are hidden.");
+          return;
         }
+        setJournalLines(entries.map(toLedgerJournalLine));
       })
       .catch((err) => {
         if (cancelled) {
@@ -1039,10 +1135,10 @@ export function useAccountingPostedLedgerViewModel(
         }
 
         setJournalLines([]);
-        // A period with no closed summary has no posted entries to show yet; that is a
-        // state, not a failure, and the period notice already explains it.
+        // An existing period without postings returns HTTP 200 and an empty
+        // array. This endpoint returns 404 when the period itself is missing.
         setJournalErrorText(isApiError(err) && err.status === 404
-          ? null
+          ? "The selected ledger period could not be found. Choose another period or retry."
           : describeApiError(err, "Posted journal entries failed to load.").summary);
       })
       .finally(() => {
@@ -1054,7 +1150,7 @@ export function useAccountingPostedLedgerViewModel(
     return () => {
       cancelled = true;
     };
-  }, [enabled, routePeriodUnresolved, selectedPeriodId, services, workstream, includeJournal]);
+  }, [enabled, routePeriodUnresolved, selectedBookId, selectedPeriodId, services, workstream, includeJournal, journalAttempt]);
 
   /** The operator picking a period. Records the choice, which is what lets it supersede a route
    * request this surface cannot resolve. */
@@ -1171,10 +1267,9 @@ export function useAccountingPostedLedgerViewModel(
     ]
   );
 
-  const selectedPeriodLabel = useMemo(() => {
-    const period = periods.find((candidate) => candidate.periodId === selectedPeriodId);
-    return period ? (period.label.trim() || `FY${period.fiscalYear} P${period.periodNo}`) : null;
-  }, [periods, selectedPeriodId]);
+  const period = periods.find((candidate) => candidate.periodId === selectedPeriodId) ?? null;
+  const selectedPeriodLabel = period ? (period.label.trim() || `FY${period.fiscalYear} P${period.periodNo}`) : null;
+  const selectedPeriod = periodsSettled ? period : null;
 
   return {
     view,
@@ -1187,10 +1282,14 @@ export function useAccountingPostedLedgerViewModel(
     journalLines,
     journalLoading,
     journalErrorText,
+    routePeriodUnresolved,
+    retryJournal: () => setJournalAttempt(attempt => attempt + 1),
     selectedPeriodId,
     selectedPeriodLabel,
-    selectedPeriodVersion: periodsSettled ? periods.find((period) => period.periodId === selectedPeriodId)?.version ?? null : null,
+    selectedPeriodVersion: selectedPeriod?.version ?? null,
     selectedBook,
+    books,
+    selectedPeriod,
     /**
      * True once the selected book's period request has come back successfully. A deep link cannot
      * tell an empty book from a still-loading one without this, and waiting on the loading flags

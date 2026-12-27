@@ -36,6 +36,70 @@ migration, deployment and operator acceptance remain pending under a separate pr
 
 ## Prerequisites
 
+### Identifier-history migration 062
+
+The owner authorized migration 062's waiver on 2026-11-11 with three
+[apply conditions](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#owner-decisions--2026-11-11).
+Before upgrading an existing schema with 062 pending:
+
+1. Stop every Security Master writer, including import/background workers and WPF desktops.
+2. Retire every pre-062 binary so none can resume writing after commit. Retain the writer
+   inventory and deployment evidence; the runner cannot discover binaries on other machines.
+3. Set `MERIDIAN_SECURITY_MASTER_IDENTIFIER_HISTORY_WRITERS_STOPPED=true` and
+   `MERIDIAN_SECURITY_MASTER_IDENTIFIER_HISTORY_LEGACY_WRITERS_RETIRED=true` for the migration
+   host. These map to the two `IdentifierHistoryMigration…` properties of
+   `SecurityMasterOptions`; neither defaults to true. Remove them after the upgrade.
+4. Above 1,000,000 identifier rows, add `Command Timeout=120` (or another value above 30
+   seconds, sized for the target environment; `0` is unlimited) to the migration host's
+   Security Master connection string. The runner refuses the default or a shorter timeout.
+
+The runner checks these conditions only when 062 will execute. It takes exclusive write locks
+on `securities` followed by `security_identifiers` with `NOWAIT`, so an active writer refuses
+the upgrade immediately. Locks remain through the atomic migration commit or rollback.
+Fresh installations need no upgrade attestation. Restarts after the migration receipt exists
+need neither attestation. The shipped 062 script and its checksum stay unchanged.
+
+### Terms-format backfill migration 068
+
+Migration 068 (ADR-024 amendment 2026-11-13, proposed and pending human review) declares
+`termsFormat` inside every stored `securities.asset_specific_terms` document and then adds the
+`ck_securities_terms_format_declared` check constraint, which refuses an untagged row. Before
+upgrading an existing schema with 068 pending:
+
+1. Deploy the termsFormat stamping build (slice D steps 1-2) to every Security Master writer,
+   including import/background workers and WPF desktops, and retire every older binary: after the
+   commit an older writer fails every create, amend or deactivation of a custom-asset profile row
+   and any other untagged write. Retain the writer inventory and deployment evidence.
+2. Stop every Security Master writer for the migration window, and close every long-lived
+   session that reads `securities` (reporting, `psql` sessions, idle-in-transaction connections).
+3. Set `MERIDIAN_SECURITY_MASTER_TERMS_FORMAT_BACKFILL_LEGACY_WRITERS_RETIRED=true` for the
+   migration host. It maps to `SecurityMasterOptions.TermsFormatBackfillLegacyWritersRetired` and
+   defaults to false. Remove it after the upgrade.
+4. Above 1,000,000 securities rows, raise `Command Timeout` above 30 seconds (`0` is unlimited) in
+   the migration host's Security Master connection string.
+5. If the migration refuses because untagged rows classify as economic, disagree with their
+   `terms_format` column, or are not JSON objects, nothing was rewritten. Re-write each named
+   security through the Security Master service (or a scoped rebuild for economic rows) and retry.
+
+Snapshot regeneration (amendment step 4) is not yet an operator step.
+`ISecurityMasterSnapshotRegenerationService.RegenerateAsync` is implemented and registered, but no
+endpoint, CLI verb, hosted service or startup hook invokes it, so it cannot be run from a
+deployment. Running it after the upgrade is deferred until a follow-up adds an invocation surface.
+Until then, retained snapshots keep their pre-tag terms. That does not change reads: replay decodes
+each snapshot through `SecurityMasterMapping.FromEconomicPayload`, which declares the family in
+memory. Once it can be invoked, the job re-serializes every retained snapshot through the replay
+decoder, skips a snapshot that a concurrent write moved to a newer version, and is safe to repeat.
+
+The runner checks the attestation only when 068 will execute on a populated schema. It always takes
+an `ACCESS EXCLUSIVE NOWAIT` lock on `securities`, which is the lock the constraint's `ALTER TABLE`
+needs. An active writer or an open reader therefore refuses the upgrade at once, instead of the
+migration stalling behind that reader while every new read queues behind it. Retry once the named
+sessions are closed.
+The decision-5 count (`SecurityMasterQualityReportDto.UntaggedTermsPayloadCount`) reads zero
+afterwards.
+
+### Governed-edit cutover
+
 - Name the release owner, independent human schema/Storage reviewer, and accepting operator in
   the deployment change record. Retain their identities, decisions, timestamps and artifact links.
 - Obtain the independent review of migration 036, transaction composition, first-edit fencing,
@@ -130,6 +194,51 @@ that its writers are drained.
 7. Have the accepting operator record the deployed artifact, target environment, gate results,
    remaining conditions and explicit accept/hold decision. Reopen writer admission only after all
    required receipts are present and the decision is accept. Retain the admission/controller receipt.
+
+## Historical Identifier Windows
+
+Bulk imports (`SecurityMasterImportService`) restamp every identifier's `ValidFrom` with the ingest
+time, so an import file cannot backdate an identifier, and a security imported today does not
+resolve before its ingest date. To load an identifier the security carried earlier (for example, a
+ticker used before a rename), stage it through the governed workbench instead:
+
+1. The maker calls `ProposeHistoricalIdentifierWindowAsync` with the kind, value, optional provider,
+   `ValidFrom`, optional `ValidTo`, an Evidence Vault reference, and a justification. The window
+   must start in the past. This creates a Draft revision on the reserved field path
+   `identifiers.historicalWindow`. The ordinary field-edit route refuses that path.
+2. Submit and approve the revision through the usual workbench gate. An independent reviewer is
+   always required for these revisions, whatever `RequireIndependentReviewer` says. The proposer
+   cannot be the assigned reviewer or the approver, even when another operator submits on the
+   proposer's behalf.
+3. Publish. `ApprovedHistoricalIdentifierWindowHandler` (order 6) adds the identifier as
+   non-primary through the governed publication amender, keeping the proposed `ValidFrom` and
+   `ValidTo`. The amendment itself takes effect at publish time. A retried publish detects that the
+   window is already in place and does not amend again. Discarding the proposal only rejects the
+   revision, because it stages no overlay value.
+
+Over HTTP, step 1 is `POST /api/security-master/{securityId}/workbench/historical-identifier-window`
+(permission `ModifySecurityMaster`). The body is a `ProposeHistoricalIdentifierWindowRequest`; the
+path's security id and the session's actor replace whatever the body says, so the recorded proposer
+is always the caller. A refused proposal returns 422 and a stale `expectedVersion` returns 409.
+Steps 2 and 3 use the existing workbench `submit`, `approve` and `publish` routes with the returned
+revision id.
+
+In the browser workstation, open the security's detail screen
+(`/accounting/security-master/detail?securityId=…`, or `/portfolio/asset-detail`), choose the
+**Passport** tab, and use **Propose historical identifier…**. The form checks the same rules before staging the draft, then
+the editor's **Submit for approval**, **Approve** and **Publish** actions carry it through the gate.
+The editor tracks one working revision, so a new proposal waits until the current one is published
+or discarded.
+
+`npm --prefix src/Meridian.Ui/dashboard run e2e:historical-window` drives that browser flow end to
+end (propose, submit, approve, publish, plus a refused proposal) against the real workstation app on
+a Vite dev server, mocking only the API responses. Set `MERIDIAN_CHROMIUM_PATH` when the installed
+Chromium is not the one the dashboard's Playwright version expects. It is not part of a CI workflow.
+
+The WPF desktop passport editor has the same form under **Propose historical identifier…**. It
+checks proposals with the server's own rules (`SecurityMasterHistoricalIdentifierWindow.Validate`),
+then **Stage window draft** creates the Draft that the desktop **Submit for approval**, **Approve**
+and **Publish** buttons carry through the gate, with the same one-revision-at-a-time rule.
 
 ## Concurrency and Recovery Rehearsal
 

@@ -19,8 +19,9 @@ using Meridian.Storage.MoneyMarket;
 using Meridian.Storage.Tenancy;
 using Meridian.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 using Serilog.Core;
 using Xunit;
 
@@ -33,6 +34,68 @@ namespace Meridian.Tests.Application.Composition;
 [Collection("Sequential")]
 public sealed class HostStartupLifecycleTests
 {
+    [Theory]
+    [InlineData(ExecutableProfile.UtilityCommand, true)]
+    [InlineData(ExecutableProfile.DesktopCollector, false)]
+    public async Task CreateAsync_DatabasePlanRunsOnlyInOwningHostBeforeCutoverAndWorkers(
+        ExecutableProfile profile,
+        bool ownsDatabaseInitialization)
+    {
+        using var environment = HostStartupTestEnvironment.Enable();
+        using var artifacts = TestArtifactDirectory.Create($"{nameof(HostStartupLifecycleTests)}-database-plan-{profile}");
+        var configPath = await WriteConfigAsync(artifacts.RootPath);
+        var events = new List<string>();
+        var readiness = Substitute.For<ITenantCutoverReadinessCheck>();
+        readiness.InspectAsync(Arg.Any<CancellationToken>())
+            .Returns(new TenantCutoverReadiness([])).AndDoes(_ => events.Add("cutover"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await using var startup = await CreateAsync(profile, configPath, services =>
+        {
+            services.RemoveAll<DatabaseStartupStep>();
+            services.AddSingleton(new DatabaseStartupStep("probe", [], (_, cancellationToken, _) =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                events.Add("database");
+                return Task.CompletedTask;
+            }));
+            services.AddSingleton(readiness);
+            services.AddSingleton<IHostedService>(new CallbackHostedService(() => events.Add("worker")));
+        }, timeout.Token);
+
+        if (ownsDatabaseInitialization)
+            events.Should().Equal("database", "cutover", "worker");
+        else
+            events.Should().Equal("cutover", "worker");
+    }
+
+    [Fact]
+    public async Task CreateForUtilityAsync_DatabasePlanFailurePreventsCutoverAndWorkerStartup()
+    {
+        using var environment = HostStartupTestEnvironment.Enable();
+        using var artifacts = TestArtifactDirectory.Create($"{nameof(HostStartupLifecycleTests)}-database-plan-failure");
+        var configPath = await WriteConfigAsync(artifacts.RootPath);
+        var probe = new RecordingHostedService();
+        var readiness = Substitute.For<ITenantCutoverReadinessCheck>();
+        var failure = new InvalidOperationException("database plan sentinel");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var _ = await HostStartup.CreateForUtilityAsync(configPath, services =>
+            {
+                services.RemoveAll<DatabaseStartupStep>();
+                services.AddSingleton(new DatabaseStartupStep("probe", [], (_, _, _) => Task.FromException(failure)));
+                services.AddSingleton(readiness);
+                services.AddSingleton<IHostedService>(probe);
+            }, timeout.Token);
+        });
+
+        thrown.Should().BeSameAs(failure);
+        _ = readiness.DidNotReceive().InspectAsync(Arg.Any<CancellationToken>());
+        probe.StartCount.Should().Be(0);
+    }
+
     [Theory]
     [InlineData(ExecutableProfile.HeadlessCollector)]
     [InlineData(ExecutableProfile.HeadlessBackfill)]
@@ -157,21 +220,21 @@ public sealed class HostStartupLifecycleTests
         Environment.SetEnvironmentVariable(BankingStartup.ConnectionStringVariable, connectionString);
         Environment.SetEnvironmentVariable(MoneyMarketStartup.ConnectionStringVariable, connectionString);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var readiness = new Mock<ITenantCutoverReadinessCheck>();
-        readiness.Setup(check => check.InspectAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TenantCutoverReadiness([]));
+        var readiness = Substitute.For<ITenantCutoverReadinessCheck>();
+        readiness.InspectAsync(Arg.Any<CancellationToken>())
+            .Returns(new TenantCutoverReadiness([]));
 
         await using var startup = await HostStartup.CreateStartedHostAsync(
             CompositionOptions.Minimal with { ConfigPath = configPath },
             enableProcessWideHostedServices: false,
             // This fixture proves DI composition against deliberately non-routable database URLs.
             // Keep strict startup and replace only its database read; this fixture also skips migrations.
-            configureServices: services => services.AddSingleton(readiness.Object),
+            configureServices: services => services.AddSingleton(readiness),
             timeout.Token,
             enableDatabaseInitialization: false);
 
         startup.ServiceProvider.GetRequiredService<TenantScopeEnforcementOptions>().IsFailClosed.Should().BeTrue();
-        readiness.Verify(check => check.InspectAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _ = readiness.Received(1).InspectAsync(Arg.Any<CancellationToken>());
         startup.ServiceProvider.GetRequiredService<FundAccountStoreOptions>()
             .ConnectionString.Should().Be(connectionString);
         startup.ServiceProvider.GetRequiredService<IFundAccountStore>()
@@ -197,9 +260,9 @@ public sealed class HostStartupLifecycleTests
         using var artifacts = TestArtifactDirectory.Create($"{nameof(HostStartupLifecycleTests)}-tenant-cutover");
         var configPath = await WriteConfigAsync(artifacts.RootPath);
         var probe = new RecordingHostedService();
-        var readiness = new Mock<ITenantCutoverReadinessCheck>();
-        readiness.Setup(check => check.InspectAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TenantCutoverReadiness(
+        var readiness = Substitute.For<ITenantCutoverReadinessCheck>();
+        readiness.InspectAsync(Arg.Any<CancellationToken>())
+            .Returns(new TenantCutoverReadiness(
                 [new TenantCutoverFinding("ledger", "ledger_books", "MissingTenantAttribution", 1)]));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
@@ -210,13 +273,13 @@ public sealed class HostStartupLifecycleTests
                 enableProcessWideHostedServices: false,
                 services =>
                 {
-                    services.AddSingleton(readiness.Object);
+                    services.AddSingleton(readiness);
                     services.AddSingleton<IHostedService>(probe);
                 }, timeout.Token);
         };
 
         await start.Should().ThrowAsync<StartupRefusedException>().WithMessage("*retained data remains intact*");
-        readiness.Verify(check => check.InspectAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _ = readiness.Received(1).InspectAsync(Arg.Any<CancellationToken>());
         probe.StartCount.Should().Be(0);
     }
 
@@ -518,26 +581,26 @@ public sealed class HostStartupLifecycleTests
             CancellationToken = CancellationToken.None
         };
 
-        var provider = new Mock<IHistoricalDataProvider>();
+        var provider = Substitute.For<IHistoricalDataProvider>();
         var providerCallStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var disposeCount = 0;
-        provider.SetupGet(item => item.Name).Returns("synthetic");
-        provider.SetupGet(item => item.DisplayName).Returns("Synthetic cancellation probe");
-        provider.SetupGet(item => item.Description).Returns("Blocks until cancellation.");
-        provider
-            .Setup(item => item.GetDailyBarsAsync(
-                It.IsAny<string>(),
-                It.IsAny<DateOnly?>(),
-                It.IsAny<DateOnly?>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(
-                async (string _, DateOnly? _, DateOnly? _, CancellationToken token) =>
-                {
-                    providerCallStarted.TrySetResult();
-                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
-                    return Array.Empty<Meridian.Contracts.Domain.Models.HistoricalBar>();
-                });
-        provider.Setup(item => item.Dispose()).Callback(() => Interlocked.Increment(ref disposeCount));
+        provider.Name.Returns("synthetic");
+        provider.DisplayName.Returns("Synthetic cancellation probe");
+        provider.Description.Returns("Blocks until cancellation.");
+        provider.CoverageFeed.Returns("default");
+        provider.GetDailyBarsAsync(
+                Arg.Any<string>(),
+                Arg.Any<DateOnly?>(),
+                Arg.Any<DateOnly?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async callInfo =>
+            {
+                var token = callInfo.ArgAt<CancellationToken>(3);
+                providerCallStarted.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return (IReadOnlyList<Meridian.Contracts.Domain.Models.HistoricalBar>)Array.Empty<Meridian.Contracts.Domain.Models.HistoricalBar>();
+            });
+        provider.When(item => item.Dispose()).Do(_ => Interlocked.Increment(ref disposeCount));
 
         var runner = new BackfillModeRunner(
             Logger.None,
@@ -546,7 +609,7 @@ public sealed class HostStartupLifecycleTests
                     deployment,
                     requestedConfigPath,
                     cancellationToken),
-            _ => [provider.Object]);
+            _ => [provider]);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
         var runTask = runner.RunAsync(context, cancellation.Token);
@@ -669,6 +732,17 @@ public sealed class HostStartupLifecycleTests
         DesktopBackfill,
         EtlCommand,
         UtilityCommand
+    }
+
+    private sealed class CallbackHostedService(Action onStart) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            onStart();
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class RecordingHostedService : IHostedService

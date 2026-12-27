@@ -13,7 +13,7 @@ using Meridian.Tests.TestHelpers;
 using Meridian.Tests.Ui;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
@@ -172,7 +172,10 @@ public sealed class ProviderFactoryCredentialIsolationTests : IDisposable
         await corporate.FetchAsync("AAPL", Guid.NewGuid());
         await using var brokerage = factory.CreateAlpacaBrokerageGateway();
         await brokerage.GetAccountInfoAsync();
-        handler.Requests.Should().HaveCount(3).And.OnlyContain(request => request.Key == key && request.Secret == secret);
+        // One Market Data v1/corporate-actions request (dividends and splits share it) and one
+        // account request; both must carry the selected credentials.
+        handler.Requests.Should().HaveCount(2).And.OnlyContain(request => request.Key == key && request.Secret == secret);
+        handler.Requests.Should().ContainSingle(request => request.Uri.AbsolutePath == "/v1/corporate-actions");
         handler.Requests.Single(request => request.Uri.AbsolutePath == "/v2/account").Uri.Host.Should()
             .Be(environment == "live" ? "api.alpaca.markets" : "paper-api.alpaca.markets");
     }
@@ -210,7 +213,7 @@ public sealed class ProviderFactoryCredentialIsolationTests : IDisposable
         services.AddLogging();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddEnvironmentVariables().Build());
         services.AddSingleton<IHttpClientFactory>(new CaptureClientFactory(handler));
-        services.AddSingleton(Mock.Of<IAtomicFileWriter>());
+        services.AddSingleton(Substitute.For<IAtomicFileWriter>());
         var publisher = new TestMarketEventPublisher();
         services.AddSingleton(new TradeDataCollector(publisher));
         services.AddSingleton(new QuoteCollector(publisher));

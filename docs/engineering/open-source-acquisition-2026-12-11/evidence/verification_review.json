@@ -1,0 +1,180 @@
+{
+  "reviewer": "independent verification_research agent",
+  "review_date": "2026-12-11",
+  "kind": "AI adversarial source/consumer review; not independent human approval",
+  "baseline": "2daa2fe7e26b3a8234865be83b4f4c0c3d6757ab",
+  "status": "No unresolved material finding in reviewed source and consumer scope; final parent .NET/native export validation remains separate.",
+  "findings": [
+    {
+      "id": "VREV-01",
+      "priority": "P1",
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.ArrowLoader.cs",
+      "finding": "C# raw literal contains backslash-escaped Python triple docstrings, producing invalid Python.",
+      "evidence": "Extracted exact raw block compile() fails SyntaxError: unexpected character after line continuation character at generated line2.",
+      "requested_resolution": "Use valid Python docstrings; compile and execute actual generated consumer workflow.",
+      "status": "resolved",
+      "resolution": "Corrected to Python triple-single-quote docstrings. Exact current raw function body compiles and executes under Python with PyArrow23.0.0/pandas2.2.3."
+    },
+    {
+      "id": "VREV-02",
+      "priority": "P2",
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.ArrowLoader.cs",
+      "finding": "Only numericEncoding is checked; unknown schema version accepted and concat drops later assembly/schema attribution.",
+      "evidence": "PyArrow23 concat of v2/assembly23 and v999/assembly999 keeps v2/23 metadata while retaining both rows.",
+      "requested_resolution": "Reject unsupported schema and preserve or explicitly reject mixed producer versions; add consumer negative controls.",
+      "status": "resolved",
+      "resolution": "Consumer now requires schema analysis-arrow.v2, nonempty known component version and exactly one producer version per combined selection. Synthetic unknown-schema, missing-version and mixed-version files reject."
+    },
+    {
+      "id": "VREV-03",
+      "priority": "P3",
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.TextTables.cs",
+      "finding": "Empty invariant-text Arrow outputs have no schema metadata while nonempty outputs declare invariant-text-v1.",
+      "requested_resolution": "Use common metadata construction for empty invariant-text outputs or document absence.",
+      "status": "resolved",
+      "resolution": "WriteEmptyTextArrowAsync now uses common CreateArrowSchema(..., preserveTextTypes:true). Source reviewed; parent owns native .NET execution."
+    }
+  ],
+  "executed_checks": [
+    {
+      "check": "Exact generated Python raw literal syntax",
+      "result": "failed",
+      "detail": "Known VREV-01"
+    },
+    {
+      "check": "PyArrow23 decimal128(29,0)+decimal128(28,28)",
+      "result": "passed",
+      "detail": "Promotes to Decimal256(57,28), exact maximum and1e-28 remain."
+    },
+    {
+      "check": "PyArrow23 int64 prepromotion decimal128(19,0)+decimal128(28,28)",
+      "result": "passed",
+      "detail": "Promotes to Decimal256(47,28), exact long.MaxValue and1e-28 remain."
+    },
+    {
+      "check": "PyArrow23 schema metadata retention",
+      "result": "negative control confirms VREV-02",
+      "detail": "Only first source metadata survives ordinary concat."
+    }
+  ],
+  "positive_source_observations": [
+    "Numeric admission reuses exact existing helper and rejects underflow/rounding rather than converting to zero.",
+    "Whole-column maximum integer digits plus scale is bounded to57 and valid for Decimal256; all-null and scaled-zero paths appear valid.",
+    "Large integer and Decimal256 tests inspect raw signed little-endian coefficients, independent of CLR decimal conversion.",
+    "Per-group staged output and existing export rollback are preserved; cancellation checked before publication and in numeric array loops.",
+    "Incompatible types and late fields now fail explicitly; missing fields remain null and currencies are not combined.",
+    "Invariant text nonempty tables keep strings under preserveTextTypes.",
+    "Invariant-text schema now bypasses market-data historical basis augmentation and validates only the supplied text profile; new explicit two-column regression covers this.",
+    "Parent conformance script reads native generated files, checks exact Decimal256 cross-file promotion and rejects legacy/unknown/mixed versions, float metadata forgery and all-empty populations; source reviewed, not executed by this agent because native probe outputs were not yet present."
+  ],
+  "residual_limits": [
+    "No .NET compilation/test execution performed by this review agent; parent owns focused validation.",
+    "No crash/power-loss experiment; staging/cancellation reasoning uses existing production source.",
+    "Timestamp conversion remains existing configured precision behavior; this numeric change is not a claim of nanosecond timestamp preservation."
+  ],
+  "initial_sources": [
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.ArrowSchema.cs",
+      "sha256": "80e447787ac416e6f5c4df748c84f4e28a3811fb4edf398d4d4db05e92a60a88"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.ArrowLoader.cs",
+      "sha256": "f36c7586f614613837a80994e2d206ded4115f00386a53118082232d204621b9"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs",
+      "sha256": "36aad027212e29063dedf5414547a67054be68b46455ab8521e6edd978e577af"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.IO.cs",
+      "sha256": "99753745a54a5950e1420b29151d9fa9b6b7e810f1942e48a2f0500af02458b0"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.TextTables.cs",
+      "sha256": "af81c4be267810dfd6c902a0a9ae34bf4511675e6aa79f4fe012bc598394d46b"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.cs",
+      "sha256": "4f40e92718ab136f1d4885429e170976542682215ba8e26ffab092410de64248"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/ExportProfile.cs",
+      "sha256": "e2ec64060f5954d1a37cf37dbc9893132c4cef5e69e18076c17c410c0e13a468"
+    },
+    {
+      "path": "tests/Meridian.Tests/Storage/AnalysisArrowPrecisionTests.cs",
+      "sha256": "6a7e72316fc2fe64ce6c63228c39ccf1d7a6268f80781500a3440c661e9a0304"
+    },
+    {
+      "path": "tests/Meridian.Tests/Storage/AnalysisExportServiceTests.cs",
+      "sha256": "13a6691985926d7e4b89b12853e99b4eb70cf0fcf3171b4df9cfc39ace5de561"
+    }
+  ],
+  "sources": [
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.ArrowSchema.cs",
+      "sha256": "80e447787ac416e6f5c4df748c84f4e28a3811fb4edf398d4d4db05e92a60a88"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.ArrowLoader.cs",
+      "sha256": "f36c7586f614613837a80994e2d206ded4115f00386a53118082232d204621b9"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.Formats.Arrow.cs",
+      "sha256": "36aad027212e29063dedf5414547a67054be68b46455ab8521e6edd978e577af"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.IO.cs",
+      "sha256": "99753745a54a5950e1420b29151d9fa9b6b7e810f1942e48a2f0500af02458b0"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.TextTables.cs",
+      "sha256": "af81c4be267810dfd6c902a0a9ae34bf4511675e6aa79f4fe012bc598394d46b"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/AnalysisExportService.cs",
+      "sha256": "4f40e92718ab136f1d4885429e170976542682215ba8e26ffab092410de64248"
+    },
+    {
+      "path": "src/Meridian.Storage/Export/ExportProfile.cs",
+      "sha256": "e2ec64060f5954d1a37cf37dbc9893132c4cef5e69e18076c17c410c0e13a468"
+    },
+    {
+      "path": "tests/Meridian.Tests/Storage/AnalysisArrowPrecisionTests.cs",
+      "sha256": "6a7e72316fc2fe64ce6c63228c39ccf1d7a6268f80781500a3440c661e9a0304"
+    },
+    {
+      "path": "tests/Meridian.Tests/Storage/AnalysisExportServiceTests.cs",
+      "sha256": "13a6691985926d7e4b89b12853e99b4eb70cf0fcf3171b4df9cfc39ace5de561"
+    },
+    {
+      "path": "benchmarks/Meridian.ArrowExport.Probe/verify_interop.py",
+      "sha256": "d8492f9792c93854a834b2e7a6db5046106da1fdbee76f9c9347f962fdbaac8d"
+    }
+  ],
+  "final_executed_checks": {
+    "scope": "Independent execution of exact current C# raw-generated Python function body with synthetic PyArrow-written IPC fixtures. Native C# export interoperability remains parent probe validation.",
+    "source_sha256": "f36c7586f614613837a80994e2d206ded4115f00386a53118082232d204621b9",
+    "pyarrow": "23.0.0",
+    "pandas": "2.2.3",
+    "checks": [
+      "Exact C# raw body compiles as Python",
+      "Int64/null plus high-scale decimal promotes exactly to Decimal256",
+      "Decimal128 cross-file values require and use Decimal256 exactly",
+      "Nullable pandas ArrowDtype keeps integer beyond2^53 and null",
+      "All-null nonempty column stays null",
+      "Scaled signed zeros and null preserve numerical meaning",
+      "legacy numeric precision is unknown rejected",
+      "unsupported Arrow export schema rejected",
+      "missing Arrow component version rejected",
+      "component versions differ rejected",
+      "floating-point columns rejected",
+      "contain no records rejected"
+    ],
+    "passed": true
+  },
+  "remaining_validation_requests": [
+    "Parent reruns focused .NET tests after last text-schema changes.",
+    "Parent compiles native probe and runs verify_interop.py against actual emitted native artifacts, not only synthetic PyArrow fixtures."
+  ]
+}

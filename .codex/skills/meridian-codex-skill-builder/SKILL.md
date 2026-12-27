@@ -37,14 +37,25 @@ Non-trigger examples:
 
 ## Workflow
 
-1. Confirm the skill is Codex-only or shared across hosts. For Codex-only work, do not update
-   `.agents/skills/` or `.claude/skills/`.
+1. Record the inspected revision and requested outcome. Confirm whether the target is a repository
+   package or a personally installed skill; use the host's `skill-creator` workflow for personal
+   installation. For repo work, identify Codex-only versus shared behavior before editing.
 2. Run the system `skill-creator` initializer for new skills, then replace placeholders.
 3. Add `SKILL.md`, `agents/openai.yaml`, skill-owned `references/`, deterministic `scripts/`, and `evals/`.
 4. Add or update `.codex/agents/<skill>.toml`, `.codex/config.toml`, `.codex/skills/README.md`,
    `docs/ai/codex/README.md`, `docs/ai/skills/README.md`, and prompt-route rules when discovery changes.
-5. Run `scripts/skill_package_audit.py --skill <skill> --summary` and the owning skill evals.
-6. Promote only after package, catalog, route, and dry-run eval checks pass or residual gaps are explicit.
+5. Capture a concrete weakness before changing instructions: a failed task, stale source reference,
+   unsafe example, contradictory handoff, or a negative fixture incorrectly accepted by a helper.
+   Keep existing names and reusable resources; do not add new packages or rules for cosmetic symmetry.
+6. Update canonical `.claude/skills/` files for shared behavior, then run
+   `python build/scripts/ai/generate-guidance.py --write`. Keep Codex-only helpers/evals in `.codex/`.
+   Align thin agent guidance when it repeats the changed rule; do not hand-edit `.agents/` mirrors.
+7. Run the package audit, affected helper regressions, and owning skill evals. For a shared helper,
+   run every package that consumes it and preserve any intentionally unsupported modes.
+8. Forward-test changed instructions on representative tasks with a fresh agent where available.
+   Give the task and raw inputs, not the expected answer or diagnosis. Review the response against
+   observable criteria; preserve historical behavioral scores unless comparable evidence supports
+   promotion. Finish with explicit validation scope and remaining gaps.
 
 ## Handoffs
 
@@ -59,10 +70,29 @@ Non-trigger examples:
 - Run `python build/scripts/docs/check-codex-skills.py --summary`.
 - Run `python build/scripts/docs/check-ai-inventory.py --summary`.
 - Run `python build/scripts/docs/prompt-route-linter.py --summary` when route rules change.
+- For shared runner or package-audit changes, run
+  `python -m unittest tests.scripts.test_simple_skill_eval_runner tests.scripts.test_skill_package_audit`.
+
+## Evaluation Evidence
+
+- A package audit proves declared package/fixture consistency; it does not execute the task.
+- A deterministic fixture proves only its explicit assertions. Text/shape checks cannot establish
+  financial correctness, useful recommendations, or actual skill selection.
+- Use the shared `../_shared/scripts/simple_skill_eval_runner.py` for standard deterministic JSON
+  fixtures instead of copying its implementation. Declare an expected exit code and meaningful
+  assertions; pair positive cases with realistic negative controls. Do not generate the expected
+  output using the code under test.
+- Treat missing output, malformed JSON, wrong types, missing paths, empty suites, duplicate IDs,
+  launch failures, and timeouts as failed or invalid evidence. Keep literal JSON command arguments
+  intact. Use `--timeout-seconds` to bound expensive fixtures deliberately.
+- A successful live process collects a trace; it is not a behavioral pass. The shared runner marks
+  completed live traces `unreviewed` and exits 3 until a separate assertion/evidence review. It does
+  not compare those traces with deterministic fixture baselines. See the checklist for exit codes.
 
 ## Automation Scripts
 
-- `scripts/skill_package_audit.py` validates Codex skill package, eval, script, profile, catalog, and route coverage.
+- `scripts/skill_package_audit.py` checks package surfaces, fixture/baseline content, Python syntax,
+  profile/catalog/route references; it does not execute bundled commands or promote baselines.
 - `scripts/run_evals.py` runs deterministic package-audit fixtures by default and only runs live
   Codex traces with `--live-run`.
 - `scripts/score_eval.py` scores skill-builder work for package structure, eval quality, script
@@ -74,3 +104,5 @@ Non-trigger examples:
 - Distinguish Codex-only changes from host-neutral mirrored changes.
 - Include the package audit, dry-run evals, Codex skill checker, AI inventory checker, route linter,
   and residual package risks.
+- Distinguish fixture results, observed scenario behavior, unreviewed traces, and unavailable proof.
+  Report what changed and why it helps without presenting structural scores as model performance.

@@ -116,7 +116,7 @@ public sealed class KernelObservabilityService
             return 0;
 
         if (healthByConnection.TryGetValue(result.SelectedDecision.ConnectionId, out var health))
-            return Math.Clamp(health.Score, 0, 100);
+            return health.Score is { } measured ? Math.Clamp(measured, 0, 100) : 50;
 
         return result.SelectedDecision.IsHealthy ? 100 : 25;
     }

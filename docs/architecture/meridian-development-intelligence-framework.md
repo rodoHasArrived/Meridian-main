@@ -76,7 +76,7 @@ For operational-record work, pair the accounting context with [`Operational Evid
 For strategy and OMS work, also load the
 [strategy, order, and execution dictionary](../domain/strategy-order-execution.md), the
 [execution boundary context](../ai/context/README.md#execution-boundary-context), and the relevant
-source-module guidance. The [expanded-objective tracker](../product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives)
+source-module guidance. The [expanded-objective tracker](../product/history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives)
 owns follow-up; generated artifacts must not invent delivery status or live authority.
 
 ## Usage Contract for AI Sessions

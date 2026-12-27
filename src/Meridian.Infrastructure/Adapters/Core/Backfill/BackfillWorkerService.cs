@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Meridian.Core.Config;
 using Meridian.Core.Exceptions;
@@ -10,6 +11,7 @@ using Meridian.Core.Resilience;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Services;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
+using Meridian.ProviderSdk;
 using Serilog;
 
 namespace Meridian.Infrastructure.Adapters.Core;
@@ -28,16 +30,17 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     private readonly AppConfig _appConfig;
     private readonly IBackfillBarWriter _barWriter;
     private readonly ILogger _log;
-    private readonly IConnectivityProbeService? _connectivityProbe;
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _concurrencySemaphore;
     private readonly BackfillProgressTracker _progressTracker;
+    private readonly ISymbolResolver? _symbolResolver;
     private readonly ConcurrentDictionary<BackfillRequestAttemptToken, ActiveBackfillAttempt> _inFlightRequests = new();
     private readonly ConcurrentDictionary<string, byte> _jobsBeingCancelled =
         new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<BackfillRequest, byte> _requestsBeingCancelled =
         new(ReferenceEqualityComparer.Instance);
     private readonly ConcurrentQueue<Exception> _cleanupFailures = new();
+    private readonly ConditionalWeakTable<BackfillJob, JobProvenance> _jobProvenance = new();
     private readonly object _lifecycleSync = new();
     private readonly object _lifecycleNotificationSync = new();
     private readonly object _jobCancellationSync = new();
@@ -76,6 +79,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     public event Action<ProviderBackfillProgress>? OnProviderProgress;
 
     public bool IsRunning => _isRunning;
+    public bool UsesActiveRouting { get; init; }
 
     /// <summary>
     /// Gets the progress tracker for monitoring backfill progress per symbol.
@@ -93,8 +97,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         BackfillJobsConfig config,
         AppConfig appConfig,
         IBackfillBarWriter barWriter,
-        IConnectivityProbeService? connectivityProbe = null,
-        ILogger? log = null)
+        ILogger? log = null,
+        ISymbolResolver? symbolResolver = null)
     {
         if (config.MaxConcurrentRequests < MinConcurrentRequests || config.MaxConcurrentRequests > MaxConcurrentRequests)
         {
@@ -116,24 +120,19 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         _requestQueue = requestQueue;
         _provider = provider;
         _progressTracker = provider.ProgressTracker;
+        _symbolResolver = symbolResolver;
         _rateLimitTracker = rateLimitTracker;
         _config = config;
         _appConfig = appConfig;
         _barWriter = barWriter ?? throw new ArgumentNullException(nameof(barWriter));
-        _connectivityProbe = connectivityProbe;
         _log = log ?? LoggingSetup.ForContext<BackfillWorkerService>();
         _concurrencySemaphore = new SemaphoreSlim(config.MaxConcurrentRequests);
-
-        // Subscribe to connectivity changes if offline-first mode is enabled
-        if (_appConfig.OfflineFirstMode && _connectivityProbe != null)
-        {
-            _connectivityProbe.ConnectivityChanged += OnConnectivityChanged;
-        }
 
         _provider.OnProgressUpdate += HandleProviderProgress;
         _jobCancellationRegistration = _jobManager.RegisterJobCancellationHandler(
             CancelJobAttemptsAsync,
             CancelUncommittedBatchAsync);
+        _jobManager.CaptureReceipt = CompleteJobReceipt;
     }
 
     private void HandleProviderProgress(ProviderBackfillProgress progress)
@@ -291,13 +290,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         {
             try
             {
-                if (_appConfig.OfflineFirstMode &&
-                    _connectivityProbe is { IsOnline: false })
-                {
-                    await Task.Delay(EmptyPollMaxDelay, ct).ConfigureAwait(false);
-                    continue;
-                }
-
                 // Wait for a slot
                 await _concurrencySemaphore.WaitAsync(ct).ConfigureAwait(false);
 
@@ -571,24 +563,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         {
             ct.ThrowIfCancellationRequested();
 
-            // Check offline-first mode
-            if (_appConfig.OfflineFirstMode && _connectivityProbe != null && !_connectivityProbe.IsOnline)
-            {
-                scopedLog.Warning("Offline mode: queueing backfill for {Symbol} until connectivity restored", request.Symbol);
-                activity?.SetTag("backfill.outcome", "offline_queued");
-                var requeued = await _requestQueue.RequeueInFlightAttemptAsync(
-                    request,
-                    attemptToken,
-                    "Waiting for connectivity to be restored.",
-                    ct).ConfigureAwait(false);
-                if (!requeued)
-                {
-                    throw new InvalidOperationException(
-                        $"Backfill request {request.RequestId} attempt {attemptToken.Value} lost queue ownership before offline requeue.");
-                }
-                return;
-            }
-
             var retryAttempt = 0;
 
             while (true)
@@ -628,7 +602,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                             futureDropped, request.Symbol, providerName);
                     }
 
-                    if (BackfillBarValidation.EvaluateDailyRecency(bars, request.ToDate) is { } staleVerdict)
+                    if (BackfillBarValidation.EvaluateDailyRecency(bars, request.ToDate,
+                        staleToleranceDays: ProviderValidationProfile.Resolve(_appConfig.Backfill, bars.FirstOrDefault()?.Source ?? providerName).StaleToleranceDays) is { } staleVerdict)
                     {
                         scopedLog.Warning(
                             "Stale backfill persisted for {Symbol} via {Provider}: {StaleReason}. The provider's dataset may be frozen or paywalled.",
@@ -649,20 +624,21 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                             throw;
                         }
                         MarketDataTracing.RecordEventCount(storageActivity, bars.Count);
-                        request.BarsRetrieved = bars.Count;
-
                         // Record progress
-                        _progressTracker.RecordProgress(request.Symbol, bars.Count);
+                        _progressTracker.RecordProgress(request.Symbol, request.BarsRetrieved);
                     }
 
                     // Mark as complete
-                    await _requestQueue.CompleteRequestAttemptAsync(
+                    var completed = await _requestQueue.CompleteRequestAttemptAsync(
                         request,
                         attemptToken,
                         success: true,
                         ct: ct).ConfigureAwait(false);
-                    await _jobManager.UpdateJobProgressAsync(request, ct).ConfigureAwait(false);
-                    _progressTracker.MarkCompleted(request.Symbol);
+                    if (completed)
+                    {
+                        await _jobManager.UpdateJobProgressAsync(request, CancellationToken.None).ConfigureAwait(false);
+                        _progressTracker.MarkCompleted(request.Symbol);
+                    }
 
                     MarketDataTracing.RecordEventCount(activity, bars.Count);
                     activity?.SetTag("backfill.outcome", "success");
@@ -682,9 +658,10 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                     var retryAfter = isRateLimited
                         ? rateLimit?.RetryAfter ?? TryExtractRetryAfter(ex)
                         : null;
-                    var rateLimitedProvider = ResolveRateLimitedProvider(ex, request.AssignedProvider);
+                    var attemptedProvider = request.RoutingAttempts.LastOrDefault(attempt => attempt.Attempted)?.ProviderId;
+                    var rateLimitedProvider = ResolveRateLimitedProvider(ex, attemptedProvider);
 
-                    if (isRateLimited && rateLimitedProvider is not null)
+                    if (request.RoutingSnapshot is null && isRateLimited && rateLimitedProvider is not null)
                     {
                         _requestQueue.RecordProviderRateLimitHit(rateLimitedProvider, retryAfter);
 
@@ -711,14 +688,17 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
 
                     MarketDataTracing.RecordError(activity, ex);
                     activity?.SetTag("backfill.outcome", isRateLimited ? "rate_limit_exhausted" : "error");
-                    await _requestQueue.CompleteRequestAttemptAsync(
+                    var completed = await _requestQueue.CompleteRequestAttemptAsync(
                         request,
                         attemptToken,
                         success: false,
                         error: ex.Message,
                         ct: ct).ConfigureAwait(false);
-                    await _jobManager.UpdateJobProgressAsync(request, ct).ConfigureAwait(false);
-                    _progressTracker.MarkFailed(request.Symbol, ex.Message);
+                    if (completed)
+                    {
+                        await _jobManager.UpdateJobProgressAsync(request, CancellationToken.None).ConfigureAwait(false);
+                        _progressTracker.MarkFailed(request.Symbol, ex.Message);
+                    }
                     return;
                 }
             }
@@ -1030,41 +1010,144 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// The gate a job with a source policy is served through: the routing snapshot's providers when
+    /// one was captured, otherwise the composite's underlying providers.
+    /// </summary>
+    internal static SourcePolicyHistoricalDataProvider CreateSourcePolicyGate(
+        HistoricalSourcePolicy policy,
+        BackfillRoutingSnapshot? routing,
+        CompositeHistoricalDataProvider composite,
+        IEnumerable<HistoricalSourceDeclarationConfig>? declarations,
+        ILogger? log)
+        => new(composite.Name,
+            routing is not null ? routing.Providers.Select(static entry => entry.Provider) : composite.Providers,
+            policy, declarations, log);
+
+    /// <summary>
     /// Fetch bars from the assigned provider.
     /// </summary>
     private async Task<IReadOnlyList<HistoricalBar>> FetchBarsAsync(BackfillRequest request, CancellationToken ct)
     {
-        // Track the request
-        if (request.AssignedProvider != null)
+        // This worker only has a daily-bar fetch and a session-date HistoricalBar store. Fetching
+        // daily bars for any other granularity and persisting them under that granularity's file
+        // prefix would make gap analysis count the range as filled with data that was never
+        // retrieved, so fail the request instead of mislabeling it.
+        if (request.Granularity != DataGranularity.Daily)
         {
-            _rateLimitTracker.RecordRequest(request.AssignedProvider);
+            throw new NotSupportedException(
+                $"Queued backfill only supports daily bars; {request.Granularity.ToDisplayName()} " +
+                $"was requested for {request.Symbol}. No data was fetched or written.");
         }
 
-        // Use composite provider which handles fallback
-        var bars = await _provider.GetDailyBarsAsync(
+        var job = _jobManager.GetJob(request.JobId);
+        if (job?.Options.SourcePolicy is { } policy)
+        {
+            // A source policy replaces priority routing for this job: only sources that satisfy it
+            // are asked, and a request none of them can serve fails rather than falling back.
+            var gated = CreateSourcePolicyGate(policy, request.RoutingSnapshot, _provider, _appConfig.Backfill?.SourceDeclarations, _log);
+            gated.Resolved += result =>
+            {
+                GetJobProvenance(job, gated).Capture.RecordResolution(gated, result);
+                foreach (var attempt in result.Attempts.Where(static a => a.Contacted))
+                    _rateLimitTracker.RecordRequest(attempt.SourceId);
+            };
+            return await gated.GetDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate, ct).ConfigureAwait(false);
+        }
+
+        if (request.RoutingSnapshot is { } routing)
+        {
+            using var provider = routing.CreateComposite(request.PreferredProviders, _symbolResolver, _log,
+                _progressTracker, request.RoutingAttempts.Add, () => CrossProviderTolerancePolicy.FromConfig(_appConfig));
+            return await provider.GetDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate,
+                job is null ? null : GetJobProvenance(job, provider).Capture, ct).ConfigureAwait(false);
+        }
+
+        return await _provider.GetDailyBarsAsync(
             request.Symbol,
             request.FromDate,
             request.ToDate,
-            ct).ConfigureAwait(false);
-
-        return bars;
+            job is null ? null : GetJobProvenance(job, _provider).Capture,
+            ct,
+            attempt =>
+            {
+                request.RoutingAttempts.Add(attempt);
+                if (attempt.Attempted)
+                    _rateLimitTracker.RecordRequest(attempt.ProviderId);
+            }).ConfigureAwait(false);
     }
+
+    private JobProvenance GetJobProvenance(BackfillJob job, IHistoricalDataProvider provider) =>
+        _jobProvenance.GetValue(job, key => new(
+            new BackfillProvenanceCapture(provider, DataGranularity.Daily, symbolTimelineResolution: false, background: true,
+                resolveStaleToleranceDays: providerName => ProviderValidationProfile.Resolve(_appConfig.Backfill, providerName).StaleToleranceDays)
+            { SourceDeclarations = _appConfig.Backfill?.SourceDeclarations },
+            key.Statistics.TotalRequestsMade > 0));
+
+    private void CompleteJobReceipt(BackfillJob job, DateTimeOffset completedUtc, BackfillRoutingSnapshot? routing)
+    {
+        lock (job)
+        {
+            if (job.ProviderProvenance is not null)
+                return;
+
+            if (!_jobProvenance.TryGetValue(job, out var evidence))
+            {
+                using var composite = routing?.CreateComposite(job.PreferredProviders, _symbolResolver, _log, _progressTracker,
+                    crossValidationPolicy: () => CrossProviderTolerancePolicy.FromConfig(_appConfig));
+                evidence = GetJobProvenance(job, composite ?? _provider);
+            }
+
+            var request = BackfillProvenanceCapture.DescribeRequest(job.FromDate, job.ToDate, job.Symbols, job.Granularity, _config.MaxConcurrentRequests) with
+            {
+                SkipExistingData = job.Options.SkipExistingData,
+                FillGapsOnly = job.Options.FillGapsOnly
+            };
+            var receipt = evidence.Capture.Complete(request, job.StartedAt ?? job.CreatedAt, completedUtc,
+                "The background job's queue and archive state were not retained for reproduction.");
+            job.ProvenanceAccess = evidence.Capture.Access;
+            job.ProviderProvenance = receipt with
+            {
+                RoutingHistoryComplete = !evidence.HadPriorProgress,
+                DataSemantics = job.Granularity == DataGranularity.Daily ? receipt.DataSemantics : $"Daily worker retrieval. {receipt.DataSemantics}"
+            };
+        }
+    }
+
+    private sealed record JobProvenance(BackfillProvenanceCapture Capture, bool HadPriorProgress);
 
     /// <summary>
     /// Write bars to storage.
     /// </summary>
     private async Task WriteBarsToStorageAsync(BackfillRequest request, IReadOnlyList<HistoricalBar> bars, CancellationToken ct)
     {
-        // Group by date for daily partitioning
-        var barsByDate = bars.GroupBy(b => b.SessionDate);
-
-        foreach (var dateGroup in barsByDate)
+        var successful = request.RoutingAttempts.LastOrDefault(attempt =>
+            attempt.Reason is "completed" or "completed-partial" or "stale-data-accepted")?.ProviderId ?? "unknown";
+        var normalized = bars.Select(bar =>
+        {
+            var source = string.IsNullOrWhiteSpace(bar.Source) || string.Equals(bar.Source, "composite", StringComparison.OrdinalIgnoreCase)
+                ? successful
+                : bar.Source;
+            return string.Equals(bar.Symbol, request.Symbol, StringComparison.Ordinal) && source == bar.Source
+                ? bar
+                : new HistoricalBar(request.Symbol, bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close,
+                    bar.Volume, source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis);
+        }).ToArray();
+        // A retry can fetch other values than the sessions its first attempt already stored.
+        var oneFetch = request.RetainedSessions.Count == 0;
+        var partitions = normalized.GroupBy(bar => bar.SessionDate);
+        foreach (var partition in partitions)
         {
             ct.ThrowIfCancellationRequested();
+            if (request.RetainedSessions.Contains(partition.Key))
+                continue;
 
-            var dateBars = dateGroup.ToList();
+            var dateBars = partition.ToList();
             var filePath = await _barWriter.WriteAsync(
-                request.Granularity, dateBars, _provider.Name, ct).ConfigureAwait(false);
+                request.Granularity, dateBars, successful, ct).ConfigureAwait(false);
+            request.RetainedSessions.Add(partition.Key);
+            request.BarsRetrieved += dateBars.Count;
+            foreach (var group in dateBars.GroupBy(bar => ProviderIdentity.NormalizeId(bar.Source!)))
+                request.ServedBy[group.Key] = request.ServedBy.GetValueOrDefault(group.Key) + group.Count();
 
             foreach (var bar in dateBars)
             {
@@ -1072,6 +1155,12 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             }
         }
 
+        // Only a job that fetches stored sessions again can replace a series.
+        if (oneFetch && _jobManager.GetJob(request.JobId)?.Options is { SkipExistingData: false, FillGapsOnly: false })
+        {
+            await _barWriter.RecordDownloadAsync(
+                request.JobId, request.FromDate, request.ToDate, normalized, successful, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -1141,23 +1230,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Handles connectivity state changes. When going online, triggers reprocessing of offline-queued requests.
-    /// </summary>
-    private void OnConnectivityChanged(object? sender, bool isOnline)
-    {
-        if (isOnline)
-        {
-            _log.Information("Connectivity restored, reprocessing offline-queued backfill requests");
-            // Signal the worker loop to check for queued requests
-            // This happens naturally as the loop will process any items in the queue
-        }
-        else
-        {
-            _log.Information("Connectivity lost, future backfill requests will be queued offline");
-        }
-    }
-
     public void Dispose()
         => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
@@ -1191,13 +1263,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             failures.Add(ex);
         }
 
-        CaptureCleanupFailure(
-            failures,
-            () =>
-            {
-                if (_appConfig.OfflineFirstMode && _connectivityProbe != null)
-                    _connectivityProbe.ConnectivityChanged -= OnConnectivityChanged;
-            });
         CaptureCleanupFailure(
             failures,
             () =>
@@ -1238,20 +1303,27 @@ public sealed class BackfillServiceFactory
 {
     private readonly ILogger _log;
     private readonly ISymbolResolver? _symbolResolver;
+    private readonly Func<BackfillRoutingSnapshot?>? _captureRouting;
 
     private readonly IAtomicFileWriter _atomicFileWriter;
+    private readonly Func<string, BackfillJob, CancellationToken, Task>? _retainReceiptAsync;
     private readonly Func<string, IBackfillBarWriter> _barWriterFactory;
 
     public BackfillServiceFactory(
         IAtomicFileWriter atomicFileWriter,
         Func<string, IBackfillBarWriter> barWriterFactory,
         ILogger? log = null,
-        ISymbolResolver? symbolResolver = null)
+        ISymbolResolver? symbolResolver = null,
+        Func<string, BackfillJob, CancellationToken, Task>? retainReceiptAsync = null,
+        Func<BackfillRoutingSnapshot?>? captureRouting = null)
+
     {
         _atomicFileWriter = atomicFileWriter ?? throw new ArgumentNullException(nameof(atomicFileWriter));
         _barWriterFactory = barWriterFactory ?? throw new ArgumentNullException(nameof(barWriterFactory));
         _log = log ?? LoggingSetup.ForContext<BackfillServiceFactory>();
         _symbolResolver = symbolResolver;
+        _retainReceiptAsync = retainReceiptAsync;
+        _captureRouting = captureRouting;
     }
 
     /// <summary>
@@ -1261,8 +1333,7 @@ public sealed class BackfillServiceFactory
         AppConfig appConfig,
         BackfillConfig config,
         string dataRoot,
-        IEnumerable<IHistoricalDataProvider> providers,
-        IConnectivityProbeService? connectivityProbe = null)
+        IEnumerable<IHistoricalDataProvider> providers)
     {
         var jobsConfig = config.Jobs ?? new BackfillJobsConfig();
         var dataRootGuard = new RootedPathGuard(dataRoot);
@@ -1280,12 +1351,20 @@ public sealed class BackfillServiceFactory
             rateLimitTracker.RegisterProvider(provider);
         }
 
-        var composite = new CompositeHistoricalDataProvider(
+        var capturedRouting = _captureRouting?.Invoke();
+        Func<CrossProviderTolerancePolicy> crossValidationPolicy = () => CrossProviderTolerancePolicy.FromConfig(appConfig);
+        var composite = capturedRouting?.CreateComposite([], _symbolResolver, _log, progressTracker: null,
+                crossValidationPolicy: crossValidationPolicy)
+            ?? new CompositeHistoricalDataProvider(
             providers,
             config.EnableSymbolResolution ? _symbolResolver : null,
+            enableCrossValidation: config.EnableCrossValidation,
             enableRateLimitRotation: config.EnableRateLimitRotation,
             rateLimitRotationThreshold: config.RateLimitRotationThreshold,
-            log: _log);
+            log: _log,
+            validationProfiles: config.ValidationProfiles,
+            rateLimitHistory: ProviderRateLimitHistory.ForDataRoot(dataRoot, _atomicFileWriter),
+            crossValidationPolicy: crossValidationPolicy);
 
         // Create gap analyzer
         var gapAnalyzer = new DataGapAnalyzer(dataRoot, _log);
@@ -1298,9 +1377,12 @@ public sealed class BackfillServiceFactory
         };
 
         // Create job manager
-        var jobManager = new BackfillJobManager(gapAnalyzer, requestQueue, jobsDirectory, _atomicFileWriter, _log);
+        var jobManager = new BackfillJobManager(gapAnalyzer, requestQueue, jobsDirectory, _atomicFileWriter, _log, _captureRouting)
+        {
+            RetainReceiptAsync = _retainReceiptAsync is null ? null : (job, ct) => _retainReceiptAsync(dataRoot, job, ct)
+        };
 
-        // Create worker service with offline-first support
+        // Create worker service
         var worker = new BackfillWorkerService(
             jobManager,
             requestQueue,
@@ -1309,8 +1391,11 @@ public sealed class BackfillServiceFactory
             jobsConfig,
             appConfig,
             _barWriterFactory(dataRoot),
-            connectivityProbe,
-            _log);
+            _log,
+            _symbolResolver)
+        {
+            UsesActiveRouting = capturedRouting is not null
+        };
 
         return new BackfillServices(
             jobManager,

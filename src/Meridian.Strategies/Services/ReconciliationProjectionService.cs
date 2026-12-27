@@ -3,245 +3,97 @@ using Meridian.FSharp.Ledger;
 
 namespace Meridian.Strategies.Services;
 
-/// <summary>Builds portfolio, ledger, cash, and statement checks from normalized reconciliation inputs.</summary>
+/// <summary>Projects normalized inputs into independently described checks in stable order.</summary>
+public interface IReconciliationCheckContributor
+{
+    string ContributorId { get; }
+    int Order { get; }
+    IReadOnlyList<ReconciliationCheck> Project(ReconciliationNormalizedInputs inputs);
+}
+
+/// <summary>Checks the mandatory population before any result can be retained.</summary>
 public sealed class ReconciliationProjectionService
 {
-    public IReadOnlyList<PortfolioLedgerCheckDto> BuildChecks(ReconciliationNormalizedInputs inputs)
+    private readonly IReconciliationCheckContributor[] _contributors;
+    private readonly PositionReconciliationCheckContributor _positions;
+
+    public static IReadOnlyList<IReconciliationCheckContributor> BuiltIns { get; } = Array.AsReadOnly<IReconciliationCheckContributor>(
+    [
+        new AmountReconciliationCheckContributor(),
+        new PositionReconciliationCheckContributor(),
+        new InternalCashReconciliationCheckContributor(),
+        new ExternalStatementReconciliationCheckContributor()
+    ]);
+
+    public ReconciliationProjectionService() : this(BuiltIns) { }
+
+    public ReconciliationProjectionService(IReadOnlyList<IReconciliationCheckContributor> contributors)
+    {
+        ArgumentNullException.ThrowIfNull(contributors);
+        _contributors = contributors.OrderBy(static item => item.Order)
+            .ThenBy(static item => item.ContributorId, StringComparer.Ordinal).ToArray();
+        var byId = new Dictionary<string, IReconciliationCheckContributor>(StringComparer.OrdinalIgnoreCase);
+        foreach (var contributor in _contributors)
+        {
+            var id = contributor.ContributorId;
+            ArgumentException.ThrowIfNullOrWhiteSpace(id);
+            if (!string.Equals(id, id.Trim(), StringComparison.Ordinal))
+                throw new InvalidOperationException($"Invalid reconciliation contributor ID '{id}'.");
+            if (!byId.TryAdd(id, contributor))
+                throw new InvalidOperationException($"Duplicate reconciliation contributor '{id}' from " +
+                    $"'{byId[id].GetType().Name}' and '{contributor.GetType().Name}'.");
+        }
+
+        foreach (var required in BuiltIns)
+        {
+            if (!byId.TryGetValue(required.ContributorId, out var registered) || registered.GetType() != required.GetType())
+                throw new InvalidOperationException($"Required reconciliation contributor '{required.ContributorId}' is missing.");
+        }
+
+        _positions = _contributors.OfType<PositionReconciliationCheckContributor>().Single();
+    }
+
+    // Ownership does not depend on the current portfolio. An extension cannot claim a
+    // conditional check in a run where the mandatory contributor has no comparable inputs.
+    private static string? ReservedOwner(string id) => id.ToLowerInvariant() switch
+    {
+        "cash-balance" or "net-equity" or "historical-cost-equity-unavailable" => "amounts",
+        "bank-net-vs-ledger-cash" or "bank-ledger-coverage-missing" or "bank-coverage-missing" => "internal-cash",
+        "external-statement-vs-internal-cash" => "external-statement",
+        "ledger-summary-missing" or "portfolio-summary-missing" => "positions",
+        var key when key.StartsWith("long-", StringComparison.Ordinal) || key.StartsWith("short-", StringComparison.Ordinal)
+            || key.StartsWith("ledger-long-", StringComparison.Ordinal) || key.StartsWith("ledger-short-", StringComparison.Ordinal)
+            || key.StartsWith("position-", StringComparison.Ordinal) => "positions",
+        _ => null
+    };
+
+    public IReadOnlyList<ReconciliationCheck> Project(ReconciliationNormalizedInputs inputs)
     {
         ArgumentNullException.ThrowIfNull(inputs);
-
-        var checks = new List<PortfolioLedgerCheckDto>();
-        var portfolio = inputs.Portfolio;
-        var ledger = inputs.Ledger;
-
-        if (portfolio is not null && ledger is not null)
+        var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<ReconciliationCheck>();
+        foreach (var contributor in _contributors)
         {
-            var ledgerCash = ledger.TrialBalance
-                .Where(static line => string.Equals(line.AccountName, "Cash", StringComparison.OrdinalIgnoreCase))
-                .Sum(static line => line.Balance);
-
-            checks.Add(CreateAmountCheck("cash-balance", "Portfolio cash vs ledger cash", portfolio.Cash, ledgerCash, portfolio.AsOf, ledger.AsOf));
-
-            var ledgerNetEquity = ledger.AssetBalance - ledger.LiabilityBalance;
-            checks.Add(CreateAmountCheck("net-equity", "Portfolio total equity vs ledger net assets", portfolio.TotalEquity, ledgerNetEquity, portfolio.AsOf, ledger.AsOf));
+            foreach (var check in contributor.Project(inputs))
+            {
+                var id = check.Input.CheckId;
+                if (string.IsNullOrWhiteSpace(id) || id.Trim() != id || !Enum.IsDefined(check.Metadata.Scope))
+                    throw new InvalidOperationException($"Invalid reconciliation check ID or scope from '{contributor.ContributorId}'.");
+                if (ReservedOwner(id) is { } owner && !string.Equals(owner, contributor.ContributorId, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Reconciliation check '{id}' is reserved for '{owner}', claimed by '{contributor.ContributorId}'.");
+                if (!owners.TryAdd(id, contributor.ContributorId))
+                    throw new InvalidOperationException($"Duplicate reconciliation check '{id}' from " +
+                        $"'{owners[id]}' and '{contributor.ContributorId}'.");
+                result.Add(check);
+            }
         }
-
-        var portfolioPositions = portfolio?.Positions ?? [];
-        var longSymbols = new HashSet<string>(
-            portfolioPositions.Where(static position => !position.IsShort).Select(static position => position.Symbol),
-            StringComparer.OrdinalIgnoreCase);
-        var shortSymbols = new HashSet<string>(
-            portfolioPositions.Where(static position => position.IsShort).Select(static position => position.Symbol),
-            StringComparer.OrdinalIgnoreCase);
-
-        var ledgerTrialBalance = ledger?.TrialBalance ?? [];
-        var ledgerLongSymbols = new HashSet<string>(
-            ledgerTrialBalance
-                .Where(static line => string.Equals(line.AccountName, "Securities", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(line.Symbol))
-                .Select(static line => line.Symbol!),
-            StringComparer.OrdinalIgnoreCase);
-        var ledgerShortSymbols = new HashSet<string>(
-            ledgerTrialBalance
-                .Where(static line => string.Equals(line.AccountName, "Short Securities Payable", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(line.Symbol))
-                .Select(static line => line.Symbol!),
-            StringComparer.OrdinalIgnoreCase);
-
-        foreach (var symbol in longSymbols.Order(StringComparer.OrdinalIgnoreCase))
-        {
-            checks.Add(CreateCoverageCheck($"long-{symbol}", $"Long position coverage for {symbol}", true, ledgerLongSymbols.Contains(symbol), portfolio?.AsOf, ledger?.AsOf, "long", "ledger", ledgerShortSymbols.Contains(symbol) ? "short" : "long"));
-        }
-
-        foreach (var symbol in shortSymbols.Order(StringComparer.OrdinalIgnoreCase))
-        {
-            checks.Add(CreateCoverageCheck($"short-{symbol}", $"Short position coverage for {symbol}", true, ledgerShortSymbols.Contains(symbol), portfolio?.AsOf, ledger?.AsOf, "short", "ledger", ledgerLongSymbols.Contains(symbol) ? "long" : "short"));
-        }
-
-        foreach (var symbol in ledgerLongSymbols.Except(longSymbols, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
-        {
-            checks.Add(CreateCoverageCheck($"ledger-long-{symbol}", $"Ledger long coverage without portfolio position for {symbol}", false, true, portfolio?.AsOf, ledger?.AsOf, "long", "portfolio", "long"));
-        }
-
-        foreach (var symbol in ledgerShortSymbols.Except(shortSymbols, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
-        {
-            checks.Add(CreateCoverageCheck($"ledger-short-{symbol}", $"Ledger short coverage without portfolio position for {symbol}", false, true, portfolio?.AsOf, ledger?.AsOf, "short", "portfolio", "short"));
-        }
-
-        if (portfolio is not null && ledger is null)
-        {
-            checks.Add(CreateCoverageCheck("ledger-summary-missing", "Ledger summary coverage", true, false, portfolio.AsOf, null, "summary", "ledger", string.Empty));
-        }
-
-        if (portfolio is null && ledger is not null)
-        {
-            checks.Add(CreateCoverageCheck("portfolio-summary-missing", "Portfolio summary coverage", false, true, null, ledger.AsOf, "summary", "portfolio", "summary"));
-        }
-
-        checks.AddRange(BuildInternalCashChecks(inputs.InternalCashMovements, ledger));
-        checks.AddRange(BuildExternalStatementChecks(inputs.ExternalStatementRows, inputs.InternalCashMovements));
-
-        return checks;
+        return result;
     }
 
-    private static PortfolioLedgerCheckDto CreateAmountCheck(
-        string checkId,
-        string label,
-        decimal expectedAmount,
-        decimal actualAmount,
-        DateTimeOffset? expectedAsOf,
-        DateTimeOffset? actualAsOf,
-        string expectedSource = "portfolio",
-        string actualSource = "ledger") =>
-        new()
-        {
-            CheckId = checkId,
-            Label = label,
-            ExpectedSource = expectedSource,
-            ActualSource = actualSource,
-            ExpectedAmount = expectedAmount,
-            ActualAmount = actualAmount,
-            HasExpectedAmount = true,
-            HasActualAmount = true,
-            ExpectedPresent = true,
-            ActualPresent = true,
-            ExpectedAsOf = expectedAsOf ?? default,
-            ActualAsOf = actualAsOf ?? default,
-            HasExpectedAsOf = expectedAsOf.HasValue,
-            HasActualAsOf = actualAsOf.HasValue,
-            CategoryHint = "amount",
-            MissingSourceHint = string.Empty,
-            ActualKind = "amount"
-        };
+    public IReadOnlyList<PortfolioLedgerCheckDto> BuildChecks(ReconciliationNormalizedInputs inputs)
+        => Project(inputs).Select(static check => check.Input).ToArray();
 
-    private static PortfolioLedgerCheckDto CreateCoverageCheck(
-        string checkId,
-        string label,
-        bool expectedPresent,
-        bool actualPresent,
-        DateTimeOffset? expectedAsOf,
-        DateTimeOffset? actualAsOf,
-        string categoryHint,
-        string missingSourceHint,
-        string actualKind) =>
-        new()
-        {
-            CheckId = checkId,
-            Label = label,
-            ExpectedSource = "portfolio",
-            ActualSource = "ledger",
-            ExpectedAmount = 0m,
-            ActualAmount = 0m,
-            HasExpectedAmount = false,
-            HasActualAmount = false,
-            ExpectedPresent = expectedPresent,
-            ActualPresent = actualPresent,
-            ExpectedAsOf = expectedAsOf ?? default,
-            ActualAsOf = actualAsOf ?? default,
-            HasExpectedAsOf = expectedAsOf.HasValue,
-            HasActualAsOf = actualAsOf.HasValue,
-            CategoryHint = categoryHint,
-            MissingSourceHint = missingSourceHint,
-            ActualKind = actualKind
-        };
-
-    private static IReadOnlyList<PortfolioLedgerCheckDto> BuildInternalCashChecks(
-        IReadOnlyList<ReconciliationCashMovementInput> internalCashMovements,
-        ReconciliationLedgerInput? ledger)
-    {
-        ArgumentNullException.ThrowIfNull(internalCashMovements);
-
-        if (internalCashMovements.Count == 0)
-        {
-            return Array.Empty<PortfolioLedgerCheckDto>();
-        }
-
-        var activeCashMovements = internalCashMovements.Where(static t => !t.IsVoided).ToArray();
-        var hasCashData = activeCashMovements.Length > 0;
-        var cashNetAmount = activeCashMovements.Sum(static t => t.Amount);
-
-        var hasLedgerData = ledger is not null;
-        var ledgerCash = ledger?.TrialBalance
-            .Where(static l => string.Equals(l.AccountName, "Cash", StringComparison.OrdinalIgnoreCase))
-            .Sum(static l => l.Balance) ?? 0m;
-
-        if (!hasCashData && !hasLedgerData)
-        {
-            return Array.Empty<PortfolioLedgerCheckDto>();
-        }
-
-        if (hasCashData && hasLedgerData)
-        {
-            return
-            [
-                CreateAmountCheck(
-                    "bank-net-vs-ledger-cash",
-                    "Bank net transactions vs ledger cash",
-                    cashNetAmount,
-                    ledgerCash,
-                    null,
-                    ledger!.AsOf,
-                    expectedSource: "bank",
-                    actualSource: "ledger")
-            ];
-        }
-
-        if (hasCashData)
-        {
-            return
-            [
-                CreateCoverageCheck(
-                    "bank-ledger-coverage-missing",
-                    "Ledger coverage for bank transactions",
-                    expectedPresent: true,
-                    actualPresent: false,
-                    null, null,
-                    categoryHint: "bank",
-                    missingSourceHint: "ledger",
-                    actualKind: "ledger")
-            ];
-        }
-
-        return
-        [
-            CreateCoverageCheck(
-                "bank-coverage-missing",
-                "Bank transaction coverage for ledger",
-                expectedPresent: false,
-                actualPresent: true,
-                null, ledger!.AsOf,
-                categoryHint: "bank",
-                missingSourceHint: "bank",
-                actualKind: "ledger")
-        ];
-    }
-
-    private static IReadOnlyList<PortfolioLedgerCheckDto> BuildExternalStatementChecks(
-        IReadOnlyList<ReconciliationExternalStatementInput> statementRows,
-        IReadOnlyList<ReconciliationCashMovementInput> internalCashMovements)
-    {
-        ArgumentNullException.ThrowIfNull(statementRows);
-        ArgumentNullException.ThrowIfNull(internalCashMovements);
-
-        if (statementRows.Count == 0)
-        {
-            return Array.Empty<PortfolioLedgerCheckDto>();
-        }
-
-        var statementNet = statementRows.Sum(static row => row.Amount);
-        var internalNet = internalCashMovements.Where(static row => !row.IsVoided).Sum(static row => row.Amount);
-        var statementAsOf = statementRows.Count == 0 ? null : statementRows.Max(static row => row.AsOf);
-        var internalAsOf = internalCashMovements.Count == 0 ? null : internalCashMovements.Max(static row => row.AsOf);
-
-        return
-        [
-            CreateAmountCheck(
-                "external-statement-vs-internal-cash",
-                "External statement net vs internal cash movements",
-                statementNet,
-                internalNet,
-                statementAsOf,
-                internalAsOf,
-                expectedSource: "external-statement",
-                actualSource: "bank")
-        ];
-    }
+    public IReadOnlyList<StrategyPositionAccountingCheck> BuildPositionChecks(
+        ReconciliationNormalizedInputs inputs, ReconciliationRunRequest request)
+        => _positions.BuildPositionChecks(inputs, request);
 }

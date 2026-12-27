@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from tests.scripts.workflow_assertions import assert_pinned_action
+from tools.schema_control.migrations import git_base_file_reader
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -21,7 +22,12 @@ class SchemaControlWorkflowTests(unittest.TestCase):
     def test_workflow_uses_repository_pinned_actions(self) -> None:
         checkout = assert_pinned_action(self, self.workflow, "schema-control", "actions/checkout")
         self.assertEqual(checkout.get("with", {}).get("persist-credentials"), "false")
-        self.assertEqual(checkout.get("with", {}).get("fetch-depth"), "0")
+        self.assertEqual(
+            checkout.get("with", {}).get("fetch-depth"),
+            "${{ github.event_name == 'pull_request' && 2 || 0 }}",
+        )
+        self.assertNotIn("ref", checkout["with"])
+        self.assertNotIn("filter", checkout["with"])
         setup_python = assert_pinned_action(self, self.workflow, "schema-control", "actions/setup-python")
         self.assertEqual(setup_python.get("with", {}).get("python-version"), "3.12")
         assert_pinned_action(self, self.workflow, "schema-control", "actions/upload-artifact")
@@ -160,8 +166,85 @@ class SchemaControlWorkflowTests(unittest.TestCase):
             check=False,
         )
 
+    def test_shallow_pr_merge_retains_changed_migration_and_rejects_missing_base(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            ancestor, head = self._init_repository(root)
+            self._git(root, "checkout", "--detach", ancestor)
+            migration = root / "001.sql"
+            migration.write_bytes(b"SELECT 1;")
+            self._git(root, "add", migration.name)
+            self._git(root, "commit", "-m", "base migration")
+            base = self._git(root, "rev-parse", "HEAD")
+            migration.write_bytes(b"SELECT 2;")
+            self._git(root, "add", migration.name)
+            merge = self._git(
+                root, "commit-tree", self._git(root, "write-tree"),
+                "-p", base, "-p", head, "-m", "PR merge",
+            )
+            self._git(root, "update-ref", "refs/pull/1/merge", merge)
+
+            checkout = root / "checkout"
+            checkout.mkdir()
+            self._git(checkout, "init")
+            self._git(checkout, "fetch", "--depth=2", root.as_uri(), "refs/pull/1/merge")
+            self._git(checkout, "checkout", "--detach", "FETCH_HEAD")
+            self.assertEqual("true", self._git(checkout, "rev-parse", "--is-shallow-repository"))
+            missing = self._run_revision_step(checkout, event="pull_request", pr_base=ancestor)
+            self.assertNotEqual(0, missing.returncode)
+            evidence = checkout / "build/schema-control/revisions.json"
+            self.assertFalse(evidence.exists())
+
+            result = self._run_revision_step(checkout, event="pull_request", pr_base=base)
+            self.assertEqual(0, result.returncode, result.stderr)
+            revisions = json.loads(evidence.read_text(encoding="utf-8"))
+            self.assertEqual(base, revisions["baseline_sha"])
+            self.assertEqual(merge, revisions["candidate_sha"])
+            self.assertEqual(b"SELECT 2;", (checkout / migration.name).read_bytes())
+            self.assertEqual(b"SELECT 1;", git_base_file_reader(checkout, base)(migration.name))
+
+    def test_shallow_pr_fetches_exact_event_base_when_merge_parent_has_advanced(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            self._init_repository(root)
+            migration = root / "001.sql"
+            migration.write_bytes(b"SELECT 1;")
+            self._git(root, "add", migration.name)
+            self._git(root, "commit", "-m", "event base")
+            event_base = self._git(root, "rev-parse", "HEAD")
+            head = self._git(root, "commit-tree", "HEAD^{tree}", "-p", event_base, "-m", "PR")
+            migration.write_bytes(b"SELECT 2;")
+            self._git(root, "commit", "-am", "advance main")
+            merge = self._git(
+                root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-p", head, "-m", "merge",
+            )
+            self._git(root, "update-ref", "refs/pull/1/merge", merge)
+
+            checkout = root / "checkout"
+            checkout.mkdir()
+            self._git(checkout, "init")
+            self._git(checkout, "remote", "add", "origin", root.as_uri())
+            self._git(checkout, "fetch", "--depth=2", "origin", "refs/pull/1/merge")
+            self._git(checkout, "checkout", "--detach", "FETCH_HEAD")
+            self.assertEqual("3", self._git(checkout, "rev-list", "--count", "HEAD"))
+            with self.assertRaises(subprocess.CalledProcessError):
+                self._git(checkout, "cat-file", "-e", event_base)
+            evidence = checkout / "build/schema-control/revisions.json"
+            for invalid in ("HEAD^", "f" * 40):
+                result = self._run_revision_step(checkout, event="pull_request", pr_base=invalid)
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse(evidence.exists())
+
+            result = self._run_revision_step(checkout, event="pull_request", pr_base=event_base)
+            self.assertEqual(0, result.returncode, result.stderr)
+            revisions = json.loads(evidence.read_text(encoding="utf-8"))
+            self.assertEqual(event_base, revisions["baseline_sha"])
+            self.assertEqual(merge, revisions["candidate_sha"])
+            self.assertEqual(b"SELECT 1;", git_base_file_reader(checkout, event_base)(migration.name))
+            self.assertEqual(b"SELECT 2;", (checkout / migration.name).read_bytes())
+
     def test_pr_revision_evidence_keeps_event_base_when_origin_main_advances(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             root = Path(directory)
             baseline_sha, candidate_sha = self._init_repository(root)
             self._git(root, "update-ref", "refs/remotes/origin/main", baseline_sha)
@@ -195,7 +278,7 @@ class SchemaControlWorkflowTests(unittest.TestCase):
             self.assertIn(candidate_sha, summary)
 
     def test_manual_revision_step_resolves_explicit_ref_to_commit(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             root = Path(directory)
             baseline_sha, candidate_sha = self._init_repository(root)
             self._git(root, "update-ref", "refs/heads/review-baseline", baseline_sha)
@@ -215,7 +298,7 @@ class SchemaControlWorkflowTests(unittest.TestCase):
             self.assertEqual(candidate_sha, evidence["candidate_sha"])
 
     def test_manual_revision_step_rejects_missing_and_invalid_baselines(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             root = Path(directory)
             self._init_repository(root)
             for baseline_ref in ("", "missing-ref", "$(touch injected)", "--help"):

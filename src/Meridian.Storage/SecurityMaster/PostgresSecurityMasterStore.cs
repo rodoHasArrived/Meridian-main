@@ -1,12 +1,14 @@
+using System.Data;
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Serialization;
+using Meridian.Storage.SecurityMaster.AssetPacks;
 using Npgsql;
 using NpgsqlTypes;
 
 namespace Meridian.Storage.SecurityMaster;
 
-public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
+public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, ICurrentSecurityBatchReader
 {
     private const string OptionContractProjectionTable = "option_contract_projection";
     private const string OptionSeriesProjectionTable = "option_series_projection";
@@ -22,17 +24,21 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         Func<PostgresSecurityMasterStore, NpgsqlConnection, NpgsqlTransaction, SecurityProjectionRecord, CancellationToken, Task> WriteAsync);
 
     /// <summary>
-    /// The projection writers that predate <see cref="SecurityTermsProjectionRegistry"/> and have
-    /// not moved onto it. Every other class — including Bond, whose three sibling tables are now
-    /// registry satellites — is a descriptor. Option stays here because its tables are keyed by
-    /// contract symbol rather than security, its alias table fans out from the record's aliases, its
+    /// The projection writers the declarative <see cref="SecurityTermsProjectionRegistry"/> cannot
+    /// express. Every other class — including Bond, whose three sibling tables are now registry
+    /// satellites — is a descriptor. Option stays here because its tables are keyed by contract
+    /// symbol rather than security, its alias table fans out from the record's aliases, its
     /// lifecycle row has an insert-only <c>listed_at</c>, and
     /// <see cref="PostgresOptionReferenceProjectionStore"/> writes the same tables from quotes.
+    /// CustomAsset is here because its fields are governed per profile and have no fixed column
+    /// set: it projects one row per <c>profileFields</c> key (migration 064), keyed by security and
+    /// field rather than a column per term.
     /// </summary>
     private static readonly IReadOnlyList<AssetProjectionWriter> HandWrittenProjectionWriters =
-    [
-        new("Option", static (store, c, t, r, ct) => store.UpsertOptionProjectionTablesAsync(c, t, r, ct)),
-    ];
+        SecurityTermsStorageModules.All
+            .Where(static contribution => contribution.SpecializedWriter is not null)
+            .Select(static contribution => new AssetProjectionWriter(contribution.AssetClass, contribution.SpecializedWriter!))
+            .ToArray();
 
     /// <summary>
     /// The ordered registry of per-asset-class projection writers. Replaces the previous hard-coded
@@ -184,12 +190,10 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
                 "ProjectionBatchRebuilt",
                 "security-master.rebuild",
                 DateTimeOffset.UtcNow,
-                new
-                {
+                new ProjectionBatchRebuiltPayload(
                     projectionName,
                     lastGlobalSequence,
-                    records = acceptedRecords.Select(static record => new { record.SecurityId, record.Version }).ToArray()
-                },
+                    acceptedRecords.Select(static record => new ProjectionBatchRebuiltRecord(record.SecurityId, record.Version)).ToArray()),
                 ct).ConfigureAwait(false);
         }
 
@@ -263,6 +267,11 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
 
     public async Task<SecurityProjectionRecord?> GetProjectionAsync(Guid securityId, CancellationToken ct = default)
     {
+        if (PostgresSecurityMasterMutation.IsActiveFor(_options, securityId))
+        {
+            await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+            return await GetProjectionCoreAsync(lease.Connection, securityId, ct).ConfigureAwait(false);
+        }
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         return await GetProjectionCoreAsync(connection, securityId, ct).ConfigureAwait(false);
     }
@@ -274,6 +283,67 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         return securityId is null ? null : await GetProjectionCoreAsync(connection, securityId.Value, ct).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<Guid>> FindSecurityIdsByIdentifierAsync(
+        SecurityIdentifierKind kind,
+        string value,
+        DateTimeOffset asOfUtc,
+        bool includeInactive,
+        CancellationToken ct = default)
+    {
+        var normalizedIdentifierValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
+        if (normalizedIdentifierValue.Length == 0)
+            return [];
+
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        // Provider-less and ambiguity-preserving: every security that claims the value through an
+        // identifier, an enabled alias, or a primary identifier at the instant is a candidate.
+        command.CommandText = $"""
+            select distinct candidate.security_id
+            from (
+                select i.security_id
+                from {Qualified("security_identifiers")} i
+                where i.identifier_kind = @identifier_kind
+                  and i.normalized_identifier_value = @normalized_identifier_value
+                  and i.valid_from <= @as_of
+                  and (i.valid_to is null or i.valid_to > @as_of)
+                union
+                select a.security_id
+                from {Qualified("security_aliases")} a
+                where a.alias_kind = @identifier_kind
+                  and a.normalized_alias_value = @normalized_identifier_value
+                  and a.valid_from <= @as_of
+                  and (a.valid_to is null or a.valid_to > @as_of)
+                  and a.is_enabled = true
+                union
+                select s.security_id
+                from {Qualified("securities")} s
+                where s.primary_identifier_kind = @identifier_kind
+                  and s.normalized_primary_identifier_value = @normalized_identifier_value
+                  and not exists (
+                      select 1
+                      from {Qualified("security_identifiers")} i
+                      where i.security_id = s.security_id
+                        and i.identifier_kind = @identifier_kind
+                        and i.normalized_identifier_value = @normalized_identifier_value)
+            ) candidate
+            join {Qualified("securities")} s on s.security_id = candidate.security_id
+            where (@include_inactive = true or s.status = 'Active')
+            order by candidate.security_id
+            limit 16;
+            """;
+        command.Parameters.AddWithValue("identifier_kind", kind.ToString());
+        command.Parameters.AddWithValue("normalized_identifier_value", normalizedIdentifierValue);
+        command.Parameters.AddWithValue("as_of", asOfUtc.UtcDateTime);
+        command.Parameters.AddWithValue("include_inactive", includeInactive);
+
+        var results = new List<Guid>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            results.Add(reader.GetGuid(0));
+        return results;
+    }
+
     public async Task<IReadOnlyList<SecuritySummaryDto>> SearchAsync(SecuritySearchRequest request, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -281,56 +351,85 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
 
         var trimmedQuery = request.Query.Trim();
         var useFts = trimmedQuery.Length >= 2;
+        // Every value starts with a blank prefix, so a blank query browses in either mode.
+        var prefixOnly = request.PrefixOnly && trimmedQuery.Length > 0;
+
+        // Read metadata in the same statement snapshot as ranking and pagination.
+        const string summaryColumns = "security_id, asset_class, status, display_name, primary_identifier_kind, primary_identifier_value, currency, version";
+
+        var assetClassFilter = request.AssetClass is null ? string.Empty : " and asset_class = @asset_class";
 
         // Use full-text search when the query is long enough for meaningful tokenisation.
         // The ILIKE fallback catches short identifiers (e.g. "GE", "T") that tsvector skips.
-        command.CommandText = useFts
+        command.CommandText = prefixOnly
             ? $"""
-               select security_id,
-                      ts_rank(search_vector, plainto_tsquery('simple', @query)) as rank
+               select {summaryColumns}
+               from {Qualified("securities")}
+               where (security_id::text = @exact_id
+                   or lower(primary_identifier_value) = lower(@query)
+                   or lower(display_name) = lower(@query)
+                   or (length(@query) >= 2 and (
+                       starts_with(security_id::text, lower(@query))
+                       or starts_with(lower(primary_identifier_value), lower(@query))
+                       or starts_with(lower(display_name), lower(@query)))))
+                 and (@active_only = false or status = 'Active'){assetClassFilter}
+               order by case
+                   when security_id::text = @exact_id then 0
+                   when lower(primary_identifier_value) = lower(@query) or lower(display_name) = lower(@query) then 1
+                   when starts_with(security_id::text, lower(@query)) or starts_with(lower(primary_identifier_value), lower(@query)) then 2
+                   else 3 end, display_name, security_id
+               limit @take offset @skip;
+               """
+            : useFts
+            ? $"""
+               select {summaryColumns}
                from {Qualified("securities")}
                where (
                    search_vector @@ plainto_tsquery('simple', @query)
                    or display_name ilike @pattern
                    or primary_identifier_value ilike @pattern)
-                 and (@active_only = false or status = 'Active')
-               order by rank desc, display_name, security_id
+                 and (@active_only = false or status = 'Active'){assetClassFilter}
+               order by ts_rank(search_vector, plainto_tsquery('simple', @query)) desc, display_name, security_id
                limit @take offset @skip;
                """
             : $"""
-               select security_id, 0::float4 as rank
+               select {summaryColumns}
                from {Qualified("securities")}
                where (
                    display_name ilike @pattern
                    or primary_identifier_value ilike @pattern)
-                 and (@active_only = false or status = 'Active')
+                 and (@active_only = false or status = 'Active'){assetClassFilter}
                order by display_name, security_id
                limit @take offset @skip;
                """;
 
         command.Parameters.AddWithValue("query", trimmedQuery);
-        command.Parameters.AddWithValue("pattern", $"%{trimmedQuery}%");
+        if (prefixOnly)
+        {
+            command.Parameters.AddWithValue("exact_id", Guid.TryParse(trimmedQuery, out var id) ? id.ToString("D") : string.Empty);
+        }
+        else
+        {
+            command.Parameters.AddWithValue("pattern", $"%{trimmedQuery}%");
+        }
         command.Parameters.AddWithValue("active_only", request.ActiveOnly);
+        if (request.AssetClass is not null)
+            command.Parameters.AddWithValue("asset_class", request.AssetClass);
         command.Parameters.AddWithValue("take", request.Take);
         command.Parameters.AddWithValue("skip", request.Skip);
 
-        var ids = new List<Guid>();
-        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        var results = new List<SecuritySummaryDto>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                ids.Add(reader.GetGuid(0));
-            }
-        }
-
-        var results = new List<SecuritySummaryDto>(ids.Count);
-        foreach (var id in ids)
-        {
-            var projection = await GetProjectionCoreAsync(connection, id, ct).ConfigureAwait(false);
-            if (projection is not null)
-            {
-                results.Add(SecurityMasterDbMapper.ToSummary(projection));
-            }
+            results.Add(new SecuritySummaryDto(
+                reader.GetGuid(0),
+                reader.GetString(1),
+                SecurityMasterEnumReads.ParseOrFallback(reader.GetString(2), SecurityStatusDto.Unknown),
+                reader.GetString(3),
+                $"{reader.GetString(4)}:{reader.GetString(5)}",
+                reader.GetString(6),
+                reader.GetInt64(7)));
         }
 
         return results;
@@ -346,7 +445,10 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         bool activeOnly, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        // One snapshot for the ids and every chunk: a concurrent amendment is seen whole or not at all.
+        await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        command.Transaction = snapshot;
         command.CommandText =
             $"""
             select security_id from {Qualified("securities")}
@@ -364,17 +466,30 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
             }
         }
 
-        var results = new List<SecurityProjectionRecord>(ids.Count);
-        foreach (var id in ids)
-        {
-            var projection = await GetProjectionCoreAsync(connection, id, ct).ConfigureAwait(false);
-            if (projection is not null)
-            {
-                results.Add(projection);
-            }
-        }
-
+        var results = await ReadOrderedProjectionsAsync(connection, snapshot, ids, ct).ConfigureAwait(false);
+        await snapshot.CommitAsync(ct).ConfigureAwait(false);
         return results;
+    }
+
+    /// <summary>
+    /// One aggregate over <c>securities</c> (ADR-024 decision 5): a row is untagged when its
+    /// payload is not a JSON object or its <c>termsFormat</c> member is absent or not a string —
+    /// the same verdict <c>SecurityTermsEnvelope.GetDeclaredFormat</c> reaches, without loading a
+    /// single projection. <c>SecurityMasterPostgresRoundTripTests</c> pins the SQL to the C#
+    /// semantics row by row.
+    /// </summary>
+    public async Task<int> CountUntaggedAssetSpecificTermsAsync(CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            $"""
+            select count(*) from {Qualified("securities")}
+            where jsonb_typeof(asset_specific_terms) is distinct from 'object'
+               or jsonb_typeof(asset_specific_terms -> 'termsFormat') is distinct from 'string';
+            """;
+        var result = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return Convert.ToInt32(result, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public async Task<long?> GetCheckpointAsync(string projectionName, CancellationToken ct = default)
@@ -573,13 +688,18 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         return result is string assetClass ? assetClass : null;
     }
 
-    private async Task UpsertOptionProjectionTablesAsync(
+    internal async Task UpsertOptionProjectionTablesAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         SecurityProjectionRecord record,
         CancellationToken ct)
     {
-        if (SecurityAssetClassCatalog.GetOrDefault(record.AssetClass).ProjectionKind != SecurityTermsProjectionKind.Specialized ||
+        // Option is no longer the only Specialized class (CustomAsset is too), so the option tables
+        // also require the OCC-symbol fact: a record that moved from Option to CustomAsset must clear
+        // them. Option is the only Specialized class keyed by OCC contract symbols.
+        var descriptor = SecurityAssetClassCatalog.GetOrDefault(record.AssetClass);
+        if (!descriptor.UsesOccOptionSymbols ||
+            descriptor.ProjectionKind != SecurityTermsProjectionKind.Specialized ||
             !TryBuildOptionProjection(record, out var projection))
         {
             await DeleteOptionProjectionTablesAsync(connection, transaction, record.SecurityId, ct).ConfigureAwait(false);
@@ -590,52 +710,6 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         await UpsertOptionSeriesProjectionAsync(connection, transaction, projection, ct).ConfigureAwait(false);
         await UpsertOptionLifecycleProjectionAsync(connection, transaction, projection, ct).ConfigureAwait(false);
         await UpsertOptionAliasProjectionAsync(connection, transaction, projection, record.Aliases, ct).ConfigureAwait(false);
-    }
-
-    private async Task ReplaceIdentifiersAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        Guid securityId,
-        IReadOnlyList<SecurityIdentifierDto> identifiers,
-        CancellationToken ct)
-    {
-        await using (var delete = connection.CreateCommand())
-        {
-            delete.Transaction = transaction;
-            delete.CommandText = $"delete from {Qualified("security_identifiers")} where security_id = @security_id;";
-            delete.Parameters.AddWithValue("security_id", securityId);
-            await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-
-        foreach (var identifier in identifiers)
-        {
-            await using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
-            insert.CommandText =
-                $"""
-                insert into {Qualified("security_identifiers")} (
-                    security_id, identifier_kind, identifier_value, normalized_identifier_value,
-                    provider, normalized_provider, is_primary,
-                    valid_from, valid_to, source, confidence, manual_override)
-                values (
-                    @security_id, @identifier_kind, @identifier_value, @normalized_identifier_value,
-                    @provider, @normalized_provider, @is_primary,
-                    @valid_from, @valid_to, @source, @confidence, @manual_override);
-                """;
-            insert.Parameters.AddWithValue("security_id", securityId);
-            insert.Parameters.AddWithValue("identifier_kind", identifier.Kind.ToString());
-            insert.Parameters.AddWithValue("identifier_value", identifier.Value);
-            insert.Parameters.AddWithValue("normalized_identifier_value", SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(identifier));
-            insert.Parameters.AddWithValue("provider", (object?)identifier.Provider ?? DBNull.Value);
-            insert.Parameters.AddWithValue("normalized_provider", ToDbNullable(SecurityIdentifierNormalizer.GetOrComputeNormalizedProvider(identifier)));
-            insert.Parameters.AddWithValue("is_primary", identifier.IsPrimary);
-            insert.Parameters.AddWithValue("valid_from", identifier.ValidFrom.UtcDateTime);
-            insert.Parameters.AddWithValue("valid_to", (object?)identifier.ValidTo?.UtcDateTime ?? DBNull.Value);
-            insert.Parameters.AddWithValue("source", "SecurityMaster");
-            insert.Parameters.AddWithValue("confidence", DBNull.Value);
-            insert.Parameters.AddWithValue("manual_override", false);
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
     }
 
     private async Task SaveCheckpointCoreAsync(
@@ -676,6 +750,63 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    private static SecurityProjectionRecord ReadCurrentProjection(NpgsqlDataReader reader)
+        => new(
+            reader.GetGuid(0),
+            reader.GetString(1),
+            SecurityMasterEnumReads.ParseOrFallback(reader.GetString(2), SecurityStatusDto.Unknown),
+            reader.GetString(3),
+            reader.GetString(4),
+            reader.GetString(5),
+            reader.GetString(6),
+            JsonDocument.Parse(reader.GetString(7)).RootElement.Clone(),
+            JsonDocument.Parse(reader.GetString(8)).RootElement.Clone(),
+            JsonDocument.Parse(reader.GetString(9)).RootElement.Clone(),
+            reader.GetInt64(10),
+            new DateTimeOffset(reader.GetDateTime(11), TimeSpan.Zero),
+            reader.IsDBNull(12) ? null : new DateTimeOffset(reader.GetDateTime(12), TimeSpan.Zero),
+            Array.Empty<SecurityIdentifierDto>(),
+            Array.Empty<SecurityAliasDto>());
+
+    private static SecurityIdentifierDto ReadCurrentIdentifier(NpgsqlDataReader reader)
+    {
+        // Read-tolerant: an identifier kind written by a newer node degrades to Unknown so the
+        // row (and every other identifier on the security) stays readable.
+        var kind = SecurityMasterEnumReads.ParseOrFallback(reader.GetString(0), SecurityIdentifierKind.Unknown);
+        var value = reader.GetString(1);
+        var provider = reader.IsDBNull(5) ? null : reader.GetString(5);
+        var normalizedValue = reader.IsDBNull(6)
+            ? SecurityIdentifierNormalizer.NormalizeValue(kind, value)
+            : reader.GetString(6);
+        var normalizedProvider = reader.IsDBNull(7)
+            ? SecurityIdentifierNormalizer.NormalizeProvider(provider)
+            : reader.GetString(7);
+        return new SecurityIdentifierDto(
+            kind,
+            value,
+            reader.GetBoolean(2),
+            new DateTimeOffset(reader.GetDateTime(3), TimeSpan.Zero),
+            reader.IsDBNull(4) ? null : new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero),
+            provider,
+            normalizedValue,
+            normalizedProvider);
+    }
+
+    private static SecurityAliasDto ReadCurrentAlias(NpgsqlDataReader reader, Guid securityId)
+        => new(
+            reader.GetGuid(0),
+            securityId,
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.IsDBNull(3) ? null : reader.GetString(3),
+            SecurityMasterEnumReads.ParseOrFallback(reader.GetString(4), SecurityAliasScope.Unknown),
+            reader.IsDBNull(5) ? null : reader.GetString(5),
+            reader.GetString(6),
+            new DateTimeOffset(reader.GetDateTime(7), TimeSpan.Zero),
+            new DateTimeOffset(reader.GetDateTime(8), TimeSpan.Zero),
+            reader.IsDBNull(9) ? null : new DateTimeOffset(reader.GetDateTime(9), TimeSpan.Zero),
+            reader.GetBoolean(10));
+
     private async Task<SecurityProjectionRecord?> GetProjectionCoreAsync(NpgsqlConnection connection, Guid securityId, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -705,23 +836,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
             return null;
         }
 
-        var projection = new SecurityProjectionRecord(
-            reader.GetGuid(0),
-            reader.GetString(1),
-            SecurityMasterEnumReads.ParseOrFallback(reader.GetString(2), SecurityStatusDto.Unknown),
-            reader.GetString(3),
-            reader.GetString(4),
-            reader.GetString(5),
-            reader.GetString(6),
-            JsonDocument.Parse(reader.GetString(7)).RootElement.Clone(),
-            JsonDocument.Parse(reader.GetString(8)).RootElement.Clone(),
-            JsonDocument.Parse(reader.GetString(9)).RootElement.Clone(),
-            reader.GetInt64(10),
-            new DateTimeOffset(reader.GetDateTime(11), TimeSpan.Zero),
-            reader.IsDBNull(12) ? null : new DateTimeOffset(reader.GetDateTime(12), TimeSpan.Zero),
-            Array.Empty<SecurityIdentifierDto>(),
-            Array.Empty<SecurityAliasDto>());
-
+        var projection = ReadCurrentProjection(reader);
         await reader.CloseAsync().ConfigureAwait(false);
 
         var identifiers = await LoadIdentifiersAsync(connection, securityId, ct).ConfigureAwait(false);
@@ -746,26 +861,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            // Read-tolerant: an identifier kind written by a newer node degrades to Unknown so the
-            // row (and every other identifier on the security) stays readable.
-            var kind = SecurityMasterEnumReads.ParseOrFallback(reader.GetString(0), SecurityIdentifierKind.Unknown);
-            var value = reader.GetString(1);
-            var provider = reader.IsDBNull(5) ? null : reader.GetString(5);
-            var normalizedValue = reader.IsDBNull(6)
-                ? SecurityIdentifierNormalizer.NormalizeValue(kind, value)
-                : reader.GetString(6);
-            var normalizedProvider = reader.IsDBNull(7)
-                ? SecurityIdentifierNormalizer.NormalizeProvider(provider)
-                : reader.GetString(7);
-            results.Add(new SecurityIdentifierDto(
-                kind,
-                value,
-                reader.GetBoolean(2),
-                new DateTimeOffset(reader.GetDateTime(3), TimeSpan.Zero),
-                reader.IsDBNull(4) ? null : new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero),
-                provider,
-                normalizedValue,
-                normalizedProvider));
+            results.Add(ReadCurrentIdentifier(reader));
         }
 
         return results;
@@ -802,19 +898,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            results.Add(new SecurityAliasDto(
-                reader.GetGuid(0),
-                securityId,
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetString(3),
-                SecurityMasterEnumReads.ParseOrFallback(reader.GetString(4), SecurityAliasScope.Unknown),
-                reader.IsDBNull(5) ? null : reader.GetString(5),
-                reader.GetString(6),
-                new DateTimeOffset(reader.GetDateTime(7), TimeSpan.Zero),
-                new DateTimeOffset(reader.GetDateTime(8), TimeSpan.Zero),
-                reader.IsDBNull(9) ? null : new DateTimeOffset(reader.GetDateTime(9), TimeSpan.Zero),
-                reader.GetBoolean(10)));
+            results.Add(ReadCurrentAlias(reader, securityId));
         }
 
         return new SecurityAliasSnapshot(results, revisionStamp);
@@ -900,6 +984,96 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         }
 
         return null;
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
+        SecurityIdentifierKind kind,
+        string value,
+        string? provider,
+        DateTimeOffset asOfUtc,
+        bool ignoreValidityWindow = false,
+        CancellationToken ct = default)
+        => LoadIdentityClaimsAsync(kind, value, provider, asOfUtc, asOfUtc, ignoreValidityWindow, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
+        string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(through, from);
+        return await LoadIdentityClaimsAsync(SecurityIdentifierKind.Ticker, ticker, null, from, through, false, ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<SecurityIdentityClaim>> LoadIdentityClaimsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset from,
+        DateTimeOffset through, bool ignoreValidityWindow, CancellationToken ct)
+    {
+        var normalizedIdentifierValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
+        if (normalizedIdentifierValue.Length == 0)
+        {
+            return [];
+        }
+
+        // Provider is identity only for provider-scoped kinds. A Polygon- or EDGAR-ingested ticker
+        // stores its feed as provider, and a provider-less consumer (order admission, backtest
+        // corporate-action adjustment) must still find it.
+        var scoped = SecurityIdentifierNormalizer.IsProviderScoped(kind);
+        var normalizedProvider = scoped
+            ? ToNullableString(SecurityIdentifierNormalizer.NormalizeProvider(provider))
+            : null;
+
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            select s.security_id, s.status = 'Active' as is_active
+            from (
+                select i.security_id
+                from {Qualified("security_identifiers")} i
+                where i.identifier_kind = @identifier_kind
+                  and i.normalized_identifier_value = @normalized_identifier_value
+                  and (@scoped = false or i.normalized_provider is not distinct from @normalized_provider)
+                  and (@ignore_window or (i.valid_from <= @through and (i.valid_to is null or i.valid_to > @window_start)))
+                union
+                select a.security_id
+                from {Qualified("security_aliases")} a
+                where a.alias_kind = @identifier_kind
+                  and a.normalized_alias_value = @normalized_identifier_value
+                  and (@scoped = false or a.normalized_provider is not distinct from @normalized_provider)
+                  and a.is_enabled = true
+                  and (@ignore_window or (a.valid_from <= @through and (a.valid_to is null or a.valid_to > @window_start)))
+                union
+                select p.security_id
+                from {Qualified("securities")} p
+                where p.primary_identifier_kind = @identifier_kind
+                  and p.normalized_primary_identifier_value = @normalized_identifier_value
+                  and (@scoped = false or @normalized_provider is null)
+                  and not exists (
+                      select 1
+                      from {Qualified("security_identifiers")} x
+                      where x.security_id = p.security_id
+                        and x.identifier_kind = @identifier_kind
+                        and x.normalized_identifier_value = @normalized_identifier_value)
+            ) c
+            join {Qualified("securities")} s on s.security_id = c.security_id
+            order by s.security_id;
+            """;
+        command.Parameters.AddWithValue("identifier_kind", kind.ToString());
+        command.Parameters.AddWithValue("normalized_identifier_value", normalizedIdentifierValue);
+        command.Parameters.AddWithValue("scoped", scoped);
+        command.Parameters.Add(new NpgsqlParameter("normalized_provider", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)normalizedProvider ?? DBNull.Value });
+        command.Parameters.AddWithValue("window_start", from.UtcDateTime);
+        command.Parameters.AddWithValue("through", through.UtcDateTime);
+        command.Parameters.AddWithValue("ignore_window", ignoreValidityWindow);
+
+        var claims = new List<SecurityIdentityClaim>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            claims.Add(new SecurityIdentityClaim(reader.GetGuid(0), reader.GetBoolean(1)));
+        }
+
+        return claims;
     }
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct)
@@ -1215,16 +1389,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
     /// Migration 048 backfills existing rows with the same rule.
     /// </summary>
     internal static string? ResolveListingMic(JsonElement commonTerms)
-    {
-        if (Meridian.Contracts.Domain.Mic.TryParse(GetOptionalString(commonTerms, "primaryListingMic"), out var primary))
-        {
-            return primary.Value;
-        }
-
-        return Meridian.Contracts.Domain.MicReference.TryResolve(GetOptionalString(commonTerms, "exchange"), out var resolved)
-            ? resolved.Value
-            : null;
-    }
+        => SecurityListingIdentity.ResolvePrimaryListingMic(commonTerms);
 
     internal static string? GetOptionalString(JsonElement json, string propertyName)
         => json.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String
@@ -1232,16 +1397,28 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
             : null;
 
     /// <summary>
-    /// The terms-payload family written to the <c>terms_format</c> column (migration 042). A declared
-    /// <see cref="SecurityTermsEnvelope.FormatKey"/> wins; a payload that predates the tag is
-    /// classified by the same shape rule the migration backfill applied, so the column has one
-    /// definition whether the row was migrated or written. The stored payload is never mutated to add
-    /// the tag — writers own stamping. A declared format this node does not know is refused here with
-    /// a precise reason rather than by the column's check constraint.
+    /// The terms-payload family written to the <c>terms_format</c> column (migration 042): the declared
+    /// <see cref="SecurityTermsEnvelope.FormatKey"/>, which migration 068's
+    /// <c>ck_securities_terms_format_declared</c> requires to equal the column. The store never infers a
+    /// family and never mutates the payload to add the tag — writers own stamping. An untagged payload
+    /// is refused here with <see cref="SecurityTermsFormatUndeclaredException"/> (ADR-024 amendment
+    /// 2026-11-13 step 5), and a declared format this node does not know with a precise reason, rather
+    /// than by the check constraints.
     /// </summary>
     internal static string ResolveStorableTermsFormat(SecurityProjectionRecord record)
     {
-        var format = SecurityTermsEnvelope.ResolveFormat(record.AssetSpecificTerms);
+        string format;
+        try
+        {
+            format = SecurityTermsEnvelope.ResolveFormat(record.AssetSpecificTerms);
+        }
+        catch (SecurityTermsFormatUndeclaredException exception)
+        {
+            throw new InvalidOperationException(
+                $"Security '{record.SecurityId}' ({record.AssetClass}) cannot be stored: {exception.Message}",
+                exception);
+        }
+
         if (!SecurityTermsFormats.IsKnown(format))
         {
             throw new InvalidOperationException(

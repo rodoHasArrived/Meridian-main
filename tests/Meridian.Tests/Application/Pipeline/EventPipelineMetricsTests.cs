@@ -102,8 +102,10 @@ public class EventPipelineMetricsTests : IAsyncLifetime
 
         // At least some events should have been accepted
         published.Should().BeGreaterThan(0);
-        // Sum should be less than or equal to total attempted (race conditions possible)
-        (published + dropped).Should().BeLessThanOrEqualTo(totalAttempted);
+        published.Should().BeLessThanOrEqualTo(totalAttempted);
+        // In DropOldest mode an evicted event was admitted first and dropped afterwards, so it is
+        // counted on both sides: drops can never exceed what was admitted.
+        dropped.Should().BeLessThanOrEqualTo(published);
     }
 
     [Fact]
@@ -138,6 +140,28 @@ public class EventPipelineMetricsTests : IAsyncLifetime
             Venue: "TEST");
 
         return MarketEvent.Trade(DateTimeOffset.UtcNow, symbol, trade, source: "TEST");
+    }
+
+    [Fact]
+    public async Task EventPipeline_ReportsProcessingLatency_ForASampleOfPersistedEvents()
+    {
+        // Per-event latency used to have no caller on the event path, so both the mean gauge and
+        // the SLO-ING-001 histogram stayed empty. One persisted event in eight is now reported,
+        // measured from its publish.
+        var before = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (var i = 0; i < 16; i++)
+            _pipeline.TryPublish(CreateTradeEvent($"SYM{i}")).Should().BeTrue();
+
+        await WaitForConsumption(expectedCount: 16);
+        await _pipeline.FlushAsync();
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (_testMetrics.LatencyStarts.Count < 2 && DateTime.UtcNow < deadline)
+            await Task.Delay(5);
+
+        var after = System.Diagnostics.Stopwatch.GetTimestamp();
+        _testMetrics.LatencyStarts.Should().HaveCount(2, "16 persisted events at a stride of 8 yield 2 samples");
+        _testMetrics.LatencyStarts.Should().OnlyContain(start => start >= before && start <= after,
+            "each sample is the event's publish timestamp");
     }
 
     private async Task WaitForConsumption(int expectedCount, int maxWaitMs = 2000)
@@ -186,7 +210,9 @@ public class EventPipelineMetricsTests : IAsyncLifetime
         public void IncDepthUpdates() => Interlocked.Increment(ref _depthUpdates);
         public void IncQuotes() => Interlocked.Increment(ref _quotes);
         public void IncHistoricalBars() => Interlocked.Increment(ref _historicalBars);
-        public void RecordLatency(long startTimestamp) { }
+        private readonly System.Collections.Concurrent.ConcurrentQueue<long> _latencyStarts = new();
+        public IReadOnlyCollection<long> LatencyStarts => _latencyStarts.ToArray();
+        public void RecordLatency(long startTimestamp) => _latencyStarts.Enqueue(startTimestamp);
         public void Reset()
         {
             Interlocked.Exchange(ref _published, 0);

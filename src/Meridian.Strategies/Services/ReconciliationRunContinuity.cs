@@ -58,7 +58,7 @@ internal static class ReconciliationRunContinuity
     private static IReadOnlyList<ReconciliationRunDetail> NormalizeHistory(
         IEnumerable<ReconciliationRunDetail> history)
     {
-        var active = new Dictionary<string, ActiveObservation>(StringComparer.Ordinal);
+        var active = new ActiveObservations();
         var normalizedRuns = new List<ReconciliationRunDetail>();
 
         foreach (var run in history)
@@ -68,14 +68,14 @@ internal static class ReconciliationRunContinuity
                 .ToArray();
             foreach (var match in matches)
             {
-                CloseCompatibleObservations(active, Descriptor(match));
+                active.CloseCompatible(Descriptor(match, run.Summary.HasExplicitCheckScopes));
             }
 
             var breaks = new List<ReconciliationBreakDto>(run.Breaks.Count);
             foreach (var breakItem in run.Breaks.Select(item => NormalizeBreak(item, run.Summary)))
             {
-                var descriptor = Descriptor(breakItem);
-                var compatible = FindCompatibleObservations(active, descriptor);
+                var descriptor = Descriptor(breakItem, run.Summary.HasExplicitCheckScopes);
+                var compatible = active.FindCompatible(descriptor);
                 var firstObservedAt = compatible
                     .Select(static item => item.FirstObservedAt)
                     .Append(breakItem.FirstObservedAt ?? run.Summary.CreatedAt)
@@ -83,7 +83,7 @@ internal static class ReconciliationRunContinuity
 
                 foreach (var observation in compatible)
                 {
-                    active.Remove(observation.Identity);
+                    active.Remove(observation);
                 }
 
                 var normalizedBreak = breakItem with { FirstObservedAt = firstObservedAt };
@@ -91,13 +91,14 @@ internal static class ReconciliationRunContinuity
 
                 if (IsUnresolvedStatus(normalizedBreak.Status))
                 {
-                    active[descriptor.Identity] = new ActiveObservation(
+                    active.Set(new ActiveObservation(
                         descriptor.Identity,
                         descriptor.CheckKey,
                         descriptor.BankEntityId,
+                        descriptor.ExplicitScope,
                         descriptor.SourceScope,
                         descriptor.CorrelationKeys,
-                        firstObservedAt);
+                        firstObservedAt));
                 }
             }
 
@@ -116,7 +117,7 @@ internal static class ReconciliationRunContinuity
         ReconciliationRunSummary summary)
     {
         var correlationKeys = EnsureRunCorrelation(match.CorrelationKeys, summary.RunId);
-        var bankEntityId = ResolveBankEntity(match.CheckId, match.BankEntityId, summary.BankEntityId);
+        var bankEntityId = ResolveBankEntity(match.CheckId, match.BankEntityId, summary);
         var identity = ReconciliationLogicalBreakIdentity.Create(
             match.CheckId,
             bankEntityId,
@@ -137,7 +138,7 @@ internal static class ReconciliationRunContinuity
         ReconciliationRunSummary summary)
     {
         var correlationKeys = EnsureRunCorrelation(breakItem.CorrelationKeys, summary.RunId);
-        var bankEntityId = ResolveBankEntity(breakItem.CheckId, breakItem.BankEntityId, summary.BankEntityId);
+        var bankEntityId = ResolveBankEntity(breakItem.CheckId, breakItem.BankEntityId, summary);
         var identity = ReconciliationLogicalBreakIdentity.Create(
             breakItem.CheckId,
             bankEntityId,
@@ -165,11 +166,17 @@ internal static class ReconciliationRunContinuity
         return correlationKeys with { RunId = runId };
     }
 
-    private static Guid? ResolveBankEntity(string checkId, Guid? itemBankEntityId, Guid? runBankEntityId) =>
-        IsBankScopedCheck(checkId) ? runBankEntityId ?? itemBankEntityId : itemBankEntityId;
+    private static Guid? ResolveBankEntity(string checkId, Guid? itemBankEntityId, ReconciliationRunSummary summary)
+    {
+        // A legacy source label describes provenance and may say "bank" even on a
+        // non-bank check. A newly projected null is a deliberate scope decision.
+        if (summary.HasExplicitCheckScopes)
+            return itemBankEntityId;
 
-    private static bool IsBankScopedCheck(string checkId) =>
-        checkId.StartsWith("bank-", StringComparison.OrdinalIgnoreCase);
+        return ReconciliationCheckMetadata.ForRetainedId(checkId).CountsAsBankBreak
+            ? summary.BankEntityId ?? itemBankEntityId
+            : itemBankEntityId;
+    }
 
     /// <summary>Trims to null and lower-cases.</summary>
     /// <remarks>
@@ -183,53 +190,113 @@ internal static class ReconciliationRunContinuity
     private static bool IsUnresolvedStatus(ReconciliationBreakStatus status) =>
         status is not ReconciliationBreakStatus.Matched and not ReconciliationBreakStatus.Resolved;
 
-    private static ObservationDescriptor Descriptor(ReconciliationMatchDto match) => new(
+    private static ObservationDescriptor Descriptor(ReconciliationMatchDto match, bool explicitScope) => new(
         match.LogicalBreakIdentity!,
         NormalizeCheckKey(match.CheckId),
         match.BankEntityId,
+        explicitScope,
         match.SourceScope,
         match.CorrelationKeys);
 
-    private static ObservationDescriptor Descriptor(ReconciliationBreakDto breakItem) => new(
+    private static ObservationDescriptor Descriptor(ReconciliationBreakDto breakItem, bool explicitScope) => new(
         breakItem.LogicalBreakIdentity!,
         NormalizeCheckKey(breakItem.CheckId),
         breakItem.BankEntityId,
+        explicitScope,
         breakItem.SourceScope,
         breakItem.CorrelationKeys);
 
     private static string NormalizeCheckKey(string checkId) => checkId.Trim().ToLowerInvariant();
 
-    private static IReadOnlyList<ActiveObservation> FindCompatibleObservations(
-        IReadOnlyDictionary<string, ActiveObservation> active,
-        ObservationDescriptor descriptor)
+    /// <summary>Unresolved observations by identity, with a secondary index by check key.</summary>
+    /// <remarks>
+    /// A compatible observation always shares the descriptor's check key, so looking one up reads
+    /// only the observations of that check instead of every unresolved observation of the run
+    /// history. Which observations qualify is unchanged: the exact identity first, otherwise the
+    /// single scope-compatible observation of the same check key, and none when that is ambiguous.
+    /// </remarks>
+    private sealed class ActiveObservations
     {
-        if (active.TryGetValue(descriptor.Identity, out var exact))
+        private readonly Dictionary<string, ActiveObservation> _byIdentity = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<ActiveObservation>> _byCheckKey = new(StringComparer.Ordinal);
+
+        public IReadOnlyList<ActiveObservation> FindCompatible(ObservationDescriptor descriptor)
         {
-            return [exact];
+            if (_byIdentity.TryGetValue(descriptor.Identity, out var exact))
+            {
+                return [exact];
+            }
+
+            if (!_byCheckKey.TryGetValue(descriptor.CheckKey, out var sameCheck))
+            {
+                return [];
+            }
+
+            ActiveObservation? single = null;
+            foreach (var item in sameCheck)
+            {
+                if (!ScopesAreCompatible(item, descriptor))
+                {
+                    continue;
+                }
+
+                // Legacy rows can omit scope. Carry or close them only when the mapping is unambiguous;
+                // an unscoped row must never merge incidents from multiple bank entities or cases.
+                if (single is not null)
+                {
+                    return [];
+                }
+
+                single = item;
+            }
+
+            return single is null ? [] : [single];
         }
 
-        var compatible = active.Values
-            .Where(item =>
-                string.Equals(item.CheckKey, descriptor.CheckKey, StringComparison.Ordinal)
-                && ScopesAreCompatible(item, descriptor))
-            .ToArray();
-        // Legacy rows can omit scope. Carry or close them only when the mapping is unambiguous;
-        // an unscoped row must never merge incidents from multiple bank entities or cases.
-        return compatible.Length == 1 ? compatible : [];
-    }
-
-    private static void CloseCompatibleObservations(
-        Dictionary<string, ActiveObservation> active,
-        ObservationDescriptor descriptor)
-    {
-        foreach (var observation in FindCompatibleObservations(active, descriptor))
+        public void CloseCompatible(ObservationDescriptor descriptor)
         {
-            active.Remove(observation.Identity);
+            foreach (var observation in FindCompatible(descriptor))
+            {
+                Remove(observation);
+            }
+        }
+
+        public void Set(ActiveObservation observation)
+        {
+            if (_byIdentity.TryGetValue(observation.Identity, out var replaced))
+            {
+                Remove(replaced);
+            }
+
+            _byIdentity.Add(observation.Identity, observation);
+            if (!_byCheckKey.TryGetValue(observation.CheckKey, out var sameCheck))
+            {
+                _byCheckKey.Add(observation.CheckKey, sameCheck = []);
+            }
+
+            sameCheck.Add(observation);
+        }
+
+        public void Remove(ActiveObservation observation)
+        {
+            if (!_byIdentity.Remove(observation.Identity, out var removed))
+            {
+                return;
+            }
+
+            var sameCheck = _byCheckKey[removed.CheckKey];
+            sameCheck.Remove(removed);
+            if (sameCheck.Count == 0)
+            {
+                _byCheckKey.Remove(removed.CheckKey);
+            }
         }
     }
 
     private static bool ScopesAreCompatible(ActiveObservation active, ObservationDescriptor candidate) =>
-        Compatible(active.BankEntityId, candidate.BankEntityId)
+        (active.BankEntityId == candidate.BankEntityId
+            || (!active.ExplicitScope && active.BankEntityId is null)
+            || (!candidate.ExplicitScope && candidate.BankEntityId is null))
         && Compatible(active.SourceScope, candidate.SourceScope)
         && Compatible(active.CorrelationKeys?.RunId, candidate.CorrelationKeys?.RunId)
         && Compatible(active.CorrelationKeys?.FundAccountId, candidate.CorrelationKeys?.FundAccountId)
@@ -250,6 +317,7 @@ internal static class ReconciliationRunContinuity
         string Identity,
         string CheckKey,
         Guid? BankEntityId,
+        bool ExplicitScope,
         string? SourceScope,
         OperationsContinuityCorrelationKeysDto? CorrelationKeys);
 
@@ -257,6 +325,7 @@ internal static class ReconciliationRunContinuity
         string Identity,
         string CheckKey,
         Guid? BankEntityId,
+        bool ExplicitScope,
         string? SourceScope,
         OperationsContinuityCorrelationKeysDto? CorrelationKeys,
         DateTimeOffset FirstObservedAt);

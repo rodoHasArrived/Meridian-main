@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Contracts.Workstation;
 
 /// <summary>
@@ -29,7 +31,10 @@ public sealed record StrategyBriefingRun(
     decimal? NetPnl,
     decimal? TotalReturn,
     decimal? FinalEquity,
-    StrategyRunDrillInLinks DrillIn);
+    StrategyRunDrillInLinks DrillIn,
+    WorkstationFinancialValueDto? NetPnlValue = null,
+    WorkstationFinancialValueDto? TotalReturnValue = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharpeMethodology = null);
 
 /// <summary>
 /// Single mode participating in a saved strategy comparison package.
@@ -40,7 +45,9 @@ public sealed record StrategySavedComparisonMode(
     StrategyRunStatus Status,
     decimal? NetPnl,
     decimal? TotalReturn,
-    StrategyRunDrillInLinks DrillIn);
+    StrategyRunDrillInLinks DrillIn,
+    WorkstationFinancialValueDto? NetPnlValue = null,
+    WorkstationFinancialValueDto? TotalReturnValue = null);
 
 /// <summary>
 /// Saved strategy comparison summary surfaced from the briefing home.

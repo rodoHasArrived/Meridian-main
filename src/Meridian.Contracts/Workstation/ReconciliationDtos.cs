@@ -1,9 +1,12 @@
+using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Banking;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Contracts.Workstation;
 
@@ -78,7 +81,13 @@ public sealed record ReconciliationRunRequest(
     /// entity are fetched and included as additional reconciliation checks alongside
     /// the portfolio/ledger comparison.
     /// </summary>
-    Guid? BankEntityId = null);
+    Guid? BankEntityId = null)
+{
+    /// <summary>Absolute native units; the original AmountTolerance retains relative-fraction semantics.</summary>
+    public decimal QuantityTolerance { get; init; }
+    public bool StrictHistoricalPreview { get; init; }
+    public decimal BasisAmountTolerance { get; init; } = 0.01m;
+}
 
 /// <summary>
 /// Summary of a completed reconciliation run.
@@ -109,6 +118,15 @@ public sealed record ReconciliationRunSummary(
     /// Kept outside the positional constructor so persisted legacy payloads remain readable.
     /// </summary>
     public Guid? BankEntityId { get; init; }
+    /// <summary>
+    /// True when the projection resolved the bank entity on every row using declared
+    /// check metadata. Older snapshots require the historical check ID mapping.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasExplicitCheckScopes { get; init; }
+
+    public bool StrictHistoricalPreview { get; init; }
+    public int UnsupportedHistoricalPreviewCount { get; init; }
 }
 
 /// <summary>
@@ -125,6 +143,8 @@ public sealed record ReconciliationMatchDto(
     DateTimeOffset? ExpectedAsOf,
     DateTimeOffset? ActualAsOf)
 {
+    public IReadOnlyList<ReconciliationBreakMeasureDto> Measures { get; init; } = [];
+
     /// <summary>Canonical identity of the logical check resolved by this match.</summary>
     public string? LogicalBreakIdentity { get; init; }
 
@@ -259,7 +279,22 @@ public sealed record AccrualInputSnapshotDto(
     int? PaymentFrequencyPerYear,
     decimal? PriorFactor,
     decimal? CurrentFactor,
-    string SourceHash);
+    string SourceHash)
+{
+    /// <summary>Null on snapshots retained before versioned input identity.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InputVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SecurityVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? PositionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PositionVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RateUnit? CouponRateUnit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Currency { get; init; }
+}
 
 /// <summary>
 /// Result of a Security Master accrual calculation.
@@ -356,7 +391,35 @@ public sealed record ReconciliationRunDetail(
     IReadOnlyList<ExpectedAccountingEventDto>? ExpectedAccountingEvents = null,
     IReadOnlyList<AccrualCalculationResultDto>? AccrualCalculations = null,
     IReadOnlyList<ExpectedJournalPreviewDto>? ExpectedJournalPreviews = null,
-    IReadOnlyList<SecurityMasterAccountingIssueDto>? SecurityMasterAccountingIssues = null);
+    IReadOnlyList<SecurityMasterAccountingIssueDto>? SecurityMasterAccountingIssues = null)
+{
+    public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AccrualComparisonDto>? AccrualComparisons { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<AccrualChangeKind>))]
+public enum AccrualChangeKind
+{
+    Unchanged,
+    ProspectiveAmendment,
+    RetroactiveCorrection,
+    IncompleteCoverage
+}
+
+/// <summary>Read-only evidence. Only the existing accrual event can supply a journal amount.</summary>
+public sealed record AccrualComparisonDto(
+    Guid SecurityId, string AccountId, string? EventId, AccrualChangeKind Change,
+    decimal? ExistingAmount, decimal? ComparisonAmount, string? ReviewReason,
+    IReadOnlyList<AccrualComparisonIntervalDto> Intervals)
+{
+    public decimal? Difference => ComparisonAmount - ExistingAmount;
+}
+
+public sealed record AccrualComparisonIntervalDto(
+    DateTimeOffset Start, DateTimeOffset EndExclusive, IReadOnlyList<long> StreamVersions,
+    int? AccrualDays, decimal? AnnualRate, decimal? UnroundedAmount);
 
 /// <summary>
 /// Operator queue state for a reconciliation break.
@@ -453,7 +516,43 @@ public sealed record ReconciliationBreakMeasureDto(
     decimal? Variance,
     decimal? Tolerance,
     string Unit,
-    string? UnavailableReason = null);
+    string? UnavailableReason = null)
+{
+    /// <summary>Direction verified from the signed measure on read. Absent for incomplete or inconsistent pairs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComparisonBasis { get; init; }
+
+    public ReconciliationBreakMeasureDto WithComparisonBasis(bool statement)
+    {
+        string? basis = null;
+        if (Expected is decimal expected && Actual is decimal actual && Variance is decimal residual
+            && string.IsNullOrWhiteSpace(UnavailableReason))
+        {
+            // Use the signed detail, never the queue's unsigned headline. CLR decimal subtraction
+            // can round or overflow for operands at opposite extremes of scale and magnitude.
+            var difference = Scaled(actual) - Scaled(expected);
+            var reported = Scaled(residual);
+            if (difference == reported)
+                basis = statement ? "Statement minus ledger" : "Actual minus expected";
+            else if (-difference == reported)
+                basis = statement ? "Ledger minus statement" : "Expected minus actual";
+        }
+        return this with { ComparisonBasis = basis };
+
+        static BigInteger Scaled(decimal value)
+        {
+            var bits = decimal.GetBits(value);
+            var magnitude = ((BigInteger)(uint)bits[2] << 64) + ((BigInteger)(uint)bits[1] << 32) + (uint)bits[0];
+            return (value < 0m ? -magnitude : magnitude) * BigInteger.Pow(10, 28 - value.Scale);
+        }
+    }
+
+    /// <summary>Invariant decimal text accompanies numeric compatibility fields for precise workstation reads.</summary>
+    public string? ExpectedExact => Expected?.ToString(CultureInfo.InvariantCulture);
+    public string? ActualExact => Actual?.ToString(CultureInfo.InvariantCulture);
+    public string? VarianceExact => Variance?.ToString(CultureInfo.InvariantCulture);
+    public string? ToleranceExact => Tolerance?.ToString(CultureInfo.InvariantCulture);
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<ReconciliationBreakDispositionDto>))]
 public enum ReconciliationBreakDispositionDto : byte
@@ -582,7 +681,84 @@ public sealed record ReconciliationBreakQueueItem(
     /// <summary>Durable source comparison, distinct from case resolution and approval.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReconciliationBreakLineageDto? Lineage { get; init; }
+
+    /// <summary>Operator follow-up target (UTC date). Does not override the service-level deadline.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? FollowUpDueDate { get; init; }
+
+    /// <summary>Active company operators available for this case. Supplied on authorized detail reads only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? AssignmentOperators { get; init; }
+
+    /// <summary>Caller-specific command availability; projected at the API boundary, never persisted as authority.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReconciliationPermittedCommandDto>? PermittedCommands { get; init; }
+
+    /// <summary>Exact retained instrument identity when supplied by the source. Never derived from a symbol.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? InstrumentId { get; init; }
+
+    /// <summary>Invariant exact values for cases without a retained typed comparison.</summary>
+    public string VarianceExact => Variance.ToString(CultureInfo.InvariantCulture);
+    public string? ToleranceBandExact => ToleranceBand?.ToString(CultureInfo.InvariantCulture);
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Reconciliation.RetainedStatementCaseEvidence? StatementEvidence { get; init; }
+
+    /// <summary>Read-time journal evidence. Never copied into the persisted queue or used as posting authority.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReconciliationAdjustmentReview? AdjustmentReview { get; init; }
+
+    /// <summary>Scoped detail-read preview. Never accepted from a client as journal evidence.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Reconciliation.BankJournalProposal? BankProposal { get; init; }
+
+    /// <summary>Retained decision, separate from the immutable automatic comparison.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StatementManualMatchGroupDto? ManualMatchGroup { get; init; }
 }
+
+public sealed record ReconciliationAdjustmentLine(string Side, string AccountPath, string Amount, string Currency);
+
+public sealed record ReconciliationAdjustmentReview(
+    Guid JournalEntryId,
+    string Status,
+    string? PeriodId,
+    IReadOnlyList<ReconciliationAdjustmentLine> Lines,
+    string? ProjectedCashResidual,
+    string Currency,
+    string? BlockedReason)
+{
+    /// <summary>The other account's case that the same journal corrects, when it records a bank transfer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TransferBreakId { get; init; }
+}
+
+public sealed record ReconciliationPermittedCommandDto(string Action, bool Enabled, string? DisabledReason);
+
+/// <summary>
+/// Prepares the adjusting journal that corrects a reconciliation break. The amount defaults to the
+/// break's absolute variance. A bank case needs the fingerprint of the proposal the operator reviewed,
+/// and takes its terms from that proposal. The result is a workbench draft: it is never approved or posted here.
+/// </summary>
+public sealed record PrepareReconciliationBreakAdjustmentRequest(
+    string BreakId,
+    long ExpectedVersion,
+    DateOnly AccountingDate,
+    string PeriodId,
+    string Currency,
+    string DebitAccountPath,
+    string CreditAccountPath,
+    string Reason,
+    decimal? Amount = null,
+    string? EntityId = null,
+    string? ProposalFingerprint = null,
+    string? SettlementId = null);
+
+/// <summary>The prepared draft and the break as linked to it.</summary>
+public sealed record ReconciliationBreakAdjustmentResult(
+    Meridian.Contracts.Ledger.ManualJournalEntryDraftDto Draft,
+    ReconciliationBreakQueueItem Break,
+    bool DraftAlreadyExisted);
 
 /// <summary>
 /// Server-resolved access scope for reconciliation queue reads and mutations. This value is never
@@ -682,6 +858,9 @@ public sealed record ReconciliationTaxonomySnapshot(
     IReadOnlyList<ReconciliationTaxonomyValue> RootCauses,
     IReadOnlyList<ReconciliationTaxonomyValue> ResolutionCodes);
 
+/// <summary>Assignment metadata only. Routing never grants account access or changes SLA policy.</summary>
+public sealed record ReconciliationHandoffDto(string? Team, DateOnly? FollowUpDueDate, string? Comment);
+
 public sealed record ReconciliationCaseworkCommand(
     string BreakId,
     ReconciliationCaseworkAction Action,
@@ -715,6 +894,10 @@ public sealed record ReconciliationCaseworkCommand(
     /// preserves the established command constructor and deconstruction ABI.
     /// </summary>
     public ReconciliationCaseworkCloseScopeDto? CloseScope { get; init; }
+
+    /// <summary>Explicit handoff replaces team and follow-up date. Omission keeps both.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReconciliationHandoffDto? Handoff { get; init; }
 }
 
 /// <summary>
@@ -750,7 +933,32 @@ public sealed record ReconciliationBulkCaseworkRequest(
     IReadOnlyList<string>? EvidenceLinks = null,
     string? ApprovalActor = null,
     string? ApprovalReference = null,
-    string? SupersedingBreakId = null);
+    string? SupersedingBreakId = null)
+{
+    /// <summary>Server-verified manual selection. The content hash is bound into CommandId and EvidenceLinks.</summary>
+    [JsonIgnore]
+    public StatementManualMatchGroupDto? ManualMatchGroup { get; init; }
+
+    /// <summary>Optional guarded versions inspected by the caller. Legacy adapters may omit them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, long>? ExpectedVersions { get; init; }
+    /// <summary>
+    /// Bulk "assign to me": the endpoint replaces <see cref="Assignee"/> with the authenticated
+    /// operator, because a client knows its display name but not its login identity. It is cleared
+    /// before the request reaches the queue, and skipped when false, so retained input hashes keep
+    /// their shape. Init-only preserves the positional constructor and deconstruction ABI.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AssignToCurrentOperator { get; init; }
+
+    /// <summary>The durable dry-run action whose eligible rows and exact versions were reviewed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreviewBulkActionId { get; init; }
+
+    /// <summary>Trusted endpoint policy. It is never bound from the request body or included in receipt hashes.</summary>
+    [JsonIgnore]
+    public bool RequireReviewedPreview { get; init; }
+}
 
 public sealed record ReconciliationBulkCaseworkCaseResult(
     string BreakId,
@@ -758,6 +966,8 @@ public sealed record ReconciliationBulkCaseworkCaseResult(
     bool WouldSucceed,
     string? Error,
     ReconciliationBreakQueueItem? Item);
+
+public sealed record ReconciliationBulkReviewedCaseVersion(string BreakId, long Version);
 
 public sealed record ReconciliationBulkCaseworkResult(
     string BulkActionId,
@@ -768,6 +978,13 @@ public sealed record ReconciliationBulkCaseworkResult(
     int FailedCount,
     IReadOnlyList<ReconciliationBulkCaseworkCaseResult> Results)
 {
+    /// <summary>Protocol supported by a retained, version-bound dry-run receipt.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ReviewProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReconciliationBulkReviewedCaseVersion? ReviewedSuccessor { get; init; }
+
     /// <summary>Canonical hash of the complete admitted bulk request.</summary>
     public string InputHashSha256 { get; init; } = ComputeCompatibilityInputHash(
         BulkActionId,
@@ -999,15 +1216,68 @@ public sealed record ReconciliationCalibrationSummaryDto(
     IReadOnlyList<ReconciliationCalibrationProfileSummaryDto> Profiles)
 {
     public int BreakCountTrend { get; init; }
+
+    /// <summary>
+    /// Share of statement rows the matcher accepted without an operator, across the statement runs in scope
+    /// (reconciliation-011). Breaks an operator resolved are not counted as automatic. Zero, with
+    /// <see cref="AutoMatchRateMeasured"/> false, when no statement run in scope has rows.
+    /// </summary>
     public decimal AutoMatchRate { get; init; }
+
+    /// <summary>False when no statement run in scope has rows, so <see cref="AutoMatchRate"/> means nothing.</summary>
+    public bool AutoMatchRateMeasured { get; init; }
+
+    /// <summary>The measurement behind <see cref="AutoMatchRate"/>.</summary>
+    public ReconciliationAutoMatchMeasureDto? AutoMatch { get; init; }
     public decimal T0ClosureRate { get; init; }
     public int BreakCountAlertThreshold { get; init; } = 25;
     public decimal AutoMatchRateAlertThreshold { get; init; } = 0.85m;
     public decimal T0ClosureRateAlertThreshold { get; init; } = 0.90m;
     public bool BreakCountAlertTriggered => ActiveBreakCount >= BreakCountAlertThreshold;
-    public bool AutoMatchRateAlertTriggered => AutoMatchRate < AutoMatchRateAlertThreshold;
+    public bool AutoMatchRateAlertTriggered => AutoMatchRateMeasured && AutoMatchRate < AutoMatchRateAlertThreshold;
     public bool T0ClosureRateAlertTriggered => T0ClosureRate < T0ClosureRateAlertThreshold;
+
+    /// <summary>
+    /// Case counts per governed root-cause code, most cases first, with the counterparties and source
+    /// systems that recur under each code (reconciliation-005). Cases with no root cause yet are
+    /// grouped under <c>Unassigned</c>.
+    /// </summary>
+    public IReadOnlyList<ReconciliationRootCauseSummaryDto> RootCauses { get; init; } = [];
 }
+
+/// <summary>
+/// Statement rows matched automatically across the statement runs in scope. A row an operator matched by
+/// hand, or whose break was resolved, is not automatic.
+/// </summary>
+public sealed record ReconciliationAutoMatchMeasureDto(
+    int RunCount,
+    int StatementItemCount,
+    int AutoMatchedItemCount)
+{
+    /// <summary>Runs left out because their retained match evidence is missing or failed verification.</summary>
+    public int UnavailableRunCount { get; init; }
+
+    /// <summary>Automatic rows over statement rows, to four places; null when there are no rows.</summary>
+    public decimal? Rate => StatementItemCount <= 0
+        ? null
+        : decimal.Round((decimal)Math.Min(AutoMatchedItemCount, StatementItemCount) / StatementItemCount, 4);
+}
+
+/// <summary>
+/// Root-cause reporting row. Counts only: break variances can be quantities or currencies, so they are
+/// not summed here. <paramref name="RecurringLineageCount"/> counts differences that produced more
+/// than one case under this code.
+/// </summary>
+public sealed record ReconciliationRootCauseSummaryDto(
+    string RootCauseCode,
+    int CaseCount,
+    int ActiveCaseCount,
+    int RecurringLineageCount,
+    IReadOnlyList<ReconciliationRootCauseRepeatDto> RepeatCounterparties,
+    IReadOnlyList<ReconciliationRootCauseRepeatDto> RepeatSourceSystems);
+
+/// <summary>A counterparty or source system with two or more cases under one root cause.</summary>
+public sealed record ReconciliationRootCauseRepeatDto(string Key, int CaseCount);
 
 /// <summary>
 /// Request to move a break into active review and assign an operator.
@@ -1017,7 +1287,12 @@ public sealed record ReviewReconciliationBreakRequest(
     string AssignedTo,
     string ReviewedBy,
     string? ReviewNote = null,
-    string? Team = null);
+    string? Team = null)
+{
+    /// <summary>Optional compatibility extension. Browser casework supplies the version it reviewed.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? ExpectedVersion { get; init; }
+}
 
 /// <summary>
 /// Request to resolve or dismiss a break with audit metadata.
@@ -1028,7 +1303,18 @@ public sealed record ResolveReconciliationBreakRequest(
     string ResolvedBy,
     string ResolutionNote,
     string OperatorRationale,
-    OperationsActionOriginDto ActionOrigin = OperationsActionOriginDto.HumanOperator);
+    OperationsActionOriginDto ActionOrigin = OperationsActionOriginDto.HumanOperator)
+{
+    /// <summary>Version inspected by the operator for a guarded decision. Legacy adapters may omit it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? ExpectedVersion { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RootCauseCode { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResolutionCode { get; init; }
+}
 
 /// <summary>
 /// Canonical schema version metadata for reconciliation ingress/egress payloads.

@@ -115,9 +115,18 @@ public sealed class QuantScriptOptions
 
     /// <summary>
     /// When true, worker startup fails unless the platform can establish kernel-enforced memory,
-    /// CPU, and process-count limits. The current hard-limit implementation uses Windows Job Objects.
+    /// CPU, and task-count limits. Disabling this does not disable the HTTP sandbox.
     /// </summary>
-    public bool RequireHardResourceLimits { get; init; }
+    public bool RequireHardResourceLimits { get; init; } = true;
+
+    /// <summary>Delegated subtree relative to /sys/fs/cgroup for sandboxed workers.</summary>
+    public string LinuxCgroup { get; init; } = "meridian-quantscript";
+
+    /// <summary>Explicitly selected JSONL market files, relative to DefaultDataRoot, exposed read-only.</summary>
+    public string[] WorkerDataFiles { get; init; } = [];
+
+    /// <summary>For trusted desktop scripts only. Rejected by the web host registration.</summary>
+    public bool TrustedLocalExecution { get; init; }
 
     /// <summary>Maximum worker processes that may execute concurrently in one host.</summary>
     public int MaxConcurrentWorkers { get; init; } = 2;
@@ -181,7 +190,7 @@ public sealed class QuantScriptOptions
             return "MaxMemoryDeltaBytes must be positive for isolated execution.";
         if (options.MaxWorkerCpuTimeSeconds <= 0)
             return "MaxWorkerCpuTimeSeconds must be positive.";
-        if (options.MaxWorkerProcessCount <= 0)
+        if (options.MaxWorkerProcessCount is <= 0 or > int.MaxValue - 64)
             return "MaxWorkerProcessCount must be positive.";
         if (options.MaxConcurrentWorkers <= 0 || options.MaxConcurrentWorkers > 64)
             return "MaxConcurrentWorkers must be between 1 and 64.";

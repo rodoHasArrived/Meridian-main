@@ -4,7 +4,7 @@ namespace Meridian.Ui.Services;
 
 /// <summary>
 /// Process-wide HTTP session state for the desktop workstation's API clients.
-/// The named "api-client" and "backfill-client" handlers share this cookie container, so a
+/// The desktop API, backfill and single-attempt command handlers share this cookie container, so a
 /// single <see cref="ApiClientService.AuthenticateAsync"/> call establishes the server login
 /// session for every consumer, and mutating requests can echo the CSRF cookie the server
 /// issued alongside it.
@@ -19,7 +19,7 @@ public static class ApiClientSession
     public const string CsrfHeaderName = "X-CSRF-Token";
 
     /// <summary>
-    /// Cookie container shared by every "api-client"/"backfill-client" HttpClient handler.
+    /// Cookie container shared by the desktop API, backfill and command clients.
     /// </summary>
     public static CookieContainer Cookies { get; } = new();
 

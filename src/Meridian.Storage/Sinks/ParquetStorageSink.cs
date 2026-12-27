@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using Meridian.Core.Logging;
@@ -8,10 +10,11 @@ using Meridian.Domain.Events;
 using Meridian.Domain.Models;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Services;
 using Parquet;
-using Parquet.Data;
+using Meridian.Storage.Columnar;
 using Parquet.Schema;
 using Serilog;
 using Meridian.Core.Monitoring;
@@ -22,23 +25,27 @@ namespace Meridian.Storage.Sinks;
 /// Apache Parquet storage sink for high-performance columnar storage.
 /// Provides 10-20x better compression than JSONL and optimized for analytics.
 ///
-/// Deliberately KEEPS copy-on-write row-group appends (unlike the JSONL sink's persistent
-/// append streams): Parquet's footer-at-end format means a persistently open writer leaves an
-/// unreadable, footerless file after a crash, violating the published-artifact readability
-/// invariant that copy-plus-rename guarantees; part-file compaction would change the
-/// one-file-per-day contract query/export paths consume. Row-group flushes are batched and
-/// lower-cadence than the JSONL hot path, so the O(day-file) copy is the accepted cost.
-/// Revisit only with a measured need.
+/// Every write is still copy-on-write (temp file plus atomic rename), never a persistently open
+/// writer: Parquet's footer-at-end format means an open writer leaves an unreadable, footerless
+/// file after a crash. To keep that copy small, flushes append to an hourly part file
+/// (<c>{day file}.h{HH}.{instance}-{seq}.parquet-part</c>) instead of the day file; the pipeline
+/// flushes every few seconds, so appending to the day file copied the whole day's file on each
+/// flush and left thousands of tiny row groups. When the hour closes (or the sink is disposed)
+/// each part is merged into the one-file-per-day <c>*.parquet</c> file as a single row group.
+/// Part files use a non-<c>.parquet</c> extension, so query, export, retention and tier services
+/// see only day files; a day file therefore trails the newest rows by up to about an hour, while
+/// JSONL stays the real-time copy. See <c>ParquetStorageSink.Compaction.cs</c>.
 ///
 /// Based on: https://github.com/aloneguid/parquet-dotnet (MIT)
 /// Reference: docs/open-source-references.md #20
 /// </summary>
 [StorageSink("parquet", "Apache Parquet Storage",
     Description = "Writes market events to columnar Parquet files for high-performance analytics.")]
-public sealed class ParquetStorageSink : IStorageSink
+public sealed partial class ParquetStorageSink : IReclaimableStorageSink
 {
     private readonly ILogger _log = LoggingSetup.ForContext<ParquetStorageSink>();
     private readonly StorageOptions _options;
+    private readonly ResearchWorkingSetSealedPartitions _seals;
     private readonly ParquetStorageOptions _parquetOptions;
     private readonly IStoragePolicy _policy;
     private readonly Func<string, Func<Stream, Task>, CancellationToken, Task> _writeAtomicallyAsync;
@@ -46,6 +53,7 @@ public sealed class ParquetStorageSink : IStorageSink
     private readonly Task _flushLoopTask;
     private readonly CancellationTokenSource _disposalCts = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
+    private readonly TimeProvider _clock;
     private int _disposed;
 
     private static readonly IReadOnlyList<OrderBookLevel> EmptyBookLevels = Array.Empty<OrderBookLevel>();
@@ -90,7 +98,8 @@ public sealed class ParquetStorageSink : IStorageSink
         new DataField<string>("AsksJson")
     );
 
-    // Historical bar schema
+    // Historical bar schema v2. Separate file names preserve retained v1 files without
+    // quarantining them merely because they lack the new price-basis columns.
     private static readonly ParquetSchema BarSchema = new(
         new DataField<DateTime>("Timestamp"),
         new DataField<string>("Symbol"),
@@ -100,7 +109,9 @@ public sealed class ParquetStorageSink : IStorageSink
         new DataField<decimal>("Close"),
         new DataField<decimal>("Volume"),
         new DataField<long>("SequenceNumber"),
-        new DataField<string>("Source")
+        new DataField<string>("Source"),
+        new DataField<string>("PriceBasis"),
+        new DataField<bool?>("IsAdjusted")
     );
 
     public ParquetStorageSink(
@@ -115,15 +126,18 @@ public sealed class ParquetStorageSink : IStorageSink
         StorageOptions options,
         ParquetStorageOptions? parquetOptions,
         Func<string, Func<Stream, Task>, CancellationToken, Task> writeAtomicallyAsync,
-        IStoragePolicy? policy = null)
+        IStoragePolicy? policy = null,
+        TimeProvider? timeProvider = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _seals = new(options);
         _parquetOptions = parquetOptions ?? ParquetStorageOptions.Default;
         // Directory layout is owned by the shared storage policy so a composite JSONL + Parquet sink
         // converges on one directory tree for every naming convention. Falling back to a policy built
         // from the same options keeps existing single-argument construction (and tests) working.
         _policy = policy ?? new JsonlStoragePolicy(_options);
         _writeAtomicallyAsync = writeAtomicallyAsync ?? throw new ArgumentNullException(nameof(writeAtomicallyAsync));
+        _clock = timeProvider ?? TimeProvider.System;
 
         _flushLoopTask = RunPeriodicFlushLoopAsync(_disposalCts.Token);
 
@@ -139,20 +153,69 @@ public sealed class ParquetStorageSink : IStorageSink
         EventSchemaValidator.Validate(evt);
 
         var bufferKey = GetBufferKey(evt);
-        var buffer = _buffers.GetOrAdd(bufferKey, _ => new MarketEventBuffer(_parquetOptions.BufferSize));
-
-        buffer.Add(evt);
+        MarketEventBuffer buffer;
+        do
+        {
+            buffer = _buffers.GetOrAdd(bufferKey, _ => new MarketEventBuffer(_parquetOptions.BufferSize));
+        }
+        while (!buffer.TryAdd(evt));
 
         // Flush if buffer is full
         if (buffer.ShouldFlush(_parquetOptions.BufferSize))
         {
-            await FlushSingleBufferAsync(bufferKey, buffer, ct).ConfigureAwait(false);
+            try
+            {
+                await FlushSingleBufferAsync(bufferKey, buffer, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // The event is buffered, so this append was accepted. Failing it would make the
+                // caller deliver the event again and store it twice, as in JsonlStorageSink. The
+                // next FlushAsync retries the batch and reports a failure that persists.
+                _log.Warning(ex, "Size-triggered Parquet flush for {BufferKey} failed; the batch stays buffered for the next flush", bufferKey);
+            }
         }
     }
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
         await FlushAllBuffersAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ReclaimUnflushedAsync(
+        Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default)
+    {
+        // The gate keeps the periodic flush from storing an event while it changes hands.
+        await _flushGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            foreach (var (bufferKey, buffer) in _buffers)
+            {
+                var events = buffer.DrainAll();
+                var taken = 0;
+                try
+                {
+                    for (; taken < events.Count; taken++)
+                        await takeOver(events[taken], ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    buffer.RestoreToFront(events.Skip(taken).ToArray());
+                    throw;
+                }
+
+                if (buffer.TryRetireWhenEmpty())
+                    _buffers.TryRemove(new KeyValuePair<string, MarketEventBuffer>(bufferKey, buffer));
+            }
+
+            // Rows leave the buffer only once their file has been published.
+            return true;
+        }
+        finally
+        {
+            _flushGate.Release();
+        }
     }
 
     private async Task RunPeriodicFlushLoopAsync(CancellationToken ct)
@@ -193,18 +256,42 @@ public sealed class ParquetStorageSink : IStorageSink
         await _flushGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            foreach (var kvp in _buffers)
-            {
-                if (kvp.Value.Count > 0)
-                {
-                    await FlushBufferCoreAsync(kvp.Key, kvp.Value, ct).ConfigureAwait(false);
-                }
-            }
+            await WriteBuffersAndCompactAsync(includeOpenParts: false, ct).ConfigureAwait(false);
         }
         finally
         {
             _flushGate.Release();
         }
+    }
+
+    // One file that cannot be written must not hold back the others. Its rows return to their
+    // buffer, every other row is stored and closed parts are still merged, and the flush then fails
+    // so that nothing treats the returned rows as stored. The caller holds _flushGate.
+    private async Task WriteBuffersAndCompactAsync(bool includeOpenParts, CancellationToken ct)
+    {
+        List<Exception>? failures = null;
+        foreach (var kvp in _buffers)
+        {
+            if (kvp.Value.Count > 0)
+            {
+                try
+                {
+                    await FlushBufferCoreAsync(kvp.Key, kvp.Value, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    (failures ??= []).Add(ex);
+                }
+            }
+        }
+
+        // Parts hold only durable rows, so merging them does not depend on the buffers above.
+        await CompactPartsAsync(includeOpenParts, ct).ConfigureAwait(false);
+
+        if (failures is [var only])
+            ExceptionDispatchInfo.Throw(only);
+        if (failures is not null)
+            throw new AggregateException("Several Parquet buffers could not be written.", failures);
     }
 
     private async Task FlushSingleBufferAsync(string bufferKey, MarketEventBuffer buffer, CancellationToken ct)
@@ -231,24 +318,35 @@ public sealed class ParquetStorageSink : IStorageSink
 
         try
         {
-            var path = GetFilePath(events[0]);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-
+            // Streaming rows land in the current hour's part file for this day file; compaction
+            // merges the part into the day file once the hour closes. Historical bars arrive as
+            // backfill batches rather than a 5-second stream, so they append to the day file
+            // directly, where the bar schema's legacy-file handling applies.
             var eventType = events[0].Type;
+            var dayPath = GetFilePath(events[0]);
+            var path = eventType == MarketEventType.HistoricalBar ? dayPath : GetPartPath(dayPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
             switch (eventType)
             {
-                case MarketEventType.Trade:
+                case MarketEventType.Trade when !RetainEnvelope(events[0]):
                     await WriteTradesAsync(path, events, ct);
                     break;
-                case MarketEventType.BboQuote:
+                case MarketEventType.BboQuote when !RetainEnvelope(events[0]):
                     await WriteQuotesAsync(path, events, ct);
                     break;
                 case MarketEventType.L2Snapshot:
                     await WriteL2SnapshotsAsync(path, events, ct);
                     break;
                 case MarketEventType.HistoricalBar:
-                    await WriteBarsAsync(path, events, ct);
+                    await using (var lease = await _seals.EnterWriteAsync(ct).ConfigureAwait(false))
+                    {
+                        var destination = await _seals.WritablePathAsync(path, ct).ConfigureAwait(false);
+                        if (RetainEnvelope(events[0]))
+                            await WriteGenericEventsAsync(destination, events, ct).ConfigureAwait(false);
+                        else
+                            await WriteBarsAsync(destination, events, ct).ConfigureAwait(false);
+                    }
                     break;
                 default:
                     // Write as generic event
@@ -256,7 +354,9 @@ public sealed class ParquetStorageSink : IStorageSink
                     break;
             }
 
-            _log.Debug("Flushed {Count} events to Parquet file: {Path}", events.Count, path);
+            _log.Debug("Flushed {Count} events to Parquet part file: {Path}", events.Count, path);
+            if (buffer.TryRetireWhenEmpty())
+                _buffers.TryRemove(new KeyValuePair<string, MarketEventBuffer>(bufferKey, buffer));
         }
         catch (Exception ex)
         {
@@ -308,14 +408,14 @@ public sealed class ParquetStorageSink : IStorageSink
 
         await WriteRowGroupAtomicallyAsync(path, TradeSchema, new[]
         {
-            new DataColumn(TradeSchema.DataFields[0], timestamps),
-            new DataColumn(TradeSchema.DataFields[1], symbols),
-            new DataColumn(TradeSchema.DataFields[2], prices),
-            new DataColumn(TradeSchema.DataFields[3], sizes),
-            new DataColumn(TradeSchema.DataFields[4], aggressors),
-            new DataColumn(TradeSchema.DataFields[5], sequences),
-            new DataColumn(TradeSchema.DataFields[6], venues),
-            new DataColumn(TradeSchema.DataFields[7], sources),
+            new ParquetDataColumn(TradeSchema.DataFields[0], timestamps),
+            new ParquetDataColumn(TradeSchema.DataFields[1], symbols),
+            new ParquetDataColumn(TradeSchema.DataFields[2], prices),
+            new ParquetDataColumn(TradeSchema.DataFields[3], sizes),
+            new ParquetDataColumn(TradeSchema.DataFields[4], aggressors),
+            new ParquetDataColumn(TradeSchema.DataFields[5], sequences),
+            new ParquetDataColumn(TradeSchema.DataFields[6], venues),
+            new ParquetDataColumn(TradeSchema.DataFields[7], sources),
         }, ct);
     }
 
@@ -361,15 +461,15 @@ public sealed class ParquetStorageSink : IStorageSink
 
         await WriteRowGroupAtomicallyAsync(path, QuoteSchema, new[]
         {
-            new DataColumn(QuoteSchema.DataFields[0], timestamps),
-            new DataColumn(QuoteSchema.DataFields[1], symbols),
-            new DataColumn(QuoteSchema.DataFields[2], bidPrices),
-            new DataColumn(QuoteSchema.DataFields[3], bidSizes),
-            new DataColumn(QuoteSchema.DataFields[4], askPrices),
-            new DataColumn(QuoteSchema.DataFields[5], askSizes),
-            new DataColumn(QuoteSchema.DataFields[6], spreads),
-            new DataColumn(QuoteSchema.DataFields[7], sequences),
-            new DataColumn(QuoteSchema.DataFields[8], sources),
+            new ParquetDataColumn(QuoteSchema.DataFields[0], timestamps),
+            new ParquetDataColumn(QuoteSchema.DataFields[1], symbols),
+            new ParquetDataColumn(QuoteSchema.DataFields[2], bidPrices),
+            new ParquetDataColumn(QuoteSchema.DataFields[3], bidSizes),
+            new ParquetDataColumn(QuoteSchema.DataFields[4], askPrices),
+            new ParquetDataColumn(QuoteSchema.DataFields[5], askSizes),
+            new ParquetDataColumn(QuoteSchema.DataFields[6], spreads),
+            new ParquetDataColumn(QuoteSchema.DataFields[7], sequences),
+            new ParquetDataColumn(QuoteSchema.DataFields[8], sources),
         }, ct);
     }
 
@@ -415,17 +515,17 @@ public sealed class ParquetStorageSink : IStorageSink
 
         await WriteRowGroupAtomicallyAsync(path, L2Schema, new[]
         {
-            new DataColumn(L2Schema.DataFields[0], timestamps),
-            new DataColumn(L2Schema.DataFields[1], symbols),
-            new DataColumn(L2Schema.DataFields[2], bidCounts),
-            new DataColumn(L2Schema.DataFields[3], askCounts),
-            new DataColumn(L2Schema.DataFields[4], bestBids),
-            new DataColumn(L2Schema.DataFields[5], bestAsks),
-            new DataColumn(L2Schema.DataFields[6], spreads),
-            new DataColumn(L2Schema.DataFields[7], seqNums),
-            new DataColumn(L2Schema.DataFields[8], sources),
-            new DataColumn(L2Schema.DataFields[9], bidsJson),
-            new DataColumn(L2Schema.DataFields[10], asksJson),
+            new ParquetDataColumn(L2Schema.DataFields[0], timestamps),
+            new ParquetDataColumn(L2Schema.DataFields[1], symbols),
+            new ParquetDataColumn(L2Schema.DataFields[2], bidCounts),
+            new ParquetDataColumn(L2Schema.DataFields[3], askCounts),
+            new ParquetDataColumn(L2Schema.DataFields[4], bestBids),
+            new ParquetDataColumn(L2Schema.DataFields[5], bestAsks),
+            new ParquetDataColumn(L2Schema.DataFields[6], spreads),
+            new ParquetDataColumn(L2Schema.DataFields[7], seqNums),
+            new ParquetDataColumn(L2Schema.DataFields[8], sources),
+            new ParquetDataColumn(L2Schema.DataFields[9], bidsJson),
+            new ParquetDataColumn(L2Schema.DataFields[10], asksJson),
         }, ct);
     }
 
@@ -464,6 +564,8 @@ public sealed class ParquetStorageSink : IStorageSink
         var volumes = new decimal[count];
         var sequences = new long[count];
         var sources = new string[count];
+        var priceBases = new string[count];
+        var isAdjusted = new bool?[count];
 
         var idx = 0;
         for (var i = 0; i < events.Count; i++)
@@ -480,20 +582,24 @@ public sealed class ParquetStorageSink : IStorageSink
             volumes[idx] = bar.Volume;
             sequences[idx] = bar.SequenceNumber;
             sources[idx] = evt.Source;
+            priceBases[idx] = bar.PriceBasis.ToString();
+            isAdjusted[idx] = bar.IsAdjusted;
             idx++;
         }
 
         await WriteRowGroupAtomicallyAsync(path, BarSchema, new[]
         {
-            new DataColumn(BarSchema.DataFields[0], timestamps),
-            new DataColumn(BarSchema.DataFields[1], symbols),
-            new DataColumn(BarSchema.DataFields[2], opens),
-            new DataColumn(BarSchema.DataFields[3], highs),
-            new DataColumn(BarSchema.DataFields[4], lows),
-            new DataColumn(BarSchema.DataFields[5], closes),
-            new DataColumn(BarSchema.DataFields[6], volumes),
-            new DataColumn(BarSchema.DataFields[7], sequences),
-            new DataColumn(BarSchema.DataFields[8], sources),
+            new ParquetDataColumn(BarSchema.DataFields[0], timestamps),
+            new ParquetDataColumn(BarSchema.DataFields[1], symbols),
+            new ParquetDataColumn(BarSchema.DataFields[2], opens),
+            new ParquetDataColumn(BarSchema.DataFields[3], highs),
+            new ParquetDataColumn(BarSchema.DataFields[4], lows),
+            new ParquetDataColumn(BarSchema.DataFields[5], closes),
+            new ParquetDataColumn(BarSchema.DataFields[6], volumes),
+            new ParquetDataColumn(BarSchema.DataFields[7], sequences),
+            new ParquetDataColumn(BarSchema.DataFields[8], sources),
+            new ParquetDataColumn(BarSchema.DataFields[9], priceBases),
+            new ParquetDataColumn(BarSchema.DataFields[10], isAdjusted),
         }, ct);
     }
 
@@ -530,12 +636,12 @@ public sealed class ParquetStorageSink : IStorageSink
 
         await WriteRowGroupAtomicallyAsync(path, GenericSchema, new[]
         {
-            new DataColumn(GenericSchema.DataFields[0], timestamps),
-            new DataColumn(GenericSchema.DataFields[1], symbols),
-            new DataColumn(GenericSchema.DataFields[2], types),
-            new DataColumn(GenericSchema.DataFields[3], payloads),
-            new DataColumn(GenericSchema.DataFields[4], sequences),
-            new DataColumn(GenericSchema.DataFields[5], sources),
+            new ParquetDataColumn(GenericSchema.DataFields[0], timestamps),
+            new ParquetDataColumn(GenericSchema.DataFields[1], symbols),
+            new ParquetDataColumn(GenericSchema.DataFields[2], types),
+            new ParquetDataColumn(GenericSchema.DataFields[3], payloads),
+            new ParquetDataColumn(GenericSchema.DataFields[4], sequences),
+            new ParquetDataColumn(GenericSchema.DataFields[5], sources),
         }, ct);
     }
 
@@ -550,16 +656,16 @@ public sealed class ParquetStorageSink : IStorageSink
     }
 
     /// <summary>
-    /// Appends one row group to the deterministic per-day file. Same-day flushes share a file
-    /// path, so the existing file's bytes are copied into the atomic temp file and the new row
-    /// group is appended — replacing the file outright would erase every earlier flush of the
-    /// day. An existing file that is unreadable or has an incompatible schema is quarantined
-    /// (never overwritten) and a fresh file is written in its place.
+    /// Appends one row group to the current hour's part file. Flushes in the same hour share the
+    /// part path, so the existing part's bytes are copied into the atomic temp file and the new
+    /// row group is appended — replacing the file outright would erase the hour's earlier flushes.
+    /// An existing file that is unreadable or has an incompatible schema is quarantined (never
+    /// overwritten) and a fresh file is written in its place.
     /// </summary>
     private async Task WriteRowGroupAtomicallyAsync(
         string path,
         ParquetSchema schema,
-        IReadOnlyList<DataColumn> columns,
+        IReadOnlyList<ParquetDataColumn> columns,
         CancellationToken ct)
     {
         var appendToExisting = File.Exists(path) && await CanAppendToExistingFileAsync(path, schema, ct).ConfigureAwait(false);
@@ -580,10 +686,13 @@ public sealed class ParquetStorageSink : IStorageSink
                 }
             }
 
-            using var groupWriter = await ParquetWriter.CreateAsync(schema, tempStream, append: appendToExisting).ConfigureAwait(false);
             // Honour the configured compression method (previously ignored, so every file was written
             // with the Parquet default regardless of ParquetStorageOptions.CompressionMethod).
-            groupWriter.CompressionMethod = _parquetOptions.CompressionMethod;
+            await using var groupWriter = await ParquetWriter.CreateAsync(
+                schema,
+                tempStream,
+                new ParquetOptions { CompressionMethod = _parquetOptions.CompressionMethod },
+                append: appendToExisting).ConfigureAwait(false);
             using var rowGroupWriter = groupWriter.CreateRowGroup();
 
             foreach (var column in columns)
@@ -602,22 +711,18 @@ public sealed class ParquetStorageSink : IStorageSink
     {
         try
         {
-            await using (var stream = new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 65536,
-                FileOptions.Asynchronous))
-            {
-                using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-                if (reader.Schema.Equals(schema))
-                    return true;
-            }
+            var retained = await ReadParquetFileAsync(
+                path, static (reader, _) => Task.FromResult(reader.Schema), ct).ConfigureAwait(false);
+            if (retained.Equals(schema))
+                return true;
 
             _log.Warning("Existing Parquet file {Path} has an incompatible schema; quarantining it before writing a fresh file", path);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ParquetFileUnavailableException)
         {
             throw;
         }
@@ -629,6 +734,78 @@ public sealed class ParquetStorageSink : IStorageSink
         QuarantineExistingFile(path);
         return false;
     }
+
+    /// <summary>
+    /// Reads a Parquet file, telling a damaged file from one the host cannot read right now. The
+    /// Parquet reader reports both as <see cref="IOException"/>, and quarantining a healthy file
+    /// removes its rows from every query. After such a failure the bytes are read into memory and
+    /// parsed there, where no device can fail: a second failure is about the content.
+    /// </summary>
+    /// <exception cref="ParquetFileUnavailableException">
+    /// The bytes could not be read, or there was no memory to examine them.
+    /// </exception>
+    internal static async Task<T> ReadParquetFileAsync<T>(
+        string path, Func<ParquetReader, CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        try
+        {
+            try
+            {
+                await using var stream = OpenRead();
+                return await ParseAsync(stream).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
+            {
+                using var bytes = new MemoryStream();
+                try
+                {
+                    await using var stream = OpenRead();
+                    if (stream.Length > Array.MaxLength)
+                        throw new ParquetFileUnavailableException(path, ex);
+                    bytes.Capacity = (int)stream.Length;
+                    await stream.CopyToAsync(bytes, ct).ConfigureAwait(false);
+                }
+                catch (Exception unreadable) when (unreadable is (IOException or UnauthorizedAccessException) and not ParquetFileUnavailableException)
+                {
+                    throw new ParquetFileUnavailableException(path, unreadable);
+                }
+
+                EnsureFooterFits(path, bytes);
+                bytes.Position = 0;
+                return await ParseAsync(bytes).ConfigureAwait(false);
+            }
+        }
+        catch (OutOfMemoryException ex)
+        {
+            throw new ParquetFileUnavailableException(path, ex);
+        }
+
+        FileStream OpenRead() => new(
+            path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 65536, FileOptions.Asynchronous);
+
+        async Task<T> ParseAsync(Stream stream)
+        {
+            await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            return await read(reader, ct).ConfigureAwait(false);
+        }
+    }
+
+    // A file ends with its footer length and "PAR1". A length larger than the file makes the parser
+    // allocate or seek by it, which looks like a full memory or a failing device.
+    private static void EnsureFooterFits(string path, MemoryStream bytes)
+    {
+        const int frameBytes = 12; // "PAR1", the footer length and "PAR1"
+        var content = bytes.GetBuffer().AsSpan(0, (int)bytes.Length);
+        if (content.Length < frameBytes || !content[^4..].SequenceEqual("PAR1"u8) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(content[^8..^4]) > content.Length - frameBytes)
+        {
+            throw new InvalidDataException($"Parquet file '{path}' has a damaged footer.");
+        }
+    }
+
+    /// <summary>A Parquet file that exists but whose bytes the host cannot read. Its content is not in doubt.</summary>
+    internal sealed class ParquetFileUnavailableException(string path, Exception inner)
+        : IOException($"Parquet file '{path}' cannot be read right now; it is left in place.", inner);
 
     private void QuarantineExistingFile(string path)
     {
@@ -657,11 +834,23 @@ public sealed class ParquetStorageSink : IStorageSink
         return GetFilePath(evt);
     }
 
+    // Keep legacy typed files readable. The versioned generic schema carries the
+    // complete envelope, including decimal evidence, native clocks and venue rows.
+    private static bool RetainEnvelope(MarketEvent evt) =>
+        evt.Payload is Trade { Origin: not null } or Trade { ExactSize: not null } or BboQuotePayload { Origin: not null } ||
+        evt.Payload is HistoricalBar { AggregateWindow: { } window } && window.MeasurementIdentitySuffix().Length > 0;
+
     private string GetFilePath(MarketEvent evt)
     {
-        var date = evt.Timestamp.Date;
-        var typeName = evt.Type.ToString().ToLowerInvariant();
-        var fileName = $"{evt.EffectiveSymbol}_{typeName}_{date:yyyyMMdd}.parquet";
+        var date = evt.Timestamp.UtcDateTime.Date;
+        var typeName = evt.Type == MarketEventType.HistoricalBar
+            ? (RetainEnvelope(evt) ? "historicalbar_v3" : "historicalbar_v2")
+            : evt.Type.ToString().ToLowerInvariant() + (RetainEnvelope(evt) ? "_v2" : string.Empty);
+        // Encode the symbol as a single safe path segment: a raw "BRK/B" would create a
+        // subfolder and "../" could escape the storage root. Plain ASCII symbols keep their
+        // existing spelling; case is preserved so existing file names do not change.
+        var symbolSegment = StoragePathSegmentCodec.Encode(evt.EffectiveSymbol);
+        var fileName = $"{symbolSegment}_{typeName}_{date:yyyyMMdd}.parquet";
 
         // Delegate the directory layout to the shared storage policy so every naming convention is
         // honored identically to the JSONL sink. Previously only BySymbol/ByDate/ByType were handled
@@ -691,13 +880,8 @@ public sealed class ParquetStorageSink : IStorageSink
             await _flushGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                foreach (var kvp in _buffers)
-                {
-                    if (kvp.Value.Count > 0)
-                    {
-                        await FlushBufferCoreAsync(kvp.Key, kvp.Value, CancellationToken.None).ConfigureAwait(false);
-                    }
-                }
+                // Shutdown leaves only day files: merge the still-open hour's parts too.
+                await WriteBuffersAndCompactAsync(includeOpenParts: true, CancellationToken.None).ConfigureAwait(false);
             }
             finally
             {

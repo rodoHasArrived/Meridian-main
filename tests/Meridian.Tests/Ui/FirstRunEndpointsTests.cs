@@ -37,6 +37,31 @@ public sealed class FirstRunEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Theory]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task Complete_WhenProgressIsUnreadable_ReturnsRecoveryGuidanceAndPreservesFiles(string invalidState)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var app = await CreateAppAsync(UserPermission.AdminMaintenance);
+        var root = app.Services.GetRequiredService<ConfigStore>().GetDataRoot();
+        var workspace = Directory.CreateDirectory(Path.Combine(root, "workspaces", "operator"));
+        var path = Path.Combine(workspace.FullName, "first-run.json");
+        await File.WriteAllTextAsync(path, invalidState, timeout.Token);
+
+        var client = app.GetTestClient();
+        var read = await client.GetAsync("/api/workstation/first-run/", timeout.Token);
+        read.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await read.Content.ReadAsStringAsync(timeout.Token)).Should().Contain("Saved setup progress could not be read");
+        var response = await client.PostAsJsonAsync("/api/workstation/first-run/complete", SampleRequest, timeout.Token);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync(timeout.Token)).Should().Contain("Saved setup progress could not be read");
+        (await File.ReadAllTextAsync(path, timeout.Token)).Should().Be(invalidState);
+        File.Exists(Path.Combine(workspace.FullName, "sample-pack.json")).Should().BeFalse();
+    }
+
     private static readonly CompleteFirstRunRequestDto SampleRequest = new(
         "monitor-investments", "personal-portfolio", "sample", true);
 
@@ -51,6 +76,8 @@ public sealed class FirstRunEndpointsTests
             EnvironmentName = "Development"
         });
         builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<DesktopLaunchTicketService>();
+        builder.Services.AddSingleton(config);
         builder.Services.AddSingleton(new FirstRunExperienceService(config));
 
         var app = builder.Build();

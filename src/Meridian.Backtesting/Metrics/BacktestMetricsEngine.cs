@@ -1,3 +1,5 @@
+using Meridian.FSharp.Trading;
+
 namespace Meridian.Backtesting.Metrics;
 
 /// <summary>
@@ -30,19 +32,23 @@ internal static class BacktestMetricsEngine
         var netPnl = final - initial;
         var grossPnl = netPnl + totalCommissions + totalMarginInterest - totalShortRebates;
 
-        var datedDailyReturns = snapshots.Select(s => (Date: s.Date, Return: (double)s.DailyReturn)).ToList();
+        var datedDailyReturns = snapshots.Select(s => (s.Date, (double)s.DailyReturn)).ToArray();
         var years = Math.Max((snapshots[^1].Date.ToDateTime(TimeOnly.MinValue) - snapshots[0].Date.ToDateTime(TimeOnly.MinValue)).TotalDays / 365.0, 1.0 / 365.0);
 
         var totalReturn = initial == 0 ? 0m : (final - initial) / initial;
-        var annualisedReturn = (decimal)(Math.Pow(1.0 + (double)totalReturn, 1.0 / years) - 1.0);
-        var sharpe = ComputeSharpe(datedDailyReturns, request.RiskFreeRate, request.RiskFreeRateSeries);
-        var sortino = ComputeSortino(datedDailyReturns, request.RiskFreeRate, request.RiskFreeRateSeries);
-        var (maxDrawdown, maxDrawdownPct, recoveryDays) = ComputeMaxDrawdown(snapshots, initial);
-        var calmar = maxDrawdown == 0 ? 0.0 : (double)annualisedReturn / (double)maxDrawdownPct;
+        // A loss of 100% or more (equity at or below zero, possible with leverage or shorts) is
+        // reported as a total loss (-100%), and a short run's compounded gain is capped.
+        var annualisedReturn = PerformanceStatistics.AnnualizedReturn(totalReturn, years);
+        var (sharpe, sortino) = PerformanceStatistics.RiskAdjustedReturns(
+            datedDailyReturns, request.RiskFreeRate, request.RiskFreeRateSeries);
+        var drawdown = PerformanceStatistics.MaxDrawdown(initial, snapshots.Select(s => s.TotalEquity));
+        var recoveryDays = drawdown.RecoveryIndex < 0 ? 0
+            : snapshots[drawdown.RecoveryIndex].Date.DayNumber - snapshots[drawdown.TroughIndex].Date.DayNumber;
+        var calmar = drawdown.CalmarRatio(annualisedReturn);
 
         var (winRate, profitFactor, totalTrades, wins, losses) = ComputeTradeStats(fills, snapshots[^1], allCashFlows, request);
         var attribution = ComputeAttribution(fills, snapshots[^1], allCashFlows);
-        var xirr = ComputeXirr(allCashFlows, initial, snapshots);
+        var xirr = ComputeXirr(initial, snapshots);
 
         return new BacktestMetrics(
             initial,
@@ -54,8 +60,8 @@ internal static class BacktestMetricsEngine
             sharpe,
             sortino,
             calmar,
-            maxDrawdown,
-            maxDrawdownPct,
+            drawdown.Amount,
+            drawdown.Fraction,
             recoveryDays,
             profitFactor,
             winRate,
@@ -71,100 +77,6 @@ internal static class BacktestMetricsEngine
 
     // ── Statistical helpers ──────────────────────────────────────────────────
 
-    private static double ComputeSharpe(
-        IReadOnlyList<(DateOnly Date, double Return)> dailyReturns,
-        double annualRfr,
-        IReadOnlyDictionary<DateOnly, double>? annualRfrSeries)
-    {
-        if (dailyReturns.Count < 2)
-            return 0.0;
-        var excess = dailyReturns
-            .Select(period => period.Return - ResolveDailyRiskFreeRate(period.Date, annualRfr, annualRfrSeries))
-            .ToList();
-        var mean = excess.Average();
-        var std = StdDev(excess);
-        return std < 1e-10 ? 0.0 : mean / std * Math.Sqrt(252.0);
-    }
-
-    private static double ComputeSortino(
-        IReadOnlyList<(DateOnly Date, double Return)> dailyReturns,
-        double annualRfr,
-        IReadOnlyDictionary<DateOnly, double>? annualRfrSeries)
-    {
-        if (dailyReturns.Count < 2)
-            return 0.0;
-        var excess = dailyReturns
-            .Select(period => period.Return - ResolveDailyRiskFreeRate(period.Date, annualRfr, annualRfrSeries))
-            .ToList();
-        var mean = excess.Average();
-        var downside = excess.Where(r => r < 0).ToList();
-        if (downside.Count == 0)
-            return double.PositiveInfinity;
-        var downsideDev = Math.Sqrt(downside.Select(r => r * r).Average());
-        return downsideDev < 1e-10 ? 0.0 : mean / downsideDev * Math.Sqrt(252.0);
-    }
-
-    private static double ResolveDailyRiskFreeRate(
-        DateOnly date,
-        double annualRfrFallback,
-        IReadOnlyDictionary<DateOnly, double>? annualRfrSeries)
-    {
-        var annualRate = annualRfrSeries is not null && annualRfrSeries.TryGetValue(date, out var value)
-            ? value
-            : annualRfrFallback;
-        return annualRate / 252.0;
-    }
-
-    private static (decimal maxDrawdown, decimal maxDrawdownPct, int recoveryDays) ComputeMaxDrawdown(
-        IReadOnlyList<PortfolioSnapshot> snapshots,
-        decimal initialEquity)
-    {
-        var peak = initialEquity;
-        var maxDd = 0m;
-        var maxDdPct = 0m;
-        var troughIdx = -1;
-        var peakAtTrough = initialEquity;  // peak preceding the worst percentage decline
-        var recoveryDays = 0;
-
-        for (var i = 0; i < snapshots.Count; i++)
-        {
-            var equity = snapshots[i].TotalEquity;
-            if (equity > peak)
-            {
-                peak = equity;
-            }
-            else
-            {
-                var dd = peak - equity;
-                var ddPct = peak > 0m ? dd / peak : 0m;
-                maxDd = Math.Max(maxDd, dd);
-                if (ddPct > maxDdPct)
-                {
-                    maxDdPct = ddPct;
-                    troughIdx = i;
-                    peakAtTrough = peak;  // record the peak that preceded this worst trough
-                }
-            }
-        }
-
-        // Count calendar days from trough back to the preceding peak level.
-        // Compare directly against the recorded peak — no algebraic reconstruction needed.
-        if (troughIdx >= 0)
-        {
-            for (var i = troughIdx + 1; i < snapshots.Count; i++)
-            {
-                if (snapshots[i].TotalEquity >= peakAtTrough)
-                {
-                    recoveryDays = (snapshots[i].Date.ToDateTime(TimeOnly.MinValue) -
-                                    snapshots[troughIdx].Date.ToDateTime(TimeOnly.MinValue)).Days;
-                    break;
-                }
-            }
-        }
-
-        return (maxDd, maxDdPct, recoveryDays);
-    }
-
     private static (double winRate, double profitFactor, int total, int wins, int losses) ComputeTradeStats(
         IReadOnlyList<FillEvent> fills,
         PortfolioSnapshot finalSnapshot,
@@ -173,9 +85,13 @@ internal static class BacktestMetricsEngine
     {
         // A closing order is one outcome, even when it spans fills or relieves several lots.
         // Account and symbol are part of the identity: an order id cannot join separate books.
-        var orderByFill = fills
-            .GroupBy(fill => (Account: ResolveAccount(fill.AccountId, request), fill.FillId))
-            .ToDictionary(group => group.Key, group => group.First().OrderId);
+        var orderByFill = new Dictionary<(string Account, Guid FillId), Guid>(fills.Count);
+        foreach (var fill in fills)
+        {
+            // Match the first retained fill when an identifier repeats within an account.
+            orderByFill.TryAdd((ResolveAccount(fill.AccountId, request), fill.FillId), fill.OrderId);
+        }
+
         var outcomes = finalSnapshot.Accounts.Values
             .SelectMany(account => (account.ClosedLots ?? []).Select(lot => (
                 Account: account.AccountId.ToUpperInvariant(),
@@ -240,7 +156,7 @@ internal static class BacktestMetricsEngine
                 // disposal gain is P&L. Per-share consideration/income/fees are posted
                 // separately by the portfolio and must also remain in symbol attribution.
                 + assetEventsBySymbol[symbol].Sum(flow =>
-                    flow.RealizedPnl + flow.UnitsImpacted * flow.CashPerShare);
+                    flow.RealizedPnl + flow.UnitsImpacted * flow.CashPerShare - flow.BasisReturned);
             // Use account positions so offsetting long/short books survive aggregate netting.
             var unrealised = finalSnapshot.Accounts.Count > 0
                 ? positionsBySymbol[symbol].Sum(position => position.UnrealizedPnl)
@@ -252,34 +168,26 @@ internal static class BacktestMetricsEngine
     }
 
     private static double ComputeXirr(
-        IReadOnlyList<CashFlowEntry> cashFlows,
         decimal initialCapital,
         IReadOnlyList<PortfolioSnapshot> snapshots)
     {
+        // XIRR is an investor-level return: only flows that cross the portfolio boundary belong
+        // in the series. Trade, commission, dividend, interest, rebate and asset-event cash
+        // flows all move money *inside* the portfolio and are already reflected in terminal
+        // equity, so adding them as investor flows double-counted them (a 10% gain could report
+        // as roughly -50% or NaN). No external contribution/withdrawal flow type exists today,
+        // so the series is initial capital out and terminal equity in.
         var flows = new List<(DateTimeOffset date, decimal amount)>();
 
         // Initial capital outflow
         var startDate = snapshots.Count > 0 ? snapshots[0].Timestamp : DateTimeOffset.UtcNow;
         flows.Add((startDate, -initialCapital));
 
-        // All real cash flows
-        foreach (var cf in cashFlows)
-            flows.Add((cf.Timestamp, cf.Amount));
-
         // Terminal value inflow
         if (snapshots.Count > 0)
             flows.Add((snapshots[^1].Timestamp, snapshots[^1].TotalEquity));
 
         return XirrCalculator.Calculate(flows);
-    }
-
-    private static double StdDev(IReadOnlyList<double> values)
-    {
-        if (values.Count < 2)
-            return 0.0;
-        var mean = values.Average();
-        var variance = values.Sum(v => (v - mean) * (v - mean)) / (values.Count - 1);
-        return Math.Sqrt(variance);
     }
 
     private static BacktestMetrics EmptyMetrics(decimal initial) =>

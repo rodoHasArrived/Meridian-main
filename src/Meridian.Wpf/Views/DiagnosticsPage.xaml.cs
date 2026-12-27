@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using Meridian.Contracts.Services;
 using Meridian.DataIntegration.Monitoring;
 using Meridian.Platform.Performance;
 using Meridian.Wpf.ViewModels;
@@ -25,14 +24,13 @@ public partial class DiagnosticsPage : Page
     public DiagnosticsPage(
         WpfServices.NavigationService navigationService,
         WpfServices.NotificationService notificationService,
-        IConnectivityProbeService? connectivityProbe = null,
         ICoLocationProfileActivator? coLocationProfileActivator = null,
         ProviderLatencyService? latencyService = null)
     {
         InitializeComponent();
 
         _notificationService = notificationService;
-        _viewModel = new DiagnosticsPageViewModel(connectivityProbe, coLocationProfileActivator, latencyService);
+        _viewModel = new DiagnosticsPageViewModel(coLocationProfileActivator, latencyService);
         DataContext = _viewModel;
         Unloaded += OnPageUnloaded;
     }
@@ -47,8 +45,6 @@ public partial class DiagnosticsPage : Page
         ProcessIdText.Text = _viewModel.ProcessId;
         MemoryUsageText.Text = _viewModel.MemoryUsage;
 
-        UpdateConnectivityStatusDot();
-
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
@@ -62,9 +58,6 @@ public partial class DiagnosticsPage : Page
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs eventArgs)
     {
-        if (eventArgs.PropertyName == nameof(DiagnosticsPageViewModel.IsOnline))
-            UpdateConnectivityStatusDot();
-
         if (eventArgs.PropertyName == nameof(DiagnosticsPageViewModel.ConfigStatus))
             SetStatusIndicator(ConfigStatusDot, ConfigStatusText, _viewModel.ConfigStatus);
 
@@ -78,21 +71,20 @@ public partial class DiagnosticsPage : Page
             SetStatusIndicator(ProviderStatusDot, ProviderStatusText, _viewModel.ProviderStatus);
     }
 
-    private void UpdateConnectivityStatusDot()
+    private async void ExportBundle_Click(object sender, RoutedEventArgs e)
     {
-        ConnectivityStatusDot.Fill = _viewModel.IsOnline == true
-            ? (Brush)FindResource("SuccessColorBrush")
-            : _viewModel.IsOnline == false
-                ? (Brush)FindResource("ErrorColorBrush")
-                : (Brush)FindResource("WarningColorBrush");
+        await _viewModel.ExportBundleCommand.ExecuteAsync(null);
+        if (_viewModel.LastBundleOutcome is not { } outcome)
+            return;
+
+        if (outcome.Success)
+            _notificationService.NotifyInfo("Diagnostic Bundle Saved", outcome.Message);
+        else
+            _notificationService.NotifyWarning("Diagnostic Bundle Not Saved", outcome.Message);
     }
 
-    private void ExportBundle_Click(object sender, RoutedEventArgs e)
-    {
-        _notificationService.NotifyInfo(
-            "Export Diagnostic Bundle",
-            "Diagnostic bundle export is not yet implemented.");
-    }
+    private void OpenBundleFolder_Click(object sender, RoutedEventArgs e) =>
+        _viewModel.OpenBundleFolderCommand.Execute(null);
 
     private void RunQuickCheck_Click(object sender, RoutedEventArgs e) =>
         _viewModel.RunQuickCheckCommand.Execute(null);

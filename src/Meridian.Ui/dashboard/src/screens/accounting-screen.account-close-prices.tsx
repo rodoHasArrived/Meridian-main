@@ -7,10 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
+import { PricingSourceHierarchyPanel } from "@/components/meridian/pricing-source-hierarchy-panel";
 import { approveClosePriceSet, createClosePriceSet, getClosePriceSet, listClosePriceSets } from "@/lib/api/account-oversight.api";
 import { describeApiError, isApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import type { ClosePriceLine, ClosePriceSet, CreateClosePriceSetRequest, OversightContext, OversightScope, PriceUnit } from "@/types/account-oversight";
 
+import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 interface Props {
   scope: OversightScope;
   context: OversightContext;
@@ -87,9 +90,11 @@ function ScopedClosePricesPanel({ scope, context, onDirtyChange }: Props) {
   const [error, setError] = useState<ApiErrorDisplay | null>(null);
   const [notice, setNotice] = useState("");
   const [draftDirty, setDraftDirty] = useState(false);
+  const [hierarchyDirty, setHierarchyDirty] = useState(false);
+  const [showHierarchy, setShowHierarchy] = useState(false);
   // An unverified write is unsaved work: the pending approval or capture needed to verify it lives only
   // in this panel, so scope navigation must confirm before the remount discards it.
-  const dirty = draftDirty || reviewRationale.length > 0 || uncertainWrite;
+  const dirty = draftDirty || hierarchyDirty || reviewRationale.length > 0 || uncertainWrite;
   const active = useRef<AbortController | null>(null);
   const contextMatches = context.accountId === scope.accountId && context.bookId === scope.ledgerBookId;
   const canRead = contextMatches && context.canReadPrices;
@@ -328,7 +333,7 @@ function ScopedClosePricesPanel({ scope, context, onDirtyChange }: Props) {
 
   const historyColumns: DenseDataTableColumn<ClosePriceSet>[] = [
     { id: "version", label: "Version", render: ({ snapshot }) => `v${snapshot.version}` },
-    { id: "created", label: "Retained by / UTC", render: ({ snapshot }) => <><span>{snapshot.createdBy}</span><br /><time>{snapshot.createdAt}</time></> },
+    { id: "created", label: "Retained by / UTC", render: ({ snapshot }) => <><span>{snapshot.createdBy}</span><br /><TimeText value={snapshot.createdAt} precision="second" /></> },
     { id: "review", label: "Review", render: (set) => set.approval ? `Approved · ${set.approval.reviewer}` : set.snapshot.blockers.length ? `${set.snapshot.blockers.length} blocker(s)` : "Awaiting independent review" },
     { id: "lineage", label: "Correction", render: ({ snapshot }) => snapshot.correctsSnapshotId ? snapshot.correctionRationale : "Original version" }
   ];
@@ -348,8 +353,10 @@ function ScopedClosePricesPanel({ scope, context, onDirtyChange }: Props) {
           </FormGrid>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" variant="outline" disabled={busy !== null || !date} onClick={() => void reload()}>{busy === "history" ? "Loading history…" : "Reload price history"}</Button>
+            <Button type="button" variant="outline" aria-expanded={showHierarchy} aria-controls="close-price-source-maintenance" onClick={() => setShowHierarchy(true)}>Maintain pricing sources</Button>
             {!canManage ? <p className="text-xs text-muted-foreground">Read only · preparing and approving require ledger and pricing management permission.</p> : null}
           </div>
+          {showHierarchy ? <div id="close-price-source-maintenance" className="rounded border border-border p-4"><PricingSourceHierarchyPanel accountId={accountId} canRead={canRead} canModify={canManage} initialSecurityId={visible?.snapshot.lines[0]?.securityId ?? ""} onDirtyChange={setHierarchyDirty} /></div> : null}
           {error ? <StatusBanner role="alert" tone="danger" title={<span className="text-foreground">{error.summary}</span>} detail={error.details.join(" ")} /> : null}
           {uncertainWrite ? <StatusBanner tone="warning" title={<span className="text-foreground">Write outcome needs verification</span>} detail={uncertainCapture && capture.current ? `A capture may have reached the server for valuation date ${capture.current.request.valuationDate}. Reload that date's history, then verify or retry the unchanged command with its retained request identity ${capture.current.request.requestId}. New captures and approval remain locked until the server confirms the original command.` : pendingApproval.current ? `An approval may have reached the server for valuation date ${pendingApproval.current.valuationDate}. Reload that date's history to verify the retained approval before approving or preparing again.` : "A request may have reached the server. Reload retained history and inspect its versions and approvals before retrying."} /> : null}
           <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{notice || (busy ? "Reading or retaining authoritative close-price evidence…" : historyReady && sets.length === 0 ? "No close-price input is retained for this account, book and date." : "Select a version to inspect its retained source evidence.")}</p>
@@ -409,9 +416,9 @@ function RetainedClosePriceDetails({ set }: { set: ClosePriceSet }) {
   return <section className="flex min-w-0 flex-col gap-3" aria-label={`Close-price version ${snapshot.version} evidence`}>
     <p className="text-sm font-semibold">Retained version {snapshot.version} · {snapshot.valuationDate}</p>
     <p className="text-xs text-muted-foreground">Close cutoff {snapshot.evaluatedAsOf} · Knowledge cutoff {snapshot.knowledgeAsOf} · Maximum dispersion {snapshot.maxSourceDispersionPercent}%</p>
-    <p className="text-xs text-muted-foreground">Created by {snapshot.createdBy} · {snapshot.createdAt}</p>
+    <p className="text-xs text-muted-foreground">Created by {snapshot.createdBy} · <TimeText value={snapshot.createdAt} precision="second" /></p>
     {snapshot.correctsSnapshotId ? <p className="break-all text-xs">Corrects {snapshot.correctsSnapshotId}: {snapshot.correctionRationale}</p> : null}
-    {approval ? <StatusBanner tone="success" title={<span className="text-foreground">Approved by {approval.reviewer}</span>} detail={<><p>{approval.rationale}</p><p>{approval.approvedAt}</p><p className="break-all">Snapshot SHA-256: {approval.snapshotSha256}</p></>} /> : <StatusBanner tone={snapshot.blockers.length ? "warning" : "info"} title={<span className="text-foreground">{snapshot.blockers.length ? "Approval blocked by retained source evidence" : "Awaiting independent review"}</span>} />}
+    {approval ? <StatusBanner tone="success" title={<span className="text-foreground">Approved by {approval.reviewer}</span>} detail={<><p>{approval.rationale}</p><p><TimeText value={approval.approvedAt} precision="second" /></p><p className="break-all">Snapshot SHA-256: {approval.snapshotSha256}</p></>} /> : <StatusBanner tone={snapshot.blockers.length ? "warning" : "info"} title={<span className="text-foreground">{snapshot.blockers.length ? "Approval blocked by retained source evidence" : "Awaiting independent review"}</span>} />}
     {snapshot.blockers.length ? <ul className="list-disc pl-5 text-sm" aria-label="Close-price approval blockers">{snapshot.blockers.map((blocker, index) => <li key={`${blocker.securityId}:${blocker.code}:${index}`}><span className="break-all font-mono">{blocker.securityId}</span> · {blocker.code}: {blocker.reason}</li>)}</ul> : null}
     <DenseDataTable columns={columns} rows={snapshot.lines} getRowId={(line) => line.securityId} ariaLabel="Retained selected close prices" emptyText="No retained price lines." />
     <TechnicalDetails label="Source observations and pricing hierarchy">
@@ -420,8 +427,8 @@ function RetainedClosePriceDetails({ set }: { set: ClosePriceSet }) {
         {line.observations.length ? <ul className="list-disc pl-5 text-xs">{line.observations.map((observation, index) => <li key={`${observation.sourceId}:${index}`}>{observation.sourceId} · <span className="font-mono">{observation.price}</span> · {unitLabel(observation.unit)} · <time>{observation.priceAsOf}</time></li>)}</ul> : <p className="text-xs">No supported retained source observations.</p>}
         {line.override ? <p className="break-all text-xs">Override evidence: {line.override.evidenceReference}. Original selected source observations remain above.</p> : null}
         {line.selection?.comparisonPrices.map((comparison) => <p className="text-xs" key={comparison.sourceId}>Comparison {comparison.sourceId}: deviation {comparison.pctDiffFromGoldenCopy === null ? "unavailable" : `${comparison.pctDiffFromGoldenCopy}%`} from selected source.</p>)}
-        {line.selection?.hierarchySnapshot ? <><p className="text-xs">Hierarchy as of {line.selection.hierarchySnapshot.asOf} · maintained by {line.selection.hierarchySnapshot.updatedBy}</p><ol className="list-decimal pl-5 text-xs">{line.selection.hierarchySnapshot.entries.map((entry) => <li key={`${entry.priority}:${entry.sourceId}`}>{entry.sourceDisplayName} ({entry.sourceId}) · priority {entry.priority} · maximum {entry.maxDaysStale} days stale</li>)}</ol></> : null}
-        <p className="break-all text-xs">Selection receipt: {line.selection?.selectionReceiptId ?? "Unavailable"}</p>
+        {line.selection?.hierarchySnapshot ? <><p className="text-xs">Hierarchy as of <TimeText value={line.selection.hierarchySnapshot.asOf} precision="second" /> · maintained by {line.selection.hierarchySnapshot.updatedBy}</p><ol className="list-decimal pl-5 text-xs">{line.selection.hierarchySnapshot.entries.map((entry) => <li key={`${entry.priority}:${entry.sourceId}`}>{entry.sourceDisplayName} ({entry.sourceId}) · priority {entry.priority} · maximum {entry.maxDaysStale} days stale</li>)}</ol></> : null}
+        <p className="break-all text-xs">Selection receipt: {line.selection?.selectionReceiptId ?? VALUE_STATE_LABELS.unavailable}</p>
       </section>)}</div>
       <p className="mt-3 break-all text-xs">Snapshot identity: {snapshot.snapshotId} · Account: {snapshot.accountId} · Book: {snapshot.bookId}</p>
       {snapshot.creationCommandDigest ? <p className="mt-2 break-all text-xs">Creation command SHA-256: {snapshot.creationCommandDigest}</p> : null}

@@ -24,6 +24,9 @@ public sealed class MoneyMarketMigrationRunner
         });
     }
 
+    /// <summary>Compares bundled scripts with the migration ledger without applying them.</summary>
+    public Task<PostgresMigrationInspection> InspectAsync(CancellationToken ct = default) => _runner.InspectAsync(ct);
+
     /// <summary>
     /// Creates the schema and applies all outstanding migrations in version order.
     /// Idempotent — safe to call on every startup.

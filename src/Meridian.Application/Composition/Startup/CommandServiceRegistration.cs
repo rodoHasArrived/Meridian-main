@@ -6,6 +6,7 @@ using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Application.Services;
 using Meridian.Application.Subscriptions.Services;
 using Meridian.Application.UI;
+using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Domain;
 using Meridian.Domain.Reconciliation;
 using Meridian.Contracts.Operations;
@@ -37,13 +38,15 @@ internal static class CommandServiceRegistration
 
         var configStore = new ConfigStore(cfgPath);
         var dataRoot = configStore.GetDataRoot(cfg);
-        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress ?? false)
+        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress)
             ?? new StorageOptions { RootPath = dataRoot };
 
         services.TryAddSingleton(cfg);
         services.TryAddSingleton(log);
         services.TryAddSingleton(configService);
-        services.TryAddSingleton(configStore);
+        services.AddProviderCredentialOwnershipPolicy();
+        services.TryAddSingleton(sp => new ConfigStore(configStore.ConfigPath,
+            sp.GetRequiredService<ProviderCredentialOwnershipPolicy>()));
         services.TryAddSingleton(storageOptions);
         var configuration = CompositionConfiguration.Resolve(services);
         services.TryAddSingleton(configuration);
@@ -56,7 +59,10 @@ internal static class CommandServiceRegistration
             sp.GetRequiredService<CommandServicePaths>().DataRoot,
             sp.GetRequiredService<ILogger>()));
         services.TryAddSingleton(sp => new StorageSearchService(sp.GetRequiredService<StorageOptions>()));
-        services.TryAddSingleton(sp => new HistoricalDataQueryService(sp.GetRequiredService<CommandServicePaths>().DataRoot));
+        services.TryAddSingleton(sp => new HistoricalDataQueryService(
+            sp.GetRequiredService<CommandServicePaths>().DataRoot,
+            new Microsoft.Extensions.Logging.Logger<HistoricalDataQueryService>(
+                new Serilog.Extensions.Logging.SerilogLoggerFactory(sp.GetRequiredService<ILogger>()))));
         services.TryAddSingleton<AutoConfigurationService>();
         services.TryAddSingleton(sp => new Meridian.Workflow.Runbooks.JsonRunbookStore(sp.GetRequiredService<CommandServicePaths>().DataRoot));
         services.TryAddSingleton<IOperationalCaseHistoryStore>(sp =>
@@ -85,18 +91,24 @@ internal static class CommandServiceRegistration
                 positionSnapshots: sp.GetService<IPositionSnapshotStore>(),
                 logger: sp.GetService<Microsoft.Extensions.Logging.ILogger<RetainedInternalReconciliationPopulationProvider>>(),
                 ledgerTransactionSource: sp.GetService<IInternalLedgerTransactionSource>(),
-                accountQueryResolver: () => sp.GetService<IAccountQueryService>())));
+                accountQueryResolver: () => sp.GetService<IAccountQueryService>(),
+                ledgerStore: sp.GetService<Meridian.Storage.Ledger.ILedgerJournalStore>(),
+                tenancy: sp.GetService<Meridian.Contracts.Tenancy.IFundProfileTenancyRegistry>(),
+                bankStoreResolver: sp.GetService<Func<Meridian.Storage.FundAccounts.IBankReconciliationStore?>>())));
         // Normalize cross-currency statement lines using the operator-maintained FX rate table under the
         // data root (reconciliation/fx-rates.json), matching the workstation graph, instead of the
         // identity-only default. A missing or empty table keeps cross-currency lines failing closed.
         services.Replace(ServiceDescriptor.Singleton<IReconciliationFxRateProvider>(_ =>
             FileReconciliationFxRateProvider.Load(dataRoot)));
-        // Resolve the run's selected tolerance profile from the operator-maintained profile table under
-        // the data root, matching the workstation graph; an unknown id fails closed at the workflow.
-        services.Replace(ServiceDescriptor.Singleton<IStatementToleranceProfileProvider>(_ =>
-            FileStatementToleranceProfileProvider.Load(dataRoot)));
+        // Resolve the run's selected tolerance profile from the governed, versioned profile store under the
+        // data root, matching the workstation graph; an unknown id fails closed at the workflow.
+        services.TryAddSingleton(_ => new StatementToleranceProfileStore(dataRoot));
+        services.Replace(ServiceDescriptor.Singleton<IStatementToleranceProfileProvider>(sp =>
+            sp.GetRequiredService<StatementToleranceProfileStore>()));
 
         services.AddSingleton<ICliCommand, HelpCommand>();
+        services.AddSingleton<ICliCommand, ProviderCapabilitiesCommand>();
+        services.AddSingleton<ICliCommand, RecommendProvidersCommand>();
         services.AddSingleton<ICliCommand>(sp => new ConfigCommands(
             sp.GetRequiredService<ConfigurationService>(),
             sp.GetRequiredService<ILogger>()));
@@ -105,6 +117,10 @@ internal static class CommandServiceRegistration
             sp.GetRequiredService<CommandServicePaths>().ConfigPath,
             sp.GetRequiredService<ConfigurationService>(),
             sp.GetRequiredService<ILogger>()));
+        services.AddSingleton<ICliCommand>(sp => new SetupReadinessCommand(
+            sp.GetRequiredService<CommandServicePaths>().ConfigPath));
+        services.AddSingleton<ICliCommand>(sp => new FeatureCapabilitiesCommand(
+            sp.GetRequiredService<CommandServicePaths>().ConfigPath));
         services.AddSingleton<ICliCommand>(sp => new SchemaCheckCommand(
             sp.GetRequiredService<AppConfig>(),
             sp.GetRequiredService<ILogger>()));
@@ -120,13 +136,19 @@ internal static class CommandServiceRegistration
         services.AddSingleton<ICliCommand>(sp => new DryRunCommand(
             sp.GetRequiredService<AppConfig>(),
             sp.GetRequiredService<ConfigurationService>(),
-            sp.GetRequiredService<ILogger>()));
+            sp.GetRequiredService<ILogger>(),
+            otherCommands: () => sp.GetServices<ICliCommand>()
+                .Where(static command => command is not DryRunCommand)));
         services.AddSingleton<ICliCommand>(sp => new SelfTestCommand(sp.GetRequiredService<ILogger>()));
         services.AddSingleton<ICliCommand, LedgerCliCommand>();
         services.AddSingleton<ICliCommand, FundStructureTenantBackfillCommand>();
         services.AddSingleton<ICliCommand>(sp => new PackageCommands(
             sp.GetRequiredService<AppConfig>(),
             sp.GetRequiredService<ILogger>()));
+        services.AddSingleton<ICliCommand>(sp => new BarImportCommand(
+            sp.GetRequiredService<AppConfig>(),
+            sp.GetRequiredService<ILogger>(),
+            sp.GetService<StorageCatalogService>()));
         services.AddSingleton<ICliCommand>(sp => new EtlCommands(
             sp.GetRequiredService<CommandServicePaths>().ConfigPath,
             sp.GetRequiredService<ILogger>()));
@@ -140,7 +162,8 @@ internal static class CommandServiceRegistration
             sp.GetRequiredService<IStatementReconciliationCheckpointStore>()));
         services.AddSingleton<ICliCommand>(sp => new ConfigPresetCommand(
             sp.GetRequiredService<AutoConfigurationService>(),
-            sp.GetRequiredService<ILogger>()));
+            sp.GetRequiredService<ILogger>(),
+            sp.GetRequiredService<ProviderCredentialOwnershipPolicy>()));
         services.AddSingleton<ICliCommand>(sp => new QueryCommand(
             sp.GetRequiredService<HistoricalDataQueryService>(),
             sp.GetRequiredService<ILogger>()));
@@ -162,6 +185,8 @@ internal static class CommandServiceRegistration
         services.AddSingleton<ICliCommand>(sp => new SecurityMasterCommands(
             importService: null,
             sp.GetRequiredService<ILogger>(),
+            configPath: cfgPath,
+            dataRoot: sp.GetRequiredService<CommandServicePaths>().DataRoot,
             corporateActionIngestOrchestrator: sp.GetService<Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIngestOrchestrator>(),
             securityMasterEventStore: sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterEventStore>()));
         services.TryAddSingleton(sp => new CommandDispatcher(

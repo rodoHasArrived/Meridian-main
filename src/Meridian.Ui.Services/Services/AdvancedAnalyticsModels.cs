@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Meridian.Contracts.Api.Quality;
 
 namespace Meridian.Ui.Services;
 
@@ -9,66 +10,29 @@ namespace Meridian.Ui.Services;
 
 
 /// <summary>
-/// Selects symbols, dates, event types, and the minimum duration for detecting data gaps.
+/// Selects the symbol to analyze. The server's <c>GET /api/analytics/gaps</c> takes only an
+/// optional symbol filter; leave it empty to analyze every monitored symbol.
 /// </summary>
 public sealed class GapAnalysisOptions
 {
     public string? Symbol { get; set; }
-    public DateOnly? FromDate { get; set; }
-    public DateOnly? ToDate { get; set; }
-    public List<string>? EventTypes { get; set; }
-    public int MinGapMinutes { get; set; } = 5;
 }
 
 /// <summary>
-/// Reports gap-analysis success, detected intervals, total duration, and per-symbol coverage.
+/// Reports gap-analysis success, detected intervals, total duration, and per-symbol summaries.
+/// Gap rows and summaries are the shared <see cref="AnalyticsGapsResponse"/> contract types.
 /// </summary>
 public sealed class GapAnalysisResult
 {
     public bool Success { get; set; }
     public string? Error { get; set; }
-    public DateTime AnalysisTime { get; set; }
+    public DateTimeOffset AnalysisTime { get; set; }
+    public bool MonitoringAvailable { get; set; } = true;
+    public string? Message { get; set; }
     public int TotalGaps { get; set; }
     public TimeSpan TotalGapDuration { get; set; }
-    public List<AnalyticsDataGap> Gaps { get; set; } = new();
-    public List<SymbolGapSummary> SymbolSummaries { get; set; } = new();
-}
-
-/// <summary>
-/// Carries the API gap-analysis timestamp, detected intervals, and symbol summaries.
-/// </summary>
-public sealed class GapAnalysisResponse
-{
-    public DateTime AnalysisTime { get; set; }
-    public int TotalGaps { get; set; }
-    public TimeSpan TotalGapDuration { get; set; }
-    public List<AnalyticsDataGap>? Gaps { get; set; }
-    public List<SymbolGapSummary>? SymbolSummaries { get; set; }
-}
-
-/// <summary>
-/// Describes a missing event interval for a symbol, its possible cause, and repair eligibility.
-/// </summary>
-public sealed class AnalyticsDataGap
-{
-    public string Symbol { get; set; } = string.Empty;
-    public string EventType { get; set; } = string.Empty;
-    public DateTime StartTime { get; set; }
-    public DateTime EndTime { get; set; }
-    public TimeSpan Duration { get; set; }
-    public string? PossibleReason { get; set; }
-    public bool IsRepairable { get; set; }
-}
-
-/// <summary>
-/// Summarizes a symbol's gap count, missing duration, and coverage percentage.
-/// </summary>
-public sealed class SymbolGapSummary
-{
-    public string Symbol { get; set; } = string.Empty;
-    public int GapCount { get; set; }
-    public TimeSpan TotalGapDuration { get; set; }
-    public double CoveragePercent { get; set; }
+    public List<AnalyticsGapRow> Gaps { get; set; } = new();
+    public List<AnalyticsGapSymbolSummary> SymbolSummaries { get; set; } = new();
 }
 
 /// <summary>
@@ -77,6 +41,9 @@ public sealed class SymbolGapSummary
 public sealed class GapRepairOptions
 {
     public string? Symbol { get; set; }
+    public List<string>? Symbols { get; set; }
+    public DateOnly? From { get; set; }
+    public DateOnly? To { get; set; }
     public List<string>? GapIds { get; set; }
     public bool UseAlternativeProviders { get; set; } = true;
     public bool DryRun { get; set; }
@@ -114,8 +81,8 @@ public sealed class GapRepairResponse
 public sealed class GapRepairDetail
 {
     public string Symbol { get; set; } = string.Empty;
-    public DateTime GapStart { get; set; }
-    public DateTime GapEnd { get; set; }
+    public DateTime? GapStart { get; set; }
+    public DateTime? GapEnd { get; set; }
     public bool Repaired { get; set; }
     public int RecordsRecovered { get; set; }
     public string? SourceProvider { get; set; }
@@ -125,68 +92,25 @@ public sealed class GapRepairDetail
 
 
 /// <summary>
-/// Selects a symbol, date, providers, and event type for a consistency comparison.
+/// Selects a symbol, UTC date and event type for a source agreement read.
 /// </summary>
 public sealed class CrossProviderComparisonOptions
 {
     public string Symbol { get; set; } = string.Empty;
     public DateOnly Date { get; set; }
+    /// <summary>Legacy subset requests are rejected because the host compares all recorded providers.</summary>
     public List<string>? Providers { get; set; }
-    public string EventType { get; set; } = "trades";
+    public string EventType { get; set; } = "Trade";
 }
 
 /// <summary>
-/// Reports comparison success, consistency scores, provider pairs, and discrepancies.
+/// Retains the shared evidence. An absent response differs from a host reporting no observations.
 /// </summary>
 public sealed class CrossProviderComparisonResult
 {
-    public bool Success { get; set; }
-    public string? Error { get; set; }
-    public DateTime ComparisonTime { get; set; }
-    public double OverallConsistencyScore { get; set; }
-    public List<string> ProvidersCompared { get; set; } = new();
-    public List<ProviderComparison> Comparisons { get; set; } = new();
-    public List<DataDiscrepancy> Discrepancies { get; set; } = new();
-}
-
-/// <summary>
-/// Carries API consistency scores, compared providers, and observed discrepancies.
-/// </summary>
-public sealed class CrossProviderComparisonResponse
-{
-    public DateTime ComparisonTime { get; set; }
-    public double OverallConsistencyScore { get; set; }
-    public List<string>? ProvidersCompared { get; set; }
-    public List<ProviderComparison>? Comparisons { get; set; }
-    public List<DataDiscrepancy>? Discrepancies { get; set; }
-}
-
-/// <summary>
-/// Summarizes matching, mismatching, and provider-exclusive records for a provider pair.
-/// </summary>
-public sealed class ProviderComparison
-{
-    public string Provider1 { get; set; } = string.Empty;
-    public string Provider2 { get; set; } = string.Empty;
-    public double ConsistencyScore { get; set; }
-    public long RecordsMatched { get; set; }
-    public long RecordsMismatched { get; set; }
-    public long RecordsOnlyIn1 { get; set; }
-    public long RecordsOnlyIn2 { get; set; }
-}
-
-/// <summary>
-/// Captures differing provider values at a timestamp and the measured difference.
-/// </summary>
-public sealed class DataDiscrepancy
-{
-    public DateTime Timestamp { get; set; }
-    public string DiscrepancyType { get; set; } = string.Empty;
-    public string Provider1 { get; set; } = string.Empty;
-    public string Provider2 { get; set; } = string.Empty;
-    public string? Value1 { get; set; }
-    public string? Value2 { get; set; }
-    public double Difference { get; set; }
+    public bool Success => Agreement is not null;
+    public string? Error { get; init; }
+    public SourceAgreementResponse? Agreement { get; init; }
 }
 
 

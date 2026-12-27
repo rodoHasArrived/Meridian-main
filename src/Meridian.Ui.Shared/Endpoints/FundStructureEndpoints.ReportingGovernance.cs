@@ -94,6 +94,32 @@ public static partial class FundStructureEndpoints
                 UserPermission.DeliverReporting,
                 UserPermission.AdminMaintenance);
 
+        group.MapGet("/{runId}/review", (string runId, HttpContext context) =>
+                ExecuteGovernanceAsync(context, runId,
+                    async (coordinator, caller, id, ct) =>
+                    {
+                        var service = context.RequestServices.GetService<ReportingRunReviewService>()
+                            ?? throw new IOException("Report review evidence service is unavailable.");
+                        return (await service.PrepareAsync(coordinator, id, caller, ct).ConfigureAwait(false)).Review;
+                    },
+                    static (review, _) => review, StatusCodes.Status200OK, ReportingRunReviewJsonContext.Default.Options))
+            .WithName("GetGovernedReportingRunReview")
+            .RequireAnyPermission(UserPermission.ViewReporting, UserPermission.ManageReporting,
+                UserPermission.ApproveReporting, UserPermission.DeliverReporting, UserPermission.AdminMaintenance);
+
+        group.MapGet("/{runId}/review/{reviewId}", (string runId, string reviewId, HttpContext context) =>
+                ExecuteGovernanceAsync(context, runId,
+                    (coordinator, caller, id, ct) =>
+                    {
+                        var service = context.RequestServices.GetService<ReportingRunReviewService>()
+                            ?? throw new IOException("Report review evidence service is unavailable.");
+                        return service.ReadAsync(coordinator, id, reviewId, caller, ct);
+                    },
+                    static (review, _) => review, StatusCodes.Status200OK, ReportingRunReviewJsonContext.Default.Options))
+            .WithName("GetRetainedGovernedReportingRunReview")
+            .RequireAnyPermission(UserPermission.ViewReporting, UserPermission.ManageReporting,
+                UserPermission.ApproveReporting, UserPermission.DeliverReporting, UserPermission.AdminMaintenance);
+
         group.MapGet("/{runId}/amounts", (string runId, HttpContext context) =>
                 ListGovernedReportingAmountsAsync(runId, context, jsonOptions))
             .WithName("ListGovernedReportingAmounts")
@@ -140,6 +166,24 @@ public static partial class FundStructureEndpoints
                 UserPermission.ApproveReporting,
                 UserPermission.DeliverReporting,
                 UserPermission.AdminMaintenance);
+
+        group.MapPost("/{runId}/verify-package", (string runId, HttpContext context) =>
+                ExecuteGovernanceAsync(context, runId,
+                    static (coordinator, caller, id, ct) => coordinator.VerifyReleasedPackageAsync(id, caller, ct),
+                    static (verification, _) => verification,
+                    StatusCodes.Status200OK,
+                    ReportingPackageVerificationJsonContext.Default.Options))
+            .WithName("VerifyReleasedReportingPackage")
+            .WithDescription("Checks the released revision against its receipt, retained manifest and audited artifact bytes. Stops at the first failure. Returns no content and grants no usage rights.")
+            .Produces<ReportingPackageVerification>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireAnyPermission(UserPermission.DeliverReporting, UserPermission.AdminMaintenance)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         group.MapPost("/{runId}/govern", (
                 string runId,
@@ -477,8 +521,19 @@ public static partial class FundStructureEndpoints
             ? ExecuteGovernanceAsync(
                 context,
                 runId,
-                (coordinator, caller, id, ct) =>
-                    coordinator.ApproveAsync(id, request.ExpectedVersion, request.DecisionNote.Trim(), caller, ct),
+                async (coordinator, caller, id, ct) =>
+                {
+                    var note = request.DecisionNote.Trim();
+                    if (!string.IsNullOrWhiteSpace(request.ReviewEvidenceId))
+                    {
+                        var service = context.RequestServices.GetService<ReportingRunReviewService>()
+                            ?? throw new IOException("Report review evidence service is unavailable.");
+                        var evidence = await service.VerifyAndRetainAsync(coordinator, id, request.ExpectedVersion,
+                            request.ReviewEvidenceId, caller, ct).ConfigureAwait(false);
+                        note = $"{note}\n{evidence}";
+                    }
+                    return await coordinator.ApproveAsync(id, request.ExpectedVersion, note, caller, ct).ConfigureAwait(false);
+                },
                 ReportingGovernanceApiProjector.ProjectRun,
                 StatusCodes.Status200OK,
                 jsonOptions)
@@ -632,7 +687,7 @@ public static partial class FundStructureEndpoints
         }
     }
 
-    private static bool TryResolveReportingGovernanceCaller(
+    internal static bool TryResolveReportingGovernanceCaller(
         HttpContext context,
         out ReportingGovernanceCallerContext? caller,
         out IResult? error)

@@ -1,5 +1,6 @@
 using System;
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
 
@@ -14,5 +15,5 @@ public sealed class LogEntryModel
     public string Category { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
     public SolidColorBrush LevelBackground { get; set; } = new(Colors.Transparent);
-    public SolidColorBrush LevelForeground { get; set; } = new(Colors.Gray);
+    public SolidColorBrush LevelForeground { get; set; } = BrushRegistry.MutedText;
 }

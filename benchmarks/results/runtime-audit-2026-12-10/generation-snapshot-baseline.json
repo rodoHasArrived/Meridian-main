@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "generation_module": {
+    "path": "/tmp/meridian-runtime-evidence/run-maintained-generation-baseline.py",
+    "sha256": "a126e14ef1c7ccad966ac17053d57c0aee654e7dc69d96c124c1fb822bb83d82"
+  },
+  "generated_output_policy_module": {
+    "path": "/workspace/scratch/6fd0bfc0571b/Meridian-runtime-review/build/scripts/generated_output_policy.py",
+    "sha256": "8a610035953c15d18185f41d3b9879f371b34a6ea56de476386f0bbf26874b2f"
+  },
+  "snapshot_supports_prior": false,
+  "environment": {
+    "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "logical_cpu_count": 9,
+    "git": "git version 2.56.1"
+  },
+  "workload": {
+    "files": 96,
+    "bytes_per_file": 524288,
+    "fixture_bytes": 50331648,
+    "retained_snapshots": 4,
+    "serial_repetitions": 5,
+    "file_state": "unchanged; warm from fixture setup and earlier reads",
+    "git_visibility": "tracked in an isolated temporary index; no commit or remote",
+    "git_isolation": "repository overrides and user/system configuration suppressed within fixture scope",
+    "setup_and_verification_measured": false,
+    "gc": "full collection before each repetition, outside measurement",
+    "allocation_scope": "Python tracemalloc current/peak, not process RSS or cumulative allocations",
+    "read_instrumentation": "Path.read_bytes delegates real reads during snapshot calls only",
+    "generation_steps_executed": false
+  },
+  "samples": [
+    {
+      "elapsed_seconds": 0.7184000940033002,
+      "tracemalloc_current_bytes": 201381712,
+      "tracemalloc_peak_bytes": 201388944,
+      "read_calls": 384,
+      "read_bytes": 201326592,
+      "verified": true,
+      "entries_per_snapshot": [
+        96,
+        96,
+        96,
+        96
+      ],
+      "payload_bytes_per_snapshot": [
+        50331648,
+        50331648,
+        50331648,
+        50331648
+      ],
+      "unique_payload_objects": 384,
+      "unique_snapshot_maps": 4
+    },
+    {
+      "elapsed_seconds": 0.22980413000186672,
+      "tracemalloc_current_bytes": 201381712,
+      "tracemalloc_peak_bytes": 201388832,
+      "read_calls": 384,
+      "read_bytes": 201326592,
+      "verified": true,
+      "entries_per_snapshot": [
+        96,
+        96,
+        96,
+        96
+      ],
+      "payload_bytes_per_snapshot": [
+        50331648,
+        50331648,
+        50331648,
+        50331648
+      ],
+      "unique_payload_objects": 384,
+      "unique_snapshot_maps": 4
+    },
+    {
+      "elapsed_seconds": 0.23329814300086582,
+      "tracemalloc_current_bytes": 201381712,
+      "tracemalloc_peak_bytes": 201388728,
+      "read_calls": 384,
+      "read_bytes": 201326592,
+      "verified": true,
+      "entries_per_snapshot": [
+        96,
+        96,
+        96,
+        96
+      ],
+      "payload_bytes_per_snapshot": [
+        50331648,
+        50331648,
+        50331648,
+        50331648
+      ],
+      "unique_payload_objects": 384,
+      "unique_snapshot_maps": 4
+    },
+    {
+      "elapsed_seconds": 0.21497735300363274,
+      "tracemalloc_current_bytes": 201381712,
+      "tracemalloc_peak_bytes": 201388696,
+      "read_calls": 384,
+      "read_bytes": 201326592,
+      "verified": true,
+      "entries_per_snapshot": [
+        96,
+        96,
+        96,
+        96
+      ],
+      "payload_bytes_per_snapshot": [
+        50331648,
+        50331648,
+        50331648,
+        50331648
+      ],
+      "unique_payload_objects": 384,
+      "unique_snapshot_maps": 4
+    },
+    {
+      "elapsed_seconds": 0.20161114799702773,
+      "tracemalloc_current_bytes": 201381712,
+      "tracemalloc_peak_bytes": 201388696,
+      "read_calls": 384,
+      "read_bytes": 201326592,
+      "verified": true,
+      "entries_per_snapshot": [
+        96,
+        96,
+        96,
+        96
+      ],
+      "payload_bytes_per_snapshot": [
+        50331648,
+        50331648,
+        50331648,
+        50331648
+      ],
+      "unique_payload_objects": 384,
+      "unique_snapshot_maps": 4
+    }
+  ],
+  "summary": {
+    "elapsed_seconds": {
+      "minimum": 0.20161114799702773,
+      "median": 0.22980413000186672,
+      "maximum": 0.7184000940033002,
+      "sample_standard_deviation": 0.22328238263316283
+    },
+    "tracemalloc_current_bytes": {
+      "minimum": 201381712,
+      "median": 201381712,
+      "maximum": 201381712,
+      "sample_standard_deviation": 0.0
+    },
+    "tracemalloc_peak_bytes": {
+      "minimum": 201388696,
+      "median": 201388728,
+      "maximum": 201388944,
+      "sample_standard_deviation": 107.71815074535954
+    },
+    "read_calls": {
+      "minimum": 384,
+      "median": 384,
+      "maximum": 384,
+      "sample_standard_deviation": 0.0
+    },
+    "read_bytes": {
+      "minimum": 201326592,
+      "median": 201326592,
+      "maximum": 201326592,
+      "sample_standard_deviation": 0.0
+    },
+    "unique_payload_objects": {
+      "minimum": 384,
+      "median": 384,
+      "maximum": 384,
+      "sample_standard_deviation": 0.0
+    }
+  }
+}

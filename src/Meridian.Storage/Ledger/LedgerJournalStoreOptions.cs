@@ -9,6 +9,9 @@ public sealed class LedgerJournalStoreOptions
     /// <summary>Database schema that owns the ledger tables.</summary>
     public string SchemaName { get; set; } = "ledger";
 
+    /// <summary>Same-database banking authority required for atomic capital-call funding.</summary>
+    public string PrivateCapitalBankingSchema { get; set; } = "banking";
+
     /// <summary>
     /// Enables explicit row locking when period records are updated.
     /// Serializable transactions still protect writes; this flag controls whether the store also
@@ -28,4 +31,29 @@ public sealed class LedgerJournalStoreOptions
     /// caller. The store compares it while holding the same transaction/row lock as the append.
     /// </summary>
     public bool RequireExpectedVersion { get; set; }
+
+    /// <summary>
+    /// How much of the audit chain a posting checks before it commits. Changing it from
+    /// <see cref="LedgerPostingAuditCheck.WholeLedger"/> requires something that runs full checks.
+    /// </summary>
+    public LedgerPostingAuditCheck PostingAuditCheck { get; set; } = LedgerPostingAuditCheck.WholeLedger;
+
+    /// <summary>
+    /// Chart-of-accounts check on every append. Report (the default) logs lines no chart vouches
+    /// for and accepts the journal; Enforce refuses it. Set from MERIDIAN_LEDGER_CHART_ENFORCEMENT.
+    /// </summary>
+    public LedgerChartEnforcementMode ChartEnforcement { get; set; } = LedgerChartEnforcementMode.Report;
+}
+
+/// <summary>How much of the ledger audit chain a posting checks before it commits.</summary>
+public enum LedgerPostingAuditCheck
+{
+    /// <summary>Every retained event and fact. The cost grows with the ledger.</summary>
+    WholeLedger,
+
+    /// <summary>
+    /// The newest link, and that the latest full check did not fail. A change made directly in the
+    /// database to anything older is found by the next full check, not by the next posting.
+    /// </summary>
+    NewestLink
 }

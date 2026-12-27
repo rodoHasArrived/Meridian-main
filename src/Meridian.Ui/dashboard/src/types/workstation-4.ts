@@ -1,111 +1,13 @@
+import type { ExportUsageRightsAssessment } from "./export-usage-rights";
+import type { FinancingBorrowFeeCheck, FinancingEventEvidence, MarginBorrowFinancing } from "./margin-borrow";
 import type {
-  EvidenceVaultIdentity,
   FinancialRecordExplorerDto,
   ManualJournalEntryWorkbench,
   MetricSnapshot,
   OperationsActionOrigin,
   ReconciliationBreakQueueItem,
-  StatementColumnMapping,
-  StatementImportIssue,
-  StatementRecordPreview,
 } from "../types";
-
-export interface StatementKindSummary {
-  kind: string;
-  recordCount: number;
-  sampleRecords: StatementRecordPreview[];
-}
-
-export interface StatementProfileSuggestion {
-  profileId: string;
-  displayName: string;
-  score: number;
-}
-
-export interface StatementImportPreview {
-  connectorId: string;
-  connectorDisplayName: string;
-  profileId: string | null;
-  fileName: string;
-  fileSizeBytes: number;
-  detectedColumns: string[];
-  columnMappings: StatementColumnMapping[];
-  recordCount: number;
-  kindSummaries: StatementKindSummary[];
-  issues: StatementImportIssue[];
-  profileSuggestions: StatementProfileSuggestion[];
-  status: "ReadyToImport" | "NeedsAttention" | string;
-  nextAction: string;
-  accountSnapshots?: StatementAccountSnapshotPreview[];
-  activitySubtypeSummaries?: StatementActivitySubtypeSummary[];
-  activityCompleteness?: StatementActivityCompleteness[];
-  taxLotCount?: number;
-  borrowPositionCount?: number;
-}
-
-export interface StatementAccountSnapshotPreview {
-  providerId: string;
-  accountId: string;
-  asOf: string;
-  currency: string;
-  status: string;
-  marginRegime: string;
-  cash: number;
-  equity: number;
-  buyingPower: number;
-  initialMargin: number | null;
-  maintenanceMargin: number | null;
-  excessLiquidity: number | null;
-  marginLoan: number | null;
-  multiplier: number | null;
-  tradingBlocked: boolean;
-  transfersBlocked: boolean;
-  accountBlocked: boolean;
-  shortingEnabled: boolean;
-  optionsApprovedLevel: number | null;
-  optionsTradingLevel: number | null;
-  restrictions: string[];
-}
-
-export interface StatementActivitySubtypeSummary {
-  category: string;
-  subtype: string;
-  recordCount: number;
-}
-
-export interface StatementActivityCompleteness {
-  lastEventId: string | null;
-  highWatermark: string | null;
-  pageCount: number;
-  sourceRecordCount: number;
-  isComplete: boolean;
-}
-
-export interface StatementImportCommitResult {
-  runId: string;
-  duplicate: boolean;
-  recordCount: number;
-  kindSummaries: StatementKindSummary[];
-  breakCount: number;
-  caseCount: number;
-  retainedSourcePath: string;
-  retainedCanonicalPath: string;
-  status: string;
-  nextAction: string;
-  evidenceVaultIdentity?: EvidenceVaultIdentity | null;
-  evidenceWorkbenchRoute?: string | null;
-  reconciliationRoute?: string | null;
-  breakIds?: string[];
-  caseIds?: string[];
-  reconciliationCaseRoutes?: string[];
-  reconciliationCaseLinks?: StatementImportReconciliationCaseLink[];
-  nextActions?: string[];
-  retainedCanonicalEvidencePath?: string | null;
-  statementReconciliationReportWorkflowId?: string | null;
-  statementReconciliationReportStatusRoute?: string | null;
-  operationsWorkflowId?: string | null;
-  accountingScope?: StatementReconciliationAccountingScope | null;
-}
+import type { TreasuryCashPosition } from "./treasury-cash";
 
 export interface MarginPositionContribution {
   symbol: string;
@@ -152,12 +54,28 @@ export interface MarginControlAccount {
   certifiedBy?: string | null;
   certifiedAtUtc?: string | null;
   certificationNote?: string | null;
+  borrowFinancing?: MarginBorrowFinancing | null;
+  /** The server's certification decision for this exact snapshot; absent from servers that predate it. */
+  certificationReadiness?: MarginCertificationReadiness | null;
+}
+
+/**
+ * Whether the server would accept an end-of-day certification of this snapshot now, computed by the
+ * same rule the certification command enforces. A preview only: the command re-checks it.
+ */
+export interface MarginCertificationReadiness {
+  canCertify: boolean;
+  /** Ready, AlreadyCertified, IntradayProvisional, StaleEvidence, IncompleteActivity or CriticalProviderCondition. */
+  code: string;
+  reason: string;
+  nextStep: string;
 }
 
 export interface MarginControlPrimeSummary {
   providerId: string;
+  currency: string | null;
   accountCount: number;
-  totalEquity: number;
+  totalEquity: number | null;
   providerMaintenanceMargin: number | null;
   providerExcessLiquidity: number | null;
   criticalAccountCount: number;
@@ -181,6 +99,76 @@ export interface MarginControlCenter {
   accountCount: number;
   provisionalAccountCount: number;
   endOfDayCertificationCandidateCount: number;
+  /** EOD snapshots the server would accept for certification now; absent from servers that predate readiness. */
+  certificationReadyAccountCount?: number;
+  authorityNote: string;
+  nextAction: string;
+}
+
+/** Provider-reported financing events for one account in one currency. `null` means none was reported, not zero. */
+export interface FinancingCostCurrency {
+  evidence?: FinancingEventEvidence | null;
+  currency: string | null;
+  marginInterest: number | null;
+  borrowFees: number | null;
+  creditInterest: number | null;
+  borrowRebates: number | null;
+  chargedNet: number | null;
+  chargedEventCount: number;
+  accruedNotCharged: number | null;
+  accruedEventCount: number;
+  unclassifiedBasis: number | null;
+  unclassifiedEventCount: number;
+  firstEventDate: string | null;
+  lastEventDate: string | null;
+}
+
+export interface FinancingBorrowPosition {
+  symbol: string;
+  quantity: number;
+  status: string;
+  currency: string | null;
+  borrowRate: number | null;
+  dailyCost: number | null;
+  collateral: number | null;
+  recallDate: string | null;
+}
+
+export interface FinancingCostAccount {
+  providerId: string;
+  accountId: string;
+  fundAccountId: string | null;
+  principalAsOf: string | null;
+  principalCurrency: string | null;
+  reportedMarginLoan: number | null;
+  activityComplete: boolean | null;
+  currencies: FinancingCostCurrency[];
+  borrowPositions: FinancingBorrowPosition[];
+  evidencePaths: string[];
+  notes: string[];
+  borrowFeeChecks?: FinancingBorrowFeeCheck[] | null;
+}
+
+export interface FinancingCostCurrencyTotal {
+  currency: string | null;
+  accountCount: number;
+  marginInterest: number | null;
+  borrowFees: number | null;
+  creditInterest: number | null;
+  borrowRebates: number | null;
+  chargedNet: number | null;
+}
+
+export interface FinancingCostCenter {
+  generatedAtUtc: string;
+  fromDate: string | null;
+  toDate: string | null;
+  accounts: FinancingCostAccount[];
+  currencyTotals: FinancingCostCurrencyTotal[];
+  accountCount: number;
+  evidenceFileCount: number;
+  duplicateEventsSuppressed: number;
+  unattributedEventCount: number;
   authorityNote: string;
   nextAction: string;
 }
@@ -197,84 +185,6 @@ export interface MarginCertificationResult extends MarginCertificationRequest {
   certifiedBy: string;
   certifiedAtUtc: string;
   status: string;
-}
-
-export interface StatementImportReconciliationCaseLink {
-  caseId: string;
-  breakId?: string | null;
-  route: string;
-  label: string;
-  status: string;
-  priority: string;
-  reason: string;
-  suggestedNextAction: string;
-}
-
-export interface StatementFetchSchedule {
-  scheduleId: string;
-  connectorId: string;
-  externalAccountId: string;
-  fundAccountId: string;
-  sourceInstitution: string;
-  mappingProfileId: string | null;
-  toleranceProfileId: string;
-  cadenceHours: number;
-  enabled: boolean;
-  lastRunAtUtc: string | null;
-  lastRunStatus: string | null;
-  nextDueAtUtc: string | null;
-  sourceKind: StatementImportSourceKind;
-  periodStart: string | null;
-  periodEnd: string | null;
-  accountingScope: StatementReconciliationAccountingScope | null;
-}
-
-export interface StatementReconciliationAccountingScope {
-  fundProfileId: string;
-  ledgerBookId: string;
-  accountingPeriodId: string;
-  asOfDate: string;
-}
-
-export type StatementImportSourceKind = "broker" | "custodian";
-export type StatementFetchDatasets = "activity" | "positions" | "all";
-
-export interface StatementImportPreviewRequest {
-  file: File;
-  connectorId?: string | null;
-  mappingProfileId?: string | null;
-  externalAccountId: string;
-  sourceKind: StatementImportSourceKind;
-  sourceInstitution: string;
-  fundAccountId: string;
-  periodStart: string;
-  periodEnd: string;
-}
-
-export interface StatementFetchPreviewRequest {
-  connectorId: string;
-  externalAccountId: string;
-  fundAccountId: string;
-  sourceInstitution: string;
-  sourceKind: StatementImportSourceKind;
-  since?: string | null;
-  mappingProfileId?: string | null;
-  datasets?: StatementFetchDatasets | null;
-}
-
-export interface StatementFetchScheduleUpsertRequest {
-  scheduleId?: string | null;
-  connectorId: string;
-  externalAccountId: string;
-  fundAccountId: string;
-  sourceInstitution: string;
-  mappingProfileId?: string | null;
-  toleranceProfileId?: string | null;
-  cadenceHours: number;
-  enabled: boolean;
-  sourceKind?: StatementImportSourceKind | null;
-  periodStart: string;
-  periodEnd: string;
 }
 
 export interface AccountingReconciliationRecord {
@@ -294,7 +204,8 @@ export interface AccountingCashFlowSummary {
   totalCash: number;
   totalLedgerCash: number;
   netVariance: number;
-  totalFinancing: number;
+  /** Null when any contributing run's financing coverage is unavailable. */
+  totalFinancing: number | null;
   runsWithCashSignals: number;
   runsWithCashVariance: number;
   tone: "default" | "success" | "warning" | "danger";
@@ -347,13 +258,18 @@ export interface PortfolioReportingCut {
   unrealizedPnl: number;
   totalPnl: number;
   shadowNav: number;
-  shadowNavVariance: number;
+  /** Null when no comparison NAV was retained: unavailable, never a reconciled zero. */
+  shadowNavVariance: number | null;
   sourceCount: number;
   tags: string[];
   asOf: string;
   evidenceRoute: string | null;
   shadowNavNote: string | null;
   versionStamp: string | null;
+  /** Externally reported account cash behind the cut, by currency. `totalCash` counts the cut currency only. */
+  cashPositions?: TreasuryCashPosition[] | null;
+  /** What `totalCash` leaves out, or null when it is complete. */
+  cashBasisNote?: string | null;
 }
 
 export interface PortfolioReportingLiveViewFreshnessPolicy {
@@ -441,11 +357,28 @@ export interface PortfolioReportingAnalyticsRow {
   versionStamp: string | null;
 }
 
+/** Strategy-run money beside a consolidation row. It is never part of the row's fund-account figures. */
+export interface CrossFundStrategyRunFigures {
+  runCount: number;
+  cash: number;
+  grossExposure: number;
+  netExposure: number;
+  longMarketValue: number;
+  shortMarketValue: number;
+  totalPnl: number;
+  shadowNav: number;
+}
+
+/**
+ * Cash, exposure, settlement and shadow NAV cover fund accounts only when the host reports
+ * `strategyRuns`. `totalPnl` always comes from strategy runs.
+ */
 export interface CrossFundReportingConsolidation {
   consolidationId: string;
   label: string;
   scope: CrossFundReportingConsolidationScope;
   currency: string;
+  /** Whether the fund-account figures can be read. False for a row with strategy runs only. */
   isReady: boolean;
   fundCount: number;
   entityCount: number;
@@ -459,13 +392,16 @@ export interface CrossFundReportingConsolidation {
   pendingSettlement: number;
   totalPnl: number;
   shadowNav: number;
-  shadowNavVariance: number;
+  /** Null when no comparison NAV was retained: unavailable, never a reconciled zero. */
+  shadowNavVariance: number | null;
   sourceCount: number;
   asOf: string;
   route: string;
   readinessSummary: string;
   tags: string[];
   versionStamp: string | null;
+  /** Null when the row has no strategy run. Absent from hosts that still add runs into the row's figures. */
+  strategyRuns?: CrossFundStrategyRunFigures | null;
 }
 
 export interface ReportingTemplateMetadata {
@@ -654,7 +590,7 @@ export interface ReportWriterChartDefinition {
 export interface ReportWriterChartSeries {
   key: string;
   label: string;
-  values: number[];
+  values: (number | null)[];
 }
 
 export interface ReportWriterChartRender {
@@ -1420,6 +1356,20 @@ export interface ReportingScheduleRecord {
   releaseDeliveryHandoffs?: ReportingScheduledReleaseHandoff[] | null;
   accessPolicySnapshotHash?: string | null;
   deliveryTargetsSnapshotHash?: string | null;
+  /** IANA time zone the cron expression is evaluated in. Absent or null means UTC. */
+  timeZoneId?: string | null;
+  /** When set, the schedule advances by accounting period instead of by cron. */
+  periodCadence?: ReportingSchedulePeriodCadence | null;
+  /** Set while a calendar-fallback close awaits re-resolution from the ledger at its next run. */
+  unresolvedPeriodCloseAfter?: string | null;
+}
+
+export type ReportingSchedulePeriodFrequency = "Monthly" | "Quarterly" | "Annually" | "Weekly" | "Daily";
+
+export interface ReportingSchedulePeriodCadence {
+  frequency: ReportingSchedulePeriodFrequency;
+  /** Days between the period end (the as-of date) and the due date. */
+  dueDaysAfterPeriodEnd: number;
 }
 
 export interface ReportingScheduleUpsertRequest {
@@ -1439,6 +1389,10 @@ export interface ReportingScheduleUpsertRequest {
   brandingThemeOverride?: ReportBrandingTheme | null;
   template?: VersionedReportTemplateId | null;
   runParameters?: ReportingRunParameters | null;
+  /** IANA time zone. Null keeps the retained zone on update; send "UTC" to reset to UTC. */
+  timeZoneId?: string | null;
+  /** Replaced on every upsert: null returns the schedule to plain cron advancement. */
+  periodCadence?: ReportingSchedulePeriodCadence | null;
 }
 
 export interface ReportingScheduleRunResult {
@@ -1763,6 +1717,8 @@ export interface AccountingReportingSummary {
   reportLineProvenanceExplorer?: FinancialRecordExplorerDto | null;
   accessAudit?: ReportingAccessAuditSummary | null;
   deploymentCapability?: ReportingDeploymentCapability | null;
+  /** Set when the server's record cap left older report packs out of this payload. */
+  recordLimitWarning?: string | null;
 }
 
 export type GovernanceCashFlowSummary = AccountingCashFlowSummary;
@@ -1773,6 +1729,17 @@ export interface AccountingWorkspaceResponse {
   metrics: MetricSnapshot[];
   reconciliationQueue: AccountingReconciliationRecord[];
   breakQueue: ReconciliationBreakQueueItem[];
+  /**
+   * `WorkstationAccountingWorkspaceSummary`. `openBreaks` is counted by the server over the whole
+   * queue, including when `breakQueue` is withheld from a caller who may not read case details.
+   */
+  workspace?: {
+    totalRuns: number;
+    reconciledRuns: number;
+    ledgerReadyRuns: number;
+    openBreaks: number;
+    securityIssues: number;
+  } | null;
   cashFlow: AccountingCashFlowSummary;
   reporting: AccountingReportingSummary;
   manualJournalWorkbench?: ManualJournalEntryWorkbench | null;
@@ -1808,6 +1775,8 @@ export interface ExportAnalysisResult {
   warnings: string[] | null;
   files: ExportAnalysisFile[];
   timestamp: string;
+  /** Provider usage-rights assessment the export was judged under; absent from older hosts. */
+  usageRights?: ExportUsageRightsAssessment | null;
 }
 
 export interface ExportAnalysisFile {
@@ -1829,11 +1798,16 @@ export type ReconciliationBreakMeasureKind = "Value" | "Quantity" | "CostBasis";
 export type ReconciliationBreakDisposition = "Resolved" | "Waived" | "Superseded";
 
 export interface ReconciliationBreakMeasure {
+  comparisonBasis?: string | null;
   kind: ReconciliationBreakMeasureKind;
   expected: number | null;
   actual: number | null;
   variance: number | null;
   tolerance: number | null;
+  expectedExact?: string | null;
+  actualExact?: string | null;
+  varianceExact?: string | null;
+  toleranceExact?: string | null;
   unit: string;
   unavailableReason?: string | null;
 }

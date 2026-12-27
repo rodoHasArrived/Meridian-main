@@ -242,4 +242,36 @@ public class TechnicalIndicatorServiceTests
             basePrice = close;
         }
     }
+
+    [Fact]
+    public void ProviderSession_RetainsDecimalVolumeAcrossUtcMidnight_WithoutStaleMidpointOrQuoteBasedClose()
+    {
+        using var service = new TechnicalIndicatorService(new IndicatorConfiguration
+        {
+            EnabledIndicators = [IndicatorType.SMA],
+            SmaPeriods = [2]
+        });
+        var open = new DateTimeOffset(2026, 12, 7, 2, 30, 0, TimeSpan.Zero);
+        var late = open.AddHours(22);
+        var session = new DateOnly(2026, 12, 7);
+        service.ProcessTrade(CreateTrade("PREF", 20m, 100, open.AddDays(-4)));
+        service.ProcessTrade(CreateTrade("PREF", 22m, 100, open.AddDays(-3)));
+        service.ProcessTrade(CreateTrade("PREF", 24m, 1, open) with { SequenceSessionDate = session, ExactSize = .5m });
+        var current = service.ProcessTrade(CreateTrade("PREF", 25m, 1, late) with
+        { Origin = new("stocks:live", session, "1", "A"), ExactSize = 1.25m });
+        current!.Indicators["DayVolume"].Should().Be(1.75m);
+
+        var quote = new MarketQuoteUpdate(late.AddSeconds(1), "PREF", 25m, 100, 27m, 200, 1);
+        var priced = service.ProcessQuote(quote)!;
+        priced.Indicators["LastPrice"].Should().Be(26m);
+        priced.Indicators["SMA_2"].Should().Be(23.50m);
+        var withdrawal = quote with { SequenceNumber = 2, AskPrice = 0m, AskSize = 0 };
+        service.ProcessQuote(withdrawal)!.Indicators["LastPrice"].Should().Be(25m);
+        service.ProcessQuote(quote)!.Indicators["LastPrice"].Should().Be(25m);
+
+        var next = service.ProcessTrade(CreateTrade("PREF", 27m, 1, open.AddDays(1)) with
+        { SequenceSessionDate = session.AddDays(1), ExactSize = .75m });
+        next!.Indicators["DayVolume"].Should().Be(.75m);
+        next.Indicators["SMA_2"].Should().Be(26m);
+    }
 }

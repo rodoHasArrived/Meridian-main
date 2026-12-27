@@ -65,19 +65,41 @@ public sealed record SecurityMasterConflict(
 
     /// <summary>When the conflict was resolved; set atomically when the conflict resolves.</summary>
     public DateTimeOffset? ResolvedAt { get; init; }
+
+    /// <summary>The source the conflict-authority policy selected when the conflict closed.</summary>
+    public string? PolicyWinnerSource { get; init; }
+
+    /// <summary>The policy ladder rule that selected <see cref="PolicyWinnerSource"/>.</summary>
+    public string? PolicyRule { get; init; }
+
+    /// <summary>
+    /// Whether the operator's chosen source differs from <see cref="PolicyWinnerSource"/>. Null for
+    /// dismissals (which choose no winner) and for conflicts closed before the decision was recorded.
+    /// </summary>
+    public bool? IsPolicyDeviation { get; init; }
 }
 
 /// <summary>
 /// Request to resolve or dismiss a golden record conflict. <see cref="ChosenWinnerSource"/> records
 /// the operator-selected winning source so the resolution and its winner are captured atomically
-/// with the conflict's open→resolved transition.
+/// with the conflict's open→resolved transition. A dismissal records no winner: it asserts the
+/// candidates are equivalent, so <see cref="ChosenWinnerSource"/> only names the acknowledged
+/// candidate the persisted value is checked against. The policy fields are recorded with the close
+/// so an auditor can query deviations from the database alone.
 /// </summary>
 public sealed record ResolveConflictRequest(
     Guid ConflictId,
     string Resolution,
     string ResolvedBy,
     string? Reason = null,
-    string? ChosenWinnerSource = null);
+    string? ChosenWinnerSource = null,
+    string? PolicyWinnerSource = null,
+    string? PolicyRule = null,
+    bool? IsPolicyDeviation = null)
+{
+    /// <summary>Whether this request dismisses rather than resolves.</summary>
+    public bool IsDismissal => "Dismiss".Equals(Resolution, StringComparison.OrdinalIgnoreCase);
+}
 
 public sealed record SecurityProjectionRecord(
     Guid SecurityId,
@@ -141,6 +163,8 @@ public sealed record TradingParametersDto(
     public bool? IsShortable { get; init; }
     public bool? IsEasyToBorrow { get; init; }
     public bool? IsFractionable { get; init; }
+    /// <summary>Shares per quoted round lot. Never an order quantity constraint.</summary>
+    public int? RoundLotSize { get; init; }
     public decimal? MinimumOrderSize { get; init; }
     public decimal? MinimumTradeIncrement { get; init; }
     public decimal? PriceIncrement { get; init; }
@@ -184,7 +208,19 @@ public sealed record CorporateActionDto(
     Guid? SupersedesCorpActId = null,
     decimal? RedemptionPricePercentOfPar = null,
     JsonElement? Payload = null,
-    int PayloadSchemaVersion = CorporateActionPayloads.CurrentSchemaVersion);
+    int PayloadSchemaVersion = CorporateActionPayloads.CurrentSchemaVersion)
+{
+    /// <summary>Store-assigned revision timestamp. Absent when the source cannot establish record time.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? RecordedAtUtc { get; init; }
+
+    /// <summary>
+    /// Non-economic provider evidence persisted in the source proposal's existing JSON document.
+    /// Omitted on historical records to preserve their serialized representation.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CorporateActionRetainedSourceEvidenceDto? SourceEvidence { get; init; }
+}
 
 /// <summary>
 /// Preferred-equity-specific terms returned by the preferred-terms query.
@@ -202,7 +238,14 @@ public sealed record PreferredEquityTermsDto(
     decimal? AdditionalDividendThreshold,
     string? LiquidationPreferenceKind,
     decimal? LiquidationPreferenceMultiple,
-    long Version);
+    long Version)
+{
+    /// <summary>How the dividend rate is set (<c>Fixed</c>/<c>Floating</c>); null when unknown.</summary>
+    public string? DividendCalculation { get; init; }
+
+    /// <summary>Whether missed dividends accumulate (<c>Cumulative</c>/<c>NonCumulative</c>); null when unknown.</summary>
+    public string? DividendAccumulation { get; init; }
+}
 
 /// <summary>
 /// Convertible-equity-specific terms returned by the convertible-equity-terms query.

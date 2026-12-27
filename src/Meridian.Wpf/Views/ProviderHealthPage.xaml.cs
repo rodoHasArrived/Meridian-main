@@ -19,12 +19,13 @@ public partial class ProviderHealthPage : Page
         WpfServices.StatusService statusService,
         WpfServices.ConnectionService connectionService,
         WpfServices.LoggingService loggingService,
-        WpfServices.NotificationService notificationService)
+        WpfServices.NotificationService notificationService,
+        WpfServices.IWorkstationFinancialSyncApiClient? financialSync = null)
     {
         InitializeComponent();
 
         _viewModel = new ProviderHealthViewModel(
-            statusService, connectionService, loggingService, notificationService);
+            statusService, connectionService, loggingService, notificationService, financialSync);
         DataContext = _viewModel;
 
         Unloaded += OnPageUnloaded;
@@ -52,9 +53,6 @@ public partial class ProviderHealthPage : Page
     private void OnPageUnloaded(object sender, RoutedEventArgs e) =>
         _viewModel.Deactivate();
 
-    private async void Refresh_Click(object sender, RoutedEventArgs e) =>
-        await _viewModel.RefreshAsync();
-
     private void AddProvider_Click(object sender, RoutedEventArgs e) =>
         _viewModel.OpenAddProviderWizard();
 
@@ -64,10 +62,16 @@ public partial class ProviderHealthPage : Page
     private void RunDiagnostics_Click(object sender, RoutedEventArgs e) =>
         _viewModel.RunSelectedProviderDiagnostics();
 
-    private async void OnProviderManagementCommandInvoked(object sender, WorkstationCommandInvokedEventArgs e) =>
-        await _viewModel.ExecuteProviderManagementCommandAsync(e.Command.Id);
+    private async void OnProviderManagementCommandInvoked(object sender, WorkstationCommandInvokedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => ProviderManagementCommandInvokedCoreAsync(sender, e), nameof(OnProviderManagementCommandInvoked)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task ProviderManagementCommandInvokedCoreAsync(object sender, WorkstationCommandInvokedEventArgs e)
+        => await _viewModel.ExecuteProviderManagementCommandAsync(e.Command.Id);
 
     private async void ProviderAction_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => ProviderAction_ClickCoreAsync(sender, e), nameof(ProviderAction_Click)).ConfigureAwait(true);
+
+    private async System.Threading.Tasks.Task ProviderAction_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is string providerId)
             await _viewModel.ToggleProviderConnectionAsync(providerId);

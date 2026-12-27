@@ -14,14 +14,14 @@ public static class AutomatedJournalDraftProjector
         ArgumentNullException.ThrowIfNull(journalEvent);
         ValidateAmount(journalEvent.Amount);
 
-        var symbol = NormalizeSymbol(journalEvent.Symbol);
+        var symbol = LedgerSecurityKey.NormalizeSymbol(journalEvent.Symbol);
         var financialAccountId = NormalizeOptional(journalEvent.FinancialAccountId);
         var description = string.IsNullOrWhiteSpace(journalEvent.Description)
             ? DefaultDescription(journalEvent.Kind, symbol)
             : journalEvent.Description.Trim();
         // Automated economic events (dividends, fees, ...) are scoped by financial account on the
         // ledger account itself, not by a dimensional line scope, so their draft lines carry none.
-        var lines = ProjectLines(journalEvent.Kind, symbol, journalEvent.Amount, financialAccountId)
+        var lines = ProjectLines(journalEvent.Kind, symbol, journalEvent.SecurityId, journalEvent.Amount, financialAccountId)
             .Select(static line => (line.account, line.debit, line.credit, (LedgerLineDimensionSet?)null))
             .ToArray();
         var metadata = new JournalEntryMetadata(
@@ -40,6 +40,7 @@ public static class AutomatedJournalDraftProjector
     private static IReadOnlyList<(LedgerAccount account, decimal debit, decimal credit)> ProjectLines(
         AutomatedJournalEventKind kind,
         string symbol,
+        Guid? securityId,
         decimal amount,
         string? financialAccountId)
     {
@@ -58,7 +59,7 @@ public static class AutomatedJournalDraftProjector
         var corporateActionExpense = string.IsNullOrWhiteSpace(financialAccountId)
             ? LedgerAccounts.CorporateActionExpense
             : LedgerAccounts.CorporateActionExpenseFor(financialAccountId);
-        var dividendReceivable = LedgerAccounts.DividendReceivable(symbol, financialAccountId);
+        var dividendReceivable = LedgerAccounts.DividendReceivable(LedgerSecurityKey.From(securityId, symbol), financialAccountId);
         var accrualScope = financialAccountId ?? symbol;
         var managementFeeExpense = LedgerAccounts.ManagementFeeExpenseFor(accrualScope);
         var managementFeePayable = LedgerAccounts.ManagementFeePayableFor(accrualScope);
@@ -118,6 +119,11 @@ public static class AutomatedJournalDraftProjector
                 (withholdingTaxExpense, amount, 0m),
                 (withholdingTaxPayable, 0m, amount),
             ],
+            AutomatedJournalEventKind.DividendWithholdingSettled =>
+            [
+                (withholdingTaxPayable, amount, 0m),
+                (dividendReceivable, 0m, amount),
+            ],
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported automated journal event kind."),
         };
     }
@@ -142,6 +148,7 @@ public static class AutomatedJournalDraftProjector
             AutomatedJournalEventKind.PerformanceFeeAccrued => $"Performance fee accrued for {symbol}",
             AutomatedJournalEventKind.CommissionAccrued => $"Commission accrued for {symbol}",
             AutomatedJournalEventKind.WithholdingTaxAccrued => $"Withholding tax accrued for {symbol}",
+            AutomatedJournalEventKind.DividendWithholdingSettled => $"Dividend withholding settled at source for {symbol}",
             _ => $"Automated journal event for {symbol}",
         };
 
@@ -149,11 +156,5 @@ public static class AutomatedJournalDraftProjector
     {
         if (amount <= 0m)
             throw new ArgumentOutOfRangeException(nameof(amount), "Automated journal event amount must be positive.");
-    }
-
-    private static string NormalizeSymbol(string symbol)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        return symbol.Trim().ToUpperInvariant();
     }
 }

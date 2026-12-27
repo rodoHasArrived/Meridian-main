@@ -44,7 +44,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
     private static async Task AssertSuccessorRoundTripAsync(bool advanceRefunding)
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: advanceRefunding ? AccountingBasisKindDto.Statutory : AccountingBasisKindDto.Gaap);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding);
         var expected = command.CorporateAction!;
         var result = await fixture.Store.AppendAssetPostingAsync(command);
@@ -111,7 +111,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task AdvanceRefundingOpenLotScenario_AmortizedCurrentBasisIsAllocatedSeparatelyFromAcquisitionBasis()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         await fixture.Store.AppendAssetPostingAsync(fixture.Command());
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         var result = await fixture.Store.AppendAssetPostingAsync(command);
@@ -129,7 +129,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_StaleSourceAndTargetReferences_RefuseWithoutAnyWrite()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         var targetId = command.CorporateAction!.Successors[0].Lot.SecurityId;
         var target = (await fixture.Securities.GetProjectionAsync(targetId))!;
@@ -149,7 +149,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_DifferentSuccessorAccount_RefusesWithoutAnyWrite()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         foreach (var account in new[]
         {
@@ -181,7 +181,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_StaleLotAfterAnotherPosting_RefusesWithoutAnotherJournal()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var winner = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         var stale = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         await fixture.Store.AppendAssetPostingAsync(winner);
@@ -195,7 +195,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_ConcurrentDuplicateCommands_CommitOneBatchAndRetryExactly()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         async Task<AtomicTaxLotJournalResult?> AttemptAsync()
         {
@@ -219,7 +219,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_JournalOnlyAppend_RefusesWithoutAnyWrite()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Gaap);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: false);
         var bypass = () => fixture.Store.AppendAsync(command.Journal);
         await bypass.Should().ThrowAsync<LedgerValidationException>()
@@ -240,7 +240,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_StalePeriodAndTargetPosition_RefuseWithoutAnyWrite()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         var target = command.CorporateAction!.Successors[1].Lot;
         var snapshot = await fixture.Positions.GetSecurityAsync(target.SecurityId);
@@ -260,7 +260,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_FailureOnLastMutation_RollsBackJournalAndEveryLotThenRetrySucceeds()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         await using var connection = new NpgsqlConnection(fixture.Options.ConnectionString);
         await connection.OpenAsync();
@@ -286,7 +286,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_ChangedReplayPayloadAndJournalAllocation_AreRejected()
     {
-        await using var fixture = await AmortFixture.CreateAsync(premium: true);
+        await using var fixture = await AmortFixture.CreateAsync(premium: true, accountingBasis: AccountingBasisKindDto.Statutory);
         var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
         var lines = command.Journal.Entry.Lines.ToArray();
         var first = lines[0];
@@ -364,15 +364,10 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         var origin = await fixture.Positions.GetSecurityAsync(predecessor.SecurityId);
         var sourcePosition = origin.BookPositions.Single();
         var basis = advanceRefunding ? AccountingBasisKindDto.Statutory : AccountingBasisKindDto.Gaap;
+        // A posted book's basis is frozen, so the fixture must be created on the basis this action needs.
         var book = (await fixture.Store.GetLedgerBookAsync(fixture.BookId))!;
-        if (book.AccountingBasis != basis)
-        {
-            await fixture.Store.SaveLedgerBookAsync(book with { AccountingBasis = basis });
-            sourcePosition = await fixture.Positions.UpsertAsync(origin.InstrumentRoles.Single(), sourcePosition with
-            { BookContext = sourcePosition.BookContext with { AccountingBasis = basis }, Version = sourcePosition.Version + 1 },
-                null, sourcePosition.Version, new("independent-controller", "evidence://successor-basis",
-                    "Review action accounting basis", DateTimeOffset.UtcNow));
-        }
+        book.AccountingBasis.Should().Be(basis, "the fixture book is created on the corporate action's basis");
+        sourcePosition.BookContext.AccountingBasis.Should().Be(basis);
         var targets = new List<OpenLotSuccessorTargetDto>();
         foreach (var fraction in advanceRefunding ? new[] { 0.6m, 0.4m } : new[] { 1m })
         {

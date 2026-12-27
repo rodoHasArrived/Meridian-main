@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 export interface ProgressProps extends React.HTMLAttributes<HTMLDivElement> {
   value?: number | null;
   max?: number;
-  /** Overrides the fill color (e.g. a status tone) while keeping the track styling. */
+  /** Replaces the default fill color (e.g. with a status tone). `cn` does not merge, so both must never be set. */
   indicatorClassName?: string;
 }
 
@@ -25,7 +25,7 @@ export const Progress = forwardRef<HTMLDivElement, ProgressProps>(
         {...props}
       >
         <div
-          className={cn("h-full rounded-[2px] bg-primary transition-all duration-300", indicatorClassName)}
+          className={cn("h-full rounded-[2px] transition-all duration-300", indicatorClassName ?? "bg-primary")}
           style={{ width: `${percent}%` }}
         />
       </div>

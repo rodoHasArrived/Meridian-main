@@ -130,13 +130,17 @@ public sealed class EdgarSecurityMasterIngestProvider : IDisposable
             using var response = await client.GetAsync(url, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var body = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
                 _logger.LogWarning("EDGAR request to {Url} returned {Status}: {Body}",
                     url, response.StatusCode, body[..Math.Min(200, body.Length)]);
                 return null;
             }
 
             return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

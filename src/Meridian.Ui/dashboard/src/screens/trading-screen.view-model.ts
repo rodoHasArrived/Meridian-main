@@ -1,15 +1,58 @@
-import { presentMarkFreshness, markFreshnessFields, type MarkFreshnessPresentation } from "@/lib/mark-freshness";
+import { toggleAcknowledgement } from "@/screens/strategy-screen.promotion-review";
+import { buildOrderPreview } from "./trading-screen.order-impact";
+import { presentMarkFreshness, type MarkFreshnessPresentation } from "@/lib/mark-freshness";
+import { formatAuthorityRefusal, manualOrderEntryDisabledReason, orderOriginLabel } from "@/screens/trading-screen.order-authority";
+import { buildFillDetail, buildOrderDetail, buildPositionDetail } from "@/screens/trading-screen.blotter-details";
 import {
-  buildOrderRequirementText,
-  buildOrderTicketAcknowledgementState,
-  buildOrderTicketStatusAnnouncement,
-  buildOrderTicketSubmitDisabledReason
-} from "./trading-screen.order-ticket-text";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+  buildOrderSubmitRequest,
+  buildOrderTicketState,
+  emptyOrderTicketForm,
+  normalizeOrderSymbol,
+  updateOrderTicketForm,
+  validateOrderTicketForm,
+  type OrderTicketField,
+  type OrderTicketPhase
+} from "./trading-screen.order-ticket-state";
+export {
+  buildOrderSubmitRequest,
+  buildOrderTicketState,
+  emptyOrderTicketForm,
+  updateOrderTicketForm,
+  validateOrderTicketForm
+} from "./trading-screen.order-ticket-state";
+export type {
+  OrderTicketField,
+  OrderTicketPhase,
+  OrderTicketFieldControl,
+  OrderTicketSelectControl,
+  OrderTicketControls,
+  OrderTicketAcknowledgementState,
+  OrderTicketState,
+  BuildOrderTicketStateOptions
+} from "./trading-screen.order-ticket-state";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useJournalRecheck } from "./trading-screen.journal-recheck";
+import { useOrderRecovery } from "@/hooks/order-recovery";
+import { useOrderReview } from "./trading-screen.order-review";
+import { getExecutionOrderTerms, previewExecutionOrder, type ServerOrderPreview, type SessionIntent } from "@/lib/api/execution-workflows.api";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
+import { hasTradingOrders, matchesReadinessScope, readTradingPositions } from "@/lib/trading-book-availability";
+import { findUniqueRecord, positionRecordIdentity, positionReference, type RecordIdentity } from "@/lib/record-workspace-context";
 import * as workstationApi from "@/lib/api";
-import { formatCurrency } from "@/lib/format";
-import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
+import {
+  clearPendingPaperIntent,
+  paperIntentKey,
+  readPendingPaperIntent,
+  unresolvedPaperIntentMessage
+} from "./trading-screen.pending-paper-intent";
+import { formatCurrency, formatDecimal, formatPercent, VALUE_STATE_LABELS } from "@/lib/format";
+import { buildExecutionAuditRow, type ExecutionAuditRow, type ExecutionEvidenceTone } from "./trading-screen.execution-audit-rows";
+import { normalizeFundAccountGuid, FundAccountScopeError } from "@/lib/fund-account-scope";
+import { isApiError } from "@/lib/api-errors";
+import { cancelAllResultPanel, type CancellationRecovery } from "./trading-screen.cancel-result";
+import { cancelAllDisabledReason, describeCancelAll, executeReviewedCancellation, loadCancelAllReview, readCancelAllPreview, type CancelAllPreview } from "./trading-screen.cancel-preview";
+import { interventionConfirmBlock, loadInterventionPreview, readStrategyInterventionPreview, type InterventionPreviewLoad } from "./trading-screen.intervention-preview";
+import { strategyLifecycleActionResult } from "./trading-screen.lifecycle-receipt";
 import { useBrokerageRecoveryObservation } from "./trading-screen.brokerage-recovery-state";
 import type { ApiRequestOptions, ApprovePromotionRequest, RejectPromotionRequest } from "@/lib/api";
 import { evidenceWorkbenchPath, normalizeLocalWorkstationRoute, WORKSTATION_ROUTE_CATALOG, workflowTargetPath } from "@/lib/workspace";
@@ -20,7 +63,7 @@ import {
 import {
   buildTradingReadinessSummaryRows,
   formatReadinessStatusValue,
-  formatTradingUtcDateTime as formatUtcDateTime,
+  formatTradingDateTime,
   type AcceptanceLevel,
   type TradingReadinessSummaryRow
 } from "@/screens/trading-screen.readiness-summary";
@@ -39,15 +82,45 @@ import type {
   PromotionRecord,
   ReplayFileRecord,
   ReplayStatus,
+  StrategyInterventionPreview,
   TradingActionResult,
   UpdateExecutionCircuitBreakerRequest,
+  VerifiedOperationOutcome,
   TradingFill,
   TradingOperatorReadiness,
   TradingOrder,
   TradingPosition,
+  TradingManualOrderEntry,
   TradingRiskState,
   TradingWorkspaceResponse
 } from "@/types";
+
+import {
+  buildPromotionApprovalChecklist,
+  buildPromotionApprovalRequest,
+  buildPromotionRejectionRequest,
+  emptyPromotionGateForm,
+  isPromotionEvaluationForRun,
+  selectPromotionEvaluationForRun,
+  trimPromotionGateForm,
+  validatePromotionApproval,
+  validatePromotionRejection,
+  type PromotionApprovalChecklistItem,
+  type PromotionGateField,
+  type PromotionGateForm
+} from "./trading-screen.promotion-evidence";
+
+export {
+  buildPromotionApprovalChecklist,
+  buildPromotionApprovalRequest,
+  buildPromotionRejectionRequest,
+  emptyPromotionGateForm,
+  livePromotionApprovalChecklist,
+  paperPromotionApprovalChecklist,
+  validatePromotionApproval,
+  validatePromotionRejection
+} from "./trading-screen.promotion-evidence";
+export type { PromotionApprovalChecklistItem, PromotionGateField, PromotionGateForm } from "./trading-screen.promotion-evidence";
 
 export {
   formatReadinessStatusValue,
@@ -58,6 +131,7 @@ export type {
   AcceptanceLevel,
   TradingReadinessSummaryRow
 } from "@/screens/trading-screen.readiness-summary";
+export type { ExecutionAuditRow, ExecutionEvidenceTone } from "./trading-screen.execution-audit-rows";
 
 export type TradingDataTone = "default" | "success" | "warning" | "danger" | "muted";
 export type TradingRouteWorkstream = "orders" | "positions" | "risk";
@@ -143,12 +217,23 @@ const tradingRouteCopy: Record<TradingRouteWorkstream, { title: string; descript
 
 export function useTradingScreenShellViewModel({
   pathname,
-  data
+  data,
+  hash = "",
+  navigationKey = ""
 }: {
   pathname: string;
   data: TradingWorkspaceResponse | null;
+  hash?: string;
+  navigationKey?: string;
 }): TradingScreenShellViewModel {
-  const [activeWorkflowPanel, setActiveWorkflowPanel] = useState<TradingWorkflowPanelId | null>(null);
+  const [activeWorkflowPanel, setActiveWorkflowPanel] = useState<TradingWorkflowPanelId | null>(() => workflowPanelFromHash(hash));
+
+  // A task link opens its existing sheet without remounting it or resetting drafted inputs.
+  // Closing stays respected on refreshes/rerenders; following the same task link again reopens it.
+  useEffect(() => {
+    const panel = workflowPanelFromHash(hash);
+    if (panel) setActiveWorkflowPanel(panel);
+  }, [hash, navigationKey]);
 
   const openWorkflowPanel = useCallback((panel: TradingWorkflowPanelId) => {
     setActiveWorkflowPanel(panel);
@@ -181,6 +266,29 @@ export function useTradingScreenShellViewModel({
   );
 }
 
+function workflowPanelFromHash(hash: string): TradingWorkflowPanelId | null {
+  switch (hash) {
+    case "#strategy-lifecycle-panel": return "strategy";
+    case "#session-replay-panel": return "replay";
+    case "#promotion-gate-panel": return "promotion";
+    default: return null;
+  }
+}
+
+/** The broker link in operator words; an unknown state says the status is unavailable. */
+export function describeBrokerConnection(connection: TradingWorkspaceResponse["brokerage"]["connection"] | undefined): string {
+  switch (connection) {
+    case "Connected":
+      return "Online";
+    case "Degraded":
+      return "Degraded";
+    case "Disconnected":
+      return "Offline";
+    default:
+      return "Status unavailable";
+  }
+}
+
 export function buildTradingScreenShellViewModel({
   pathname,
   data,
@@ -198,11 +306,9 @@ export function buildTradingScreenShellViewModel({
 }): TradingScreenShellViewModel {
   const workstream = resolveTradingWorkstream(pathname);
   const routeCopy = tradingRouteCopy[workstream];
-  const positionCount = data?.positions.length ?? 0;
-  const openOrderCount = data?.openOrders.length ?? 0;
-  const fillCount = data?.fills.length ?? 0;
-  const connection = data?.brokerage.connection ?? "Unavailable";
-  const activeLabel = activeWorkflowPanel ? workflowPanelLabel(activeWorkflowPanel) : "None";
+  const positionCount = readTradingPositions(data)?.length;
+  const ordersAvailable = hasTradingOrders(data);
+  const activeLabel = activeWorkflowPanel ? workflowPanelLabel(activeWorkflowPanel) : null;
 
   return {
     route: {
@@ -216,8 +322,8 @@ export function buildTradingScreenShellViewModel({
       { label: "Route", value: pathname },
       { label: "Account", value: data?.brokerage.account ?? "-" },
       { label: "Environment", value: data?.brokerage.environment.toUpperCase() ?? "-" },
-      { label: "Orders", value: String(openOrderCount) },
-      { label: "Fills", value: String(fillCount) }
+      { label: "Orders", value: data && ordersAvailable ? String(data.openOrders.length) : VALUE_STATE_LABELS.unavailable },
+      { label: "Fills", value: data && ordersAvailable && Array.isArray(data.fills) ? String(data.fills.length) : VALUE_STATE_LABELS.unavailable }
     ],
     workflowStrip: {
       ariaLabel: "Workflow control strip",
@@ -226,10 +332,12 @@ export function buildTradingScreenShellViewModel({
       statusText: activeWorkflowPanel
         ? `${activeLabel} panel open. Press Escape or the close button to return to the trading cockpit.`
         : "No workflow panel open.",
+      // Plain-language posture: the broker link reads as a sentence, and the open panel is only
+      // named while one is open (an always-on "Panel: None" reads like debug output).
       chips: [
-        { label: "Positions", value: String(positionCount) },
-        { label: "Connection", value: connection },
-        { label: "Panel", value: activeLabel }
+        { label: "Positions", value: positionCount === undefined ? VALUE_STATE_LABELS.unavailable : String(positionCount) },
+        { label: "Broker", value: describeBrokerConnection(data?.brokerage.connection) },
+        ...(activeLabel ? [{ label: "Open panel", value: activeLabel }] : [])
       ],
       commands: [
         buildWorkflowCommand("strategy", activeWorkflowPanel),
@@ -258,12 +366,12 @@ export function buildTradingLoadingState(pathname: string): TradingLoadingState 
     titleId: "trading-loading-title",
     detailId: "trading-loading-detail",
     title: "Loading Trading",
-    detail: "Waiting for paper-trading state, order flow, brokerage wiring, and risk guardrail snapshots.",
+    detail: workstream === "positions" ? "Loading positions." : "Waiting for paper-trading state, order flow, brokerage wiring, and risk guardrail snapshots.",
     statusLabel: "Loading",
     routeLabel: routeCopy.title,
     chips: [
       { label: "Route", value: pathname },
-      { label: "Workstream", value: routeCopy.title },
+      { label: "Area", value: routeCopy.title },
       { label: "Snapshots", value: "Pending" }
     ]
   };
@@ -375,6 +483,8 @@ export interface TradingOrderRow {
   limitPrice: string;
   status: string;
   submittedAt: string;
+  /** Who or what originated the order (Ticket, Position, Release, Strategy, Untyped). */
+  origin: string;
   statusTone: TradingDataTone;
   isSelected: boolean;
   detailPanelId: string;
@@ -404,8 +514,13 @@ export interface TradingFillRow {
   ariaLabel: string;
 }
 
+/** Which execution table the shared order/fill detail pane is showing. */
+export type TradingExecutionDetailKind = "order" | "fill";
+
 export interface TradingBlotterDetail {
   id: string;
+  /** What kind of thing is selected, shown first in the pane heading. */
+  objectType: "Position" | "Order" | "Fill";
   title: string;
   subtitle: string;
   statusLabel: string;
@@ -413,6 +528,8 @@ export interface TradingBlotterDetail {
   ariaLabel: string;
   detail: string;
   fields: TradingBlotterField[];
+  /** Field labels the selected table row always shows; the pane does not repeat them. */
+  shownInRow: string[];
 }
 
 export interface TradingBlotterViewModel {
@@ -420,11 +537,23 @@ export interface TradingBlotterViewModel {
   orderRows: TradingOrderRow[];
   fillRows: TradingFillRow[];
   selectedPosition: TradingBlotterDetail | null;
+  selectedPositionRecord: RecordIdentity | null;
+  selectedPositionReference: string | null;
   selectedOrder: TradingBlotterDetail | null;
   selectedFill: TradingBlotterDetail | null;
+  /**
+   * Orders and fills share one detail pane keyed to the table selected last; this is the detail
+   * it shows and which table it came from.
+   */
+  selectedExecution: TradingBlotterDetail | null;
+  selectedExecutionKind: TradingExecutionDetailKind;
+  executionDetailId: string;
+  executionEmptyText: string;
   selectedPositionRowId: string | null;
   selectedOrderRowId: string | null;
   selectedFillRowId: string | null;
+  positionsAvailable: boolean;
+  ordersAvailable: boolean;
   hasPositions: boolean;
   hasOpenOrders: boolean;
   hasFills: boolean;
@@ -437,9 +566,6 @@ export interface TradingBlotterViewModel {
   positionEmptyText: string;
   orderEmptyText: string;
   fillEmptyText: string;
-  cancelAllDisabled: boolean;
-  cancelAllDisabledReason: string | null;
-  cancelAllAriaLabel: string;
   selectPosition: (id: string) => void;
   selectOrder: (id: string) => void;
   selectFill: (id: string) => void;
@@ -556,84 +682,151 @@ const idleExecutionEvidenceStatus: RequestLifecycleStatus = {
 const visibleWorkItemLimit = 4;
 const visibleWarningLimit = 3;
 const tradingPositionDetailId = "trading-position-detail";
-const tradingOrderDetailId = "trading-order-detail";
-const tradingFillDetailId = "trading-fill-detail";
+// Orders and fills share one pane, so both tables control the same element.
+const tradingExecutionDetailId = "trading-execution-detail";
+const tradingOrderDetailId = tradingExecutionDetailId;
+const tradingFillDetailId = tradingExecutionDetailId;
 
-export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null): TradingBlotterViewModel {
-  const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null);
+export function useTradingBlotterViewModel(data: TradingWorkspaceResponse | null, requestedPositionRef: string | null = null): TradingBlotterViewModel {
+  const [positionSelection, setPositionSelection] = useState<{ id: string; requested: string | null } | null>(null);
+  const setSelectedPositionId = useCallback((id: string) => setPositionSelection({ id, requested: requestedPositionRef }), [requestedPositionRef]);
+  const selectedPositionId = positionSelection?.requested === requestedPositionRef ? positionSelection.id : null;
+  if (positionSelection && !readTradingPositions(data)?.some((row, i) => positionRowId(row, i) === selectedPositionId)) {
+    setPositionSelection(null);
+  }
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [selectedFillId, setSelectedFillId] = useState<string | null>(null);
+  const [lastExecutionKind, setLastExecutionKind] = useState<TradingExecutionDetailKind | null>(null);
+  const ordersAvailable = hasTradingOrders(data);
+  if (selectedOrderId && (!ordersAvailable || !data?.openOrders.some((row, i) => orderRowId(row, i) === selectedOrderId))) {
+    setSelectedOrderId(null);
+  }
+  if (selectedFillId && (!ordersAvailable || !data?.fills?.some((row, i) => fillRowId(row, i) === selectedFillId))) {
+    setSelectedFillId(null);
+  }
+  if (!ordersAvailable && lastExecutionKind) setLastExecutionKind(null);
+  const selectOrder = useCallback((id: string) => {
+    setSelectedOrderId(id);
+    setLastExecutionKind("order");
+  }, []);
+  const selectFill = useCallback((id: string) => {
+    setSelectedFillId(id);
+    setLastExecutionKind("fill");
+  }, []);
 
   return useMemo(
     () => buildTradingBlotterViewModel({
       data,
       selectedPositionId,
+      requestedPositionRef,
       selectedOrderId,
       selectedFillId,
+      lastExecutionKind,
       selectPosition: setSelectedPositionId,
-      selectOrder: setSelectedOrderId,
-      selectFill: setSelectedFillId
+      selectOrder,
+      selectFill
     }),
-    [data, selectedFillId, selectedOrderId, selectedPositionId]
+    [data, lastExecutionKind, requestedPositionRef, selectFill, selectOrder, selectedFillId, selectedOrderId, selectedPositionId, setSelectedPositionId]
   );
 }
 
 export function buildTradingBlotterViewModel({
   data,
   selectedPositionId = null,
+  requestedPositionRef = null,
   selectedOrderId = null,
   selectedFillId = null,
+  lastExecutionKind = null,
   selectPosition = () => {},
   selectOrder = () => {},
   selectFill = () => {}
 }: {
   data: TradingWorkspaceResponse | null;
   selectedPositionId?: string | null;
+  requestedPositionRef?: string | null;
   selectedOrderId?: string | null;
   selectedFillId?: string | null;
+  /** The execution table selected last; defaults to orders when there are any, else fills. */
+  lastExecutionKind?: TradingExecutionDetailKind | null;
   selectPosition?: (id: string) => void;
   selectOrder?: (id: string) => void;
   selectFill?: (id: string) => void;
 }): TradingBlotterViewModel {
-  const positions = data?.positions ?? [];
-  const orders = data?.openOrders ?? [];
-  const fills = data?.fills ?? [];
-  const effectivePositionId = resolveSelectedId(positions, selectedPositionId, positionRowId);
+  const positionBook = readTradingPositions(data);
+  const positions = positionBook ?? [];
+  const ordersAvailable = hasTradingOrders(data);
+  const orders = ordersAvailable ? data!.openOrders : [];
+  const fills = ordersAvailable ? data!.fills ?? [] : [];
+  const positionKeys = positions.map((position, index) => ({ position, id: positionRowId(position, index), ref: positionReference(position) }));
+  const selectedPositionKey = positionKeys.find((entry) => entry.id === selectedPositionId) ?? (requestedPositionRef
+    ? findUniqueRecord(positionKeys, (entry) => entry.ref === requestedPositionRef)
+    : positionKeys[0]);
+  const effectivePositionId = selectedPositionKey?.id ?? null;
   const effectiveOrderId = resolveSelectedId(orders, selectedOrderId, orderRowId);
   const effectiveFillId = resolveSelectedId(fills, selectedFillId, fillRowId);
 
+  // The shared pane shows the table selected last; with no selection yet it shows an open order
+  // when there is one (orders are what an operator acts on), otherwise the latest fill.
+  const selectedExecutionKind: TradingExecutionDetailKind =
+    lastExecutionKind === "fill" && fills.length > 0
+      ? "fill"
+      : lastExecutionKind === "order" && orders.length > 0
+        ? "order"
+        : orders.length > 0 || fills.length === 0 ? "order" : "fill";
+
   const positionRows = positions.map((position, index) => buildPositionRow(position, index, effectivePositionId));
-  const orderRows = orders.map((order, index) => buildOrderRow(order, index, effectiveOrderId));
-  const fillRows = fills.map((fill, index) => buildFillRow(fill, index, effectiveFillId));
+  const orderRows = orders.map((order, index) => buildOrderRow(order, index, effectiveOrderId, selectedExecutionKind === "order"));
+  const fillRows = fills.map((fill, index) => buildFillRow(fill, index, effectiveFillId, selectedExecutionKind === "fill"));
   const selectedPositionRow = positionRows.find((row) => row.id === effectivePositionId) ?? null;
   const selectedOrderRow = orderRows.find((row) => row.id === effectiveOrderId) ?? null;
   const selectedFillRow = fillRows.find((row) => row.id === effectiveFillId) ?? null;
+
+  const selectedOrder = selectedOrderRow ? buildOrderDetail(selectedOrderRow, data?.brokerage.provider ?? null) : null;
+  const selectedFill = selectedFillRow ? buildFillDetail(selectedFillRow, data?.brokerage.provider ?? null) : null;
+  const orderEmptyText = !data ? "Trading workspace data unavailable."
+    : ordersAvailable ? "No open orders require operator action." : "Open orders unavailable.";
+  const fillEmptyText = !data ? "Trading workspace data unavailable."
+    : ordersAvailable ? "No recent fills have been reported for this session." : "Recent fills unavailable.";
 
   return {
     positionRows,
     orderRows,
     fillRows,
     selectedPosition: selectedPositionRow ? buildPositionDetail(selectedPositionRow, data?.risk ?? null) : null,
-    selectedOrder: selectedOrderRow ? buildOrderDetail(selectedOrderRow, data?.brokerage.provider ?? null) : null,
-    selectedFill: selectedFillRow ? buildFillDetail(selectedFillRow, data?.brokerage.provider ?? null) : null,
+    selectedPositionRecord: selectedPositionRow && selectedPositionKey
+      ? positionRecordIdentity(selectedPositionKey.position, selectedPositionRow.markFreshness) : null,
+    selectedPositionReference: selectedPositionKey?.ref ?? null,
+    selectedOrder,
+    selectedFill,
+    selectedExecution: selectedExecutionKind === "fill" ? selectedFill : selectedOrder,
+    selectedExecutionKind,
+    executionDetailId: tradingExecutionDetailId,
+    executionEmptyText: !data
+      ? "Trading workspace data unavailable."
+      : !ordersAvailable ? "Order and fill evidence unavailable."
+      : orders.length === 0 && fills.length === 0
+        ? "No open orders or recent fills in this session."
+        : selectedExecutionKind === "fill" ? fillEmptyText : orderEmptyText,
     selectedPositionRowId: effectivePositionId,
     selectedOrderRowId: effectiveOrderId,
     selectedFillRowId: effectiveFillId,
+    positionsAvailable: positionBook !== null,
+    ordersAvailable,
     hasPositions: positionRows.length > 0,
     hasOpenOrders: orderRows.length > 0,
     hasFills: fillRows.length > 0,
-    positionsTableLabel: "Live positions evidence",
+    positionsTableLabel: "Session positions evidence",
     ordersTableLabel: "Open orders evidence",
     fillsTableLabel: "Recent fills evidence",
     positionDetailId: tradingPositionDetailId,
     orderDetailId: tradingOrderDetailId,
     fillDetailId: tradingFillDetailId,
-    positionEmptyText: data ? "No live positions in the active paper session." : "Trading workspace data unavailable.",
-    orderEmptyText: data ? "No open orders require operator action." : "Trading workspace data unavailable.",
-    fillEmptyText: data ? "No recent fills have been reported for this session." : "Trading workspace data unavailable.",
-    cancelAllDisabled: orderRows.length === 0,
-    cancelAllDisabledReason: orderRows.length === 0 ? "No open orders require cancellation." : null,
-    cancelAllAriaLabel: orderRows.length === 0 ? "No open orders to cancel" : `Cancel all ${orderRows.length} open orders`,
+    positionEmptyText: !data ? "Trading workspace data unavailable."
+      : !positionBook ? "Positions unavailable."
+      : requestedPositionRef && !selectedPositionKey ? "The linked position is unavailable in the current trading scope."
+      : "No open positions.",
+    orderEmptyText,
+    fillEmptyText,
     selectPosition,
     selectOrder,
     selectFill
@@ -649,14 +842,16 @@ export function useTradingReadinessViewModel({
   fundAccountId?: string;
   services?: TradingReadinessServices;
 }): TradingReadinessViewModel {
-  const [readiness, setReadiness] = useState<TradingOperatorReadiness | null>(initialReadiness);
+  const matches = matchesReadinessScope(initialReadiness, fundAccountId);
+  const [readiness, setReadiness] = useState<TradingOperatorReadiness | null>(matches ? initialReadiness : null);
   const [refreshing, setRefreshing] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [withheld, setWithheld] = useState(!matches);
   const readinessScopeRef = useRef(fundAccountId);
   const refreshRef = useRef<(options?: { attempt?: number }) => Promise<void>>(async () => {});
-  const readinessLifecycle = useRequestLifecycle({
+  const { invalidate, fail, finish, markStale, start, succeed, status: requestStatus } = useRequestLifecycle({
     operation: "trading readiness handoff refresh",
-    runningMessage: "Refreshing trading readiness handoff evidence.",
+    runningMessage: "Refreshing trading readiness evidence.",
     successMessage: "Trading readiness refreshed.",
     failureMessage: "Trading readiness refresh failed.",
     staleMessage: "Older trading readiness response discarded.",
@@ -666,19 +861,19 @@ export function useTradingReadinessViewModel({
     }
   });
 
-  useEffect(() => {
-    readinessLifecycle.invalidate();
+  useLayoutEffect(() => {
+    invalidate();
     const scopeChanged = readinessScopeRef.current !== fundAccountId;
     const evidenceAccount = initialReadiness?.brokerageRecovery?.fundAccountId ?? initialReadiness?.brokerageSync?.fundAccountId;
-    const scopeMatches = !fundAccountId || evidenceAccount?.toLowerCase() === fundAccountId.toLowerCase();
-    setReadiness(scopeChanged && !scopeMatches ? null : initialReadiness);
+    setReadiness(matches && (!scopeChanged || (fundAccountId && evidenceAccount)) ? initialReadiness : null);
+    setWithheld(!matches);
     readinessScopeRef.current = fundAccountId;
-    setErrorText(null);
+    setErrorText(matches ? null : "Readiness evidence does not match the selected account.");
     setRefreshing(false);
-  }, [initialReadiness, fundAccountId, readinessLifecycle.invalidate]);
+  }, [initialReadiness, fundAccountId, matches, invalidate]);
 
   const refresh = useCallback(async (options: { attempt?: number; synchronize?: boolean } = {}) => {
-    const token = readinessLifecycle.start({ attempt: options.attempt, busyMode: "drop" });
+    const token = start({ attempt: options.attempt, busyMode: "drop" });
     if (!token) return;
     token.safeSetState(setRefreshing, true);
     token.safeSetState(setErrorText, null);
@@ -691,35 +886,44 @@ export function useTradingReadinessViewModel({
         ? await services.synchronizeTradingBrokerage!(fundAccountId!, { signal: token.signal })
         : await services.getTradingReadiness({ signal: token.signal, fundAccountId, allowDevelopmentFallback: false });
       if (!token.isCurrent()) {
-        readinessLifecycle.markStale(token.version);
+        markStale(token.version);
         return;
       }
+      if (!matchesReadinessScope(nextReadiness, fundAccountId)) {
+        throw new FundAccountScopeError("Readiness evidence does not match the selected account.");
+      }
+      token.safeSetState(setWithheld, false);
       token.safeSetState(setReadiness, nextReadiness);
-      readinessLifecycle.succeed(token);
+      succeed(token);
     } catch (err) {
       if (!token.isCurrent()) {
-        readinessLifecycle.markStale(token.version);
+        markStale(token.version);
         return;
       }
+      const denied = err instanceof FundAccountScopeError || (isApiError(err) && [400, 401, 403].includes(err.status));
+      if (denied) {
+        token.safeSetState(setWithheld, true);
+        token.safeSetState(setReadiness, null);
+      }
       token.safeSetState(setErrorText, toErrorMessage(err, "Failed to refresh trading readiness."));
-      readinessLifecycle.fail(token, err, { fallback: "Failed to refresh trading readiness." });
+      fail(token, err, { fallback: "Failed to refresh trading readiness.", retry: !denied && !options.synchronize });
     } finally {
       if (token.isCurrent()) {
         token.safeSetState(setRefreshing, false);
       }
-      readinessLifecycle.finish(token);
+      finish(token);
     }
-  }, [fundAccountId, readinessLifecycle.fail, readinessLifecycle.finish, readinessLifecycle.markStale, readinessLifecycle.start, readinessLifecycle.succeed, services]);
+  }, [fundAccountId, fail, finish, markStale, start, succeed, services]);
 
   useEffect(() => {
     refreshRef.current = refresh;
   }, [refresh]);
 
-  useBrokerageRecoveryObservation({ fundAccountId, readiness, setReadiness, refreshRef });
+  useBrokerageRecoveryObservation({ fundAccountId: withheld ? undefined : fundAccountId, readiness, setReadiness, refreshRef });
 
   const state = useMemo(
-    () => buildTradingReadinessState({ readiness, refreshing, errorText, requestStatus: readinessLifecycle.status }),
-    [errorText, readiness, readinessLifecycle.status, refreshing]
+    () => buildTradingReadinessState({ readiness, refreshing, errorText, requestStatus }),
+    [errorText, readiness, requestStatus, refreshing]
   );
 
   return {
@@ -770,8 +974,8 @@ export function buildTradingReadinessState({
       href: evidenceWorkbenchPath("paper-readiness", "current"),
       ariaLabel: "Open paper cockpit readiness evidence"
     },
-    refreshButtonLabel: refreshing ? "Refreshing..." : "Refresh readiness",
-    refreshAriaLabel: refreshing ? "Refreshing trading readiness" : "Refresh trading readiness",
+    refreshButtonLabel: refreshing ? "Retrying..." : "Retry",
+    refreshAriaLabel: refreshing ? "Retrying trading readiness" : "Retry trading readiness",
     refreshBusyLabel: refreshing ? "Refreshing readiness..." : null,
     refreshDisabled: refreshing,
     refreshDisabledReason: refreshing ? "Trading readiness refresh is already running." : null,
@@ -894,7 +1098,8 @@ function resolveBrokerageSyncWorkItemHref(item: OperatorWorkItem, _sharedTargetH
     /\/api\/fund-accounts\/[^/]+\/brokerage-sync/i.test(item.targetRoute ?? "");
 
   return targetsAccount && item.fundAccountId
-    ? `/portfolio/accounts/${encodeURIComponent(item.fundAccountId)}`
+    // Brokerage sync is the account's sync page; the account is carried as the operating scope.
+    ? `${WORKSTATION_ROUTE_CATALOG.portfolioBrokerageSync}?fundAccountId=${encodeURIComponent(item.fundAccountId)}`
     : WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup;
 }
 
@@ -943,7 +1148,7 @@ function buildTradingReadinessAnnouncement({
   }
 
   if (readiness) {
-    return `Trading readiness ${formatReadinessStatusValue(readiness.overallStatus).toLowerCase()} as of ${formatUtcDateTime(readiness.asOf)}.`;
+    return `Trading readiness ${formatReadinessStatusValue(readiness.overallStatus).toLowerCase()} as of ${formatTradingDateTime(readiness.asOf)}.`;
   }
 
   return "";
@@ -997,7 +1202,8 @@ function buildPositionRow(
 function buildOrderRow(
   order: TradingOrder,
   index: number,
-  selectedId: string | null
+  selectedId: string | null,
+  paneShowsOrders = true
 ): TradingOrderRow {
   const id = orderRowId(order, index);
 
@@ -1011,10 +1217,12 @@ function buildOrderRow(
     limitPrice: order.limitPrice,
     status: order.status,
     submittedAt: order.submittedAt,
+    origin: orderOriginLabel(order.origin),
     statusTone: orderStatusTone(order.status),
     isSelected: id === selectedId,
     detailPanelId: tradingOrderDetailId,
-    ariaExpanded: id === selectedId,
+    // Expanded only while the shared pane is showing this table's selection.
+    ariaExpanded: id === selectedId && paneShowsOrders,
     selectAriaLabel: `Inspect order ${order.orderId}`,
     cancelActionLabel: "Cancel",
     cancelTitleLabel: "Cancel order",
@@ -1026,7 +1234,8 @@ function buildOrderRow(
 function buildFillRow(
   fill: TradingFill,
   index: number,
-  selectedId: string | null
+  selectedId: string | null,
+  paneShowsFills = true
 ): TradingFillRow {
   const id = fillRowId(fill, index);
   const isSelected = id === selectedId;
@@ -1053,88 +1262,14 @@ function buildFillRow(
     ],
     isSelected,
     detailPanelId: tradingFillDetailId,
-    ariaExpanded: isSelected,
+    ariaExpanded: isSelected && paneShowsFills,
     selectAriaLabel: `Inspect fill ${fill.fillId}`,
     ariaLabel: `${fill.fillId}, ${fill.side} ${fill.quantity} ${fill.symbol} at ${fill.price} on ${fill.venue}, ${fill.timestamp}`
   };
 }
 
-function buildPositionDetail(
-  row: TradingPositionRow,
-  risk: TradingRiskState | null
-): TradingBlotterDetail {
-  const guardrailCount = risk?.activeGuardrails.length ?? 0;
-  const riskText = risk ? `${risk.state}: ${risk.summary}` : "Risk context unavailable.";
-
-  return {
-    id: "selected-position",
-    title: row.symbol,
-    subtitle: `${row.side} · ${row.quantity} shares`,
-    statusLabel: row.markFreshness.reviewRequired ? "Review required" : risk?.state ?? "Position",
-    statusTone: row.markFreshness.reviewRequired ? "warning" : riskStateTone(risk?.state, row.unrealizedPnlTone),
-    ariaLabel: `Position detail for ${row.symbol}`,
-    detail: `${row.markFreshness.reason} Recorded exposure ${row.exposure}, unrealized P&L ${row.unrealizedPnl}. ${riskText}`,
-    fields: [
-      { label: "Side", value: row.side, tone: "default" },
-      { label: "Quantity", value: row.quantity, tone: "default" },
-      { label: "Average price", value: row.averagePrice, tone: "muted" },
-      { label: "Recorded mark price", value: row.markPrice, tone: "muted" },
-      ...markFreshnessFields(row.markFreshness),
-      { label: "Day P&L", value: row.dayPnl, tone: row.dayPnlTone },
-      { label: "Unrealized P&L", value: row.unrealizedPnl, tone: row.unrealizedPnlTone },
-      { label: "Exposure", value: row.exposure, tone: "default" },
-      { label: "Risk", value: risk?.state ?? "Unavailable", tone: riskFieldTone(risk?.state) },
-      { label: "Guardrails", value: guardrailCount > 0 ? `${guardrailCount} active` : "None active", tone: guardrailCount > 0 ? "warning" : "success" }
-    ]
-  };
-}
-
-function buildOrderDetail(row: TradingOrderRow, provider: string | null): TradingBlotterDetail {
-  return {
-    id: "selected-order",
-    title: row.orderId,
-    subtitle: `${row.side} ${row.quantity} ${row.symbol}`,
-    statusLabel: row.status,
-    statusTone: row.statusTone,
-    ariaLabel: `Order detail for ${row.orderId}`,
-    detail: `${row.type} order submitted ${row.submittedAt}. ${provider ? `${provider} is the active execution adapter.` : "Execution adapter context unavailable."}`,
-    fields: [
-      { label: "Symbol", value: row.symbol, tone: "default" },
-      { label: "Side", value: row.side, tone: "default" },
-      { label: "Type", value: row.type, tone: "default" },
-      { label: "Quantity", value: row.quantity, tone: "default" },
-      { label: "Limit", value: row.limitPrice || "Market", tone: "muted" },
-      { label: "Status", value: row.status, tone: row.statusTone },
-      { label: "Submitted", value: row.submittedAt, tone: "muted" },
-      { label: "Provider", value: provider ?? "Unavailable", tone: "muted" }
-    ]
-  };
-}
-
-function buildFillDetail(row: TradingFillRow, provider: string | null): TradingBlotterDetail {
-  return {
-    id: "selected-fill",
-    title: row.fillId,
-    subtitle: `${row.side} ${row.quantity} ${row.symbol}`,
-    statusLabel: "Fill evidence",
-    statusTone: "success",
-    ariaLabel: `Fill detail for ${row.fillId}`,
-    detail: `${row.symbol} fill posted at ${row.price} on ${row.venue}. ${provider ? `${provider} supplied the execution adapter context.` : "Execution adapter context unavailable."}`,
-    fields: [
-      { label: "Order", value: row.orderId, tone: "muted" },
-      { label: "Symbol", value: row.symbol, tone: "default" },
-      { label: "Side", value: row.side, tone: row.side === "Buy" ? "success" : "warning" },
-      { label: "Quantity", value: row.quantity, tone: "default" },
-      { label: "Price", value: row.price, tone: "default" },
-      { label: "Venue", value: row.venue, tone: "muted" },
-      { label: "Timestamp", value: row.timestamp, tone: "muted" },
-      { label: "Provider", value: provider ?? "Unavailable", tone: "muted" }
-    ]
-  };
-}
-
 function positionRowId(position: TradingPosition, index: number): string {
-  return `${position.symbol.toLowerCase()}-${position.side.toLowerCase()}-${index}`;
+  return position.positionKey?.trim() || `${position.symbol.toLowerCase()}-${position.side.toLowerCase()}-${index}`;
 }
 
 function orderRowId(order: TradingOrder, index: number): string {
@@ -1157,40 +1292,10 @@ function orderStatusTone(status: TradingOrder["status"]): TradingDataTone {
   return "muted";
 }
 
-function riskFieldTone(state: TradingRiskState["state"] | undefined): TradingDataTone {
-  if (state === "Healthy") return "success";
-  if (state === "Observe") return "warning";
-  if (state === "Constrained") return "danger";
-  return "muted";
-}
-
-function riskStateTone(
-  state: TradingRiskState["state"] | undefined,
-  fallback: TradingDataTone
-): TradingDataTone {
-  if (state === "Constrained") return "danger";
-  if (state === "Observe") return "warning";
-  if (state === "Healthy") return "success";
-  return fallback;
-}
-
-export type ExecutionEvidenceTone = "success" | "warning" | "danger";
-
 export interface ExecutionEvidenceFieldRow {
   id: string;
   label: string;
   value: string;
-}
-
-export interface ExecutionAuditRow {
-  id: string;
-  action: string;
-  outcome: string;
-  outcomeTone: ExecutionEvidenceTone;
-  message: string;
-  metadataText: string;
-  technicalMetadataText: string | null;
-  ariaLabel: string;
 }
 
 export interface ExecutionControlsPanel {
@@ -1358,89 +1463,14 @@ export function buildExecutionEvidenceState({
     auditEmptyText: loading ? "Loading execution audit entries..." : "No execution audit entries available.",
     auditCountLabel: `${auditRows.length} audit ${auditRows.length === 1 ? "entry" : "entries"}`,
     controlsEmptyText: loading ? "Loading execution controls snapshot..." : "Snapshot unavailable.",
-    refreshButtonLabel: loading ? "Refreshing..." : "Refresh evidence",
-    refreshAriaLabel: loading ? "Refreshing execution evidence" : "Refresh execution audit and controls evidence",
+    refreshButtonLabel: loading ? "Retrying..." : "Retry",
+    refreshAriaLabel: loading ? "Retrying execution evidence" : "Retry execution audit and controls evidence",
     refreshBusyLabel: loading ? "Refreshing evidence..." : null,
     refreshDisabled: loading,
     refreshDisabledReason: loading ? "Execution evidence refresh is already running." : null,
     statusAnnouncement: buildExecutionEvidenceAnnouncement({ auditRows, controlsPanel, loading, errorText }),
     requestStatus: requestStatus ?? idleExecutionEvidenceStatus
   };
-}
-
-function buildExecutionAuditRow(entry: ExecutionAuditEntry): ExecutionAuditRow {
-  const metadataText = formatExecutionAuditMetadata(entry);
-  const technicalMetadataText = formatExecutionAuditTechnicalMetadata(entry);
-  const message = entry.message?.trim() || "No operator message recorded.";
-  const action = formatExecutionAuditAction(entry.action);
-
-  return {
-    id: entry.auditId,
-    action,
-    outcome: entry.outcome,
-    outcomeTone: mapExecutionOutcomeTone(entry.outcome),
-    message,
-    metadataText,
-    technicalMetadataText,
-    ariaLabel: `${action} ${entry.outcome}. ${message} ${metadataText}`.trim()
-  };
-}
-
-function formatExecutionAuditMetadata(entry: ExecutionAuditEntry): string {
-  const occurredAt = new Date(entry.occurredAt);
-  if (Number.isNaN(occurredAt.getTime())) {
-    return "Recorded time unavailable";
-  }
-
-  return `Recorded ${new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "UTC",
-    timeZoneName: "short"
-  }).format(occurredAt).replace("24:", "00:")}`;
-}
-
-function formatExecutionAuditTechnicalMetadata(entry: ExecutionAuditEntry): string | null {
-  const parts = [
-    entry.occurredAt,
-    entry.metadata?.sessionId ? `session ${entry.metadata.sessionId}` : null,
-    entry.orderId ? `order ${entry.orderId}` : null,
-    entry.symbol ? `symbol ${entry.symbol}` : null,
-    entry.runId ? `run ${entry.runId}` : null
-  ].filter(Boolean);
-
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-
-function formatExecutionAuditAction(action: string): string {
-  const normalized = action.trim();
-  if (normalized === "ReplayPaperSession") {
-    return "Paper session replay";
-  }
-
-  const words = normalized
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[._-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : "Execution activity";
-}
-
-function mapExecutionOutcomeTone(outcome: string): ExecutionEvidenceTone {
-  const normalized = outcome.toLowerCase();
-  if (normalized.includes("fail") || normalized.includes("reject") || normalized.includes("error")) {
-    return "danger";
-  }
-
-  if (normalized.includes("complete") || normalized.includes("accept") || normalized.includes("success")) {
-    return "success";
-  }
-
-  return "warning";
 }
 
 function buildExecutionEvidenceAnnouncement({
@@ -1939,11 +1969,11 @@ function buildPaperSessionRows({
     return {
       sessionId: session.sessionId,
       strategyId: session.strategyId,
-      initialCashText: formatUsdValue(session.initialCash),
+      initialCashText: formatCurrency(session.initialCash),
       statusLabel,
       isActive: session.isActive,
       isSelected: selectedSessionId === session.sessionId,
-      ariaLabel: `${session.sessionId}, ${session.strategyId}, ${statusLabel}, ${formatUsdValue(session.initialCash)} initial cash`,
+      ariaLabel: `${session.sessionId}, ${session.strategyId}, ${statusLabel}, ${formatCurrency(session.initialCash)} initial cash`,
       restoreButtonLabel: rowBusy && busyCommand?.kind === "restoring" ? "Restoring…" : "Restore",
       verifyButtonLabel: rowBusy && busyCommand?.kind === "verifying" ? "Verifying…" : "Verify replay",
       closeButtonLabel: rowBusy && busyCommand?.kind === "closing" ? "Closing…" : "Close",
@@ -2000,14 +2030,14 @@ function buildPaperSessionDetailPanel(
     ariaLabel: `Paper session detail for ${detail.summary.sessionId}`,
     infoRows: [
       { label: "Strategy", value: detail.summary.strategyId },
-      { label: "Initial cash", value: formatUsdValue(detail.summary.initialCash) },
+      { label: "Initial cash", value: formatCurrency(detail.summary.initialCash) },
       { label: "Tracked symbols", value: detail.symbols.length > 0 ? detail.symbols.join(", ") : "None" },
       { label: "Orders retained", value: String(detail.orderHistory?.length ?? 0) }
     ],
     metricRows: detail.portfolio
       ? [
-          { label: "Cash", value: formatUsdValue(detail.portfolio.cash) },
-          { label: "Portfolio value", value: formatUsdValue(detail.portfolio.portfolioValue) },
+          { label: "Cash", value: formatCurrency(detail.portfolio.cash) },
+          { label: "Portfolio value", value: formatCurrency(detail.portfolio.portfolioValue) },
           { label: "Open positions", value: String(detail.portfolio.positions.length) }
         ]
       : [],
@@ -2027,7 +2057,7 @@ function buildPaperSessionReplayPanel(verification: PaperSessionReplayVerificati
       { label: "Compared fills", value: String(verification.comparedFillCount) },
       { label: "Compared orders", value: String(verification.comparedOrderCount) },
       { label: "Compared ledger entries", value: String(verification.comparedLedgerEntryCount) },
-      { label: "Verification audit", value: verification.verificationAuditId ?? "Unavailable" },
+      { label: "Verification audit", value: verification.verificationAuditId ?? VALUE_STATE_LABELS.unavailable },
       { label: "Last persisted fill", value: verification.lastPersistedFillAt ?? "N/A" },
       { label: "Last persisted order update", value: verification.lastPersistedOrderUpdateAt ?? "N/A" }
     ],
@@ -2086,10 +2116,6 @@ function parsePaperSessionCash(value: string): number | null {
 
 function getPaperSessionStatus(session: PaperSessionSummary): string {
   return session.isActive ? "Active" : "Closed";
-}
-
-function formatUsdValue(value: number): string {
-  return formatCurrency(value);
 }
 
 export type SessionReplayCommandKind =
@@ -2657,7 +2683,7 @@ function parseReplaySeekMs(value: string): number | null {
 export type TradingConfirmAction =
   | { kind: "cancel-order"; orderId: string }
   | { kind: "cancel-all" }
-  | { kind: "close-position"; positionKey: string; symbol: string }
+  | { kind: "close-position"; positionKey: string; symbol: string; side?: string; quantity?: string }
   | { kind: "pause-strategy"; strategyId: string }
   | { kind: "stop-strategy"; strategyId: string }
   | { kind: "open-circuit-breaker" }
@@ -2776,9 +2802,15 @@ export interface TradingConfirmState {
   result: TradingActionResult | null;
   error: string | null;
   acknowledged: boolean;
+  cancelAllPreview?: CancelAllPreview | null;
+  refreshWarning?: string;
+  previewLoading?: boolean;
+  /** What a pause or stop would affect. Advisory: a failed load leaves the command available. */
+  interventionPreview?: InterventionPreviewLoad | null;
 }
 
 export interface TradingConfirmResultPanel {
+  cancellation?: CancellationRecovery;
   status: string;
   message: string;
   actionId: string;
@@ -2823,11 +2855,13 @@ export interface TradingConfirmDialogState {
 }
 
 export interface TradingConfirmServices {
+  getCancelAllPreview?: () => Promise<CancelAllPreview>;
   cancelOrder: (orderId: string) => Promise<TradingActionResult>;
   cancelAllOrders: () => Promise<TradingActionResult>;
   closePosition: (positionKey: string, fundAccountId?: string | null) => Promise<TradingActionResult>;
-  pauseStrategy: (strategyId: string) => Promise<{ success: boolean; reason: string | null }>;
-  stopStrategy: (strategyId: string) => Promise<{ success: boolean; reason: string | null }>;
+  getStrategyInterventionPreview?: (strategyId: string, action: "pause" | "stop") => Promise<StrategyInterventionPreview>;
+  pauseStrategy: (strategyId: string) => Promise<VerifiedOperationOutcome>;
+  stopStrategy: (strategyId: string) => Promise<VerifiedOperationOutcome>;
   updateExecutionCircuitBreaker: (
     request: UpdateExecutionCircuitBreakerRequest
   ) => Promise<ExecutionCircuitBreakerActivationResponse>;
@@ -2842,6 +2876,8 @@ export interface TradingConfirmViewModel extends TradingConfirmDialogState {
 }
 
 const defaultTradingConfirmServices: TradingConfirmServices = {
+  getCancelAllPreview: readCancelAllPreview,
+  getStrategyInterventionPreview: readStrategyInterventionPreview,
   cancelOrder: (orderId) => workstationApi.cancelOrder(orderId),
   cancelAllOrders: () => workstationApi.cancelAllOrders(),
   closePosition: (positionKey, fundAccountId) => workstationApi.closePosition(positionKey, fundAccountId),
@@ -2853,26 +2889,98 @@ const defaultTradingConfirmServices: TradingConfirmServices = {
 export function useTradingConfirmViewModel({
   services = defaultTradingConfirmServices,
   onActionSettled,
+  positionsAvailable = true,
+  blotter,
+  cancellationBlock,
   fundAccountId
 }: {
   services?: TradingConfirmServices;
+  cancellationBlock?: string | null;
+  positionsAvailable?: boolean;
+  blotter?: Pick<TradingBlotterViewModel, "positionRows" | "orderRows" | "ordersAvailable">;
   onActionSettled?: () => Promise<void> | void;
   fundAccountId?: string | null;
 } = {}): TradingConfirmViewModel {
   const [state, setState] = useState<TradingConfirmState>(() => createTradingConfirmState());
   const executingRef = useRef(false);
+  const previewRevisionRef = useRef(0);
+  useLayoutEffect(() => () => { previewRevisionRef.current += 1; }, [fundAccountId]);
+
+  useLayoutEffect(() => {
+    if (state.action?.kind === "cancel-all" && cancellationBlock) previewRevisionRef.current += 1;
+  }, [state.action, cancellationBlock]);
+
+  const [scope, setScope] = useState(fundAccountId);
+  const targetAvailable = useCallback((action: TradingConfirmAction) => {
+    if (action.kind === "close-position") {
+      return positionsAvailable && (!blotter || blotter.positionRows.filter(
+        (row) => row.positionKey === action.positionKey && row.symbol === action.symbol
+          && (action.side === undefined || row.side === action.side)
+          && (action.quantity === undefined || row.quantity === action.quantity)
+      ).length === 1);
+    }
+    if (action.kind === "cancel-order" && blotter) {
+      return blotter.ordersAvailable && blotter.orderRows.filter((row) => row.orderId === action.orderId).length === 1;
+    }
+    // The manager-wide command has its own server scope and read before dispatch.
+    return true;
+  }, [blotter, positionsAvailable]);
+
+  // An unsubmitted action belongs to one review context.
+  // Keep the receipt for a completed command in its own scope even if the row has gone.
+  if (scope !== fundAccountId) {
+    setScope(fundAccountId);
+    setState(createTradingConfirmState());
+  } else if (state.action?.kind === "cancel-all" && cancellationBlock && !state.busy && !state.result && !state.error) {
+    setState({ ...createTradingConfirmState(state.action), error: cancellationBlock });
+  } else if (state.action && !state.busy && !state.result && !targetAvailable(state.action)) {
+    setState(createTradingConfirmState());
+  }
+
+  // A callback retained by a dialog cannot execute a review that has since been revoked.
+  const reviewedState = useRef<TradingConfirmState | null>(null);
+  useLayoutEffect(() => {
+    reviewedState.current = state.acknowledged && !state.busy && !state.result ? state : null;
+    return () => { reviewedState.current = null; };
+  }, [state]);
 
   const openConfirm = useCallback((action: TradingConfirmAction) => {
-    setState((current) => current.busy ? current : createTradingConfirmState(action));
-  }, []);
+    if (executingRef.current || !targetAvailable(action) || (action.kind === "cancel-all" && cancellationBlock)) return;
+    reviewedState.current = null;
+    const revision = ++previewRevisionRef.current;
+    setState((current) => current.busy ? current : { ...createTradingConfirmState(action), previewLoading: action.kind === "cancel-all" });
+    if (action.kind === "cancel-all") {
+      void loadCancelAllReview(services.getCancelAllPreview).then((preview) => {
+        if (revision !== previewRevisionRef.current) return;
+        setState((current) => current.action === action ? { ...current, cancelAllPreview: preview, previewLoading: false } : current);
+      }).catch((failure: unknown) => {
+        if (revision !== previewRevisionRef.current) return;
+        setState((current) => current.action === action ? {
+          ...current, previewLoading: false, error: toErrorMessage(failure, "Cancellation scope could not be verified.")
+        } : current);
+      });
+    }
+    const readIntervention = services.getStrategyInterventionPreview;
+    if ((action.kind === "pause-strategy" || action.kind === "stop-strategy") && readIntervention) {
+      const command = action.kind === "pause-strategy" ? "pause" : "stop";
+      setState((current) => current.action === action ? { ...current, interventionPreview: { status: "loading" } } : current);
+      void loadInterventionPreview(() => readIntervention(action.strategyId, command)).then((load) => {
+        if (revision !== previewRevisionRef.current) return;
+        setState((current) => current.action === action ? { ...current, interventionPreview: load } : current);
+      });
+    }
+  }, [targetAvailable, services, cancellationBlock]);
 
   const closeConfirm = useCallback(() => {
+    if (executingRef.current) return;
+    reviewedState.current = null;
+    previewRevisionRef.current += 1;
     setState((current) => current.busy ? current : createTradingConfirmState());
   }, []);
 
   const setReviewAcknowledged = useCallback((value: boolean) => {
     setState((current) => {
-      if (!current.action || current.busy || current.result) {
+      if (buildTradingConfirmAcknowledgementDisabledReason(current, !!current.result)) {
         return current;
       }
 
@@ -2882,27 +2990,43 @@ export function useTradingConfirmViewModel({
 
   const executeConfirm = useCallback(async () => {
     const action = state.action;
-    if (!action || !state.acknowledged || state.busy || state.result || executingRef.current) {
+    if (!action || state !== reviewedState.current || !targetAvailable(action) || executingRef.current ||
+      buildTradingConfirmDisabledReason(state, !!state.result)) {
       return;
     }
 
     executingRef.current = true;
+    reviewedState.current = null;
     setState((current) => ({ ...current, busy: true, result: null, error: null }));
 
     try {
+      if (action.kind === "cancel-all") {
+        const revision = previewRevisionRef.current;
+        const result = await executeReviewedCancellation(
+          state.cancelAllPreview!, services, () => revision === previewRevisionRef.current
+        );
+        // Publish the receipt even if a subsequent evidence refresh fails or stalls.
+        setState(current => current.action === action ? { ...current, busy: false, result } : current);
+        void Promise.resolve().then(onActionSettled).catch(() => {
+          setState(current => current.action === action
+            ? { ...current, refreshWarning: "Refresh failed. Verify current order status before further action." } : current);
+        });
+        return;
+      }
       const result = await executeTradingConfirmAction(action, services, fundAccountId);
       await onActionSettled?.();
-      setState((current) => ({ ...current, busy: false, result }));
+      setState((current) => current.action === action ? { ...current, busy: false, result } : current);
     } catch (err) {
-      setState((current) => ({
+      setState((current) => current.action === action ? {
         ...current,
         busy: false,
+        acknowledged: action.kind === "cancel-all" ? false : current.acknowledged,
         error: toErrorMessage(err, "Action failed.")
-      }));
+      } : current);
     } finally {
       executingRef.current = false;
     }
-  }, [fundAccountId, onActionSettled, services, state]);
+  }, [fundAccountId, onActionSettled, services, state, targetAvailable]);
 
   const dialogState = useMemo(() => buildTradingConfirmDialogState(state), [state]);
 
@@ -2928,14 +3052,16 @@ export function createTradingConfirmState(action: TradingConfirmAction | null = 
 
 export function buildTradingConfirmDialogState(state: TradingConfirmState): TradingConfirmDialogState {
   const title = state.action ? tradingConfirmActionLabel(state.action) : "";
-  const description = state.action ? tradingConfirmActionDescription(state.action) : "";
-  const isCompleted = state.result !== null;
+  const cancelAll = state.action?.kind === "cancel-all";
+  const description = cancelAll && !state.result && !state.error ? describeCancelAll(state.cancelAllPreview)
+    : state.action ? tradingConfirmActionDescription(state.action) : "";
+  const isCompleted = state.result !== null || (cancelAll && !!state.error);
   const actionId = state.action ? sanitizeDomId(tradingConfirmActionDomKey(state.action)) : "none";
-  const resultPanel = state.result ? buildTradingConfirmResultPanel(state.result) : null;
-  const errorPanel = state.error ? { text: state.error, ariaLabel: `Confirmation action failed: ${state.error}` } : null;
+  const resultPanel = state.result ? (cancelAll ? cancelAllResultPanel(state.result) : buildTradingConfirmResultPanel(state.result)) : null;
+  const errorPanel = state.error ? { text: state.error, ariaLabel: cancelAll ? state.error : `Confirmation action failed: ${state.error}` } : null;
   const confirmDisabledReason = buildTradingConfirmDisabledReason(state, isCompleted);
   const acknowledgementDisabledReason = buildTradingConfirmAcknowledgementDisabledReason(state, isCompleted);
-  const canConfirm = Boolean(state.action) && !state.busy && !isCompleted && state.acknowledged;
+  const canConfirm = confirmDisabledReason === null;
 
   return {
     open: state.action !== null,
@@ -2943,7 +3069,8 @@ export function buildTradingConfirmDialogState(state: TradingConfirmState): Trad
     description,
     dialogTitleId: `trading-confirm-${actionId}-title`,
     dialogDescriptionId: `trading-confirm-${actionId}-description`,
-    statusAnnouncement: buildTradingConfirmStatusAnnouncement({ title, busy: state.busy, result: state.result, error: state.error }),
+    statusAnnouncement: (cancelAll && (resultPanel?.ariaLabel || state.error))
+      || buildTradingConfirmStatusAnnouncement({ title, busy: state.busy, result: state.result, error: state.error }),
     cancelButtonLabel: "Cancel",
     confirmButtonLabel: state.busy ? "Processing..." : "Confirm",
     confirmButtonVariant: isDestructiveTradingAction(state.action) ? "destructive" : "default",
@@ -2988,6 +3115,16 @@ function buildTradingConfirmDisabledReason(state: TradingConfirmState, isComplet
     return "This trading action already has a result.";
   }
 
+  if (state.action.kind === "cancel-all") {
+    const block = cancelAllReviewBlock(state);
+    if (block) return block;
+  }
+
+  const interventionBlock = interventionConfirmBlock(state.interventionPreview);
+  if (interventionBlock) {
+    return interventionBlock;
+  }
+
   if (!state.acknowledged) {
     return "Review and acknowledge the trading action before confirming.";
   }
@@ -3008,7 +3145,12 @@ function buildTradingConfirmAcknowledgementDisabledReason(state: TradingConfirmS
     return "This trading action already has a result.";
   }
 
-  return null;
+  return state.action.kind === "cancel-all" ? cancelAllReviewBlock(state) : null;
+}
+
+function cancelAllReviewBlock(state: TradingConfirmState): string | null {
+  return state.previewLoading ? "Checking cancellation scope and permissions."
+    : state.error || cancelAllDisabledReason(state.cancelAllPreview);
 }
 
 function buildTradingConfirmResultPanel(result: TradingActionResult): TradingConfirmResultPanel {
@@ -3024,16 +3166,12 @@ function buildTradingConfirmResultPanel(result: TradingActionResult): TradingCon
 }
 
 async function executeTradingConfirmAction(
-  action: TradingConfirmAction,
+  action: Exclude<TradingConfirmAction, { kind: "cancel-all" }>,
   services: TradingConfirmServices,
   fundAccountId?: string | null
 ): Promise<TradingActionResult> {
   if (action.kind === "cancel-order") {
     return services.cancelOrder(action.orderId);
-  }
-
-  if (action.kind === "cancel-all") {
-    return services.cancelAllOrders();
   }
 
   if (action.kind === "close-position") {
@@ -3051,17 +3189,9 @@ async function executeTradingConfirmAction(
     return buildCircuitBreakerActionResult(shouldOpen, response);
   }
 
-  const raw = action.kind === "pause-strategy"
-    ? await services.pauseStrategy(action.strategyId)
-    : await services.stopStrategy(action.strategyId);
-  const actionName = action.kind === "pause-strategy" ? "paused" : "stopped";
-
-  return {
-    actionId: `act-${Date.now()}`,
-    status: raw.success ? "Completed" : "Rejected",
-    message: raw.reason ?? (raw.success ? `Strategy ${actionName}.` : `${capitalizeWord(actionName)} rejected.`),
-    occurredAt: new Date().toISOString()
-  };
+  return action.kind === "pause-strategy"
+    ? strategyLifecycleActionResult("pause", await services.pauseStrategy(action.strategyId))
+    : strategyLifecycleActionResult("stop", await services.stopStrategy(action.strategyId));
 }
 
 function tradingConfirmActionLabel(action: TradingConfirmAction): string {
@@ -3081,13 +3211,13 @@ function tradingConfirmActionDescription(action: TradingConfirmAction): string {
     case "cancel-order":
       return "This will request cancellation of the selected order. Partial fills that already occurred are not reversed.";
     case "cancel-all":
-      return "This will request cancellation of every open order in the current session. Partial fills that already occurred are not reversed.";
+      return "This action covers the configured order manager. Account, session and table filters do not narrow its scope.";
     case "close-position":
       return "A market order will be submitted to flatten the full position at the next available price. You will remain responsible for the resulting fill.";
     case "pause-strategy":
-      return "The strategy will stop processing new signals until manually resumed. Open positions and orders remain unchanged.";
+      return "Pausing stops the strategy from acting on new market events until an operator resumes it. What it does and does not do to open orders and positions is listed below when it can be read.";
     case "stop-strategy":
-      return "The strategy will be stopped and its session will be closed. Open positions remain until manually flattened.";
+      return "Stopping ends the strategy's current run. What it does and does not do to open orders and positions is listed below when it can be read.";
     case "open-circuit-breaker":
       return "This halts new order submission across gateways and immediately sweeps every open order for cancellation. Partial fills that already occurred are not reversed, and positions remain until manually flattened.";
     case "close-circuit-breaker":
@@ -3100,13 +3230,13 @@ function tradingConfirmAcknowledgementDescription(action: TradingConfirmAction):
     case "cancel-order":
       return `Cancel order ${action.orderId} after reviewing partial-fill risk.`;
     case "cancel-all":
-      return "Cancel every open order in the current session after reviewing partial-fill risk.";
+      return "Review all orders in the configured manager, including other accounts and strategies, and the risk of partial fills.";
     case "close-position":
       return `Flatten ${action.symbol} with a market order after reviewing fill risk.`;
     case "pause-strategy":
-      return `Pause strategy ${action.strategyId} while leaving existing orders and positions unchanged.`;
+      return `Pause strategy ${action.strategyId} after reviewing what it does to open orders and positions.`;
     case "stop-strategy":
-      return `Stop strategy ${action.strategyId} while leaving open positions for manual handling.`;
+      return `Stop strategy ${action.strategyId} after reviewing what it does to open orders and positions.`;
     case "open-circuit-breaker":
       return "Halt order submission and cancel every open order after reviewing partial-fill risk.";
     case "close-circuit-breaker":
@@ -3167,101 +3297,15 @@ function capitalizeWord(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-export type OrderTicketField = "symbol" | "side" | "type" | "quantity" | "limitPrice";
-export type OrderTicketPhase = "idle" | "submitting" | "submitted" | "parked" | "error";
-
 export interface OrderTicketServices {
   submitOrder: (request: OrderSubmitRequest) => Promise<OrderResult>;
+  loadOrderTerms?: typeof getExecutionOrderTerms;
+  previewOrder?: (request: OrderSubmitRequest, signal?: AbortSignal) => Promise<ServerOrderPreview>;
 }
-
-export interface OrderTicketFieldControl {
-  field: OrderTicketField;
-  id: string;
-  label: string;
-  value: string;
-  describedBy: string;
-  ariaLabel: string;
-  invalid: boolean;
-  required: boolean;
-}
-
-export interface OrderTicketSelectControl extends OrderTicketFieldControl {
-  options: Array<{ value: string; label: string }>;
-}
-
-export interface OrderTicketControls {
-  symbol: OrderTicketFieldControl;
-  side: OrderTicketSelectControl;
-  type: OrderTicketSelectControl;
-  quantity: OrderTicketFieldControl;
-  limitPrice: OrderTicketFieldControl | null;
-}
-
-export interface OrderTicketAcknowledgementState {
-  id: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled: boolean;
-  disabledReason: string | null;
-}
-
-export interface OrderTicketState {
-  form: OrderSubmitRequest;
-  open: boolean;
-  phase: OrderTicketPhase;
-  orderId: string | null;
-  /** Governed-approval queue entry holding a parked order, when phase is "parked". */
-  escalationId: string | null;
-  /** Non-blocking risk warnings the rails raised for the last submitted order. */
-  riskWarnings: string[];
-  /** Operator-facing text for a parked order; null in every other phase. */
-  parkedText: string | null;
-  errorText: string | null;
-  validationError: string | null;
-  invalidField: OrderTicketField | null;
-  canSubmit: boolean;
-  canClose: boolean;
-  requiresLimitPrice: boolean;
-  priceLabel: string;
-  formId: string;
-  requirementId: string;
-  controls: OrderTicketControls;
-  openButtonLabel: string;
-  submitButtonLabel: string;
-  submitAriaLabel: string;
-  submitDisabledReason: string | null;
-  submitBusy: boolean;
-  submitBusyLabel: string | null;
-  closeButtonLabel: string;
-  closeAriaLabel: string;
-  closeDisabledReason: string | null;
-  acknowledgement: OrderTicketAcknowledgementState;
-  requirementText: string;
-  successText: string | null;
-  statusAnnouncement: string;
-}
-
-export interface BuildOrderTicketStateOptions {
-  form: OrderSubmitRequest;
-  open: boolean;
-  phase: OrderTicketPhase;
-  orderId: string | null;
-  errorText: string | null;
-  escalationId?: string | null;
-  riskWarnings?: string[];
-  acknowledged?: boolean;
-}
-
-export const emptyOrderTicketForm: OrderSubmitRequest = {
-  symbol: "",
-  side: "Buy",
-  type: "Market",
-  quantity: 0,
-  limitPrice: null
-};
 
 const defaultOrderTicketServices: OrderTicketServices = {
+  previewOrder: previewExecutionOrder,
+  loadOrderTerms: getExecutionOrderTerms,
   submitOrder: (request) => workstationApi.submitOrder(request)
 };
 
@@ -3269,37 +3313,115 @@ export function useOrderTicketViewModel({
   services = defaultOrderTicketServices,
   onOrderAccepted,
   fundAccountId,
-  positions = [],
-  risk = null
+  scopedPaperIntentKey,
+  positions = null,
+  positionsAvailable,
+  ordersAvailable,
+  controls,
+  risk = null,
+  manualOrderEntry = null
 }: {
   services?: OrderTicketServices;
   onOrderAccepted?: () => Promise<void> | void;
   fundAccountId?: string | null;
-  positions?: TradingPosition[];
+  scopedPaperIntentKey?: string | null;
+  positions?: TradingPosition[] | null;
+  positionsAvailable?: boolean;
+  ordersAvailable?: boolean;
+  controls?: ExecutionControlSnapshot | null;
   risk?: TradingRiskState | null;
+  /** The server's verdict on manual orders for the active routing path (refused live). */
+  manualOrderEntry?: TradingManualOrderEntry | null;
 } = {}) {
-  const [form, setForm] = useState<OrderSubmitRequest>(emptyOrderTicketForm);
-  const [open, setOpen] = useState(false);
-  const [phase, setPhase] = useState<OrderTicketPhase>("idle");
+  const account = normalizeFundAccountGuid(fundAccountId)?.toLowerCase();
+  const normalizedAccountScope = account && account !== "00000000-0000-0000-0000-000000000000" ? account : null;
+  const paperIntentStorageKey = useMemo(() => paperIntentKey(scopedPaperIntentKey, normalizedAccountScope),
+    [scopedPaperIntentKey, normalizedAccountScope]);
+  // The server's paper key includes the tenant, company, account and authenticated operator.
+  const scope = JSON.stringify([normalizedAccountScope, paperIntentStorageKey]);
+  const [pending, setPending] = useState(() => readPendingPaperIntent(paperIntentStorageKey, normalizedAccountScope));
+  const [draftForm, setForm] = useState<OrderSubmitRequest>(pending ?? emptyOrderTicketForm);
+  const [open, setOpen] = useState(pending !== null);
+  const [phase, setPhase] = useState<OrderTicketPhase>(pending ? "reconciliation" : "idle");
   const [escalationId, setEscalationId] = useState<string | null>(null);
   const [riskWarnings, setRiskWarnings] = useState<string[]>([]);
   const [orderId, setOrderId] = useState<string | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(null);
-  const [acknowledged, setAcknowledged] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(pending ? unresolvedPaperIntentMessage : null);
+  const [sessionIntent, setSessionIntent] = useState<SessionIntent>("RegularOnly");
+  const [previewRevision, setPreviewRevision] = useState(0);
+  const [editor, setEditor] = useState<{
+    scope: string;
+    values: Partial<Record<"quantity" | "limitPrice" | "stopPrice", string>>;
+    reviewed: string | null;
+  }>(() => ({ scope, values: {}, reviewed: null }));
+  const editorMatchesScope = editor.scope === scope;
+  const form = editorMatchesScope ? draftForm : emptyOrderTicketForm;
+  const editorValues = editorMatchesScope ? editor.values : {};
+  if (!editorMatchesScope) {
+    const restored = readPendingPaperIntent(paperIntentStorageKey, normalizedAccountScope);
+    setEditor({ scope, values: {}, reviewed: null });
+    setPending(restored);
+    setForm(restored ?? emptyOrderTicketForm);
+    setOpen(restored !== null);
+    setPhase(restored ? "reconciliation" : "idle");
+    setSessionIntent("RegularOnly");
+    setErrorText(restored ? unresolvedPaperIntentMessage : null);
+    setOrderId(null);
+    setRiskWarnings([]);
+    setEscalationId(null);
+  }
   const submittingRef = useRef(false);
+  // Journal lookups stay bound to the original account, including responses that
+  // become uncertain while that account is off-screen.
+  const { unconfirmed, retain: retainSubmission, clear: clearRecovery } = useOrderRecovery(normalizedAccountScope);
+  const unconfirmedSubmission = phase === "submitting" ? null : unconfirmed;
+  const bookUnavailable = positionsAvailable === false || ordersAvailable === false;
+  const manualEntryDisabledReason = manualOrderEntryDisabledReason(manualOrderEntry)
+    ?? (bookUnavailable ? "Current positions and open orders must be verified before submission." : null)
+    ?? ((services.previewOrder || fundAccountId != null || scopedPaperIntentKey) && !normalizedAccountScope
+      ? "Select a fund account before submitting a Paper ticket." : null)
+    ?? (controls?.circuitBreaker.isOpen ? "The circuit breaker is open. Review the execution controls." : null);
+  // Rows never price the order. A changed book or risk decision invalidates server evidence
+  // for the existing draft, even when its symbol and account have stayed the same.
+  const evidence = JSON.stringify([scope, positionsAvailable, ordersAvailable, open ? positions : null,
+    risk, manualOrderEntry, controls?.version, controls?.circuitBreaker]);
+  const review = useOrderReview({
+    services, active: open && !pending && editorMatchesScope && !unconfirmedSubmission,
+    account: normalizedAccountScope, scopedPaper: Boolean(paperIntentStorageKey), bookUnavailable,
+    form, sessionIntent, evidence, revision: previewRevision
+  });
+  const { serverPreview, serverPreviewError, serverPreviewLoading, serverPreviewExpired, termsBlocker, clientOrderId } = review;
+  const serverPreviewBlocked = unconfirmedSubmission !== null || review.blocked;
+  const reviewBlocker = manualEntryDisabledReason ?? termsBlocker
+    ?? (serverPreviewBlocked ? "Current authoritative order checks are required." : null);
+  const reviewKey = services.previewOrder ? clientOrderId : evidence;
+  const acknowledged = editorMatchesScope && !!reviewKey && editor.reviewed === reviewKey && !reviewBlocker;
+  const setAcknowledged = useCallback((next: SetStateAction<boolean>) => {
+    setEditor(current => {
+      if (current.scope !== scope) return current;
+      const checked = typeof next === "function" ? next(!!reviewKey && current.reviewed === reviewKey) : next;
+      return { ...current, reviewed: checked && !reviewBlocker ? reviewKey ?? null : null };
+    });
+  }, [reviewBlocker, reviewKey, scope]);
 
-  const state = useMemo(
-    () => buildOrderTicketState({ form, open, phase, orderId, errorText, escalationId, riskWarnings, acknowledged }),
-    [acknowledged, errorText, escalationId, form, open, orderId, phase, riskWarnings]
-  );
+  // A temporary loss of the book also retires review on a path without a preview service.
+  useLayoutEffect(() => {
+    setEditor(current => current.reviewed && (current.reviewed !== reviewKey || reviewBlocker)
+      ? { ...current, reviewed: null } : current);
+  }, [reviewKey, reviewBlocker]);
 
-  const preview = useMemo(
-    () => buildOrderPreview({ form, positions, risk }),
-    [form, positions, risk]
-  );
+  const resetEditor = useCallback(() => {
+    setEditor({ scope, values: {}, reviewed: null });
+  }, [scope]);
+
+  const state = buildOrderTicketState({ form, open, phase, orderId, errorText, escalationId, riskWarnings,
+    acknowledged, availableTypes: review.availableTypes });
+  const preview = buildOrderPreview({ form, positionsAvailable, risk,
+    fundAccountId: normalizedAccountScope, serverPreview });
 
   const openTicket = useCallback(() => {
     setOpen(true);
+    if (phase === "reconciliation") return;
     setErrorText(null);
     if (phase !== "submitted") {
       return;
@@ -3315,11 +3437,12 @@ export function useOrderTicketViewModel({
     }
 
     setOpen(false);
+    if (phase === "reconciliation") return;
     setPhase("idle");
     setOrderId(null);
     setErrorText(null);
-    setAcknowledged(false);
-  }, [phase]);
+    resetEditor();
+  }, [phase, resetEditor]);
 
   const toggleTicket = useCallback(() => {
     if (open) {
@@ -3331,19 +3454,32 @@ export function useOrderTicketViewModel({
   }, [closeTicket, open, openTicket]);
 
   const updateField = useCallback((field: OrderTicketField, value: string) => {
-    setForm((current) => updateOrderTicketForm(current, field, value));
-    setPhase((current) => current === "submitted" ? "idle" : current);
+    if (pending) return;
+    setForm(current => updateOrderTicketForm(current, field, value));
+    // Keep partially typed values visible without allowing them into a request.
+    setEditor(current => {
+      if (current.scope !== scope) return current;
+      const values = current.values;
+      return {
+        scope,
+        values: field === "quantity" || field === "limitPrice" || field === "stopPrice"
+          ? { ...values, [field]: value }
+          : field === "type" ? { quantity: values.quantity } : values,
+        reviewed: null
+      };
+    });
+    setPhase(current => current === "submitted" ? "idle" : current);
     setOrderId(null);
     setErrorText(null);
-    setAcknowledged(false);
-  }, []);
+  }, [pending, scope]);
 
   const normalizeSymbol = useCallback(() => {
-    setForm((current) => ({
-      ...current,
-      symbol: normalizeOrderSymbol(current.symbol)
-    }));
-  }, []);
+    if (pending) return;
+    setForm(current => {
+      const symbol = normalizeOrderSymbol(current.symbol);
+      return symbol === current.symbol ? current : { ...current, symbol };
+    });
+  }, [pending]);
 
   // The post-submit refresh must never rewrite the submission outcome. By the time it runs
   // the server has already accepted or durably parked the order, so a failed refresh is a
@@ -3359,12 +3495,30 @@ export function useOrderTicketViewModel({
     }
   }, [onOrderAccepted]);
 
-  const submitOrderTicket = useCallback(async () => {
-    if (phase === "submitting" || submittingRef.current) {
+  // Keep any unresolved paper intent in the originating operator/account storage slot.
+  // Late replies must not mutate the next operator's editor, even after an A → B → A change.
+  const submissionOwner = useMemo(() => ({ scope }), [scope]);
+  const currentOwner = useRef<typeof submissionOwner | null>(submissionOwner);
+  useLayoutEffect(() => {
+    currentOwner.current = submissionOwner;
+    return () => { currentOwner.current = null; };
+  }, [submissionOwner]);
+  const journal = useJournalRecheck(unconfirmedSubmission, scope, open, orderId, (id, status) => {
+    clearRecovery(id);
+    setForm(emptyOrderTicketForm);
+    resetEditor();
+    setOrderId(id);
+    setPhase(status === "Filled" ? "submitted" : "error");
+    setErrorText(null);
+    void refreshAfterSettledOutcome();
+  });
+  const currentSubmission = useRef<(() => Promise<void>) | null>(null);
+  const submitOrderTicket = useCallback(async function submit() {
+    if (currentSubmission.current !== submit || phase === "submitting" || submittingRef.current || unconfirmedSubmission || manualEntryDisabledReason) {
       return;
     }
 
-    const validationError = validateOrderTicketForm(form);
+    const validationError = pending ? null : termsBlocker ?? validateOrderTicketForm(form);
     if (validationError) {
       setPhase("error");
       setOrderId(null);
@@ -3372,13 +3526,20 @@ export function useOrderTicketViewModel({
       return;
     }
 
-    if (!acknowledged) {
+    if (!pending && !acknowledged) {
       setPhase("error");
       setOrderId(null);
       setErrorText("Review the order preview and acknowledge before submitting.");
       return;
     }
 
+    const draft = pending ?? buildOrderSubmitRequest(form, normalizedAccountScope);
+    const submission = clientOrderId && draft.fundAccountId ? { account: draft.fundAccountId, id: clientOrderId } : null;
+    if (!pending && services.previewOrder && (!submission || serverPreviewBlocked || !serverPreview || Date.parse(serverPreview.expiresAt) <= Date.now())) {
+      setErrorText("Run checks again and review the authoritative order checks before submitting.");
+      setAcknowledged(false);
+      return;
+    }
     submittingRef.current = true;
     setPhase("submitting");
     setOrderId(null);
@@ -3386,8 +3547,43 @@ export function useOrderTicketViewModel({
     setRiskWarnings([]);
     setErrorText(null);
 
+    const request = pending ?? (submission ? {
+      ...draft, sessionIntent, clientOrderId: submission.id,
+      ...(serverPreview?.impact?.revision ? { previewRevision: serverPreview.impact.revision } : {})
+    } : draft);
+    let refusal: string;
+    let submitted = false;
     try {
-      const result = await services.submitOrder(buildOrderSubmitRequest(form, fundAccountId));
+      if (!pending && paperIntentStorageKey) {
+        request.intentId = crypto.randomUUID();
+        window.sessionStorage.setItem(paperIntentStorageKey, JSON.stringify(request));
+      }
+      if (!request.intentId && submission) {
+        retainSubmission(submission.id);
+      }
+      submitted = true;
+      const result = await services.submitOrder(request);
+      if (typeof result?.success !== "boolean") {
+        throw new Error("Meridian did not confirm the order submission outcome.");
+      }
+      if (result.requiresOrderReconciliation) {
+        throw new Error(result.errorMessage ?? "Order submission requires reconciliation.");
+      }
+      if (!request.intentId && submission) clearRecovery(submission.id);
+      if (currentOwner.current !== submissionOwner) return;
+      if (request.intentId) {
+        const resolved = result.intentStatus === "Retained" || (!pending && result.intentStatus === "Blocked");
+        if (!resolved) {
+          setPending(request);
+          setPhase("reconciliation");
+          setOrderId(result.orderId);
+          setErrorText(result.errorMessage ?? unresolvedPaperIntentMessage);
+          await refreshAfterSettledOutcome();
+          return;
+        }
+        clearPendingPaperIntent(paperIntentStorageKey);
+        setPending(null);
+      }
       if (result.success) {
         setPhase("submitted");
         setOrderId(result.orderId);
@@ -3397,7 +3593,7 @@ export function useOrderTicketViewModel({
         setRiskWarnings(result.riskWarnings ?? []);
         setErrorText(null);
         setOpen(false);
-        setAcknowledged(false);
+        resetEditor();
         setForm(emptyOrderTicketForm);
         await refreshAfterSettledOutcome();
         return;
@@ -3413,25 +3609,91 @@ export function useOrderTicketViewModel({
         setRiskWarnings(result.riskWarnings ?? []);
         setErrorText(null);
         setOpen(false);
-        setAcknowledged(false);
+        resetEditor();
         setForm(emptyOrderTicketForm);
         await refreshAfterSettledOutcome();
         return;
       }
 
-      setPhase("error");
-      setErrorText(result.errorMessage ?? result.reason ?? "Order failed.");
+      refusal = formatAuthorityRefusal(result.authorityDecision) ?? result.errorMessage ?? result.reason ?? "Order failed.";
     } catch (err) {
-      setPhase("error");
-      setErrorText(toErrorMessage(err, "Order submission failed."));
+      const confirmedRefusal = workstationApi.readOrderSubmissionRefusal(err);
+      if (submission && !request.intentId && confirmedRefusal !== null) clearRecovery(submission.id);
+      if (currentOwner.current !== submissionOwner) return;
+      if (pending || (submitted && request.intentId && !confirmedRefusal)) {
+        setPending(request);
+        setAcknowledged(false);
+        setPhase("reconciliation");
+        setErrorText(unresolvedPaperIntentMessage);
+        return;
+      }
+      if (submitted && request.intentId && confirmedRefusal) clearPendingPaperIntent(paperIntentStorageKey);
+      if (submitted && submission && confirmedRefusal === null) {
+        setPhase("error");
+        setErrorText(null);
+        return;
+      }
+      refusal = !submitted && paperIntentStorageKey ? "The browser could not save the paper intent. Enable session storage to submit it."
+        : confirmedRefusal ?? toErrorMessage(err, "Order submission failed.");
     } finally {
       submittingRef.current = false;
     }
-  }, [acknowledged, form, fundAccountId, refreshAfterSettledOutcome, phase, services]);
+
+    setAcknowledged(false);
+    if (submission) {
+      setPreviewRevision((value) => value + 1);
+    }
+    setPhase("error");
+    setErrorText(refusal);
+  }, [submissionOwner, retainSubmission, clearRecovery, unconfirmedSubmission, acknowledged, clientOrderId, form, normalizedAccountScope, manualEntryDisabledReason, paperIntentStorageKey, pending, refreshAfterSettledOutcome, phase, resetEditor, termsBlocker, services, serverPreviewBlocked, serverPreview, sessionIntent, setAcknowledged]);
+
+  // A delayed handler from the previous account or a revoked review must not send a ticket.
+  useLayoutEffect(() => {
+    currentSubmission.current = submitOrderTicket;
+    return () => { currentSubmission.current = null; };
+  }, [submitOrderTicket]);
 
   return {
     ...state,
+    controls: {
+      ...state.controls,
+      quantity: { ...state.controls.quantity, value: editorValues.quantity ?? state.controls.quantity.value },
+      stopPrice: state.controls.stopPrice
+        ? { ...state.controls.stopPrice, value: editorValues.stopPrice ?? state.controls.stopPrice.value }
+        : null,
+      limitPrice: state.controls.limitPrice
+        ? { ...state.controls.limitPrice, value: editorValues.limitPrice ?? state.controls.limitPrice.value }
+        : null
+    },
     preview,
+    ticketAccountId: normalizedAccountScope,
+    declaration: review.declaration,
+    termsBlocker,
+    acknowledgement: reviewBlocker && !state.validationError
+      ? { ...state.acknowledgement, checked: false, disabled: true, disabledReason: reviewBlocker }
+      : state.acknowledgement,
+    journalFeedback: journal.feedback,
+    statusAnnouncement: journal.feedback?.message ?? state.statusAnnouncement,
+    serverPreview, serverPreviewError: unconfirmedSubmission ? journal.feedback?.message ?? null : serverPreviewError,
+    serverPreviewLoading, serverPreviewExpired, sessionIntent,
+    setSessionIntent: (intent: SessionIntent) => {
+      if (pending || submittingRef.current) return;
+      setSessionIntent(intent);
+      setAcknowledged(false);
+    },
+    refreshServerPreview: () => {
+      const submission = unconfirmedSubmission;
+      if (currentOwner.current !== submissionOwner) return;
+      if (!submission) { setAcknowledged(false); setPreviewRevision((value) => value + 1); return; }
+      void journal.check();
+    },
+    canSubmit: manualEntryDisabledReason === null && (phase === "reconciliation"
+      ? Boolean(pending && editorMatchesScope) : state.canSubmit && !reviewBlocker),
+    // The manual-entry verdict comes first: on a live routing path no check the operator can run
+    // makes a manual order routable.
+    submitDisabledReason: manualEntryDisabledReason ?? (phase === "reconciliation" ? null
+      : state.validationError ?? reviewBlocker ?? state.submitDisabledReason),
+    manualEntryDisabledReason,
     openTicket,
     closeTicket,
     toggleTicket,
@@ -3442,634 +3704,11 @@ export function useOrderTicketViewModel({
   };
 }
 
-export function buildOrderTicketState({
-  form,
-  open,
-  phase,
-  orderId,
-  errorText,
-  escalationId = null,
-  riskWarnings = [],
-  acknowledged = false
-}: BuildOrderTicketStateOptions): OrderTicketState {
-  const validationError = validateOrderTicketForm(form);
-  const requiresLimitPrice = orderTypeRequiresPrice(form.type);
-  const successText = phase === "submitted"
-    ? `Order submitted${orderId ? ` - ${orderId}` : ""}.`
-    : null;
-  const parkedText = phase === "parked"
-    ? `Order parked for governed risk approval${escalationId ? ` - escalation ${escalationId}` : ""}. `
-      + "It routes only once the risk desk approves it."
-    : null;
-  const invalidField = getOrderTicketInvalidField(form);
-  const requirementId = "order-ticket-requirements";
-  const acknowledgement = buildOrderTicketAcknowledgementState(acknowledged, phase, validationError);
-  const submitDisabledReason = buildOrderTicketSubmitDisabledReason(phase, validationError, acknowledgement);
-  const closeDisabledReason = phase === "submitting" ? "Order submission is in progress." : null;
-
-  return {
-    form,
-    open,
-    phase,
-    orderId,
-    escalationId,
-    riskWarnings,
-    parkedText,
-    errorText,
-    validationError,
-    invalidField,
-    canSubmit: submitDisabledReason === null,
-    canClose: phase !== "submitting",
-    requiresLimitPrice,
-    priceLabel: `${form.type} price`,
-    formId: "trading-order-ticket",
-    requirementId,
-    controls: buildOrderTicketControls(form, invalidField, requirementId),
-    openButtonLabel: open ? "Close order ticket" : "New order",
-    submitButtonLabel: phase === "submitting" ? "Submitting…" : "Submit order",
-    submitAriaLabel: phase === "submitting" ? "Submitting order request" : "Submit order request",
-    submitDisabledReason,
-    submitBusy: phase === "submitting",
-    submitBusyLabel: phase === "submitting" ? "Submitting…" : null,
-    closeButtonLabel: "Cancel",
-    closeAriaLabel: closeDisabledReason ?? "Close order ticket without submitting",
-    closeDisabledReason,
-    acknowledgement,
-    requirementText: buildOrderRequirementText(form, phase, validationError),
-    successText,
-    statusAnnouncement: buildOrderTicketStatusAnnouncement({ phase, errorText, orderId, escalationId, riskWarnings })
-  };
-}
-
-function buildOrderTicketControls(
-  form: OrderSubmitRequest,
-  invalidField: OrderTicketField | null,
-  requirementId: string
-): OrderTicketControls {
-  return {
-    symbol: {
-      field: "symbol",
-      id: "order-ticket-symbol",
-      label: "Symbol",
-      value: form.symbol,
-      describedBy: requirementId,
-      ariaLabel: "Order symbol",
-      invalid: invalidField === "symbol",
-      required: true
-    },
-    side: {
-      field: "side",
-      id: "order-ticket-side",
-      label: "Side",
-      value: form.side,
-      describedBy: requirementId,
-      ariaLabel: "Order side",
-      invalid: false,
-      required: true,
-      options: [
-        { value: "Buy", label: "Buy" },
-        { value: "Sell", label: "Sell" }
-      ]
-    },
-    type: {
-      field: "type",
-      id: "order-ticket-type",
-      label: "Type",
-      value: form.type,
-      describedBy: requirementId,
-      ariaLabel: "Order type",
-      invalid: false,
-      required: true,
-      options: [
-        { value: "Market", label: "Market" },
-        { value: "Limit", label: "Limit" },
-        { value: "Stop", label: "Stop" }
-      ]
-    },
-    quantity: {
-      field: "quantity",
-      id: "order-ticket-quantity",
-      label: "Quantity",
-      value: form.quantity ? String(form.quantity) : "",
-      describedBy: requirementId,
-      ariaLabel: "Order quantity",
-      invalid: invalidField === "quantity",
-      required: true
-    },
-    limitPrice: orderTypeRequiresPrice(form.type)
-      ? {
-          field: "limitPrice",
-          id: "order-ticket-limit-price",
-          label: `${form.type} price`,
-          value: form.limitPrice ? String(form.limitPrice) : "",
-          describedBy: requirementId,
-          ariaLabel: `${form.type} order price`,
-          invalid: invalidField === "limitPrice",
-          required: true
-        }
-      : null
-  };
-}
-
-export function updateOrderTicketForm(
-  current: OrderSubmitRequest,
-  field: OrderTicketField,
-  value: string
-): OrderSubmitRequest {
-  if (field === "symbol") {
-    return { ...current, symbol: value };
-  }
-
-  if (field === "side") {
-    return { ...current, side: value === "Sell" ? "Sell" : "Buy" };
-  }
-
-  if (field === "type") {
-    const type = value === "Limit" || value === "Stop" ? value : "Market";
-    return {
-      ...current,
-      type,
-      limitPrice: orderTypeRequiresPrice(type) ? current.limitPrice : null
-    };
-  }
-
-  if (field === "quantity") {
-    return { ...current, quantity: parsePositiveNumber(value) ?? 0 };
-  }
-
-  return { ...current, limitPrice: parsePositiveNumber(value) };
-}
-
-export function buildOrderSubmitRequest(form: OrderSubmitRequest, fundAccountId?: string | null): OrderSubmitRequest {
-  const request: OrderSubmitRequest = {
-    symbol: normalizeOrderSymbol(form.symbol),
-    side: form.side,
-    type: form.type,
-    quantity: form.quantity
-  };
-  const normalizedFundAccountId = normalizeFundAccountGuid(fundAccountId ?? form.fundAccountId);
-
-  if (orderTypeRequiresPrice(form.type)) {
-    request.limitPrice = form.limitPrice;
-  }
-
-  if (normalizedFundAccountId) {
-    request.fundAccountId = normalizedFundAccountId;
-  }
-
-  return request;
-}
-
-export function validateOrderTicketForm(form: OrderSubmitRequest): string | null {
-  if (!normalizeOrderSymbol(form.symbol)) {
-    return "Enter a symbol before submitting an order.";
-  }
-
-  if (!Number.isFinite(form.quantity) || form.quantity <= 0) {
-    return "Enter an order quantity greater than zero.";
-  }
-
-  if (orderTypeRequiresPrice(form.type) && (!Number.isFinite(form.limitPrice) || (form.limitPrice ?? 0) <= 0)) {
-    return `Enter a ${form.type.toLowerCase()} price greater than zero.`;
-  }
-
-  return null;
-}
-
-function getOrderTicketInvalidField(form: OrderSubmitRequest): OrderTicketField | null {
-  if (!normalizeOrderSymbol(form.symbol)) {
-    return "symbol";
-  }
-
-  if (!Number.isFinite(form.quantity) || form.quantity <= 0) {
-    return "quantity";
-  }
-
-  if (orderTypeRequiresPrice(form.type) && (!Number.isFinite(form.limitPrice) || (form.limitPrice ?? 0) <= 0)) {
-    return "limitPrice";
-  }
-
-  return null;
-}
-
-function normalizeOrderSymbol(symbol: string): string {
-  return symbol.trim().toUpperCase();
-}
-
-function orderTypeRequiresPrice(type: OrderSubmitRequest["type"]): boolean {
-  return type === "Limit" || type === "Stop";
-}
-
-function parsePositiveNumber(value: string): number | null {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
-export type OrderPreviewLevel = "info" | "warning" | "danger";
-export type OrderPreviewPriceSource = "limit" | "stop" | "mark" | "average" | "none";
-export type OrderPreviewEffect =
-  | "open-long"
-  | "open-short"
-  | "add-long"
-  | "add-short"
-  | "reduce-long"
-  | "reduce-short"
-  | "close-long"
-  | "close-short"
-  | "flip-to-short"
-  | "flip-to-long";
-
-export interface OrderPreviewWarning {
-  id: string;
-  level: OrderPreviewLevel;
-  message: string;
-}
-
-export interface OrderPreviewExistingPosition {
-  symbol: string;
-  side: TradingPosition["side"];
-  signedQuantity: number;
-  averagePrice: number | null;
-  markPrice: number | null;
-}
-
-export interface OrderPreview {
-  available: boolean;
-  symbol: string;
-  side: OrderSubmitRequest["side"];
-  type: OrderSubmitRequest["type"];
-  quantity: number;
-  referencePrice: number | null;
-  referencePriceLabel: string;
-  priceSource: OrderPreviewPriceSource;
-  priceSourceLabel: string;
-  notional: number | null;
-  notionalLabel: string;
-  existing: OrderPreviewExistingPosition | null;
-  effect: OrderPreviewEffect | null;
-  effectLabel: string;
-  effectDetail: string;
-  resultingSignedQuantity: number;
-  resultingPositionLabel: string;
-  warnings: OrderPreviewWarning[];
-  riskNote: string | null;
-  summaryLine: string;
-  ariaSummary: string;
-}
-
-export interface BuildOrderPreviewOptions {
-  form: OrderSubmitRequest;
-  positions: TradingPosition[];
-  risk: TradingRiskState | null;
-}
-
-export function buildOrderPreview({ form, positions, risk }: BuildOrderPreviewOptions): OrderPreview {
-  const symbol = normalizeOrderSymbol(form.symbol);
-  const quantity = Number.isFinite(form.quantity) && form.quantity > 0 ? form.quantity : 0;
-  const existing = symbol ? findExistingPosition(positions, symbol) : null;
-  const referencePriceInfo = pickReferencePrice(form, existing);
-  const referencePrice = referencePriceInfo.price;
-  const priceSource = referencePriceInfo.source;
-  const notional = referencePrice !== null && quantity > 0 ? referencePrice * quantity : null;
-  const available = symbol.length > 0 && quantity > 0;
-
-  const signedDelta = form.side === "Buy" ? quantity : -quantity;
-  const existingSigned = existing?.signedQuantity ?? 0;
-  const resultingSignedQuantity = available ? existingSigned + signedDelta : existingSigned;
-  const effect = available ? deriveOrderEffect(existingSigned, signedDelta) : null;
-  const effectLabel = effect ? describeOrderEffectLabel(effect) : "Awaiting symbol and quantity";
-  const effectDetail = available
-    ? describeOrderEffectDetail(effect, existingSigned, signedDelta, resultingSignedQuantity, symbol)
-    : "Enter a symbol and quantity to preview the position impact.";
-
-  const warnings = available
-    ? collectOrderPreviewWarnings({ form, quantity, referencePrice, priceSource, existing, effect, risk })
-    : [];
-
-  const riskNote = buildOrderPreviewRiskNote(risk);
-  const referencePriceLabel = referencePrice === null ? "—" : formatPrice(referencePrice);
-  const notionalLabel = notional === null ? "—" : formatMoney(notional);
-  const resultingPositionLabel = available
-    ? describeResultingPosition(resultingSignedQuantity, symbol)
-    : "—";
-  const summaryLine = available
-    ? buildOrderPreviewSummary({ symbol, side: form.side, type: form.type, quantity, referencePrice, priceSource })
-    : "Order preview will appear once a symbol and quantity are entered.";
-  const ariaSummary = available
-    ? `${summaryLine}. ${effectLabel}.${warnings.length > 0 ? ` ${warnings.length} warning${warnings.length === 1 ? "" : "s"}.` : ""}`
-    : summaryLine;
-
-  return {
-    available,
-    symbol,
-    side: form.side,
-    type: form.type,
-    quantity,
-    referencePrice,
-    referencePriceLabel,
-    priceSource,
-    priceSourceLabel: describePriceSourceLabel(priceSource),
-    notional,
-    notionalLabel,
-    existing,
-    effect,
-    effectLabel,
-    effectDetail,
-    resultingSignedQuantity,
-    resultingPositionLabel,
-    warnings,
-    riskNote,
-    summaryLine,
-    ariaSummary
-  };
-}
-
-function findExistingPosition(positions: TradingPosition[], symbol: string): OrderPreviewExistingPosition | null {
-  const match = positions.find((position) => normalizeOrderSymbol(position.symbol) === symbol);
-  if (!match) {
-    return null;
-  }
-
-  const magnitude = parseLooseNumber(match.quantity) ?? 0;
-  const signedQuantity = match.side === "Short" ? -magnitude : magnitude;
-  return {
-    symbol: match.symbol,
-    side: match.side,
-    signedQuantity,
-    averagePrice: parseLooseNumber(match.averagePrice),
-    markPrice: parseLooseNumber(match.markPrice)
-  };
-}
-
-function pickReferencePrice(
-  form: OrderSubmitRequest,
-  existing: OrderPreviewExistingPosition | null
-): { price: number | null; source: OrderPreviewPriceSource } {
-  if (form.type === "Limit" && form.limitPrice && form.limitPrice > 0) {
-    return { price: form.limitPrice, source: "limit" };
-  }
-
-  if (form.type === "Stop" && form.limitPrice && form.limitPrice > 0) {
-    return { price: form.limitPrice, source: "stop" };
-  }
-
-  if (existing?.markPrice && existing.markPrice > 0) {
-    return { price: existing.markPrice, source: "mark" };
-  }
-
-  if (existing?.averagePrice && existing.averagePrice > 0) {
-    return { price: existing.averagePrice, source: "average" };
-  }
-
-  return { price: null, source: "none" };
-}
-
-function deriveOrderEffect(existingSigned: number, delta: number): OrderPreviewEffect {
-  if (existingSigned === 0) {
-    return delta > 0 ? "open-long" : "open-short";
-  }
-
-  const target = existingSigned + delta;
-  if (target === 0) {
-    return existingSigned > 0 ? "close-long" : "close-short";
-  }
-
-  const sameSign = (existingSigned > 0 && target > 0) || (existingSigned < 0 && target < 0);
-  if (sameSign) {
-    const grew = Math.abs(target) > Math.abs(existingSigned);
-    if (existingSigned > 0) {
-      return grew ? "add-long" : "reduce-long";
-    }
-    return grew ? "add-short" : "reduce-short";
-  }
-
-  return existingSigned > 0 ? "flip-to-short" : "flip-to-long";
-}
-
-function describeOrderEffectLabel(effect: OrderPreviewEffect): string {
-  switch (effect) {
-    case "open-long":
-      return "Opens new long position";
-    case "open-short":
-      return "Opens new short position";
-    case "add-long":
-      return "Adds to existing long position";
-    case "add-short":
-      return "Adds to existing short position";
-    case "reduce-long":
-      return "Reduces existing long position";
-    case "reduce-short":
-      return "Reduces existing short position";
-    case "close-long":
-      return "Closes existing long position";
-    case "close-short":
-      return "Closes existing short position";
-    case "flip-to-short":
-      return "Flips long position to short";
-    case "flip-to-long":
-      return "Flips short position to long";
-  }
-}
-
-function describeOrderEffectDetail(
-  effect: OrderPreviewEffect | null,
-  existingSigned: number,
-  delta: number,
-  resultingSigned: number,
-  symbol: string
-): string {
-  if (!effect) {
-    return "";
-  }
-
-  const before = describePositionLine(existingSigned, symbol);
-  const after = describePositionLine(resultingSigned, symbol);
-  const deltaLabel = `${delta > 0 ? "+" : ""}${formatQuantity(delta)} shares`;
-  return `${before} → ${after} (${deltaLabel}).`;
-}
-
-function describePositionLine(signedQuantity: number, symbol: string): string {
-  if (signedQuantity === 0) {
-    return `flat ${symbol}`;
-  }
-  const direction = signedQuantity > 0 ? "long" : "short";
-  return `${formatQuantity(Math.abs(signedQuantity))} ${symbol} ${direction}`;
-}
-
-function describeResultingPosition(signedQuantity: number, symbol: string): string {
-  if (signedQuantity === 0) {
-    return `Flat ${symbol}`;
-  }
-  const direction = signedQuantity > 0 ? "Long" : "Short";
-  return `${direction} ${formatQuantity(Math.abs(signedQuantity))} ${symbol}`;
-}
-
-function describePriceSourceLabel(source: OrderPreviewPriceSource): string {
-  switch (source) {
-    case "limit":
-      return "Limit price";
-    case "stop":
-      return "Stop trigger";
-    case "mark":
-      return "Last mark";
-    case "average":
-      return "Position avg";
-    case "none":
-      return "No reference price";
-  }
-}
-
-function collectOrderPreviewWarnings({
-  form,
-  quantity,
-  referencePrice,
-  priceSource,
-  existing,
-  effect,
-  risk
-}: {
-  form: OrderSubmitRequest;
-  quantity: number;
-  referencePrice: number | null;
-  priceSource: OrderPreviewPriceSource;
-  existing: OrderPreviewExistingPosition | null;
-  effect: OrderPreviewEffect | null;
-  risk: TradingRiskState | null;
-}): OrderPreviewWarning[] {
-  const warnings: OrderPreviewWarning[] = [];
-
-  if (form.type === "Market" && referencePrice === null) {
-    warnings.push({
-      id: "no-reference-price",
-      level: "warning",
-      message: "No mark or limit price available — notional cannot be estimated before fills."
-    });
-  }
-
-  if (priceSource === "average" && form.type === "Market") {
-    warnings.push({
-      id: "stale-reference-price",
-      level: "info",
-      message: "Reference price is the position average; live mark is not available."
-    });
-  }
-
-  if (effect && effect.startsWith("flip-")) {
-    const existingMagnitude = existing ? Math.abs(existing.signedQuantity) : 0;
-    const overshoot = quantity - existingMagnitude;
-    warnings.push({
-      id: "position-flip",
-      level: "danger",
-      message: existingMagnitude > 0
-        ? `Quantity exceeds open position by ${formatQuantity(overshoot)} — this order will reverse the position.`
-        : "Order will open a new opposite-side position."
-    });
-  }
-
-  if (effect === "open-short" || effect === "add-short") {
-    warnings.push({
-      id: "short-exposure",
-      level: "info",
-      message: "Order increases short exposure — confirm the strategy permits short selling."
-    });
-  }
-
-  if (risk?.state === "Constrained") {
-    warnings.push({
-      id: "risk-constrained",
-      level: "danger",
-      message: `Risk state is Constrained: ${risk.summary || "guardrails are blocking new exposure"}.`
-    });
-  } else if (risk?.state === "Observe") {
-    warnings.push({
-      id: "risk-observe",
-      level: "warning",
-      message: `Risk state is Observe: ${risk.summary || "review guardrails before submitting"}.`
-    });
-  }
-
-  return warnings;
-}
-
-function buildOrderPreviewRiskNote(risk: TradingRiskState | null): string | null {
-  if (!risk) {
-    return null;
-  }
-  const buyingPower = risk.buyingPowerUsed ? `Buying power used ${risk.buyingPowerUsed}` : null;
-  const state = `Risk ${risk.state}`;
-  return [state, buyingPower].filter(Boolean).join(" • ");
-}
-
-function buildOrderPreviewSummary({
-  symbol,
-  side,
-  type,
-  quantity,
-  referencePrice,
-  priceSource
-}: {
-  symbol: string;
-  side: OrderSubmitRequest["side"];
-  type: OrderSubmitRequest["type"];
-  quantity: number;
-  referencePrice: number | null;
-  priceSource: OrderPreviewPriceSource;
-}): string {
-  const qtyText = formatQuantity(quantity);
-  const priceText = referencePrice !== null
-    ? ` ≈ ${formatMoney(referencePrice * quantity)} @ ${formatPrice(referencePrice)}${priceSource === "limit" || priceSource === "stop" ? "" : " (" + describePriceSourceLabel(priceSource).toLowerCase() + ")"}`
-    : "";
-  return `${side} ${qtyText} ${symbol} ${type.toLowerCase()}${priceText}`;
-}
-
-function parseLooseNumber(value: string | null | undefined): number | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  const stripped = String(value).replace(/[\s,$%]/g, "");
-  if (!stripped || stripped === "—" || stripped === "-") {
-    return null;
-  }
-  const parsed = Number(stripped);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function formatPrice(value: number): string {
-  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function formatMoney(value: number): string {
-  const sign = value < 0 ? "-" : "";
-  const absolute = Math.abs(value);
-  return `${sign}$${absolute.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-function formatQuantity(value: number): string {
-  if (!Number.isFinite(value)) {
-    return "0";
-  }
-  return Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 4 });
-}
-
-export type PromotionGateField =
-  | "runId"
-  | "approvedBy"
-  | "approvalReason"
-  | "rejectionReason"
-  | "reviewNotes"
-  | "manualOverrideId"
-  | "evidenceReferences";
-
-export interface PromotionGateForm {
-  runId: string;
-  approvedBy: string;
-  approvalReason: string;
-  rejectionReason: string;
-  reviewNotes: string;
-  manualOverrideId: string;
-  evidenceReferences: string;
-  approvalChecklist: string[];
-}
+export { buildOrderPreview } from "./trading-screen.order-impact";
+export type {
+  BuildOrderPreviewOptions, OrderPreview, OrderPreviewLevel, OrderPreviewEffect, OrderPreviewWarning,
+  OrderPreviewPriceSource, OrderPreviewExistingPosition
+} from "./trading-screen.order-impact";
 
 export type PromotionGatePhase = "idle" | "evaluating" | "approving" | "rejecting";
 export type PromotionOutcomeLevel = "success" | "warning" | "danger";
@@ -4131,6 +3770,7 @@ export interface PromotionGateServices {
   approvePromotion: (request: ApprovePromotionRequest) => Promise<PromotionDecisionResult>;
   rejectPromotion: (request: RejectPromotionRequest) => Promise<PromotionDecisionResult>;
   getPromotionHistory: () => Promise<PromotionRecord[]>;
+  revokeLiveAuthorization?: typeof workstationApi.revokeLiveAuthorization;
 }
 
 export interface PromotionGateState {
@@ -4172,43 +3812,12 @@ export interface BuildPromotionGateStateOptions {
   history: PromotionRecord[];
 }
 
-export const emptyPromotionGateForm: PromotionGateForm = {
-  runId: "",
-  approvedBy: "",
-  approvalReason: "",
-  rejectionReason: "",
-  reviewNotes: "",
-  manualOverrideId: "",
-  evidenceReferences: "",
-  approvalChecklist: []
-};
-
-export const paperPromotionApprovalChecklist: string[] = [
-  "DK1_TRUST_PACKET_REVIEWED",
-  "RUN_LINEAGE_REVIEWED",
-  "PORTFOLIO_LEDGER_CONTINUITY_REVIEWED",
-  "RISK_CONTROLS_REVIEWED"
-];
-
-export const livePromotionApprovalChecklist: string[] = [
-  ...paperPromotionApprovalChecklist,
-  "PAPER_VALIDATION_REVIEWED",
-  "RECONCILIATION_EVIDENCE_REVIEWED",
-  "BROKER_EXECUTION_RECONCILIATION_REVIEWED",
-  "ACCOUNTING_RECORDS_REVIEWED",
-  "GOVERNED_REPORTING_REVIEWED",
-  "GOVERNANCE_SIGNOFF_REVIEWED",
-  "EXCEPTION_HANDLING_REVIEWED",
-  "ROLLBACK_KILL_SWITCH_REVIEWED",
-  "AUDIT_RETENTION_REVIEWED",
-  "LIVE_OVERRIDE_REVIEWED"
-];
-
 const defaultPromotionServices: PromotionGateServices = {
   evaluatePromotion: (runId) => workstationApi.evaluatePromotion(runId),
   approvePromotion: (request) => workstationApi.approvePromotion(request),
   rejectPromotion: (request) => workstationApi.rejectPromotion(request),
-  getPromotionHistory: () => workstationApi.getPromotionHistory()
+  getPromotionHistory: () => workstationApi.getPromotionHistory(),
+  revokeLiveAuthorization: (id, reason) => workstationApi.revokeLiveAuthorization(id, reason)
 };
 
 export function usePromotionGateViewModel(
@@ -4256,9 +3865,12 @@ export function usePromotionGateViewModel(
     };
   }, [services]);
 
-  useEffect(() => () => {
-    mountedRef.current = false;
-    commandRevisionRef.current += 1;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      commandRevisionRef.current += 1;
+    };
   }, []);
 
   const state = useMemo(
@@ -4273,7 +3885,7 @@ export function usePromotionGateViewModel(
     }
   }, [isCurrentCommandRevision, services]);
 
-  const updateField = useCallback((field: PromotionGateField, value: string) => {
+  const updateField = useCallback((field: PromotionGateField | import("./trading-screen.promotion-evidence").LiveAuthorizationField | import("./trading-screen.promotion-evidence").RunBudgetField, value: string) => {
     commandRevisionRef.current += 1;
     setForm((current) => ({ ...current, [field]: value }));
     setErrorText(null);
@@ -4283,8 +3895,15 @@ export function usePromotionGateViewModel(
 
     if (field === "runId") {
       setEvaluation(null);
-      setForm((current) => ({ ...current, approvalChecklist: [] }));
+      setForm((current) => ({ ...current, approvalChecklist: [], acknowledgedDisclosures: [], liveSymbols: "", liveNotional: "", liveExpiry: "", budgetGross: "", budgetLoss: "", budgetTraded: "" }));
     }
+  }, []);
+
+  const acknowledgeDisclosure = useCallback((id: string, checked: boolean) => {
+    setForm((current) => ({
+      ...current, acknowledgedDisclosures: toggleAcknowledgement(current.acknowledgedDisclosures ?? [], id, checked)
+    }));
+    setErrorText(null);
   }, []);
 
   const evaluateGateChecks = useCallback(async () => {
@@ -4315,7 +3934,8 @@ export function usePromotionGateViewModel(
       setEvaluation(result);
       setForm((current) => ({
         ...current,
-        approvalChecklist: []
+        approvalChecklist: [],
+        acknowledgedDisclosures: []
       }));
     } catch (err) {
       if (isCurrentCommandRevision(commandRevision)) {
@@ -4401,13 +4021,24 @@ export function usePromotionGateViewModel(
     }
   }, [form, isCurrentCommandRevision, nextCommandRevision, refreshHistory, services]);
 
+  const revokeLiveAuthorization = useCallback(async (id: string, reason: string) => {
+    if (!services.revokeLiveAuthorization) throw new Error("Live authorization revocation is unavailable.");
+    const receipt = await services.revokeLiveAuthorization(id, reason);
+    setHistory((rows) => rows.map((row) => row.promotionId === receipt.authorizationId
+      ? { ...row, liveAuthorizationStatus: { state: "Revoked", reason: receipt.reason } }
+      : row));
+    setOutcome({ level: "success", message: `Live authorization revoked by ${receipt.actor}.` });
+  }, [services]);
+
   return {
     ...state,
     historyState,
     updateField,
+    acknowledgeDisclosure,
     evaluateGateChecks,
     promoteToPaper,
-    rejectPromotion: rejectPromotionDecision
+    rejectPromotion: rejectPromotionDecision,
+    revokeLiveAuthorization
   };
 }
 
@@ -4749,9 +4380,9 @@ function buildPromotionEvaluationPanel(
     eligibleLabel: evaluation.isEligible ? "Eligible: Yes" : "Eligible: No",
     eligibleTone: evaluation.isEligible ? "success" : "warning",
     metrics: [
-      { id: "sharpe", label: "Sharpe", value: evaluation.sharpeRatio.toFixed(2) },
-      { id: "max-drawdown", label: "Max DD", value: `${evaluation.maxDrawdownPercent.toFixed(1)}%` },
-      { id: "total-return", label: "Return", value: `${evaluation.totalReturn.toFixed(1)}%` }
+      { id: "sharpe", label: "Sharpe", value: formatDecimal(evaluation.sharpeRatio, 2) },
+      { id: "max-drawdown", label: "Max DD", value: formatPercent(evaluation.maxDrawdownPercent, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) },
+      { id: "total-return", label: "Return", value: formatPercent(evaluation.totalReturn, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }
     ],
     reason: evaluation.reason?.trim() ? evaluation.reason : null,
     warnings,
@@ -4761,7 +4392,7 @@ function buildPromotionEvaluationPanel(
 }
 
 function buildPromotionHistoryRows(history: PromotionRecord[]): PromotionHistoryRow[] {
-  return history.slice(0, 4).map((record) => {
+  return history.filter((record, index) => index < 4 || Boolean(record.liveAuthorization)).map((record) => {
     const parts = [
       record.promotedAt,
       record.strategyId,
@@ -4777,140 +4408,33 @@ function buildPromotionHistoryRows(history: PromotionRecord[]): PromotionHistory
     if (record.auditReference) parts.push(`audit: ${record.auditReference}`);
     if (record.manualOverrideId) parts.push(`override: ${record.manualOverrideId}`);
     if (record.reviewNotes) parts.push(`notes: ${record.reviewNotes}`);
+    if (record.liveAuthorizationStatus) {
+      parts.push(`Live authorization ${record.liveAuthorizationStatus.state}`);
+      if (record.liveAuthorizationStatus.reason) parts.push(record.liveAuthorizationStatus.reason);
+    }
+    if (record.liveAuthorization) {
+      const grant = record.liveAuthorization;
+      parts.push(`${grant.allowedSymbols.join(", ")} · ${grant.currency} ${grant.maxOrderNotional} per order · expires ${grant.expiresAt}`);
+    }
+
+    if (record.runBudget) {
+      const { maxGrossNotional, maxLoss, maxCumulativeNotional } = record.runBudget;
+      parts.push(`run budget: positions ${maxGrossNotional} · loss ${maxLoss}${maxCumulativeNotional == null ? "" : ` · total traded ${maxCumulativeNotional}`}`);
+    }
 
     const label = parts.join(" | ");
     return {
       id: record.promotionId,
       label,
-      ariaLabel: `Promotion ${record.promotionId}: ${label}`
+      ariaLabel: `Promotion ${record.promotionId}: ${label}`,
+      canRevoke: canRevokeLiveAuthorization(record)
     };
   });
 }
 
-export function validatePromotionApproval(
-  form: PromotionGateForm,
-  evaluation: PromotionEvaluationResult | null
-): string | null {
-  const trimmedForm = trimPromotionGateForm(form);
-
-  if (!trimmedForm.runId) {
-    return "Run id, operator, and approval reason are required.";
-  }
-
-  if (!evaluation) {
-    return "Evaluate gate checks before confirming promotion.";
-  }
-
-  if (!isPromotionEvaluationForRun(evaluation, trimmedForm.runId)) {
-    return `Evaluate gate checks for ${trimmedForm.runId} before confirming promotion.`;
-  }
-
-  if (!evaluation.isEligible) {
-    return evaluation.blockingReasons?.[0] ?? evaluation.reason ?? "Promotion gate is blocked.";
-  }
-
-  if (!trimmedForm.runId || !trimmedForm.approvedBy || !trimmedForm.approvalReason) {
-    return "Run id, operator, and approval reason are required.";
-  }
-
-  const liveTarget = isLivePromotionTarget(evaluation);
-  const requiredChecklist = liveTarget
-    ? livePromotionApprovalChecklist
-    : paperPromotionApprovalChecklist;
-  const evidenceReferences = parsePromotionEvidenceReferences(trimmedForm.evidenceReferences);
-
-  if (liveTarget) {
-    if (!trimmedForm.manualOverrideId) {
-      return "Live promotion approval requires an active AllowLivePromotion override id.";
-    }
-  }
-
-  const missingEvidence = getMissingPromotionEvidenceReferences(requiredChecklist, evidenceReferences);
-  if (missingEvidence.length > 0) {
-    return `${liveTarget ? "Live" : "Paper"} promotion evidence references are incomplete: ${missingEvidence.join(", ")}.`;
-  }
-
-  const invalidEvidence = getInvalidPromotionEvidenceReferences(
-    requiredChecklist,
-    evidenceReferences,
-    trimmedForm.manualOverrideId);
-  if (invalidEvidence.length > 0) {
-    return `${liveTarget ? "Live" : "Paper"} promotion evidence references are invalid: ${invalidEvidence.join(", ")}.`;
-  }
-
-  return null;
-}
-
-export function validatePromotionRejection(form: PromotionGateForm): string | null {
-  const trimmedForm = trimPromotionGateForm(form);
-
-  if (!trimmedForm.runId || !trimmedForm.approvedBy || !trimmedForm.rejectionReason) {
-    return "Run id, operator, and rejection reason are required.";
-  }
-
-  return null;
-}
-
-export function buildPromotionApprovalRequest(
-  form: PromotionGateForm,
-  evaluation: PromotionEvaluationResult | null = null
-): ApprovePromotionRequest {
-  const trimmedForm = trimPromotionGateForm(form);
-  const evidenceReferences = parsePromotionEvidenceReferences(trimmedForm.evidenceReferences);
-  const approvalChecklist = evaluation
-    ? buildPromotionApprovalChecklistTokens(evaluation)
-    : trimmedForm.approvalChecklist;
-  return {
-    runId: trimmedForm.runId,
-    approvedBy: trimmedForm.approvedBy,
-    approvalReason: trimmedForm.approvalReason,
-    approvalChecklist: approvalChecklist.length > 0 ? approvalChecklist : undefined,
-    evidenceReferences: evidenceReferences.length > 0 ? evidenceReferences : undefined,
-    reviewNotes: trimmedForm.reviewNotes || undefined,
-    manualOverrideId: trimmedForm.manualOverrideId || undefined
-  };
-}
-
-export function buildPromotionRejectionRequest(form: PromotionGateForm): RejectPromotionRequest {
-  const trimmedForm = trimPromotionGateForm(form);
-  return {
-    runId: trimmedForm.runId,
-    reason: trimmedForm.rejectionReason,
-    rejectedBy: trimmedForm.approvedBy,
-    reviewNotes: trimmedForm.reviewNotes || undefined,
-    manualOverrideId: trimmedForm.manualOverrideId || undefined
-  };
-}
-
-function trimPromotionGateForm(form: PromotionGateForm): PromotionGateForm {
-  return {
-    runId: form.runId.trim(),
-    approvedBy: form.approvedBy.trim(),
-    approvalReason: form.approvalReason.trim(),
-    rejectionReason: form.rejectionReason.trim(),
-    reviewNotes: form.reviewNotes.trim(),
-    manualOverrideId: form.manualOverrideId.trim(),
-    evidenceReferences: form.evidenceReferences.trim(),
-    approvalChecklist: form.approvalChecklist
-  };
-}
-
-function selectPromotionEvaluationForRun(
-  evaluation: PromotionEvaluationResult | null,
-  runId: string
-): PromotionEvaluationResult | null {
-  if (!evaluation || !isPromotionEvaluationForRun(evaluation, runId)) {
-    return null;
-  }
-
-  return evaluation;
-}
-
-function isPromotionEvaluationForRun(
-  evaluation: PromotionEvaluationResult,
-  runId: string
-): boolean {
-  return Boolean(runId) && evaluation.runId === runId;
+function canRevokeLiveAuthorization(record: PromotionRecord): boolean {
+  const state = record.liveAuthorizationStatus?.state;
+  return Boolean(record.liveAuthorization) && (state === "Active" || state === "Blocked");
 }
 
 function buildApprovalOutcome(result: PromotionDecisionResult): PromotionOutcome {
@@ -5051,200 +4575,11 @@ function buildPromotionStatusAnnouncement({
   return "";
 }
 
-export interface PromotionApprovalChecklistItem {
-  id: string;
-  label: string;
-  status: "ready" | "review" | "blocked";
-  description: string | null;
-  ariaLabel: string;
-}
-
 export interface PromotionHistoryRow {
   id: string;
   label: string;
   ariaLabel: string;
-}
-
-export function buildPromotionApprovalChecklist(
-  evaluation: PromotionEvaluationResult | null,
-  evidenceReferenceText = ""
-): PromotionApprovalChecklistItem[] {
-  const evidenceReferences = parsePromotionEvidenceReferences(evidenceReferenceText);
-  const evidenceStatus = (checklistId: string): PromotionApprovalChecklistItem["status"] => {
-    const reference = evidenceReferences.find((item) => getPromotionEvidenceReferenceKey(item) === checklistId);
-    return reference && getPromotionEvidenceReferenceValue(reference) ? "ready" : "review";
-  };
-  const items: Array<Omit<PromotionApprovalChecklistItem, "ariaLabel">> = [
-    {
-      id: "dk1-data-trust",
-      label: "DK1 data trust",
-      status: evidenceStatus("DK1_TRUST_PACKET_REVIEWED"),
-      description: "Requires operator-entered keyed evidence for the reviewed DK1 trust packet"
-    },
-    {
-      id: "run-lineage",
-      label: "Run lineage",
-      status: evidenceStatus("RUN_LINEAGE_REVIEWED"),
-      description: evaluation?.found
-        ? `Run found for ${evaluation.strategyName ?? evaluation.strategyId}; operator-entered lineage evidence is still required`
-        : "Run must be found and its retained lineage evidence reviewed"
-    },
-    {
-      id: "risk-metrics",
-      label: "Risk metrics",
-      status: evaluation && !evaluation.isEligible ? "blocked" : evidenceStatus("RISK_CONTROLS_REVIEWED"),
-      description: evaluation
-        ? `Eligibility metrics: Sharpe ${evaluation.sharpeRatio.toFixed(2)} · Max DD ${evaluation.maxDrawdownPercent.toFixed(1)}% · Return ${evaluation.totalReturn.toFixed(1)}%; keyed review evidence remains authoritative`
-        : "Metrics and retained risk-control evidence require review"
-    },
-    {
-      id: "portfolio-ledger-continuity",
-      label: "Portfolio/Ledger continuity",
-      status: evidenceStatus("PORTFOLIO_LEDGER_CONTINUITY_REVIEWED"),
-      description: evaluation?.ready
-        ? "Run state is eligible; operator-entered continuity evidence is still required"
-        : "Awaiting run state and retained continuity evidence review"
-    }
-  ];
-
-  if (isLivePromotionTarget(evaluation)) {
-    items.push(
-      {
-        id: "paper-validation",
-        label: "Paper validation",
-        status: evidenceStatus("PAPER_VALIDATION_REVIEWED"),
-        description: "Retained paper-run validation evidence reviewed"
-      },
-      {
-        id: "reconciliation-evidence",
-        label: "Reconciliation evidence",
-        status: evidenceStatus("RECONCILIATION_EVIDENCE_REVIEWED"),
-        description: "Portfolio, ledger, and operations reconciliation evidence reviewed"
-      },
-      {
-        id: "broker-execution-reconciliation",
-        label: "Broker order parity",
-        status: evidenceStatus("BROKER_EXECUTION_RECONCILIATION_REVIEWED"),
-        description: "Broker and OMS open-order reconciliation evidence reviewed"
-      },
-      {
-        id: "accounting-records",
-        label: "Accounting records",
-        status: evidenceStatus("ACCOUNTING_RECORDS_REVIEWED"),
-        description: "Accounting-record evidence is retained for the live readiness scope"
-      },
-      {
-        id: "governed-reporting",
-        label: "Governed reporting",
-        status: evidenceStatus("GOVERNED_REPORTING_REVIEWED"),
-        description: "Governed report-pack evidence supports the live readiness decision"
-      },
-      {
-        id: "governance-signoff",
-        label: "Governance sign-off",
-        status: evidenceStatus("GOVERNANCE_SIGNOFF_REVIEWED"),
-        description: "Required governance sign-off is retained"
-      },
-      {
-        id: "exception-handling",
-        label: "Exception handling",
-        status: evidenceStatus("EXCEPTION_HANDLING_REVIEWED"),
-        description: "Open exceptions and escalation posture have been reviewed"
-      },
-      {
-        id: "rollback-kill-switch",
-        label: "Rollback/kill-switch",
-        status: evidenceStatus("ROLLBACK_KILL_SWITCH_REVIEWED"),
-        description: "Rollback and kill-switch posture are ready before live operation"
-      },
-      {
-        id: "audit-retention",
-        label: "Audit retention",
-        status: evidenceStatus("AUDIT_RETENTION_REVIEWED"),
-        description: "Audit-retention evidence is retained for the approval"
-      },
-      {
-        id: "live-override",
-        label: "Live override",
-        status: evidenceStatus("LIVE_OVERRIDE_REVIEWED"),
-        description: "Active AllowLivePromotion override evidence is attached"
-      }
-    );
-  }
-
-  return items.map((item) => ({
-    ...item,
-    ariaLabel: `${item.label}: ${item.status}${item.description ? `. ${item.description}` : ""}`
-  }));
-}
-
-function buildPromotionApprovalChecklistTokens(evaluation: PromotionEvaluationResult | null): string[] {
-  return isLivePromotionTarget(evaluation)
-    ? livePromotionApprovalChecklist
-    : paperPromotionApprovalChecklist;
-}
-
-function parsePromotionEvidenceReferences(value: string): string[] {
-  return value
-    .split(/[\n,;]+/u)
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0)
-    .filter((item, index, items) => items.findIndex((candidate) => candidate.toLowerCase() === item.toLowerCase()) === index);
-}
-
-function getMissingPromotionEvidenceReferences(requiredTokens: string[], evidenceReferences: string[]): string[] {
-  const evidenceKeys = new Set(evidenceReferences.map((reference) => getPromotionEvidenceReferenceKey(reference)));
-  return requiredTokens.filter((token) => !evidenceKeys.has(token));
-}
-
-function getInvalidPromotionEvidenceReferences(
-  requiredTokens: string[],
-  evidenceReferences: string[],
-  manualOverrideId: string
-): string[] {
-  return requiredTokens.flatMap((token) => {
-    const reference = evidenceReferences.find((item) => getPromotionEvidenceReferenceKey(item) === token);
-    if (!reference) {
-      return [];
-    }
-
-    const retainedReference = getPromotionEvidenceReferenceValue(reference);
-    if (!retainedReference) {
-      return [`${token} must include retained evidence after ':'`];
-    }
-
-    if (token === "LIVE_OVERRIDE_REVIEWED" && manualOverrideId && !containsPromotionEvidenceReferenceToken(retainedReference, manualOverrideId)) {
-      return [`${token} must reference active manual override ${manualOverrideId}`];
-    }
-
-    return [];
-  });
-}
-
-function getPromotionEvidenceReferenceKey(reference: string): string {
-  const [key] = reference.split(":", 1);
-  return key.trim().replace(/[ -]/gu, "_").toUpperCase();
-}
-
-function getPromotionEvidenceReferenceValue(reference: string): string {
-  const separatorIndex = reference.indexOf(":");
-  return separatorIndex < 0 ? "" : reference.slice(separatorIndex + 1).trim();
-}
-
-function containsPromotionEvidenceReferenceToken(referenceValue: string, token: string): boolean {
-  if (referenceValue.toLowerCase() === token.toLowerCase()) {
-    return true;
-  }
-
-  return referenceValue
-    .split(/[/\\#?&=,;\s]+/u)
-    .filter((segment) => segment.length > 0)
-    .some((segment) => segment.toLowerCase() === token.toLowerCase());
-}
-
-function isLivePromotionTarget(evaluation: PromotionEvaluationResult | null): boolean {
-  return typeof evaluation?.targetMode === "string" &&
-    evaluation.targetMode.trim().toLowerCase() === "live";
+  canRevoke: boolean;
 }
 
 function toErrorMessage(err: unknown, fallback: string): string {

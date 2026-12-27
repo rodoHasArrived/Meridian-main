@@ -7,7 +7,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Performance;
 using Meridian.Domain.Events;
 using Meridian.Storage.Interfaces;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Pipeline;
@@ -90,6 +90,47 @@ public class DualPathEventPipelineTests : IAsyncLifetime
         _pipeline.HotTradePublished.Should().Be(1);
         _pipeline.HotTradeFallbacks.Should().Be(0);
         _sink.ReceivedEvents.Should().ContainSingle(e => e.Symbol == "SPY");
+    }
+
+    [Fact]
+    public async Task TryPublish_HotPathTrade_KeepsItsSourceAndCanonicalIdentity()
+    {
+        // data-pipeline-007: hot-path events used to be rebuilt as source UNKNOWN with no
+        // canonical identity.
+        var securityId = Guid.NewGuid();
+        var evt = CreateTradeEvent("SPY", seq: 1) with
+        {
+            CanonicalSymbol = "SPY.US",
+            CanonicalizationVersion = 2,
+            CanonicalVenue = "XNYS",
+            SecurityId = securityId
+        };
+        _pipeline.TryPublish(in evt);
+
+        await WaitForSinkCount(1, timeout: TimeSpan.FromSeconds(5));
+
+        _pipeline.HotTradePublished.Should().Be(1);
+        var stored = _sink.ReceivedEvents.Should().ContainSingle().Subject;
+        stored.Source.Should().Be("TEST");
+        stored.CanonicalSymbol.Should().Be("SPY.US");
+        stored.CanonicalizationVersion.Should().Be(2);
+        stored.CanonicalVenue.Should().Be("XNYS");
+        stored.SecurityId.Should().Be(securityId);
+    }
+
+    [Fact]
+    public async Task TryPublish_SecondSourceForASymbol_TakesTheSlowPathWithItsProvenance()
+    {
+        var first = CreateTradeEvent("QQQ", seq: 1);
+        var second = CreateTradeEvent("QQQ", seq: 2) with { Source = "BACKUP" };
+        _pipeline.TryPublish(in first);
+        _pipeline.TryPublish(in second);
+
+        await WaitForSinkCount(2, timeout: TimeSpan.FromSeconds(5));
+
+        _pipeline.HotTradePublished.Should().Be(1);
+        _pipeline.HotTradeFallbacks.Should().Be(1, "the struct cannot say which source a QQQ trade came from");
+        _sink.ReceivedEvents.Select(e => e.Source).Should().BeEquivalentTo(["TEST", "BACKUP"]);
     }
 
     [Fact]

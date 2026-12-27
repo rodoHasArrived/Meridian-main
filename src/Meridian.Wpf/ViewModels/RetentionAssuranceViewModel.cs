@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Ui.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -11,9 +12,9 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class RetentionAssuranceViewModel : BindableBase
 {
-    private static readonly SolidColorBrush ErrorBrush = CreateBrush(Color.FromRgb(248, 81, 73));
-    private static readonly SolidColorBrush WarningBrush = CreateBrush(Color.FromRgb(210, 153, 34));
-    private static readonly SolidColorBrush SuccessBrush = CreateBrush(Color.FromRgb(63, 185, 80));
+    private static readonly SolidColorBrush ErrorBrush = BrushRegistry.Error;
+    private static readonly SolidColorBrush WarningBrush = BrushRegistry.Warning;
+    private static readonly SolidColorBrush SuccessBrush = BrushRegistry.Success;
 
     private readonly IRetentionAssuranceClient _client;
     private readonly AsyncRelayCommand _saveGuardrailsCommand;
@@ -24,6 +25,7 @@ public sealed class RetentionAssuranceViewModel : BindableBase
     private readonly RelayCommand _cancelCleanupCommand;
 
     private RetentionDryRunResult? _lastDryRun;
+    private long _policyVersion;
 
     private string _minTickDataDaysText = "7";
     private string _minBarDataDaysText = "30";
@@ -330,6 +332,7 @@ public sealed class RetentionAssuranceViewModel : BindableBase
         try
         {
             var configuration = _client.Configuration;
+            InvalidateDryRunPreview();
             configuration.Guardrails = guardrails;
             await _client.SaveConfigurationAsync(ct);
             ShowStatus("Guardrails saved successfully.", showProgress: false);
@@ -367,8 +370,13 @@ public sealed class RetentionAssuranceViewModel : BindableBase
             return;
         }
 
+        if (!CanRunPolicyAction())
+            return;
+        var version = _policyVersion;
         IsDryRunRunning = true;
         IsCleanupConfirmationVisible = false;
+        _lastDryRun = null;
+        CanExecuteCleanup = false;
         ShowStatus("Running retention dry run...", showProgress: true);
         CleanupReadinessTitle = "Dry run in progress";
         CleanupReadinessDetail = "Scanning retention candidates while preserving legal holds and guardrails.";
@@ -377,6 +385,8 @@ public sealed class RetentionAssuranceViewModel : BindableBase
         try
         {
             var dryRun = await _client.PerformDryRunAsync(policy, ct);
+            if (version != _policyVersion)
+                dryRun.Errors.Add("The policy changed while the preview was running. Run a new dry run.");
             ApplyDryRunResult(dryRun);
             IsStatusVisible = false;
         }
@@ -413,23 +423,24 @@ public sealed class RetentionAssuranceViewModel : BindableBase
 
         IsCleanupConfirmationVisible = true;
         CleanupReadinessTitle = "Confirm cleanup execution";
-        CleanupReadinessDetail = "Permanent deletion is staged. Confirm only after reviewing the dry-run results.";
+        CleanupReadinessDetail = "Review the exact files below. Only an independent backup can restore deleted data.";
         CleanupReadinessScope = FormatDryRunScope(_lastDryRun);
         CleanupConfirmationTitle = "Confirm permanent deletion";
         CleanupConfirmationDetail =
-            $"{_lastDryRun.FilesToDelete.Count:N0} file(s) totaling {FormatHelpers.FormatBytes(_lastDryRun.TotalBytesToDelete)} will be deleted.";
+            $"Ask the local host to recheck and permanently delete up to {_lastDryRun.FilesToDelete.Count:N0} file(s) totaling {FormatHelpers.FormatBytes(_lastDryRun.TotalBytesToDelete)}.";
     }
 
     public async Task ConfirmCleanupAsync(CancellationToken ct = default)
     {
-        if (_lastDryRun is null || _lastDryRun.FilesToDelete.Count == 0)
+        if (!CanExecuteCleanup || !IsCleanupConfirmationVisible || IsCleanupBusy ||
+            _lastDryRun is null || !_lastDryRun.HasHostPreview || _lastDryRun.FilesToDelete.Count == 0)
             return;
 
         IsCleanupBusy = true;
         IsCleanupConfirmationVisible = false;
         ShowStatus("Executing retention cleanup...", showProgress: true);
         CleanupReadinessTitle = "Executing cleanup";
-        CleanupReadinessDetail = "Deleting the staged files and writing the retention audit report.";
+        CleanupReadinessDetail = "Waiting for the host to recheck the scope, policy, holds, references and file contents.";
         CleanupReadinessScope = FormatDryRunScope(_lastDryRun);
 
         try
@@ -448,6 +459,8 @@ public sealed class RetentionAssuranceViewModel : BindableBase
         }
         finally
         {
+            _lastDryRun = null;
+            CanExecuteCleanup = false;
             IsCleanupBusy = false;
             IsStatusProgressVisible = false;
         }
@@ -514,7 +527,7 @@ public sealed class RetentionAssuranceViewModel : BindableBase
         {
             AddResult(
                 "WARN",
-                $"{dryRun.SkippedFiles.Count:N0} file(s) skipped because legal holds or guardrails protected them.",
+                $"{dryRun.SkippedFiles.Count:N0} file(s) excluded from this batch.",
                 WarningBrush);
         }
 
@@ -526,6 +539,15 @@ public sealed class RetentionAssuranceViewModel : BindableBase
             CleanupReadinessTitle = "Dry run needs attention";
             CleanupReadinessDetail = "Resolve dry-run errors before cleanup can be staged.";
             CleanupReadinessScope = "Cleanup blocked.";
+        }
+        else if (dryRun.CleanupBlockedReason is not null || (dryRun.FilesToDelete.Count > 0 && !dryRun.HasHostPreview))
+        {
+            _lastDryRun = null;
+            CanExecuteCleanup = false;
+            ResultsText = $"Desktop planning found {dryRun.FilesToDelete.Count:N0} candidate file(s). No cleanup is staged.";
+            CleanupReadinessTitle = "Host verification required";
+            CleanupReadinessDetail = dryRun.CleanupBlockedReason ?? "A host preview must confirm the complete selection before cleanup.";
+            CleanupReadinessScope = "Check the host connection, storage root and permissions, then run a fresh preview.";
         }
         else if (dryRun.FilesToDelete.Count == 0)
         {
@@ -544,8 +566,12 @@ public sealed class RetentionAssuranceViewModel : BindableBase
                 $"Found {dryRun.FilesToDelete.Count:N0} file(s) to delete ({FormatHelpers.FormatBytes(dryRun.TotalBytesToDelete)}).\n" +
                 $"Skipped: {dryRun.SkippedFiles.Count:N0} file(s).\n" +
                 $"Symbols affected: {dryRun.BySymbol.Count:N0}.";
+            foreach (var kept in dryRun.SkippedFiles.Where(f => f.ProtectedByHost))
+                AddResult("KEPT", $"{kept.Path}  {kept.Reason}", WarningBrush);
+            foreach (var file in dryRun.FilesToDelete)
+                AddResult("FILE", $"{file.Path}  ({FormatHelpers.FormatBytes(file.Size)})", WarningBrush);
             CleanupReadinessTitle = "Cleanup preview ready";
-            CleanupReadinessDetail = "Review dry-run results, then confirm cleanup execution explicitly.";
+            CleanupReadinessDetail = "Review each file below. Confirmation sends this selection to the local host for a fresh check.";
             CleanupReadinessScope = FormatDryRunScope(dryRun);
         }
 
@@ -568,14 +594,17 @@ public sealed class RetentionAssuranceViewModel : BindableBase
             $"Files deleted: {report.DeletedFiles.Count:N0}\n" +
             $"Bytes freed: {FormatHelpers.FormatBytes(report.ActualBytesDeleted)}";
 
+        if (report.Status is CleanupStatus.Cancelled or CleanupStatus.Failed)
+            ResultsText = $"Status: {report.Status}. Check host receipts before another attempt.";
+
         _lastDryRun = null;
         CanExecuteCleanup = false;
         IsCleanupConfirmationVisible = false;
-        CleanupReadinessTitle = report.Status is CleanupStatus.Success or CleanupStatus.PartialSuccess
+        CleanupReadinessTitle = report.Status == CleanupStatus.Success
             ? "Cleanup audit recorded"
             : "Cleanup finished with attention needed";
         CleanupReadinessDetail =
-            $"{report.DeletedFiles.Count:N0} file(s) deleted and {FormatHelpers.FormatBytes(report.ActualBytesDeleted)} freed.";
+            $"The host confirmed {report.DeletedFiles.Count:N0} deletion(s) totaling {FormatHelpers.FormatBytes(report.ActualBytesDeleted)}.";
         CleanupReadinessScope = "Run a new dry run before the next cleanup.";
         RaisePropertyChanged(nameof(ResultsListVisibility));
     }
@@ -652,6 +681,7 @@ public sealed class RetentionAssuranceViewModel : BindableBase
 
     private void InvalidateDryRunPreview()
     {
+        _policyVersion++;
         if (_lastDryRun is null && !CanExecuteCleanup && !IsCleanupConfirmationVisible)
             return;
 
@@ -703,13 +733,6 @@ public sealed class RetentionAssuranceViewModel : BindableBase
 
     private static string FormatDryRunScope(RetentionDryRunResult dryRun) =>
         $"{dryRun.FilesToDelete.Count:N0} file(s) staged | {FormatHelpers.FormatBytes(dryRun.TotalBytesToDelete)} | {dryRun.BySymbol.Count:N0} symbol(s)";
-
-    private static SolidColorBrush CreateBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 }
 
 /// <summary>

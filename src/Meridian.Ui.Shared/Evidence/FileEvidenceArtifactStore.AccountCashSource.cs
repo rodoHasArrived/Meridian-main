@@ -1,17 +1,30 @@
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Workstation;
 
 namespace Meridian.Ui.Shared.Evidence;
 
 public sealed partial class FileEvidenceArtifactStore
 {
+    private const int MaximumDocumentContentBytes = 1024 * 1024;
+
     public async Task<EvidenceManifestFile?> TryOpenDocumentContentAsync(string vaultId, string documentId,
         string tenantId, string scope, CancellationToken ct = default)
+    {
+        var content = await TryReadVerifiedDocumentContentAsync(vaultId, documentId, tenantId, scope, ct).ConfigureAwait(false);
+        return content is { } verified
+            ? new(new MemoryStream(verified.Content, writable: false), verified.Document.ContentType ?? "application/octet-stream",
+                verified.Document.FileName, verified.Document.ReceivedAt)
+            : null;
+    }
+
+    private async Task<(byte[] Content, EvidenceDocumentDto Document)?> TryReadVerifiedDocumentContentAsync(
+        string vaultId, string documentId, string tenantId, string scope, CancellationToken ct)
     {
         var identity = await TryGetVaultIdentityAsync(vaultId, tenantId, scope, ct).ConfigureAwait(false);
         if (identity is null || !TryResolveUniqueDocument(identity, documentId, out var document) || document is null
             || !TryResolveUniqueDocumentArtifact(identity, document, out var artifact) || artifact?.Document is null
             || !DocumentSemanticsMatch(document, artifact.Document) || !ManifestSnapshotDocumentMatches(identity, document)
-            || !ArtifactContentMatchesDocument(artifact, document) || artifact.SizeBytes is < 1 or > 1048576)
+            || !ArtifactContentMatchesDocument(artifact, document) || artifact.SizeBytes is < 1 or > MaximumDocumentContentBytes)
             return null;
         var path = ResolveVaultArtifactPath(identity.VaultId, artifact.RelativePath);
         if (path is null)
@@ -26,8 +39,7 @@ public sealed partial class FileEvidenceArtifactStore
             await file.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
             if (!Sha256Digest.FixedEquals(Sha256Digest.Compute(bytes), artifact.ContentHashSha256))
                 return null;
-            return new(new MemoryStream(bytes, writable: false), document.ContentType ?? "application/octet-stream",
-                document.FileName, document.ReceivedAt);
+            return (bytes, document);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }

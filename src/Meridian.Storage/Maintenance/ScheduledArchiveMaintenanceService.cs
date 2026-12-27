@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Meridian.Storage.Interfaces;
+using Meridian.Core.IO;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,7 +13,7 @@ namespace Meridian.Storage.Maintenance;
 /// Background service that schedules and executes archive maintenance tasks.
 /// Integrates with FileMaintenanceService and TierMigrationService for actual operations.
 /// </summary>
-public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArchiveMaintenanceService
+public sealed partial class ScheduledArchiveMaintenanceService : BackgroundService, IArchiveMaintenanceService
 {
     private readonly ILogger<ScheduledArchiveMaintenanceService> _logger;
     private readonly ArchiveMaintenanceScheduleManager _scheduleManager;
@@ -349,7 +350,7 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
 
         _logger.LogDebug(
             "Queued maintenance execution {ExecutionId} for schedule '{ScheduleName}'",
-            execution.ExecutionId, schedule.Name);
+            SanitizeLogText(execution.ExecutionId), SanitizeLogText(schedule.Name));
 
         return execution;
     }
@@ -626,6 +627,7 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
         MaintenanceExecution execution,
         CancellationToken ct)
     {
+        MaintenanceBackupPath.Resolve(_storageOptions.RootPath, options.BackupPath);
         return taskType switch
         {
             MaintenanceTaskType.HealthCheck => await RunHealthCheckAsync(options, targetPaths, execution, ct),
@@ -694,14 +696,34 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
         CancellationToken ct)
     {
         var orphanReport = await _fileMaintenanceService.FindOrphansAsync(ct);
+        var paths = new RootedPathGuard(_storageOptions.RootPath);
         var deletedFiles = 0;
         long bytesRecovered = 0;
+        MaintenanceResult? guardedOrphans = null;
 
-        if (!options.DryRun && options.DeleteOrphans)
+        if (options.DeleteOrphans && _retentionSweep is not null)
+        {
+            // A DELETED_ or _temp name and an age only nominate a file. The disposition guard decides,
+            // preserves anything outside market data, and retains intent and outcome receipts.
+            guardedOrphans = await _retentionSweep.RunOrphansAsync(orphanReport, options, execution, ct);
+            execution.LogMessages.Add(guardedOrphans.Summary);
+            if (!options.DryRun)
+            {
+                deletedFiles += guardedOrphans.FilesProcessed;
+                bytesRecovered += guardedOrphans.BytesSaved;
+            }
+        }
+        else if (!options.DryRun && options.DeleteOrphans)
         {
             foreach (var orphan in orphanReport.OrphanedFiles)
             {
                 ct.ThrowIfCancellationRequested();
+
+                // Quarantine is recovery evidence, never disposable orphan data. Keep this
+                // guard even for alternate IFileMaintenanceService implementations.
+                if (string.Equals(orphan.Reason, "quarantined_file", StringComparison.OrdinalIgnoreCase) ||
+                    IsQuarantinedPath(orphan.Path) || !IsCleanupTemporaryFile(paths, orphan.Path))
+                    continue;
 
                 // Only delete orphans older than threshold
                 if (orphan.LastModified < DateTime.UtcNow.AddDays(-options.OrphanAgeDays))
@@ -726,10 +748,17 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
         {
             foreach (var path in targetPaths)
             {
-                var tempFiles = Directory.EnumerateFiles(path, "*.tmp", SearchOption.AllDirectories);
+                paths.EnsurePath(path);
+                var tempFiles = Directory.EnumerateFiles(path, "*.tmp", new EnumerationOptions
+                {
+                    RecurseSubdirectories = true,
+                    AttributesToSkip = FileAttributes.ReparsePoint
+                });
                 foreach (var tempFile in tempFiles)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (IsQuarantinedPath(tempFile) || !IsCleanupTemporaryFile(paths, tempFile))
+                        continue;
                     try
                     {
                         var info = new FileInfo(tempFile);
@@ -753,18 +782,41 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
 
         return new MaintenanceResult
         {
-            Success = true,
+            Success = guardedOrphans?.Success ?? true,
             Summary = $"Cleanup: deleted {deletedFiles} files, recovered {bytesRecovered / 1024.0 / 1024.0:F2} MB",
             TotalFiles = orphanReport.OrphanedFiles.Count,
             FilesProcessed = deletedFiles,
-            FilesSkipped = orphanReport.OrphanedFiles.Count - deletedFiles,
-            FilesFailed = 0,
+            FilesSkipped = Math.Max(0, orphanReport.OrphanedFiles.Count - deletedFiles),
+            FilesFailed = guardedOrphans?.FilesFailed ?? 0,
             TotalBytesScanned = orphanReport.TotalOrphanedBytes,
             BytesSaved = bytesRecovered,
             IssuesFound = orphanReport.OrphanedFiles.Count,
             IssuesResolved = deletedFiles
         };
     }
+
+    // A missing manifest cannot authorize removal of a partition, sidecar or financial
+    // record. Limit generic cleanup to scratch files in the root and its own temp area.
+    private static bool IsCleanupTemporaryFile(RootedPathGuard paths, string path)
+    {
+        if (!path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            return false;
+        try
+        {
+            paths.EnsurePath(path);
+            var relative = Path.GetRelativePath(paths.RootPath, path);
+            return !relative.Contains(Path.DirectorySeparatorChar) ||
+                relative.StartsWith("_temp" + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsQuarantinedPath(string path) =>
+        Path.GetFullPath(path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(segment => segment.StartsWith("_quarantine", StringComparison.OrdinalIgnoreCase));
 
     private async Task<MaintenanceResult> RunDefragmentationAsync(
         MaintenanceTaskOptions options,
@@ -782,18 +834,24 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
 
         execution.LogMessages.Add($"Defragmentation: processed {result.FilesProcessed} files, created {result.FilesCreated} merged files");
         execution.LogMessages.Add($"Compression improvement: {result.CompressionImprovement:F1}%");
+        var errors = result.Errors ?? [];
+        execution.LogMessages.AddRange(errors.Take(10).Select(error => $"Error: {error}"));
+        // A dry run attempts groups without completing any, so only a real run can fall short.
+        var failedGroups = options.DryRun ? 0 : Math.Max(0, result.MergeGroupsAttempted - result.MergeGroupsSucceeded);
+        var succeeded = errors.Count == 0 && failedGroups == 0;
 
         return new MaintenanceResult
         {
-            Success = true,
-            Summary = $"Defrag: merged {result.FilesProcessed} files into {result.FilesCreated}, saved {(result.BytesBefore - result.BytesAfter) / 1024.0 / 1024.0:F2} MB",
+            Success = succeeded,
+            Summary = $"Defrag: merged {result.FilesProcessed} files into {result.FilesCreated}, saved {(result.BytesBefore - result.BytesAfter) / 1024.0 / 1024.0:F2} MB"
+                + (succeeded ? string.Empty : $"; {failedGroups} merge group(s) failed, {errors.Count} error(s)"),
             TotalFiles = result.FilesProcessed,
             FilesProcessed = result.FilesProcessed,
             FilesSkipped = 0,
-            FilesFailed = 0,
+            FilesFailed = Math.Max(failedGroups, errors.Count),
             TotalBytesScanned = result.BytesBefore,
             BytesSaved = result.BytesBefore - result.BytesAfter,
-            IssuesFound = 0,
+            IssuesFound = errors.Count,
             IssuesResolved = 0,
             Metrics = new Dictionary<string, object>
             {
@@ -823,7 +881,9 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
         }
 
         // Get migration plan
-        var plan = await _tierMigrationService.PlanMigrationAsync(TimeSpan.FromDays(365), ct);
+        // Due-now only: a 365-day look-ahead would migrate files up to a year before their tier's
+        // age limit, because this service executes the plan it gets.
+        var plan = await _tierMigrationService.PlanMigrationAsync(TimeSpan.Zero, ct);
 
         if (plan.Actions.Count == 0)
         {
@@ -860,10 +920,12 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
 
         var totalMigrated = 0;
         var totalFailed = 0;
+        var totalSkipped = 0;
         long bytesSaved = 0;
         long bytesProcessed = 0;
 
         var failureErrors = new ConcurrentBag<string>();
+        var skippedReasons = new ConcurrentBag<string>();
 
         var migrationOptions = new MigrationOptions(
             DeleteSource: options.DeleteSourceAfterMigration,
@@ -898,6 +960,17 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
 
                 Interlocked.Add(ref bytesProcessed, result.BytesProcessed);
 
+                // A partition a research working set sealed (or whose sealing is unknown) is kept in
+                // place on purpose: neither migrated nor failed.
+                if (result.Skipped is { Count: > 0 } kept)
+                {
+                    Interlocked.Add(ref totalSkipped, kept.Count);
+                    foreach (var item in kept)
+                        skippedReasons.Add($"Kept {item.SourcePath}: {item.Reason}");
+                    if (result.Success && result.FilesProcessed <= kept.Count)
+                        return;
+                }
+
                 if (result.Success)
                 {
                     Interlocked.Increment(ref totalMigrated);
@@ -921,13 +994,20 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
             execution.LogMessages.AddRange(failureErrors.Take(100));
         }
 
+        if (!skippedReasons.IsEmpty)
+        {
+            execution.LogMessages.AddRange(skippedReasons.Take(100));
+        }
+
         return new MaintenanceResult
         {
             Success = totalFailed == 0,
-            Summary = $"Tier migration: migrated {totalMigrated} files, saved {bytesSaved / 1024.0 / 1024.0:F2} MB",
+            Summary = totalSkipped == 0
+                ? $"Tier migration: migrated {totalMigrated} files, saved {bytesSaved / 1024.0 / 1024.0:F2} MB"
+                : $"Tier migration: migrated {totalMigrated} files, kept {totalSkipped} sealed by research working sets, saved {bytesSaved / 1024.0 / 1024.0:F2} MB",
             TotalFiles = incrementalActions.Count,
             FilesProcessed = totalMigrated,
-            FilesSkipped = 0,
+            FilesSkipped = totalSkipped,
             FilesFailed = totalFailed,
             TotalBytesScanned = bytesProcessed,
             BytesSaved = bytesSaved,
@@ -1131,59 +1211,12 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
         CancellationToken ct)
     {
         var retentionDays = options.OverrideRetentionDays ?? _storageOptions.RetentionDays ?? 365;
-        var cutoffDate = DateTime.UtcNow.AddDays(-retentionDays);
-        var deletedFiles = 0;
-        long bytesRecovered = 0;
+        if (_retentionSweep is not null)
+            return _retentionSweep.RunAgeAsync(retentionDays, options, execution, ct);
 
-        var allFiles = Directory.EnumerateFiles(_storageOptions.RootPath, "*", SearchOption.AllDirectories)
-            .Where(f => f.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
-                       f.EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase))
-            .Select(f => new FileInfo(f))
-            .Where(f => f.LastWriteTimeUtc < cutoffDate);
-
-        foreach (var file in allFiles)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            // Skip critical data if configured
-            if (options.SkipCriticalData && file.FullName.Contains("critical", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            if (!options.DryRun)
-            {
-                try
-                {
-                    bytesRecovered += file.Length;
-                    file.Delete();
-                    deletedFiles++;
-                    execution.LogMessages.Add($"Deleted expired: {file.FullName}");
-                }
-                catch (Exception ex)
-                {
-                    execution.LogMessages.Add($"Failed to delete {file.FullName}: {ex.Message}");
-                }
-            }
-            else
-            {
-                execution.LogMessages.Add($"[DRY RUN] Would delete: {file.FullName}");
-                deletedFiles++;
-                bytesRecovered += file.Length;
-            }
-        }
-
-        return Task.FromResult(new MaintenanceResult
-        {
-            Success = true,
-            Summary = $"Retention enforcement: deleted {deletedFiles} files older than {retentionDays} days, recovered {bytesRecovered / 1024.0 / 1024.0:F2} MB",
-            TotalFiles = deletedFiles,
-            FilesProcessed = deletedFiles,
-            FilesSkipped = 0,
-            FilesFailed = 0,
-            TotalBytesScanned = bytesRecovered,
-            BytesSaved = bytesRecovered,
-            IssuesFound = 0,
-            IssuesResolved = 0
-        });
+        const string reason = "Retention is unavailable without host dependency and preservation checks. No files were deleted.";
+        execution.LogMessages.Add(reason);
+        return Task.FromResult(new MaintenanceResult { Success = false, Summary = reason });
     }
 
     // IArchiveMaintenanceService implementation
@@ -1194,6 +1227,7 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
         string[]? targetPaths = null,
         CancellationToken ct = default)
     {
+        MaintenanceBackupPath.Resolve(_storageOptions.RootPath, options?.BackupPath);
         var execution = new MaintenanceExecution
         {
             TaskType = taskType,
@@ -1280,6 +1314,7 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
 
     public async Task<MaintenanceExecution> TriggerScheduleAsync(string scheduleId, CancellationToken ct = default)
     {
+        MaintenanceBackupPath.Resolve(_storageOptions.RootPath, _scheduleManager.GetSchedule(scheduleId)?.Options.BackupPath);
         if (!_outstandingScheduleExecutions.TryAdd(scheduleId, string.Empty))
         {
             throw new InvalidOperationException(
@@ -1313,7 +1348,7 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
 
         _logger.LogInformation(
             "Manually triggered maintenance schedule '{Name}' (ID: {ScheduleId})",
-            execution.ScheduleName, scheduleId);
+            SanitizeLogText(execution.ScheduleName), SanitizeLogText(scheduleId));
 
         return execution;
     }
@@ -1326,7 +1361,7 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
             {
                 _explicitCancellations[executionId] = 0;
                 cts.Cancel();
-                _logger.LogInformation("Cancelled maintenance execution {ExecutionId}", executionId);
+                _logger.LogInformation("Cancelled maintenance execution {ExecutionId}", SanitizeLogText(executionId));
                 return Task.FromResult(true);
             }
             catch (ObjectDisposedException)
@@ -1338,11 +1373,18 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
         return Task.FromResult(false);
     }
 
+    private static string SanitizeLogText(string? value) =>
+        (value ?? string.Empty).Replace('\r', '_').Replace('\n', '_');
+
     public MaintenanceServiceStatus GetStatus()
     {
         var summary = _scheduleManager.GetStatusSummary();
+        // UtcNow.Date is a DateTime of unspecified kind; converting it back to DateTimeOffset
+        // applied the host's local offset, shifting "today" by that offset on non-UTC hosts.
+        var now = DateTimeOffset.UtcNow;
+        var startOfUtcDay = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
         var executionsToday = _scheduleManager.ExecutionHistory
-            .GetExecutionsByTimeRange(DateTimeOffset.UtcNow.Date, DateTimeOffset.UtcNow)
+            .GetExecutionsByTimeRange(startOfUtcDay, now)
             .Count;
 
         return new MaintenanceServiceStatus(

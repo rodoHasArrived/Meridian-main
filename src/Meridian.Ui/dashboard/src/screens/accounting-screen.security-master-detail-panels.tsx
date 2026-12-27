@@ -1,4 +1,4 @@
-import { Briefcase, Network, ShieldCheck } from "lucide-react";
+import { Briefcase, History, Network, ShieldCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { DenseDataTable, EntitySummary, ToolbarStrip, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +12,12 @@ import type {
   SecurityOpenLotReadModelViewState,
   SecurityOpenLotRowViewModel,
 } from "./accounting-screen.view-model";
+import type {
+  SecurityChangeHistoryRowViewModel,
+  SecurityChangeHistoryViewState,
+} from "./accounting-screen.security-master-presenters";
 
+import { isUnavailableLabel } from "@/lib/format";
 const securityOpenLotColumns: DenseDataTableColumn<SecurityOpenLotRowViewModel>[] = [
   {
     id: "lot",
@@ -20,7 +25,7 @@ const securityOpenLotColumns: DenseDataTableColumn<SecurityOpenLotRowViewModel>[
     render: (row) => (
       <span className="block min-w-0">
         <span className="block font-semibold text-foreground">{row.lotId}</span>
-        <span className="mt-1 block break-all font-mono text-[11px] text-muted-foreground">{row.runId}</span>
+        <span className="mt-1 block break-all font-mono text-xs text-muted-foreground">{row.runId}</span>
       </span>
     )
   },
@@ -41,6 +46,34 @@ const securityOpenLotColumns: DenseDataTableColumn<SecurityOpenLotRowViewModel>[
     )
   },
   { id: "status", label: "Status", render: (row) => <Badge variant={row.statusTone}>{row.statusLabel}</Badge> }
+];
+
+const securityChangeHistoryColumns: DenseDataTableColumn<SecurityChangeHistoryRowViewModel>[] = [
+  { id: "changed", label: "Changed", render: (row) => <span className="font-mono text-xs text-muted-foreground">{row.changedAtLabel}</span> },
+  {
+    id: "event",
+    label: "Event",
+    render: (row) => (
+      <span className="block min-w-0">
+        <span className="block font-semibold text-foreground">{row.eventLabel}</span>
+        <span className="mt-1 block text-xs text-muted-foreground">{row.summary}</span>
+      </span>
+    )
+  },
+  { id: "version", label: "Version", align: "right", render: (row) => <span className="font-mono tabular-nums text-muted-foreground">{row.versionLabel}</span> },
+  { id: "validFrom", label: "Valid from", render: (row) => <span className="font-mono text-xs text-muted-foreground">{row.validFromLabel}</span> },
+  {
+    id: "validTo",
+    label: "Valid to",
+    render: (row) =>
+      row.validity === "superseded" ? (
+        <Badge variant="warning">{row.validToLabel}</Badge>
+      ) : (
+        <span className="font-mono text-xs text-muted-foreground">{row.validToLabel}</span>
+      )
+  },
+  { id: "actor", label: "Actor", render: (row) => <span className="text-muted-foreground">{row.actorLabel}</span> },
+  { id: "fields", label: "Changed fields", render: (row) => <span className="text-xs text-foreground">{row.changedFieldsLabel}</span> }
 ];
 
 const referenceDataEndpointColumns: DenseDataTableColumn<ReferenceDataEndpointRowViewModel>[] = [
@@ -165,7 +198,7 @@ export function ReferenceDataWorkbenchPanel({
                     fields={view.selectedDetail.fields.map((field) => ({ label: field.label, value: field.value }))}
                   />
                   {view.selectedDetail.responsePreview ? (
-                    <pre className="max-h-72 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-[11px] leading-5 text-muted-foreground">
+                    <pre className="max-h-72 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs leading-5 text-muted-foreground">
                       {view.selectedDetail.responsePreview}
                     </pre>
                   ) : null}
@@ -184,7 +217,7 @@ export function ReferenceDataWorkbenchPanel({
                 </div>
               ) : (
                 <div role="region" aria-label={view.detailEmptyAriaLabel}>
-                  <div className="eyebrow-label">Reference data detail</div>
+                  <div className="eyebrow-label eyebrow-label--sentence">Reference data detail</div>
                   <h3 className="mt-2 text-sm font-semibold text-foreground">{view.detailEmptyTitle}</h3>
                   <p className="mt-2 text-sm leading-6 text-muted-foreground">{view.detailEmptyText}</p>
                 </div>
@@ -215,7 +248,7 @@ export function SecurityOpenLotReadModelPanel({
             </CardTitle>
             <CardDescription className="mt-2">
               {view.description}
-              {view.asOfLabel !== "—" ? <> As of {view.asOfLabel}.</> : null}
+              {!isUnavailableLabel(view.asOfLabel) ? <> As of {view.asOfLabel}.</> : null}
             </CardDescription>
           </div>
           <div className="min-w-0 lg:max-w-[28rem]">
@@ -269,7 +302,7 @@ export function SecurityOpenLotReadModelPanel({
                   />
                 ) : (
                   <div role="region" aria-label={view.detailEmptyAriaLabel}>
-                    <div className="eyebrow-label">Open lot detail</div>
+                    <div className="eyebrow-label eyebrow-label--sentence">Open lot detail</div>
                     <h3 className="mt-2 text-sm font-semibold text-foreground">{view.detailEmptyTitle}</h3>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">{view.detailEmptyText}</p>
                   </div>
@@ -277,6 +310,47 @@ export function SecurityOpenLotReadModelPanel({
               </div>
             </div>
           </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function SecurityChangeHistoryPanel({ view }: { view: SecurityChangeHistoryViewState }) {
+  return (
+    <Card className="panel-surface">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <History className="h-4 w-4 text-primary" aria-hidden="true" />
+          {view.title}
+        </CardTitle>
+        <CardDescription className="mt-2">{view.description}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <span className="sr-only" aria-live="polite">{view.statusAnnouncement}</span>
+        {view.loadingText && <p role="status" className="text-sm text-muted-foreground">{view.loadingText}</p>}
+        {view.errorText && (
+          <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+            <div>{view.errorText}</div>
+            {view.errorDetails.length > 0 ? (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5">
+                {view.errorDetails.map((detail) => (
+                  <li key={detail}>{detail}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        )}
+        {!view.loadingText && !view.errorText && (
+          <DenseDataTable
+            columns={securityChangeHistoryColumns}
+            rows={view.rows}
+            getRowId={(row) => row.rowId}
+            getRowAriaLabel={(row) => row.ariaLabel}
+            emptyText={view.emptyText}
+            ariaLabel={view.tableLabel}
+            caption={view.tableCaption}
+          />
         )}
       </CardContent>
     </Card>
@@ -356,7 +430,7 @@ export function InstrumentPassportPanel({ view }: { view: InstrumentPassportView
                         <Badge variant={item.statusBadgeVariant}>{item.statusLabel}</Badge>
                       </div>
                       <p className="mt-2 text-xs leading-5 text-muted-foreground">{item.summary}</p>
-                      <div className="mt-2 flex flex-wrap gap-2 font-mono text-[11px] text-muted-foreground">
+                      <div className="mt-2 flex flex-wrap gap-2 font-mono text-xs text-muted-foreground">
                         <span>{item.evidenceLabel}</span>
                         <span>{item.blockerLabel}</span>
                       </div>
@@ -393,17 +467,17 @@ export function InstrumentPassportPanel({ view }: { view: InstrumentPassportView
                                 <span className="text-xs font-semibold text-foreground">{item.label}</span>
                                 <Badge variant={item.statusBadgeVariant}>{item.statusLabel}</Badge>
                               </div>
-                              <div className="mt-1 break-words font-mono text-[11px] text-muted-foreground">{item.value}</div>
+                              <div className="mt-1 break-words font-mono text-xs text-muted-foreground">{item.value}</div>
                             </div>
                             <div className="min-w-0">
                               <p className="text-xs leading-5 text-muted-foreground">{item.detail}</p>
-                              <div className="mt-1 flex flex-wrap gap-2 font-mono text-[11px] text-muted-foreground">
+                              <div className="mt-1 flex flex-wrap gap-2 font-mono text-xs text-muted-foreground">
                                 <span>{item.evidenceLabel}</span>
                                 <span>{item.blockerLabel}</span>
                               </div>
                               {item.route ? (
                                 <Button asChild variant="ghost" size="sm" className="mt-2 h-7 px-2 text-xs">
-                                  <Link to={item.route} aria-label={`Follow handoff action ${item.label}`}>
+                                  <Link to={item.route} aria-label={`Follow next-step action ${item.label}`}>
                                     Follow
                                   </Link>
                                 </Button>

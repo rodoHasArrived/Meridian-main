@@ -1,8 +1,9 @@
 using FluentAssertions;
+using Meridian.Application.Backfill;
+using Meridian.Application.UI;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.YahooFinance;
-using Meridian.Ui.Shared.Services;
 using Xunit;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
 
@@ -49,13 +50,16 @@ public sealed class BackfillCoordinatorPreviewTests : IDisposable
         symbol.WouldOverwrite.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task PreviewAsync_DailyRequest_IgnoresIntradayFilesWhenCheckingExistingData()
+    [Theory]
+    [InlineData("bar_1min")]
+    [InlineData("bar_weekly")]
+    [InlineData("bar_monthly")]
+    public async Task PreviewAsync_DailyRequest_IgnoresNonDailyFilesWhenCheckingExistingData(string prefix)
     {
         await using var fixture = await CreateCoordinatorAsync();
         var symbolDir = Path.Combine(_dataRoot, "historical", "SPY");
         Directory.CreateDirectory(symbolDir);
-        await File.WriteAllTextAsync(Path.Combine(symbolDir, "bar_1min_2024-01-02.jsonl"), "{}");
+        await File.WriteAllTextAsync(Path.Combine(symbolDir, $"{prefix}_2024-01-02.jsonl"), "{}");
 
         var preview = await fixture.Coordinator.PreviewAsync(new BackfillRequest(
             "yahoo",
@@ -95,10 +99,34 @@ public sealed class BackfillCoordinatorPreviewTests : IDisposable
         symbol.WouldOverwrite.Should().BeFalse();
     }
 
-    private async Task<PreviewFixture> CreateCoordinatorAsync()
+    [Theory]
+    [InlineData("yahoo", true, true)]
+    [InlineData("composite", false, true)]
+    [InlineData("yahoo", false, false)]
+    public async Task RequestProviders_ExposeOnlyTheCompositeRouteConstructedByTheHost(
+        string configured, bool fallback, bool expectComposite)
+    {
+        await using var fixture = await CreateCoordinatorAsync(new BackfillConfig(Provider: configured, EnableFallback: fallback));
+        var coordinator = fixture.Coordinator;
+        static string Name(object item) => System.Text.Json.JsonSerializer.SerializeToElement(item).GetProperty("Name").GetString()!;
+        coordinator.DescribeProviders(null).Select(Name).Should().Equal("yahoo");
+        var routes = coordinator.DescribeRequestProviders(null).Select(Name).ToArray();
+        routes.Should().Contain("yahoo");
+        routes.Count(name => name == "composite").Should().Be(expectComposite ? 1 : 0);
+        var request = new BackfillRequest("composite", ["SPY"], new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 2));
+        if (expectComposite)
+            coordinator.ValidateRequest(request);
+        else
+        {
+            var validate = () => coordinator.ValidateRequest(request);
+            validate.Should().Throw<InvalidOperationException>().WithMessage("*Unknown backfill provider*");
+        }
+    }
+
+    private async Task<PreviewFixture> CreateCoordinatorAsync(BackfillConfig? backfill = null)
     {
         var store = new ConfigStore(_configPath);
-        await store.SaveAsync(new AppConfig(DataRoot: _dataRoot));
+        await store.SaveAsync(new AppConfig(DataRoot: _dataRoot, Backfill: backfill));
 
         var registry = new ProviderRegistry();
         registry.Register(new YahooFinanceHistoricalDataProvider());

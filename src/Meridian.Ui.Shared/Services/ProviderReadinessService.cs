@@ -6,6 +6,8 @@ using Meridian.DataIntegration.Monitoring;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Plaid;
+using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Ui.Shared.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Services;
@@ -25,14 +27,24 @@ public sealed class ProviderReadinessService
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
     }
 
-    public async Task<ProviderReadinessSummaryDto> GetReadinessAsync(CancellationToken ct = default)
+    public Task<ProviderReadinessSummaryDto> GetReadinessAsync(CancellationToken ct = default)
+        => GetReadinessAsync(null, instrumentAvailability: false, ct);
+
+    internal Task<ProviderReadinessSummaryDto> GetInstrumentAvailabilityReadinessAsync(AppConfig config, CancellationToken ct)
+        => GetReadinessAsync(config, instrumentAvailability: true, ct);
+
+    private async Task<ProviderReadinessSummaryDto> GetReadinessAsync(
+        AppConfig? config, bool instrumentAvailability, CancellationToken ct)
     {
         var asOf = DateTimeOffset.UtcNow;
         var connections = await GetConnectionRowsAsync(ct).ConfigureAwait(false);
         var plaidItems = await GetPlaidItemsAsync(ct).ConfigureAwait(false);
         var plaidAccounts = await GetPlaidAccountsAsync(ct).ConfigureAwait(false);
-        var cfg = _configStore.Load();
+        var cfg = config ?? _configStore.Load();
         var metrics = _configStore.TryLoadProviderMetrics();
+        var diagnosticsByProviderId = instrumentAvailability
+            ? ProviderConnectionDiagnosticsProjection.BuildByProviderId(_services.GetService<ProviderRegistry>(), includeAliases: false)
+            : null;
         var configuredProviders = cfg.DataSources?.Sources ?? [];
         var scorer = _services.GetService<ProviderDegradationScorer>();
 
@@ -42,6 +54,14 @@ public sealed class ProviderReadinessService
         {
             providerIds.Add(ProviderCredentialCatalog.NormalizeProviderId(entry.ProviderId));
         }
+
+        // EDGAR's anonymous search has a factory and no credential lifecycle entry. Other
+        // absent families can use credentials outside that catalog, as NYSE streaming does.
+        var publicSearch = instrumentAvailability
+            ? ProviderCapabilityDescriptorCatalog.Descriptors.FirstOrDefault(provider => provider.ProviderId == "edgar" && provider.SearchFactory is not null)
+            : null;
+        if (publicSearch is not null)
+            providerIds.Add(publicSearch.ProviderId);
 
         foreach (var source in configuredProviders)
         {
@@ -58,36 +78,56 @@ public sealed class ProviderReadinessService
         foreach (var providerId in providerIds)
         {
             var descriptor = ProviderCredentialCatalog.Find(providerId);
+            var hasPublicSearch = providerId == publicSearch?.ProviderId;
             var connection = FindConnection(connections, providerId);
             var source = FindSource(configuredProviders, providerId);
             var providerMetrics = ProviderMetricsLookup.Find(metrics, configuredProviders, providerId);
+            var diagnostics = diagnosticsByProviderId?.GetValueOrDefault(providerId);
             var degradationScore = scorer?.GetScore(providerId).CompositeScore;
             var familyId = ProviderCredentialCatalog.NormalizeProviderId(source?.Provider.ToString() ?? providerId);
             var moduleDisabled = cfg.ProviderModules?.Modules?.Any(module =>
                 !module.Value.Enabled &&
                 string.Equals(ProviderCredentialCatalog.NormalizeProviderId(module.Key), familyId, StringComparison.Ordinal)) == true;
-            // A family-wide module disable wins over source settings and retained healthy
-            // connection evidence, matching the application's factory registration gate.
-            var isEnabled = !moduleDisabled && (source?.Enabled ?? (connection is not null || descriptor is not null));
-            var isConnected = providerMetrics is not null
-                ? providerMetrics.IsConnected
-                : connection?.Health is ProviderContinuityHealthDto.Healthy;
-            var fallbackActive = connection is not null
-                ? connection.FallbackActive
-                : providerMetrics is { IsConnected: false, ConnectionFailures: > 0 };
+            // The instrument report applies collection settings only to streaming. Its other
+            // workflows have independent factory gates, all subject to the family module switch.
+            var hasProvider = source is not null || connection is not null || descriptor is not null || hasPublicSearch;
+            var isEnabled = !moduleDisabled && (instrumentAvailability ? hasProvider : source?.Enabled ?? hasProvider);
+            var reportedConnection = diagnostics?.IsConnected ?? providerMetrics?.IsConnected;
+            var isConnected = reportedConnection ?? (connection?.Health is ProviderContinuityHealthDto.Healthy);
+            var fallbackActive = diagnostics is null && (connection?.FallbackActive
+                ?? providerMetrics is { IsConnected: false, ConnectionFailures: > 0 });
+            if (diagnostics is not null && connection is not null)
+            {
+                connection = connection with
+                {
+                    Health = ResolveConnectionHealth(isEnabled, diagnostics.IsConnected, diagnostics.IsReconnecting),
+                    FallbackActive = false
+                };
+            }
+
             var status = ResolveReadinessStatus(connection, isEnabled, isConnected, fallbackActive, degradationScore);
+            var connectionHealth = instrumentAvailability && degradationScore >= DegradedScoreThreshold
+                ? ProviderContinuityHealthDto.Degraded
+                : connection?.Health ?? ResolveConnectionHealth(isEnabled, isConnected, fallbackActive || diagnostics?.IsReconnecting == true);
+
+            var transactionReview = status == ProviderReadinessStatusDto.Ready &&
+                providerId.Equals("plaid", StringComparison.OrdinalIgnoreCase) &&
+                plaidItems.Any(static item => item.TransactionsSyncIncomplete);
+            if (transactionReview)
+                status = ProviderReadinessStatusDto.Review;
 
             rows.Add(new ProviderReadinessRowDto(
                 ProviderId: descriptor?.ProviderId ?? providerId,
-                DisplayName: connection?.DisplayName ?? descriptor?.DisplayName ?? source?.Name ?? providerId,
+                DisplayName: connection?.DisplayName ?? descriptor?.DisplayName ?? source?.Name ?? (hasPublicSearch ? "EDGAR" : providerId),
                 Capability: connection?.Capability ?? descriptor?.Capability ?? ProviderConnectionCapabilityDto.Data,
                 Status: status,
                 CredentialState: connection?.CredentialState ?? (descriptor?.RequiresCredentials == true ? ProviderCredentialStateDto.Missing : ProviderCredentialStateDto.NotRequired),
                 CredentialSource: connection?.CredentialSource ?? (descriptor?.RequiresCredentials == true ? ProviderCredentialSourceDto.None : ProviderCredentialSourceDto.NotRequired),
                 VerificationState: connection?.VerificationState ?? (descriptor?.RequiresCredentials == true ? ProviderVerificationStateDto.NotVerified : ProviderVerificationStateDto.NotRequired),
-                ConnectionHealth: connection?.Health ?? ResolveConnectionHealth(isEnabled, isConnected, fallbackActive),
+                ConnectionHealth: connectionHealth,
                 IsEnabled: isEnabled,
-                IsConnected: isConnected,
+                // Family credential health can be healthy before a streaming session ever starts.
+                IsConnected: instrumentAvailability ? reportedConnection == true : isConnected,
                 FallbackActive: fallbackActive,
                 DegradationScore: degradationScore,
                 LastVerifiedAt: connection?.LastVerifiedAt,
@@ -98,7 +138,9 @@ public sealed class ProviderReadinessService
                 Environment: connection?.Environment ?? descriptor?.DefaultEnvironment,
                 ExternalAccountId: connection?.ExternalAccountId,
                 AffectedWorkflows: connection?.AffectedWorkflows ?? descriptor?.AffectedWorkflows ?? [],
-                RecommendedAction: ResolveRecommendedAction(status, connection, descriptor, degradationScore),
+                RecommendedAction: transactionReview
+                    ? "Resume the incomplete Plaid transaction sync from its retained checkpoint."
+                    : ResolveRecommendedAction(status, connection, descriptor, degradationScore),
                 ActionHref: connection?.ActionHref ?? descriptor?.ResolvedActionHref ?? "/settings#providers",
                 Evidence: BuildEvidence(providerId, connection, providerMetrics, degradationScore, plaidItems, plaidAccounts),
                 RecoveryActions: BuildRecoveryActions(providerId, status, connection, descriptor),
@@ -174,13 +216,21 @@ public sealed class ProviderReadinessService
     private async Task<IReadOnlyList<PlaidItemDto>> GetPlaidItemsAsync(CancellationToken ct)
     {
         var repository = _services.GetService<IPlaidConnectionRepository>();
-        return repository is null ? [] : await repository.ListItemsAsync(ct).ConfigureAwait(false);
+        if (repository is null)
+            return [];
+        var ingestion = _services.GetService<IPlaidIngestionService>();
+        return ingestion is not null ? await ingestion.ListItemsAsync(ct).ConfigureAwait(false)
+            : await repository.ListItemsAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<PlaidAccountDto>> GetPlaidAccountsAsync(CancellationToken ct)
     {
         var repository = _services.GetService<IPlaidConnectionRepository>();
-        return repository is null ? [] : await repository.ListAccountsAsync(null, ct).ConfigureAwait(false);
+        if (repository is null)
+            return [];
+        var ingestion = _services.GetService<IPlaidIngestionService>();
+        return ingestion is not null ? await ingestion.ListAccountsAsync(null, ct).ConfigureAwait(false)
+            : await repository.ListAccountsAsync(null, ct).ConfigureAwait(false);
     }
 
     private static ProviderConnectionRowDto? FindConnection(IReadOnlyList<ProviderConnectionRowDto> rows, string providerId)
@@ -255,6 +305,15 @@ public sealed class ProviderReadinessService
                     ? $"{linkedItems} linked item(s), {plaidAccounts.Count} account(s)."
                     : "No linked Plaid items retained yet.",
                 plaidItems.OrderByDescending(item => item.LastSyncedAt ?? item.LinkedAt).FirstOrDefault()?.LastSyncedAt));
+
+            var incomplete = plaidItems.Count(static item => item.TransactionsSyncIncomplete);
+            if (incomplete > 0)
+                evidence.Add(new ProviderReadinessEvidenceDto(
+                    ProviderReadinessEvidenceKindDto.Plaid,
+                    "Transaction sync",
+                    ProviderReadinessStatusDto.Review,
+                    $"{incomplete} item(s) have an incomplete transaction update. Resume sync before relying on current transaction coverage.",
+                    null));
         }
 
         return evidence;
@@ -318,7 +377,10 @@ public sealed class ProviderReadinessService
     {
         if (metrics is not null)
         {
-            return $"{(metrics.IsConnected ? "Connected" : "Disconnected")} with {metrics.ActiveSubscriptions} subscription(s), {metrics.ConnectionFailures} failure(s), {metrics.AverageLatencyMs:0.#} ms average latency.";
+            var latency = ProviderMetricsLookup.GetMeasuredAverageLatencyMs(metrics) is { } average
+                ? $"{average:0.##} ms average latency"
+                : "average latency unavailable";
+            return $"{(metrics.IsConnected ? "Connected" : "Disconnected")} with {metrics.ActiveSubscriptions} subscription(s), {metrics.ConnectionFailures} failure(s), {latency}.";
         }
 
         return connection is null

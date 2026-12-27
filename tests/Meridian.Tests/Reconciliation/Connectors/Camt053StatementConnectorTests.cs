@@ -42,6 +42,85 @@ public sealed class Camt053StatementConnectorTests
     }
 
     [Fact]
+    public async Task SelectPeriodFromConsolidatedDelivery_RetainsOnlyTheChosenStatement()
+    {
+        var document = MultiPeriodDelivery();
+        var inventory = await _connector.ParseAsync(document);
+        inventory.Records.Should().BeEmpty();
+        inventory.StatementChoices.Select(choice => choice.StatementId).Should().Equal("APR", "MAY");
+        var choice = inventory.StatementChoices[1];
+        choice.PeriodStart.Should().Be(new DateOnly(2026, 5, 1));
+        choice.PeriodEnd.Should().Be(new DateOnly(2026, 5, 31));
+        choice.Currency.Should().Be("EUR");
+
+        var selected = await _connector.ParseAsync(document with { StatementSelector = choice.Selector });
+        selected.HasErrors.Should().BeFalse();
+        selected.SelectedStatement.Should().Be(choice);
+        var balance = selected.Records.Should().ContainSingle().Subject;
+        balance.Account.Should().Be("test-bank");
+        balance.CashAmount.Should().Be(250m);
+        balance.Currency.Should().Be("EUR");
+
+        var revised = await _connector.ParseAsync(MultiPeriodDelivery("251") with { StatementSelector = choice.Selector });
+        revised.Records.Should().BeEmpty();
+        revised.Issues.Should().Contain(issue => issue.Code == "CAMT_INVALID_SELECTOR");
+    }
+
+    [Fact]
+    public async Task InventoryForAnotherAccount_DisclosesNoStatementChoices()
+    {
+        var result = await _connector.ParseAsync(MultiPeriodDelivery() with { ExternalAccountId = "different-bank" });
+        result.HasErrors.Should().BeTrue();
+        result.StatementChoices.Should().BeEmpty();
+        result.Records.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("<FrDtTm>2026-05-01T00:00:00+02:00</FrDtTm>", "<FrDt>May 1</FrDt>")]
+    [InlineData("<FrDtTm>2026-05-01T00:00:00+02:00</FrDtTm>", "<FrDt>2026-06-01</FrDt>")]
+    [InlineData("</FrToDt>", "<ToDt>2026-06-01</ToDt></FrToDt>")]
+    [InlineData("<Id>MAY</Id>", "<Id>MAY</Id><Id>JUNE</Id>")]
+    [InlineData("<Othr><Id>test-bank</Id></Othr>", "<Othr><Id>test-bank</Id><Issr>bank-issuer</Issr></Othr>")]
+    [InlineData("<Othr><Id>test-bank</Id></Othr>", "<IBAN>test-bank</IBAN><Othr><Id>other</Id></Othr>")]
+    public async Task AmbiguousDeliveryMetadata_ExposesNoSelectableEvidence(string before, string after)
+    {
+        var document = MultiPeriodDelivery();
+        var xml = Encoding.UTF8.GetString(document.Content.Span).Replace(before, after, StringComparison.Ordinal);
+        var result = await _connector.ParseAsync(document with { Content = Encoding.UTF8.GetBytes(xml) });
+
+        result.HasErrors.Should().BeTrue();
+        result.StatementChoices.Should().BeEmpty();
+        result.Records.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ConsolidatedDelivery_OverSelectionLimit_RequiresSplitting()
+    {
+        var statement = "<Stmt><Acct><Id><Othr><Id>test-bank</Id></Othr></Id></Acct></Stmt>";
+        var xml = "<Document><BkToCstmrStmt>" + string.Concat(Enumerable.Repeat(statement, 65)) + "</BkToCstmrStmt></Document>";
+        var result = await _connector.ParseAsync(new StatementSourceDocument("archive.xml", Encoding.UTF8.GetBytes(xml)));
+        result.StatementChoices.Should().BeEmpty();
+        result.Records.Should().BeEmpty();
+        result.Issues.Should().ContainSingle().Which.Message.Should().Contain("65 statements");
+    }
+
+    private static StatementSourceDocument MultiPeriodDelivery(string mayBalance = "250")
+    {
+        var xml = $"""
+            <Document><BkToCstmrStmt>
+                <Stmt><Id>APR</Id><Acct><Id><Othr><Id>test-bank</Id></Othr></Id><Ccy>USD</Ccy></Acct>
+                  <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt>100</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-04-30</Dt></Dt></Bal>
+                </Stmt>
+                <Stmt><Id>MAY</Id><FrToDt><FrDtTm>2026-05-01T00:00:00+02:00</FrDtTm><ToDtTm>2026-05-31T23:59:59-02:00</ToDtTm></FrToDt>
+                  <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt>{mayBalance}</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-05-31</Dt></Dt></Bal>
+                  <Acct><Id><Othr><Id>test-bank</Id></Othr></Id><Ccy>EUR</Ccy></Acct>
+                </Stmt>
+            </BkToCstmrStmt></Document>
+            """;
+        return new StatementSourceDocument("monthly.xml", Encoding.UTF8.GetBytes(xml), ExternalAccountId: "test-bank");
+    }
+
+    [Fact]
     public void CanHandle_FlexXml_ReturnsFalse()
     {
         var document = new StatementSourceDocument(

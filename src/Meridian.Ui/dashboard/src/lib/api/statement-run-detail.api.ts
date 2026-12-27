@@ -7,12 +7,15 @@
 
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import {
+  bankStatementReportEndpoint,
   reconciliationStatementRunBreaksEndpoint,
+  reconciliationStatementRunManualMatchEndpoint,
   reconciliationStatementRunReconcileEndpoint,
   reconciliationStatementRunValidationEndpoint
 } from "@/lib/workstation-endpoints";
 import type {
   StatementRunBreak,
+  StatementManualMatchWorkspace,
   StatementRunReconcileAcknowledgement,
   StatementRunReconcileRequest,
   StatementRunValidation
@@ -40,6 +43,37 @@ export function reconcileStatementRun(
   return apiPostJson<StatementRunReconcileAcknowledgement>(
     reconciliationStatementRunReconcileEndpoint(runId),
     request,
-    options
+    { ...options, allowDevelopmentFallback: false }
   );
+}
+
+interface BankReport {
+  workflowId: string;
+  statementRunId: string;
+  recoveryAction?: string | null;
+  status: string;
+}
+
+export async function resumeBankComparison(workflowId: string, selectedRunId: string): Promise<BankReport> {
+  const options = { allowDevelopmentFallback: false };
+  const verify = (report: BankReport) => {
+    if (report?.workflowId !== workflowId || !report.statementRunId?.trim()) {
+      throw new Error("The server returned a different statement workflow. Refresh the statement list.");
+    }
+    return report;
+  };
+  const latest = verify(await apiGetJson<BankReport>(bankStatementReportEndpoint(workflowId), options));
+  // Selecting a historical run must never advance a different comparison.
+  if (latest.statementRunId !== selectedRunId) return latest;
+  return verify(await apiPostJson<BankReport>(bankStatementReportEndpoint(workflowId, true), {}, options));
+}
+
+export function getStatementManualMatch(runId: string, signal: AbortSignal) {
+  return apiGetJson<StatementManualMatchWorkspace>(reconciliationStatementRunManualMatchEndpoint(runId),
+    { signal, allowDevelopmentFallback: false });
+}
+
+export function recordStatementManualMatch(runId: string, selection: { breakId: string; version: number }[], reason: string) {
+  return apiPostJson<StatementManualMatchWorkspace>(reconciliationStatementRunManualMatchEndpoint(runId),
+    { selection, reason }, { allowDevelopmentFallback: false });
 }

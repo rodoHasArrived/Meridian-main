@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Views;
 
@@ -36,7 +37,7 @@ public sealed class CreateWatchlistDialog : Window
         Height = 350;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
-        Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E1E2E"));
+        Background = BrushRegistry.CardBackground;
 
         var grid = new Grid { Margin = new Thickness(20) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -55,8 +56,8 @@ public sealed class CreateWatchlistDialog : Window
         _colorCombo = new ComboBox
         {
             Margin = new Thickness(0, 0, 0, 16),
-            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2A2A3E")),
-            Foreground = Brushes.White,
+            Background = BrushRegistry.CardBackground,
+            Foreground = BrushRegistry.PrimaryText,
         };
         foreach (var (name, hex) in Colors)
         {
@@ -75,9 +76,9 @@ public sealed class CreateWatchlistDialog : Window
         _symbolsBox = new TextBox
         {
             Margin = new Thickness(0, 4, 0, 16),
-            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2A2A3E")),
-            Foreground = Brushes.White,
-            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3A3A4E")),
+            Background = BrushRegistry.CardBackground,
+            Foreground = BrushRegistry.PrimaryText,
+            BorderBrush = BrushRegistry.Border,
             Padding = new Thickness(8),
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
@@ -95,11 +96,11 @@ public sealed class CreateWatchlistDialog : Window
         };
         Grid.SetRow(buttonPanel, 6);
 
-        var cancelButton = CreateButton("Cancel", "#3A3A4E");
+        var cancelButton = CreateButton("Cancel", BrushRegistry.MutedText);
         cancelButton.Click += (_, _) => { DialogResult = false; Close(); };
         buttonPanel.Children.Add(cancelButton);
 
-        var createButton = CreateButton("Create", "#4CAF50");
+        var createButton = CreateButton("Create", BrushRegistry.Success);
         createButton.Margin = new Thickness(8, 0, 0, 0);
         createButton.Click += OnCreateClick;
         buttonPanel.Children.Add(createButton);
@@ -110,7 +111,7 @@ public sealed class CreateWatchlistDialog : Window
 
     private void AddLabel(Grid grid, string text, int row)
     {
-        var label = new TextBlock { Text = text, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 4) };
+        var label = new TextBlock { Text = text, Foreground = BrushRegistry.PrimaryText, Margin = new Thickness(0, 0, 0, 4) };
         Grid.SetRow(label, row);
         grid.Children.Add(label);
     }
@@ -118,17 +119,17 @@ public sealed class CreateWatchlistDialog : Window
     private static TextBox CreateTextBox() => new()
     {
         Margin = new Thickness(0, 4, 0, 16),
-        Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2A2A3E")),
-        Foreground = Brushes.White,
-        BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3A3A4E")),
+        Background = BrushRegistry.CardBackground,
+        Foreground = BrushRegistry.PrimaryText,
+        BorderBrush = BrushRegistry.Border,
         Padding = new Thickness(8, 6, 8, 6),
     };
 
-    private static Button CreateButton(string content, string bgColor) => new()
+    private static Button CreateButton(string content, Brush background) => new()
     {
         Content = content,
         Width = 100,
-        Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(bgColor)),
+        Background = background,
         Foreground = Brushes.White,
         BorderThickness = new Thickness(0),
         Padding = new Thickness(12, 8, 12, 8),

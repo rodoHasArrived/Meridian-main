@@ -54,6 +54,75 @@ public sealed class AccessReviewServiceTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task RetainedReviews_SurviveRestart_AndContinueInOrder()
+    {
+        var path = Path.Combine(TestDataRoot, "compliance", "access-reviews.jsonl");
+        var first = await new AccessReviewService(new FakeRoleStore(["TreasuryOperator"]), new FixedTimeProvider(Now), path)
+            .ApplyDormantPermissionRemediationAsync("treasury-ops-1", "compliance-lead", Now.AddDays(-120));
+
+        var restarted = new AccessReviewService(new FakeRoleStore(["TreasuryOperator"]), new FixedTimeProvider(Now), path);
+        restarted.GetReviews().Should().ContainSingle().Which.Should().BeEquivalentTo(first,
+            "access-revocation evidence must not depend on the process that produced it");
+
+        var second = await restarted.ApplyDormantPermissionRemediationAsync(
+            "treasury-ops-2", "compliance-lead", Now.AddDays(-30));
+
+        new AccessReviewService(new FakeRoleStore([]), new FixedTimeProvider(Now), path).GetReviews()
+            .Should().BeEquivalentTo([first, second], options => options.WithStrictOrdering());
+    }
+
+    [Theory]
+    [InlineData("{broken")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("""{"reviewId":"access-1","actorId":"bob"}""")]
+    [InlineData("")]
+    public void CorruptRetainedReviews_BlockStartupInsteadOfStartingEmpty(string line)
+    {
+        var path = Path.Combine(TestDataRoot, "access-reviews.jsonl");
+        File.WriteAllLines(path, [line]);
+
+        Action start = () => _ = new AccessReviewService(new FakeRoleStore([]), new FixedTimeProvider(Now), path);
+
+        start.Should().Throw<InvalidDataException>().WithMessage("*line 1*");
+    }
+
+    [Fact]
+    public async Task FailedRetention_IsReportedWithTheReviewId_AndTheReviewIsNotListed()
+    {
+        // The parent of the history path is a file, so the append cannot succeed.
+        var blocker = Path.Combine(TestDataRoot, "blocked");
+        File.WriteAllText(blocker, "not a directory");
+        var roles = new FakeRoleStore(["TreasuryOperator"]);
+        var service = new AccessReviewService(
+            roles, new FixedTimeProvider(Now), Path.Combine(blocker, "access-reviews.jsonl"));
+
+        Func<Task> run = () => service.ApplyDormantPermissionRemediationAsync(
+            "treasury-ops-1", "compliance-lead", Now.AddDays(-120));
+
+        await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("Access review 'access-*could not be retained*");
+        service.GetReviews().Should().BeEmpty("a review that is not on disk must not be presented as retained");
+        roles.MutationCount.Should().Be(0, "no role is removed while the review cannot be retained");
+    }
+
+    [Fact]
+    public async Task LostResult_LeavesTheStartedReviewVisible_WhenTheReviewIsRunAgain()
+    {
+        var path = Path.Combine(TestDataRoot, "access-reviews.jsonl");
+        var review = await new AccessReviewService(new FakeRoleStore(["TreasuryOperator"]), new FixedTimeProvider(Now), path)
+            .ApplyDormantPermissionRemediationAsync("treasury-ops-1", "compliance-lead", Now.AddDays(-120));
+        // Drop the result line: the roles were removed but the write that reports it never landed.
+        File.WriteAllLines(path, File.ReadAllLines(path)[..1]);
+
+        var restarted = new AccessReviewService(new FakeRoleStore([]), new FixedTimeProvider(Now), path);
+        await restarted.ApplyDormantPermissionRemediationAsync("treasury-ops-1", "compliance-lead", Now.AddDays(-120));
+
+        restarted.GetReviews().Select(static item => item.Outcome).Should().Equal(
+            AccessReviewOutcome.RemediationStarted, AccessReviewOutcome.NoActionRequired);
+        restarted.GetReviews()[0].Should().BeEquivalentTo(new { review.ReviewId, RolesBefore = new[] { "TreasuryOperator" } });
+    }
+
+    [Fact]
     public async Task ApplyDormantPermissionRemediation_ActiveActor_DoesNotMutateOrClaimRemoval()
     {
         var roles = new FakeRoleStore(["TreasuryOperator"]);

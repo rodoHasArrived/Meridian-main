@@ -9,6 +9,126 @@ public sealed class FundAccountServiceTests
 {
     private static InMemoryFundAccountService CreateService() => new();
 
+    [Fact]
+    public async Task RemovedFeedObservation_RestartRetainsOriginalEvidenceWithoutReactivatingIt()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"meridian-feed-{Guid.NewGuid():N}.json");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        try
+        {
+            var service = new InMemoryFundAccountService(path);
+            var account = await service.CreateAccountAsync(MakeBankRequest(), ct);
+            var date = new DateOnly(2026, 11, 30);
+            var batchId = Guid.NewGuid();
+            var line = new BankStatementLineDto(Guid.NewGuid(), batchId, account.AccountId, date, date,
+                -13.45m, "GBP", "fee", "Bank fee", "bank-tx-1", null);
+            var added = new IngestBankStatementRequest(batchId, account.AccountId, date, "Bank", null,
+                [line], "operator", IsTransactionFeed: true, RemovedFeedLineIds: []);
+            await service.IngestBankStatementAsync(added, ct);
+            var removed = added with { BatchId = Guid.NewGuid(), Lines = [], RemovedFeedLineIds = [line.LineId] };
+            await service.IngestBankStatementAsync(removed, ct);
+
+            var restarted = new InMemoryFundAccountService(path);
+            await restarted.IngestBankStatementAsync(added, ct);
+            var retained = await restarted.IngestBankStatementAsync(removed, ct);
+            retained.FeedDelivery!.SupersededLines.Should().ContainSingle().Which
+                .Should().BeEquivalentTo(new { line.LineId, Amount = -13.45m, Currency = "GBP" });
+            (await restarted.GetBankStatementLinesAsync(account.AccountId, ct: ct)).Should().BeEmpty();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("{truncated")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("{\"version\":1,\"accounts\":null}")]
+    [InlineData("{\"version\":2,\"accounts\":[]}")]
+    [InlineData("{\"version\":1,\"accounts\":[null]}")]
+    [InlineData("{\"version\":1,\"accounts\":[{}]}")]
+    public void LoadState_InvalidSnapshot_RefusesStartupAndPreservesFile(string contents)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"meridian-accounts-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, contents);
+        try
+        {
+            var error = Assert.Throws<InvalidDataException>(() => new InMemoryFundAccountService(path));
+
+            Assert.Contains(path, error.Message);
+            Assert.NotNull(error.InnerException);
+            Assert.Equal(contents, File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task LoadState_DuplicateAccountRecords_RefusesStartupAndPreservesFile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"meridian-accounts-{Guid.NewGuid():N}.json");
+        try
+        {
+            var service = new InMemoryFundAccountService(path);
+            await service.CreateAccountAsync(MakeBankRequest());
+            var state = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path))!;
+            var accounts = state["accounts"]!.AsArray();
+            accounts.Add(accounts[0]!.DeepClone());
+            var contents = state.ToJsonString();
+            await File.WriteAllTextAsync(path, contents);
+
+            Assert.Throws<InvalidDataException>(() => new InMemoryFundAccountService(path));
+            Assert.Equal(contents, await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void LoadState_UnreadableSnapshot_RefusesStartup()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"meridian-accounts-{Guid.NewGuid():N}.json");
+        Directory.CreateDirectory(path);
+        try
+        {
+            var error = Assert.Throws<InvalidDataException>(() => new InMemoryFundAccountService(path));
+            Assert.Contains(path, error.Message);
+            Assert.True(Directory.Exists(path));
+        }
+        finally
+        {
+            Directory.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task LoadState_MissingSnapshot_CreatesDurableStore()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"meridian-accounts-{Guid.NewGuid():N}");
+        var path = Path.Combine(directory, "accounts.json");
+        try
+        {
+            var service = new InMemoryFundAccountService(path);
+            var account = await service.CreateAccountAsync(MakeBankRequest());
+
+            var restored = new InMemoryFundAccountService(path);
+            Assert.Equal(account, await restored.GetAccountAsync(account.AccountId));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static CreateAccountRequest MakeCustodyRequest(
         Guid? fundId = null,
         CustodianAccountDetailsDto? details = null) =>
@@ -423,22 +543,22 @@ public sealed class FundAccountServiceTests
     }
 
     [Fact]
-    public async Task IngestBankStatement_PreservesAmountsDifferingBeyondEightDecimalPlaces()
+    public async Task IngestBankStatement_KeepsLinesDifferingOnlyInTheLastStoredDecimalPlace()
     {
         var svc = CreateService();
         var account = await svc.CreateAccountAsync(MakeBankRequest());
         var date = new DateOnly(2026, 10, 7);
         var batchId = Guid.NewGuid();
         var first = new BankStatementLineDto(Guid.NewGuid(), batchId, account.AccountId, date, date,
-            0.000000001m, "USD", "CREDIT", "Precision-sensitive payment", "precision-test", null);
-        var second = first with { LineId = Guid.NewGuid(), Amount = 0.000000002m };
+            0.000001m, "USD", "CREDIT", "Precision-sensitive payment", "precision-test", null);
+        var second = first with { LineId = Guid.NewGuid(), Amount = 0.000002m };
 
         await svc.IngestBankStatementAsync(new IngestBankStatementRequest(
             batchId, account.AccountId, date, "Bank", null, [first, second], "tests"));
 
         var stored = await svc.GetBankStatementLinesAsync(account.AccountId);
         Assert.Equal(2, stored.Count);
-        Assert.Equal(0.000000003m, stored.Sum(line => line.Amount));
+        Assert.Equal(0.000003m, stored.Sum(line => line.Amount));
     }
 
     [Theory]

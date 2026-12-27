@@ -214,7 +214,7 @@ Meridian must handle provider disconnections, rate limits, data corruption, and 
 
 ### Lens 4: Test Code Quality
 
-The project uses xUnit + FluentAssertions + Moq/NSubstitute. Review test code for correctness, maintainability, and coverage.
+The project uses xUnit + FluentAssertions + NSubstitute (Moq was removed; flag any reintroduction). Review test code for correctness, maintainability, and coverage.
 
 **What to look for:**
 
@@ -257,8 +257,8 @@ Provider implementations in `Infrastructure/` must follow the `ProviderSdk` cont
 
 1. **Interface completeness** — Every provider must implement `IMarketDataClient` fully:
    - `ConnectAsync` with proper auth and `CancellationToken`
-   - `SubscribeAsync` with symbol validation
-   - `StreamEventsAsync` as a proper `IAsyncEnumerable<MarketEvent>`
+   - `DisconnectAsync` that stops publishing and releases the connection
+   - `SubscribeTrades` / `SubscribeMarketDepth` (returning a subscription id) with symbol validation, and the matching `Unsubscribe*` methods
    - `DisposeAsync` with cleanup (cancel tokens, close connections, flush)
 
 2. **Rate limit enforcement** — Historical providers must extend `BaseHistoricalDataProvider` and call `WaitForRateLimitSlotAsync(ct)` before each request (which delegates to `RateLimiter.WaitForSlotAsync(ct)`). `ProviderRateLimitTracker` is a status/tracking utility — not a wait mechanism. Flag:

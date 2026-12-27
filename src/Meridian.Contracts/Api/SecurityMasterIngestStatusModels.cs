@@ -7,8 +7,18 @@ namespace Meridian.Contracts.Api;
 /// </summary>
 public sealed class SecurityMasterIngestStatusResponse
 {
+    /// <summary>Missing when the live conflict query could not complete. Zero requires a successful read.</summary>
     [JsonPropertyName("openConflicts")]
-    public int OpenConflicts { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OpenConflicts { get; set; }
+
+    [JsonPropertyName("pendingRebuildConflictChecks")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PendingRebuildConflictChecks { get; set; }
+
+    [JsonPropertyName("lastInterrupted")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SecurityMasterInterruptedImport? LastInterrupted { get; set; }
 
     [JsonPropertyName("isImportActive")]
     public bool IsImportActive { get; set; }
@@ -76,8 +86,19 @@ public sealed class SecurityMasterCompletedImportStatusResponse
     [JsonPropertyName("failed")]
     public int Failed { get; set; }
 
+    [JsonPropertyName("conflictComparisonAvailable")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ConflictComparisonAvailable { get; set; }
+
+    [JsonPropertyName("unconfirmedWrites")]
+    public int UnconfirmedWrites { get; set; }
+
     [JsonPropertyName("conflictsDetected")]
-    public int ConflictsDetected { get; set; }
+    public int? ConflictsDetected { get; set; }
+
+    /// <summary>The reason the file was refused before any row could be processed.</summary>
+    [JsonPropertyName("fileError")]
+    public string? FileError { get; set; }
 
     [JsonPropertyName("errorCount")]
     public int ErrorCount { get; set; }
@@ -88,3 +109,26 @@ public sealed class SecurityMasterCompletedImportStatusResponse
     [JsonPropertyName("completedAtUtc")]
     public DateTimeOffset CompletedAtUtc { get; set; }
 }
+
+/// <summary>One source line or item. Unconfirmed writes require a lookup before any retry.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SecurityMasterImportOutcome>))]
+public enum SecurityMasterImportOutcome { Created, AlreadyMastered, InvalidRow, Refused, Unconfirmed }
+
+/// <summary>
+/// Created identifies the confirmed stream and version. Other outcomes carry the requested ID
+/// when available. Only a confirmed write establishes the returned version.
+/// </summary>
+public sealed record SecurityMasterImportRowReceipt(int SourceRowNumber, SecurityMasterImportOutcome Outcome,
+    Guid? SecurityId = null, long? StreamVersion = null)
+{
+    /// <summary>IDs opened or reopened by this write. Empty confirms zero. Null means unknown or no confirmed write.</summary>
+    public IReadOnlyList<Guid>? ConflictIds { get; init; }
+}
+
+/// <summary>
+/// Process-local recovery information for the most recent interruption, without file contents
+/// or provider error text. A receipt for an in-flight write never asserts that it rolled back.
+/// </summary>
+public sealed record SecurityMasterInterruptedImport(Guid ImportId, string FileContentSha256,
+    DateTimeOffset InterruptedAtUtc, int Total, int Imported, int Skipped, int Failed,
+    int? NextUnattemptedSourceRow, IReadOnlyList<SecurityMasterImportRowReceipt> Rows);

@@ -15,7 +15,16 @@ public sealed record SecurityCashFlowCalculationReceipt(
     BondCalculationContext Context,
     IReadOnlyList<SecurityForwardCurve> ForwardCurves,
     StructuredCashFlowProjectionDto Projection,
-    string ContentSha256);
+    string ContentSha256)
+{
+    /// <summary>
+    /// Recorded factor observations the calculation applied over the terms' factor schedule, as known
+    /// at the calculation's knowledge time (review Priority 5, B1). Replay applies these, never the live
+    /// store. Omitted when none applied, so receipts without observations keep their bytes and digest.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StructuredFactorScheduleEntry>? FactorObservations { get; init; }
+}
 
 /// <summary>Immutable content-addressed retained calculation evidence.</summary>
 public interface ISecurityCashFlowReceiptStore

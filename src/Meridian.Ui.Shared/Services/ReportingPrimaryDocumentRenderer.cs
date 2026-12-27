@@ -7,19 +7,6 @@ using Meridian.Reporting;
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
-/// Checkpoint-bound input for a canonical ledger presentation. The source implementation must
-/// resolve an already-built <see cref="LedgerFinancialReportPack"/> from the exact authoritative
-/// checkpoint represented by the reporting manifest. It must not rebuild the report pack from the
-/// manifest's display rows because those rows do not prove opening balances or period
-/// classifications.
-/// </summary>
-public sealed record ReportingCertifiedLedgerPresentationInput(
-    string SourceCheckpointId,
-    string SourceCheckpointHash,
-    string CertifiedDatasetHashSha256,
-    LedgerFinancialReportPack ReportPack);
-
-/// <summary>
 /// Shared binding rules for the one governed report family that requires the complete-history
 /// ledger presentation. The authoritative checkpoint remains template-neutral; this separate
 /// evidence receipt binds the signed report pack to the certified manifest without making every
@@ -36,10 +23,14 @@ internal static class ReportingCertifiedLedgerPresentationBinding
         ReportingOutputFormatDto outputFormat) =>
         IsPrimaryDocumentFormat(outputFormat)
         && (explicitlyRequired
+            || IsStatementControlTemplate(templateId)
             || string.Equals(
                 templateId,
                 CapitalAccountTemplateId,
                 StringComparison.OrdinalIgnoreCase));
+
+    internal static bool IsStatementControlTemplate(string? templateId) => string.Equals(templateId,
+        DefaultReportingTemplateCatalog.FinancialStatementControlTemplateId, StringComparison.OrdinalIgnoreCase);
 
     internal static bool IsRequired(
         ReportingAuthoritativeSourceCaptureIntent? intent,
@@ -58,7 +49,7 @@ internal static class ReportingCertifiedLedgerPresentationBinding
                 manifest.CertifiedSnapshot?.RequiresCertifiedLedgerPresentation == true,
                 parameters.OutputFormat));
 
-    private static bool IsPrimaryDocumentFormat(ReportingOutputFormatDto outputFormat) =>
+    internal static bool IsPrimaryDocumentFormat(ReportingOutputFormatDto outputFormat) =>
         outputFormat is ReportingOutputFormatDto.Pdf
             or ReportingOutputFormatDto.Xlsx
             or ReportingOutputFormatDto.ClientPackage;
@@ -185,6 +176,9 @@ public sealed class DocumentsReportingPrimaryDocumentRenderer :
     internal static ReportDocumentModel BuildModel(ReportingOutputManifest manifest)
     {
         ArgumentNullException.ThrowIfNull(manifest);
+        if (string.Equals(manifest.TemplateId, CapitalCallNoticeReportingService.TemplateId,
+                StringComparison.OrdinalIgnoreCase))
+            return CapitalCallNoticeDocument.Build(manifest);
         var template = manifest.ResolvedTemplate!;
         var rowHash = DeterministicReportingCertifiedArtifactProducer.ComputeCertifiedRowsHash(
             manifest.CertifiedDatasetRows);

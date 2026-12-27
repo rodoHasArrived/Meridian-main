@@ -2,15 +2,110 @@ import type { OrderSubmitRequest } from "@/types";
 
 import type {
   OrderTicketAcknowledgementState,
+  OrderTicketControls,
+  OrderTicketField,
   OrderTicketPhase
-} from "./trading-screen.view-model";
+} from "./trading-screen.order-ticket-state";
 
-function normalizeOrderSymbol(symbol: string): string {
-  return symbol.trim().toUpperCase();
+import { isPositiveOrderDecimal } from "@/lib/order-request";
+import { normalizeOrderSymbol, ticketTypes, typeLabels, usesLimitPrice, usesStopPrice, type TicketType } from "./trading-screen.order-rules";
+
+export function buildOrderTicketControls(
+  form: OrderSubmitRequest,
+  invalidField: OrderTicketField | null,
+  requirementId: string,
+  availableTypes: TicketType[] = ticketTypes
+): OrderTicketControls {
+  return {
+    symbol: {
+      field: "symbol",
+      id: "order-ticket-symbol",
+      label: "Symbol",
+      value: form.symbol,
+      describedBy: requirementId,
+      ariaLabel: "Order symbol",
+      invalid: invalidField === "symbol",
+      required: true
+    },
+    side: {
+      field: "side",
+      id: "order-ticket-side",
+      label: "Side",
+      value: form.side,
+      describedBy: requirementId,
+      ariaLabel: "Order side",
+      invalid: invalidField === "side",
+      required: true,
+      options: [
+        { value: "Buy", label: "Buy" },
+        { value: "Sell", label: "Sell" }
+      ]
+    },
+    type: {
+      field: "type",
+      id: "order-ticket-type",
+      label: "Type",
+      value: form.type,
+      describedBy: requirementId,
+      ariaLabel: "Order type",
+      invalid: invalidField === "type" || !availableTypes.includes(form.type),
+      required: true,
+      options: availableTypes.map(value => ({ value, label: typeLabels[value] }))
+    },
+    quantity: {
+      field: "quantity",
+      id: "order-ticket-quantity",
+      label: "Quantity",
+      value: form.quantity ? String(form.quantity) : "",
+      describedBy: requirementId,
+      ariaLabel: "Order quantity",
+      invalid: invalidField === "quantity",
+      required: true
+    },
+    stopPrice: usesStopPrice(form.type)
+      ? {
+          field: "stopPrice",
+          id: "order-ticket-stop-price",
+          label: "Stop price",
+          value: form.stopPrice ? String(form.stopPrice) : "",
+          describedBy: requirementId,
+          ariaLabel: "Stop order price",
+          invalid: invalidField === "stopPrice",
+          required: true
+        }
+      : null,
+    limitPrice: usesLimitPrice(form.type)
+      ? {
+          field: "limitPrice",
+          id: "order-ticket-limit-price",
+          label: "Limit price",
+          value: form.limitPrice ? String(form.limitPrice) : "",
+          describedBy: requirementId,
+          ariaLabel: "Limit order price",
+          invalid: invalidField === "limitPrice",
+          required: true
+        }
+      : null
+  };
 }
 
-function orderTypeRequiresPrice(type: OrderSubmitRequest["type"]): boolean {
-  return type === "Limit" || type === "Stop";
+export function getOrderTicketInvalidField(form: OrderSubmitRequest): OrderTicketField | null {
+  if (!normalizeOrderSymbol(form.symbol)) {
+    return "symbol";
+  }
+
+  if (form.side !== "Buy" && form.side !== "Sell") return "side";
+  if (!ticketTypes.includes(form.type)) return "type";
+  if (!isPositiveOrderDecimal(form.quantity)) {
+    return "quantity";
+  }
+
+  if (usesStopPrice(form.type) && !isPositiveOrderDecimal(form.stopPrice)) return "stopPrice";
+  if (usesLimitPrice(form.type) && !isPositiveOrderDecimal(form.limitPrice)) {
+    return "limitPrice";
+  }
+
+  return null;
 }
 
 /**
@@ -32,10 +127,11 @@ export function buildOrderRequirementText(
   }
 
   const symbol = normalizeOrderSymbol(form.symbol);
-  const priceText = orderTypeRequiresPrice(form.type) && form.limitPrice
-    ? ` at ${form.limitPrice}`
+  const trigger = usesStopPrice(form.type) ? ` at a trigger of ${form.stopPrice}` : "";
+  const limit = usesLimitPrice(form.type)
+    ? form.type === "Limit" ? ` at ${form.limitPrice}` : ` with a limit of ${form.limitPrice}`
     : "";
-  return `${form.side} ${form.quantity} ${symbol} ${form.type.toLowerCase()}${priceText}.`;
+  return `${form.side} ${form.quantity} ${symbol} ${typeLabels[form.type].toLowerCase()}${trigger}${limit}.`;
 }
 
 export function buildOrderTicketAcknowledgementState(
@@ -97,7 +193,11 @@ export function buildOrderTicketStatusAnnouncement({
   }
 
   if (phase === "parked") {
-    return `Order parked for governed risk approval${escalationId ? `, escalation ${escalationId}` : ""}.`;
+    return `Order parked for risk approval${escalationId ? `, escalation ${escalationId}` : ""}.`;
+  }
+
+  if (phase === "reconciliation") {
+    return errorText ?? "This order requires reconciliation.";
   }
 
   if (errorText) {

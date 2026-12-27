@@ -22,6 +22,27 @@ public sealed class AccountingPolicyServiceTests
     }
 
     [Fact]
+    public async Task CreatePolicyAsync_StampsCreatedAtFromInjectedClock()
+    {
+        var now = new DateTimeOffset(2026, 3, 31, 21, 0, 0, TimeSpan.Zero);
+        var service = new AccountingPolicyService(new FixedTimeProvider(now));
+
+        var created = await service.CreatePolicyAsync(new CreateAccountingPolicyRequest(
+            AccountingBasisKindDto.Tax,
+            PolicyId: "tax-clock-check",
+            Version: "v1",
+            DisplayName: "Clock check policy",
+            EffectiveFrom: new DateOnly(2026, 1, 1)));
+
+        created.CreatedAt.Should().Be(now);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
     public async Task ProjectAsync_StampsPolicyRuleAndSourceLineageOnJournalWrite()
     {
         var policyService = new AccountingPolicyService();

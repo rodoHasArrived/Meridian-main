@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Threading;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -14,16 +15,9 @@ namespace Meridian.Wpf.ViewModels;
 public sealed class QuoteFloatViewModel : BindableBase, IDisposable
 {
     // Static readonly brushes — never call FindResource() per tick
-    private static readonly SolidColorBrush UptickBrush = CreateFrozen(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush DowntickBrush = CreateFrozen(Color.FromRgb(244, 67, 54));
-    private static readonly SolidColorBrush NeutralBrush = CreateFrozen(Color.FromRgb(200, 200, 210));
-
-    private static SolidColorBrush CreateFrozen(Color c)
-    {
-        var b = new SolidColorBrush(c);
-        b.Freeze();
-        return b;
-    }
+    private static readonly SolidColorBrush UptickBrush = BrushRegistry.DarkSurfacePositive;
+    private static readonly SolidColorBrush DowntickBrush = BrushRegistry.DarkSurfaceNegative;
+    private static readonly SolidColorBrush NeutralBrush = BrushRegistry.LightText;
 
     private readonly HttpClient _httpClient = new();
     private readonly DispatcherTimer _pollTimer;
@@ -67,21 +61,21 @@ public sealed class QuoteFloatViewModel : BindableBase, IDisposable
         try
         {
             var response = await _httpClient.GetAsync(
-                $"{_baseUrl}/api/live/{Uri.EscapeDataString(_symbol)}/quote");
+                $"{_baseUrl}{WpfServices.LiveDataApiPayloads.QuoteRoute(_symbol)}");
 
             if (!response.IsSuccessStatusCode)
                 return;
 
             var json = await response.Content.ReadAsStringAsync();
-            var quote = JsonSerializer.Deserialize<JsonElement>(json);
+            var payload = JsonSerializer.Deserialize<JsonElement>(json);
 
-            decimal bid = 0, ask = 0, last = 0;
-            if (quote.TryGetProperty("bid", out var b))
-                bid = b.GetDecimal();
-            if (quote.TryGetProperty("ask", out var a))
-                ask = a.GetDecimal();
-            if (quote.TryGetProperty("last", out var l))
-                last = l.GetDecimal();
+            // The quotes endpoint answers 200 with a null quote until the collector has a BBO.
+            if (!WpfServices.LiveDataApiPayloads.TryReadQuote(payload, out var quote))
+                return;
+
+            decimal bid = quote.Bid, ask = quote.Ask, last = 0;
+            if (quote.Last is { } sessionLast && sessionLast > 0)
+                last = sessionLast;
             else if (bid > 0 && ask > 0)
                 last = (bid + ask) / 2m;
 

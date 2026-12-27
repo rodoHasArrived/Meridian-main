@@ -6,6 +6,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster;
 
+/// <summary>Returns only IDs inserted or reopened by this committed scan.</summary>
+public interface IIdentifierConflictRecorder
+{
+    Task<IReadOnlyList<Guid>> RecordAndCollectConflictIdsAsync(SecurityProjectionRecord projection, CancellationToken ct);
+}
+
 /// <summary>
 /// Detects and resolves golden record conflicts between providers for the same security.
 /// </summary>
@@ -14,11 +20,23 @@ public interface ISecurityMasterConflictService
     /// <summary>Refreshes conflict detection and returns all open conflicts.</summary>
     Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Returns the open conflicts already recorded for one security, newest first, without the
+    /// full detection refresh (the durable store scans, writes and locks nothing). An identifier claimed by two securities is
+    /// returned for both of them. Writes record their own conflicts; only a change that no write
+    /// announced waits for the next <see cref="GetOpenConflictsAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct);
+
     /// <summary>Returns a specific conflict by ID, or null if not found.</summary>
     Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct);
 
     /// <summary>Resolves or dismisses a conflict. Returns the updated record, or null if not found.</summary>
     Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct);
+
+    /// <summary>Conditionally closes exactly the assessed record. Writers without this capability decline bulk updates.</summary>
+    Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
+        => Task.FromResult<SecurityMasterConflict?>(null);
 
     /// <summary>
     /// Checks a freshly written projection for identifier conflicts with existing securities
@@ -65,7 +83,7 @@ public interface ISecurityMasterConflictService
 /// Detects identifier ambiguities where multiple providers map the same identifier to
 /// different SecurityIds.
 /// </summary>
-public sealed class SecurityMasterConflictService : ISecurityMasterConflictService
+public sealed class SecurityMasterConflictService : ISecurityMasterConflictService, IIdentifierConflictRecorder
 {
     // Cause-neutral by design: a conflict leaves the detected set when its claims stop
     // overlapping, but also when an identifier is removed, corrected to another value, or moved
@@ -145,6 +163,19 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
         }
     }
 
+    // This store starts empty in every process, so it must detect before it can answer.
+    public async Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+        => (await GetOpenConflictsAsync(ct).ConfigureAwait(false))
+            .Where(conflict => Involves(conflict, securityId))
+            .OrderByDescending(static conflict => conflict.DetectedAt)
+            .ToArray();
+
+    /// <summary>Whether the conflict concerns the security, as its subject or as the other claimant of an identifier.</summary>
+    internal static bool Involves(SecurityMasterConflict conflict, Guid securityId)
+        => conflict.SecurityId == securityId
+            || (conflict.ConflictKind == SecurityMasterConflictKinds.IdentifierAmbiguity
+                && string.Equals(conflict.ValueB, securityId.ToString(), StringComparison.OrdinalIgnoreCase));
+
     public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct)
     {
         _conflicts.TryGetValue(conflictId, out var conflict);
@@ -152,8 +183,15 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
     }
 
     public Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, null, ct);
+
+    public Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, expected ?? throw new ArgumentNullException(nameof(expected)), ct);
+
+    private Task<SecurityMasterConflict?> ResolveCoreAsync(ResolveConflictRequest request, SecurityMasterConflict? expected, CancellationToken ct)
     {
-        if (!_conflicts.TryGetValue(request.ConflictId, out var existing))
+        ct.ThrowIfCancellationRequested();
+        if (!_conflicts.TryGetValue(request.ConflictId, out var existing) || (expected is not null && existing != expected))
             return Task.FromResult<SecurityMasterConflict?>(null);
 
         // Only an Open conflict can be resolved. Returning null when the conflict was already
@@ -172,10 +210,15 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
         var updated = existing with
         {
             Status = newStatus,
-            ResolvedWinnerSource = request.ChosenWinnerSource,
+            // A dismissal asserts equivalence and chooses no winner (review D3); recording the
+            // acknowledged candidate as the winner read as a decision for provider A.
+            ResolvedWinnerSource = request.IsDismissal ? null : request.ChosenWinnerSource,
             ResolvedBy = request.ResolvedBy,
             ResolvedReason = request.Reason,
             ResolvedAt = DateTimeOffset.UtcNow,
+            PolicyWinnerSource = request.PolicyWinnerSource,
+            PolicyRule = request.PolicyRule,
+            IsPolicyDeviation = request.IsDismissal ? null : request.IsPolicyDeviation,
         };
 
         // Atomic compare-and-set: only the first resolver whose snapshot still matches the stored
@@ -195,8 +238,21 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
     public async Task RecordConflictsForProjectionAsync(SecurityProjectionRecord projection, CancellationToken ct)
         => await RecordConflictsForProjectionsAsync([projection], ct).ConfigureAwait(false);
 
-    public async Task RecordConflictsForProjectionsAsync(
+    public async Task<IReadOnlyList<Guid>> RecordAndCollectConflictIdsAsync(SecurityProjectionRecord projection, CancellationToken ct)
+    {
+        var openedIds = new List<Guid>();
+        await RecordProjectionsAsync([projection], openedIds, ct).ConfigureAwait(false);
+        return openedIds;
+    }
+
+    public Task RecordConflictsForProjectionsAsync(
         IReadOnlyList<SecurityProjectionRecord> projections,
+        CancellationToken ct)
+        => RecordProjectionsAsync(projections, null, ct);
+
+    private async Task RecordProjectionsAsync(
+        IReadOnlyList<SecurityProjectionRecord> projections,
+        List<Guid>? openedIds,
         CancellationToken ct)
     {
         if (projections.Count == 0)
@@ -237,6 +293,7 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
                     continue;
                 }
 
+                openedIds?.Add(conflict.ConflictId);
                 newConflicts++;
                 _logger.LogWarning(
                     "Ingest-time conflict detected: {FieldPath} already assigned to security {ExistingId} (new: {NewId})",

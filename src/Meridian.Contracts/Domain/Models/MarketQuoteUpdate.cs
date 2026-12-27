@@ -24,4 +24,7 @@ public sealed record MarketQuoteUpdate(
     string? StreamId = null,
     string? Venue = null,
     string? Source = null
-);
+)
+{
+    public QuoteOrigin? Origin { get; init; }
+}

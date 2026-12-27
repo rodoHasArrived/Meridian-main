@@ -1,0 +1,98 @@
+{
+  "left": "meridian.native-backtest@1.0.0.0 (adapter 1.4.0)",
+  "right": "nautechsystems.nautilus-trader@1.231.0 (adapter 1.4.0)",
+  "bothCompleted": true,
+  "assumptionsComparable": false,
+  "agrees": false,
+  "unexplainedCount": 0,
+  "discrepancies": [
+    {
+      "category": "AssumptionMismatch",
+      "subject": "fillConvention",
+      "left": "next-bar-open-close-midpoint",
+      "right": "submission-bar-close",
+      "difference": null,
+      "attributedTo": "fillConvention"
+    },
+    {
+      "category": "AssumptionMismatch",
+      "subject": "limitFillConvention",
+      "left": "next-bar-open-at-or-through-else-trade-through",
+      "right": "submission-close-if-marketable-else-touch-at-limit",
+      "difference": null,
+      "attributedTo": "limitFillConvention"
+    },
+    {
+      "category": "AssumptionMismatch",
+      "subject": "immediateOrCancelConvention",
+      "left": "ioc-first-bar-after-submission-then-cancel",
+      "right": "ioc-at-submission-close-then-cancel",
+      "difference": null,
+      "attributedTo": "immediateOrCancelConvention"
+    },
+    {
+      "category": "FillPrice",
+      "subject": "order at bar 0 (buy)",
+      "left": "100.8",
+      "right": "100.5",
+      "difference": "-0.3",
+      "attributedTo": "fillConvention"
+    },
+    {
+      "category": "FillTime",
+      "subject": "order at bar 0 (buy)",
+      "left": "2026-02-03T21:00:00.0000000\u002B00:00",
+      "right": "2026-02-02T21:00:00.0000000\u002B00:00",
+      "difference": null,
+      "attributedTo": "fillConvention"
+    },
+    {
+      "category": "ExtraFill",
+      "subject": "day limit buy @ 99.8 submitted at bar 0",
+      "left": null,
+      "right": "100 @ 99.8",
+      "difference": null,
+      "attributedTo": "limitFillConvention"
+    },
+    {
+      "category": "FillPrice",
+      "subject": "immediate-or-cancel limit buy @ 100.6 submitted at bar 0",
+      "left": "100.6",
+      "right": "100.5",
+      "difference": "-0.1",
+      "attributedTo": "limitFillConvention"
+    },
+    {
+      "category": "FillTime",
+      "subject": "immediate-or-cancel limit buy @ 100.6 submitted at bar 0",
+      "left": "2026-02-03T21:00:00.0000000\u002B00:00",
+      "right": "2026-02-02T21:00:00.0000000\u002B00:00",
+      "difference": null,
+      "attributedTo": "immediateOrCancelConvention"
+    },
+    {
+      "category": "MissingFill",
+      "subject": "immediate-or-cancel limit sell @ 100.8 submitted at bar 0",
+      "left": "100 @ 100.8",
+      "right": null,
+      "difference": null,
+      "attributedTo": "immediateOrCancelConvention"
+    },
+    {
+      "category": "EndingCash",
+      "subject": "cash USD",
+      "left": "59654",
+      "right": "39694",
+      "difference": "-19960",
+      "attributedTo": "fillConvention"
+    },
+    {
+      "category": "Position",
+      "subject": "position SYNTH",
+      "left": "400",
+      "right": "600",
+      "difference": "200",
+      "attributedTo": "fillConvention"
+    }
+  ]
+}

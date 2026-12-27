@@ -7,6 +7,7 @@ using Meridian.Core.IO;
 using Meridian.Core.ReferenceData;
 using Meridian.Domain.Reconciliation;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -41,6 +42,15 @@ public sealed record StatementImportCommitRequest(
     /// optional for legacy reconciliation-report callers that do not enter the governed close lane.
     /// </summary>
     public StatementAccountingScope? AccountingScope { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ReportWorkflowId { get; init; }
+    public string? ReviewId { get; init; }
+    public string? RetryReviewId { get; init; }
+    public string? QuarantineToken { get; init; }
+    public IReadOnlyList<StatementImportRowDispositionDto> RowDispositions { get; init; } = [];
+    public string? TenantId { get; init; }
+    public string? CompanyId { get; init; }
+    public bool AllowAcceptAsBreak { get; init; }
 }
 
 /// <summary>
@@ -52,7 +62,11 @@ public sealed record StatementImportCommitRequest(
 public sealed record StatementImportValidationResult(
     bool IsValid,
     int RecordCount,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors)
+{
+    public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
+    public StatementChoiceDto? SelectedStatement { get; init; }
+}
 
 /// <summary>
 /// Validates statement source requests and commits accepted imports with retained evidence.
@@ -62,6 +76,20 @@ public interface IStatementImportCommitService
     Task<StatementImportCommitResultDto> CommitAsync(
         StatementImportCommitRequest request,
         CancellationToken ct = default);
+
+    /// <summary>Verifies account and period scope before retaining an uploaded delivery.</summary>
+    Task ValidateRetentionScopeAsync(StatementImportCommitRequest request, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (request.Document.StatementSelector is not null
+            || string.Equals(request.ConnectorId?.Trim(), Camt.Camt053StatementConnector.ConnectorId, StringComparison.OrdinalIgnoreCase)
+            || Camt.Camt053StatementConnector.HasStatementEnvelope(request.Document))
+        {
+            throw new InvalidDataException("This import service cannot verify camt.053 retention scope.");
+        }
+
+        return Task.CompletedTask;
+    }
 
     /// <summary>
     /// Validates a statement document through the connector pipeline (resolve connector, parse, no
@@ -80,12 +108,14 @@ public interface IStatementImportCommitService
 /// (deterministic canonical-CSV artifact, retained raw evidence, hand-off to the existing
 /// statement-run workflow and reconciliation queue).
 /// </summary>
-public sealed class StatementImportService(
+public sealed partial class StatementImportService(
     StatementConnectorRegistry connectors,
     StatementMappingProfileCatalog catalog,
     IStatementRunWorkflowService workflow,
     string dataRoot,
-    StatementIngressLimits? ingressLimits = null) : IStatementImportCommitService
+    StatementIngressLimits? ingressLimits = null,
+    IStatementPublicationSink? publications = null,
+    IFinancialImportStore? financialImports = null) : IStatementImportCommitService
 {
     private readonly StatementIngressLimits _ingressLimits = ingressLimits ?? StatementIngressLimits.Default;
 
@@ -102,12 +132,14 @@ public sealed class StatementImportService(
     ];
 
     private readonly RootedPathGuard _retainedPathGuard = new(dataRoot);
+    private readonly StatementCanonicalEvidenceReader _evidenceReader = new(dataRoot);
 
     public async Task<StatementImportPreviewDto> PreviewAsync(
         StatementSourceDocument document,
         string? connectorId,
         CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (document.Content.Length > _ingressLimits.MaxDocumentBytes)
         {
             return BuildPreview(
@@ -157,6 +189,17 @@ public sealed class StatementImportService(
                 suggestions: []);
         }
 
+        if (!string.IsNullOrWhiteSpace(document.ExternalAccountId)
+            && ParsedAccountIssue(parse, document.ExternalAccountId) is { } refusal)
+        {
+            // Scope conflicts must not project another account's rows or snapshots into this preview.
+            return BuildPreview(connector.Descriptor.ConnectorId, connector.Descriptor.DisplayName,
+                parse.ProfileId, document, parse: null, extraIssues: [refusal], suggestions: []);
+        }
+
+        if (parse.Records.Count == 0 && !parse.HasErrors)
+            issues.Add(EmptyStatementIssue());
+
         parse = RequireCurrencyEvidence(parse);
         var profile = await catalog.FindAsync(parse.ProfileId, ct).ConfigureAwait(false);
         if (profile is not null && StatementMappingProfileCatalog.CheckDrift(profile, parse.Fingerprint) is { } drift)
@@ -175,10 +218,46 @@ public sealed class StatementImportService(
             suggestions);
     }
 
-    public async Task<StatementImportCommitResultDto> CommitAsync(
+    public async Task ValidateRetentionScopeAsync(StatementImportCommitRequest request, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (request.Document.Content.Length > _ingressLimits.MaxDocumentBytes)
+            throw new InvalidDataException(Describe(_ingressLimits.DocumentTooLarge(request.Document.Content.Length)));
+
+        if (request.ConnectorId == FinancialImportBatchService.ConnectorId)
+        {
+            await FinancialBatchManifest.ResolveAsync(financialImports, request, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var (connector, issue) = ResolveConnector(request.Document, request.ConnectorId);
+        if (connector is null)
+            throw new InvalidDataException(Describe(issue!));
+        if (connector is not Camt.Camt053StatementConnector)
+        {
+            if (request.Document.StatementSelector is not null
+                || string.Equals(request.ConnectorId?.Trim(), Camt.Camt053StatementConnector.ConnectorId, StringComparison.OrdinalIgnoreCase)
+                || Camt.Camt053StatementConnector.HasStatementEnvelope(request.Document))
+                throw new InvalidDataException("Select the camt.053 connector for this statement.");
+            return;
+        }
+
+        EnsureParsedAccountAuthority(request.Document, parse: null, request.ExternalAccountId);
+        var scopedDocument = request.Document with { ExternalAccountId = request.ExternalAccountId };
+        var parse = RequireCurrencyEvidence(await connector.ParseAsync(scopedDocument, ct).ConfigureAwait(false));
+        if (parse.HasErrors)
+            throw new InvalidDataException(string.Join(" ", parse.Issues.Select(Describe)));
+        if (parse.Records.Count == 0 || parse.TotalRetainedRows > _ingressLimits.MaxRecords)
+            throw new InvalidDataException("Statement retention requires a bounded, non-empty selection.");
+        EnsureParsedAccountAuthority(scopedDocument, parse, request.ExternalAccountId);
+        EnsureSelectedStatementPeriod(request, parse);
+    }
+
+    private async Task<StatementImportCommitResultDto> CommitCoreAsync(
         StatementImportCommitRequest request,
         CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
 
         // The byte cap has to be checked before this copy, not after. Every connector enforces the same
@@ -195,13 +274,19 @@ public sealed class StatementImportService(
         var capturedDocument = request.Document with { Content = capturedSourceBytes };
         var sourceKind = NormalizeSourceKind(request.SourceKind);
 
-        var (connector, resolutionIssue) = ResolveConnector(capturedDocument, request.ConnectorId);
-        if (connector is null)
+        StatementParseResult parse;
+        if (request.ConnectorId == FinancialImportBatchService.ConnectorId)
         {
-            throw new InvalidDataException(Describe(resolutionIssue!));
+            parse = await FinancialBatchManifest.ResolveAsync(financialImports, request with { Document = capturedDocument }, ct)
+                .ConfigureAwait(false);
         }
-
-        var parse = await connector.ParseAsync(capturedDocument, ct).ConfigureAwait(false);
+        else
+        {
+            var (connector, resolutionIssue) = ResolveConnector(capturedDocument, request.ConnectorId);
+            if (connector is null)
+                throw new InvalidDataException(Describe(resolutionIssue!));
+            parse = await connector.ParseAsync(capturedDocument, ct).ConfigureAwait(false);
+        }
 
         // The record cap is enforced here, not only inside the connectors that stream it. camt.053 and
         // BAI2 refuse mid-parse, but every other connector resolves through this service too, so without
@@ -229,10 +314,21 @@ public sealed class StatementImportService(
 
         EnsureParsedAccountAuthority(
             capturedDocument,
-            parse.Records,
+            parse,
             request.ExternalAccountId);
 
-        var artifactContent = RenderCanonicalArtifact(parse.Records);
+        EnsureSelectedStatementPeriod(request, parse);
+        if (parse.BankStatement is not null && string.IsNullOrWhiteSpace(request.ReviewId))
+            throw new InvalidDataException("Preview the bank mapping and account before importing.");
+        var reviewedSource = parse;
+        var excluded = new Dictionary<int, string>();
+        parse = await ApplyReviewedDispositionsAsync(request, parse, ct, excluded).ConfigureAwait(false);
+        if (parse.Records.Count == 0)
+            throw new InvalidDataException("At least one canonical row must remain included in the import.");
+
+        // An envelope can contain economically identical sibling statements. Include the
+        // selection in the canonical evidence so each has its own durable run identity.
+        var artifactContent = RenderCanonicalArtifact(parse.Records, parse.SelectedStatement?.Selector);
         var artifactBytes = Encoding.UTF8.GetBytes(artifactContent);
         // Key the retained evidence on both the raw content and its canonical rendering. Keying on the
         // raw hash alone let a re-import of the same source file under a changed mapping profile — which
@@ -240,9 +336,29 @@ public sealed class StatementImportService(
         // canonical artifact, destroying the normalized evidence that run still references. Combining
         // both hashes gives every distinct rendering its own directory, while a same-profile re-import
         // rewrites identical bytes in place and stays idempotent.
+        // The fund account is part of the key too: the evidence sidecar records the fund account the
+        // import was ownership-checked for, and margin views scope by it. Importing identical bytes
+        // for another fund account must not overwrite that owner and move the evidence's visibility.
         var rawHash = ComputeSha256Hex(capturedSourceBytes);
         var canonicalHash = ComputeSha256Hex(artifactBytes);
-        var uploadId = $"sc-{rawHash}-{canonicalHash}";
+        using var lease = await AcquireAccountLeaseAsync(request.FundAccountId, ct).ConfigureAwait(false);
+        var backfillReplayRunId = request.ImportedBy == BackfillActor
+            ? await ValidateBackfillAsync(request, parse, canonicalHash, ct).ConfigureAwait(false)
+            : null;
+
+        var ownerKey = parse.BankStatement is { } bank
+            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+            {
+                request.TenantId,
+                request.CompanyId,
+                request.FundAccountId,
+                request.ReviewId,
+                bank.ProfileDigest,
+                bank.NormalizedDigest,
+                included = ReviewRowsDigest(parse.Records)
+            }))[..32]
+            : ComputeSha256Hex(Encoding.UTF8.GetBytes(request.FundAccountId.Trim().ToUpperInvariant()))[..16];
+        var uploadId = $"sc-{rawHash}-{canonicalHash}-{ownerKey}";
         const string reconciliationDirectory = "reconciliation";
         const string retainedImportsDirectory = "statement-connector-imports";
         var retainedDirectory = _retainedPathGuard.ResolvePath(
@@ -287,7 +403,15 @@ public sealed class StatementImportService(
             ActivityEvents: parse.ActivityEvents ?? [],
             ActivityCursors: parse.ActivityCursors ?? [],
             TaxLots: parse.TaxLots ?? [],
-            BorrowPositions: parse.BorrowPositions ?? []);
+            BorrowPositions: parse.BorrowPositions ?? [],
+            FundAccountId: request.FundAccountId.Trim())
+        {
+            SelectedStatement = parse.SelectedStatement,
+            ReportedStart = parse.ReportedStart,
+            ReportedEnd = parse.ReportedEnd,
+            BankStatement = parse.BankStatement,
+            ExecutedMappingFingerprint = parse.ExecutedMappingFingerprint
+        };
         var canonicalEvidenceBytes = JsonSerializer.SerializeToUtf8Bytes(
             canonicalEvidence,
             StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact);
@@ -295,7 +419,9 @@ public sealed class StatementImportService(
         await AtomicFileWriter.WriteAsync(rawPath, capturedSourceBytes, ct).ConfigureAwait(false);
         _retainedPathGuard.EnsurePath(canonicalPath);
         await AtomicFileWriter.WriteAsync(canonicalPath, artifactBytes, ct).ConfigureAwait(false);
-        await AtomicFileWriter.WriteAsync(canonicalEvidencePath, canonicalEvidenceBytes, ct).ConfigureAwait(false);
+        // Raw and canonical bytes share a content address. A duplicate can still carry
+        // another profile ID or timestamp, so the sidecar is immutable after its first write.
+        var publishedEvidence = await RetainEvidenceOnceAsync(canonicalEvidencePath, canonicalEvidenceBytes, ct).ConfigureAwait(false);
 
         var runRequest = new StatementRunCreateRequest(
             Broker: sourceKind,
@@ -346,7 +472,33 @@ public sealed class StatementImportService(
         var retainedImportIds = (await workflow.ListImportsAsync(ct).ConfigureAwait(false))
             .Select(static import => import.ImportId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains) is { } retainedRunId)
+        var existingRun = backfillReplayRunId ?? compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains);
+        if (!publishedEvidence && existingRun is null)
+        {
+            // A previous attempt may have stopped after the immutable sidecar was written but
+            // before importing. It can be resumed only with the very same source and mapping.
+            await using var stream = File.OpenRead(canonicalEvidencePath);
+            var retained = await JsonSerializer.DeserializeAsync(stream,
+                StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact, ct).ConfigureAwait(false);
+            if (retained is null || retained.ConnectorId != parse.ConnectorId || retained.ProfileId != parse.ProfileId
+                || retained.ExecutedMappingFingerprint != parse.ExecutedMappingFingerprint
+                || retained.Fingerprint?.Sha256 != parse.Fingerprint.Sha256
+                || !string.Equals(retained.FundAccountId, request.FundAccountId.Trim(), StringComparison.OrdinalIgnoreCase)
+                || retained.Records is null || !string.Equals(canonicalHash, Sha256Digest.ComputeUtf8(
+                    RenderCanonicalArtifact(retained.Records, retained.SelectedStatement?.Selector)), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Retained statement evidence does not match this attempt. Resume with the original source and mapping profile.");
+        }
+
+        // The bank store owns its own transaction. Replaying this step after an interruption
+        // returns the same receipt before the reconciliation workflow resumes.
+        var publication = publications is null ? null : await publications.RetainAsync(
+            request with { Document = capturedDocument }, reviewedSource, excluded, [], ct).ConfigureAwait(false);
+        var matchRequest = runRequest.ToStatementRunRequest() with
+        {
+            ExpectedBankStatementReceiptId = publication?.ReceiptId,
+            BankReportWorkflowId = publication?.ReceiptId is not null ? request.ReportWorkflowId : null
+        };
+        if (existingRun is { } retainedRunId)
         {
             return await DuplicateResultAsync(retainedRunId).ConfigureAwait(false);
         }
@@ -354,7 +506,7 @@ public sealed class StatementImportService(
         StatementRunWorkflowResult result;
         try
         {
-            result = await workflow.CreateAsync(runRequest.ToStatementRunRequest(), ct).ConfigureAwait(false);
+            result = await workflow.CreateAsync(matchRequest, ct).ConfigureAwait(false);
         }
         catch (StatementAlreadyImportedException ex)
         {
@@ -368,7 +520,8 @@ public sealed class StatementImportService(
             return await DuplicateResultAsync(runRequest.DuplicateKey).ConfigureAwait(false);
         }
 
-        await catalog.RecordAcceptedFingerprintAsync(parse.ProfileId, parse.Fingerprint, ct).ConfigureAwait(false);
+        await catalog.RecordAcceptedFingerprintAsync(parse.ProfileId, parse.Fingerprint, ct,
+            parse.BankStatement?.ProfileDigest).ConfigureAwait(false);
         var breakIds = result.Breaks
             .Select(static item => item.BreakId)
             .Where(static value => !string.IsNullOrWhiteSpace(value))
@@ -400,6 +553,7 @@ public sealed class StatementImportService(
                 .Select(static item => item.Route)
                 .ToArray(),
             ReconciliationCaseLinks = caseLinks,
+            StatementPublication = publication,
             RetainedCanonicalEvidencePath = relativeCanonicalEvidence
         };
 
@@ -408,6 +562,12 @@ public sealed class StatementImportService(
             var retained = await workflow.GetAsync(existingRunId, ct).ConfigureAwait(false)
                 ?? throw new InvalidDataException(
                     $"Statement import '{existingRunId}' was reported as a duplicate, but its retained reconciliation authority could not be loaded.");
+            // A crash after retaining the canonical rows can leave a published receipt
+            // without a completed comparison. Resume through the original checkpoint and
+            // request fingerprint. A completed run always reuses its immutable evidence.
+            if (publication?.ReceiptId is not null && retained.MatchArtifactSha256 is null &&
+                string.Equals(existingRunId, matchRequest.DuplicateKey, StringComparison.OrdinalIgnoreCase))
+                retained = await workflow.CreateAsync(matchRequest, ct).ConfigureAwait(false);
             var retainedBreakIds = retained.Breaks
                 .Select(static item => item.BreakId)
                 .Where(static value => !string.IsNullOrWhiteSpace(value))
@@ -437,7 +597,9 @@ public sealed class StatementImportService(
                 ReconciliationCaseRoutes = retainedCaseLinks
                     .Select(static item => item.Route)
                     .ToArray(),
-                ReconciliationCaseLinks = retainedCaseLinks
+                ReconciliationCaseLinks = retainedCaseLinks,
+                StatementPublication = publication,
+                RetainedCanonicalEvidencePath = relativeCanonicalEvidence
             };
         }
     }
@@ -447,6 +609,7 @@ public sealed class StatementImportService(
         string? connectorId,
         CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(document);
 
         if (document.Content.Length > _ingressLimits.MaxDocumentBytes)
@@ -483,20 +646,15 @@ public sealed class StatementImportService(
 
         if (parse.HasErrors)
         {
-            return new StatementImportValidationResult(false, parse.Records.Count, errors);
+            return new StatementImportValidationResult(false, parse.Records.Count, errors) { StatementChoices = parse.StatementChoices };
         }
 
-        // A well-formed document that yields no canonical rows cannot be imported (CommitAsync rejects
-        // it the same way), so report it as invalid rather than a passing empty validation.
-        if (parse.Records.Count == 0)
+        if (PreflightIssue(document, parse) is { } refusal)
         {
-            return new StatementImportValidationResult(
-                false,
-                0,
-                ["Statement produced no canonical records; nothing to import."]);
+            return new StatementImportValidationResult(false, parse.Records.Count, [Describe(refusal)]);
         }
 
-        return new StatementImportValidationResult(true, parse.Records.Count, errors);
+        return new StatementImportValidationResult(true, parse.Records.Count, errors) { SelectedStatement = parse.SelectedStatement };
     }
 
     /// <summary>Fetches a remote statement document through a fetch-capable connector.</summary>
@@ -509,7 +667,12 @@ public sealed class StatementImportService(
             throw new NotSupportedException($"Statement connector '{request.ConnectorId}' does not support remote fetch.");
         }
 
-        return await fetching.FetchAsync(request, ct).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.ExternalAccountId);
+        var document = await fetching.FetchAsync(request, ct).ConfigureAwait(false);
+        if (document.ExternalAccountId is not null && !AccountsMatch(document.ExternalAccountId, request.ExternalAccountId))
+            throw new InvalidDataException("Fetched statement account scope conflicts with the requested external account.");
+
+        return document with { ExternalAccountId = request.ExternalAccountId };
     }
 
     private static StatementParseResult RequireCurrencyEvidence(StatementParseResult parse)
@@ -558,9 +721,91 @@ public sealed class StatementImportService(
         }
     }
 
+    private static async Task<bool> RetainEvidenceOnceAsync(string path, byte[] evidence, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (File.Exists(path))
+            return false;
+
+        var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await AtomicFileWriter.WriteAsync(temporaryPath, evidence, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                File.Move(temporaryPath, path, overwrite: false);
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                // A concurrent import published this immutable selection first.
+                return false;
+            }
+
+            await AtomicFileWriter.SyncDirectoryAsync(Path.GetDirectoryName(path)!, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
+
+        return true;
+    }
+
+    private static void EnsureSelectedStatementPeriod(StatementImportCommitRequest request, StatementParseResult parse)
+    {
+        if (parse.BankStatement is { } bank && (request.PeriodStart == default || request.PeriodEnd < request.PeriodStart ||
+            bank.StatementDate < request.PeriodStart || bank.StatementDate > request.PeriodEnd ||
+            parse.Records.Any(r => r.TradeDate < request.PeriodStart || r.TradeDate > request.PeriodEnd)))
+            throw new InvalidDataException("The bank statement or booking dates fall outside the selected period.");
+        if (parse.SelectedStatement is not { } selected)
+            return;
+
+        if (request.PeriodStart == default || request.PeriodEnd == default || request.PeriodEnd < request.PeriodStart
+            || (selected.PeriodStart is { } start && start != request.PeriodStart)
+            || (selected.PeriodEnd is { } end && end != request.PeriodEnd))
+        {
+            throw new InvalidDataException(
+                "[CAMT_STATEMENT_PERIOD_MISMATCH] Supply the selected statement's period. Its declared bounds must agree with the requested reconciliation period.");
+        }
+    }
+
+    private static StatementParseIssue? PreflightIssue(StatementSourceDocument document, StatementParseResult parse)
+    {
+        if (!string.IsNullOrWhiteSpace(document.ExternalAccountId)
+            && ParsedAccountIssue(parse, document.ExternalAccountId) is { } issue)
+            return issue;
+
+        return parse.Records.Count == 0 && !parse.HasErrors ? EmptyStatementIssue() : null;
+    }
+
+    private static StatementParseIssue EmptyStatementIssue()
+        => StatementParseIssue.Error("STATEMENT_EMPTY", "Statement produced no canonical records; nothing to import.");
+
+    private static StatementParseIssue? ParsedAccountIssue(StatementParseResult parse, string account)
+    {
+        if (parse.Records.Any(row => string.IsNullOrWhiteSpace(row.Account) || !AccountsMatch(row.Account, account)))
+        {
+            return StatementParseIssue.Error("ACCOUNT_SCOPE_MISMATCH",
+                "Statement contains a missing or conflicting parsed account identity; every row must match the authorized external account.");
+        }
+
+        // Lot and borrow observations may inherit their enclosing portfolio account. An explicit
+        // account on either observation cannot override that scope. Account snapshots require an id.
+        if (parse.AccountSnapshots?.Any(row => string.IsNullOrWhiteSpace(row.AccountId) || !AccountsMatch(row.AccountId, account)) == true
+            || parse.TaxLots?.Any(row => row.AccountId is not null && !AccountsMatch(row.AccountId, account)) == true
+            || parse.BorrowPositions?.Any(row => row.AccountId is not null && !AccountsMatch(row.AccountId, account)) == true)
+        {
+            return StatementParseIssue.Error("ACCOUNT_SCOPE_MISMATCH",
+                "Supplemental account, tax lot, or borrow evidence conflicts with the external account scope.");
+        }
+
+        return null;
+    }
+
     private static void EnsureParsedAccountAuthority(
         StatementSourceDocument document,
-        IReadOnlyList<StatementCanonicalRecord> records,
+        StatementParseResult? parse,
         string externalAccountId)
     {
         if (string.IsNullOrWhiteSpace(externalAccountId))
@@ -569,21 +814,16 @@ public sealed class StatementImportService(
                 "Statement import requires an authorized external account before parsed records can be retained.");
         }
 
-        var authorizedAccountId = externalAccountId.Trim();
         if (!string.IsNullOrWhiteSpace(document.ExternalAccountId)
-            && !AccountsMatch(document.ExternalAccountId, authorizedAccountId))
+            && !AccountsMatch(document.ExternalAccountId, externalAccountId))
         {
             throw new InvalidDataException(
                 "The uploaded statement account scope conflicts with the authorized external account.");
         }
 
-        if (records.Any(record =>
-                string.IsNullOrWhiteSpace(record.Account)
-                || !AccountsMatch(record.Account, authorizedAccountId)))
-        {
-            throw new InvalidDataException(
-                "Statement contains a missing or conflicting parsed account identity; every row must match the authorized external account.");
-        }
+        // A null parse binds the document scope before any rows are disclosed.
+        if (parse is not null && ParsedAccountIssue(parse, externalAccountId) is { } issue)
+            throw new InvalidDataException(Describe(issue));
     }
 
     private static bool AccountsMatch(string? left, string? right)
@@ -597,7 +837,7 @@ public sealed class StatementImportService(
         {
             try
             {
-                return (connectors.Resolve(connectorId), null);
+                return ResolveSelection(connectors.Resolve(connectorId));
             }
             catch (NotSupportedException ex)
             {
@@ -605,12 +845,13 @@ public sealed class StatementImportService(
             }
         }
 
-        var detected = connectors.Detect(document);
-        return detected is null
-            ? (null, StatementParseIssue.Error(
-                "CONNECTOR_NOT_DETECTED",
-                $"No statement connector recognizes '{document.FileName}'. Choose a connector explicitly or check the file format."))
-            : (detected, null);
+        var detected = connectors.Detect(document, out var issue);
+        return detected is null ? (null, issue) : ResolveSelection(detected);
+
+        (IStatementConnector?, StatementParseIssue?) ResolveSelection(IStatementConnector connector)
+            => document.StatementSelector is not null && connector.Descriptor.ConnectorId != Camt.Camt053StatementConnector.ConnectorId
+                ? (null, StatementParseIssue.Error("STATEMENT_SELECTION_UNSUPPORTED", "The selected connector does not support statement selection."))
+                : (connector, null);
     }
 
     private async Task<IReadOnlyList<StatementProfileSuggestionDto>> SuggestProfilesAsync(
@@ -678,6 +919,8 @@ public sealed class StatementImportService(
                 ? "Resolve the blocking issues (adjust the mapping profile or repair the source file), then preview again."
                 : "Review the per-column mappings and per-kind records, then commit the import into the reconciliation queue.")
         {
+            BankStatement = parse?.BankStatement,
+            StatementChoices = parse?.StatementChoices ?? [],
             AccountSnapshots = (parse?.AccountSnapshots ?? [])
                 .Select(static snapshot => new StatementAccountSnapshotPreviewDto(
                     snapshot.ProviderId,
@@ -750,7 +993,8 @@ public sealed class StatementImportService(
                         record.ProviderActivityCode,
                         record.RelatedTransactionId,
                         record.OrderId,
-                        record.Description))
+                        record.Description)
+                    { JournalPreview = record.JournalPreview, BankSource = record.BankSource })
                     .ToArray()))
             .ToArray();
 
@@ -762,10 +1006,20 @@ public sealed class StatementImportService(
     private static string ComputeSha256Hex(ReadOnlySpan<byte> content)
         => Sha256Digest.Compute(content);
 
-    internal static string RenderCanonicalArtifact(IReadOnlyList<StatementCanonicalRecord> records)
+    internal static string RenderCanonicalArtifact(IReadOnlyList<StatementCanonicalRecord> records, string? statementSelector = null)
     {
         var builder = new StringBuilder();
-        builder.Append(string.Join(',', CanonicalArtifactHeader)).Append('\n');
+        var measured = records.Any(record => record.JournalPreview is not null);
+        var receiptMetadata = measured || statementSelector is not null || records.Any(record => record.SecurityId.HasValue || record.ReceiptAllocations is not null
+            || record.ObligationKey is not null || record.ProjectedCashFlowId.HasValue);
+        builder.Append(string.Join(',', CanonicalArtifactHeader));
+        if (receiptMetadata)
+            builder.Append(",marketValue,accruedInterest,securityId,receiptAllocations,obligationKey,projectedCashFlowId");
+        if (statementSelector is not null || measured)
+            builder.Append(",statementSelector");
+        if (measured)
+            builder.Append(",purchaseComponents");
+        builder.Append('\n');
         foreach (var record in records)
         {
             builder
@@ -785,7 +1039,18 @@ public sealed class StatementImportService(
                 .Append(EncodeArtifactValue(record.ProviderActivityCode)).Append(',')
                 .Append(EncodeArtifactValue(record.RelatedTransactionId)).Append(',')
                 .Append(EncodeArtifactValue(record.OrderId)).Append(',')
-                .Append(EncodeArtifactValue(record.Description)).Append('\n');
+                .Append(EncodeArtifactValue(record.Description));
+            if (receiptMetadata)
+                builder.Append(",,,").Append(record.SecurityId?.ToString("D")).Append(',')
+                    .Append(EncodeArtifactValue(record.ReceiptAllocations)).Append(',')
+                    .Append(EncodeArtifactValue(record.ObligationKey)).Append(',')
+                    .Append(record.ProjectedCashFlowId?.ToString("D"));
+            if (statementSelector is not null || measured)
+                builder.Append(',').Append(EncodeArtifactValue(statementSelector));
+            if (measured)
+                builder.Append(',').Append(record.JournalPreview is { } preview
+                    ? EncodeArtifactValue(JsonSerializer.Serialize(preview.Components)) : string.Empty);
+            builder.Append('\n');
         }
 
         return builder.ToString();
@@ -859,7 +1124,7 @@ public sealed class StatementImportService(
     private static string ToRelativeRetainedPath(string uploadId, string fileName)
         => string.Join('/', "reconciliation", "statement-connector-imports", uploadId, fileName);
 
-    private static IReadOnlyList<StatementImportReconciliationCaseLinkDto> BuildReconciliationCaseLinks(
+    internal static IReadOnlyList<StatementImportReconciliationCaseLinkDto> BuildReconciliationCaseLinks(
         string runId,
         IReadOnlyList<ReconciliationCase> cases)
         => cases

@@ -51,7 +51,22 @@ public sealed record CorporateActionProposal(
     string? EvidenceHash = null,
     string? EvidenceReference = null,
     IReadOnlyList<CorporateActionDissentFieldDto>? DissentingFields = null,
-    CorporateActionProviderReleaseStatusDto ProviderReleaseStatus = CorporateActionProviderReleaseStatusDto.ReviewOnly);
+    CorporateActionProviderReleaseStatusDto ProviderReleaseStatus = CorporateActionProviderReleaseStatusDto.ReviewOnly)
+{
+    public JsonElement? Payload { get; init; }
+
+    public decimal? DistributionRatio { get; init; }
+
+    public decimal? ExchangeRatio { get; init; }
+
+    public CorporateActionRetainedSourceEvidenceDto? SourceEvidence { get; init; }
+
+    /// <summary>
+    /// Distinct upstream lineages among <see cref="AgreeingSources"/>. Automatic application counts
+    /// these, not provider IDs, so two connections to one upstream never confirm each other.
+    /// </summary>
+    public IReadOnlyList<string> IndependentLineages { get; init; } = [];
+}
 
 public sealed record CorporateActionIngestResult(
     int SecuritiesScanned,
@@ -60,7 +75,21 @@ public sealed record CorporateActionIngestResult(
     int Staged,
     int DuplicatesSkipped,
     IReadOnlyList<CorporateActionProposal> Proposals,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors)
+{
+    public IReadOnlyList<CorporateActionProviderFetchOutcome> FetchOutcomes { get; init; } = [];
+}
+
+/// <summary>Per-provider, per-security coverage, independent of proposal acceptance authority.</summary>
+public sealed record CorporateActionProviderFetchOutcome(
+    string ProviderId,
+    string Ticker,
+    CorporateActionFetchStatus Status,
+    int ActionsFetched,
+    IReadOnlyList<CorporateActionFetchFailure> Failures)
+{
+    public CorporateActionFetchCoverage? Coverage { get; init; }
+}
 
 /// <summary>
 /// Fans out to every registered <see cref="ICorporateActionProvider"/> for mastered symbols,
@@ -77,6 +106,7 @@ public sealed class CorporateActionIngestOrchestrator
     private readonly ISecurityMasterCorporateActionCommandService _commandService;
     private readonly ILogger<CorporateActionIngestOrchestrator> _logger;
     private readonly ICorporateActionOperationsService? _operationsService;
+    private readonly IReadOnlyDictionary<string, string> _lineages;
 
     public CorporateActionIngestOrchestrator(
         IEnumerable<ICorporateActionProvider> providers,
@@ -87,6 +117,12 @@ public sealed class CorporateActionIngestOrchestrator
         ICorporateActionOperationsService? operationsService = null)
     {
         _providers = (providers ?? throw new ArgumentNullException(nameof(providers))).ToArray();
+        _lineages = _providers
+            .GroupBy(static provider => provider.ProviderId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                static group => group.Key,
+                static group => (group.First().UpstreamLineage ?? group.Key).Trim().ToLowerInvariant(),
+                StringComparer.OrdinalIgnoreCase);
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _eventStore = eventStore ?? throw new ArgumentNullException(nameof(eventStore));
         _commandService = commandService ?? throw new ArgumentNullException(nameof(commandService));
@@ -112,9 +148,28 @@ public sealed class CorporateActionIngestOrchestrator
 
         var proposals = new List<CorporateActionProposal>();
         var errors = new List<string>();
+        var fetchOutcomes = new List<CorporateActionProviderFetchOutcome>();
         var applied = 0;
         var staged = 0;
         var duplicates = 0;
+
+        void RecordFetchOutcome(string providerId, string ticker, CorporateActionFetchResult outcome)
+        {
+            fetchOutcomes.Add(new(providerId, ticker, outcome.Status, outcome.Actions.Count, outcome.Failures)
+            {
+                Coverage = outcome.Coverage,
+            });
+            if (outcome.Status == CorporateActionFetchStatus.Complete)
+                return;
+
+            var codes = outcome.Failures.Count == 0
+                ? "coverage-unreported"
+                : string.Join(", ", outcome.Failures.Select(failure => failure.Scope is null
+                    ? failure.Code : $"{failure.Scope}:{failure.Code}"));
+            errors.Add($"{providerId}/{ticker}: corporate-action fetch coverage {outcome.Status} " +
+                $"({outcome.Status.ToString().ToLowerInvariant()}; {codes}). {outcome.Reason} " +
+                $"{outcome.WithheldObservationCount.ToString(CultureInfo.InvariantCulture)} observation(s) withheld.");
+        }
 
         foreach (var (record, ticker) in securities)
         {
@@ -131,8 +186,11 @@ public sealed class CorporateActionIngestOrchestrator
             {
                 try
                 {
-                    var fetched = await provider.FetchAsync(ticker!, record.SecurityId, ct).ConfigureAwait(false);
-                    foreach (var command in fetched)
+                    var fetched = await provider.FetchWithOutcomeAsync(ticker!, record.SecurityId, ct).ConfigureAwait(false);
+                    RecordFetchOutcome(provider.ProviderId, ticker!, fetched);
+                    if (!fetched.IsComplete)
+                        continue;
+                    foreach (var command in fetched.Actions)
                     {
                         if (command.SecurityId != record.SecurityId)
                         {
@@ -159,8 +217,8 @@ public sealed class CorporateActionIngestOrchestrator
                 }
                 catch (Exception ex)
                 {
-                    errors.Add($"{provider.ProviderId}/{ticker}: {ex.Message}");
-                    _logger.LogWarning(ex,
+                    RecordFetchOutcome(provider.ProviderId, ticker!, CorporateActionFetchResult.FromException(ex));
+                    _logger.LogWarning(
                         "Corporate action fetch failed for {Ticker} from {ProviderId}", ticker, provider.ProviderId);
                 }
             }
@@ -180,11 +238,13 @@ public sealed class CorporateActionIngestOrchestrator
                 var normalizedCandidates = eventGroup.ToArray();
                 var candidateProposals = _operationsService is null
                     ? BuildProposals(
+                        LineageOf,
                         record.SecurityId,
                         ticker!,
                         normalizedCandidates,
                         request.MinimumSourcesToApply)
                     : BuildProviderObservationProposals(
+                        LineageOf,
                         record.SecurityId,
                         ticker!,
                         normalizedCandidates,
@@ -347,10 +407,25 @@ public sealed class CorporateActionIngestOrchestrator
             Staged: staged,
             DuplicatesSkipped: duplicates,
             Proposals: proposals,
-            Errors: errors);
+            Errors: errors)
+        {
+            FetchOutcomes = fetchOutcomes,
+        };
     }
 
+    /// <summary>The upstream lineage a source counts as when independent confirmations are counted.</summary>
+    private string LineageOf(string sourceProvider)
+        => _lineages.TryGetValue(sourceProvider, out var lineage) ? lineage : sourceProvider.Trim().ToLowerInvariant();
+
+    private static string[] IndependentLineages(IEnumerable<CorporateActionCommand> block, Func<string, string> lineageOf)
+        => block
+            .Select(command => lineageOf(command.SourceProvider))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
     private static IReadOnlyList<CorporateActionProposal> BuildProposals(
+        Func<string, string> lineageOf,
         Guid securityId,
         string ticker,
         IReadOnlyList<CorporateActionCommand> candidates,
@@ -360,10 +435,7 @@ public sealed class CorporateActionIngestOrchestrator
         // the other blocks remain dissent evidence rather than being collapsed into one row.
         var blocks = candidates
             .GroupBy(static command => ValueKey(command))
-            .OrderByDescending(static block => block
-                .Select(static command => command.SourceProvider)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Count())
+            .OrderByDescending(block => IndependentLineages(block, lineageOf).Length)
             .ThenByDescending(static block => block.Key, StringComparer.Ordinal)
             .ToArray();
 
@@ -379,6 +451,7 @@ public sealed class CorporateActionIngestOrchestrator
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(static source => source, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
+            var independent = IndependentLineages(block, lineageOf);
             var dissenting = candidates
                 .Where(command => !string.Equals(ValueKey(command), winningValue, StringComparison.Ordinal))
                 .Select(static command => command.SourceProvider)
@@ -402,12 +475,20 @@ public sealed class CorporateActionIngestOrchestrator
                 DissentingSources: dissenting,
                 AutoApplied: releaseStatus == CorporateActionProviderReleaseStatusDto.AcceptanceEligible
                              && dissenting.Length == 0
-                             && agreeing.Length >= Math.Max(1, minimumSourcesToApply),
-                ProviderReleaseStatus: releaseStatus);
+                             && independent.Length >= Math.Max(1, minimumSourcesToApply),
+                ProviderReleaseStatus: releaseStatus)
+            {
+                Payload = representative.Payload?.Clone(),
+                DistributionRatio = representative.DistributionRatio,
+                ExchangeRatio = representative.ExchangeRatio,
+                SourceEvidence = representative.SourceEvidence,
+                IndependentLineages = independent,
+            };
         }).ToArray();
     }
 
     private static IReadOnlyList<CorporateActionProposal> BuildProviderObservationProposals(
+        Func<string, string> lineageOf,
         Guid securityId,
         string ticker,
         IReadOnlyList<CorporateActionCommand> candidates,
@@ -418,10 +499,7 @@ public sealed class CorporateActionIngestOrchestrator
         // synthetic source row: one provider fact may later be corrected independently of another.
         var blocks = candidates
             .GroupBy(static command => ValueKey(command))
-            .OrderByDescending(static block => block
-                .Select(static command => command.SourceProvider)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Count())
+            .OrderByDescending(block => IndependentLineages(block, lineageOf).Length)
             .ThenByDescending(static block => block.Key, StringComparer.Ordinal)
             .ToArray();
 
@@ -435,6 +513,7 @@ public sealed class CorporateActionIngestOrchestrator
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(static source => source, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
+            var independent = IndependentLineages(block, lineageOf);
             var dissenting = candidates
                 .Where(command => !string.Equals(ValueKey(command), winningValue, StringComparison.Ordinal))
                 .Select(static command => command.SourceProvider)
@@ -462,7 +541,7 @@ public sealed class CorporateActionIngestOrchestrator
                     AgreeingSources: agreeing,
                     DissentingSources: dissenting,
                     AutoApplied: dissenting.Length == 0
-                                 && agreeing.Length >= Math.Max(1, minimumSourcesToApply),
+                                 && independent.Length >= Math.Max(1, minimumSourcesToApply),
                     ObservationSource: observation.SourceProvider,
                     ObservationDescription: observation.Description,
                     SourceEventId: observation.SourceEventId,
@@ -471,7 +550,14 @@ public sealed class CorporateActionIngestOrchestrator
                     EvidenceHash: observation.EvidenceHash,
                     EvidenceReference: observation.EvidenceReference,
                     DissentingFields: dissenting.Length == 0 ? [] : dissentingFields,
-                    ProviderReleaseStatus: observation.ReleaseStatus));
+                    ProviderReleaseStatus: observation.ReleaseStatus)
+                {
+                    Payload = observation.Payload?.Clone(),
+                    DistributionRatio = observation.DistributionRatio,
+                    ExchangeRatio = observation.ExchangeRatio,
+                    SourceEvidence = observation.SourceEvidence,
+                    IndependentLineages = independent,
+                });
             }
         }
 
@@ -507,6 +593,18 @@ public sealed class CorporateActionIngestOrchestrator
             nameof(CorporateActionDto.PayDate),
             static command => command.PayableDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "null",
             static command => command.PayableDate);
+        AddField(
+            nameof(CorporateActionDto.DistributionRatio),
+            static command => command.DistributionRatio?.ToString("G29", CultureInfo.InvariantCulture) ?? "null",
+            static command => command.DistributionRatio);
+        AddField(
+            nameof(CorporateActionDto.ExchangeRatio),
+            static command => command.ExchangeRatio?.ToString("G29", CultureInfo.InvariantCulture) ?? "null",
+            static command => command.ExchangeRatio);
+        AddField(
+            nameof(CorporateActionDto.Payload),
+            PayloadValueKey,
+            static command => command.Payload);
         return fields;
 
         void AddField(
@@ -545,7 +643,17 @@ public sealed class CorporateActionIngestOrchestrator
             command.SplitFromFactor?.ToString("G29", CultureInfo.InvariantCulture) ?? "-",
             command.SplitToFactor?.ToString("G29", CultureInfo.InvariantCulture) ?? "-",
             command.RecordDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "-",
-            command.PayableDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "-");
+            command.PayableDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "-",
+            command.DistributionRatio?.ToString("G29", CultureInfo.InvariantCulture) ?? "-",
+            command.ExchangeRatio?.ToString("G29", CultureInfo.InvariantCulture) ?? "-",
+            PayloadValueKey(command));
+
+    private static string PayloadValueKey(CorporateActionCommand command)
+        => command.Payload is null
+            ? "-"
+            : CorporateActionEconomicFingerprint.Compute(new CorporateActionDto(
+                Guid.Empty, Guid.Empty, command.ActionType, default, null, null, null, null,
+                null, null, null, null, null, null, Payload: command.Payload));
 
     private static string SyntheticProviderEventKey(CorporateActionProposal proposal)
     {
@@ -631,7 +739,7 @@ public sealed class CorporateActionIngestOrchestrator
         {
             ActionType = CorporateActionEventTypes.Normalize(command.ActionType),
             Currency = NormalizeCurrency(command.Currency) ??
-                (command.Amount.HasValue ? NormalizeCurrency(defaultCurrency) : null)
+                (command.Amount.HasValue && !command.PreserveUnknownCurrency ? NormalizeCurrency(defaultCurrency) : null)
         };
 
     private static bool HasAcceptanceGradeProviderEvidence(CorporateActionCommand command) =>
@@ -681,11 +789,15 @@ public sealed class CorporateActionIngestOrchestrator
             Currency: proposal.Currency,
             SplitRatio: splitRatio,
             NewSecurityId: null,
-            DistributionRatio: null,
+            DistributionRatio: proposal.DistributionRatio,
             AcquirerSecurityId: null,
-            ExchangeRatio: null,
+            ExchangeRatio: proposal.ExchangeRatio,
             SubscriptionPricePerShare: null,
             RightsPerShare: null,
-            RecordDate: proposal.RecordDate);
+            RecordDate: proposal.RecordDate,
+            Payload: proposal.Payload?.Clone())
+        {
+            SourceEvidence = proposal.SourceEvidence,
+        };
     }
 }

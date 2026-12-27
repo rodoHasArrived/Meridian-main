@@ -1,3 +1,4 @@
+import type { RunPortfolioDrillInSummary } from "@/types/run-portfolio-drill-in";
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -5,7 +6,6 @@ import { renderWithRouter, TestMemoryRouter } from "@/test/render";
 import * as api from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
 import { RunInvestigation } from "./run-investigation";
-import type { RunPortfolioDrillInSummary } from "@/types";
 
 function evidence(id: string): RunPortfolioDrillInSummary {
   return {
@@ -53,7 +53,7 @@ it("keeps measured zero distinct from missing slices and clears evidence after p
 
 it("rejects a nested fill set belonging to another run", async () => {
   vi.spyOn(api, "getRunPortfolioDrillIn").mockResolvedValue({
-    ...evidence("A"), trades: { runId: "B", mode: "Paper", totalFills: 0, fills: [], totalCommissions: 0 }
+    ...evidence("A"), trades: { runId: "B", mode: "Paper", totalFills: 0, fills: [], totalCommissions: 0, retainedFillCount: 0, fillRowsRetained: true }
   });
   renderWithRouter(panel("A"));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");

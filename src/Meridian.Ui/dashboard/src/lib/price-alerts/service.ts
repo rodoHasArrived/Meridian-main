@@ -1,7 +1,10 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuotesStream } from "@/hooks/use-quotes-stream";
+import { isNewerPublication, isOlderSnapshot } from "@/lib/quote-publication";
 import { getLiveQuotesSnapshot } from "@/lib/api";
 import { isAbortError, isApiError } from "@/lib/api-errors";
+import { formatTimestamp } from "@/lib/format";
+import { popUpsAllowed } from "@/lib/notification-preferences";
 import type { QuotesSnapshotItem, QuotesSnapshotResponse } from "@/types";
 import { describeCondition, shouldTrigger } from "./evaluator";
 import {
@@ -71,6 +74,7 @@ export function usePriceAlertsService(options: ServiceOptions = {}): PriceAlerts
   const [persistenceErrorMessage, setPersistenceErrorMessage] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">(() => readPermission());
 
+  const latest = useRef(new Map<string, { captured: string; book: QuotesSnapshotItem }>());
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -82,6 +86,11 @@ export function usePriceAlertsService(options: ServiceOptions = {}): PriceAlerts
   }, [storage]);
 
   const fireNotification = useCallback((title: string, body: string) => {
+    // The operator's pop-up switch and quiet hours hold the system pop-up only; the trigger is still
+    // recorded and shown in the notification center.
+    if (!popUpsAllowed(now())) {
+      return;
+    }
     if (notify) {
       notify(title, body);
       return;
@@ -97,7 +106,7 @@ export function usePriceAlertsService(options: ServiceOptions = {}): PriceAlerts
     } catch {
       // Browser refused notification — ignore.
     }
-  }, [notify]);
+  }, [notify, now]);
 
   const evaluateSnapshot = useCallback((snapshot: QuotesSnapshotResponse) => {
     const current = stateRef.current;
@@ -105,11 +114,20 @@ export function usePriceAlertsService(options: ServiceOptions = {}): PriceAlerts
       return;
     }
 
+    const monitored = new Set(current.alerts.filter((alert) => alert.enabled).map((alert) => alert.symbol));
+    for (const symbol of latest.current.keys()) {
+      if (!monitored.has(symbol)) latest.current.delete(symbol);
+    }
     const bySymbol = new Map<string, QuotesSnapshotItem>();
     for (const quote of snapshot.quotes) {
-      if (quote.symbol) {
-        bySymbol.set(quote.symbol.toUpperCase(), quote);
-      }
+      if (!quote.symbol) continue;
+      const symbol = quote.symbol.toUpperCase();
+      if (!monitored.has(symbol)) continue;
+      const prior = latest.current.get(symbol);
+      if (isOlderSnapshot(snapshot.timestamp, prior?.captured)) continue;
+      bySymbol.set(symbol, quote);
+      const book = prior && isNewerPublication(prior.book, quote) ? prior.book : quote;
+      latest.current.set(symbol, { captured: snapshot.timestamp, book });
     }
 
     const triggeredNow: PriceAlertTrigger[] = [];
@@ -127,6 +145,7 @@ export function usePriceAlertsService(options: ServiceOptions = {}): PriceAlerts
       if (!quote) {
         continue;
       }
+      if (alert.field !== "last" && latest.current.get(alert.symbol)?.book !== quote) continue;
       const price = readField(quote, alert.field);
       if (price === null) {
         continue;
@@ -176,7 +195,7 @@ export function usePriceAlertsService(options: ServiceOptions = {}): PriceAlerts
     if (triggeredNow.length > 0) {
       for (const trigger of triggeredNow) {
         const title = `${trigger.symbol} — ${describeCondition(trigger.condition, trigger.threshold, trigger.field)}`;
-        const body = `Triggered at ${formatPrice(trigger.triggeredPrice)} (${new Date(trigger.triggeredAt).toLocaleTimeString()})`;
+        const body = `Triggered at ${formatPrice(trigger.triggeredPrice)} (${formatTimestamp(trigger.triggeredAt)})`;
         fireNotification(title, body);
       }
     }
@@ -408,11 +427,11 @@ function readField(quote: QuotesSnapshotItem, field: PriceAlertField): number | 
     case "last":
       return numberOrNull(quote.lastPrice);
     case "bid":
-      return numberOrNull(quote.bidPrice);
+      return quote.bidPrice > 0 ? numberOrNull(quote.bidPrice) : null;
     case "ask":
-      return numberOrNull(quote.askPrice);
+      return quote.askPrice > 0 ? numberOrNull(quote.askPrice) : null;
     case "mid":
-      return numberOrNull(quote.midPrice);
+      return quote.bidPrice > 0 && quote.askPrice > 0 ? numberOrNull(quote.midPrice) : null;
   }
 }
 

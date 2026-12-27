@@ -1,0 +1,22 @@
+{
+  "schema": "meridian.arrow-interop-conformance.v1",
+  "synthetic": true,
+  "pyarrow": "23.0.0",
+  "pandas": "2.2.3",
+  "checks": [
+    "actual generated loader compiles and executes",
+    "five native-exported rows preserve declared amounts, units, currency and missingness",
+    "decimal128 plus decimal128 widens to decimal256 without loss",
+    "int64 plus high-scale decimal widens without loss",
+    "nullable int64 remains exact in pandas",
+    "empty group contributes no fabricated column",
+    "legacy metadata rejected",
+    "unknown schema rejected",
+    "missing engine version rejected",
+    "mixed engine versions rejected",
+    "floating point rejected even with exactness metadata",
+    "all-empty selection rejected",
+    "deliberate one-cent discrepancy detected by independent decimal oracle"
+  ],
+  "passed": true
+}

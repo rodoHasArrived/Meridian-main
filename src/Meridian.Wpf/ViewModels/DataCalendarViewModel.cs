@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows.Media;
 using System.Windows.Threading;
 using DataCalendarService = Meridian.Ui.Services.DataCalendarService;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -34,7 +35,7 @@ public sealed class DataCalendarViewModel : BindableBase
     private string _completenessText = "--";
     public string CompletenessText { get => _completenessText; private set => SetProperty(ref _completenessText, value); }
 
-    private Brush _completenessForeground = Brushes.White;
+    private Brush _completenessForeground = BrushRegistry.PrimaryText;
     public Brush CompletenessForeground { get => _completenessForeground; private set => SetProperty(ref _completenessForeground, value); }
 
     private string _monthlyStatusText = "Loading calendar data...";

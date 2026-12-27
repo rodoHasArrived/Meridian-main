@@ -24,7 +24,7 @@ public sealed class PostgresReportingDeliveryStore :
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.ConnectionString);
-        ReportingDistributionStoreGuard.ValidateIdentifier(_options.Schema, nameof(options.Schema));
+        PostgresIdentifier.Require(_options.Schema, nameof(options.Schema));
         _accessGrantStore = new PostgresReportingAccessGrantStore(_options);
         _jobTable = $"\"{_options.Schema}\".\"reporting_delivery_jobs\"";
         _receiptTable = $"\"{_options.Schema}\".\"reporting_delivery_receipts\"";

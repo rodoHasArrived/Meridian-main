@@ -25,7 +25,7 @@ public static class PackagingEndpoints
     {
         var resolvedDataRoot = Path.GetFullPath(dataRoot);
         var packagesRoot = Path.GetFullPath(Path.Combine(resolvedDataRoot, "..", "packages"));
-        var packager = new PortableDataPackager(resolvedDataRoot);
+        var packager = PortableLedgerPackaging.CreatePackager(resolvedDataRoot);
 
         // ==================== PACKAGE CREATION ====================
 
@@ -101,18 +101,12 @@ public static class PackagingEndpoints
                         return Results.BadRequest(new { error = "Invalid PackagePath: path must stay within the packages root." });
                     }
 
-                    string? resolvedDestinationDirectory = null;
-                    if (!string.IsNullOrWhiteSpace(request.DestinationDirectory) &&
-                        !TryResolvePathWithinBase(request.DestinationDirectory, resolvedDataRoot, out resolvedDestinationDirectory))
-                    {
-                        return Results.BadRequest(new { error = "Invalid DestinationDirectory: path must stay within the storage root." });
-                    }
+                    if (!TryResolveImportDestination(request.DestinationDirectory, resolvedDataRoot, out var destination))
+                        return Results.BadRequest(new { error = "DestinationDirectory must be the storage root or a directory under imports." });
 
                     var result = await packager.ImportPackageAsync(
                         packagePath,
-                        string.IsNullOrWhiteSpace(request.DestinationDirectory)
-                            ? resolvedDataRoot
-                            : resolvedDestinationDirectory!,
+                        destination,
                         request.ValidateChecksums ?? true,
                         request.MergeWithExisting ?? false,
                         ct);
@@ -266,8 +260,11 @@ public static class PackagingEndpoints
                     packagesDir = resolvedPackagesDirectory;
                 }
 
-                var packagePath = Path.Combine(packagesDir, fileName);
-                var fullPath = Path.GetFullPath(packagePath);
+                if (!TryResolvePackageFile(fileName, packagesDir, out var fullPath))
+                {
+                    return Results.BadRequest(new { error = "Invalid file name." });
+                }
+
                 if (!File.Exists(fullPath))
                     return Results.NotFound(new { error = $"Package not found: {fileName}" });
 
@@ -304,7 +301,11 @@ public static class PackagingEndpoints
                     packagesDir = resolvedPackagesDirectory;
                 }
 
-                var fullPath = Path.GetFullPath(Path.Combine(packagesDir, fileName));
+                if (!TryResolvePackageFile(fileName, packagesDir, out var fullPath))
+                {
+                    return Results.BadRequest("Invalid file name.");
+                }
+
                 if (!File.Exists(fullPath))
                 {
                     return Results.NotFound($"Package not found: {fileName}");
@@ -347,6 +348,69 @@ public static class PackagingEndpoints
         };
     }
 
+    /// <summary>
+    /// Resolves a package file name to a path that is a direct child of
+    /// <paramref name="packagesDirectory"/>. Rejecting separators alone is not enough: a
+    /// drive-relative name such as <c>C:x</c> (Windows) or <c>..</c> contains none, yet resolves
+    /// outside the directory, so the resolved parent is compared against the directory itself.
+    /// </summary>
+    internal static bool TryResolvePackageFile(string fileName, string packagesDirectory, out string resolvedPath)
+    {
+        resolvedPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(fileName)
+            || fileName is "." or ".."
+            || fileName.IndexOfAny(['/', '\\', ':']) >= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var fullDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packagesDirectory));
+            var fullCandidate = Path.GetFullPath(Path.Combine(fullDirectory, fileName));
+            var parent = Path.GetDirectoryName(fullCandidate);
+            if (parent is null
+                || !Path.TrimEndingDirectorySeparator(parent).Equals(fullDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            resolvedPath = fullCandidate;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool TryResolveImportDestination(string? requested, string root, out string destination)
+    {
+        destination = string.Empty;
+        try
+        {
+            var guard = new Meridian.Core.IO.RootedPathGuard(root);
+            var relative = string.IsNullOrWhiteSpace(requested) ? "."
+                : Path.GetRelativePath(guard.RootPath, Path.GetFullPath(requested, guard.RootPath));
+            if (relative == ".")
+            {
+                guard.EnsurePath(guard.RootPath);
+                destination = guard.RootPath;
+                return true;
+            }
+
+            var parts = relative.Split(Path.DirectorySeparatorChar);
+            if (parts[0] != "imports" || parts.Any(part => part.StartsWith('.') || part.StartsWith('_')))
+                return false;
+            destination = guard.ResolvePath(parts);
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static bool TryResolvePathWithinBase(string candidatePath, string basePath, out string resolvedPath)
     {
         resolvedPath = string.Empty;
@@ -359,13 +423,7 @@ public static class PackagingEndpoints
             var fullCandidatePath = Path.IsPathRooted(candidatePath)
                 ? Path.GetFullPath(candidatePath)
                 : Path.GetFullPath(Path.Combine(fullBasePath, candidatePath));
-            var basePrefix = fullBasePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (!fullCandidatePath.Equals(fullBasePath, StringComparison.OrdinalIgnoreCase) &&
-                !fullCandidatePath.StartsWith(basePrefix, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
+            new Meridian.Core.IO.RootedPathGuard(fullBasePath).EnsurePath(fullCandidatePath);
             resolvedPath = fullCandidatePath;
             return true;
         }

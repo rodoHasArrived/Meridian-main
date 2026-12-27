@@ -129,6 +129,7 @@ public static class ArchiveMaintenanceEndpoints
             "Failed to trigger schedule",
             mapException: ex => ex switch
             {
+                ArgumentException aex => Results.BadRequest(aex.Message),
                 KeyNotFoundException => Results.NotFound($"Schedule '{scheduleId}' not found"),
                 InvalidOperationException => Results.Conflict(
                     $"Schedule '{scheduleId}' already has an execution queued or running"),
@@ -160,6 +161,7 @@ public static class ArchiveMaintenanceEndpoints
                 return Results.Json(execution, JsonOptions);
             },
             "Maintenance execution failed",
+            mapException: ex => ex is ArgumentException aex ? Results.BadRequest(aex.Message) : null,
             includeExceptionMessage: true);
         }).RequirePermission(UserPermission.AdminMaintenance);
 

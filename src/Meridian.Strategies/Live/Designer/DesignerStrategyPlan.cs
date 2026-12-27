@@ -16,11 +16,13 @@ internal enum DesignerSizingMethod
 {
     FixedShares,
     FixedNotional,
-    PercentAum
+    PercentAum,
+    VolatilityBudget
 }
 
 /// <summary>A named, compiled boolean gate traced back to the cell that produced it.</summary>
-internal sealed record DesignerGate(string CellId, string Label, DesignerExpression Expression);
+/// <param name="Source">The cell's authored expression, when the gate compiles one directly.</param>
+internal sealed record DesignerGate(string CellId, string Label, DesignerExpression Expression, string? Source = null);
 
 /// <summary>The single executable trade intent a designer document carries.</summary>
 internal sealed record DesignerTradeIntent(
@@ -322,6 +324,11 @@ internal sealed class DesignerStrategyPlan
             requiredFields.UnionWith(rank.ReferencedFields());
         }
 
+        if (trade!.SizingMethod == DesignerSizingMethod.VolatilityBudget)
+        {
+            requiredFields.Add(DesignerLiveFields.Volatility20D);
+        }
+
         plan = new DesignerStrategyPlan(
             document.DocumentId,
             string.IsNullOrWhiteSpace(document.Name) ? document.DocumentId : document.Name,
@@ -450,7 +457,7 @@ internal sealed class DesignerStrategyPlan
                 return false;
             }
 
-            var compiled = new DesignerGate(cell.CellId, cell.Label, gate!);
+            var compiled = new DesignerGate(cell.CellId, cell.Label, gate!, cell.Source);
             branchGates[cell.CellId] = compiled;
             entryGates.Add(compiled);
             return true;
@@ -502,7 +509,14 @@ internal sealed class DesignerStrategyPlan
             return false;
         }
 
-        riskGuards.Add(new DesignerGate(cell.CellId, cell.Label, guard!));
+        if (guard!.ReferencedFields().Any(field => field.ToUpperInvariant() is
+            DesignerLiveFields.PositionOpen or DesignerLiveFields.PositionReturn))
+        {
+            failureReason = $"Risk guard '{cell.CellId}' cannot project fill-dependent position fields. Use a filter for holding rules.";
+            return false;
+        }
+
+        riskGuards.Add(new DesignerGate(cell.CellId, cell.Label, guard!, cell.Source));
         failureReason = null;
         return true;
     }
@@ -808,6 +822,10 @@ internal sealed class DesignerStrategyPlan
         {
             sizingMethod = DesignerSizingMethod.PercentAum;
         }
+        else if (string.Equals(sizingMethodRaw, "VolatilityBudget", StringComparison.OrdinalIgnoreCase))
+        {
+            sizingMethod = DesignerSizingMethod.VolatilityBudget;
+        }
         else if (string.Equals(sizingMethodRaw, "EqualWeight", StringComparison.OrdinalIgnoreCase))
         {
             // EqualWeight is only meaningful if holdings are resized as the target set changes: when
@@ -846,7 +864,7 @@ internal sealed class DesignerStrategyPlan
 
         var sizingValue = 0m;
         var raw = parameters.GetValueOrDefault("sizingValue", string.Empty);
-        if (!decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out sizingValue)
+        if (!decimal.TryParse(raw, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out sizingValue)
             || sizingValue <= 0m)
         {
             failureReason =
@@ -876,10 +894,10 @@ internal sealed class DesignerStrategyPlan
             return false;
         }
 
-        if (sizingMethod == DesignerSizingMethod.PercentAum && sizingValue > 1m)
+        if (sizingMethod is DesignerSizingMethod.PercentAum or DesignerSizingMethod.VolatilityBudget && sizingValue > 1m)
         {
             failureReason =
-                $"Trade cell '{cell.Label}' ({cell.CellId}) declares PercentAUM sizingValue '{raw}'. Express " +
+                $"Trade cell '{cell.Label}' ({cell.CellId}) declares {sizingMethodRaw} sizingValue '{raw}'. Express " +
                 "the weight as a fraction of portfolio value (0.05 for five percent).";
             return false;
         }

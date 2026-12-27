@@ -110,8 +110,28 @@ public sealed class AutoResubscribePolicy : IAsyncDisposable
         AppConfig config,
         CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(config);
+        return TryResubscribeAsync(symbol, severity, async token =>
+        {
+            await _subscriptionManager.ApplyAsync(config, token).ConfigureAwait(false);
+            return true;
+        }, ct);
+    }
+
+    /// <summary>
+    /// Shared gate for every resubscription: severity threshold, global and per-symbol circuit
+    /// breakers, and per-symbol rate limiting. <paramref name="resubscribe"/> returns
+    /// <see langword="false"/> when the symbol is not this process's to resubscribe; that skip
+    /// counts as neither a success nor a failure.
+    /// </summary>
+    private async Task<bool> TryResubscribeAsync(
+        string symbol,
+        IntegritySeverity severity,
+        Func<CancellationToken, Task<bool>> resubscribe,
+        CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(symbol))
-            return Task.FromResult(false);
+            return false;
 
         symbol = symbol.Trim();
 
@@ -120,7 +140,7 @@ public sealed class AutoResubscribePolicy : IAsyncDisposable
         {
             _log.Debug("Skipping resubscription for {Symbol}: severity {Severity} below threshold",
                 symbol, severity);
-            return Task.FromResult(false);
+            return false;
         }
 
         // Check global circuit breaker
@@ -128,7 +148,7 @@ public sealed class AutoResubscribePolicy : IAsyncDisposable
         {
             _log.Warning("Global circuit breaker OPEN. Skipping resubscription for {Symbol}", symbol);
             ResubscriptionMetrics.IncRateLimitedSkip();
-            return Task.FromResult(false);
+            return false;
         }
 
         // Get or create symbol state
@@ -141,7 +161,7 @@ public sealed class AutoResubscribePolicy : IAsyncDisposable
         {
             _log.Debug("Rate limited: skipping resubscription for {Symbol} (cooldown or interval)", symbol);
             ResubscriptionMetrics.IncRateLimitedSkip();
-            return Task.FromResult(false);
+            return false;
         }
 
         // Check per-symbol circuit breaker
@@ -149,7 +169,7 @@ public sealed class AutoResubscribePolicy : IAsyncDisposable
         {
             _log.Debug("Symbol circuit breaker OPEN for {Symbol}. Skipping resubscription.", symbol);
             ResubscriptionMetrics.IncRateLimitedSkip();
-            return Task.FromResult(false);
+            return false;
         }
 
         // Attempt resubscription
@@ -161,8 +181,11 @@ public sealed class AutoResubscribePolicy : IAsyncDisposable
         {
             _log.Information("Triggering auto-resubscribe for {Symbol} due to integrity event", symbol);
 
-            // Force unsubscribe and resubscribe through the manager
-            _subscriptionManager.Apply(config);
+            if (!await resubscribe(ct).ConfigureAwait(false))
+            {
+                _log.Debug("Auto-resubscribe not applicable for {Symbol}; this process holds no matching subscription", symbol);
+                return false;
+            }
 
             sw.Stop();
             var elapsedMs = sw.ElapsedMilliseconds;
@@ -178,7 +201,12 @@ public sealed class AutoResubscribePolicy : IAsyncDisposable
             }
 
             _log.Information("Auto-resubscribe succeeded for {Symbol} in {ElapsedMs}ms", symbol, elapsedMs);
-            return Task.FromResult(true);
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled resubscription is not a failed one: it must not trip the breakers.
+            throw;
         }
         catch (Exception ex)
         {
@@ -188,7 +216,7 @@ public sealed class AutoResubscribePolicy : IAsyncDisposable
             _globalBreaker.RecordFailure();
 
             _log.Error(ex, "Auto-resubscribe failed for {Symbol}", symbol);
-            return Task.FromResult(false);
+            return false;
         }
         finally
         {
@@ -197,27 +225,36 @@ public sealed class AutoResubscribePolicy : IAsyncDisposable
     }
 
     /// <summary>
-    /// Handles a depth integrity event.
+    /// Handles a depth integrity event by re-requesting that symbol's market depth and resetting
+    /// its book (<see cref="SubscriptionOrchestrator.ResubscribeDepthAsync"/>). Every kind the
+    /// order-book buffer marks stale is recoverable this way; an unchanged-config
+    /// <see cref="SubscriptionOrchestrator.ApplyAsync"/> would keep the stale book.
     /// </summary>
     public Task<bool> OnDepthIntegrityEventAsync(
         DepthIntegrityEvent evt,
-        AppConfig config,
         CancellationToken ct = default)
     {
-        // Map DepthIntegrityKind to a severity-like decision
+        ArgumentNullException.ThrowIfNull(evt);
+
         var shouldResubscribe = evt.Kind switch
         {
             DepthIntegrityKind.Gap => true,
             DepthIntegrityKind.OutOfOrder => true,
             DepthIntegrityKind.Stale => true,
             DepthIntegrityKind.InvalidPosition => true,
+            // An unknown operation also marks the book stale, so it needs the same recovery.
+            DepthIntegrityKind.Unknown => true,
             _ => false
         };
 
         if (!shouldResubscribe)
             return Task.FromResult(false);
 
-        return OnIntegrityEventAsync(evt.Symbol, IntegritySeverity.Error, config, ct);
+        return TryResubscribeAsync(
+            evt.Symbol,
+            IntegritySeverity.Error,
+            token => _subscriptionManager.ResubscribeDepthAsync(evt.Symbol, token),
+            ct);
     }
 
     /// <summary>

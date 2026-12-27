@@ -1,10 +1,8 @@
 # Blueprint: Commitment & Capital-Call Engine for Private Capital
 
-**Status:** Partially implemented — domain layer and capital-call draft *construction* shipped; the
-posting/orchestration layer that makes a call operable, plus persistence, endpoints, and the
-workbench read model, remain design-only
+**Status:** partially implemented; bounded durable commitment-to-cash increment in progress
 **Owner:** Ledger / private-capital lane
-**Reviewed:** 2026-08-01
+**Reviewed:** 2026-11-10
 
 > Scope: new subsystem that layers investor **commitments**, **drawdown schedules**,
 > **uncalled-commitment roll-forward**, **recallable distributions**, and **default / late-interest**
@@ -12,7 +10,20 @@ workbench read model, remain design-only
 > automated-journal pipeline. No mobile lane. Browser workstation is the UI target (WPF parity
 > follows the shared seam).
 
-## Delivery state (2026-08-01)
+## Current delivery boundary (2026-11-10)
+
+The [commitment-to-cash working plan](../../plans/carta-inspired-capital-lifecycle.md) owns the
+selected delivery contract and operator sequence. Existing shared issuance and funding intake
+services already consume capital-call draft construction and enter the normal journal lifecycle.
+The current increment adds server-owned commitment authority, durable capacity and receipt controls,
+certified notices and browser integration. Its progress is recorded under `W12-CAPITAL-001`; it does
+not complete that row or all sections of this broader blueprint.
+
+The August baseline below is retained as historical grounding. Its signatures and proposed storage
+and endpoint designs must be checked against current source before use; it is not a second source
+of delivery status.
+
+## Historical baseline (2026-08-01)
 
 Already in source — treat §4.1–§4.5 and **§7.2 step 1** as built, and verify against the live types
 rather than re-deriving them:
@@ -30,13 +41,13 @@ rather than re-deriving them:
 - `src/Meridian.Ledger/CapitalCallDraftFactory.cs`, `CapitalCallPlanBuilder.cs`,
   `CapitalCallScheduleDraftBuilder.cs` — **§7.2 step 1 only: draft *construction*.** These return
   balanced `AutomatedJournalDraft`s and stop there. A repo-wide check finds them referenced only by
-  each other, `src/Meridian.Ledger/README.md`, and their tests — **no service consumes them**, so
+  each other, `src/Meridian.Ledger/README.md`, and their tests at that baseline — **no service consumed them**, so
   §7.2 steps 2–5 (approval, durable posting, projection-driven installment transition, funding
   orchestration) are **not** built. Capital calls are draftable today, not operable.
 - `AutomatedJournalEventKind.CapitalCallIssued` / `CapitalCallFunded` /
   `CapitalCallDefaultInterestAccrued` are already on the enum — **do not re-append them**.
 
-Still design-only: **§7.2 steps 2–5 (the posting/orchestration layer that makes a call operable)**,
+Design-only at that baseline: **§7.2 steps 2–5 (the posting/orchestration layer that makes a call operable)**,
 persistence and stores (§6), endpoints (§8.3), and the commitment workbench read model (§8.2, §8.4).
 
 > **Shared-convention notice.** This blueprint shares the ledger migration sequence and the
@@ -228,10 +239,12 @@ public sealed record AutomatedJournalDraft(
 
 `src/Meridian.Storage/Ledger/Migrations/` uses ordered `V_ledger_###__name.sql` files with a
 `__SCHEMA__` placeholder, `create table if not exists`, `create index if not exists`, `constraint
-ck_...` checks and `unique(...)`. Highest existing is `V_ledger_028__wash_sale_activation.sql`; this
-blueprint's reserved range is **031–032**
-([register](../README.md#ledger-migration-ordinals)), so the engine's
-first migration is **`V_ledger_031__private_capital_commitments.sql`**. Re-derive the next free
+ck_...` checks and `unique(...)`. When this was written the highest existing
+ordinal was 028 and this blueprint assumed a 031–032 range that was never entered in the
+[register](../README.md#ledger-migration-ordinals), so the engine's
+first migration was planned as `V_ledger_031__private_capital_commitments` <!-- migration-ref: historical -->
+(ordinal 031 later shipped as `V_ledger_031__journal_aggregate_seal.sql`; the commitment tables
+shipped in `V_ledger_054__private_capital_authority.sql`, see §6). Re-derive the next free
 ordinal from disk at implementation time. (Fund-account master data under
 `src/Meridian.Storage/FundAccounts/Migrations/` uses the simpler `001_*.sql` convention; policy fork
 PF-6 covers store placement.)
@@ -588,9 +601,16 @@ public interface ICommitmentWorkbenchService
 
 ## 6. Persistence & migrations
 
-New migration `src/Meridian.Storage/Ledger/Migrations/V_ledger_031__private_capital_commitments.sql`
-(reserved range 031–032; the highest ordinal on disk is `V_ledger_028`, so confirm the next free
-number before writing the file). Follows the `__SCHEMA__` / `create ... if not exists` /
+> **Correction (2026-12-08).** This section originally planned
+> `V_ledger_031__private_capital_commitments.sql` in a 031–032 range. <!-- migration-ref: historical -->
+> That range was never entered in the reservation register, and ordinals 031 and 032 shipped as
+> `V_ledger_031__journal_aggregate_seal.sql` and `V_ledger_032__accounting_audit_chain.sql`. The
+> commitment, call and posting-receipt tables shipped in
+> `V_ledger_054__private_capital_authority.sql` (with `V_ledger_089__private_capital_commitment_approval_review.sql`),
+> persisted by `PostgresPrivateCapitalStore`. Scaffold any further migration with
+> `python build/scripts/schema-control.py new-migration --migration-set ledger --name <slug>`.
+
+The original plan, kept for design context: Follows the `__SCHEMA__` / `create ... if not exists` /
 `constraint ck_*` / tenant-column conventions and the `numeric(38, 12)` precision used by the
 existing ledger migrations.
 
@@ -974,7 +994,7 @@ New suites under `tests/Meridian.Tests/FinancialOperations/PrivateCapital/` and
    `src/Meridian.FinancialOperations/PrivateCapital/`, folding
    `PrivateCapitalActivityProjectionDto.FundEvents` + commitments; emit invariant-breach validation
    issues.
-4. **Migration** — `V_ledger_031__private_capital_commitments.sql` (§6) + `ICommitmentStore`
+4. **Migration** — shipped as `V_ledger_054__private_capital_authority.sql` (§6; originally planned at ordinal 031) + `ICommitmentStore`
    implementation in `src/Meridian.Storage/Ledger/` with tenant/company scoping.
 5. **Metadata seam** — extend `TreasuryLedgerContextDto` with `CommitmentId`,
    `DrawdownInstallmentId`, `Recallability` (optional trailing); thread into

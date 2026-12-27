@@ -13,6 +13,7 @@ public sealed class PositionLimitRule : IRiskRule
 {
     private readonly IPositionTracker _positionTracker;
     private readonly Func<decimal?> _maxPositionSize;
+    private readonly Func<IOrderManager?>? _orderManagerAccessor;
     private readonly ILogger<PositionLimitRule> _logger;
 
     public PositionLimitRule(
@@ -25,17 +26,26 @@ public sealed class PositionLimitRule : IRiskRule
 
     /// <summary>
     /// Creates a rule whose limit is read per evaluation, so operator-tuned limits take
-    /// effect without rebuilding the rule. A <see langword="null"/> limit means no limit
-    /// is configured and the rule approves.
+    /// effect without rebuilding the rule. A <see langword="null"/>, zero or negative limit
+    /// means no limit is configured and the rule approves.
     /// </summary>
+    /// <param name="orderManagerAccessor">
+    /// Optional accessor for the order book. When supplied, the limit is measured against the
+    /// filled position plus the remaining quantity of working orders on the same side, so a
+    /// series of resting orders cannot together breach a limit each passes alone. It is an
+    /// accessor rather than an instance because the order manager itself depends on the risk
+    /// validator that owns this rule.
+    /// </param>
     public PositionLimitRule(
         IPositionTracker positionTracker,
         Func<decimal?> maxPositionSize,
-        ILogger<PositionLimitRule> logger)
+        ILogger<PositionLimitRule> logger,
+        Func<IOrderManager?>? orderManagerAccessor = null)
     {
         _positionTracker = positionTracker ?? throw new ArgumentNullException(nameof(positionTracker));
         _maxPositionSize = maxPositionSize ?? throw new ArgumentNullException(nameof(maxPositionSize));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _orderManagerAccessor = orderManagerAccessor;
     }
 
     /// <inheritdoc />
@@ -50,22 +60,28 @@ public sealed class PositionLimitRule : IRiskRule
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
 
+        // Zero or negative means "no limit configured", as in every other rule and in the
+        // operator control service, which already normalizes such limits to null.
         var maxPositionSize = _maxPositionSize();
-        if (maxPositionSize is null)
+        if (maxPositionSize is null or <= 0m)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         }
 
         // The tracker contract returns an empty position for unknown symbols, but guard
         // against nullable-oblivious implementations so the pre-trade gate cannot crash.
         var currentPosition = _positionTracker.GetPosition(request.Symbol);
+        // Worst-case base position: the filled quantity plus every working order on the same
+        // side as this request. Five resting 90-share buys against a 100-share limit used to
+        // pass one by one because only filled positions were counted.
+        var reservingOrders = _orderManagerAccessor?.Invoke()?.GetUnitReservingOrders();
+        var working = reservingOrders is null ? 0m : Interop.RiskInterop.WorkingQuantity(request, reservingOrders);
+        var baseQuantity = (currentPosition?.Quantity ?? 0m) + working;
         var context = Interop.RiskInterop.CreateContext(
             request,
-            currentPosition?.Quantity ?? 0m,
+            baseQuantity,
             maxPositionSize.Value,
-            portfolioValue: default,
-            initialCapital: default,
-            maxDrawdownPercent: default);
+            portfolioValue: default);
         var decision = Interop.RiskInterop.EvaluatePositionLimit(context);
 
         if (!decision.Approved)
@@ -82,23 +98,23 @@ public sealed class PositionLimitRule : IRiskRule
                 LogSanitizer.Sanitize(request.Symbol),
                 LogSanitizer.Sanitize(reason));
 
-            // Report the projected position the rule actually evaluated, not the current one.
-            // A long 50 followed by a sell of 200 is rejected at -150 against a limit of 100;
-            // recording 50 would make the evidence look like it was inside the limit.
-            var currentQuantity = currentPosition?.Quantity ?? 0m;
-            var signedOrderQuantity = request.Side == OrderSide.Sell
-                ? -request.Quantity
-                : request.Quantity;
-
             return Task.FromResult(RiskValidationResult.Rejected(reason) with
             {
                 Code = escalated ? "POSITION_LIMIT_ESCALATED" : "POSITION_LIMIT_EXCEEDED",
-                ObservedValue = currentQuantity + signedOrderQuantity,
+                ObservedValue = Interop.RiskInterop.ProjectPosition(context),
                 LimitValue = maxPositionSize.Value,
                 RequiresApproval = escalated,
             });
         }
 
-        return Task.FromResult(RiskValidationResult.Approved());
+        // The limit is on the size of the position, long or short, so the size is what is
+        // reported. A reducing order is admitted while the position is still over the limit.
+        var size = Math.Abs(Interop.RiskInterop.ProjectPosition(context));
+        return Task.FromResult(RiskValidationResult.ApprovedMeasured(
+            size,
+            maxPositionSize.Value,
+            size > maxPositionSize.Value
+                ? "projected position size, units; above the limit, admitted because the order reduces the position"
+                : "projected position size, units"));
     }
 }

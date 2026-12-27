@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Application.Composition;
 using Meridian.Application.DirectLending;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Contracts.FundStructure;
@@ -47,7 +48,8 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
             CurrentEventSchemaVersion = 1
         };
 
-        Store = new PostgresDirectLendingStateStore(Options, _noOpLedgerJournalStore);
+        Store = new PostgresDirectLendingStateStore(Options, _noOpLedgerJournalStore, new RetainedAuthorityFundScopeTenantAccessor());
+        IndexFixingStore = new PostgresDirectLendingIndexFixingStore(Options);
         Rebuilder = new DirectLendingEventRebuilder();
         QueryService = new PostgresDirectLendingQueryService(Store, Store, Rebuilder);
         CommandService = new PostgresDirectLendingCommandService(
@@ -58,7 +60,8 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
                 _noOpLedgerJournalStore,
                 new AccountingPolicyService(),
                 _securityMasterQueryService),
-            Options);
+            Options,
+            indexFixingStore: IndexFixingStore);
         Service = new PostgresDirectLendingService(CommandService, QueryService);
     }
 
@@ -66,9 +69,15 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
 
     public string Schema { get; }
 
+    internal string CreateSchemaName(string prefix) => _server.CreateSchemaName(prefix);
+
+    internal static Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService SecurityMaster => _securityMasterQueryService;
+
     public DirectLendingOptions Options { get; }
 
     public PostgresDirectLendingStateStore Store { get; }
+
+    public PostgresDirectLendingIndexFixingStore IndexFixingStore { get; }
 
     public DirectLendingEventRebuilder Rebuilder { get; }
 

@@ -1,0 +1,312 @@
+using System.Text.Json;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Storage.SecurityMaster;
+
+namespace Meridian.Application.SecurityMaster;
+
+/// <summary>How a dry-run classifies one import row (review C4; validation and duplicates, review Priority 3).</summary>
+public enum SecurityMasterImportRowDisposition
+{
+    /// <summary>No security claims any of the row's identifiers; importing creates one.</summary>
+    Create,
+
+    /// <summary>One security claims the row and its terms already match.</summary>
+    Unchanged,
+
+    /// <summary>One security claims the row and its terms differ; the diff needs a governed amendment.</summary>
+    AmendProposal,
+
+    /// <summary>The row's identifiers are claimed by more than one security; nothing is picked.</summary>
+    Ambiguous,
+
+    /// <summary>The row carries no usable identifier.</summary>
+    Invalid,
+
+    /// <summary>
+    /// Creating the row would be refused: its terms fail the create's own checks or an Error-severity
+    /// validation rule. <c>Issues</c> carries each code and message (review Priority 3).
+    /// </summary>
+    Refused,
+
+    /// <summary>An earlier row of the same file already carries this row's primary identifier; it is skipped.</summary>
+    Duplicate
+}
+
+/// <summary>One classified import row.</summary>
+public sealed record SecurityMasterImportPlanRow(
+    int RowIndex,
+    string? PrimaryIdentifier,
+    SecurityMasterImportRowDisposition Disposition,
+    Guid? MatchedSecurityId,
+    IReadOnlyList<Guid> CandidateSecurityIds,
+    IReadOnlyList<string> ChangedFields,
+    string? Message)
+{
+    /// <summary>One-based physical CSV line or JSON array ordinal. RowIndex retains its legacy compacted index.</summary>
+    public int SourceRowNumber { get; init; }
+
+    /// <summary>
+    /// The validation issues a create of this row would meet: the refusal for a <c>Refused</c> row,
+    /// any warnings for a <c>Create</c> row. Empty when the planner has no create validator.
+    /// </summary>
+    public IReadOnlyList<SecurityValidationIssueDto> Issues { get; init; } = [];
+
+    /// <summary>
+    /// The governed creation draft staged for this <c>Create</c> row when the plan was asked to stage
+    /// drafts; null otherwise.
+    /// </summary>
+    public Guid? PendingRevisionId { get; init; }
+}
+
+/// <summary>A source row rejected before identity matching and governed draft staging.</summary>
+public sealed record SecurityMasterImportParseRefusal(int SourceRowNumber, string Message);
+
+/// <summary>The classified rows, source locations and parse issues from import planning.</summary>
+public sealed record SecurityMasterImportPlan(
+    IReadOnlyList<SecurityMasterImportPlanRow> Rows,
+    IReadOnlyList<string> ParseErrors)
+{
+    /// <summary>Unit of SourceRowNumber: "csvLine" or "jsonItem" for a recognized format.</summary>
+    public string? SourceRowKind { get; init; }
+
+    public IReadOnlyList<SecurityMasterImportParseRefusal> ParseRefusals { get; init; } = [];
+
+    public string? FileError { get; init; }
+
+    public int Count(SecurityMasterImportRowDisposition disposition)
+        => Rows.Count(row => row.Disposition == disposition);
+}
+
+/// <summary>
+/// Review C4: match-first import planning. Each row resolves through the canonical identity claims
+/// (provider is identity only for provider-scoped kinds) and is classified without writing anything.
+/// A corrected file therefore shows its rows as amend proposals with the changed fields, instead of
+/// the create-only import silently counting them as "skipped, already mastered".
+/// </summary>
+public sealed class SecurityMasterImportPlanner
+{
+    private readonly SecurityMasterCsvParser _csvParser;
+    private readonly ISecurityMasterStore _store;
+    private readonly ISecurityMasterCreateValidator? _createValidator;
+
+    public SecurityMasterImportPlanner(
+        SecurityMasterCsvParser csvParser,
+        ISecurityMasterStore store,
+        ISecurityMasterCreateValidator? createValidator = null)
+    {
+        _csvParser = csvParser ?? throw new ArgumentNullException(nameof(csvParser));
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _createValidator = createValidator;
+    }
+
+    public Task<SecurityMasterImportPlan> PlanAsync(string fileContent, string fileExtension, string actor, CancellationToken ct = default)
+        => PlanAsync(fileContent, fileExtension, actor, stageDraft: null, ct);
+
+    /// <summary>
+    /// Plans the file. With <paramref name="stageDraft"/>, every row classified <c>Create</c> is also
+    /// staged as a governed creation draft and carries its <c>PendingRevisionId</c>; a draft the staging
+    /// refuses turns the row into <c>Refused</c>. Nothing else is written.
+    /// </summary>
+    public async Task<SecurityMasterImportPlan> PlanAsync(
+        string fileContent,
+        string fileExtension,
+        string actor,
+        Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        var now = DateTimeOffset.UtcNow;
+        var isCsv = SecurityMasterImportService.NormalizeFileExtension(fileExtension) == ".csv";
+        IReadOnlyList<SecurityMasterImportSourceRow> sourceRows;
+        try
+        {
+            sourceRows = SecurityMasterImportFileReader.ReadRows(_csvParser, fileContent, fileExtension, actor, now, ct);
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException)
+        {
+            ct.ThrowIfCancellationRequested();
+            return new SecurityMasterImportPlan([], ex is SecurityMasterPackageRefusal package ? package.Errors : [ex.Message]) { FileError = ex.Message };
+        }
+
+        var rows = new List<SecurityMasterImportPlanRow>(sourceRows.Count);
+        var refusals = new List<SecurityMasterImportParseRefusal>();
+        var seenPrimaries = new Dictionary<(SecurityIdentifierKind Kind, string Value), int>();
+        foreach (var source in sourceRows)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (source.Error is { } error)
+            {
+                refusals.Add(new(source.SourceRowNumber, error));
+                continue;
+            }
+
+            var request = source.Request!;
+            var index = rows.Count;
+            var primary = PrimaryOf(request);
+            (SecurityIdentifierKind Kind, string Value)? key = primary is null || string.IsNullOrWhiteSpace(primary.Value)
+                ? null
+                : (primary.Kind, SecurityIdentifierNormalizer.NormalizeValue(primary.Kind, primary.Value));
+            if (key.HasValue && seenPrimaries.TryGetValue(key.Value, out var firstNumber))
+            {
+                rows.Add(new(index, primary!.Value, SecurityMasterImportRowDisposition.Duplicate, null, [], [],
+                    $"{(isCsv ? "CSV line" : "JSON item")} {firstNumber} already carries {primary.Kind} '{primary.Value}'; this row is skipped.")
+                { SourceRowNumber = source.SourceRowNumber });
+                continue;
+            }
+
+            var row = await ClassifyAsync(index, request, now, ct).ConfigureAwait(false);
+            if (stageDraft is not null && row.Disposition == SecurityMasterImportRowDisposition.Create)
+            {
+                try
+                {
+                    row = row with { PendingRevisionId = await stageDraft(request, ct).ConfigureAwait(false) };
+                }
+                catch (ArgumentException refusal)
+                {
+                    row = row with { Disposition = SecurityMasterImportRowDisposition.Refused, Message = refusal.Message };
+                }
+            }
+
+            // An unresolved row reserves no identity. A corrected row still needs its own decision.
+            if (key is { } resolvedKey && row.Disposition is SecurityMasterImportRowDisposition.Create
+                or SecurityMasterImportRowDisposition.Unchanged or SecurityMasterImportRowDisposition.AmendProposal)
+            {
+                seenPrimaries[resolvedKey] = source.SourceRowNumber;
+            }
+
+            rows.Add(row with { SourceRowNumber = source.SourceRowNumber });
+        }
+
+        return new SecurityMasterImportPlan(rows, refusals.Select(refusal => refusal.Message).ToArray())
+        {
+            SourceRowKind = isCsv ? "csvLine" : "jsonItem",
+            ParseRefusals = refusals
+        };
+    }
+
+    private static SecurityIdentifierDto? PrimaryOf(CreateSecurityRequest request)
+        => request.Identifiers.FirstOrDefault(static identifier => identifier.IsPrimary) ?? request.Identifiers.FirstOrDefault();
+
+    /// <summary>
+    /// A row that would be created is validated as the create would validate it. An Error makes it
+    /// <c>Refused</c>; warnings ride along on the <c>Create</c> row.
+    /// </summary>
+    private async Task<SecurityMasterImportPlanRow> ValidateCreateRowAsync(
+        int index, CreateSecurityRequest request, SecurityIdentifierDto primary, CancellationToken ct)
+    {
+        if (_createValidator is null)
+        {
+            return new(index, primary.Value, SecurityMasterImportRowDisposition.Create, null, [], [], null);
+        }
+
+        var issues = await _createValidator.ValidateAsync(request, ct).ConfigureAwait(false);
+        var blocking = issues
+            .Where(static issue => issue.Severity is SecurityValidationSeverityDto.Error or SecurityValidationSeverityDto.Critical)
+            .ToArray();
+        return blocking.Length > 0
+            ? new(index, primary.Value, SecurityMasterImportRowDisposition.Refused, null, [], [],
+                string.Join("; ", blocking.Select(static issue => $"[{issue.Code}] {issue.Message}")))
+            { Issues = issues }
+            : new(index, primary.Value, SecurityMasterImportRowDisposition.Create, null, [], [], null) { Issues = issues };
+    }
+
+    private async Task<SecurityMasterImportPlanRow> ClassifyAsync(int index, CreateSecurityRequest request, DateTimeOffset asOf, CancellationToken ct)
+    {
+        var primary = PrimaryOf(request);
+        if (primary is null || string.IsNullOrWhiteSpace(primary.Value))
+        {
+            return new(index, null, SecurityMasterImportRowDisposition.Invalid, null, [], [], "The row carries no identifier.");
+        }
+
+        var claims = new List<SecurityIdentityClaim>();
+        foreach (var identifier in request.Identifiers.Where(static identifier => !string.IsNullOrWhiteSpace(identifier.Value)))
+        {
+            if (SecurityIdentifierNormalizer.IsExcludedFromAmbiguityPairing(identifier.Kind))
+                continue;
+            claims.AddRange(await _store
+                .FindIdentityClaimsAsync(identifier.Kind, identifier.Value, identifier.Provider, asOf, ignoreValidityWindow: true, ct)
+                .ConfigureAwait(false));
+        }
+
+        var byId = request.SecurityId == Guid.Empty ? null : await _store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
+        var candidateIds = claims.Select(static claim => claim.SecurityId).ToHashSet();
+        if (byId is not null)
+            candidateIds.Add(byId.SecurityId);
+        var candidates = candidateIds.Order().ToArray();
+        if (candidates.Length == 0)
+        {
+            return await ValidateCreateRowAsync(index, request, primary, ct).ConfigureAwait(false);
+        }
+
+        if (candidates.Length > 1)
+        {
+            return new(index, primary.Value, SecurityMasterImportRowDisposition.Ambiguous, null, candidates, [],
+                $"The row's identity resolves to {candidates.Length} securities; resolve the duplicate before importing.");
+        }
+
+        var existing = candidates[0] == request.SecurityId
+            ? byId
+            : await _store.GetProjectionAsync(candidates[0], ct).ConfigureAwait(false);
+        if (existing is null)
+        {
+            const string message = "An identity claim exists but its security projection is unavailable. Resolve the claim before staging a creation.";
+            return new(index, primary.Value, SecurityMasterImportRowDisposition.Refused, null, candidates, [], message)
+            {
+                Issues = [new(SecurityValidationSeverityDto.Error, "identity_projection_unavailable", "Identity projection unavailable",
+                    message, ["identifiers"], "Inspect the receiving security and retry the import plan.", [])]
+            };
+        }
+
+        var changed = new List<string>();
+        if (!string.Equals(existing.AssetClass, request.AssetClass, StringComparison.OrdinalIgnoreCase))
+            changed.Add("assetClass");
+        changed.AddRange(DiffTopLevel("commonTerms", existing.CommonTerms, request.CommonTerms));
+        changed.AddRange(DiffTopLevel("assetSpecificTerms", existing.AssetSpecificTerms, request.AssetSpecificTerms));
+
+        var identities = ImportIdentifierComparison.Compare(request.Identifiers, existing.Identifiers, asOf);
+        if (identities.Missing.Length > 0)
+            changed.Add("identifiers");
+        if (identities.PrimaryDiffers)
+            changed.Add("identifiers.primary");
+
+        return changed.Count == 0
+            ? new(index, primary.Value, SecurityMasterImportRowDisposition.Unchanged, existing.SecurityId, candidates, [], null)
+            : new(index, primary.Value, SecurityMasterImportRowDisposition.AmendProposal, existing.SecurityId, candidates, changed,
+                $"Differs from the mastered record on {changed.Count} field(s); stage a governed amendment to apply them.");
+    }
+
+    /// <summary>
+    /// Fields the incoming document asserts with a value different from the stored one. A field the
+    /// file omits is not a change (absence is incompleteness, not disagreement), and the stored-only
+    /// reserved keys are ignored.
+    /// </summary>
+    internal static IEnumerable<string> DiffTopLevel(string prefix, JsonElement stored, JsonElement incoming)
+    {
+        if (incoming.ValueKind != JsonValueKind.Object)
+            yield break;
+
+        foreach (var property in incoming.EnumerateObject())
+        {
+            if (property.Value.ValueKind == JsonValueKind.Null
+                || string.Equals(property.Name, "termsFormat", StringComparison.Ordinal)
+                || string.Equals(property.Name, "schemaVersion", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var storedValue = stored.ValueKind == JsonValueKind.Object
+                ? stored.EnumerateObject().FirstOrDefault(candidate => string.Equals(candidate.Name, property.Name, StringComparison.OrdinalIgnoreCase)).Value
+                : default;
+            if (storedValue.ValueKind == JsonValueKind.Undefined || !JsonElement.DeepEquals(storedValue, property.Value))
+            {
+                if (storedValue.ValueKind == JsonValueKind.Number && property.Value.ValueKind == JsonValueKind.Number
+                    && storedValue.TryGetDecimal(out var left) && property.Value.TryGetDecimal(out var right) && left == right)
+                {
+                    continue;
+                }
+
+                yield return $"{prefix}.{property.Name}";
+            }
+        }
+    }
+}

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Execution.Sdk;
 
 /// <summary>
@@ -31,6 +33,16 @@ public interface IBrokerageGateway : IExecutionGateway, IAsyncDisposable
 }
 
 /// <summary>
+/// Opt-in guarantee that every successful <see cref="IBrokerageGateway.GetOpenOrdersAsync"/>
+/// lists the complete current working book for the configured broker scope. This includes
+/// all pages and working child orders. Missing, malformed, stale or partial responses must
+/// fail the read. An empty list from such a gateway positively establishes an empty book.
+/// </summary>
+public interface ICompleteOpenOrderBookGateway : IBrokerageGateway
+{
+}
+
+/// <summary>
 /// Describes the brokerage-specific capabilities exposed by a gateway.
 /// </summary>
 public sealed record BrokerageCapabilities
@@ -55,6 +67,19 @@ public sealed record BrokerageCapabilities
 
     /// <summary>Supports extended/after-hours trading.</summary>
     public bool SupportsExtendedHours { get; init; }
+
+    /// <summary>
+    /// Sends extended-hours orders to the overnight session (9:00 PM - 4:00 AM ET). Declared apart
+    /// from <see cref="SupportsExtendedHours"/> because some brokers need separate instructions for it.
+    /// </summary>
+    public bool SupportsOvernightTrading { get; init; }
+
+    /// <summary>
+    /// Trades extended-hours orders in the late session after an early close (1:00 PM - 5:00 PM ET).
+    /// Declared apart from <see cref="SupportsExtendedHours"/> because the exchanges running that
+    /// session does not mean the broker does.
+    /// </summary>
+    public bool SupportsEarlyCloseLateSession { get; init; }
 
     /// <summary>Supported asset classes (e.g., "equity", "option", "crypto", "futures").</summary>
     public IReadOnlyList<string> SupportedAssetClasses { get; init; } = ["equity"];
@@ -147,6 +172,19 @@ public sealed record BrokerageCapabilities
 /// </summary>
 public sealed record AccountInfo
 {
+    /// <summary>Headline figures unavailable from this read, before any numeric compatibility defaults.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BrokerageBalanceGaps Gaps { get; init; }
+
+    /// <summary>Provider-reported equity at the previous regular-session close; absent means unknown.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PreviousCloseEquity { get; init; }
+    /// <summary>Whether the provider reported valid equity evidence, rather than a legacy numeric fallback.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? EquityEvidenceComplete { get; init; }
+    /// <summary>Whether the provider supplied valid cash evidence; a legacy numeric fallback does not establish a zero balance.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CashEvidenceComplete { get; init; }
     /// <summary>Account identifier at the broker.</summary>
     public required string AccountId { get; init; }
 
@@ -187,13 +225,13 @@ public sealed record AccountInfo
 
     public decimal? NonMarginableBuyingPower { get; init; }
 
-    public bool TradingBlocked { get; init; }
+    public bool? TradingBlocked { get; init; }
 
     public bool TransfersBlocked { get; init; }
 
     public bool AccountBlocked { get; init; }
 
-    public bool ShortingEnabled { get; init; }
+    public bool? ShortingEnabled { get; init; }
 
     public int? OptionsApprovedLevel { get; init; }
 
@@ -252,6 +290,10 @@ public sealed record BrokerPosition
     /// Null for non-fixed-income positions.
     /// </summary>
     public decimal? AccruedInterest { get; init; }
+
+    /// <summary>Cost-derived amounts do not establish an observed market valuation.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BrokeragePositionValuationBasis ValuationBasis { get; init; } = BrokeragePositionValuationBasis.Unavailable;
 }
 
 /// <summary>

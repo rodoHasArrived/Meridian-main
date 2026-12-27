@@ -130,17 +130,6 @@ internal static partial class SecurityMasterConflictDetection
     }
 
     /// <summary>
-    /// Detects conflicts a freshly written projection introduces: identifiers on the new projection
-    /// that another existing security already claims. Used at ingest time so a create/amend/import
-    /// records new conflicts immediately without a full-universe rescan.
-    /// </summary>
-    public static IReadOnlyList<SecurityMasterConflict> DetectForProjection(
-        SecurityProjectionRecord projection,
-        IReadOnlyList<SecurityProjectionRecord> universe,
-        DateTimeOffset detectedAt)
-        => DetectForProjections([projection], universe, detectedAt);
-
-    /// <summary>
     /// Detects every ambiguity involving at least one subject projection. Subjects are authoritative
     /// when the candidate set contains an older copy of the same security, and the identifier map is
     /// built once for the whole batch so rebuild cost is linear in claims plus actual conflicts.
@@ -297,7 +286,7 @@ internal static partial class SecurityMasterConflictDetection
     {
         if (IsVersionedContainerPath(fieldPath))
             return ReadVersionedContainerValues(detail).GetValueOrDefault(fieldPath);
-        var terms = StructuredCashFlowTermsResolver.Resolve(detail);
+        var terms = StructuredCashFlowTermsResolver.ResolveRecordTerms(detail);
         return fieldPath switch
         {
             "EconomicTerms.maturityDate" => terms.MaturityDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
@@ -595,8 +584,10 @@ internal static partial class SecurityMasterConflictDetection
             return [];
         }
 
-        var termsA = StructuredCashFlowTermsResolver.Resolve(SecurityMasterMapping.ToDetail(current));
-        var termsB = StructuredCashFlowTermsResolver.Resolve(SecurityMasterMapping.ToDetail(incoming));
+        // Only record-level terms are compared, so a malformed leg already in the stored record must
+        // not block the amendment that repairs it.
+        var termsA = StructuredCashFlowTermsResolver.ResolveRecordTerms(SecurityMasterMapping.ToDetail(current));
+        var termsB = StructuredCashFlowTermsResolver.ResolveRecordTerms(SecurityMasterMapping.ToDetail(incoming));
         var conflicts = new List<SecurityMasterConflict>();
 
         CompareDate("EconomicTerms.maturityDate", termsA.MaturityDate, termsB.MaturityDate);
@@ -835,19 +826,37 @@ internal static partial class SecurityMasterConflictDetection
     /// the nested profileFields values) must NOT appear here: excluding them would leave a
     /// profile-declared currency/countryOfRisk field with no comparator at all, letting two
     /// providers disagree on a governed field without ever opening a conflict.
+    /// <para>
+    /// Term-key SPELLINGS come from the schema's declared aliases (maturity/maturityDate,
+    /// dayCount/dayCountConvention, and the factor-schedule entry's factor/currentFactor) rather
+    /// than a restated copy. The other keys are not alias pairs: each names its own typed
+    /// comparator or factor-evidence key, so they stay literal. Spellings declared only by other
+    /// classes (a CDS's "frequency", a note's "coupon") are deliberately not pulled in:
+    /// excluding them would leave a profile field with no comparator.
+    /// <c>ProfileFieldComparisonExclusions_DeriveTheRetainedKeySet</c> pins the resulting set.
+    /// </para>
     /// </summary>
-    private static readonly HashSet<string> ProfileFieldComparisonExclusions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "maturity", "maturityDate", "issueDate", "couponRate", "par", "principalFace",
-        "paymentFrequency", "dayCount", "dayCountConvention",
+    internal static readonly HashSet<string> ProfileFieldComparisonExclusions = new(
+    [
+        .. SecurityAssetTermsSchema.DeclaredSpellings("maturity"),
+        "issueDate", "couponRate", "par", "principalFace", "paymentFrequency",
+        .. SecurityAssetTermsSchema.DeclaredSpellings("dayCount"),
         // Only the resolver-consumed principalSchedule key stays excluded (its typed comparator
         // above owns it). The legacy sinkingFundSchedule/amortizationSchedule aliases are NOT
         // read by StructuredCashFlowTermsResolver, so a profile declaring one of them has no
         // other comparator — excluding them would let providers disagree on a governed schedule
         // with no conflict opened and no attribution update.
         "principalSchedule",
-        "currentFactor", "factor", "factorDate", "factorSchedule", "factorScheduleEntries",
-    };
+        .. FactorScheduleFactorSpellings(),
+        "factorDate", "factorSchedule", "factorScheduleEntries",
+    ], StringComparer.OrdinalIgnoreCase);
+
+    private static IEnumerable<string> FactorScheduleFactorSpellings()
+    {
+        var factor = SecurityAssetTermsSchema.ElementFields("StructuredCredit", "factorScheduleEntries")
+            .Single(static field => string.Equals(field.Key, "factor", StringComparison.Ordinal));
+        return [factor.Key, .. factor.Aliases];
+    }
 
     private static JsonElement? GetProfileFields(JsonElement assetSpecificTerms)
         => SecurityTermReader.TryGetProperty(assetSpecificTerms, "profileFields", out var profileFields)

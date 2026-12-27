@@ -2,12 +2,6 @@ using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Application.SecurityMaster.CorporateActions;
 
-/// <summary>Operator request to apply one staged inbox proposal.</summary>
-public sealed record CorporateActionInboxApplyRequest(
-    Guid SecurityId,
-    string ActionType,
-    DateOnly ExDate);
-
 /// <summary>
 /// Maps an ingest proposal onto the corporate-action event contract, mirroring the
 /// orchestrator's auto-apply mapping so operator applies land identically.
@@ -48,7 +42,10 @@ public sealed record CorporateActionInboxDto(
     int AppliedLastRun,
     int DuplicatesSkippedLastRun,
     IReadOnlyList<CorporateActionProposal> Staged,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors)
+{
+    public IReadOnlyList<CorporateActionProviderFetchOutcome> FetchOutcomes { get; init; } = [];
+}
 
 /// <summary>
 /// Holds the latest corporate-action ingest outcome so the workbench can badge and list
@@ -127,6 +124,9 @@ public sealed class CorporateActionInboxState
             AppliedLastRun: latest.Applied,
             DuplicatesSkippedLastRun: latest.DuplicatesSkipped,
             Staged: staged,
-            Errors: latest.Errors);
+            Errors: latest.Errors)
+        {
+            FetchOutcomes = latest.FetchOutcomes,
+        };
     }
 }

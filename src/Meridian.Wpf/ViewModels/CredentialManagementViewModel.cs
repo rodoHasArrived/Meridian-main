@@ -11,6 +11,7 @@ using Meridian.Ui.Services.Services;
 using ProviderIdentity = Meridian.Infrastructure.Adapters.Core.ProviderIdentity;
 using ProviderCatalogEntry = Meridian.Ui.Services.Services.ProviderCatalogEntry;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -18,7 +19,7 @@ namespace Meridian.Wpf.ViewModels;
 public sealed class CredentialEntryViewModel : BindableBase
 {
     private string _statusText = string.Empty;
-    private string _statusColor = "#AABCCD";
+    private string _statusColor = BrushRegistry.MutedText.Color.ToString(CultureInfo.InvariantCulture);
     private bool _isTesting;
 
     public string ProviderId { get; init; } = string.Empty;
@@ -87,13 +88,13 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
 
     private bool _isBusy;
     private string _statusMessage = string.Empty;
-    private string _statusMessageColor = "#AABCCD";
+    private string _statusMessageColor = BrushRegistry.MutedText.Color.ToString(CultureInfo.InvariantCulture);
     private CredentialEntryViewModel? _selectedCredential;
     private bool _isEditPanelVisible;
     private string _editPanelTitle = string.Empty;
     private bool _isTestResultVisible;
     private string _testResultText = string.Empty;
-    private string _testResultColor = "#AABCCD";
+    private string _testResultColor = BrushRegistry.MutedText.Color.ToString(CultureInfo.InvariantCulture);
 
     public ObservableCollection<CredentialEntryViewModel> Credentials { get; } = new();
     public ObservableCollection<CredentialFieldViewModel> EditFields { get; } = new();
@@ -252,7 +253,7 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
                     CredentialType = provider is null ? "Provider credentials" : GetCredentialType(provider),
                     RequiresCredentials = provider is null || provider.CredentialFields.Length > 0,
                     StatusText = "Select to load status",
-                    StatusColor = "#AABCCD"
+                    StatusColor = BrushRegistry.MutedText.Color.ToString(CultureInfo.InvariantCulture)
                 });
             }
             StatusMessage = Credentials.Count == 0
@@ -264,7 +265,7 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
             if (version == _credentialLoadVersion)
                 StatusMessage = "Owned connections are unavailable from the authenticated service.";
         }
-        StatusMessageColor = "#AABCCD";
+        StatusMessageColor = BrushRegistry.MutedText.Color.ToString(CultureInfo.InvariantCulture);
         NotifyCredentialCommands();
     }
 
@@ -287,7 +288,7 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
         if (verificationVersion == _credentialVerificationVersion && !selected.IsTesting)
         {
             selected.StatusText = status?.StatusMessage ?? "Credential status is unavailable from the service.";
-            selected.StatusColor = status?.State == CredentialState.Configured ? "#3FB950" : "#AABCCD";
+            selected.StatusColor = status?.State == CredentialState.Configured ? BrushRegistry.Success.Color.ToString(CultureInfo.InvariantCulture) : BrushRegistry.MutedText.Color.ToString(CultureInfo.InvariantCulture);
         }
         if (_editAwaitingSchema && IsEditPanelVisible)
         {
@@ -385,9 +386,11 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
         try
         {
             await ValidateOwnedConnectionAsync(selected);
-            if (!ReferenceEquals(SelectedCredential, selected)) return;
+            if (!ReferenceEquals(SelectedCredential, selected))
+                return;
             var state = await _settingsService.SaveProviderCredentialsAsync(selected.ProviderId, fields, selected.ConnectionId);
-            if (!ReferenceEquals(SelectedCredential, selected)) return;
+            if (!ReferenceEquals(SelectedCredential, selected))
+                return;
             IsEditPanelVisible = false;
             EditFields.Clear();
             await LoadCredentialsAsync();
@@ -428,9 +431,11 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
         try
         {
             await ValidateOwnedConnectionAsync(selected);
-            if (!ReferenceEquals(SelectedCredential, selected)) return;
+            if (!ReferenceEquals(SelectedCredential, selected))
+                return;
             await _settingsService.RemoveProviderCredentialsAsync(selected.ProviderId, selected.ConnectionId);
-            if (!ReferenceEquals(SelectedCredential, selected)) return;
+            if (!ReferenceEquals(SelectedCredential, selected))
+                return;
             IsEditPanelVisible = false;
             IsTestResultVisible = false;
             EditFields.Clear();
@@ -473,12 +478,13 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
         ++_credentialVerificationVersion;
         IsTestResultVisible = true;
         TestResultText = $"Testing {selected.DisplayName}�";
-        TestResultColor = "#AABCCD";
+        TestResultColor = BrushRegistry.MutedText.Color.ToString(CultureInfo.InvariantCulture);
         var success = false;
         try
         {
             await ValidateOwnedConnectionAsync(selected);
-            if (!ReferenceEquals(SelectedCredential, selected)) return;
+            if (!ReferenceEquals(SelectedCredential, selected))
+                return;
             success = await _settingsService.VerifyProviderCredentialsAsync(selected.ProviderId, selected.ConnectionId);
         }
         catch (Exception)
@@ -490,7 +496,7 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
             selected.IsTesting = false;
         }
         selected.StatusText = success ? "Verified" : "Not verified";
-        selected.StatusColor = success ? "#3FB950" : "#D29922";
+        selected.StatusColor = success ? BrushRegistry.Success.Color.ToString(CultureInfo.InvariantCulture) : BrushRegistry.Warning.Color.ToString(CultureInfo.InvariantCulture);
         if (ReferenceEquals(SelectedCredential, selected))
         {
             TestResultText = success
@@ -522,7 +528,7 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
             return;
         IsBusy = true;
         StatusMessage = "Testing all credentials�";
-        StatusMessageColor = "#AABCCD";
+        StatusMessageColor = BrushRegistry.MutedText.Color.ToString(CultureInfo.InvariantCulture);
         try
         {
             var entries = Credentials.Where(c => c.RequiresCredentials).ToList();
@@ -533,7 +539,7 @@ public sealed class CredentialManagementViewModel : BindableBase, IDisposable
             }
             var ok = entries.Count(c => c.StatusText == "Verified");
             StatusMessage = $"{ok} of {entries.Count} providers verified by the service";
-            StatusMessageColor = ok == entries.Count ? "#3FB950" : "#D29922";
+            StatusMessageColor = ok == entries.Count ? BrushRegistry.Success.Color.ToString(CultureInfo.InvariantCulture) : BrushRegistry.Warning.Color.ToString(CultureInfo.InvariantCulture);
         }
         finally
         {

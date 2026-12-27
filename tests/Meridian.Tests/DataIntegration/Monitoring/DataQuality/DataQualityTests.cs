@@ -581,6 +581,45 @@ public sealed class CrossProviderComparisonServiceTests : IDisposable
     }
 
     [Fact]
+    public void RecordTrade_ComparesTheLastPointInsideTheWindow_NotTheLastOneThatArrived()
+    {
+        var now = DateTimeOffset.UtcNow;
+        _service.RecordTrade("AAPL", "alpaca", now, 150m, 100, 1);
+        // A late, stale point is the last one to arrive from this provider and must be passed over.
+        _service.RecordTrade("AAPL", "alpaca", now.AddMinutes(-10), 90m, 100, 2);
+        _service.RecordTrade("AAPL", "polygon", now, 150m, 100, 3);
+
+        _service.GetRecentDiscrepancies().Should().BeEmpty();
+        _service.RecordTrade("AAPL", "polygon", now, 160m, 100, 4);
+        _service.GetRecentDiscrepancies().Should().ContainSingle(d => d.DiscrepancyType.Contains("Price"));
+    }
+
+    [Fact]
+    public void BoundedHistory_KeepsTheLastItemsInOrder()
+    {
+        var history = new BoundedHistory<int>(100);
+        var expected = new List<int>();
+        var at = DateTimeOffset.UnixEpoch;
+        for (var i = 0; i < 350; i++)
+        {
+            history.Add(i, at.AddSeconds(i));
+            expected.Add(i);
+            if (expected.Count > 100)
+                expected.RemoveAt(0);
+            if (i == 220)
+            {
+                history.RemoveAll(static value => value % 3 == 0);
+                expected.RemoveAll(static value => value % 3 == 0);
+            }
+
+            history.Should().Equal(expected);
+            history[history.Count - 1].Should().Be(i);
+        }
+
+        history.NewestTimestamp.Should().Be(at.AddSeconds(349));
+    }
+
+    [Fact]
     public void Scenario_CrossProviderTradeDivergence_VolumeMismatchEmitsDiscrepancy()
     {
         using var service = new CrossProviderComparisonService(new CrossProviderConfig

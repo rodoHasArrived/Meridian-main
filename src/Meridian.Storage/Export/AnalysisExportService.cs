@@ -34,6 +34,7 @@ public sealed partial class AnalysisExportService
     private readonly Dictionary<string, ExportProfile> _profiles;
     private readonly JsonlStoragePolicy _storagePolicy;
     private readonly ExportValidator _validator;
+    private readonly IExportEntitlementCatalog? _entitlements;
 
     public AnalysisExportService(string dataRoot)
         : this(new StorageOptions { RootPath = dataRoot })
@@ -41,8 +42,19 @@ public sealed partial class AnalysisExportService
     }
 
     public AnalysisExportService(StorageOptions storageOptions)
+        : this(storageOptions, entitlements: null)
+    {
+    }
+
+    /// <param name="storageOptions">Storage layout of the retained data.</param>
+    /// <param name="entitlements">
+    /// Operator usage-rights declarations checked when a request names an intended use. Without a
+    /// catalog every source is undeclared, so only internal uses can be established.
+    /// </param>
+    public AnalysisExportService(StorageOptions storageOptions, IExportEntitlementCatalog? entitlements)
     {
         ArgumentNullException.ThrowIfNull(storageOptions);
+        _entitlements = entitlements;
 
         _dataRoot = storageOptions.RootPath;
         _profiles = ExportProfile.GetBuiltInProfiles()
@@ -83,7 +95,7 @@ public sealed partial class AnalysisExportService
 
         try
         {
-            var sourceFiles = FindSourceFiles(request);
+            var sourceFiles = FindSourceFiles(request, profile.Format == ExportFormat.Parquet);
 
             var symbols = sourceFiles
                 .Where(f => f.Symbol != null)
@@ -108,11 +120,20 @@ public sealed partial class AnalysisExportService
                 var fileInfo = new FileInfo(file.Path);
                 totalSourceBytes += fileInfo.Length;
 
-                await foreach (var record in ReadJsonlRecordsAsync(file.Path, ct))
+                await foreach (var record in ReadJsonlRecordsAsync(file.Path, ct, profile.Format))
                 {
                     totalRecords++;
                     if (sampleRecords.Count < sampleSize)
+                    {
+                        if (profile.Format == ExportFormat.Parquet)
+                        {
+                            ValidateMembership(record, file.Symbol, CanonicalEvent(file.EventType));
+                            foreach (var key in record.Keys)
+                                if (record[key] is ExactNumber number)
+                                    record[key] = number.ToInvariantString();
+                        }
                         sampleRecords.Add(record);
+                    }
                 }
             }
 
@@ -150,7 +171,8 @@ public sealed partial class AnalysisExportService
                         TradingDays = CountTradingDays(dates.Min(), dates.Max())
                     }
                     : null,
-                SampleRecords = sampleRecords.ToArray()
+                SampleRecords = sampleRecords.ToArray(),
+                UsageRights = await AssessUsageRightsAsync(request, sourceFiles, ct).ConfigureAwait(false)
             };
         }
         catch (Exception ex)
@@ -172,6 +194,16 @@ public sealed partial class AnalysisExportService
         var profile = ResolveProfileForTargetTool(targetTool);
         if (profile is null)
             return string.Empty;
+
+        Directory.CreateDirectory(outputDir);
+        if (string.Equals(profile.TargetTool, "PostgreSQL", StringComparison.OrdinalIgnoreCase))
+        {
+            // A standalone script describes the exported v2 schema. There may be
+            // zero or many source partitions, none of which is a COPY input.
+            await Archival.AtomicFileWriter.WriteAsync(Path.Combine(outputDir, "create_tables.sql"), ObservationDdl, ct);
+            await GenerateDataDictionaryAsync(outputDir, ["Trade", "BboQuote"], profile, ct);
+            return await GenerateLoaderScriptAsync(outputDir, profile, [new ExportedFile { RelativePath = "observations.csv" }], ct);
+        }
 
         // Build mock file list from what's in storage
         var sourceFiles = FindSourceFiles(new ExportRequest
@@ -196,10 +228,8 @@ public sealed partial class AnalysisExportService
             }
         }).ToList();
 
-        Directory.CreateDirectory(outputDir);
         var scriptPath = await GenerateLoaderScriptAsync(outputDir, profile, exportedFiles, ct);
-        var dictPath = await GenerateDataDictionaryAsync(
-            outputDir, new[] { "Trade", "BboQuote" }, profile, ct);
+        await GenerateDataDictionaryAsync(outputDir, ["Trade", "BboQuote"], profile, ct);
 
         return scriptPath;
     }
@@ -227,6 +257,7 @@ public sealed partial class AnalysisExportService
         var result = ExportResult.CreateSuccess(profile.Id, request.OutputDirectory);
         OutputArtifactSnapshot? outputSnapshot = null;
         var exportSucceeded = false;
+        DirectoryInfo? inputSnapshot = null;
 
         try
         {
@@ -252,11 +283,32 @@ public sealed partial class AnalysisExportService
                     result.Warnings = [.. result.Warnings, .. warningMessages];
             }
 
+            // Find source files to export
+            var sourceFiles = FindSourceFiles(request, profile.Format == ExportFormat.Parquet);
+
+            // The collector may replace a partition between assessment and export. Both steps
+            // must read the same bytes. Keep original paths for output names and lineage only.
+            if (request.IntendedUse is not null && sourceFiles.Count > 0)
+            {
+                inputSnapshot = Directory.CreateTempSubdirectory("meridian-export-");
+                await SnapshotInputsAsync(sourceFiles, inputSnapshot, ct).ConfigureAwait(false);
+            }
+
+            // A refused export leaves no output.
+            result.UsageRights = await AssessUsageRightsAsync(request, sourceFiles, ct).ConfigureAwait(false);
+            if (result.UsageRights is { IsPermitted: false } refused)
+            {
+                _log.Warning(
+                    "Export refused for intended use {IntendedUse}: {Summary}",
+                    refused.IntendedUse, refused.Summary);
+                result.Success = false;
+                result.Error = $"{refused.Summary} {refused.Remediation}";
+                result.CompletedAt = DateTime.UtcNow;
+                return result;
+            }
+
             // Ensure output directory exists
             Directory.CreateDirectory(request.OutputDirectory);
-
-            // Find source files to export
-            var sourceFiles = FindSourceFiles(request);
             if (sourceFiles.Count is 0)
             {
                 result.Warnings = [.. result.Warnings, "No source data found for the specified criteria"];
@@ -274,7 +326,7 @@ public sealed partial class AnalysisExportService
             switch (profile.Format)
             {
                 case ExportFormat.Csv:
-                    exportedFiles = await ExportToCsvAsync(sourceFiles, request, profile, ct);
+                    exportedFiles = await ExportToCsvAsync(sourceFiles, request, profile, outputSnapshot, ct);
                     break;
                 case ExportFormat.Parquet:
                     exportedFiles = await ExportToParquetAsync(
@@ -288,10 +340,10 @@ public sealed partial class AnalysisExportService
                     exportedFiles = await ExportToJsonlAsync(sourceFiles, request, profile, ct);
                     break;
                 case ExportFormat.Lean:
-                    exportedFiles = await ExportToLeanAsync(sourceFiles, request, profile, ct);
+                    exportedFiles = await ExportToLeanAsync(sourceFiles, request, profile, outputSnapshot, ct);
                     break;
                 case ExportFormat.Sql:
-                    exportedFiles = await ExportToSqlAsync(sourceFiles, request, profile, ct);
+                    exportedFiles = await ExportToSqlAsync(sourceFiles, request, profile, outputSnapshot, ct);
                     break;
                 case ExportFormat.Xlsx:
                     exportedFiles = await ExportToXlsxAsync(
@@ -331,8 +383,7 @@ public sealed partial class AnalysisExportService
             result.TotalRecords = exportedFiles.Sum(f => f.RecordCount);
             result.TotalBytes = exportedFiles.Sum(f => f.SizeBytes);
             result.Symbols = exportedFiles
-                .Where(f => f.Symbol != null)
-                .Select(f => f.Symbol!)
+                .SelectMany(f => f.GetSymbols())
                 .Distinct()
                 .ToArray();
 
@@ -351,7 +402,7 @@ public sealed partial class AnalysisExportService
                 result.DataDictionaryPath = dictPath;
             }
 
-            if (profile.IncludeLoaderScript)
+            if (profile.IncludeLoaderScript && (profile.Format != ExportFormat.Parquet || request.IncludeManifest))
             {
                 var scriptPath = await GenerateLoaderScriptAsync(
                     request.OutputDirectory, profile, exportedFiles, ct);
@@ -362,7 +413,7 @@ public sealed partial class AnalysisExportService
             if (request.IncludeManifest)
             {
                 var lineagePath = await GenerateLineageManifestAsync(
-                    request.OutputDirectory, request, profile, sourceFiles, exportedFiles, ct);
+                    request.OutputDirectory, request, profile, sourceFiles, exportedFiles, result.UsageRights, ct);
                 result.LineageManifestPath = lineagePath;
             }
 
@@ -391,6 +442,18 @@ public sealed partial class AnalysisExportService
         }
         finally
         {
+            if (inputSnapshot is not null)
+            {
+                try
+                {
+                    inputSnapshot.Delete(recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _log.Warning(ex, "Could not remove temporary export inputs at {Path}", inputSnapshot.FullName);
+                }
+            }
+
             if (!exportSucceeded)
                 CleanupNewExportArtifacts(outputSnapshot);
             else
@@ -398,10 +461,16 @@ public sealed partial class AnalysisExportService
         }
     }
 
-    private List<SourceFile> FindSourceFiles(ExportRequest request)
+    private List<SourceFile> FindSourceFiles(ExportRequest request, bool requireEvent = false)
     {
         if (!Directory.Exists(_dataRoot))
             return new List<SourceFile>();
+
+        // A trade-only Lean export is a restated projection. Its amendment dependencies
+        // must pass the same usage-rights check and be frozen with the source inputs.
+        var includeAmendments = (request.CustomProfile ?? GetProfile(request.ProfileId))?.Format == ExportFormat.Lean &&
+            (request.EventTypes is not { Length: > 0 } || request.EventTypes.Contains("Trade", StringComparer.OrdinalIgnoreCase));
+        bool Amendment(SourceFile f) => includeAmendments && string.Equals(f.EventType, "TradeAmendment", StringComparison.OrdinalIgnoreCase);
 
         return JsonlSourcePatterns
             .SelectMany(pattern => Directory.GetFiles(_dataRoot, pattern, SearchOption.AllDirectories))
@@ -411,10 +480,10 @@ public sealed partial class AnalysisExportService
             .Select(f => f!)
             .Where(f => request.Symbols is not { Length: > 0 } ||
                         request.Symbols.Contains(f.Symbol, StringComparer.OrdinalIgnoreCase))
-            .Where(f => request.EventTypes is not { Length: > 0 } ||
-                        request.EventTypes.Contains(f.EventType, StringComparer.OrdinalIgnoreCase))
-            .Where(f => !f.Date.HasValue ||
-                        (f.Date.Value >= request.StartDate.Date && f.Date.Value <= request.EndDate.Date))
+            .Where(f => _validator.OverlapsPartition(request, f.Date, Amendment(f) ? 1 : 0))
+            .Where(f => Amendment(f) || request.EventTypes is not { Length: > 0 } ||
+                        request.EventTypes.Contains(requireEvent ? CanonicalEvent(f.EventType) : f.EventType,
+                            StringComparer.OrdinalIgnoreCase))
             .OrderBy(f => f.Symbol)
             .ThenBy(f => f.Date)
             .ToList();
@@ -431,6 +500,7 @@ public sealed partial class AnalysisExportService
                 Symbol = metadata.Symbol,
                 EventType = metadata.EventType,
                 Date = metadata.Date?.UtcDateTime,
+                PathSource = ExportUsageRightsEvaluator.IsUnattributed(metadata.Source) ? null : metadata.Source,
                 IsCompressed = CompressedJsonlStream.IsCompressed(path)
             };
         }
@@ -493,9 +563,14 @@ public sealed partial class AnalysisExportService
     private class SourceFile
     {
         public string Path { get; set; } = string.Empty;
+        public string? SnapshotPath { get; set; }
+        public string ReadPath => SnapshotPath ?? Path;
         public string? Symbol { get; set; }
         public string? EventType { get; set; }
         public DateTime? Date { get; set; }
         public bool IsCompressed { get; set; }
+
+        /// <summary>Provider identity encoded in the storage path, when the naming convention carries one.</summary>
+        public string? PathSource { get; set; }
     }
 }

@@ -2,6 +2,7 @@ using Meridian.Backtesting.Portfolio;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.FillModels;
 
@@ -9,7 +10,7 @@ namespace Meridian.Backtesting.FillModels;
 /// Fill model that simulates realistic market impact for large orders.
 /// Uses a square-root market impact formula: impact = impactCoefficient * sqrt(orderQty / barVolume).
 /// Fills are split into multiple partial fills to simulate time-slicing through bar volume.
-/// Falls back to <see cref="BarMidpointFillModel"/> semantics for order types and triggers.
+/// Order types and triggers follow <see cref="OrderFillRules"/>, the same rules as <see cref="BarMidpointFillModel"/>.
 /// </summary>
 internal sealed class MarketImpactFillModel(
     ICommissionModel commissionModel,
@@ -17,274 +18,89 @@ internal sealed class MarketImpactFillModel(
     decimal slippageBasisPoints = 5m,
     int maxPartialFills = 5,
     decimal maxParticipationRate = 0m,
-    FillConservatism conservatism = FillConservatism.Conservative) : IFillModel
+    FillConservatism conservatism = FillConservatism.Conservative) : IParticipationAwareFillModel
 {
-    private readonly decimal _maxParticipationRate = Math.Clamp(maxParticipationRate, 0m, 1m);
+    /// <summary>
+    /// Upper bound on the square-root impact fraction. Without a bound, a thin bar (for example
+    /// 200 shares against a volume of 2) yields impact of 100% or more, which drives a sell fill
+    /// price to zero or below and corrupts cash and P&amp;L. Half the base price is already far
+    /// beyond any realistic single-bar impact, so the cap only guards degenerate inputs.
+    /// </summary>
+    internal static decimal MaxImpactFraction => FillLiquidity.MaxImpactFraction;
 
-    public OrderFillResult TryFill(Order order, MarketEvent evt)
+    internal ReplayTickHistory? TickHistory { get; init; }
+
+    public OrderFillResult TryFill(Order order, MarketEvent evt) => TryFill(order, evt, long.MaxValue);
+
+    public OrderFillResult TryFill(Order order, MarketEvent evt, long availableVolume)
     {
         if (evt.Payload is not HistoricalBar bar)
             return new OrderFillResult(order, [], RemoveOrder: false);
         if (!bar.Symbol.Equals(order.Symbol, StringComparison.OrdinalIgnoreCase))
             return new OrderFillResult(order, [], RemoveOrder: false);
-        if (order.IsComplete || order.Status is OrderStatus.Cancelled or OrderStatus.Expired or OrderStatus.Rejected)
+        if (order.IsComplete || order.HasEndedUnfilled())
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;
-        var triggered = order.IsTriggered || IsTriggered(order, bar, isBuy);
-        var newlyTriggered = triggered && !order.IsTriggered;
-        var executableType = GetExecutableType(order.Type, triggered);
+        var (trigger, price, bound, slippage) = OrderFillRules.EvaluateBar(order, bar, conservatism, slippageBasisPoints);
+        if (price is not { } baseFillPrice || bar.Volume <= 0)
+            return BarTimeInForce.NoFillThisBar(order, trigger);
 
-        if (executableType is null)
-        {
-            return new OrderFillResult(
-                order with { IsTriggered = triggered },
-                [],
-                RemoveOrder: false,
-                WasTriggered: triggered && !order.IsTriggered);
-        }
+        var quantity = FillLiquidity.BarQuantity(order.RemainingQuantity, bar.Volume,
+            availableVolume, maxParticipationRate, BarTimeInForce.AllowsPartialFill(order));
+        if (quantity == 0)
+            return BarTimeInForce.NoFillThisBar(order, trigger);
 
-        if (!TryResolveBaseFillPrice(bar, order, executableType.Value, isBuy, newlyTriggered, out var baseFillPrice))
-        {
-            return new OrderFillResult(
-                order with { IsTriggered = triggered },
-                [],
-                RemoveOrder: false,
-                WasTriggered: triggered && !order.IsTriggered);
-        }
-
-        var remainingAbsolute = order.RemainingQuantity;
-        var fillableAbsolute = ComputeFillableQuantity(remainingAbsolute, bar.Volume);
-
-        if (fillableAbsolute == 0)
-        {
-            return new OrderFillResult(
-                order with { IsTriggered = triggered },
-                [],
-                RemoveOrder: false,
-                WasTriggered: triggered && !order.IsTriggered);
-        }
-
-        if (fillableAbsolute < remainingAbsolute && !order.AllowPartialFills)
-        {
-            return new OrderFillResult(
-                order with { IsTriggered = triggered },
-                [],
-                RemoveOrder: false,
-                WasTriggered: triggered && !order.IsTriggered);
-        }
-
-        // Calculate participation rate and market impact
-        var barVolume = bar.Volume > 0 ? bar.Volume : 1L;
-        var participationRate = (decimal)fillableAbsolute / barVolume;
-        var impactFraction = impactCoefficient * (decimal)Math.Sqrt((double)participationRate);
-
-        // Determine number of partial fills based on order size vs. bar volume
-        var numFills = participationRate > 0.05m
-            ? Math.Min(maxPartialFills, (int)Math.Ceiling(participationRate * 10m))
-            : 1;
-        numFills = Math.Max(numFills, 1);
-
+        var tick = TickHistory?.TickAt(order.Symbol, evt.Timestamp) ?? 0m;
+        var plan = FillLiquidity.PlanImpact(quantity, bar.Volume, impactCoefficient, maxPartialFills);
         var fills = new List<FillEvent>();
-        var perSliceQuantity = fillableAbsolute / numFills;
-        var remainder = fillableAbsolute % numFills;
-
-        for (var i = 0; i < numFills; i++)
+        var commissionOrder = order;
+        for (var i = 0; i < plan.Slices; i++)
         {
-            var sliceQty = perSliceQuantity + (i < remainder ? 1 : 0);
+            var sliceQty = plan.QuantityAt(i);
             if (sliceQty == 0)
+                break;
+
+            if (plan.PriceAt(i, isBuy, baseFillPrice, bound, tick).ExecutablePrice is not { } fillPrice)
                 continue;
 
-            // Impact increases with each slice (cumulative participation)
-            var cumulativeParticipation = (decimal)(i + 1) / numFills;
-            var sliceImpact = impactFraction * cumulativeParticipation;
-
-            var fillPrice = isBuy
-                ? baseFillPrice * (1m + sliceImpact)
-                : baseFillPrice * (1m - sliceImpact);
-
-            // Ensure limit orders don't exceed limit price
-            if (executableType == OrderType.Limit)
-            {
-                if (isBuy && fillPrice > order.LimitPrice!.Value)
-                    continue;
-                if (!isBuy && fillPrice < order.LimitPrice!.Value)
-                    continue;
-            }
-
             var signedQuantity = isBuy ? sliceQty : -sliceQty;
-            var commission = commissionModel.Calculate(order.Symbol, signedQuantity, fillPrice);
+            var commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder, signedQuantity, fillPrice);
+            commissionOrder = commissionOrder with
+            {
+                FilledQuantity = commissionOrder.FilledQuantity + signedQuantity,
+                CommissionCharged = commissionOrder.CommissionCharged + commission,
+                FilledNotional = commissionOrder.FilledNotional + Math.Abs(signedQuantity) * fillPrice
+            };
             fills.Add(new FillEvent(
                 Guid.NewGuid(),
                 order.OrderId,
                 order.Symbol,
                 signedQuantity,
-                Math.Round(fillPrice, 4),
+                fillPrice,
                 commission,
                 evt.Timestamp,
-                order.AccountId));
+                order.AccountId, order.TargetLotId));
         }
 
         if (fills.Count == 0)
         {
-            return new OrderFillResult(
-                order with { IsTriggered = triggered },
-                [],
-                RemoveOrder: false,
-                WasTriggered: triggered && !order.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
-        var totalFilled = fills.Sum(static f => f.FilledQuantity);
-        var updated = order with
+        var totalFilled = commissionOrder.FilledQuantity - order.FilledQuantity;
+        var isFullyFilled = order.RemainingQuantity - Math.Abs(totalFilled) == 0;
+
+        // Slices whose impact-adjusted price crossed the limit were skipped above, so the
+        // executed total can fall short even when the volume cap allowed the whole order. An
+        // order that disallows partial fills (or is fill-or-kill) must then take nothing.
+        if (!isFullyFilled && !BarTimeInForce.AllowsPartialFill(order))
         {
-            FilledQuantity = order.FilledQuantity + totalFilled,
-            Status = order.RemainingQuantity - Math.Abs(totalFilled) == 0
-                ? OrderStatus.Filled
-                : OrderStatus.PartiallyFilled,
-            IsTriggered = triggered
-        };
-
-        return new OrderFillResult(
-            updated,
-            fills,
-            RemoveOrder: updated.IsComplete,
-            WasTriggered: triggered && !order.IsTriggered);
-    }
-
-    private long ComputeFillableQuantity(long remainingAbsolute, long barVolume)
-    {
-        if (_maxParticipationRate <= 0m)
-            return remainingAbsolute;
-        if (barVolume <= 0)
-            return 0L;
-
-        var barVolumeCap = (long)(barVolume * _maxParticipationRate);
-        return Math.Min(remainingAbsolute, Math.Max(0L, barVolumeCap));
-    }
-
-    private bool TryResolveBaseFillPrice(HistoricalBar bar, Order order, OrderType executableType, bool isBuy, bool newlyTriggered, out decimal fillPrice)
-    {
-        fillPrice = 0m;
-
-        switch (executableType)
-        {
-            case OrderType.Market:
-                // Conservative stop-market pricing mirrors BarMidpointFillModel: a stop that
-                // triggers inside this bar anchors to the worse of the stop and the open instead
-                // of the midpoint, so the base fill can never beat the stop price.
-                if (conservatism == FillConservatism.Conservative
-                    && order.Type is OrderType.StopMarket
-                    && newlyTriggered
-                    && order.StopPrice is { } stop)
-                {
-                    var stopBase = isBuy ? Math.Max(stop, bar.Open) : Math.Min(stop, bar.Open);
-                    var stopSlip = stopBase * (slippageBasisPoints / 10_000m);
-                    fillPrice = isBuy ? stopBase + stopSlip : stopBase - stopSlip;
-                    return true;
-                }
-
-                // Midpoint is (Open + Close) / 2 — the bar's open-to-close centre — consistent
-                // with BarMidpointFillModel. See that model's summary XML doc for the rationale.
-                var mid = (bar.Open + bar.Close) / 2m;
-                var slip = mid * (slippageBasisPoints / 10_000m);
-                fillPrice = isBuy ? mid + slip : mid - slip;
-                return true;
-
-            case OrderType.Limit:
-                var limitPrice = order.LimitPrice!.Value;
-
-                if (conservatism == FillConservatism.Conservative)
-                {
-                    if (order.Type == OrderType.StopLimit && newlyTriggered)
-                        return TryResolveConservativeTriggerBarStopLimit(bar, order.StopPrice!.Value, limitPrice, isBuy, out fillPrice);
-                    return TryResolveConservativeLimit(bar, limitPrice, isBuy, out fillPrice);
-                }
-
-                if (isBuy && bar.Low > limitPrice)
-                    return false;
-                if (!isBuy && bar.High < limitPrice)
-                    return false;
-                fillPrice = limitPrice;
-                return true;
-
-            default:
-                return false;
-        }
-    }
-
-    /// <summary>Conservative resting-limit semantics; identical rules to <see cref="BarMidpointFillModel"/>.</summary>
-    private static bool TryResolveConservativeLimit(HistoricalBar bar, decimal limitPrice, bool isBuy, out decimal fillPrice)
-    {
-        fillPrice = 0m;
-
-        if (isBuy)
-        {
-            if (bar.Open <= limitPrice)
-            {
-                fillPrice = bar.Open;
-                return true;
-            }
-            if (bar.Low < limitPrice)
-            {
-                fillPrice = limitPrice;
-                return true;
-            }
-            return false;
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
-        if (bar.Open >= limitPrice)
-        {
-            fillPrice = bar.Open;
-            return true;
-        }
-        if (bar.High > limitPrice)
-        {
-            fillPrice = limitPrice;
-            return true;
-        }
-        return false;
-    }
-
-    /// <summary>Conservative trigger-bar stop-limit semantics; identical rules to <see cref="BarMidpointFillModel"/>.</summary>
-    private static bool TryResolveConservativeTriggerBarStopLimit(HistoricalBar bar, decimal stopPrice, decimal limitPrice, bool isBuy, out decimal fillPrice)
-    {
-        fillPrice = 0m;
-
-        if (isBuy)
-        {
-            var triggerPrice = Math.Max(stopPrice, bar.Open);
-            if (limitPrice < triggerPrice)
-                return false;
-            fillPrice = Math.Min(limitPrice, bar.High);
-            return true;
-        }
-
-        var sellTriggerPrice = Math.Min(stopPrice, bar.Open);
-        if (limitPrice > sellTriggerPrice)
-            return false;
-        fillPrice = Math.Max(limitPrice, bar.Low);
-        return true;
-    }
-
-    private static bool IsTriggered(Order order, HistoricalBar bar, bool isBuy)
-    {
-        if (order.StopPrice is null)
-            return order.Type is OrderType.Market or OrderType.Limit;
-
-        return isBuy
-            ? bar.High >= order.StopPrice.Value
-            : bar.Low <= order.StopPrice.Value;
-    }
-
-    private static OrderType? GetExecutableType(OrderType originalType, bool triggered)
-    {
-        return originalType switch
-        {
-            OrderType.Market => OrderType.Market,
-            OrderType.Limit => OrderType.Limit,
-            OrderType.StopMarket when triggered => OrderType.Market,
-            OrderType.StopLimit when triggered => OrderType.Limit,
-            _ => null
-        };
+        return BarTimeInForce.AfterAttempt(order, trigger, fills, totalFilled,
+            commissionOrder.CommissionCharged, commissionOrder.FilledNotional) with
+        { SlippageBasisPoints = slippage };
     }
 }

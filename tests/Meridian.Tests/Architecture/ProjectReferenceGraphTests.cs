@@ -8,6 +8,114 @@ namespace Meridian.Tests.Architecture;
 /// </summary>
 public sealed class ProjectReferenceGraphTests
 {
+    [Fact]
+    public async Task ProjectBoundary_RejectsCycleEnabledOnlyByAnIncomingProperty()
+    {
+        using var fixture = new ProjectGraphFixture();
+        var entry = fixture.WriteProject("Entry", """
+            <ItemGroup><ProjectReference Include="../B/B.csproj" AdditionalProperties="Pilot=true" /></ItemGroup>
+            """);
+        var b = fixture.WriteProject("B", """
+            <ItemGroup Condition="'$(Pilot)' == 'true'"><ProjectReference Include="../C/C.csproj" /></ItemGroup>
+            """);
+        var c = fixture.WriteProject("C", """
+            <ItemGroup Condition="'$(Pilot)' == 'true'"><ProjectReference Include="../B/B.csproj" /></ItemGroup>
+            """);
+
+        await ModuleMapDependencyDirectionTests.AssertProjectBoundariesAsync([b, c], "Release");
+        var failure = await Assert.ThrowsAsync<TrueException>(() =>
+            ModuleMapDependencyDirectionTests.AssertProjectBoundariesAsync([b, c, entry], "Release"));
+        Assert.Contains("Project cycle (Release): Entry -> B -> C -> B", failure.Message);
+    }
+
+    [Fact]
+    public async Task CompilerInputs_IncludeSdkAliasesStaticImportsAndFrameworkSymbols()
+    {
+        using var fixture = new ProjectGraphFixture();
+        var project = fixture.WriteSdkProject("Feature", """
+            <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+            <ItemGroup Condition="'$(Configuration)' == 'Release'">
+              <Using Include="Meridian.Infrastructure" Alias="Infra" />
+              <Using Include="System.Math" Static="true" />
+            </ItemGroup>
+            """);
+        var inputs = await ProjectReferenceGraph.ReadCSharpInputsAsync(project, "Release");
+        Assert.Contains("NET10_0_OR_GREATER", inputs.Symbols);
+        Assert.Contains("global using Infra =", inputs.GlobalUsings);
+        Assert.Contains("global using static ", inputs.GlobalUsings);
+        Assert.Empty(inputs.Files);
+    }
+
+    [Theory]
+    [InlineData("Debug", "Meridian.Ui.Shared")]
+    [InlineData("Release", "Meridian.Ui.Services")]
+    public async Task BusinessBoundary_RejectsAnImportedUiEdgeButAllowsTheReverseDirection(
+        string configuration, string forbidden)
+    {
+        using var fixture = new ProjectGraphFixture();
+        var application = fixture.WriteProject("Meridian.Application", """
+            <ItemGroup><ProjectReference Include="../Bridge/Bridge.csproj" /></ItemGroup>
+            """);
+        var bridge = fixture.WriteProject("Bridge", """<Import Project="References.props" />""");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(bridge)!, "References.props"), $"""
+            <Project>
+              <ItemGroup Condition="'$(Configuration)' == '{configuration}'">
+                <ProjectReference Include="../{forbidden}/{forbidden}.csproj" ReferenceOutputAssembly="false" />
+              </ItemGroup>
+            </Project>
+            """);
+        // Check the forbidden direction while the adapter is still a leaf. A cycle
+        // detector alone must not be enough to satisfy this assertion.
+        fixture.WriteProject(forbidden);
+        var failure = await Assert.ThrowsAsync<TrueException>(() =>
+            ModuleMapDependencyDirectionTests.AssertProjectBoundariesAsync([application], configuration));
+        Assert.Contains($"Meridian.Application -> Bridge -> {forbidden}", failure.Message);
+
+        var adapter = fixture.WriteProject(forbidden, """
+            <ItemGroup><ProjectReference Include="../Meridian.Application/Meridian.Application.csproj" /></ItemGroup>
+            """);
+
+        var other = configuration == "Debug" ? "Release" : "Debug";
+        await ModuleMapDependencyDirectionTests.AssertProjectBoundariesAsync([application, adapter], other);
+
+        var cycle = await Assert.ThrowsAsync<TrueException>(() =>
+            ModuleMapDependencyDirectionTests.AssertProjectBoundariesAsync([adapter], configuration));
+        Assert.Contains($"{forbidden} -> Meridian.Application -> Bridge -> {forbidden}", cycle.Message);
+    }
+
+    [Theory]
+    [InlineData("../Meridian.Ui.Shared/Meridian.Ui.Shared.csproj")]
+    [InlineData("../Meridian.Infrastructure/Meridian.Infrastructure.csproj")]
+    public async Task MultipleForbiddenProjects_ShouldReject_ImportedUnusedReportingDependency(string reference)
+    {
+        using var fixture = new ProjectGraphFixture();
+        var ui = fixture.WriteProject("Meridian.Ui.Shared");
+        var infrastructure = fixture.WriteProject("Meridian.Infrastructure");
+        var unrelated = fixture.WriteProject("Unrelated");
+        var reporting = fixture.WriteProject("Meridian.Reporting.ReadModels", """
+            <Import Project="References.props" />
+            """);
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(reporting)!, "References.props"), $$"""
+            <Project>
+              <ItemGroup Condition="'$(Configuration)' == 'Release'">
+                <ProjectReference Include="{{reference}}" ReferenceOutputAssembly="false" />
+              </ItemGroup>
+            </Project>
+            """);
+        Assert.Empty(Directory.EnumerateFiles(fixture.Root, "*.cs", SearchOption.AllDirectories));
+
+        // The second and third destinations must be checked as well as the first;
+        // an allowed configuration still succeeds with multiple forbidden owners.
+        string[] forbidden = [unrelated, ui, infrastructure];
+        await ProjectReferenceGraph.AssertNoDependencyAsync(reporting, forbidden, "Debug");
+        var failure = await Assert.ThrowsAsync<TrueException>(() =>
+            ProjectReferenceGraph.AssertNoDependencyAsync(reporting, forbidden, "Release"));
+
+        var target = Path.GetFileNameWithoutExtension(reference);
+        Assert.Contains($"Meridian.Reporting.ReadModels -> {target}", failure.Message);
+        Assert.DoesNotContain("Infrastructure must not depend on Storage", failure.Message);
+    }
+
     [Theory]
     [InlineData("../Storage/Storage.csproj")]
     [InlineData("..\\Storage\\Storage.csproj")]

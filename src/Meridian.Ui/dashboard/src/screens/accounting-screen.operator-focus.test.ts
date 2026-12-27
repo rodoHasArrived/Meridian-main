@@ -30,7 +30,9 @@ describe("buildAccountingOperatorFocusItems", () => {
 
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
-      id: "break:break-cash-1",
+      id: "break:run-42:break-cash-1",
+      tone: "review",
+      route: "/accounting/reconciliation?reconciliationRun=run-42&reconciliationBreak=break-cash-1",
       label: "Cash variance needs review",
       detail: "Bank cash differs from the ledger."
     });

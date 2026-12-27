@@ -3,6 +3,9 @@ import type { OperatorWorkItem, OperatorWorkItemTone, SystemEventRecord } from "
 import type { PriceAlertTrigger } from "@/lib/price-alerts/index";
 import type { NotificationEnvelope, NotificationSeverity, NotificationSeverityCounts } from "@/lib/notification-center/types";
 import type { NotificationReadState } from "@/lib/notification-center/read-state";
+import { workstationRoute } from "@/lib/workspace";
+import type { MonitoringAlertEvent } from "@/types/service-objectives";
+import type { ExecutionNotification } from "@/lib/api/execution-workflows.api";
 
 const SEVERITY_RANK: Record<NotificationSeverity, number> = {
   critical: 3,
@@ -11,11 +14,21 @@ const SEVERITY_RANK: Record<NotificationSeverity, number> = {
   success: 0
 };
 
+const MONITORING_SEVERITY: Record<MonitoringAlertEvent["severity"], NotificationSeverity> = {
+  Critical: "critical",
+  Error: "critical",
+  Warning: "warning",
+  Info: "info"
+};
+
 const PRICE_ALERTS_ROUTE = "/data/quotes?view=alerts";
 
 export interface NotificationFeeds {
+  execution?: readonly ExecutionNotification[];
   inbox: readonly OperatorWorkItem[];
   systemEvents: readonly SystemEventRecord[];
+  /** Alerts the host raised about itself. */
+  monitoringAlerts?: readonly MonitoringAlertEvent[];
   priceTriggers: readonly PriceAlertTrigger[];
   readState: NotificationReadState;
 }
@@ -36,6 +49,14 @@ export function buildNotificationCenterModel(feeds: NotificationFeeds): Notifica
   const dismissed = new Set(feeds.readState.dismissedIds);
   const read = new Set(feeds.readState.readIds);
   const envelopes: NotificationEnvelope[] = [];
+  for (const event of feeds.execution ?? []) {
+    const id = `execution:${event.id}`;
+    if (dismissed.has(id)) continue;
+    envelopes.push({ id, source: "execution", sourceId: event.id, severity: event.severity,
+      title: event.title, detail: event.detail, timestamp: event.timestamp,
+      route: `/trading/orders?fundAccountId=${encodeURIComponent(event.accountId)}${event.orderId ? `&orderId=${encodeURIComponent(event.orderId)}` : ""}`,
+      read: read.has(id), dismissible: true });
+  }
 
   for (const item of feeds.inbox) {
     const id = `inbox:${item.workItemId}`;
@@ -70,6 +91,25 @@ export function buildNotificationCenterModel(feeds: NotificationFeeds): Notifica
       detail: event.message,
       timestamp: event.timestamp,
       route: null,
+      read: read.has(id),
+      dismissible: true
+    });
+  }
+
+  for (const alert of feeds.monitoringAlerts ?? []) {
+    const id = `system:${alert.id}`;
+    if (dismissed.has(id)) {
+      continue;
+    }
+    envelopes.push({
+      id,
+      source: "system",
+      sourceId: alert.id,
+      severity: MONITORING_SEVERITY[alert.severity] ?? "info",
+      title: alert.title,
+      detail: alert.message,
+      timestamp: alert.timestamp,
+      route: workstationRoute("settingsDiagnostics"),
       read: read.has(id),
       dismissible: true
     });

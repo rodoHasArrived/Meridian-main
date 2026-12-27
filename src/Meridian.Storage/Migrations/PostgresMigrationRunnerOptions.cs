@@ -1,3 +1,5 @@
+using Npgsql;
+
 namespace Meridian.Storage.Migrations;
 
 /// <summary>
@@ -7,6 +9,13 @@ namespace Meridian.Storage.Migrations;
 /// </summary>
 public sealed class PostgresMigrationRunnerOptions
 {
+    /// <summary>
+    /// Feature-owned apply checks, run under the migration transaction and advisory lock only
+    /// when a script will execute. The boolean identifies a database with migration receipts
+    /// predating this run, so a fresh installation can be distinguished from an upgrade.
+    /// </summary>
+    internal Func<string, NpgsqlConnection, NpgsqlTransaction, bool, CancellationToken, Task>? BeforeScriptAsync { get; init; }
+
     /// <summary>PostgreSQL connection string for the target database.</summary>
     public required string ConnectionString { get; init; }
 
@@ -42,7 +51,9 @@ public sealed class PostgresMigrationRunnerOptions
 
     /// <summary>
     /// When true, script filenames must begin with a unique numeric ordinal prefix that is stored
-    /// alongside the filename (Security Master convention).
+    /// alongside the filename (Security Master convention). Ordinal-tracked sets are append-only:
+    /// the runner refuses to start when an unapplied script's ordinal is below the highest applied
+    /// ordinal, so a retired or skipped number can never be filled in after later migrations ran.
     /// </summary>
     public bool TrackOrdinals { get; init; }
 
@@ -70,6 +81,28 @@ public sealed class PostgresMigrationRunnerOptions
     public IReadOnlySet<string> RepeatableMigrationFileNames { get; init; } =
         new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// SHA-256 checksums of content an applied script had in an earlier build, by filename. A
+    /// database that last started on such a build still upgrades under
+    /// <see cref="MigrationDriftPolicy.Throw"/>: the script runs again and its checksum is updated.
+    /// This records edits made before the set became append-only; do not add to it for new edits.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlySet<string>> EarlierScriptChecksums { get; init; } =
+        new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Shortest time one script may run. A longer or unlimited (0) <c>Command Timeout</c> in
+    /// <see cref="ConnectionString"/> is kept.
+    /// </summary>
+    public TimeSpan ScriptTimeout { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Longest wait for a table lock before the run is refused. Every later query of that table waits
+    /// behind the script meanwhile. A <c>lock_timeout</c> already set for the role, the database or in
+    /// the connection string's <c>Options</c> is kept.
+    /// </summary>
+    public TimeSpan LockTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How a checksum mismatch on an already-applied script is handled.</summary>
     public MigrationDriftPolicy DriftPolicy { get; init; } = MigrationDriftPolicy.Throw;
 }
@@ -77,7 +110,12 @@ public sealed class PostgresMigrationRunnerOptions
 /// <summary>Behavior when an applied migration script's content no longer matches its checksum.</summary>
 public enum MigrationDriftPolicy
 {
-    /// <summary>Fail startup: applied scripts are immutable (append-only convention).</summary>
+    /// <summary>
+    /// Fail startup: applied scripts are immutable (append-only convention). Scripts listed in
+    /// <see cref="PostgresMigrationRunnerOptions.RepeatableMigrationFileNames"/> still run at every
+    /// start, and content listed in <see cref="PostgresMigrationRunnerOptions.EarlierScriptChecksums"/>
+    /// is still upgraded.
+    /// </summary>
     Throw,
 
     /// <summary>

@@ -1,3 +1,4 @@
+using Meridian.FSharp.Ledger;
 using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
 
 namespace Meridian.Ledger;
@@ -29,17 +30,29 @@ public static class DailyPortfolioPricingProjector
             .ToList();
         var journalLines = BuildJournalLines(input, lines);
 
-        return new DailyPortfolioPricingProjection(input, lines, journalLines);
+        var projection = new DailyPortfolioPricingProjection(input, lines, journalLines);
+        if (!projection.IsBalanced)
+            throw new InvalidOperationException("Daily valuation produced an unbalanced fair-value adjustment.");
+        return projection;
     }
 
     private static DailyPortfolioPricingLine BuildLine(DailyPortfolioPricingInput input, DailyPortfolioPriceMark mark)
     {
-        var costBasis = RoundCurrency(mark.Quantity * mark.CostPrice);
-        var marketValue = RoundCurrency(mark.Quantity * mark.MarkPrice);
-        var unrealizedGainOrLoss = marketValue - costBasis;
+        var structuredNote = StructuredNoteAccountingTemplate.AppliesTo(mark.InstrumentType);
+        var costBasis = RoundCurrency(structuredNote
+            ? StructuredNoteAccountingTemplate.ValueAtQuote(mark, mark.CostPrice)
+            : mark.Quantity * mark.CostPrice, input.BaseCurrency);
+        var marketValue = RoundCurrency(structuredNote
+            ? StructuredNoteAccountingTemplate.ValueAtQuote(mark, mark.MarkPrice)
+            : mark.Quantity * mark.MarkPrice, input.BaseCurrency);
         var hasPriorCarryingValue = mark.PriorCarryingValue.HasValue;
-        var priorCarryingValue = RoundCurrency(mark.PriorCarryingValue ?? costBasis);
-        var markAdjustment = marketValue - priorCarryingValue;
+        // Until December 2026 values were rounded to 2 decimals in every currency, so the ledger can
+        // carry a fraction of a yen. Keeping it here lets this adjustment clear it; rounding it away
+        // would leave it in the account for good.
+        var priorCarryingValue = structuredNote || Meridian.Contracts.Ledger.CurrencyMinorUnits.GetPrecision(input.BaseCurrency) >= 2
+            ? RoundCurrency(mark.PriorCarryingValue ?? costBasis, input.BaseCurrency)
+            : RoundCurrency(mark.PriorCarryingValue ?? costBasis);
+        var changes = PortfolioValuation.Changes(marketValue, costBasis, priorCarryingValue);
 
         return new DailyPortfolioPricingLine(
             mark.Symbol,
@@ -48,10 +61,10 @@ public static class DailyPortfolioPricingProjector
             mark.MarkPrice,
             costBasis,
             marketValue,
-            unrealizedGainOrLoss,
+            changes.UnrealizedGain,
             priorCarryingValue,
             hasPriorCarryingValue,
-            markAdjustment,
+            changes.CarryingAdjustment,
             mark.PriceSource,
             mark.EvidenceReference,
             input.Policy.PolicyId,
@@ -85,13 +98,26 @@ public static class DailyPortfolioPricingProjector
             if (line.MarkAdjustment == 0m)
                 continue;
 
-            var securitiesAccount = LedgerAccounts.Securities(line.Symbol, line.FinancialAccountId);
+            var securitiesAccount = LedgerAccounts.Securities(LedgerSecurityKey.From(line.SecurityId, line.Symbol), line.FinancialAccountId);
             var scope = line.FinancialAccountId ?? line.Symbol;
             var dimensions = new LedgerLineDimensionSet(
                 FundId: input.Policy.FundId,
                 EntityId: input.EntityId,
                 InstrumentId: line.SecurityId,
                 AccountId: line.FinancialAccountId);
+
+            if (StructuredNoteAccountingTemplate.AppliesTo(line.InstrumentType))
+            {
+                var template = StructuredNoteAccountingTemplate.Create(line.Symbol,
+                    line.SecurityId ?? throw new InvalidOperationException("Structured-note valuation requires a canonical Security Master identity."),
+                    line.FinancialAccountId,
+                    gain: line.MarkAdjustment > 0m);
+                var instance = template.Instantiate(new JournalTemplateInstantiation(input.AsOf,
+                    new Dictionary<string, decimal> { ["markAdjustment"] = Math.Abs(line.MarkAdjustment) }, dimensions));
+                journalLines.AddRange(instance.Lines.Select(posting => new DailyPortfolioPricingJournalLine(
+                    line, posting.account, posting.debit, posting.credit, posting.dimensions)));
+                continue;
+            }
 
             if (line.MarkAdjustment > 0m)
             {

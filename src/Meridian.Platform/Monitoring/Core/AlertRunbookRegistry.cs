@@ -132,6 +132,97 @@ public sealed class AlertRunbookRegistry
 
         Register(new AlertRunbookEntry
         {
+            AlertName = "MeridianPipelineBacklogHigh",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Pipeline channel filling before drops",
+            RunbookUrl = "docs/operators/operator-runbook.md#pipeline-backlog",
+            ProbableCauses = new[]
+            {
+                "Storage sink slow or failing",
+                "Consumer faulted",
+                "Burst of market data events",
+                "Channel capacity too small for the inbound rate"
+            },
+            ImmediateActions = new[]
+            {
+                "Check mdc_sink_write_failures_total and disk latency on the data root",
+                "Check mdc_pipeline_consumers_faulted",
+                "Read /api/backpressure",
+                "Shed non-critical subscriptions if the sink is healthy but outpaced"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianPipelineConsumerFaulted",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Pipeline consumer task faulted",
+            RunbookUrl = "docs/operators/operator-runbook.md#pipeline-consumer-faulted",
+            SloId = "SLO-ING-002",
+            ProbableCauses = new[]
+            {
+                "Unhandled exception in the consume loop",
+                "Storage sink throwing on every write",
+                "Validator or dedup ledger failure"
+            },
+            ImmediateActions = new[]
+            {
+                "Read the 'Pipeline consumer iteration failed' lines in <data-root>/_logs",
+                "Check mdc_sink_write_failures_total and disk health",
+                "Restart the host once the cause is addressed; WAL recovery replays uncommitted events"
+            },
+            RollbackCriteria = "After restart mdc_pipeline_consumers_faulted is 0 and mdc_pipeline_queue_depth drains"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianPipelineConsumerFailing",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Pipeline persistence failing and retrying",
+            RunbookUrl = "docs/operators/operator-runbook.md#pipeline-consumer-failing",
+            SloId = "SLO-ING-002",
+            ProbableCauses = new[]
+            {
+                "Data root full or read-only",
+                "Storage sink failing",
+                "Write-ahead log or dedup ledger unavailable"
+            },
+            ImmediateActions = new[]
+            {
+                "Read the 'Pipeline consumer iteration failed' and 'Pipeline checkpoint failed' lines in <data-root>/_logs",
+                "Check free space and permissions on the data root",
+                "Check mdc_sink_write_failures_total"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianPipelineStalled",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Pipeline has queued events but finishes none",
+            RunbookUrl = "docs/operators/operator-runbook.md#pipeline-stalled",
+            SloId = "SLO-ING-002",
+            ProbableCauses = new[]
+            {
+                "A disk operation that never returns",
+                "A hung storage sink",
+                "Persistence failing on every retry"
+            },
+            ImmediateActions = new[]
+            {
+                "Check disk latency and free space on the data root",
+                "Check mdc_sink_write_failures_total and the last EventPipeline lines in <data-root>/_logs",
+                "Restart the host if the disk is healthy; WAL recovery replays unacknowledged events"
+            },
+            RollbackCriteria = "After restart mdc_pipeline_events_consumed_total increases and mdc_pipeline_queue_depth drains"
+        });
+
+        Register(new AlertRunbookEntry
+        {
             AlertName = "MeridianNoEventsPublished",
             Severity = "warning",
             IncidentPriority = "P2",
@@ -183,21 +274,22 @@ public sealed class AlertRunbookRegistry
             AlertName = "MeridianHighProviderLatency",
             Severity = "warning",
             IncidentPriority = "P3",
-            Summary = "High latency on data provider",
+            Summary = "High event processing latency (P99)",
             RunbookUrl = "docs/operators/operator-runbook.md#high-latency",
             SloId = "SLO-ING-001",
             ProbableCauses = new[]
             {
-                "Provider under load",
-                "Network congestion",
-                "DNS resolution delays",
-                "WebSocket reconnection overhead"
+                "Slow storage flush or fsync on the data root",
+                "Growing channel backlog",
+                "WAL or validation work per batch",
+                "Host CPU pressure"
             },
             ImmediateActions = new[]
             {
-                "Check provider latency trends at /api/providers/latency",
-                "Consider switching to backup provider",
-                "Verify network path quality"
+                "Check mdc_pipeline_queue_utilization_ratio for a filling queue",
+                "Check mdc_sink_write_failures_total and Failed to flush lines in <data-root>/_logs",
+                "Check disk latency and mdc_disk_free_bytes on the data root",
+                "For provider-side delay, which this alert does not measure, check /api/providers/latency"
             }
         });
 
@@ -226,6 +318,126 @@ public sealed class AlertRunbookRegistry
                 "Review storage error logs for root cause"
             },
             RollbackCriteria = "The affected window is reconciled and a subsequent restart recovers with zero corrupted records"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianSlowRequests",
+            Severity = "warning",
+            IncidentPriority = "P3",
+            Summary = "API route p95 response time above threshold",
+            RunbookUrl = "docs/operators/operator-runbook.md#slow-requests",
+            ProbableCauses = new[]
+            {
+                "Expensive report or read-model query",
+                "Storage latency",
+                "Lock contention",
+                "Slow downstream dependency",
+                "Host CPU or memory pressure"
+            },
+            ImmediateActions = new[]
+            {
+                "Find the route's Slow request lines in <data-root>/_logs for status and trace ids",
+                "Check host CPU and memory and mdc_pipeline_queue_utilization_ratio",
+                "Check storage latency and mdc_disk_free_bytes",
+                "Correlate trace ids when tracing is enabled"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianDiskSpaceLow",
+            Severity = "warning",
+            IncidentPriority = "P3",
+            Summary = "Low disk space on the data-root volume",
+            RunbookUrl = "docs/operators/operator-runbook.md#disk-space-low",
+            ProbableCauses = new[]
+            {
+                "Data growth without retention",
+                "Large backfill",
+                "Log or archive accumulation",
+                "Another process filling the volume"
+            },
+            ImmediateActions = new[]
+            {
+                "Check retention settings (Storage RetentionDays / MaxTotalBytes)",
+                "Archive or move cold data",
+                "Check _logs and archive sizes under the data root"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianDiskSpaceCritical",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Data-root volume nearly full",
+            RunbookUrl = "docs/operators/operator-runbook.md#disk-space-low",
+            SloId = "SLO-ST-001",
+            ProbableCauses = new[]
+            {
+                "Data growth without retention",
+                "Large backfill",
+                "Log or archive accumulation",
+                "Another process filling the volume"
+            },
+            ImmediateActions = new[]
+            {
+                "Free space immediately (move cold data or archives off the volume)",
+                "Pause backfills",
+                "Watch mdc_sink_write_failures_total",
+                "Tighten retention once stable"
+            },
+            RollbackCriteria = "mdc_disk_free_bytes is above 10 GiB and mdc_sink_write_failures_total is not increasing"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianSinkWriteFailing",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Storage sink writes failing",
+            RunbookUrl = "docs/operators/operator-runbook.md#sink-write-failures",
+            SloId = "SLO-ST-001",
+            ProbableCauses = new[]
+            {
+                "Disk full",
+                "Filesystem permissions issue",
+                "I/O errors on disk",
+                "Storage path unmounted or misconfigured"
+            },
+            ImmediateActions = new[]
+            {
+                "Check free space on the data root",
+                "Read the 'Failed to flush' lines in <data-root>/_logs for the path and exception",
+                "Verify path ownership and mount state",
+                "Prefer fixing the cause before restarting; failed batches stay buffered and are retried in place"
+            },
+            RollbackCriteria = "mdc_sink_write_failures_total stops increasing and mdc_pipeline_seconds_since_last_flush returns to the flush interval"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianDirectoryFsyncFailures",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Directory fsync failures detected",
+            RunbookUrl = "docs/operators/operator-runbook.md#directory-fsync-failures",
+            ProbableCauses = new[]
+            {
+                "I/O errors on disk",
+                "Disk full",
+                "File-descriptor exhaustion (EMFILE/ENFILE) that persisted after one retry",
+                "Failing volume"
+            },
+            ImmediateActions = new[]
+            {
+                "Check kernel and storage logs for I/O errors",
+                "Search Error logs for 'Directory fsync failed' or 'Unable to open directory for fsync'",
+                "Check disk space and open-file limits",
+                "Restart once the volume is healthy"
+            },
+            RollbackCriteria = "The volume is healthy and the restarted process records no further open or fsync directory sync failures"
         });
 
         Register(new AlertRunbookEntry
@@ -294,6 +506,119 @@ public sealed class AlertRunbookRegistry
                 "Review /api/sla/violations for affected symbols",
                 "Check /api/sla/metrics for trends",
                 "Evaluate provider health across all active providers"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianReconciliationUnbookedFills",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Broker fills are missing from the ledger",
+            RunbookUrl = "docs/operators/operator-runbook.md#reconciliation-unbooked-fills",
+            SloId = "SLO-RC-001",
+            ProbableCauses = new[]
+            {
+                "Fill-to-ledger posting stopped or failed",
+                "Fill missed while the broker stream was disconnected",
+                "Trade placed directly at the broker"
+            },
+            ImmediateActions = new[]
+            {
+                "Load the latest three-way comparison and open the MissingFillInLedger cases",
+                "Trace each case through its broker-activity, broker-order and order evidence ids",
+                "Replay the retained fill handoff; do not hand-post the trade",
+                "Rerun the comparison"
+            },
+            RollbackCriteria = "The latest comparison has no MissingFillInLedger break"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianReconciliationDegraded",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Three-way reconciliation is blocked or overdue",
+            RunbookUrl = "docs/operators/operator-runbook.md#reconciliation-degraded",
+            ProbableCauses = new[]
+            {
+                "Broker sync failing or stale",
+                "Accounting period rolled over without a schedule update",
+                "Incomplete ledger lot, OMS or currency evidence"
+            },
+            ImmediateActions = new[]
+            {
+                "Load the latest three-way comparison and read each source's coverage failures",
+                "Check the brokerage sync status and rerun the sync",
+                "Confirm the schedule names the current accounting period"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianReconciliationBreaksOpen",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Ledger, position and broker records disagree",
+            RunbookUrl = "docs/operators/operator-runbook.md#reconciliation-breaks-open",
+            ProbableCauses = new[]
+            {
+                "Unbooked corporate action or dividend",
+                "Missing broker fee",
+                "Fill price, quantity or commission difference"
+            },
+            ImmediateActions = new[]
+            {
+                "Load the latest three-way comparison and group the breaks by classification",
+                "Follow each case's recommended action and evidence ids",
+                "Submit any correction through journal approval, then rerun the comparison"
+            }
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianHostCrashLoop",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Meridian host is crash looping",
+            RunbookUrl = "docs/operators/operator-runbook.md#host-crash-loop",
+            SloId = "SLO-AV-001",
+            ProbableCauses = new[]
+            {
+                "Unhandled exception",
+                "Out of memory",
+                "Exhausted data root",
+                "Incompatible configuration or database",
+                "Native fault"
+            },
+            ImmediateActions = new[]
+            {
+                "Read the exit code in lifecycle-supervisor.log",
+                "Read the last Fatal line in <data-root>/_logs",
+                "Capture the diagnostics bundle before restarting again"
+            },
+            RollbackCriteria = "The host stays Ready for 15 minutes with no new unexpected exit"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianBackfillFailing",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Backfills are failing",
+            RunbookUrl = "docs/operators/operator-runbook.md#backfill-failing",
+            ProbableCauses = new[]
+            {
+                "Provider outage or rejected credentials",
+                "Exhausted provider quota",
+                "Data root not writable",
+                "Invalid schedule symbols"
+            },
+            ImmediateActions = new[]
+            {
+                "Read the backfill execution history for the failed run and its per-symbol error",
+                "Check provider connectivity and credentials",
+                "Rerun the affected range once the cause is fixed"
             }
         });
 

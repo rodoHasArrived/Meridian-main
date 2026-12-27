@@ -56,11 +56,11 @@ public sealed class StorageService : StorageServiceBase
     {
         return dataType.ToLowerInvariant() switch
         {
-            "trades" => new SolidColorBrush(Color.FromArgb(30, 63, 185, 80)),    // Green
-            "quotes" => new SolidColorBrush(Color.FromArgb(30, 88, 166, 255)),   // Blue
-            "depth" => new SolidColorBrush(Color.FromArgb(30, 210, 153, 34)),    // Orange
-            "bars" => new SolidColorBrush(Color.FromArgb(30, 163, 113, 247)),    // Purple
-            _ => new SolidColorBrush(Color.FromArgb(30, 139, 148, 158))          // Gray
+            "trades" => BrushRegistry.SuccessBackground,
+            "quotes" => BrushRegistry.InfoBackground,
+            "depth" => BrushRegistry.WarningBackground,
+            "bars" => BrushRegistry.SecondaryBackground,
+            _ => BrushRegistry.NeutralBackground
         };
     }
 }

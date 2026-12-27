@@ -11,6 +11,8 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
+using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
@@ -39,6 +41,12 @@ namespace Meridian.Infrastructure.Adapters.Robinhood;
 /// Order modification is implemented as cancel + resubmit (Robinhood does not support
 /// in-place order modification via the unofficial API).
 /// </para>
+///
+/// <para>
+/// Robinhood has no order stream, so the gateway re-reads every working order on an interval
+/// (<see cref="RobinhoodOrderPollOptions"/>) and publishes a report whenever its status or
+/// cumulative filled quantity changes. A fill is therefore reported up to one interval late.
+/// </para>
 /// </summary>
 [DataSource("robinhood-brokerage", "Robinhood Brokerage", DataSourceType.Realtime, DataSourceCategory.Broker,
     Priority = 35, Description = "Robinhood order execution via unofficial API (requires personal access token)")]
@@ -46,8 +54,8 @@ namespace Meridian.Infrastructure.Adapters.Robinhood;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [ImplementsAdr("ADR-010", "Uses IHttpClientFactory for HTTP connections")]
-public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrderAmendmentRecoveryGateway,
-    IPreassignedReplacementReferenceGateway
+public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrderAmendmentRecoveryGateway,
+    IPreassignedReplacementReferenceGateway, IBrokerageConnectionState, IBrokerageChainOrderRecoveryGateway
 {
     private const string BaseUrl = "https://api.robinhood.com";
     private const string OptionsPositionsUrl = BaseUrl + "/options/positions/?nonzero=true";
@@ -58,24 +66,36 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
     private readonly string? _accessToken;
     private readonly Channel<ExecutionReport> _reportChannel;
     private readonly ConcurrentDictionary<string, OrderChain> _orderChains = new(StringComparer.Ordinal);
+    private readonly RobinhoodOrderPollOptions _pollOptions;
+    private readonly TimeProvider _timeProvider;
+    private readonly Lock _pollLifecycle = new();
+    private CancellationTokenSource? _pollCancellation;
+    private Task _pollTask = Task.CompletedTask;
+    private long _pollSequence;
     private volatile bool _connected;
     private bool _disposed;
 
     public RobinhoodBrokerageGateway(
         IHttpClientFactory httpClientFactory,
         ILogger<RobinhoodBrokerageGateway> logger,
-        string? accessToken = null)
+        string? accessToken = null,
+        RobinhoodOrderPollOptions? pollOptions = null,
+        TimeProvider? timeProvider = null)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _pollOptions = (pollOptions ?? new RobinhoodOrderPollOptions()).Validate();
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _accessToken = accessToken ?? Environment.GetEnvironmentVariable(EnvAccessToken);
 
         if (string.IsNullOrWhiteSpace(_accessToken))
             _logger.LogWarning(
                 "ROBINHOOD_ACCESS_TOKEN is not set; Robinhood brokerage gateway will be unavailable.");
 
-        _reportChannel = EventPipelinePolicy.Default.CreateChannel<ExecutionReport>(
-            singleReader: false, singleWriter: false);
+        // Execution reports carry fills and terminal order states, so they must never be
+        // evicted: wait for the consumer instead of dropping the oldest report when full.
+        _reportChannel = (EventPipelinePolicy.Default with { FullMode = BoundedChannelFullMode.Wait })
+            .CreateChannel<ExecutionReport>(singleReader: false, singleWriter: false);
     }
 
     // ── IBrokerageGateway / IExecutionGateway ─────────────────────────────
@@ -111,23 +131,33 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
 
         // Validate token by fetching accounts.
         var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
+        BeginConnection(account.AccountId);
         _connected = true;
+        StartOrderPoll();
         _logger.LogInformation(
             "Robinhood brokerage connected: account {AccountId}, equity {Equity:C}",
             account.AccountId, account.Equity);
     }
 
     /// <inheritdoc />
-    public Task DisconnectAsync(CancellationToken ct = default)
+    public async Task DisconnectAsync(CancellationToken ct = default)
     {
         _connected = false;
+        await StopOrderPollAsync().WaitAsync(ct).ConfigureAwait(false);
         _logger.LogInformation("Robinhood brokerage disconnected");
-        return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
-        => SubmitOrderCoreAsync(request, ct, publishReports: true);
+    public async Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureConnected();
+        // An order whose fills cannot be observed must not be accepted. Cancellation stays
+        // available while unhealthy: reducing exposure never depends on observing fills.
+        EnsureFillsObservable("submission");
+        return await SubmitOrderCoreAsync(request, ct, publishReports: true).ConfigureAwait(false);
+    }
 
     private async Task<ExecutionReport> SubmitOrderCoreAsync(
         OrderRequest request, CancellationToken ct, bool publishReports, SendBoundary? boundary = null)
@@ -221,16 +251,15 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
 
         using var client = CreateHttpClient();
         boundary?.Cross();
-        var response = await client.PostAsJsonAsync(
+        using var response = await client.PostAsJsonAsync(
             $"{BaseUrl}/orders/", payload,
             RobinhoodBrokerageSerializerContext.Default.RobinhoodOrderPayload, ct)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
         {
-            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!publishReports && ((int)response.StatusCode >= 500 || response.StatusCode == System.Net.HttpStatusCode.RequestTimeout))
-                throw new HttpRequestException("Robinhood replacement outcome was not confirmed.", null, response.StatusCode);
+            ThrowIfSubmissionOutcomeUncertain(response.StatusCode, isReplacement: !publishReports);
+            var errorBody = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
             _logger.LogError("Robinhood order rejected: {StatusCode} {Body}", response.StatusCode, errorBody);
             var rejectReport = BuildRejectedReport(request, $"API error {response.StatusCode}: {errorBody}");
             if (publishReports)
@@ -312,6 +341,8 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         var cancelBoundary = new SendBoundary();
         try
         {
+            // A replacement is a new order; refuse it before the predecessor is cancelled.
+            EnsureFillsObservable("amendment");
             return await ModifyOrderCoreAsync(orderId, modification, cancelBoundary, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!cancelBoundary.Crossed && ex is not BrokerageRequestNotSentException)
@@ -625,21 +656,27 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
     public async Task<AccountInfo> GetAccountInfoAsync(CancellationToken ct = default)
     {
         using var client = CreateHttpClient();
-        var response = await client.GetAsync($"{BaseUrl}/accounts/", ct).ConfigureAwait(false);
+        using var response = await client.GetAsync($"{BaseUrl}/accounts/", ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var result = await response.Content.ReadFromJsonAsync(
             RobinhoodBrokerageSerializerContext.Default.RobinhoodAccountListResponse, ct).ConfigureAwait(false);
 
-        var acct = result?.Results?.FirstOrDefault();
+        // An empty account list is not an active account with zero balances; reporting one
+        // would let callers size orders and reconcile against a book that does not exist.
+        var acct = result?.Results?.FirstOrDefault()
+            ?? throw new InvalidOperationException("Robinhood returned no brokerage account for these credentials.");
+        if (string.IsNullOrWhiteSpace(acct.AccountNumber))
+            throw new InvalidOperationException("Robinhood returned an account without an account number.");
+
         return new AccountInfo
         {
-            AccountId = acct?.AccountNumber ?? "unknown",
-            Equity = ParseDecimal(acct?.Equity),
-            Cash = ParseDecimal(acct?.Cash),
-            BuyingPower = ParseDecimal(acct?.BuyingPower),
+            AccountId = acct.AccountNumber,
+            Equity = ParseDecimal(acct.Equity),
+            Cash = ParseDecimal(acct.Cash),
+            BuyingPower = ParseDecimal(acct.BuyingPower),
             Currency = "USD",
-            Status = acct?.Deactivated == true ? "deactivated" : "active",
+            Status = acct.Deactivated == true ? "deactivated" : "active",
         };
     }
 
@@ -647,17 +684,98 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
     public async Task<IReadOnlyList<BrokerPosition>> GetPositionsAsync(CancellationToken ct = default)
     {
         using var client = CreateHttpClient();
+        // Fetch options positions concurrently with equities. Whatever happens to the equity
+        // request, the options request is always awaited (or observed) and its response disposed.
         var optionsFetch = client.GetAsync(OptionsPositionsUrl, ct);
-        var response = await client.GetAsync($"{BaseUrl}/positions/?nonzero=true", ct).ConfigureAwait(false);
+        var positions = new List<BrokerPosition>();
+        try
+        {
+            await AddEquityPositionsAsync(client, positions, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            ObserveAndDispose(optionsFetch);
+            throw;
+        }
+
+        // A position list that silently omits options reads as a complete book with no options.
+        // Fail instead, like the Alpaca gateway, and let cancellation propagate.
+        using var optResponse = await optionsFetch.ConfigureAwait(false);
+        if (!optResponse.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"Robinhood options positions request returned {(int)optResponse.StatusCode}; positions are incomplete.",
+                null,
+                optResponse.StatusCode);
+        }
+
+        var optResult = await optResponse.Content.ReadFromJsonAsync(
+            RobinhoodBrokerageSerializerContext.Default.RobinhoodOptionPositionListResponse, ct)
+            .ConfigureAwait(false);
+
+        if (optResult?.Results is not null)
+        {
+            var optionDetails = await Task.WhenAll(optResult.Results.Select(async p => new
+            {
+                Position = p,
+                Detail = await ResolveOptionInstrumentAsync(p.Option, client, ct).ConfigureAwait(false)
+            })).ConfigureAwait(false);
+
+            foreach (var item in optionDetails)
+            {
+                var p = item.Position;
+                var detail = item.Detail;
+                var qty = ParseDecimal(p.Quantity);
+                if (qty == 0m)
+                    continue;
+
+                var underlyingSymbol = detail?.ChainSymbol ?? p.ChainSymbol ?? string.Empty;
+                var expiration = TryParseDateOnly(detail?.ExpirationDate);
+                var strike = TryParseDecimal(detail?.StrikePrice);
+                var right = NormalizeOptionRight(detail?.Type ?? p.Type);
+                positions.Add(new BrokerPosition
+                {
+                    PositionId = p.Option ?? BuildFallbackOptionPositionId(underlyingSymbol, right, expiration, strike),
+                    Symbol = underlyingSymbol,
+                    UnderlyingSymbol = underlyingSymbol,
+                    Description = BuildOptionDescription(underlyingSymbol, strike, right, expiration),
+                    Quantity = qty,
+                    AverageEntryPrice = ParseDecimal(p.AveragePrice),
+                    MarketPrice = 0m,
+                    MarketValue = 0m,
+                    UnrealizedPnl = 0m,
+                    AssetClass = "option",
+                    Expiration = expiration,
+                    Strike = strike,
+                    Right = right,
+                    Metadata = BuildOptionPositionMetadata(p.Option, underlyingSymbol, right, expiration, strike)
+                });
+            }
+        }
+
+        return positions.AsReadOnly();
+    }
+
+    private static void ObserveAndDispose(Task<HttpResponseMessage> pending)
+        => _ = pending.ContinueWith(static task =>
+        {
+            if (task.IsCompletedSuccessfully)
+                task.Result.Dispose();
+            else
+                _ = task.Exception; // Observe the fault so it is not rethrown as unobserved.
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+    private async Task AddEquityPositionsAsync(HttpClient client, List<BrokerPosition> positions, CancellationToken ct)
+    {
+        using var response = await client.GetAsync($"{BaseUrl}/positions/?nonzero=true", ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var result = await response.Content.ReadFromJsonAsync(
             RobinhoodBrokerageSerializerContext.Default.RobinhoodPositionListResponse, ct).ConfigureAwait(false);
 
         if (result?.Results is null)
-            return Array.Empty<BrokerPosition>();
+            return;
 
-        var positions = new List<BrokerPosition>();
         foreach (var p in result.Results)
         {
             // Resolve the instrument URL to get the symbol.
@@ -680,77 +798,13 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
                 }
             });
         }
-
-        // Harvest the options response — already in-flight from the concurrent fetch above.
-        try
-        {
-            var optResponse = await optionsFetch.ConfigureAwait(false);
-            if (optResponse.IsSuccessStatusCode)
-            {
-                var optResult = await optResponse.Content.ReadFromJsonAsync(
-                    RobinhoodBrokerageSerializerContext.Default.RobinhoodOptionPositionListResponse, ct)
-                    .ConfigureAwait(false);
-
-                if (optResult?.Results is not null)
-                {
-                    var optionDetails = await Task.WhenAll(optResult.Results.Select(async p => new
-                    {
-                        Position = p,
-                        Detail = await ResolveOptionInstrumentAsync(p.Option, client, ct).ConfigureAwait(false)
-                    })).ConfigureAwait(false);
-
-                    foreach (var item in optionDetails)
-                    {
-                        var p = item.Position;
-                        var detail = item.Detail;
-                        var qty = ParseDecimal(p.Quantity);
-                        if (qty == 0m)
-                            continue;
-
-                        var underlyingSymbol = detail?.ChainSymbol ?? p.ChainSymbol ?? string.Empty;
-                        var expiration = TryParseDateOnly(detail?.ExpirationDate);
-                        var strike = TryParseDecimal(detail?.StrikePrice);
-                        var right = NormalizeOptionRight(detail?.Type ?? p.Type);
-                        positions.Add(new BrokerPosition
-                        {
-                            PositionId = p.Option ?? BuildFallbackOptionPositionId(underlyingSymbol, right, expiration, strike),
-                            Symbol = underlyingSymbol,
-                            UnderlyingSymbol = underlyingSymbol,
-                            Description = BuildOptionDescription(underlyingSymbol, strike, right, expiration),
-                            Quantity = qty,
-                            AverageEntryPrice = ParseDecimal(p.AveragePrice),
-                            MarketPrice = 0m,
-                            MarketValue = 0m,
-                            UnrealizedPnl = 0m,
-                            AssetClass = "option",
-                            Expiration = expiration,
-                            Strike = strike,
-                            Right = right,
-                            Metadata = BuildOptionPositionMetadata(p.Option, underlyingSymbol, right, expiration, strike)
-                        });
-                    }
-                }
-            }
-            else
-            {
-                _logger.LogWarning(
-                    "Robinhood options positions request returned {StatusCode}", optResponse.StatusCode);
-            }
-        }
-        catch (Exception ex)
-        {
-            // Use the URL constant to keep exception-path logging allocation-free.
-            _logger.LogWarning(ex, "Failed to fetch Robinhood options positions from {Url}", OptionsPositionsUrl);
-        }
-
-        return positions.AsReadOnly();
     }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<BrokerOrder>> GetOpenOrdersAsync(CancellationToken ct = default)
     {
         using var client = CreateHttpClient();
-        var response = await client.GetAsync(
+        using var response = await client.GetAsync(
             $"{BaseUrl}/orders/?state=queued,unconfirmed,confirmed,partially_filled", ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
@@ -788,6 +842,11 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
                 ? BrokerHealthStatus.Healthy($"Account {account.AccountId} active")
                 : BrokerHealthStatus.Unhealthy($"Account status: {account.Status}");
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled check has not found the broker unhealthy.
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Robinhood health check failed");
@@ -796,14 +855,16 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
     }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_disposed)
-            return ValueTask.CompletedTask;
+            return;
         _disposed = true;
         _connected = false;
+        // The poll is stopped before the channel completes so an in-flight cycle never writes
+        // to a completed channel.
+        await StopOrderPollAsync().ConfigureAwait(false);
         _reportChannel.Writer.TryComplete();
-        return ValueTask.CompletedTask;
     }
 
     // ── Private helpers ───────────────────────────────────────────────────
@@ -848,6 +909,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         public bool HasUnconfirmedReplacement => PendingReplacement is not null || RetainedAmendmentUnresolved;
         public string? UnconfirmedReplacementRefId => PendingReplacement?.RefId ?? RetainedReplacementRefId;
         public OrderSnapshot Snapshot { get; set; } = snapshot;
+        public long LastPollSequence { get; set; }
         public SemaphoreSlim OperationGate { get; } = new(1, 1);
     }
 
@@ -1019,7 +1081,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         if (state is not ("queued" or "unconfirmed" or "confirmed" or "partially_filled" or "filled"
             or "cancelled" or "canceled" or "pending_cancel" or "expired" or "failed" or "rejected"))
             return false;
-        if (!IsTerminal(candidate.Status)
+        if (!OrderStatusFacts.IsTerminal(candidate.Status)
             && (candidate.LimitPrice != request.LimitPrice || candidate.StopPrice != request.StopPrice))
             return false;
         if (!IsOptionOrderRequest(request))
@@ -1050,16 +1112,19 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
             return (chain.Snapshot, "Cannot confirm the current order state; no cancellation or replacement was submitted.");
         snapshot = MergeObservation(chain.Snapshot, snapshot);
         chain.Snapshot = snapshot;
-        if (IsTerminal(snapshot.Status))
+        if (OrderStatusFacts.IsTerminal(snapshot.Status))
             return (snapshot, null);
 
         var segment = snapshot.Option is null ? "orders" : "options/orders";
         boundary?.Cross();
-        using var response = await client.PostAsync(
-            $"{BaseUrl}/{segment}/{snapshot.Id}/cancel/", content: null, ct).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl}/{segment}/{snapshot.Id}/cancel/");
+        // Repeating a cancel of one exact broker order cannot add exposure, and the order is read
+        // back below whatever the response says.
+        request.Options.Set(SharedResiliencePolicies.RetryIsRepeatSafe, true);
+        using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var body = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
             var observed = await ReadOrderSnapshotAsync(client, snapshot.Id, ct).ConfigureAwait(false);
             chain.Snapshot = observed is null ? snapshot : MergeObservation(snapshot, observed);
             return (chain.Snapshot, $"Cancel request failed: {response.StatusCode} {body}");
@@ -1076,7 +1141,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
                 continue;
             snapshot = MergeObservation(snapshot, observed);
             chain.Snapshot = snapshot;
-            if (IsTerminal(snapshot.Status))
+            if (OrderStatusFacts.IsTerminal(snapshot.Status))
                 return (snapshot, null);
         }
 
@@ -1113,7 +1178,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
             return observed;
         if (previous.FilledQuantity is { } filled && observed.FilledQuantity is { } current && current < filled)
             observed = observed with { FilledQuantity = filled, AverageFillPrice = previous.AverageFillPrice };
-        if (IsTerminal(previous.Status) && !IsTerminal(observed.Status))
+        if (OrderStatusFacts.IsTerminal(previous.Status) && !OrderStatusFacts.IsTerminal(observed.Status))
             observed = observed with { Status = previous.Status };
         return observed;
     }
@@ -1132,9 +1197,6 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
             OrderLimitPrice = null,
             OrderStopPrice = null
         };
-
-    private static bool IsTerminal(OrderStatus status)
-        => status is OrderStatus.Cancelled or OrderStatus.Filled or OrderStatus.Rejected or OrderStatus.Expired;
 
     private static ExecutionReport BuildOrderReport(
         OrderChain chain, OrderSnapshot snapshot, ExecutionReportType? type = null, string? error = null) => new()
@@ -1211,7 +1273,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         try
         {
             using var client = CreateHttpClient();
-            var response = await client.GetAsync(
+            using var response = await client.GetAsync(
                 $"{BaseUrl}/instruments/?symbol={Uri.EscapeDataString(symbol)}", ct).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
@@ -1234,7 +1296,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         try
         {
             using var client = CreateHttpClient();
-            var response = await client.GetAsync($"{BaseUrl}/accounts/", ct).ConfigureAwait(false);
+            using var response = await client.GetAsync($"{BaseUrl}/accounts/", ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return null;
 
@@ -1243,7 +1305,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
 
             return result?.Results?.FirstOrDefault()?.Url;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Failed to resolve Robinhood account URL");
             return null;
@@ -1257,7 +1319,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
     {
         try
         {
-            var response = await client.GetAsync($"{BaseUrl}/orders/{orderId}/", ct).ConfigureAwait(false);
+            using var response = await client.GetAsync($"{BaseUrl}/orders/{orderId}/", ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return null;
 
@@ -1271,7 +1333,8 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Robinhood failed to fetch equity order {OrderId}", orderId);
+            _logger.LogWarning("Robinhood failed to fetch equity order {OrderHash} ({FailureType}).",
+                Sha256Digest.ComputeUtf8(orderId ?? string.Empty), ex.GetType().Name);
             return null;
         }
     }
@@ -1283,7 +1346,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
     {
         try
         {
-            var response = await client.GetAsync($"{BaseUrl}/options/orders/{orderId}/", ct).ConfigureAwait(false);
+            using var response = await client.GetAsync($"{BaseUrl}/options/orders/{orderId}/", ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return null;
 
@@ -1297,9 +1360,25 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Robinhood failed to fetch option order {OrderId}", orderId);
+            _logger.LogWarning("Robinhood failed to fetch option order {OrderHash} ({FailureType}).",
+                Sha256Digest.ComputeUtf8(orderId ?? string.Empty), ex.GetType().Name);
             return null;
         }
+    }
+
+    /// <summary>
+    /// A server error or timeout can follow an accepted order, so it must not be reported as a
+    /// rejection: that would release the order's exposure and invite a duplicate. A conflict on a new
+    /// order can mean its ref_id is already in use by an accepted one. Other client errors, including
+    /// 429 throttling, are refusals made before the order was processed.
+    /// </summary>
+    private static void ThrowIfSubmissionOutcomeUncertain(System.Net.HttpStatusCode status, bool isReplacement)
+    {
+        if (isReplacement && ((int)status >= 500 || status == System.Net.HttpStatusCode.RequestTimeout))
+            throw new HttpRequestException("Robinhood replacement outcome was not confirmed.", null, status);
+        if (!isReplacement && ((int)status >= 500 || (int)status is 408 or 409))
+            throw new HttpRequestException(
+                "Robinhood submission outcome is uncertain; recover the retained client order identity.", null, status);
     }
 
     private async Task<ExecutionReport> SubmitOptionOrderAsync(
@@ -1334,7 +1413,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
 
         using var client = CreateHttpClient();
         boundary?.Cross();
-        var response = await client.PostAsJsonAsync(
+        using var response = await client.PostAsJsonAsync(
             $"{BaseUrl}/options/orders/",
             payload,
             RobinhoodBrokerageSerializerContext.Default.RobinhoodOptionOrderPayload,
@@ -1342,9 +1421,8 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
 
         if (!response.IsSuccessStatusCode)
         {
-            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!publishReports && ((int)response.StatusCode >= 500 || response.StatusCode == System.Net.HttpStatusCode.RequestTimeout))
-                throw new HttpRequestException("Robinhood replacement outcome was not confirmed.", null, response.StatusCode);
+            ThrowIfSubmissionOutcomeUncertain(response.StatusCode, isReplacement: !publishReports);
+            var errorBody = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
             _logger.LogError("Robinhood option order rejected: {StatusCode} {Body}", response.StatusCode, errorBody);
             var rejectReport = BuildRejectedReport(request, $"API error {response.StatusCode}: {errorBody}");
             if (publishReports)
@@ -1393,7 +1471,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
 
         try
         {
-            var resp = await client.GetAsync(requestUri, ct).ConfigureAwait(false);
+            using var resp = await client.GetAsync(requestUri, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
                 return null;
             var instrument = await resp.Content.ReadFromJsonAsync(
@@ -1419,7 +1497,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
 
         try
         {
-            var response = await client.GetAsync(requestUri, ct).ConfigureAwait(false);
+            using var response = await client.GetAsync(requestUri, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return null;
 
@@ -1523,7 +1601,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
             ? parsed
             : null;
 
-    private static bool IsOptionOrderRequest(OrderRequest request)
+    internal static bool IsOptionOrderRequest(OrderRequest request)
     {
         if (request.Metadata is null)
             return false;
@@ -1531,7 +1609,8 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         return request.Metadata.TryGetValue("option_instrument_url", out var optionInstrumentUrl)
                    && !string.IsNullOrWhiteSpace(optionInstrumentUrl)
                || request.Metadata.TryGetValue("asset_class", out var assetClass)
-                   && string.Equals(assetClass, "option", StringComparison.OrdinalIgnoreCase);
+                   && ProviderAssetClassCodeCatalog.IsCodeIgnoreCase(
+                       assetClass, SecurityAssetClassNames.Option, ProviderAssetClassCodeProviders.Robinhood);
     }
 
     private static bool TryGetOptionOrderMetadata(

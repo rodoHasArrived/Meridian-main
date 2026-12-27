@@ -1,0 +1,32 @@
+{
+  "scope": "Diagnostic only. Exact rational arithmetic on retained binary64 coefficients/duals separates inherited solver certificate error from verifier dot-product arithmetic; no production tolerance changed.",
+  "coordinates": [
+    {
+      "variable": "weight:SYNTHETIC-000",
+      "exact_binary_input_residual": 1.8106146958282404e-15,
+      "compensated_binary64_residual": 1.8084424474422434e-15,
+      "difference_from_product_and_sum_rounding": 2.1722483859970792e-18,
+      "nonzero_dual_terms": 23,
+      "eight_ulp_cap": 1.7763568394002505e-15,
+      "eight_ulp_cap_times_nonzero_term_count": 4.085620730620576e-14
+    },
+    {
+      "variable": "weight:SYNTHETIC-021",
+      "exact_binary_input_residual": 1.6764215653000728e-14,
+      "compensated_binary64_residual": 1.6768433429986684e-14,
+      "difference_from_product_and_sum_rounding": -4.217776985956051e-18,
+      "nonzero_dual_terms": 23,
+      "eight_ulp_cap": 1.7763568394002505e-15,
+      "eight_ulp_cap_times_nonzero_term_count": 4.085620730620576e-14
+    },
+    {
+      "variable": "weight:SYNTHETIC-031",
+      "exact_binary_input_residual": 9.001119075879262e-16,
+      "compensated_binary64_residual": 8.984241302301132e-16,
+      "difference_from_product_and_sum_rounding": 1.6877773578129885e-18,
+      "nonzero_dual_terms": 23,
+      "eight_ulp_cap": 1.7471233893231351e-15,
+      "eight_ulp_cap_times_nonzero_term_count": 4.018383795443211e-14
+    }
+  ]
+}

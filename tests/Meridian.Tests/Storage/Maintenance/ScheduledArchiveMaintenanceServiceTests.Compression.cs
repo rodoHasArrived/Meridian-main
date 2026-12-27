@@ -5,7 +5,7 @@ using Meridian.Storage;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Maintenance;
 using Meridian.Storage.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Storage.Maintenance;
@@ -26,7 +26,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
         var sut = CreateSut(fileMaintenance: RealFileMaintenance());
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.Compression,
-            new MaintenanceTaskOptions { BackupPath = Path.Combine(_tempRoot, "backups") },
+            new MaintenanceTaskOptions { BackupPath = "daily" },
             targetPaths: [scopedDirectory]);
 
         execution.Status.Should().Be(MaintenanceExecutionStatus.Completed);
@@ -44,6 +44,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
         File.Exists(outsidePath + ".gz").Should().BeFalse();
         var recoveryPaths = RecoveryPaths(execution);
         recoveryPaths.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        recoveryPaths.Should().OnlyContain(path => path.StartsWith(
+            Path.Combine(_storageRoot, "backups", "daily") + Path.DirectorySeparatorChar, StringComparison.Ordinal));
         var backupBytes = await Task.WhenAll(recoveryPaths.Select(path => File.ReadAllBytesAsync(path)));
         backupBytes.Should().Contain(bytes => bytes.SequenceEqual(sourceBytes));
         backupBytes.Should().Contain(bytes => bytes.SequenceEqual(checksumBytes));
@@ -60,7 +62,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
         var sut = CreateSut(fileMaintenance: RealFileMaintenance());
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.Compression,
-            new MaintenanceTaskOptions { BackupPath = Path.Combine(_tempRoot, "backups") },
+            new MaintenanceTaskOptions { BackupPath = "daily" },
             targetPaths: [_storageRoot]);
 
         execution.Status.Should().Be(MaintenanceExecutionStatus.Completed);
@@ -79,7 +81,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
     {
         var paths = new[] { WriteQuietFile("a.jsonl", "{\"seq\":1}\n"), WriteQuietFile("b.jsonl", "{\"seq\":2}\n") };
         var original = await Task.WhenAll(paths.Select(path => File.ReadAllBytesAsync(path)));
-        var blockedBackupPath = Path.Combine(_tempRoot, "backup-destination");
+        var blockedBackupPath = Path.Combine(_storageRoot, "backups");
         await File.WriteAllTextAsync(blockedBackupPath, "a regular file cannot hold a backup directory");
         var sut = CreateSut(fileMaintenance: RealFileMaintenance());
 
@@ -161,8 +163,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
     [Fact]
     public async Task ExecuteMaintenanceAsync_CompressionIncompleteResult_CannotReportSuccessWithoutErrors()
     {
-        _fileMaintenance.Setup(service => service.CompressAsync(It.IsAny<FileCompressionOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FileCompressionResult(1, 0, [], false));
+        _fileMaintenance.CompressAsync(Arg.Any<FileCompressionOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new FileCompressionResult(1, 0, [], false));
         var sut = CreateSut();
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.Compression);
@@ -170,7 +172,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
         execution.Result!.Success.Should().BeFalse();
         execution.Result.FilesFailed.Should().Be(1);
         execution.Result.IssuesResolved.Should().Be(0);
-        _fileMaintenance.Verify(service => service.RepairAsync(It.IsAny<RepairOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = _fileMaintenance.DidNotReceive().RepairAsync(Arg.Any<RepairOptions>(), Arg.Any<CancellationToken>());
     }
 
     private FileMaintenanceService RealFileMaintenance() => new(new StorageOptions { RootPath = _storageRoot });

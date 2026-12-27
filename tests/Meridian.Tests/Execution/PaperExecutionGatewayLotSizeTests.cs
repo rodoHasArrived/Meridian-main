@@ -1,6 +1,9 @@
 using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Execution;
+using Meridian.Execution.Interfaces;
 using Meridian.Execution.Sdk;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -8,6 +11,28 @@ namespace Meridian.Tests.Execution;
 
 public sealed class PaperExecutionGatewayLotSizeTests
 {
+    [Fact]
+    public async Task RegisteredPaperGateway_PreflightAndMatcherUseTheSameSecurityMasterPorts()
+    {
+        var securityMaster = new StubSecurityMaster(securityId: Guid.NewGuid(), lotSize: 100m);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<ISecurityIdentityQueryService>(securityMaster);
+        services.AddSingleton<ISecurityTradingParametersQueryService>(securityMaster);
+        services.AddBrokerageExecution();
+        await using var provider = services.BuildServiceProvider();
+        var view = provider.GetRequiredService<IOrderGateway>();
+        var matcher = provider.GetRequiredService<IExecutionGateway>();
+        var order = MarketBuy("XYZ", 150);
+
+        var preflight = await view.ValidateOrderAsync(order);
+        preflight.IsValid.Should().BeFalse();
+        preflight.Reason.Should().Contain("lot-size");
+        var submit = () => matcher.SubmitOrderAsync(order);
+        await submit.Should().ThrowAsync<InvalidOperationException>().WithMessage(preflight.Reason!);
+        (await view.ValidateOrderAsync(order with { Quantity = 200 })).IsValid.Should().BeTrue();
+    }
+
     [Fact]
     public async Task SubmitOrderAsync_WithSecurityMaster_SubLotQuantity_Throws()
     {
@@ -24,12 +49,29 @@ public sealed class PaperExecutionGatewayLotSizeTests
     public async Task SubmitOrderAsync_WithSecurityMaster_ValidLot_Accepts()
     {
         var sm = new StubSecurityMaster(securityId: Guid.NewGuid(), lotSize: 100m);
-        var gateway = new Meridian.Execution.PaperTradingGateway(NullLogger<Meridian.Execution.PaperTradingGateway>.Instance, sm);
+        var feed = new Meridian.Execution.Adapters.LiveMarketDataCache();
+        feed.RecordTrade("XYZ", new Meridian.Contracts.Domain.Models.Trade(DateTimeOffset.UtcNow, "XYZ", 50m, 100, Meridian.Contracts.Domain.Enums.AggressorSide.Buy, 1));
+        await using var gateway = new Meridian.Execution.PaperTradingGateway(NullLogger<Meridian.Execution.PaperTradingGateway>.Instance, sm, liveFeed: feed);
 
         var report = await gateway.SubmitOrderAsync(MarketBuy("XYZ", 200, simulatedPrice: 50m));
 
         report.OrderStatus.Should().Be(OrderStatus.Filled);
         report.FilledQuantity.Should().Be(200m);
+    }
+
+    [Fact]
+    public async Task Shared_quotes_cannot_split_a_security_master_lot()
+    {
+        var feed = new Meridian.Execution.Adapters.LiveMarketDataCache();
+        feed.RecordQuote("XYZ", Meridian.Contracts.Domain.Models.BboQuotePayload.FromUpdate(
+            DateTimeOffset.UtcNow, "XYZ", 49, 200, 50, 150, 1));
+        await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance,
+            new StubSecurityMaster(Guid.NewGuid(), 100m),
+            new Meridian.Execution.Adapters.PaperTradingGatewayOptions { ShareDisplayedLiquidity = true }, feed);
+        var report = await gateway.SubmitOrderAsync(MarketBuy("XYZ", 200));
+        report.FilledQuantity.Should().Be(100);
+        report.OrderStatus.Should().Be(OrderStatus.PartiallyFilled);
+        (await gateway.SubmitOrderAsync(MarketBuy("XYZ", 100))).FilledQuantity.Should().Be(0);
     }
 
     private static OrderRequest MarketBuy(string symbol, decimal qty, decimal? simulatedPrice = null) => new()

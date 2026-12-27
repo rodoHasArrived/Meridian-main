@@ -8,7 +8,9 @@ using Meridian.Identity.Auth;
 using Meridian.Storage.Operations;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Storage;
-using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Tests.Ui;
@@ -47,7 +49,7 @@ public sealed partial class WorkstationEndpointsTests
                 RegisterRunReadServices(services);
                 RegisterPromotionServices(services, Path.Combine(root.FullName, "promotions"));
                 services.AddSingleton<IStrategyRepository>(new StrategyRunStore(new FileOperationalCaseHistoryStore(root.FullName)));
-            }, currentUserPermissions: UserPermission.ViewStrategies | UserPermission.ViewTrades, mapPromotionApi: true, mapLedgerApi: true, browserLoopback: signal != null);
+            }, currentUserPermissions: UserPermission.ViewStrategies | UserPermission.ViewTrades, mapPromotionApi: true, mapLedgerApi: true);
             await app.Services.GetRequiredService<IPromotionRecordStore>().AppendAsync(new StrategyPromotionRecord(
                 "promotion-01", run.StrategyId, run.StrategyName, RunType.Backtest, RunType.Paper,
                 run.RunId, "paper-01", 1.2, 0m, 0.02m, PromotionDecisionKinds.Approved, run.StartedAt,
@@ -55,7 +57,7 @@ public sealed partial class WorkstationEndpointsTests
                 ApprovalChecklist: PromotionApprovalChecklist.CreateRequiredFor(RunType.Paper),
                 EvidenceReferences: BuildPaperPromotionEvidenceReferences("evidence://evidence-vault/ev-000000000000000000000005"),
                 AuditReference: "audit-01", ApprovedBy: "test-operator"));
-            using var client = signal == null ? app.GetTestClient() : new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+            using var client = app.GetTestClient();
             var history = await client.GetFromJsonAsync<StrategyPromotionRecord[]>("/api/promotion/history", ServerJsonOptions);
             history.Should().ContainSingle(record => record.SourceRunId == run.RunId && record.TargetRunId == "paper-01");
             const string path = "/api/workstation/runs/";
@@ -74,7 +76,26 @@ public sealed partial class WorkstationEndpointsTests
 
             if (signal != null)
             {
-                await File.WriteAllTextAsync(signal, app.Urls.Single());
+                var builder = WebApplication.CreateBuilder();
+                builder.WebHost.UseUrls("http://127.0.0.1:0");
+                await using var bridge = builder.Build();
+                bridge.Run(async context =>
+                {
+                    var request = context.Request;
+                    using var message = new HttpRequestMessage(new HttpMethod(request.Method),
+                        client.BaseAddress!.GetLeftPart(UriPartial.Authority) + request.Path + request.QueryString);
+                    if (request.ContentLength is > 0)
+                    {
+                        message.Content = new StreamContent(request.Body);
+                        message.Content.Headers.TryAddWithoutValidation("Content-Type", request.ContentType);
+                    }
+                    using var response = await client.SendAsync(message, context.RequestAborted);
+                    context.Response.StatusCode = (int)response.StatusCode;
+                    context.Response.ContentType = response.Content.Headers.ContentType?.ToString();
+                    await response.Content.CopyToAsync(context.Response.Body, context.RequestAborted);
+                });
+                await bridge.StartAsync();
+                await File.WriteAllTextAsync(signal, bridge.Urls.Single());
                 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(20));
                 while (File.Exists(signal))
                     await Task.Delay(250, timeout.Token);

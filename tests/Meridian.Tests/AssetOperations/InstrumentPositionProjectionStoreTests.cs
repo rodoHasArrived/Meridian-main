@@ -12,6 +12,253 @@ namespace Meridian.Tests.AssetOperations;
 public sealed class InMemoryInstrumentPositionProjectionStoreTests
 {
     [Fact]
+    public Task SameDayEconomicStateRevision_MatchSharedHistoryContract()
+        => AssertSameDayEconomicStateRevisionAsync(new InMemoryAssetOperationsProjectionStore());
+
+    internal static async Task AssertSameDayEconomicStateRevisionAsync(IInstrumentPositionProjectionStore store)
+    {
+        var initial = InstrumentPositionProjectionFixture.CreateStrict();
+        await store.UpsertAsync(initial.Role, initial.Position, initial.State, 0,
+            InstrumentPositionProjectionFixture.Approval);
+        var advanced = InstrumentPositionProjectionFixture.AdvanceStrict(initial);
+        var source = advanced.State.SourceEvent! with { EffectiveDate = initial.State.AsOfDate };
+        var lineage = advanced.State.ProjectionLineage! with
+        {
+            ProjectionAsOfDate = initial.State.AsOfDate,
+            TriggerEvent = source
+        };
+        var revisedState = advanced.State with
+        {
+            AsOfDate = initial.State.AsOfDate,
+            SourceEvent = source,
+            ProjectionLineage = lineage
+        };
+        var revisedPosition = advanced.Position with
+        {
+            CurrentEconomicState = revisedState,
+            ProjectionLineage = lineage
+        };
+        await store.UpsertAsync(advanced.Role, revisedPosition, revisedState, initial.Position.Version,
+            InstrumentPositionProjectionFixture.Approval);
+
+        var bookId = initial.Position.BookContext.LedgerBookId;
+        var previousDay = await store.GetAsOfAsync(initial.Position.SecurityId, bookId, initial.State.AsOfDate.AddDays(-1));
+        previousDay.PositionEconomicStates.Should().BeEmpty();
+        var sameDay = await store.GetAsOfAsync(initial.Position.SecurityId, bookId, initial.State.AsOfDate);
+        sameDay.PositionEconomicStates.Should().HaveCount(2);
+        sameDay.BookPositions.Should().ContainSingle().Which.CurrentEconomicState!.EconomicStateId
+            .Should().Be(revisedState.EconomicStateId);
+        var book = await store.GetBookAsync(bookId, initial.State.AsOfDate);
+        book.Should().ContainSingle().Which.BookPositions.Should().ContainSingle().Which.CurrentEconomicState!.EconomicStateId
+            .Should().Be(revisedState.EconomicStateId);
+        var current = await store.GetSecurityAsync(initial.Position.SecurityId);
+        current.PositionEconomicStates.Should().HaveCount(2);
+        current.BookPositions.Should().ContainSingle().Which.CurrentEconomicState!.EconomicStateId
+            .Should().Be(revisedState.EconomicStateId);
+    }
+
+    [Fact]
+    public Task RoleAndPositionTransitions_MatchSharedContract()
+        => AssertRoleAndPositionTransitionsAsync(new InMemoryAssetOperationsProjectionStore());
+
+    internal static async Task AssertRoleAndPositionTransitionsAsync(IInstrumentPositionProjectionStore store)
+    {
+        var initial = InstrumentPositionProjectionFixture.CreateStrict();
+        await store.UpsertAsync(initial.Role, initial.Position, initial.State, 0,
+            InstrumentPositionProjectionFixture.Approval);
+        var advanced = InstrumentPositionProjectionFixture.AdvanceStrict(initial);
+
+        var skippedRole = () => store.UpsertAsync(initial.Role with { Version = initial.Role.Version + 2 },
+            advanced.Position, advanced.State, initial.Position.Version, InstrumentPositionProjectionFixture.Approval);
+        await skippedRole.Should().ThrowAsync<InvalidOperationException>().WithMessage("*stale*");
+
+        var changedRole = () => store.UpsertAsync(initial.Role with
+        {
+            RoleKind = initial.Role.RoleKind + "-different",
+            Version = initial.Role.Version + 1
+        }, advanced.Position, advanced.State, initial.Position.Version, InstrumentPositionProjectionFixture.Approval);
+        await changedRole.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cannot change*");
+
+        var skippedPosition = () => store.UpsertAsync(initial.Role, advanced.Position with
+        {
+            Version = advanced.Position.Version + 1,
+            CurrentEconomicState = null
+        }, null, initial.Position.Version, InstrumentPositionProjectionFixture.Approval);
+        await skippedPosition.Should().ThrowAsync<InvalidOperationException>().WithMessage("*stale*");
+        (await store.GetBookPositionAsync(initial.Position.PositionId))!.Version.Should().Be(initial.Position.Version);
+
+        var saved = await store.UpsertAsync(advanced.Role, advanced.Position, advanced.State,
+            initial.Position.Version, InstrumentPositionProjectionFixture.Approval);
+        saved.Version.Should().Be(2);
+        var bookId = initial.Position.BookContext.LedgerBookId;
+        var before = await store.GetAsOfAsync(initial.Position.SecurityId, bookId, new DateOnly(2026, 5, 1));
+        before.BookPositions.Should().ContainSingle().Which.CurrentEconomicState.Should().BeNull();
+        before.ProjectionLineages.Should().BeEmpty();
+        var atMay = await store.GetAsOfAsync(initial.Position.SecurityId, bookId, new DateOnly(2026, 5, 31));
+        atMay.BookPositions.Should().ContainSingle().Which.CurrentEconomicState.Should().BeEquivalentTo(initial.State);
+        atMay.PositionEconomicStates.Should().ContainSingle().Which.EconomicStateId.Should().Be(initial.State.EconomicStateId);
+        (await store.GetBookAsync(bookId, new DateOnly(2026, 5, 31))).Should().ContainSingle().Which.Should().BeEquivalentTo(atMay);
+        var current = await store.GetSecurityAsync(initial.Position.SecurityId);
+        current.BookPositions.Should().ContainSingle().Which.CurrentEconomicState.Should().BeEquivalentTo(advanced.State);
+        current.PositionEconomicStates.Should().HaveCount(2);
+        current.ProjectionLineages.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public Task SuccessiveStandaloneLineages_MatchSharedHistoryContract()
+    {
+        var store = new InMemoryAssetOperationsProjectionStore();
+        return AssertStandaloneLineageHistoryAsync(store, store);
+    }
+
+    internal static async Task AssertStandaloneLineageHistoryAsync(
+        IAssetOperationsProjectionStore writer,
+        IInstrumentPositionProjectionStore reader)
+    {
+        var projection = InstrumentPositionProjectionFixture.Create();
+        await writer.UpsertAsync(projection, InstrumentPositionProjectionFixture.Approval);
+        var position = projection.BookPositions.Single();
+        var source = position.ProjectionLineage!;
+        var retained = new List<ProjectionLineageDto> { source };
+        for (var i = 1; i <= 2; i++)
+        {
+            var date = source.ProjectionAsOfDate.AddDays(i);
+            var lineage = source with
+            {
+                ProjectionRunId = Guid.NewGuid(),
+                ProjectionAsOfDate = date,
+                GeneratedAtUtc = source.GeneratedAtUtc.AddDays(i),
+                TriggerEvent = source.TriggerEvent with { EventId = Guid.NewGuid(), EffectiveDate = date }
+            };
+            retained.Add(lineage);
+            await reader.UpsertAsync(projection.InstrumentRoles.Single(), position with
+            {
+                Version = position.Version + i,
+                CurrentEconomicState = null,
+                ProjectionLineage = lineage
+            }, null, position.Version + i - 1, InstrumentPositionProjectionFixture.Approval);
+        }
+
+        var snapshot = await reader.GetSecurityAsync(position.SecurityId);
+        snapshot.ProjectionLineages.Should().BeEquivalentTo(retained);
+        snapshot.BookPositions.Single().ProjectionLineage.Should().BeEquivalentTo(source,
+            "a standalone preparation lineage must not replace the current economic state's provenance");
+        var asOf = await reader.GetAsOfAsync(position.SecurityId, position.BookContext.LedgerBookId,
+            retained[1].ProjectionAsOfDate);
+        asOf.ProjectionLineages.Should().BeEquivalentTo(retained.Take(2));
+        var book = await reader.GetBookAsync(position.BookContext.LedgerBookId, retained[1].ProjectionAsOfDate);
+        book.Should().ContainSingle().Which.ProjectionLineages.Should().BeEquivalentTo(retained.Take(2));
+
+        var conflicting = retained[1] with { ModelVersion = retained[1].ModelVersion + "-changed" };
+        var write = () => reader.UpsertAsync(projection.InstrumentRoles.Single(), position with
+        {
+            Version = position.Version + 3,
+            CurrentEconomicState = null,
+            ProjectionLineage = conflicting
+        }, null, position.Version + 2, InstrumentPositionProjectionFixture.Approval);
+        await write.Should().ThrowAsync<InvalidOperationException>();
+        (await reader.GetSecurityAsync(position.SecurityId)).ProjectionLineages.Should().BeEquivalentTo(retained);
+    }
+
+    [Fact]
+    public Task EmptySubjectIdentity_MatchesSharedContract()
+        => AssertEmptySubjectRejectedAsync(new InMemoryAssetOperationsProjectionStore());
+
+    internal static async Task AssertEmptySubjectRejectedAsync(IAssetOperationsProjectionStore store)
+    {
+        var original = InstrumentPositionProjectionFixture.Create();
+        var invalid = original with
+        {
+            Subject = original.Subject with { SecurityId = Guid.Empty },
+            InstrumentRoles = [],
+            BookPositions = [],
+            PositionEconomicStates = [],
+            ProjectionLineages = []
+        };
+        var write = () => store.UpsertAsync(invalid, InstrumentPositionProjectionFixture.Approval);
+        await write.Should().ThrowAsync<ArgumentException>().WithParameterName("projection");
+        (await store.GetAsync(Guid.Empty)).Should().BeNull();
+    }
+
+    [Fact]
+    public Task ChangedLineagePayload_MatchesSharedContract()
+        => AssertChangedLineageRejectedAsync(new InMemoryAssetOperationsProjectionStore());
+
+    [Fact]
+    public Task EquivalentDecimalStateReplay_MatchesSharedContract()
+        => AssertEquivalentDecimalStateReplayAsync(new InMemoryAssetOperationsProjectionStore());
+
+    internal static async Task AssertEquivalentDecimalStateReplayAsync(IAssetOperationsProjectionStore store)
+    {
+        var projection = InstrumentPositionProjectionFixture.Create();
+        await store.UpsertAsync(projection, InstrumentPositionProjectionFixture.Approval);
+        var state = projection.PositionEconomicStates.Single();
+        await store.UpsertAsync(projection with
+        {
+            InstrumentRoles = [],
+            BookPositions = [],
+            PositionEconomicStates = [state with { CurrentFactor = state.CurrentFactor * 1.0m }],
+            ProjectionLineages = []
+        }, InstrumentPositionProjectionFixture.Approval);
+        (await store.GetAsync(projection.Subject.SecurityId))!.PositionEconomicStates.Should().ContainSingle();
+    }
+
+    internal static async Task AssertChangedLineageRejectedAsync(IAssetOperationsProjectionStore store)
+    {
+        var projection = InstrumentPositionProjectionFixture.Create();
+        await store.UpsertAsync(projection, InstrumentPositionProjectionFixture.Approval);
+        var original = projection.ProjectionLineages.Single();
+        var changed = original with { ModelVersion = original.ModelVersion + "-changed" };
+        var replacement = projection with
+        {
+            InstrumentRoles = [],
+            BookPositions = [],
+            PositionEconomicStates = [],
+            ProjectionLineages = [changed]
+        };
+        var write = () => store.UpsertAsync(replacement, InstrumentPositionProjectionFixture.Approval);
+        await write.Should().ThrowAsync<InvalidOperationException>();
+        var retained = await store.GetAsync(projection.Subject.SecurityId);
+        retained!.ProjectionLineages.Should().ContainSingle()
+            .Which.ModelVersion.Should().Be(original.ModelVersion);
+    }
+
+    [Fact]
+    public Task CompatibilityStateVersions_MatchSharedContract()
+        => AssertCompatibilityStateVersionsAsync(() =>
+            Task.FromResult<IAssetOperationsProjectionStore>(new InMemoryAssetOperationsProjectionStore()));
+
+    internal static async Task AssertCompatibilityStateVersionsAsync(Func<Task<IAssetOperationsProjectionStore>> createStore)
+    {
+        foreach (var offset in new[] { -1, 0, 1, 2 })
+        {
+            var store = await createStore();
+            var original = InstrumentPositionProjectionFixture.Create();
+            var position = original.BookPositions.Single();
+            var state = original.PositionEconomicStates.Single() with { Version = position.Version + offset };
+            var projection = original with
+            {
+                BookPositions = [position with { CurrentEconomicState = state }],
+                PositionEconomicStates = [state]
+            };
+            if (offset is 0 or 1)
+            {
+                await store.UpsertAsync(projection, InstrumentPositionProjectionFixture.Approval);
+                var retained = await store.GetAsync(projection.Subject.SecurityId);
+                retained!.PositionEconomicStates.Should().ContainSingle()
+                    .Which.Version.Should().Be(state.Version);
+            }
+            else
+            {
+                var write = () => store.UpsertAsync(projection, InstrumentPositionProjectionFixture.Approval);
+                await write.Should().ThrowAsync<InvalidOperationException>()
+                    .WithMessage("*position version or its immediate successor*");
+                (await store.GetAsync(projection.Subject.SecurityId)).Should().BeNull();
+            }
+        }
+    }
+
+    [Fact]
     public async Task UpsertAsync_ShouldPreserveTypedCollectionsAcrossLegacyWritesAndKeepStateHistoryAppendOnly()
     {
         var store = new InMemoryAssetOperationsProjectionStore();
@@ -85,6 +332,102 @@ public sealed class PostgresInstrumentPositionProjectionStoreTests : IAsyncLifet
         {
             await _server.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task SameDayEconomicStateRevision_MatchSharedHistoryContract()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        await InMemoryInstrumentPositionProjectionStoreTests.AssertSameDayEconomicStateRevisionAsync(
+            new PostgresAssetOperationsProjectionStore(_options));
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task RoleAndPositionTransitions_MatchSharedContract()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        await InMemoryInstrumentPositionProjectionStoreTests.AssertRoleAndPositionTransitionsAsync(
+            new PostgresAssetOperationsProjectionStore(_options));
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task SuccessiveStandaloneLineages_MatchSharedHistoryContract()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        await InMemoryInstrumentPositionProjectionStoreTests.AssertStandaloneLineageHistoryAsync(
+            new PostgresAssetOperationsProjectionStore(_options),
+            new PostgresAssetOperationsProjectionStore(_options));
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task EmptySubjectIdentity_MatchesSharedContract()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        await InMemoryInstrumentPositionProjectionStoreTests.AssertEmptySubjectRejectedAsync(
+            new PostgresAssetOperationsProjectionStore(_options));
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task EquivalentDecimalStateReplay_MatchesSharedContract()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        await InMemoryInstrumentPositionProjectionStoreTests.AssertEquivalentDecimalStateReplayAsync(
+            new PostgresAssetOperationsProjectionStore(_options));
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task ChangedLineagePayload_MatchesSharedContract()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        await InMemoryInstrumentPositionProjectionStoreTests.AssertChangedLineageRejectedAsync(
+            new PostgresAssetOperationsProjectionStore(_options));
+    }
+
+    [AssetOperationsDatabaseFact]
+    public Task CompatibilityStateVersions_MatchSharedContract()
+        => InMemoryInstrumentPositionProjectionStoreTests.AssertCompatibilityStateVersionsAsync(async () =>
+        {
+            var options = new AssetOperationsOptions
+            {
+                ConnectionString = _server!.ConnectionString,
+                Schema = _server.CreateSchemaName("asset_version")
+            };
+            await new AssetOperationsMigrationRunner(options).EnsureMigratedAsync();
+            return new PostgresAssetOperationsProjectionStore(options);
+        });
+
+    [AssetOperationsDatabaseFact]
+    public async Task PreparedAccountingLineage_RemainsReadableBesideOlderEconomicStateAndRespectsHistoricalCutoff()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        var store = new PostgresAssetOperationsProjectionStore(_options);
+        var projection = InstrumentPositionProjectionFixture.Create();
+        await store.UpsertAsync(projection, InstrumentPositionProjectionFixture.Approval);
+        var original = projection.BookPositions.Single();
+        var source = original.ProjectionLineage!;
+        var date = source.ProjectionAsOfDate.AddDays(10);
+        var preparedEvent = source.TriggerEvent with { EventId = Guid.NewGuid(), EffectiveDate = date };
+        var preparedLineage = source with
+        {
+            ProjectionRunId = Guid.NewGuid(),
+            ProjectionAsOfDate = date,
+            GeneratedAtUtc = source.GeneratedAtUtc.AddDays(10),
+            TriggerEvent = preparedEvent
+        };
+        await store.UpsertAsync(projection.InstrumentRoles.Single(), original with
+        {
+            Version = original.Version + 1,
+            CurrentEconomicState = null,
+            ProjectionLineage = preparedLineage
+        }, null, original.Version, InstrumentPositionProjectionFixture.Approval);
+
+        var retained = await store.GetSecurityAsync(original.SecurityId);
+        retained.ProjectionLineages.Should().Contain(item => item.ProjectionRunId == preparedLineage.ProjectionRunId);
+        retained.PositionEconomicStates.Should().BeEquivalentTo(projection.PositionEconomicStates);
+        retained.BookPositions.Single().OriginEvent.Should().BeEquivalentTo(original.OriginEvent);
+        var historical = await store.GetAsOfAsync(original.SecurityId, original.BookContext.LedgerBookId, date.AddDays(-1));
+        historical.ProjectionLineages.Should().NotContain(item => item.ProjectionRunId == preparedLineage.ProjectionRunId,
+            "a later reviewed occurrence cannot leak through an earlier economic cutoff");
     }
 
     [AssetOperationsDatabaseFact]
@@ -379,6 +722,24 @@ public sealed class PostgresInstrumentPositionProjectionStoreTests : IAsyncLifet
     }
 
     [AssetOperationsDatabaseFact]
+    public async Task GetBookAsync_ShouldRetainExpiredHoldingsForUnpaidReceiptDiscoveryAfterRestart()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        var initial = InstrumentPositionProjectionFixture.CreateStrict();
+        var position = initial.Position with { EffectiveTo = new DateOnly(2026, 6, 30), Status = "Matured" };
+        await new PostgresAssetOperationsProjectionStore(_options).UpsertAsync(
+            initial.Role, position, initial.State, 0, InstrumentPositionProjectionFixture.Approval);
+        var restarted = new PostgresAssetOperationsProjectionStore(_options);
+
+        var book = await restarted.GetBookAsync(position.BookContext.LedgerBookId, new DateOnly(2026, 7, 1));
+        var active = await restarted.GetAsOfAsync(position.SecurityId, position.BookContext.LedgerBookId, new DateOnly(2026, 7, 1));
+
+        active.BookPositions.Should().BeEmpty();
+        book.Should().ContainSingle().Which.BookPositions.Should().ContainSingle().Which.PositionId.Should().Be(position.PositionId);
+        book[0].PositionEconomicStates.Should().ContainSingle().Which.Should().BeEquivalentTo(initial.State);
+    }
+
+    [AssetOperationsDatabaseFact]
     public async Task DedicatedStore_ShouldQueryEffectiveBookStateAfterRestartAndRejectOverlap()
     {
         await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
@@ -409,8 +770,12 @@ public sealed class PostgresInstrumentPositionProjectionStoreTests : IAsyncLifet
             new DateOnly(2026, 5, 1));
         var byId = await restarted.GetBookPositionAsync(InstrumentPositionProjectionFixture.PositionId);
         var history = await restarted.GetSecurityAsync(InstrumentPositionProjectionFixture.SecurityId);
+        var book = await restarted.GetBookAsync(
+            InstrumentPositionProjectionFixture.LedgerBookId, new DateOnly(2026, 5, 31));
 
         asOf.BookPositions.Should().ContainSingle();
+        book.Should().ContainSingle().Which.Should().BeEquivalentTo(asOf);
+        (await restarted.GetBookAsync(Guid.NewGuid(), new DateOnly(2026, 5, 31))).Should().BeEmpty();
         asOf.PositionEconomicStates.Should().ContainSingle()
             .Which.EconomicStateId.Should().Be(initial.State.EconomicStateId);
         asOf.BookPositions.Single().CurrentEconomicState.Should().BeEquivalentTo(initial.State);

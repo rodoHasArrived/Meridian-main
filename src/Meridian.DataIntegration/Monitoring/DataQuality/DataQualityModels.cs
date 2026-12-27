@@ -154,7 +154,14 @@ public sealed record CrossProviderComparison(
     IReadOnlyList<ProviderDiscrepancy> Discrepancies,
     string RecommendedProvider,
     DateTimeOffset ComparedAt
-);
+)
+{
+    /// <summary>
+    /// Pairs of provider observations actually compared on <see cref="Date"/>. Zero means values
+    /// were never compared, whatever the provider summaries show.
+    /// </summary>
+    public int ComparisonCount { get; init; }
+}
 
 /// <summary>
 /// Summary of data from a single provider.
@@ -184,7 +191,38 @@ public sealed record ProviderDiscrepancy(
     string Value2,
     double Difference,
     DiscrepancySeverity Severity
-);
+)
+{
+    /// <summary>
+    /// True when the tolerance policy reports this kind of difference for information only
+    /// (for example volume in <c>Informational</c> mode). Informational discrepancies are not alerts.
+    /// </summary>
+    public bool IsInformational { get; init; }
+
+    /// <summary>The symbol both providers reported.</summary>
+    public string Symbol { get; init; } = string.Empty;
+
+    /// <summary>Thresholds and asset class in use when the discrepancy was detected.</summary>
+    public CrossProviderToleranceResolution? PolicyResolution { get; init; }
+
+    /// <summary>
+    /// Absolute difference divided by the larger of the two compared values, in percent, as
+    /// measured when the discrepancy was detected. Null for discrepancies created without it.
+    /// </summary>
+    public decimal? RelativeDifferencePercent { get; init; }
+
+    /// <summary>Only the scoped source agreement projection publishes these inputs.</summary>
+    [JsonIgnore]
+    internal ComparisonInputs? Inputs { get; init; }
+}
+
+/// <summary>The actual pair used in the check, in provider order. A third source can trigger it.</summary>
+internal sealed record ComparisonInputs(
+    string TriggerProvider,
+    DateTimeOffset FirstAt,
+    DateTimeOffset SecondAt,
+    decimal FirstValue,
+    decimal SecondValue);
 
 /// <summary>
 /// Discrepancy severity.
