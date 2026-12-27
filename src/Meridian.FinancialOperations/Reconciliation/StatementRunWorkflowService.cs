@@ -592,7 +592,8 @@ public sealed partial class StatementRunWorkflowService(
             if (!SameSecurities(artifact.SecurityResolutions, securities))
             {
                 // Rebuild with the answers this run retained; only the outcome has to agree with today's.
-                var asRetained = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, artifact.SecurityResolutions);
+                var asRetained = StatementRunComparisonEvidence.ForDecisionReplay(
+                    BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, artifact.SecurityResolutions), artifact);
                 if (asRetained.SourceComparisonPolicyFingerprint == artifact.SourceComparisonPolicyFingerprint)
                     return asRetained.MatchCount == preview.MatchCount && asRetained.Breaks.Count == preview.Breaks.Count
                         && HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(asRetained))
@@ -605,8 +606,8 @@ public sealed partial class StatementRunWorkflowService(
 
             // An earlier-revision run agrees only if its own rules still reproduce it and today's
             // rules reach the same outcome. Differences in evidence detail alone do not count.
-            var earlier = BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance, populations, artifact.SecurityResolutions,
-                StatementRunComparisonEvidence.EarlierRevisionOf(artifact, tolerance, populations));
+            var earlier = StatementRunComparisonEvidence.ForDecisionReplay(BuildMatchArtifact(canonical, canonical.Import.ImportedBy, tolerance,
+                populations, artifact.SecurityResolutions, StatementRunComparisonEvidence.EarlierRevisionOf(artifact, tolerance, populations)), artifact);
             return earlier.MatchCount == preview.MatchCount && earlier.Breaks.Count == preview.Breaks.Count
                 && (HashMatchArtifact(earlier) == retained.MatchArtifactSha256
                     || HashMatchArtifact(StatementRunComparisonEvidence.WithoutSkippedValueNotes(earlier)) == retained.MatchArtifactSha256);

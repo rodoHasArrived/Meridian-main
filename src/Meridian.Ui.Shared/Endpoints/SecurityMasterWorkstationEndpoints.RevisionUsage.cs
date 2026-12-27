@@ -11,10 +11,11 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class SecurityMasterWorkstationEndpoints
 {
     // Read-only. Security Master view permission opens the list; each part of it also needs the
     // permission of the records it names, and is reported as untraced without it.

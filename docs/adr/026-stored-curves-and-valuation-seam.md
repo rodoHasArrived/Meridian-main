@@ -65,7 +65,8 @@ a durable concept is built around.
    net schedule and refusing to extrapolate past the curve. Market values use the F# market-value
    functions with the factor applied once: the quoted model scales a percent-of-par quote by the
    factor in effect on the valuation date, and the discounted model quotes per 100 of the outstanding
-   face its projection repays. Since `quoted-price` v2 (2026-12-24), the quoted model scales a contract
+   face its projection repays. `quoted-price` v2 added dated opening principal and refuses
+   a missing one. Since v3 (2026-12-27), the quoted model scales a contract
    class by its `LotMultiplierTermKey` through `LotQuantity`, refuses a missing multiplier, and refuses
    a class whose catalog fact `SettlesDailyVariationMargin` is set, because its notional is not its
    market value. It also reads the price's stated quote currency: a different currency is refused

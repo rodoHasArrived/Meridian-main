@@ -17,7 +17,7 @@ namespace Meridian.Application.SecurityMaster.Valuation;
 public sealed class QuotedPriceValuationModel : ISecurityValuationModel
 {
     public const string Key = "quoted-price";
-    public const string Version = "v2";
+    public const string Version = "v3";
 
     private readonly ISecurityMasterPricingService _pricing;
 

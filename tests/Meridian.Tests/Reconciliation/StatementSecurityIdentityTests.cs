@@ -279,13 +279,14 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
         await interrupted.Should().ThrowAsync<InvalidOperationException>();
         var runId = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync()).Single().ImportId;
         var current = (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(runId))!;
-        // This position is valued in USD on both sides, so v5 differs from today only in its fingerprint.
+        // This position is valued in USD on both sides, so v5 differs from today only in its fingerprint and in
+        // retaining no decision about the total accepted inside tolerance.
         var fingerprint = StatementSecurityIdentity.PolicyFingerprint(StatementRunComparisonEvidence.PolicyFingerprint(
             StatementToleranceProfile.Default, current.SourceComparisonMappingFingerprint, matcher: StatementMatcherRevision.V5), current.SecurityResolutions);
         var retained = current with
         {
             SourceComparisonPolicyFingerprint = fingerprint,
-            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint, Aggregate = null }
         };
         await RewriteArtifactAsync(retained);
 
@@ -297,12 +298,22 @@ public sealed partial class StatementSecurityIdentityTests : IDisposable
             .Should().Be(new StatementMatchingPreviewDto(1, 0, true));
     }
 
-    [Fact]
-    public async Task RunRetainedBeforeSecurityMasterWasUsed_StillVerifiesAndAgreesWhenTheOutcomeIsTheSame()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunRetainedBeforeSecurityMasterWasUsed_StillVerifiesAndAgreesWhenTheOutcomeIsTheSame(bool beforeToleranceDecisions)
     {
         var request = Request(await WriteAsync("earlier.csv", Position("AAPL")));
         var interrupted = async () => await Workflow(Book("AAPL"), null, new FailOnce()).CreateAsync(request);
         await interrupted.Should().ThrowAsync<InvalidOperationException>();
+        if (beforeToleranceDecisions)
+        {
+            // An older run also retained no decision about the total accepted inside tolerance.
+            var runId = (await new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter()).ListImportsAsync()).Single().ImportId;
+            var written = (await new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter()).GetAsync(runId))!;
+            written.ExecutedTolerancePolicy!.Aggregate.Should().NotBeNull();
+            await RewriteArtifactAsync(written with { ExecutedTolerancePolicy = written.ExecutedTolerancePolicy with { Aggregate = null } });
+        }
 
         var recovered = await Workflow(Book("AAPL"), Master()).CreateAsync(request);
 

@@ -412,12 +412,14 @@ public sealed class SecurityMasterInstrumentPassportTests
     public async Task GetInstrumentPassportAsync_PricingSummary_NamesTheStatedQuoteCurrency(string? quoteCurrency, string expected)
     {
         var securityId = Guid.Parse("D85825FA-C568-4F9A-A7B8-2D988D975B6D");
+        var now = DateTimeOffset.UtcNow;
+        var hierarchy = new SecurityPricingHierarchyDto(securityId, null, [new PricingHierarchyEntryDto(1, "lse", "LSE", 3)], now.AddDays(-1), "pricing-ops");
         var pricingService = Substitute.For<ISecurityMasterPricingService>();
-        pricingService.GetGoldenCopyPriceAsync(securityId, null, Arg.Any<CancellationToken>()).Returns(new SecurityPriceGoldenCopyDto(
-            securityId, 250m, SecurityPriceKind.MarketGoldenCopy, "lse", DateTimeOffset.UtcNow.AddHours(-2), false, 0, [],
-            SecurityPriceUnit.CurrencyPerUnit)
+        pricingService.PreviewGoldenCopyPriceAsync(securityId, null, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(new SecurityPriceGoldenCopyDto(
+            securityId, 250m, SecurityPriceKind.MarketGoldenCopy, "lse", now.AddHours(-2), false, 0, [],
+            SecurityPriceUnit.CurrencyPerUnit, now, hierarchy.AsOf, now, HierarchySnapshot: hierarchy)
         { QuoteCurrency = quoteCurrency });
-        var service = CreateService(new StubSecurityMasterQueryService(securityId), pricingService: pricingService);
+        var service = CreateService(new StubSecurityMasterQueryService(securityId), pricingService: pricingService, timeProvider: new ReadClock(now));
 
         var passport = await service.GetInstrumentPassportAsync(securityId, fundProfileId: null);
 

@@ -409,7 +409,7 @@ public sealed partial class QuotedPriceValuationModelTests
 
     private static async Task AssertQuoteMatchesLegacyV4ProjectionAsync(SecurityDetailDto bond, decimal expectedOutstanding)
     {
-        // Without observed factors, quoted-price v2 intentionally retains v1 undated
+        // Without observed factors, quoted-price intentionally retains v1 undated
         // factor and clamping rules. Compare it to the matching historical projection model;
         // context v5 separately requires a fully reconciled coupon-balance history.
         var source = new SecurityCashFlowSourceDto(bond.SecurityId, StructuredCashFlowSourceKind.CalculatedBullet, KnownAt, false, null, null);

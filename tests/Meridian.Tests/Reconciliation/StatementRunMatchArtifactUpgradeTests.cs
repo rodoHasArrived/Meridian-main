@@ -263,7 +263,7 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
             CaseMatchEvidence = new Dictionary<string, Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence>(),
             MatchGroupAllocations = earlier.GroupAllocations,
             SourceComparisonPolicyFingerprint = fingerprint,
-            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint, Aggregate = earlier.Aggregate }
         };
         await WriteRetainedArtifactAsync(statement.ImportId, retained, timeout.Token);
 
