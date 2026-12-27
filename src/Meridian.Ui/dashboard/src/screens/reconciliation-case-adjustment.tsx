@@ -154,7 +154,8 @@ export function CaseAdjustment({ item, onUpdated, disabled }: {
       <ReconciliationMatchCheck item={item} disabled={disabled} onUpdated={onUpdated} />
       {relink?.settlements ? <><p className="text-sm">This journal was rejected. Choose again to prepare it with new terms.</p>
         <BankProposalForm key={relink.fingerprint} item={item} proposal={relink} disabled={disabled || !available?.enabled} onUpdated={onUpdated} /></> :
-        item.adjustmentReview?.status === "Rejected" && available?.disabledReason ? <p className="text-sm">{available.disabledReason}</p> : null}</div>;
+        item.adjustmentReview?.status === "Rejected" && available?.disabledReason ? <p className="text-sm">{available.disabledReason}</p> : null}
+    </div>;
   }
   if (!available) return null;
   // A new fingerprint is a different proposal: remount so no earlier account choice carries over.
