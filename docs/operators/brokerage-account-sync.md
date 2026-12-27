@@ -324,7 +324,9 @@ Read it with these rules:
 
 The record is kept in `margin-loan-history/<fund account>/<link>/<yyyy-MM>.jsonl` under the brokerage
 sync folder, one line per report. Lines are never rewritten. A damaged line stays in place, later
-reports are still added, and the page says that part of the record is unknown. Replacing a link starts
+reports are still added, and the page says that part of the record is unknown. Writers take a lock per
+link across all months. A late report for an earlier month cannot backfill the history after a newer
+report has been recorded. Replacing a link starts
 a new record; the old one stays on disk and is not shown.
 
 ### Review the selected account

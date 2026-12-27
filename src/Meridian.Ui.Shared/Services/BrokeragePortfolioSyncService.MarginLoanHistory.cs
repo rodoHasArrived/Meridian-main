@@ -11,8 +11,8 @@ namespace Meridian.Ui.Shared.Services;
 /// <remarks>
 /// Margin loan history: one JSON line for each new account report, in one file per link and UTC month.
 /// It indexes figures the raw sync snapshots already hold. Lines are only added, never rewritten.
-/// Concurrency posture: syncs of one fund account are serialized in this process, and the append
-/// replaces the file atomically. Two processes syncing the same account at once could lose one line.
+/// Concurrency posture: a per-link cross-process file lock covers the chronological check across
+/// UTC months and the atomic append. Readers see a complete file before or after replacement.
 /// </remarks>
 public sealed partial class BrokeragePortfolioSyncService
 {
@@ -48,7 +48,23 @@ public sealed partial class BrokeragePortfolioSyncService
 
         try
         {
-            var path = Path.Combine(BuildMarginLoanHistoryDirectory(state), MonthFileName(MarginLoanHistory.UtcDate(reportedAt)));
+            var directory = BuildMarginLoanHistoryDirectory(state);
+            await using var lease = await CrossProcessFileLock.AcquireAsync(
+                Path.Combine(directory, ".append.lock"), TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+            var month = MonthFileName(MarginLoanHistory.UtcDate(reportedAt));
+            // A late report can predate the first observation in the next file. Only a valid
+            // observation for this link counts, so an empty or damaged file cannot block a write.
+            foreach (var later in Directory.EnumerateFiles(directory, "*.jsonl"))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (string.CompareOrdinal(Path.GetFileName(later), month) <= 0)
+                    continue;
+                var text = await File.ReadAllTextAsync(later, ct).ConfigureAwait(false);
+                if (ParseMarginLoanLines(text, state, later).Lines.Count > 0)
+                    return;
+            }
+
+            var path = Path.Combine(directory, month);
             var existing = File.Exists(path) ? await File.ReadAllTextAsync(path, ct).ConfigureAwait(false) : string.Empty;
             var (recorded, _) = ParseMarginLoanLines(existing, state, path);
             if (recorded.Any(line => line.ReportedAt >= reportedAt))
@@ -63,7 +79,7 @@ public sealed partial class BrokeragePortfolioSyncService
             string[] lines = existing.Length > 0 && existing[^1] != '\n' ? [string.Empty, json] : [json];
             await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
         {
             _logger.LogWarning(
                 "Margin loan history could not be updated; the sync projection is unaffected. Failure type {FailureType}",
