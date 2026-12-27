@@ -75,7 +75,7 @@
         "state": "Unproven",
         "measuredSeconds": null,
         "limitSeconds": null
-      }      },
+      },
       "restoreCheck": {
         "readable": true,
         "passed": true,
