@@ -1,3 +1,5 @@
+using Meridian.Strategies.Interfaces;
+using NSubstitute;
 using FluentAssertions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -88,6 +90,20 @@ public sealed class StrategyRunPortfolioStudyTests
             tail.FifthPercentile.Should().BeNull();
         else
             tail.FifthPercentile!.Value.Should().BeApproximately(expected.Value, 1e-12);
+    }
+
+    [Fact]
+    public async Task StudyReadsTheAuthorizedEvidenceOnlyOncePerRun()
+    {
+        var repository = Substitute.For<IStrategyRepository>();
+        repository.GetRunByIdAsync("run-a", default).Returns(RunA());
+        repository.GetRunByIdAsync("run-b", default).Returns(RunB());
+        var service = new StrategyRunPortfolioStudyService(
+            new StrategyRunReadService(repository, new PortfolioReadService(), new LedgerReadService()));
+        var result = await service.StudyAsync(new(["run-a", "run-b"]), Scope);
+        result!.Status.Should().Be(Tokens.StatusStudied);
+        await repository.Received(1).GetRunByIdAsync("run-a", default);
+        await repository.Received(1).GetRunByIdAsync("run-b", default);
     }
 
     [Fact]
@@ -625,7 +641,7 @@ public sealed class StrategyRunPortfolioStudyTests
     }
 
     private static StrategyRunPortfolioStudyService Service(StrategyRunStore store) =>
-        new(store, new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService()));
+        new(new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService()));
 
     private static async Task<StrategyRunPortfolioStudyDto?> Study(StrategyRunPortfolioStudyRequest request, params StrategyRunEntry[] runs)
     {

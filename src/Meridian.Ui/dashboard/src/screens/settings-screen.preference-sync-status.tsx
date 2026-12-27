@@ -67,6 +67,12 @@ function PreferenceSyncStatusText({ status }: { status: OperatorPreferenceSyncSt
       );
     case "local":
     default:
-      return <span>Only in this browser — this session is not connected to a host.</span>;
+      return (
+        <span>
+          {status.reason === "no-sign-in"
+            ? "Only in this browser. Sign in to save preferences to your profile."
+            : "Only in this browser — this session is not connected to a host."}
+        </span>
+      );
   }
 }

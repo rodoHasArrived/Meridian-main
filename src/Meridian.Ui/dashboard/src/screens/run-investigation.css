@@ -1,0 +1,11 @@
+.run-investigation { min-width: 0; overflow-wrap: anywhere; font-size: .875rem; }
+.run-investigation h2 { font-weight: 600; font-size: 1rem; }
+.run-investigation :is(a,button:not([class])) { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 3px; }
+.run-investigation table { width: 100%; font-size: .8125rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.run-investigation :is(td,th) { padding: .55rem .75rem; border-bottom: 1px solid hsl(var(--border)); }
+.run-investigation :is(td,th):first-child { text-align: left; }
+.run-investigation [data-active=true] { background: hsl(var(--primary) / .09); }
+.run-investigation .impact { position: relative; min-width: 7rem; height: 12px; background: linear-gradient(to right,transparent 49.5%,currentColor 49.5% 50.5%,transparent 50.5%); }
+.run-investigation .impact i { position: absolute; inset-block: 2px; }
+.run-investigation .gain { left: 50%; background: var(--chart-equity, #2E7655); }
+.run-investigation .loss { right: 50%; background: var(--chart-drawdown, #B54B42); }
