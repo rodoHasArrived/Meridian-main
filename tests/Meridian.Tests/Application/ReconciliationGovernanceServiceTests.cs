@@ -67,11 +67,7 @@ public sealed class ReconciliationGovernanceServiceTests
     public async Task EvaluateGateAsync_DoesNotWriteAudit_WhenWriteAuditDisabled()
     {
         var repo = new InMemoryReconciliationRunRepository();
-        var detail = new ReconciliationRunDetail(
-            new ReconciliationRunSummary("rec-3", "run-3", DateTimeOffset.UtcNow, null, null, 0, 1, 0, false, 0.01m, 1),
-            [],
-            []);
-        await repo.SaveAsync(detail);
+        await repo.SaveAsync(CreateResolvedBreakDetail("rec-3", "run-3"));
 
         var auditStore = new TestReconciliationGovernanceAuditStore();
         var sut = new ReconciliationGovernanceService(repo, auditStore);
@@ -85,11 +81,7 @@ public sealed class ReconciliationGovernanceServiceTests
     public async Task EvaluateGateAsync_WritesAudit_ByDefault()
     {
         var repo = new InMemoryReconciliationRunRepository();
-        var detail = new ReconciliationRunDetail(
-            new ReconciliationRunSummary("rec-4", "run-4", DateTimeOffset.UtcNow, null, null, 0, 1, 0, false, 0.01m, 1),
-            [],
-            []);
-        await repo.SaveAsync(detail);
+        await repo.SaveAsync(CreateResolvedBreakDetail("rec-4", "run-4"));
 
         var auditStore = new TestReconciliationGovernanceAuditStore();
         var sut = new ReconciliationGovernanceService(repo, auditStore);
@@ -578,6 +570,17 @@ public sealed class ReconciliationGovernanceServiceTests
                 Directory.Delete(outputDirectory, recursive: true);
             }
         }
+    }
+
+    private static ReconciliationRunDetail CreateResolvedBreakDetail(string reconciliationId, string runId)
+    {
+        var now = new DateTimeOffset(2026, 8, 5, 12, 0, 0, TimeSpan.Zero);
+        var detail = CreateOpenBreakDetail(runId, now, now.AddHours(-1));
+        return detail with
+        {
+            Summary = detail.Summary with { ReconciliationRunId = reconciliationId, OpenBreakCount = 0, MaxAsOfDriftMinutes = 1 },
+            Breaks = [detail.Breaks.Single() with { Status = ReconciliationBreakStatus.Resolved }]
+        };
     }
 
     private static ReconciliationRunDetail CreateOpenBreakDetail(
