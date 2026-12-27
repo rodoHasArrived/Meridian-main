@@ -70,7 +70,8 @@ public sealed partial class PaperSessionPersistenceService
     /// the call idempotent: recording the same split again changes nothing and returns false; with
     /// a different ratio it fails closed. A split moves no cash and posts no journal effect; in a
     /// session that keeps a durable journal it is refused (<see cref="NotSupportedException"/>) once
-    /// fills of the symbol on or after its ex-date are posted, since those cannot be rewritten.
+    /// fills of the symbol on or after its ex-date are posted, since those cannot be rewritten. Any session
+    /// refuses it when an older fill of the symbol was recorded behind fills the split comes before.
     /// </summary>
     /// <returns><see langword="true"/> when this call applied a new split.</returns>
     public async Task<bool> RecordSplitAsync(string sessionId, PaperSessionSplitRecord split, CancellationToken ct = default)
@@ -102,6 +103,7 @@ public sealed partial class PaperSessionPersistenceService
                 }
                 if (!session.IsActive)
                     throw new InvalidOperationException("A closed paper session cannot accept a new split.");
+                EnsureSplitReachesEveryEarlierFill(session.FillHistory, split);
             }
 
             if (session.JournalCurrency is not null)
@@ -109,6 +111,9 @@ public sealed partial class PaperSessionPersistenceService
 
             if (_store is not null)
             {
+                // A failed attempt can leave a fill stored but not in the book; a restart would replay it.
+                var stored = await _store.LoadFillRecordsAsync(sessionId, ct).ConfigureAwait(false);
+                EnsureSplitReachesEveryEarlierFill(stored.Select(static item => item.Fill), split);
                 var status = await _store.TryAppendSplitAsync(sessionId, split, ct).ConfigureAwait(false);
                 if (status == PaperSessionSettlementAppendStatus.Conflict)
                     throw new InvalidDataException($"Split '{split.Key}' is already recorded with a different ratio.");

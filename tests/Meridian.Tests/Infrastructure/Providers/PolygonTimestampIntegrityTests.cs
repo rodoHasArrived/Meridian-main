@@ -50,6 +50,8 @@ public sealed class PolygonTimestampIntegrityTests
 
         client.ProcessTestMessage($"[{TickFrame(eventType, timestamp)}]");
 
+        client.GetConnectionDiagnosticsSnapshot().ParseFailures.Should().Be(1);
+
         _publisher.PublishedEvents.Should().BeEmpty();
         _trades.GetRecentTrades("AAPL").Should().BeEmpty();
         _quotes.TryGet("AAPL", out _).Should().BeFalse();

@@ -383,7 +383,13 @@ record before applying it and rebuilds the book by replay, so a split applies on
 restart, and lands at its ex-date among the fills (lot quantities scale by the ratio; total cost is
 unchanged; no cash moves). A different ratio for the same action fails closed. A session with a
 durable journal refuses a split once fills of that symbol on or after the ex-date are posted,
-since posted effects cannot be rewritten. `PaperStockSplitService` (registered by Ui.Shared, opt-in through
+since posted effects cannot be rewritten. A late fill stamped before a split is adjusted by it until a fill
+stamped after the split is recorded; from then on such a late fill is refused with
+`NotSupportedException` before it is stored, and a new split that would miss an already recorded late
+fill is refused the same way. A durable session likewise refuses a late futures fill that would change a
+posted settlement. The refused execution stays in the unresolved-fill audit evidence and needs a manual
+adjustment; the session keeps accepting other fills. Without a durable journal, a fill that a failed
+attempt had already stored is not refused on retry: it is applied at its stored place, as a restart does. `PaperStockSplitService` (registered by Ui.Shared, opt-in through
 `PaperTrading:StockSplits:Enabled`) applies due Security Master splits to open paper equity
 positions; other action types are not applied. Focused coverage: `PaperStockSplitTests`.
 

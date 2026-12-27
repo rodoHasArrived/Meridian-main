@@ -89,9 +89,19 @@ public sealed record WebSocketConnectionConfig
     public TimeSpan HeartbeatTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// Maximum number of reconnection attempts after connection loss.
+    /// Reconnection attempts after connection loss before the provider stops trying for good.
+    /// The default, <see cref="ProviderConnectionSupervisor.UnlimitedReconnectAttempts"/> (-1), keeps
+    /// retrying at <see cref="MaxRetryDelay"/>; 0 never reconnects; a positive value is a hard limit.
+    /// The provider factory sets it from <c>DataSources.MaxReconnectAttempts</c>.
     /// </summary>
-    public int MaxReconnectAttempts { get; init; } = 10;
+    public int MaxReconnectAttempts { get; init; } = ProviderConnectionSupervisor.UnlimitedReconnectAttempts;
+
+    /// <summary>
+    /// With unlimited reconnection, the number of failed attempts after which the connection is
+    /// reported as <c>Failed</c>, which triggers streaming failover, while it keeps retrying.
+    /// Ignored when <see cref="MaxReconnectAttempts"/> is a finite limit: the limit is used instead.
+    /// </summary>
+    public int ReconnectAttemptsBeforeFailed { get; init; } = ProviderConnectionSupervisor.DefaultAttemptsBeforeFailed;
 
     /// <summary>
     /// Maximum total size (bytes) of a single WebSocket message after all frames are
@@ -128,6 +138,6 @@ public sealed record WebSocketConnectionConfig
         MaxRetryDelay = TimeSpan.FromSeconds(60),
         CircuitBreakerDuration = TimeSpan.FromSeconds(60),
         OperationTimeout = TimeSpan.FromSeconds(60),
-        MaxReconnectAttempts = 20
+        ReconnectAttemptsBeforeFailed = 20
     };
 }

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Meridian.Application.Monitoring;
 using Meridian.Contracts.Configuration;
 using Meridian.Infrastructure;
 using Meridian.Infrastructure.Adapters.Core;
@@ -40,6 +41,37 @@ public sealed class StreamingProviderActivation : IDisposable
         => Registrations.TryGetValue(Path.GetFullPath(configPath), out var registration)
             ? registration.ReadEntries()
             : [];
+
+    /// <summary>
+    /// Current connection diagnostics of every streaming client the collector in this process owns,
+    /// by configured provider ID. Read on the metrics scrape.
+    /// </summary>
+    internal static IReadOnlyList<ProviderFeedReading> ReadFeeds()
+        => Registrations.Values.SelectMany(static registration => registration.ReadOwnFeeds()).ToArray();
+
+    private List<ProviderFeedReading> ReadOwnFeeds()
+    {
+        var readings = new List<ProviderFeedReading>(_clients.Count);
+        lock (_gate)
+        {
+            if (_disposed)
+                return readings;
+        }
+
+        foreach (var (id, client) in _clients)
+        {
+            try
+            {
+                readings.Add(new ProviderFeedReading(id, client.GetConnectionDiagnosticsSnapshot()));
+            }
+            catch (ObjectDisposedException)
+            {
+                // The collector is shutting down; a client without a reading has no series.
+            }
+        }
+
+        return readings;
+    }
 
     internal void MarkConnected()
     {
