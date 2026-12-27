@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { investigationPath, runContext } from "@/lib/run-context";
 import { strategyPerformance } from "@/lib/strategy-performance";
 import { WorkspaceTaskWorkbench } from "@/components/meridian/workspace-task-workbench";
@@ -129,13 +130,13 @@ export function StrategyOverviewHub({ vm }: { vm: StrategyRunLibraryState }) {
     <section className="space-y-3" aria-label="Strategy run workbench">
       <RunLeaderboard runs={vm.runs} />
       <div className="flex flex-wrap items-center gap-3">
-        <label>Run mode <select className="bg-background" value={mode ?? ""} onChange={event => {
+        <label>Run mode <Select value={mode ?? ""} onChange={event => {
           const next = new URLSearchParams(search);
           next.delete("strategyRun");
           if (event.target.value) next.set("modeFilter", event.target.value);
           else next.delete("modeFilter");
           navigate({ pathname, search: next.toString() });
-        }}><option value="">All modes</option>{["backtest", "paper", "live"].map(value => <option key={value}>{value}</option>)}</select></label>
+        }}><option value="">All modes</option>{["backtest", "paper", "live"].map(value => <option key={value}>{value}</option>)}</Select></label>
         <Link className="text-primary underline" to={{ pathname: "/strategy/promotions", search }}>Compare runs and review promotions →</Link>
       </div>
       <WorkspaceTaskWorkbench title="Retained strategy runs" description="Select a run to inspect its source, results, and next review action. Comparison and promotion controls remain in the run library." items={runs} stateKey="strategyRun" emptyText="No retained runs are available yet. Open a focused lab to create or inspect strategy evidence." />

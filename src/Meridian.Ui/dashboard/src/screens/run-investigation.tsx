@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { formatNumber, formatTimestamp } from "@/lib/format";
 import type { RunPortfolioDrillInSummary } from "@/types/run-portfolio-drill-in";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
@@ -14,7 +15,7 @@ import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import type { EquityCurveSummary, StrategyRunReviewPacket } from "@/types";
 import "./run-investigation.css";
 
-const amount = (value?: number | null) => formatNumber(value, { maximumFractionDigits: 8, fallback: "Unavailable" });
+const amount = (value?: number | null) => formatNumber(value, { maximumFractionDigits: 8 });
 const timestamp = (value: string) => formatTimestamp(value, { timeZone: "UTC", precision: "second" });
 const sections = { activity: "Attribution & fills", curve: "Equity & drawdown", cash: "Cash flows", review: "Review evidence" };
 type Chart = ComponentType<{ profile: EquityCurveSummary; runTitle: string }>;
@@ -148,15 +149,15 @@ function Activity({ result, symbol, fillId, update }: {
     <section className="panel-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2>Instrument contribution</h2>
-        <select aria-label="Order contributions" className="bg-background" value={order} onChange={e => setOrder(e.target.value as typeof order)}>
+        <Select aria-label="Order contributions" value={order} onChange={e => setOrder(e.target.value as typeof order)}>
           <option value="impact">Largest absolute P&L</option><option value="asc">Losses first</option><option value="desc">Gains first</option>
-        </select>
+        </Select>
       </div>
       <p className="my-2 text-muted-foreground">Total P&L combines realized and unrealized amounts. Costs are shown separately. Select a symbol to narrow positions and fills.</p>
       {rows.length ? <DenseDataTable rows={rows} getRowId={row => row.symbol} selectedRowId={symbol}
         ariaLabel="Symbol attribution" emptyText="No symbol contributions retained."
         columns={[
-          { id: "symbol", label: "Symbol", render: row => <button aria-pressed={symbol === row.symbol} onClick={() => choose(row.symbol)}>{row.symbol}</button> },
+          { id: "symbol", label: "Symbol", render: row => <Button variant="outline" size="sm" aria-pressed={symbol === row.symbol} onClick={() => choose(row.symbol)}>{row.symbol}</Button> },
           { id: "impact", label: "Contribution", render: row => <div className="impact" aria-hidden="true"><i className={row.totalPnl < 0 ? "loss" : "gain"} style={{width: (max ? Math.abs(row.totalPnl) / max * 50 : 0) + "%"}} /></div> },
           { id: "total", label: "Total P&L", render: row => amount(row.totalPnl) },
           { id: "realized", label: "Realized", render: row => amount(row.realizedPnl) },
@@ -167,7 +168,7 @@ function Activity({ result, symbol, fillId, update }: {
     </section>
     <section className="panel-surface space-y-3 p-4">
       <div className="flex items-center justify-between"><h2 aria-live="polite">{symbol ?? "All symbols"} · Positions and fills</h2>
-        {symbol && <button onClick={() => choose(null)}>Clear symbol</button>}</div>
+        {symbol && <Button variant="outline" size="sm" onClick={() => choose(null)}>Clear symbol</Button>}</div>
       {symbol && <p>Matched by symbol within this run. Account and security records remain separate.</p>}
       {result.portfolio && <p>Portfolio as of {timestamp(result.portfolio.asOf)}</p>}
       {positions?.length ? positions.map((p,i) => <div key={i}>{p.symbol} · {p.accountScopeDisplayName ?? p.accountScopeId ?? "Account unavailable"} · Qty {amount(p.quantity)} · Average cost {amount(p.averageCostBasis)} · Unrealized {amount(p.unrealizedPnl)}<MarkFreshnessCell mark={presentMarkFreshness(p.markFreshness)} /></div>)
@@ -178,7 +179,7 @@ function Activity({ result, symbol, fillId, update }: {
       {matches.length ? <><DenseDataTable rows={matches.slice(current * 20, current * 20 + 20)}
         getRowId={f => f.fillId} selectedRowId={fillId} ariaLabel="Execution fills" emptyText="No matching fills."
         columns={[
-          { id: "time", label: "Filled at", render: f => <button aria-label={"Inspect fill " + f.fillId} onClick={() => update({fillId: f.fillId})}>{timestamp(f.filledAt)}</button> },
+          { id: "time", label: "Filled at", render: f => <Button variant="outline" size="sm" aria-label={"Inspect fill " + f.fillId} onClick={() => update({fillId: f.fillId})}>{timestamp(f.filledAt)}</Button> },
           { id: "symbol", label: "Symbol", render: f => f.symbol },
           { id: "quantity", label: "Quantity", render: f => amount(f.filledQuantity) },
           { id: "price", label: "Price", render: f => amount(f.fillPrice) },

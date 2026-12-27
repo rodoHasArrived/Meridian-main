@@ -1,4 +1,4 @@
-import { formatNumber } from "@/lib/format";
+import { formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import { getRunHistory } from "@/lib/api";
 import type { StrategyRunRecord, StrategyRunSummary, StrategyWorkspaceResponse } from "@/types";
@@ -7,11 +7,11 @@ function runRow(row: StrategyRunSummary): StrategyRunRecord {
   return {
     id: row.runId, strategyName: row.strategyName, engine: row.engine,
     mode: row.mode.toLowerCase() as StrategyRunRecord["mode"], status: row.status,
-    dataset: row.datasetReference ?? row.feedReference ?? "Unavailable",
+    dataset: row.datasetReference ?? row.feedReference ?? VALUE_STATE_LABELS.unavailable,
     window: [row.startedAt, row.completedAt].filter(Boolean).join(" – "),
-    pnl: formatNumber(row.netPnl, { maximumFractionDigits: 8, fallback: "Unavailable" }),
+    pnl: formatNumber(row.netPnl, { maximumFractionDigits: 8 }),
     netPnlValue: row.netPnlValue, totalReturnValue: row.totalReturnValue, reproducibility: row.reproducibility,
-    sharpeMethodology: row.sharpeMethodology, sharpe: row.sharpeRatio == null ? "Unavailable" : String(row.sharpeRatio), lastUpdated: row.lastUpdatedAt,
+    sharpeMethodology: row.sharpeMethodology, sharpe: row.sharpeRatio == null ? VALUE_STATE_LABELS.unavailable : String(row.sharpeRatio), lastUpdated: row.lastUpdatedAt,
     notes: row.portfolioId ?? "", netPnl: row.netPnl, totalReturn: row.totalReturn, finalEquity: row.finalEquity
   };
 }

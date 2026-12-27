@@ -503,7 +503,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
   // Keep this after every hook call: an early return before the useMemo columns would
   // change the hook order when the strategy slice arrives and crash the mounted screen.
   if (!data && history.failed) {
-    return <p role="alert">Run history unavailable. <button onClick={history.retry}>Retry history</button></p>;
+    return <p role="alert">Run history unavailable. <Button variant="outline" size="sm" onClick={history.retry}>Retry history</Button></p>;
   }
   if (!data) {
     return (
@@ -553,7 +553,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
       </KpiProvider>
       {showLab && vm.plotTool.analyticsEvidenceStatus === "Illustrative" ? <p role="status" className="border-l-2 border-warning px-3 py-2 text-xs">Development example · Simulated observations</p> : null}
 
-      {history.failed && <p role="status">Run history unavailable. Showing loaded results. <button onClick={history.retry}>Retry history</button></p>}
+      {history.failed && <p role="status">Run history unavailable. Showing loaded results. <Button variant="outline" size="sm" onClick={history.retry}>Retry history</Button></p>}
       {routeView === "overview" ? <StrategyOverviewHub vm={vm} /> : null}
 
       {showLab ? <StrategyPaperReplay /> : null}

@@ -113,7 +113,7 @@ import { LIVE_GOVERNED_APPROVAL_SERVICES, useGovernedApprovalsViewModel } from "
 import type { ExecutionAuditEntry, ExecutionControlSnapshot, MetricFreshness, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, PromotionRecord, TradingOperatorReadiness, TradingWorkspaceResponse } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { applyCrossScreenCounts, selectCrossScreenCounts } from "@/lib/cross-screen-counts";
-import { isUnavailableLabel, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatTimestamp, isUnavailableLabel, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { hasTradingOrders } from "@/lib/trading-book-availability";
 import type { WorkspaceReadStatus } from "@/hooks/use-workstation-data";
 import { matchesTradingAccount, tradingObservation, TradingReadPanel } from "./trading-screen.read-state";
@@ -1568,12 +1568,12 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
             {showRecord ? record ? (
               <section className="space-y-3 break-words" aria-label="Promotion evidence">
                 <h3>{record.strategyName} · {record.decision ?? "Decision unavailable"}</h3>
-                <p>Promotion {record.promotionId} · {record.promotedAt}</p>
-                <p>Source · {record.sourceRunType} · {record.sourceRunId ?? "Unavailable"}</p>
-                <p>Target · {record.targetRunType} · {record.targetRunId ?? "Unavailable"}</p>
-                <p>Approved by {record.approvedBy ?? "Unavailable"} · {record.approvalReason}</p>
-                <p>Audit · {record.auditReference ?? "Unavailable"}</p>
-                <p>Evidence · {record.evidenceReferences?.join(", ") || "Unavailable"}</p>
+                <p>Promotion {record.promotionId} · {formatTimestamp(record.promotedAt, { precision: "second" })}</p>
+                <p>Source · {record.sourceRunType} · {record.sourceRunId ?? VALUE_STATE_LABELS.unavailable}</p>
+                <p>Target · {record.targetRunType} · {record.targetRunId ?? VALUE_STATE_LABELS.unavailable}</p>
+                <p>Approved by {record.approvedBy ?? VALUE_STATE_LABELS.unavailable} · {record.approvalReason}</p>
+                <p>Audit · {record.auditReference ?? VALUE_STATE_LABELS.unavailable}</p>
+                <p>Evidence · {record.evidenceReferences?.join(", ") || VALUE_STATE_LABELS.unavailable}</p>
                 {record.sourceRunId && <Link className="text-primary underline" to={investigationPath(record.sourceRunId, search)}>Investigate source result</Link>}
               </section>
             ) : <p role="status">{promotionGate.historyState === "loading" ? "Loading promotion…" :
