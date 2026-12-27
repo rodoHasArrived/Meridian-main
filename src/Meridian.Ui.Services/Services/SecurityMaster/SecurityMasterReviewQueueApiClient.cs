@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Ui.Services.Services.SecurityMaster;
@@ -31,6 +32,9 @@ public interface ISecurityMasterReviewQueueApiClient
 
     /// <summary>Reconciles open cases with the current conflicts, ambiguities and violations.</summary>
     Task<ApiResponse<SecurityMasterExceptionSyncResultDto>> SyncExceptionCasesAsync(CancellationToken ct = default);
+
+    /// <summary>Scans every active security against the data-quality rules now and retains the report.</summary>
+    Task<ApiResponse<SecurityMasterQualityReportDto>> RunQualityScanAsync(CancellationToken ct = default);
 
     /// <summary>Assigns an open case. 204 on success; 409 when the case is no longer open.</summary>
     Task<ApiResponse<SecurityMasterQueueAck>> AssignExceptionCaseAsync(Guid caseId, string assignee, CancellationToken ct = default);
@@ -112,6 +116,15 @@ public sealed class SecurityMasterReviewQueueApiClient(ApiClientService apiClien
             UiApiRoutes.SecurityMasterExceptionCasesSync, body: null, ct).ConfigureAwait(false);
         return response.Success && response.Data is null
             ? ApiResponse<SecurityMasterExceptionSyncResultDto>.Fail("The server returned an empty sync response.", 502)
+            : response;
+    }
+
+    public async Task<ApiResponse<SecurityMasterQualityReportDto>> RunQualityScanAsync(CancellationToken ct = default)
+    {
+        var response = await _apiClient.PostWithResponseAsync<SecurityMasterQualityReportDto>(
+            UiApiRoutes.SecurityMasterQualityReportRun, body: null, ct).ConfigureAwait(false);
+        return response.Success && response.Data is null
+            ? ApiResponse<SecurityMasterQualityReportDto>.Fail("The server returned an empty quality report.", 502)
             : response;
     }
 

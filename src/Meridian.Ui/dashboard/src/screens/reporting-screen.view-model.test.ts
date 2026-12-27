@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import {
+  buildPublicationReviewPanel,
   buildRestatementReviewPanel,
   deriveRestatementSeriesJobId,
   hasRetainedReportingAsOfDate,
@@ -12,7 +13,6 @@ import {
   presentReportingIdentifier,
   presentReportingRunStatusLabel,
   presentReportingStatusLabel,
-  resolveReportingRunSeverityStatus,
   resolveReportPackProfileKeyCommand,
   useReportingScreenViewModel,
   type ReportingRunStatusRow
@@ -315,7 +315,6 @@ describe("Reporting presentation labels", () => {
     expect(presentReportingAsOfDate("As-of date unavailable")).toBe("No as-of date retained");
     expect(hasRetainedReportingAsOfDate("As-of date unavailable")).toBe(false);
     expect(presentReportingRunStatusLabel("Published", "As-of date unavailable")).toBe("Period confirmation required");
-    expect(resolveReportingRunSeverityStatus("Published", "As-of date unavailable")).toBe("ReviewRequired");
     expect(presentReportingRunStatusLabel("Published", "2026-07-31")).toBe("Published");
   });
 });
@@ -1703,4 +1702,17 @@ describe("latestReleasedRunsPerSeries", () => {
 
     expect(result.map((entry) => entry.id).sort()).toEqual(["a-v2", "b-v1"]);
   });
+});
+
+it("preserves publication but withholds ambiguous evidence and marks incomplete coverage", () => {
+  const record = structuredClone(restatedReporting.workflowRecords![0]!);
+  record.state = "Published";
+  const links = record.publication!.evidenceLinks!;
+  links.push({ ...links[0]!, route: "/other" });
+  expect(buildPublicationReviewPanel([record])).toMatchObject({
+    statusLabel: "Published", evidenceCoverage: "Incomplete evidence · 0/1 retained lines linked",
+    lineProvenanceRows: [{ evidenceHref: null }]
+  });
+  record.lineProvenance = [];
+  expect(buildPublicationReviewPanel([record]).evidenceCoverage).toContain("Incomplete evidence");
 });

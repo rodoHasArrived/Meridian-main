@@ -13,11 +13,14 @@ import {
   describeReviewQueueFailure,
   getSignedInUsername,
   listSecurityMasterExceptionCases,
+  runSecurityMasterQualityScan,
   syncSecurityMasterExceptionCases,
   type SecurityMasterExceptionCaseQueueItem,
   type SecurityMasterExceptionCaseStatus,
-  type SecurityMasterExceptionSyncResult
+  type SecurityMasterExceptionSyncResult,
+  type SecurityMasterQualityScanSummary
 } from "@/lib/api/security-master-review-queues.api";
+import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
 import { findingPassportHref } from "./security-master-finding-links";
 
 /**
@@ -25,9 +28,11 @@ import { findingPassportHref } from "./security-master-finding-links";
  * data-quality violations with SLA due dates and assignment. Sync asks the server to reconcile open cases
  * with current conditions. The SLA verdict and age are the server's and are never recomputed here.
  */
-export interface SecurityMasterExceptionQueuePanelProps {
+export interface SecurityMasterExceptionQueuePanelProps extends SecurityMasterQueueOutstandingProps {
   load?: (status: SecurityMasterExceptionCaseStatus) => Promise<SecurityMasterExceptionCaseQueueItem[]>;
   sync?: () => Promise<SecurityMasterExceptionSyncResult>;
+  /** Runs the quality scan over every active security. */
+  scan?: () => Promise<SecurityMasterQualityScanSummary>;
   assign?: (caseId: string, assignee: string) => Promise<unknown>;
   onOpenSecurity?: (securityId: string) => void;
   /** Pre-fills the assignee. When omitted, the signed-in operator's username is loaded instead. */
@@ -48,10 +53,12 @@ const defaultLoad = (status: SecurityMasterExceptionCaseStatus) => listSecurityM
 export function SecurityMasterExceptionQueuePanel({
   load,
   sync,
+  scan,
   assign,
   onOpenSecurity,
   defaultAssignee,
-  loadSignedInUser
+  loadSignedInUser,
+  onOutstandingChange
 }: SecurityMasterExceptionQueuePanelProps) {
   const [filter, setFilter] = useState<SecurityMasterExceptionCaseStatus>("Open");
   const [state, setState] = useState<PanelState>({ status: "loading" });
@@ -82,20 +89,37 @@ export function SecurityMasterExceptionQueuePanel({
     setState({ status: "loading" });
     (load ?? defaultLoad)(filter)
       .then((rows) => {
-        if (!cancelled) setState({ status: "ready", rows });
+        if (cancelled) return;
+        setState({ status: "ready", rows });
+        if (filter === "Open") {
+          const breached = rows.filter((item) => item.slaBreached).length;
+          onOutstandingChange?.({ status: "ready", count: rows.length, detail: rows.length === 0 ? "No open cases." : `${breached} past SLA.` });
+        }
       })
       .catch((error: unknown) => {
-        if (!cancelled) setState({ status: "error", message: describeReviewQueueFailure(error, "view the Security Master exception queue") });
+        if (cancelled) return;
+        setState({ status: "error", message: describeReviewQueueFailure(error, "view the Security Master exception queue") });
+        if (filter === "Open") onOutstandingChange?.({ status: "unavailable" });
       });
     return () => {
       cancelled = true;
     };
-  }, [load, filter, reloadCount]);
+  }, [load, filter, onOutstandingChange, reloadCount]);
 
   const rows = state.status === "ready" ? state.rows : [];
   const selected = rows.find((item) => item.row.caseId === selectedCaseId) ?? null;
   const breached = rows.filter((item) => item.slaBreached).length;
   const canAssign = !busy && selected !== null && selected.row.status === "Open" && assignee.trim().length > 0;
+
+  const assignBlocker = busy
+    ? "Wait for the current action to finish."
+    : selected === null
+      ? "Select a case to assign."
+      : selected.row.status !== "Open"
+        ? "Only an open case can be assigned."
+        : assignee.trim().length === 0
+          ? "Enter who to assign the case to."
+          : undefined;
 
   const onSync = useCallback(async () => {
     setBusy(true);
@@ -111,6 +135,20 @@ export function SecurityMasterExceptionQueuePanel({
       setBusy(false);
     }
   }, [sync]);
+
+  const onScan = useCallback(async () => {
+    setBusy(true);
+    setNotice(null);
+    setActionError(null);
+    try {
+      const report = await (scan ?? runSecurityMasterQualityScan)();
+      setNotice(`Scan checked ${report.securitiesScanned} active securities and found ${report.violationCount} violation(s). Sync cases to update the queue.`);
+    } catch (error: unknown) {
+      setActionError(describeReviewQueueFailure(error, "run the Security Master quality scan"));
+    } finally {
+      setBusy(false);
+    }
+  }, [scan]);
 
   const onAssign = useCallback(async () => {
     if (!selected || selected.row.status !== "Open" || !assignee.trim()) return;
@@ -161,6 +199,15 @@ export function SecurityMasterExceptionQueuePanel({
             size="sm"
             variant="outline"
             disabled={busy}
+            onClick={() => void onScan()}
+            title="Check every active security against the data-quality rules now."
+          >
+            Run quality scan
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
             onClick={() => void onSync()}
             title="Open, refresh and close cases to match current conflicts, ambiguities and violations."
           >
@@ -170,7 +217,7 @@ export function SecurityMasterExceptionQueuePanel({
             <Label htmlFor="sm-exception-assignee">Assign selected case to</Label>
             <Input id="sm-exception-assignee" value={assignee} onChange={(event) => setAssignee(event.target.value)} />
           </div>
-          <Button size="sm" disabled={!canAssign} onClick={() => void onAssign()}>
+          <Button size="sm" disabled={!canAssign} disabledReason={assignBlocker} onClick={() => void onAssign()}>
             Assign
           </Button>
         </div>

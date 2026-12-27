@@ -1,0 +1,87 @@
+<Page x:Class="Meridian.Wpf.Views.InvestigationsPage"
+      FontFamily="{DynamicResource MeridianBodyFontFamily}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:workstation="clr-namespace:Meridian.Wpf.Workstation.Controls"
+      Background="{DynamicResource ShellWindowBackgroundBrush}"
+      Loaded="OnPageLoaded"
+      AutomationProperties.Name="Investigations">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,16,24,32">
+        <Grid MaxWidth="1260">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                <TextBlock Text="Investigations"
+                           Style="{StaticResource CardHeaderStyle}"
+                           Margin="0,0,0,4" />
+                <TextBlock Text="Questions you are working on and the pages you gathered to answer them, kept on this host by the browser workstation. Read-only here: start and edit investigations in the browser workstation. A page opens there and shows the record as it is now."
+                           Style="{StaticResource CardDescriptionStyle}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding StatusText}"
+                           Margin="0,8,0,0"
+                           TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="InvestigationsStatus"
+                           AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+
+            <Border Grid.Row="1"
+                    Style="{StaticResource WorkstationFilterBarStyle}"
+                    Padding="12"
+                    Margin="0,0,0,14"
+                    AutomationProperties.AutomationId="InvestigationsFilterBar">
+                <WrapPanel>
+                    <StackPanel Width="420" Margin="0,0,16,0">
+                        <TextBlock Text="Investigation" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding Investigations}"
+                                  SelectedItem="{Binding SelectedInvestigation, Mode=TwoWay}"
+                                  DisplayMemberPath="Question"
+                                  AutomationProperties.Name="Investigation"
+                                  AutomationProperties.AutomationId="InvestigationsSelector" />
+                    </StackPanel>
+                    <Button Content="Refresh"
+                            Command="{Binding RefreshCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,8,0"
+                            AutomationProperties.AutomationId="InvestigationsRefreshButton" />
+                    <Button Content="Open selected page in browser"
+                            Command="{Binding OpenPageCommand}"
+                            CommandParameter="{Binding ElementName=PagesGrid, Path=SelectedItem}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            VerticalAlignment="Bottom"
+                            AutomationProperties.AutomationId="InvestigationsOpenPageButton" />
+                </WrapPanel>
+            </Border>
+
+            <TextBlock Grid.Row="2"
+                       Margin="0,0,0,12"
+                       Text="{Binding SummaryText}"
+                       Style="{StaticResource CardDescriptionStyle}"
+                       TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="InvestigationsSummary"
+                       AutomationProperties.LiveSetting="Polite" />
+
+            <workstation:DenseDataGridControl x:Name="PagesGrid"
+                                              Grid.Row="3"
+                                              Table="{Binding Table}"
+                                              Height="380"
+                                              GridAutomationId="InvestigationsPagesGrid"
+                                              EmptyAutomationId="InvestigationsEmptyState"
+                                              AutomationProperties.Name="Investigation pages table" />
+
+            <StackPanel Grid.Row="4" Margin="0,12,0,0">
+                <TextBlock Text="Your notes (not a record)" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,4" />
+                <TextBlock Text="{Binding Notes}"
+                           TextWrapping="Wrap"
+                           AutomationProperties.Name="Investigation notes"
+                           AutomationProperties.AutomationId="InvestigationsNotes" />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

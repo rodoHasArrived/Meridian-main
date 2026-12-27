@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ReviewFacts } from "@/components/meridian/review-facts";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { describeApiError } from "@/lib/api-errors";
@@ -39,6 +40,10 @@ import { secureReportingArtifactDownloadPath } from "@/lib/reporting-governance-
 import { ApprovedReviewEvidencePanel, ReportReviewPanel } from "@/screens/report-review-panel";
 import { ReportRunReleaseReview, type ReportRunReleaseResult } from "@/screens/report-run-release-review";
 import { describeApprovedMateriality, type ReportRunReview } from "@/lib/report-run-review-api";
+import { FinancialMovementPanel } from "@/screens/reporting-financial-movement";
+import { FinancialImpactRegisterPanel } from "@/screens/reporting-financial-register";
+import { FinancialTracePanel } from "@/screens/reporting-financial-trace";
+import { EvidenceDisclosure } from "@/screens/reporting-financial-evidence";
 import { ReportingIncomeComparisonPanel } from "@/screens/reporting-income-comparison";
 import { ReportingRetainedAmountsPanel } from "@/screens/reporting-retained-amounts";
 import { projectParameterEntries } from "@/screens/report-run-governance-parameters";
@@ -168,7 +173,10 @@ export function ReportRunGovernanceScreen() {
     }));
 
     const options = { signal: controller.signal };
-    const runPromise = getGovernedReportingRun(runId, options);
+    const runPromise = getGovernedReportingRun(runId, options).then(result => {
+      if (result.runId !== runId) throw new Error("The returned report does not match the requested run.");
+      return result;
+    });
     Promise.allSettled([
       runPromise,
       runPromise.then((governedRun) => getGovernedReportingSeriesHistory(governedRun.seriesId, options)),
@@ -218,8 +226,11 @@ export function ReportRunGovernanceScreen() {
 
   useEffect(() => () => mutationControllerRef.current?.abort(), []);
 
-  const [review, setReview] = useState<ReportRunReview | null>(null);
-  const run = loadState.run;
+  const [loadedReview, setReview] = useState<ReportRunReview | null>(null);
+  const run = loadState.run?.runId === runId ? loadState.run : null;
+  const review = run && loadedReview?.runId === run.runId && loadedReview.version === run.version
+    && loadedReview.periodId === run.scope.periodId && loadedReview.snapshotHash === run.snapshot.snapshotHash
+    ? loadedReview : null;
   const releaseArtifacts = run?.release?.artifacts ?? [];
   const clientPackageArtifactGate = resolveClientPackageArtifactGate(run);
   const effectiveArtifactIds = enforceClientPackageArtifactSelection(
@@ -294,7 +305,7 @@ export function ReportRunGovernanceScreen() {
   };
 
   const onApprove = () => {
-    if (!run || !approveDecision.allowed || !approvalNote.trim() || review?.runId !== run.runId || review.version !== run.version) return;
+    if (!run || !approveDecision.allowed || !approvalNote.trim() || !review) return;
     void runMutation(
       "Approve report run",
       (signal) => approveGovernedReportingRun(run.runId, run.version, approvalNote.trim(), { signal }, review.reviewId),
@@ -506,6 +517,12 @@ export function ReportRunGovernanceScreen() {
           })}
         </ol>
 
+        <ReviewFacts lifecycle={run.governanceState === "InReview" ? "In review" : run.governanceState}
+          freshness={`Snapshot captured ${formatTimestamp(run.snapshot.capturedAtUtc)}`}
+          completeness={!run.snapshot.sourceCheckpointHash || !run.readiness?.isReady ||
+            (run.governanceState === "Released" && !run.release?.evidenceIds.length)
+            ? "Supporting evidence incomplete or unverified" : "Readiness checks passed"}
+          source={`${run.scope.fundId ?? run.scope.companyId ?? run.scope.organizationId} · ${run.scope.bookId} · ${run.scope.periodId}`} />
         <p className="text-sm">{stageGuidance(run.governanceState)}</p>
         <WorkflowJumps label="Run lifecycle sections" destinations={{
           "run-review": "Review evidence", "run-decisions": "Approval and release", "run-certification": "Certification",
@@ -546,13 +563,14 @@ export function ReportRunGovernanceScreen() {
       ) : null}
 
       <div id="run-review" tabIndex={-1}>
-        <ReportReviewPanel key={`review:${run.runId}`} runId={run.runId} version={run.version} onReview={setReview} />
+        <ReportReviewPanel key={JSON.stringify([run.runId, run.version, run.snapshot.snapshotHash, run.scope.periodId])}
+          periodId={run.scope.periodId} snapshotHash={run.snapshot.snapshotHash} runId={run.runId} version={run.version} onReview={setReview} />
       </div>
 
       <div id="run-decisions" tabIndex={-1}>
         <LifecyclePanel
           run={run}
-          review={review?.runId === run.runId && review.version === run.version ? review : null}
+          review={review}
           approvalNote={approvalNote}
           onApprovalNoteChange={setApprovalNote}
           decisions={{ validateDecision, submitDecision, approveDecision, releaseDecision }}
@@ -568,7 +586,7 @@ export function ReportRunGovernanceScreen() {
         reviewedVersion={releaseReviewVersion}
         onClose={() => setReleaseReviewVersion(null)}
         decision={releaseDecision}
-        review={review?.runId === run.runId && review.version === run.version ? review : null}
+        review={review}
         grantCount={loadState.grants.phase === "ready" ? loadState.grants.data.length : null}
         refreshing={loadState.phase === "loading"}
         release={(expectedVersion, signal) => releaseGovernedReportingRun(run.runId, expectedVersion, { signal })}
@@ -604,6 +622,14 @@ export function ReportRunGovernanceScreen() {
       <div id="run-audit" tabIndex={-1}>
         <AuditPanel run={run} />
       </div>
+
+      {run.templateId === "financial-statement-control-pack" ? (
+        <FinancialMovementPanel key={`movements:${run.runId}:${run.snapshot.snapshotHash}`} runId={run.runId} />
+      ) : null}
+      <EvidenceDisclosure key={`trace:${run.runId}:${run.snapshot.snapshotHash}`} label="Trace a financial source across reporting periods">
+        <FinancialTracePanel runId={run.runId} />
+      </EvidenceDisclosure>
+      <FinancialImpactRegisterPanel key={`impacts:${run.runId}:${run.snapshot.snapshotHash}:${run.version}`} run={run} />
 
       <ReportingIncomeComparisonPanel key={`income-comparison:${run.runId}`} currentRunId={run.runId} />
 
@@ -826,7 +852,8 @@ function ApprovalReviewBinding({ run }: { run: GovernedReportingRun }) {
         {open ? "Hide approved review evidence" : "Open approved review evidence"}
       </Button>
     </div>
-    {open ? <ApprovedReviewEvidencePanel runId={run.runId} evidence={evidence} /> : null}
+    {open ? <ApprovedReviewEvidencePanel key={evidence.reviewId} snapshotHash={run.snapshot.snapshotHash}
+      periodId={run.scope.periodId} runId={run.runId} evidence={evidence} /> : null}
   </div>;
 }
 

@@ -91,3 +91,6 @@ export const SAVED_SCANS_NOTE =
 
 export const SAVED_SCAN_FIRST_RUN =
   "There is no earlier run to compare with, so every signal below counts as new.";
+
+export const OFFLINE_DRAFTS_NOTICE =
+  "Changes are kept on this browser as you make them; edits to the JSON text are kept once you apply them. Checking, saving and backtesting need the host. When it returns your drafts sync, but none is saved over a definition until you choose Save.";

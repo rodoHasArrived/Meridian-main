@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Meridian.Application.Monitoring;
 using Meridian.Contracts.Workstation;
 using Prometheus;
 
@@ -47,14 +48,34 @@ public sealed class ThreeWayReconciliationMetrics(TimeProvider? timeProvider = n
         Runs.WithLabels(result.Status).Inc();
         foreach (var check in result.Checks)
             Checks.WithLabels(check.Classification ?? check.Measure, check.Status).Inc();
+        Publish(result, _time.GetUtcNow());
+    }
+
+    /// <summary>Whether this process has recorded or restored a run for the account.</summary>
+    public bool HasRun(Guid accountId) => _latest.ContainsKey(accountId);
+
+    /// <summary>
+    /// Republishes an account's latest retained run after a restart, so an open break stays alerted
+    /// instead of reading healthy until the next new run. It is not counted as another run.
+    /// </summary>
+    public void RestoreRun(ThreeWayReconciliationResultDto result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (!HasRun(result.Scope.FinancialAccountId))
+            Publish(result, result.RecordedAtUtc);
+    }
+
+    private void Publish(ThreeWayReconciliationResultDto result, DateTimeOffset recordedAt)
+    {
         var account = Label(result.Scope.FinancialAccountId);
         OpenBreaks.WithLabels(account).Set(result.Checks.Count(check => check.Status is "Break" or "Blocked"));
         LastCutoff.WithLabels(account).Set(result.CutoffUtc.ToUnixTimeSeconds());
         var severity = result.Checks.Any(check => check.Status == "Break"
                 && check.Classification == ThreeWayFillClassification.MissingFillInLedger) ? Unhealthy
             : result.Status == "Blocked" ? Degraded : Healthy;
-        _latest[result.Scope.FinancialAccountId] = (_time.GetUtcNow(), severity);
+        _latest[result.Scope.FinancialAccountId] = (recordedAt, severity);
         Health.WithLabels(account).Set(severity);
+        ReconciliationHealth.Report(result.Scope.FinancialAccountId, severity);
     }
 
     /// <summary>
@@ -67,7 +88,11 @@ public sealed class ThreeWayReconciliationMetrics(TimeProvider? timeProvider = n
         var known = _latest.TryGetValue(accountId, out var latest);
         var overdue = now - (known ? latest.RecordedAt : _startedAt) > MaximumRunAge;
         var severity = known ? latest.Severity : Healthy;
-        Health.WithLabels(Label(accountId)).Set(overdue ? Math.Max(Degraded, severity) : severity);
+        severity = overdue ? Math.Max(Degraded, severity) : severity;
+        Health.WithLabels(Label(accountId)).Set(severity);
+        // An account not compared yet is "not measured" in the in-app objective, never healthy.
+        if (known || overdue)
+            ReconciliationHealth.Report(accountId, severity);
     }
 
     /// <summary>The current health value for an account, for tests and diagnostics.</summary>

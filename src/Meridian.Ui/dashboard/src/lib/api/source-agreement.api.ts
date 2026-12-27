@@ -1,10 +1,10 @@
 /**
  * Client for `GET /api/quality/source-agreement/{symbol}`: what each streaming provider recorded
- * for one symbol on one UTC date and where simultaneous observations differed beyond tolerance.
+ * for one symbol on one UTC date and where compared observations differed beyond tolerance.
  */
 import { apiGetJson, type ApiRequestOptions } from "@/lib/api";
 import { qualitySourceAgreementEndpoint } from "@/lib/workstation-endpoints";
-import type { SourceAgreementEventType, SourceAgreementResponse, SourceAgreementStatus } from "@/types/source-agreement.types";
+import type { SourceAgreementEventType, SourceAgreementInputs, SourceAgreementResponse, SourceAgreementStatus } from "@/types/source-agreement.types";
 
 const STATUSES: readonly SourceAgreementStatus[] = ["no-observations", "single-source", "no-concurrent-observations", "within-tolerance", "disagreement-recorded"];
 
@@ -31,6 +31,10 @@ export async function getSourceAgreement(
     || response.disagreements.some(row => typeof row?.informational !== "boolean" || !row.provider1 || !row.provider2 || !row.field)
     || !Number.isFinite(Date.parse(response.comparedAt))) {
     throw new Error("The host returned incomplete comparison evidence.");
+  }
+  if (response.disagreements.some(row => row.inputs != null && (!validInputs(row.inputs)
+    || !validInstant(row.observedAt) || new Date(row.observedAt).toISOString().slice(0, 10) !== utcDate))) {
+    throw new Error("The host returned incomplete observation inputs.");
   }
   const alerts = response.disagreements.filter(row => !row.informational).length;
   if (alerts > response.alertingDisagreementCount || response.disagreements.length - alerts > response.informationalDifferenceCount
@@ -73,4 +77,16 @@ function validateHours(response: SourceAgreementResponse, requested?: number) {
     && bin.alertCount + bin.informationalCount > 0)) {
     throw new Error("Recorded differences are missing from the response.");
   }
+}
+
+function validInputs(pair: SourceAgreementInputs) {
+  const decimal = (value: string) => typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value);
+  return typeof pair.triggerProvider === "string" && pair.triggerProvider.trim().length > 0
+    && validInstant(pair.firstAt) && validInstant(pair.secondAt)
+    && [pair.firstValue, pair.secondValue, pair.absoluteDifference, pair.separationMilliseconds].every(decimal);
+}
+
+function validInstant(value: string) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d\d:\d\d)$/.test(value)
+    && Number.isFinite(Date.parse(value));
 }

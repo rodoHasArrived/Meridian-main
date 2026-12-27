@@ -82,6 +82,8 @@ public sealed partial class ExecutionWriteEndpointsTests
     [InlineData("\"type\":\"Market\",\"metadata\":{\"note\":\"a\",\"Note\":\"b\"}")]
     // A decision price is a strategy run's own evidence. A ticket may not choose its cost baseline.
     [InlineData("\"type\":\"Market\",\"decisionReference\":{\"price\":90,\"observedAt\":\"2026-11-10T15:00:00Z\",\"source\":\"strategy-event:trade\"}")]
+    // Nor may it claim that a strategy decided it.
+    [InlineData("\"type\":\"Market\",\"strategyDecision\":{\"decisionId\":\"sd1-a\",\"runId\":\"run-1\",\"activationId\":\"8c6b0029-9422-4961-ad61-a0ab6cbb242d\",\"sequence\":1,\"trigger\":\"trade\",\"triggeredAt\":\"2026-11-10T15:00:00Z\"}")]
     [InlineData("\"type\":\"Market\"", "0")]
     [InlineData("\"type\":\"Market\"", "-1")]
     [InlineData("\"type\":\"Market\"", "\"NaN\"")]

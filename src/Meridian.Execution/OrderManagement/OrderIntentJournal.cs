@@ -68,6 +68,12 @@ internal sealed class OrderIntentJournal(IOperationalCaseHistoryStore history)
         };
         if (intent.StrategyAuthority?.StrategyArtifactId is { } artifactId)
             data["strategyArtifactId"] = artifactId;
+        if (intent.StrategyAuthority is not null && intent.Terms.StrategyDecision is { } decision)
+        {
+            data["decisionId"] = decision.DecisionId;
+            if (decision.Data is { } observed)
+                data["decisionDataSha256"] = observed.ContentSha256;
+        }
 
         try
         {

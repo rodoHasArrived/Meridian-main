@@ -122,7 +122,7 @@ function SummaryCards({ data, loading }: { data: MarginControlCenter | null; loa
         <Card key={label}>
           <CardContent className="p-4">
             <p className={cn("text-xs font-medium text-muted-foreground", usesTrackedCaps(label) && "uppercase tracking-wide")}>{label}</p>
-            <p className="mt-2 font-mono text-xl font-semibold tabular-nums">{loading || (value == null && data != null && label === "Ready to certify") ? VALUE_STATE_LABELS.unavailable : value ?? 0}</p>
+            <p className="mt-2 font-mono text-xl font-semibold tabular-nums">{formatNumber(loading ? null : value)}</p>
           </CardContent>
         </Card>
       ))}

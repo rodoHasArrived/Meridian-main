@@ -31,6 +31,7 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -851,6 +852,54 @@ public sealed partial class WorkstationEndpointsTests
         summary.BreakCountAlertThreshold.Should().BeGreaterThan(0);
         summary.RootCauses.Sum(row => row.CaseCount).Should().Be(summary.TotalBreakCount,
             "every case is counted under its root cause or Unassigned");
+    }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_ReconciliationCalibrationSummary_MeasuresAutoMatchFromStatementRunOutcomes()
+    {
+        // reconciliation-011: 10 statement rows, 8 accepted by the matcher. Resolving the two breaks by hand
+        // must not raise the automatic rate.
+        var statements = Substitute.For<IReconciliationApiService>();
+        statements.MeasureAutoMatchAsync(Arg.Any<ReconciliationBreakQueueScope>(), Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(new ReconciliationAutoMatchMeasureDto(RunCount: 1, StatementItemCount: 10, AutoMatchedItemCount: 8));
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterRunReadServices(services);
+            services.AddSingleton<IReconciliationRunRepository, InMemoryReconciliationRunRepository>();
+            services.AddSingleton<ReconciliationProjectionService>();
+            services.AddSingleton<IReconciliationRunService, ReconciliationRunService>();
+            services.RemoveAll<IReconciliationApiService>();
+            services.AddSingleton(statements);
+        });
+
+        var summary = await app.GetTestClient().GetFromJsonAsync<ReconciliationCalibrationSummaryDto>(
+            UiApiRoutes.ReconciliationCalibrationSummary + "?fundProfileId=fund-alpha", ServerJsonOptions);
+
+        summary!.AutoMatchRateMeasured.Should().BeTrue();
+        summary.AutoMatchRate.Should().Be(0.80m);
+        summary.AutoMatch.Should().Be(new ReconciliationAutoMatchMeasureDto(1, 10, 8));
+        summary.AutoMatchRateAlertTriggered.Should().BeTrue("0.80 is below the 0.85 threshold");
+        await statements.Received().MeasureAutoMatchAsync(Arg.Any<ReconciliationBreakQueueScope>(), "fund-alpha",
+            Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_ReconciliationCalibrationSummary_WithoutStatementRuns_ReportsAutoMatchAsUnmeasured()
+    {
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterRunReadServices(services);
+            services.AddSingleton<IReconciliationRunRepository, InMemoryReconciliationRunRepository>();
+            services.AddSingleton<ReconciliationProjectionService>();
+            services.AddSingleton<IReconciliationRunService, ReconciliationRunService>();
+        });
+
+        var summary = await app.GetTestClient().GetFromJsonAsync<ReconciliationCalibrationSummaryDto>(
+            UiApiRoutes.ReconciliationCalibrationSummary, ServerJsonOptions);
+
+        summary!.AutoMatchRateMeasured.Should().BeFalse("no statement run has rows to measure");
+        summary.AutoMatchRate.Should().Be(0m);
+        summary.AutoMatchRateAlertTriggered.Should().BeFalse("an unmeasured rate raises no alert");
     }
 
     [Fact]

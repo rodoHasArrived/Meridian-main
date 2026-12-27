@@ -89,13 +89,24 @@ public sealed class ServiceObjectiveMonitorTests
     [Theory]
     [InlineData("SLO-ST-001", 1, "Critical")]
     [InlineData("SLO-PC-001", 1, "Warning")]
-    public void ReadingAtTheCriticalValue_IsAViolation(string id, double value, string severity)
+    [InlineData("SLO-RC-001", 2, "Critical", 5)]
+    public void ReadingAtTheCriticalValue_IsAViolation(string id, double value, string severity, int heldMinutes = 2)
     {
         _reader.Set(id, value);
         _monitor.Evaluate();
-        Advance(minutes: 2);
+        Advance(minutes: heldMinutes);
 
         _dispatcher.GetRecentAlerts().Should().ContainSingle().Which.Severity.ToString().Should().Be(severity);
+    }
+
+    [Fact]
+    public void Reconciliation_IsNotMeasuredUntilARunAndThenReportsTheWorstAccount()
+    {
+        ReconciliationHealth.Read(null).NotMeasuredReason.Should().Contain("No three-way reconciliation");
+
+        ReconciliationHealth.Report(Guid.NewGuid(), 2);
+        ReconciliationHealth.Report(Guid.NewGuid(), 0);
+        ReconciliationHealth.Worst.Should().Be(2);
     }
 
     [Fact]

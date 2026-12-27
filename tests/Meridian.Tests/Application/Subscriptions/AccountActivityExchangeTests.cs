@@ -667,12 +667,16 @@ public sealed class AccountActivityExchangeTests : IDisposable
 
     private static MemoryStream Bytes(string csv) => new(Encoding.UTF8.GetBytes(csv));
 
-    private AccountActivityExchangeService Services(out HoldingsMigrationService holdings)
+    private AccountActivityExchangeService Services(out HoldingsMigrationService holdings) => CreateService(_root, out holdings);
+
+    internal static AccountActivityExchangeService CreateService(string root) => CreateService(root, out _);
+
+    private static AccountActivityExchangeService CreateService(string root, out HoldingsMigrationService holdings)
     {
-        Directory.CreateDirectory(_root);
-        var path = Path.Combine(_root, "appsettings.json");
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "appsettings.json");
         if (!System.IO.File.Exists(path))
-            System.IO.File.WriteAllText(path, JsonSerializer.Serialize(new AppConfig(DataRoot: Path.Combine(_root, "data"))));
+            System.IO.File.WriteAllText(path, JsonSerializer.Serialize(new AppConfig(DataRoot: Path.Combine(root, "data"))));
         var config = new ConfigStore(path);
         var watchlists = new WatchlistService(config);
         using var offline = new HttpClient(new OfflineHandler());

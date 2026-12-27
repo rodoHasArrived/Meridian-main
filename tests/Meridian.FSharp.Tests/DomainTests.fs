@@ -2496,7 +2496,7 @@ let ``Reclassification proposal blocks a bond that declares schedule conventions
         "structured_credit_tranche_required"
         "structured_credit_collateral_type_required" ]
     (proposal.Blockers |> List.find (fun blocker -> blocker.Code = "structured_credit_schedule_conventions_unwritable")).Message
-    |> should equal "The bond declares scheduleConventions, but the StructuredCredit schema has no top-level issueDate or paymentFrequency; repair the declared schedule before reclassification."
+    |> should equal "The bond declares scheduleConventions, which reclassification does not carry; repair the declared schedule before reclassification."
     proposal.ProposedTerms |> should equal None
     // The draft still reports what the bond carries.
     proposal.Draft.Kind |> should equal (Some StructuredCreditKind.AgencyMbs)
@@ -2856,7 +2856,7 @@ let ``Reclassification proposal retains the conventions blocker after call and p
         "structured_credit_tranche_required"
         "structured_credit_collateral_type_required" ]
     messageOf "structured_credit_schedule_conventions_unwritable" both
-    |> should equal "The bond declares scheduleConventions, but the StructuredCredit schema has no top-level issueDate or paymentFrequency; repair the declared schedule before reclassification."
+    |> should equal "The bond declares scheduleConventions, which reclassification does not carry; repair the declared schedule before reclassification."
     blockerCodes both |> List.contains "structured_credit_call_put_schedules_unwritable" |> should equal false
     both.ProposedTerms |> should equal None
 

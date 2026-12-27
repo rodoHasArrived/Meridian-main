@@ -6,6 +6,7 @@ const repositoryRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const generators = [
   "build/scripts/generate-ui-api-routes-ts.py",
   "build/scripts/generate-workspace-catalog-ts.py",
+  "build/scripts/generate-panel-workspace-catalog-ts.py",
 ];
 
 export function generateContracts({

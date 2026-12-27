@@ -43,6 +43,7 @@ class RegenCommandTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(len(commands), 1)
         self.assertIn("--docs-only", commands[0])
+        self.assertIn("--keep-unexpected", commands[0], "a local run must never undo the developer's own edits")
 
     def test_conflicts_refuse_generation_before_writing(self):
         args = buildctl.build_parser().parse_args(["regen", "--fix"])

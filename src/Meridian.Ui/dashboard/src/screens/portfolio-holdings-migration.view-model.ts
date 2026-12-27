@@ -8,6 +8,8 @@ import { formatAmountWithCode, formatCount, formatNumber, formatQuantity, format
 import {
   CANONICAL_HOLDINGS_PROFILE_ID,
   HOLDINGS_MIGRATION_MAX_SOURCE_BYTES,
+  type ExchangeIdentityBasis,
+  type ExchangeIdentityLine,
   type HoldingsDiagnostic,
   type HoldingsMigrationAcceptRequest,
   type HoldingsMigrationProfileRecord,
@@ -427,6 +429,7 @@ export interface HoldingsQuantityBreakRow {
   sourceLabel: string;
   destinationLabel: string;
   differenceLabel: string;
+  note: string;
 }
 
 export interface HoldingsMonetaryBreakRow {
@@ -451,6 +454,45 @@ export interface HoldingsReconciliationView {
   quantityBreaks: HoldingsQuantityBreakRow[];
   monetaryBreaks: HoldingsMonetaryBreakRow[];
   notes: string[];
+  identities: ExchangeIdentityRow[];
+}
+
+/** The operator's choices for matching instruments between files, in order of how much they assume. */
+export const IDENTITY_BASIS_LABELS: Record<ExchangeIdentityBasis, string> = {
+  SourceIdentifiers: "The same identifier in both files",
+  SecurityMasterAsOf: "Security Master, on each date",
+  SecurityMasterAsOfOrCurrent: "Security Master, or today's record if none"
+};
+
+const IDENTITY_STATUS = {
+  Resolved: { label: "Matched on the date", severity: "ready" },
+  AssumedFromCurrentRecord: { label: "Assumed from today's record", severity: "action" },
+  Ambiguous: { label: "Several securities claim it", severity: "action" },
+  NotFound: { label: "Not in the Security Master", severity: "action" },
+  Unsupported: { label: "Type cannot be matched", severity: "info" }
+} as const;
+
+export interface ExchangeIdentityRow {
+  id: string;
+  identifierLabel: string;
+  datesLabel: string;
+  securityLabel: string;
+  status: (typeof IDENTITY_STATUS)[ExchangeIdentityLine["status"]];
+}
+
+export function buildIdentityRows(identities: readonly ExchangeIdentityLine[]): ExchangeIdentityRow[] {
+  return identities.map((line) => ({
+    id: `${line.identifierType}:${line.identifier}:${line.status}:${line.securityId ?? ""}`,
+    identifierLabel: `${line.identifierType} ${line.identifier}`,
+    datesLabel: line.firstDate === line.lastDate ? formatAsOfDate(line.firstDate) : `${formatAsOfDate(line.firstDate)} to ${formatAsOfDate(line.lastDate)}`,
+    securityLabel: line.securityId ?? (line.candidateSecurityIds.length > 0 ? line.candidateSecurityIds.join(", ") : VALUE_STATE_LABELS.notApplicable),
+    status: IDENTITY_STATUS[line.status]
+  }));
+}
+
+/** A line's own identifiers when the server matched several to one security; otherwise its key. */
+export function instrumentLineLabel(line: { instrumentKey: string; sourceKeys?: string[] }): string {
+  return line.sourceKeys?.length ? line.sourceKeys.join(", ") : line.instrumentKey;
 }
 
 const RECONCILIATION_STATUS_LABELS: Record<HoldingsReconciliationReport["status"], string> = {
@@ -472,7 +514,8 @@ export function buildReconciliationView(report: HoldingsReconciliationReport): H
     matchedInstrumentsLabel: formatCount(report.matchedInstruments),
     quantityBreaks: report.quantityBreaks.map((b) => ({
       id: b.instrumentKey,
-      instrumentKey: b.instrumentKey,
+      instrumentKey: instrumentLineLabel(b),
+      note: b.note ?? "",
       sourceLabel: quantity(b.sourceQuantity),
       destinationLabel: quantity(b.destinationQuantity),
       differenceLabel: b.difference === null ? "Not computed" : formatQuantity(b.difference, { maxDecimals: 8, signed: true })
@@ -486,6 +529,7 @@ export function buildReconciliationView(report: HoldingsReconciliationReport): H
       differenceLabel: b.difference === null ? "Not computed" : formatAmountWithCode(b.difference, b.currency, { maximumFractionDigits: 6, signed: true }),
       note: b.note
     })),
-    notes: report.notes
+    notes: report.notes,
+    identities: buildIdentityRows(report.identities)
   };
 }

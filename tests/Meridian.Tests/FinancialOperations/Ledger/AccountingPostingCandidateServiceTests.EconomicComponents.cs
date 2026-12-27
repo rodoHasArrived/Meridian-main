@@ -645,6 +645,12 @@ public sealed partial class AccountingPostingCandidateServiceTests
         var config = new AccountingConfigurationService(
             new InMemoryAccountingConfigurationStore(),
             new InMemoryAccountingActionAuditStore());
+        await SeedComponentConfigurationAsync(config, ledgerBookId);
+        return config;
+    }
+
+    private static async Task SeedComponentConfigurationAsync(AccountingConfigurationService config, Guid ledgerBookId)
+    {
         foreach (var (id, path, name, type) in new[]
                  {
                      ("cash", "assets/cash", "Operating Cash", "Asset"),
@@ -662,7 +668,6 @@ public sealed partial class AccountingPostingCandidateServiceTests
 
         await UpsertLoanPaymentRuleAsync(config, ledgerBookId);
         await UpsertBondPurchaseRuleAsync(config, ledgerBookId);
-        return config;
     }
 
     private static Task<AccountingConfigurationWorkspaceDto> UpsertLoanPaymentRuleAsync(

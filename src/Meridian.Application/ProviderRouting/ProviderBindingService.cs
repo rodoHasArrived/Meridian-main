@@ -68,6 +68,15 @@ public sealed class ProviderBindingService
                 }
             }
 
+            var existingIndex = bindings.FindIndex(b => string.Equals(b.BindingId, bindingId, StringComparison.OrdinalIgnoreCase));
+            var retained = existingIndex >= 0 ? bindings[existingIndex] : null;
+            // A client that does not know about accounts must not widen a binding it only reprioritizes. A
+            // binding moved to another connection starts without one: the name belonged to the old login.
+            var account = request.ExternalAccountId is null && retained is not null
+                && string.Equals(retained.ConnectionId, request.ConnectionId, StringComparison.OrdinalIgnoreCase)
+                    ? retained.ExternalAccountId
+                    : request.ExternalAccountId;
+
             var next = new ProviderBindingConfig(
                 BindingId: bindingId,
                 Capability: capability,
@@ -77,9 +86,21 @@ public sealed class ProviderBindingService
                 Enabled: request.Enabled,
                 FailoverConnectionIds: request.FailoverConnectionIds,
                 SafetyModeOverride: safetyOverride,
-                Notes: request.Notes);
+                Notes: request.Notes)
+            { ExternalAccountId = string.IsNullOrWhiteSpace(account) ? null : account.Trim() };
+            // Only a newly named account, or a new use of it, is refused. A retained one may since have been turned off, and the
+            // operator must still be able to disable or reprioritize that binding.
+            if (next.ExternalAccountId is not null
+                && (!string.IsNullOrWhiteSpace(request.ExternalAccountId) || retained?.Capability != next.Capability))
+            {
+                var owners = ProviderRoutingConfigExtensions.GetEffectiveConnections(cfg)
+                    .Where(connection => string.Equals(connection.ConnectionId, next.ConnectionId, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (owners is not [var owner])
+                    throw new ArgumentException($"Connection '{next.ConnectionId}' must exist once before a binding can name one of its accounts.", nameof(request));
+                if (ProviderBindingAccounts.RefusalFor(next, owner) is { } refusal)
+                    throw new ArgumentException(refusal, nameof(request));
+            }
 
-            var existingIndex = bindings.FindIndex(b => string.Equals(b.BindingId, bindingId, StringComparison.OrdinalIgnoreCase));
             if (existingIndex >= 0)
                 bindings[existingIndex] = next;
             else

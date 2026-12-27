@@ -1,6 +1,6 @@
 # Direct Lending: Loan Discount and Premium Accounting
 
-**Status:** Draft for owner review. Nothing in this document is implemented. Seven decisions are open; see [Open questions](#open-questions).
+**Status:** Draft for owner review. Phase 1 (accounts and journal mapping) and replay of the drawdown members are implemented; no command creates a discount or premium yet. Seven decisions are open; see [Open questions](#open-questions).
 **Owner:** Direct Lending + Ledger
 **Reviewed:** 2026-11-16
 **Registered in:** [`docs/engineering/blueprints/README.md`](README.md)
@@ -27,7 +27,22 @@ never does anything. This blueprint adds:
 There is no breaking change. Every contract change is an optional member, and the four existing
 ledger roles stay registered.
 
-## Current state (verified against `main` `0c8c5766e`)
+## Implemented so far
+
+- `DirectLendingJournalLines` maps origination and amortization the lender's way round. It reuses
+  `LoanDiscount`, already a credit-balance asset, instead of adding the `LoanUnamortizedDiscount` role
+  proposed below. The new roles are `LoanUnamortizedPremium` (1280), `LoanDiscountAccretionIncome`
+  (4160) and `LoanPremiumAmortizationExpense` (5130). A book with configured `LedgerAccountPaths` must
+  map the new account names before it can post them.
+- `DirectLendingEventRebuilder` replays `discountAmount` and `premiumAmount` on drawdowns, and already
+  replayed amortization.
+- `LoanLedgerReconciliation` compares both balances for loans that carry them.
+- `DirectLendingLedgerProperties` checks balance, carrying value, cash and replay over generated histories.
+
+Still open: the funding-price input (phase 2), scheduled amortization (phase 3) and release on
+prepayment, payoff or write-off (phase 4).
+
+## State before phase 1 (verified against `main` `0c8c5766e`)
 
 | Concern | Today | Evidence |
 |---|---|---|
@@ -347,16 +362,16 @@ same cases, so the two implementations cannot drift.
 
 ### Phase 1: accounts and journal mapping
 
-- [ ] Add the four roles and chart entries.
-- [ ] Rewrite the amortization case in `DirectLendingJournalLines.Events.cs`; add the drawdown and
-      release lines.
-- [ ] Rewrite the dispatcher test; add journal tests.
+- [x] Add the three new roles and chart entries; keep `LoanDiscount`.
+- [x] Rewrite the amortization case in `DirectLendingJournalLines.Events.cs`; add the drawdown lines.
+- [ ] Add the release lines (with phase 4).
+- [x] Rewrite the dispatcher test; add journal tests.
 
 ### Phase 2: origination
 
 - [ ] `FundingPricePercent`, `FundedAmount`, `priceDrawdown` in F# and C#.
 - [ ] Migration 012; state store read and write.
-- [ ] Replay of the drawdown members.
+- [x] Replay of the drawdown members.
 
 ### Phase 3: amortization in the accrual run
 

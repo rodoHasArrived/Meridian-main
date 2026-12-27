@@ -11,6 +11,10 @@ last_reviewed: 2026-10-02
 
 # src/Meridian.Core
 
+`Diagnostics/ExtensionDiagnostics.cs` validates the identifiers and owners of explicit
+registrations. Callers supply public prerequisite names for diagnostics. Workflow
+membership and exact strategy version matching remain in their owning modules.
+
 `AlpacaOptions.OptionsFeed` selects the exact option observation feed (`indicative` or `opra`).
 An omitted/null value retains the explicitly requested `indicative` compatibility default;
 invalid values are refused. `OptionsUnderlyingFeed` independently selects the underlying stock
@@ -70,6 +74,8 @@ their absent values; compatibility aliases marked always ignored remain excluded
 It offers both directory syncs: best-effort `SyncDirectoryAsync` after a committed step, and
 `SyncDirectoryOrThrowAsync` before an acknowledgement or the removal of the only other copy.
 The concrete durable writer stays in Storage and is supplied through application/host composition.
+`IO/ExclusiveFilePublisher.cs` publishes a finished file where the first writer must win. Use it instead
+of `File.Move(..., overwrite: false)`, which on Linux and macOS can let two writers both succeed.
 `IO/ExclusiveFileLock.cs` is the shared cross-process lock-file primitive: the open
 `FileShare.None` handle is the lock, the file is never deleted, only sharing/lock contention is
 retried, and other I/O faults propagate at once. `AcquireAsync` waits with `Task.Delay` and honors
@@ -116,9 +122,8 @@ This layer provides low-level reusable infrastructure. It must stay independent 
 - `Serialization/` - source-generated JSON context support published under
   `Meridian.Core.Serialization`.
 - `Pipeline/`, `Scheduling/`, `Services/`, and `Monitoring/` - reusable runtime primitives,
-  including shared alert/health-check monitoring contracts, the `IFlushable` shutdown/flush
-  contract, and optional flush queue-diagnostics contract used by storage sinks, Platform runtime
-  shutdown handlers, and Application pipeline components.
+  including shared alert monitoring contracts and the `IFlushable` flush contract used by storage
+  sinks and Application pipeline components.
   `Scheduling/CronExpressionParser` is the shared five-field cron evaluator (time-zone and
   daylight-saving aware) with two Meridian extensions: `d#n` in the day-of-week field for the nth
   weekday of the month, and a lone `L` in the day-of-month field for the last day of the month.
@@ -181,9 +186,8 @@ Application consumers do not carry local masking helpers.
 `LoggingSetup` applies `SensitiveDataEnricher` to structured properties, including nested
 objects and log context, before Serilog dispatches to sinks. Sanitize upstream error text
 before logging or including it in exceptions. Keep secrets out of message templates.
-`Services/IFlushable.cs` is the shared flush contract for buffered components and optional queue
-diagnostics. Storage sinks, Application pipeline components, and Platform runtime shutdown handlers
-consume these Core-owned contracts so durable persistence layers do not depend on Application
+`Services/IFlushable.cs` is the shared flush contract for buffered components. Storage sinks and
+Application pipeline components consume this Core-owned contract so durable persistence layers do not depend on Application
 service namespaces.
 `IO/RootedPathGuard.cs` validates portable single-component identifiers, rejects rooted and dot
 segments, reserved device names, mixed separators, and identity-colliding trailing characters,

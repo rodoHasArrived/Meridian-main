@@ -154,6 +154,16 @@ public sealed partial class AlpacaBrokerageGatewayTests
     }
 
     [Fact]
+    public void BrokerageCapabilities_DeclaresOvernightButNotTheEarlyCloseLateSession()
+    {
+        var sut = CreateSut(new ConstantStubHandler(HttpStatusCode.OK, new StringContent("{}")));
+
+        sut.BrokerageCapabilities.SupportsExtendedHours.Should().BeTrue();
+        sut.BrokerageCapabilities.SupportsOvernightTrading.Should().BeTrue();
+        sut.BrokerageCapabilities.SupportsEarlyCloseLateSession.Should().BeFalse("Alpaca has not confirmed that it runs");
+    }
+
+    [Fact]
     public void BrokerageCapabilities_SupportsNotionalOrders()
     {
         var sut = CreateSut(new ConstantStubHandler(HttpStatusCode.OK, new StringContent("{}")));
@@ -1103,8 +1113,8 @@ public sealed partial class AlpacaBrokerageGatewayTests
             Metadata = new Dictionary<string, string> { ["asset_class"] = "treasury" },
         }, cts.Token);
 
-        await act.Should().ThrowAsync<NotSupportedException>()
-            .WithMessage("*fixed-income*market and limit*");
+        (await act.Should().ThrowAsync<BrokerageRequestNotSentException>()
+            .WithMessage("*fixed-income*market and limit*")).WithInnerException<NotSupportedException>();
         responses.Should().BeEmpty();
         await sut.DisposeAsync();
     }

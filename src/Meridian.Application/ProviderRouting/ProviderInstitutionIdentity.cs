@@ -114,6 +114,16 @@ public static class ProviderInstitutionIdentity
                     : $"Backup connection '{backup.ConnectionId}' names a different external account than '{primary.ConnectionId}'.");
         }
 
+        // The names above are one account each. A login that reaches several must be matched in full, or a
+        // backup could be selected for an account it does not reach.
+        if (!ProviderConnectionAccounts.Of(primary).Select(static account => account.ExternalAccountId.Trim())
+                .ToHashSet(StringComparer.Ordinal)
+                .SetEquals(ProviderConnectionAccounts.Of(backup).Select(static account => account.ExternalAccountId.Trim())))
+        {
+            return new(SameInstitutionFailoverOutcome.DifferentExternalAccount,
+                $"Backup connection '{backup.ConnectionId}' does not list the same external accounts as '{primary.ConnectionId}'.");
+        }
+
         if (!SameEnvironment(primary, backup))
         {
             return new(SameInstitutionFailoverOutcome.DifferentEnvironment,

@@ -30,6 +30,33 @@ Record activity in date order. To change the past, use **Correct** on the approv
 paid in or out. A gain you cannot explain usually means an unpaid redemption or distribution was left
 out of the valuation.
 
+**Fill valuation from the ledger** reads the valuation for the valuation date from posted journals,
+before the day's dealing. In a book with one class it lists every asset and liability balance. In a
+book with several classes it gives each class its net assets after the classes' last common dealing,
+less what the class distributed since, plus its share of the book's performance since. The share is in
+proportion to the net assets after that dealing, and a distribution in between does not change it.
+Fully redeemed classes take no share. If the class figures do not add up to the book's net assets, for
+example because a distribution's journal is not posted yet, no figure is offered and the reason says
+so. If the class already dealt at that valuation date, the figure is before that dealing: add what it
+brought in, or take off what it paid out, before you price a second one. An account evidenced in another functional currency comes back with no amount, so the price stops instead of
+using an unconverted figure. You still price, propose and approve the dealing.
+
+**Check strikes against the ledger** compares the net assets each dealing was priced on with the
+ledger as it reads now. A journal back-dated to before a valuation date, or an FX revaluation
+corrected after the strike, shows as **Differs** on every dealing it changes. A book with several
+classes is compared only on dates every class that still has units dealt. A distribution on the
+dealing day is paid to the holders after that dealing, so it is left out of the comparison. When a
+class deals twice at one valuation date, each dealing is compared as it stood before the first. While a
+dealing differs, no statement ending on or after its dealing date can be retained, including later
+periods, because the units it priced are in their opening balances. Correct the dealing or the journal
+first.
+
+**Explain why net assets moved** splits the change between two closes into subscriptions,
+redemptions, distributions and other capital, and into realized and unrealized gains, FX, income,
+management fees, performance fees and other expenses, each by account. The categories add up to the
+change exactly. Anything left over is shown as unexplained and means a journal is unbalanced or out
+of scope.
+
 **Compare with posted journals** sets each order and each investor's distribution beside the journals
 that carry its fund event. For an order, the fund event is the order ID. For a distribution, it is
 the class and distribution IDs joined by a colon, such as `class-a:dist-1`. The **Unpaid** column
@@ -118,8 +145,10 @@ by 1,000. B is unaffected.
 
 ## Limits
 
-One currency per class. No fees, equalisation, swing pricing, gates, notice periods, transfers
-between investors or reinvestment.
+One currency per class. No class-level fees, equalisation, swing pricing, gates, notice periods,
+transfers between investors or reinvestment. Fees accrue at book level through recurring journals,
+so the multi-class allocation shares them by net assets; a fee charged to one class only needs to
+be valued by hand.
 
 - Subscription cash that arrives before the dealing date is posted on the dealing date. A liability
   for money received in advance is not modelled.

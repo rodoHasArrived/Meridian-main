@@ -19,6 +19,8 @@ internal sealed class BacktestContext(
     public IReadOnlySet<string> Universe => universe;
     public DateTimeOffset CurrentTime { get; internal set; }
     public DateOnly CurrentDate { get; internal set; }
+    public bool IsWarmingUp { get; internal set; }
+    public Random Random { get; internal set; } = new(BacktestDefaults.RandomSeed);
     public decimal Cash => portfolio.Cash;
     public decimal PortfolioValue => portfolio.ComputeCurrentEquity();
     public IReadOnlyDictionary<string, Position> Positions => portfolio.GetCurrentPositions();
@@ -73,7 +75,8 @@ internal sealed class BacktestContext(
             TakeProfitPrice: request.TakeProfitPrice,
             StopLossPrice: request.StopLossPrice)
         {
-            TargetLotId = request.TargetLotId
+            TargetLotId = request.TargetLotId,
+            DecisionPrice = GetLastPrice(request.Symbol)
         };
 
         _pendingOrders.Add(order);

@@ -16,6 +16,9 @@ export interface ArrangementDelayedDrawDraft {
   draws?: ArrangementDrawDraft[];
   reductions?: ArrangementReductionDraft[];
   commitmentFeeRate?: string;
+  /** Percent-style fees charged on each draw and each reduction, on its own date. */
+  drawFeeRate?: string;
+  cancellationFeeRate?: string;
 }
 
 /** Commitment termination, dated draws and the fee on what remains undrawn. */
@@ -45,6 +48,12 @@ export function ArrangementDrawFields({ draft, currency, rateUnit, onChange }: {
         </label>
         <label className="grid gap-1 font-medium text-muted-foreground">Annual commitment fee on undrawn amount ({rateUnit}, optional)
           <Input aria-label="Commitment fee rate" value={draft.commitmentFeeRate ?? ""} onChange={(e) => onChange({ commitmentFeeRate: e.target.value })} />
+        </label>
+        <label className="grid gap-1 font-medium text-muted-foreground">Fee on each draw, of the amount drawn ({rateUnit}, optional)
+          <Input aria-label="Draw fee rate" value={draft.drawFeeRate ?? ""} onChange={(e) => onChange({ drawFeeRate: e.target.value })} />
+        </label>
+        <label className="grid gap-1 font-medium text-muted-foreground">Fee on each reduction, of the amount cancelled ({rateUnit}, optional)
+          <Input aria-label="Cancellation fee rate" value={draft.cancellationFeeRate ?? ""} onChange={(e) => onChange({ cancellationFeeRate: e.target.value })} />
         </label>
       </div>
       {draws.map((row, index) => (
@@ -79,7 +88,7 @@ export function ArrangementDrawFields({ draft, currency, rateUnit, onChange }: {
       <Button type="button" size="sm" variant="outline" className="w-fit" disabled={reductions.length >= 1200}
         onClick={() => onChange({ reductions: [...reductions, { date: "", amount: "", reason: "" }] })}>Add commitment reduction</Button>
       <p className="text-muted-foreground">
-        A reduction permanently cancels undrawn commitment and lowers any commitment fee from its date. It moves no cash and repays nothing.
+        A reduction permanently cancels undrawn commitment and lowers any commitment fee from its date. It repays nothing and moves no cash apart from any fee on it. Commitment that expires is not charged that fee.
       </p>
     </fieldset>
   );

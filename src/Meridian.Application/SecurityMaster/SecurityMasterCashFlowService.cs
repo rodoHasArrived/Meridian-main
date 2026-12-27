@@ -3,6 +3,7 @@ using Meridian.Contracts.Calendars;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.SecurityMaster.Schedules;
+using Meridian.Instruments;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging;
 
@@ -34,6 +35,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
     private readonly IBusinessDayCalendarSource? _calendars;
     private readonly IBondCalculationPolicy? _bondPolicy;
     private readonly ISecurityCashFlowReceiptStore? _receiptStore;
+    private readonly InstrumentProjectionRegistry _instruments;
     private readonly TimeProvider _clock;
     private readonly ISecurityTermsValidTimeReader? _validTime;
     private readonly ISecurityFactorObservationStore? _factorObservations;
@@ -47,8 +49,9 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         ILogger<SecurityMasterCashFlowService> logger,
         ISecurityForwardCurveProvider? forwardCurves = null,
         IBondCalculationPolicy? bondPolicy = null,
-        ISecurityCashFlowReceiptStore? receiptStore = null)
-        : this(null, store, providers, queryService, logger, forwardCurves, bondPolicy, receiptStore)
+        ISecurityCashFlowReceiptStore? receiptStore = null,
+        InstrumentProjectionRegistry? instruments = null)
+        : this(null, store, providers, queryService, logger, forwardCurves, bondPolicy, receiptStore, instruments: instruments)
     {
     }
 
@@ -64,8 +67,10 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         ISecurityCashFlowReceiptStore? receiptStore = null,
         TimeProvider? clock = null,
         ISecurityTermsValidTimeReader? validTime = null,
-        ISecurityFactorObservationStore? factorObservations = null)
+        ISecurityFactorObservationStore? factorObservations = null,
+        InstrumentProjectionRegistry? instruments = null)
     {
+        _instruments = instruments ?? InstrumentProjectionRegistry.Default;
         _clock = clock ?? TimeProvider.System;
         // ADR-034: with a valid-time reader the calculated schedule is period-correct; without one
         // (hosts without the PostgreSQL event store) it projects from the latest recorded terms.
@@ -158,18 +163,43 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             return null;
         }
 
-        if (_bondPolicy is not null && await _bondPolicy.GetBlockerAsync(security, ct).ConfigureAwait(false) is { } policyReason)
-            return new StructuredCashFlowProjectionDto(securityId, assignment.SourceKind, scenario, asOf, [], BlockedReason: policyReason);
+        // A malformed stored schedule blocks the projection with its path, as every other refusal does.
+        StructuredCashFlowProjectionDto InvalidSchedule(SecurityScheduleValidationException exception)
+            => new(securityId, assignment.SourceKind, scenario, asOf, [], staleness, assignment.LastUpdatedUtc,
+                BlockedReason: exception.Message)
+            { Blocker = new SecurityCashFlowBlockerDto("InvalidEconomicSchedule", exception.Message) };
+
+        try
+        {
+            if (_bondPolicy is not null && await _bondPolicy.GetBlockerAsync(security, ct).ConfigureAwait(false) is { } policyReason)
+                return new StructuredCashFlowProjectionDto(securityId, assignment.SourceKind, scenario, asOf, [], BlockedReason: policyReason);
+        }
+        catch (SecurityScheduleValidationException exception) { return InvalidSchedule(exception); }
 
         if (assignment.SourceKind is StructuredCashFlowSourceKind.CalculatedBullet
             or StructuredCashFlowSourceKind.CalculatedSinker)
         {
             // Curves are read as of the projection date, not the wall clock, so a valuation as of
             // another date projects floating legs from the curve in force on that date.
-            var forwardCurves = await LoadForwardCurvesAsync(security, DateOnly.FromDateTime(asOf.UtcDateTime.Date), ct).ConfigureAwait(false);
+            IReadOnlyDictionary<string, SecurityForwardCurve> forwardCurves;
+            try
+            {
+                forwardCurves = await LoadForwardCurvesAsync(security, DateOnly.FromDateTime(asOf.UtcDateTime.Date), ct).ConfigureAwait(false);
+            }
+            catch (SecurityScheduleValidationException exception) { return InvalidSchedule(exception); }
+
+            // Also called for earlier term periods, whose schedules can be malformed after the latest is repaired.
             StructuredCashFlowProjectionDto Project(SecurityDetailDto terms)
-                => SecurityCashFlowScheduleRowCodec.Current(BuildCalculatedProjectionCore(
-                    terms, assignment.SourceKind, scenario, staleness, assignment.LastUpdatedUtc, asOf, _calendars, forwardCurves, retainLegIntervals: _validTime is not null));
+            {
+                try
+                {
+                    return SecurityCashFlowScheduleRowCodec.Current(_instruments.Project(new InstrumentProjectionInput(
+                        terms, assignment.SourceKind, scenario, staleness, assignment.LastUpdatedUtc, asOf,
+                        _calendars, forwardCurves, RetainLegIntervals: _validTime is not null)));
+                }
+                catch (SecurityScheduleValidationException exception) { return InvalidSchedule(exception); }
+            }
+
             var projection = await ComposeValidTimeProjectionAsync(security, Project(security), asOf, Project, ct)
                 .ConfigureAwait(false);
             if (projection.BlockedReason is not null && projection.TermsUsed is null)
@@ -284,7 +314,13 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         StructuredCashFlowTerms? resolvedTerms = null)
         => BuildCalculatedProjectionCore(security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
             asOf, calendars, forwardCurves, resolvedTerms, unifiedEconomics: false, rejectNegativeInterest: false,
-            factorAwareEconomics: false);
+            factorAwareEconomics: false, requireStatedConventions: false, stripEconomics: false);
+
+    // Historical receipts call their pinned kernel directly. A new registration cannot change replay.
+    internal static StructuredCashFlowProjectionDto ProjectCurrentSchedule(InstrumentProjectionInput input)
+        => BuildCalculatedProjectionCore(input.Security, input.SourceKind, input.Scenario, input.Staleness,
+            input.SourceLastUpdatedUtc, input.AsOf, input.Calendars, input.ForwardCurves,
+            retainLegIntervals: input.RetainLegIntervals);
 
     private static StructuredCashFlowProjectionDto BuildCalculatedProjectionCore(
         SecurityDetailDto security,
@@ -297,7 +333,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves = null,
         StructuredCashFlowTerms? resolvedTerms = null, bool unifiedEconomics = true, bool rejectNegativeInterest = true,
         bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true,
-        bool retainLegIntervals = false)
+        bool retainLegIntervals = false, bool requireStatedConventions = true, bool stripEconomics = true)
     {
         var terms = resolvedTerms ?? StructuredCashFlowTermsResolver.Resolve(security);
         if (!unifiedEconomics && terms.Legs is not null)
@@ -316,6 +352,30 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
 
         if (!SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).SupportsCashflowScheduleByDefault)
             return Empty($"Calculated cash flows are unsupported for {security.AssetClass}; provide an authoritative schedule.");
+
+        // A receipt retained before strips had their own calculation replays the one it captured.
+        if (stripEconomics && SecurityStructuredCreditSupport.ResolveStripKind(security) is { } stripKind)
+        {
+            if (SecurityStructuredCreditSupport.EvaluateStripProjection(stripKind, terms) is { } stripBlocker)
+                return Empty(stripBlocker.Reason) with { Blocker = stripBlocker };
+            // A principal-only strip has no rate for a scenario to move.
+            var principalOnly = stripKind == StructuredCreditStripKind.PrincipalOnly;
+            var pool = BuildCalculatedProjectionCore(security, sourceKind,
+                principalOnly ? StructuredCashFlowScenario.Base : scenario, staleness, sourceLastUpdatedUtc, asOf,
+                calendars, forwardCurves, principalOnly ? terms with { CouponRate = 0m } : terms, unifiedEconomics,
+                rejectNegativeInterest, factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs,
+                retainLegIntervals, requireStatedConventions, stripEconomics: false);
+            return pool with
+            {
+                Scenario = scenario,
+                TermsUsed = terms,
+                StripKind = stripKind,
+                Schedule = pool.Schedule
+                    .Select(row => principalOnly ? row : row with { PrincipalAmount = 0m })
+                    .Where(static row => row.PrincipalAmount != 0m || row.InterestAmount != 0m)
+                    .ToArray()
+            };
+        }
 
         var accrualPolicy = SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).RecurringAccrualPolicy;
         var reviewedBullet = reviewedAccrualProfiles && SecurityRecurringAccrualPolicies.IsProfileDeclared(security, accrualPolicy);
@@ -426,6 +486,10 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             // Frozen v1/v2 receipt replay retains its original arithmetic.
             annualRate = 0m;
         }
+
+        if (requireStatedConventions
+            && SecurityStructuredCreditSupport.EvaluateConventions(security.AssetClass, terms) is { } conventionBlocker)
+            return Empty(conventionBlocker.Reason) with { Blocker = conventionBlocker };
 
         var periodMonths = Math.Max(1, 12 / SecurityTermConventions.LegacyCouponPaymentsPerYear(terms.PaymentFrequency));
         var periods = (reviewedBullet

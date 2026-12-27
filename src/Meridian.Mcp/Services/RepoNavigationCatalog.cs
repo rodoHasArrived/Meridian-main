@@ -129,25 +129,51 @@ public sealed class RepoNavigationCatalog(RepoPathService repo)
     }
 
     /// <summary>Task-route scores for a request, highest first; only positive scores are returned.</summary>
-    public static IReadOnlyList<(JsonElement Route, int Score)> ScoreRoutes(JsonElement root, string task, string? subsystemId)
+    public static IReadOnlyList<(JsonElement Route, int Score)> ScoreRoutes(
+        JsonElement root, string task, string? subsystemId, IReadOnlyList<string>? targetFiles = null)
     {
         var taskLower = task.ToLowerInvariant();
+        var targets = (targetFiles ?? []).Select(NormalizePath).Where(path => path.Length > 0)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var projectPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var project in Items(root, "projects").Concat(Items(root, "projectIndex")))
+        {
+            if (Text(project, "name") is { } name && Text(project, "path") is { } path)
+                projectPaths.TryAdd(name, path);
+        }
+
         var scored = new List<(JsonElement, int)>();
         foreach (var route in Items(root, "taskRoutes"))
         {
             if (Text(route, "id") is null)
                 continue;
 
-            var score = KeywordHits(taskLower, Strings(route, "keywords")) * 4;
-            if (subsystemId is not null && Strings(route, "subsystems").Contains(subsystemId, StringComparer.Ordinal))
-                score += 3;
-            if (score > 0)
-                scored.Add((route, score));
+            // A route needs evidence of its own: a keyword, a target under one of its startPaths, or
+            // a target under one of its start projects when it also claims the chosen subsystem.
+            // Sharing the subsystem alone is not evidence; several routes share one subsystem, and
+            // the first declared used to win (a WPF file got the browser route).
+            var keywordHits = KeywordHits(taskLower, Strings(route, "keywords"));
+            var claimsSubsystem = subsystemId is not null &&
+                Strings(route, "subsystems").Contains(subsystemId, StringComparer.Ordinal);
+            var pathHits = TargetsUnder(targets, Strings(route, "startPaths"));
+            var projectHits = TargetsUnder(targets, Strings(route, "startProjects")
+                .Where(projectPaths.ContainsKey).Select(name => projectPaths[name]));
+            if (keywordHits == 0 && pathHits == 0 && !(claimsSubsystem && projectHits > 0))
+                continue;
+
+            scored.Add((route, keywordHits * 4 + pathHits * 6 + projectHits * 2 + (claimsSubsystem ? 3 : 0)));
         }
 
         return scored.Select((entry, index) => (entry, index))
             .OrderByDescending(pair => pair.entry.Item2).ThenBy(pair => pair.index)
             .Select(pair => pair.entry).ToArray();
+    }
+
+    private static int TargetsUnder(IReadOnlyList<string> targets, IEnumerable<string> paths)
+    {
+        var prefixes = paths.Select(NormalizePath).Where(path => path.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+        return targets.Count(target => prefixes.Any(prefix =>
+            target == prefix || target.StartsWith(prefix + "/", StringComparison.Ordinal)));
     }
 
     /// <summary>Normalizes repository-relative paths and returns an empty string for invalid paths.</summary>

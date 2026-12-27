@@ -2,7 +2,7 @@
 title: Operator Documentation
 status: active
 owner: core-team
-reviewed: 2026-12-17
+reviewed: 2026-12-23
 audience: operators
 ---
 
@@ -59,8 +59,11 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Daily operator controls | [Operator Preflight](preflight-checklist.md) | startup, authenticated checks, expected results, and failure recovery |
 | Adapter implementation readiness | [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) | credentials, SDK dependencies, capability claims, risks, degradation behavior, evidence, and next actions; source readiness does not confer operator certification |
 | Xero and NetSuite GL evidence | [External GL Providers](./external-gl-providers.md) | credential setup, import boundaries, and controlled export certification |
+| Fund fees and expenses | [Fund Fees and Expenses](./fund-fees.md) | scheduling management fees, performance fees and expenses, changing terms and following each run to its journal |
+| Posted prices whose source later changed | [Prices Changed After Posting](./price-changes.md) | finding changed prices, correcting or accepting them, and the research that used them |
 | Fixed assets | [Fixed Assets and Depreciation](./fixed-assets.md) | registering assets, scheduling month-end depreciation and following each run to its journal |
 | Journal file import | [Journal File Import](./journal-file-import.md) | importing GL journal files and Meridian `general-ledger.v1` exports as governed workbench drafts |
+| Close and GL integrity engines | [Close and GL Integrity Engines](./close-and-gl-integrity-engines.md) | journal-level GL variance explanation, flux review, incremental GL change detection, statement classification rules, and accrual reversal and true-up |
 | Whether an investor subscription or redemption has posted | [Capital posting workpaper](capital-posting-workpaper.md) | pending activity, posted investor equity and unresolved evidence by currency |
 | Who owns a share class, at what price, and what each investor earned | [Investor unit register](investor-unit-register.md) | approved dealings, distributions, corrections, retained statements and the ledger comparison |
 | Why a posted balance changed | [Posted Balance Explanations](posted-balance-explanations.md) | exact current/prior drivers, unresolved amounts, journal proof and scoped export |
@@ -69,18 +72,26 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Follow an order to its fill, audit trail and ledger entry | [Execution Evidence Review](execution-evidence-review.md) | risk outcomes, paper-fill limits, audit search, fill-posting status, kill switch and cancel-all incidents |
 | Find a cash, margin or collateral figure and what it rests on | [Cash and Collateral](cash-and-collateral.md) | reported balances, broker snapshots, projections and ledger checks; margin control and collateral exposure; desktop locations |
 | See what current holdings would lose on bad days, or how a trade changes that | [Losses on past market days](holdings-loss-study.md) | loss figures, contributions, worst days, provider comparison, holdings left out |
+| See what a past market period would do to current holdings, options included, or which stretch would have cost them most | [Replay a past period](holdings-period-replay.md) | path, lowest point, costliest stretches, keep a replay and see what changed since, stand-ins for missing history, holdings left out; browser only |
 | See how close the book is to each risk limit | [Room left before each risk limit](risk-limit-board.md) | used, limit and room left per rule and symbol, nearest first; what is not measured; browser only |
-| See what current holdings, options included, would lose if the market moved, or how a hedge changes that | [What if the market moves](holdings-scenario.md) | change by cause and holding, price and volatility grid, the move that reaches a chosen loss, holdings left out |
+| See what current holdings, options included, would lose if the market moved, or how a hedge changes that | [What if the market moves](holdings-scenario.md) | change by cause and holding, price and volatility grid, the move that reaches a chosen loss, holdings left out; keep a result and see what changed since |
+| Compare several trades or hedges under the same conditions, with the cash each takes | [Trades side by side](holdings-choices.md) | outcome per condition, against doing nothing, cash after, trades that cannot be priced; browser only |
 | Turn target weights into whole quantities that cash can pay for | [Whole quantities for target weights](whole-unit-allocation.md) | proposed trades, cash left, costs, limits, simpler methods compared |
 | Keep a recurring review of inbox items without rebuilding the filter | [Saved Operator Worklists](operator-worklists.md) | personal, revisioned filters over the permission-filtered operator inbox; preview, conflicts and compatibility notices |
+| Arrange linked panels for research or review, and reopen them later | [Panel Workspaces](panel-workspaces.md) | **Strategy → Panel workspaces** in browser and desktop; read-only panels, five templates, as-of dates, and a check before opening another account |
+| Keep a question, the pages used to answer it, and notes, and return to it later | [Investigations](investigations.md) | **Ctrl+K → Open investigations** in the browser, **Settings → Investigations** on the desktop; personal, never a record; flags pages whose record changed since added |
 | Run a backtest that can be reproduced on the same data | [Backtests on a Frozen Dataset](research-working-sets.md) | seal, verify and retire in **Data › Storage**; choose the **Data basis** in the Strategy Builder backtest (browser); API steps included |
+| Keep unsaved strategy work through a reload, a host outage or a change of device | [Strategy Drafts and Host Outages](strategy-drafts-offline.md) | drafts, offline editing, what is hidden during an outage, changed revisions, conflict copies |
 | Export and verify trades and quotes | [Exact Parquet exports](research-working-sets.md#exact-parquet-market-data-exports) | Event selection, decimal limits, Python loading and diagnostics |
+| A setting seems to have no effect | [Where a setting is read from](../reference/environment-variables.md#where-a-setting-is-read-from) | environment, config file and host section paths; [settings the shipped host ignores](../reference/appsettings-schema.md#settings-the-shipped-host-ignores) |
+| Two data providers report different values | [Find out why two data providers disagree](../start/common-workflows.md#11-find-out-why-two-data-providers-disagree) | outcomes, exact inputs and event times, what agreement does not prove, in-memory retention |
 | Keep, preview or audit market-data deletion | [Market-Data Retention](market-data-retention.md) | what can delete data (including the 365-day fallback), preservation holds, disposition preview, dry run, receipts and interrupted runs |
 | Startup, restart, and shutdown control | [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) | states, supervisor commands, database ownership, and receipts |
 | Failed, blocked, or warning operation | [Verified Outcome Recovery](./verified-outcome-recovery.md) | terminal receipt triage, evidence verification, safe retry, and escalation |
 | A run disagrees with Accounting | [Investigate a strategy run](strategy-run-evidence.md) | check run identity, first loss, retained fills, projected cash, journal source and date |
 | Historical journal legs missing their currency | [Ledger Currency Backfill](./ledger-currency-backfill.md) | why legs are currency-blind, what the repair may assert, and the survey/affirm workflow |
 | Retained data blocks tenant enforcement | [Fund Structure Tenant Backfill](fund-structure-tenant-backfill.md) | inventory, attribution, quarantine, and strict-startup checks |
+| Classify statement activity and prepare journals | [Statement accounting](./statement-accounting.md) | source coverage, reviewed treatments, rule promotion, interrupted preparation and period close |
 | Statement intake through reconciliation report | [Statement Reconciliation Report Operations](./statement-reconciliation-report-operations.md) | exact accounting scope, Operations Continuity and canonical-queue handoff, JSON/CSV verification, and recovery; the [bank statement lifecycle](./statement-reconciliation-report-operations.md#bank-statement-lifecycle-at-a-glance) covers preview, publication, retry, ledger comparison and preview-only fee and interest journals |
 | Coupon, interest and principal collections | [Book Receipt Queue](book-receipt-queue.md) | accepted holding-sized expectations, provider cash, posted allocations, daily observations and reversal casework |
 | Shadow-mode parallel run and cutover | [Shadow-Mode Onboarding](./shadow-mode-onboarding.md) | shadow-book designation, incumbent opening balances (camt.053/BAI2, administrator pack, GL trial balance), per-period explanations, parallel-run certificate, and the audited promotion decision |
@@ -106,6 +117,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Task family | Procedures and references |
 | --- | --- |
 | Install, start, and package | [Browser installer](browser-workstation-installer.md), [preflight](preflight-checklist.md), [deployment/packaging](deployment-packaging.md), [lifecycle reference](../reference/lifecycle-control-plane.md) |
+| Study portfolio risk | [Worst days](holdings-loss-study.md), [past periods](holdings-period-replay.md), [chosen moves](holdings-scenario.md), [trades side by side](holdings-choices.md), [risk limit room](risk-limit-board.md), [whole quantities](whole-unit-allocation.md) |
 | Trade and sync accounts | [Brokerage and bank account sync](brokerage-account-sync.md), [execution evidence review](execution-evidence-review.md), [cash and collateral](cash-and-collateral.md) |
 | Configure providers | [Credentials](provider-credentials.md), [Alpaca](provider-onboarding-alpaca.md), [Interactive Brokers](provider-onboarding-interactive-brokers.md), [Plaid](plaid-provider-operations.md), [Reference rates (New York Fed, ECB)](reference-rate-sources.md), [Xero/NetSuite GL](external-gl-providers.md) |
 | Reconcile and report | [Reconciliation triage](reconciliation-operations.md), [statement-to-report](statement-reconciliation-report-operations.md), [governed reporting](governed-reporting-operations.md), [shadow-mode onboarding](shadow-mode-onboarding.md) |

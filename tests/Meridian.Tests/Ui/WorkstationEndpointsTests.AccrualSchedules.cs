@@ -134,6 +134,64 @@ public sealed partial class WorkstationEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task AccrualSchedules_MonthEnd_PreviewsAndRetainsTheLastDayOfEachMonth()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "meridian-accrual-month-end-" + Guid.NewGuid().ToString("N"));
+        var store = new FileRecurringJournalStore(directory);
+        await store.InitializeAsync();
+        try
+        {
+            await using var app = await CreateAppAsync(services =>
+            {
+                services.AddSingleton<IRecurringJournalStore>(store);
+                services.AddSingleton<IRecurringJournalPeriodAuthority>(new EndpointRecurringPeriodAuthority());
+            }, mapLedgerApi: true, currentUserPermissions: UserPermission.ManageLedgerReports);
+            var client = app.GetTestClient();
+            var stepped = AccrualInput() with { AnchorDate = new(2026, 11, 30), EndsOn = new(2027, 3, 31) };
+            async Task<(string[] Dates, string Fingerprint)> Preview(AccrualScheduleInput input)
+            {
+                using var response = await client.PostAsJsonAsync(UiApiRoutes.LedgerAccrualSchedulePreview, input, ServerJsonOptions);
+                response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                return (body.RootElement.GetProperty("occurrences").EnumerateArray().Select(static row => row.GetProperty("effectiveDate").GetString()!).ToArray(),
+                    body.RootElement.GetProperty("fingerprint").GetString()!);
+            }
+
+            var monthEnd = stepped with { MonthEnd = true };
+            var before = await Preview(stepped);
+            var reviewed = await Preview(monthEnd);
+
+            before.Dates.Should().Equal("2026-11-30", "2026-12-30", "2027-01-30", "2027-02-28", "2027-03-30");
+            reviewed.Dates.Should().Equal("2026-11-30", "2026-12-31", "2027-01-31", "2027-02-28", "2027-03-31");
+            (await client.PostAsJsonAsync(UiApiRoutes.LedgerAccrualScheduleConfigure, new ConfigureAccrualScheduleInput(monthEnd, before.Fingerprint), ServerJsonOptions))
+                .StatusCode.Should().Be(HttpStatusCode.Conflict, "the dates that were reviewed are not the ones being retained");
+            var command = new ConfigureAccrualScheduleInput(monthEnd, reviewed.Fingerprint);
+            for (var attempt = 0; attempt < 2; attempt++)
+                (await client.PostAsJsonAsync(UiApiRoutes.LedgerAccrualScheduleConfigure, command, ServerJsonOptions)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            await using (var session = await store.OpenSessionAsync())
+                session.Schedules.Should().ContainSingle().Which.Schedule.ToSchedule().EffectiveDateFor(1).Should().Be(new DateOnly(2026, 12, 31));
+            using var list = JsonDocument.Parse(await client.GetStringAsync(
+                $"{UiApiRoutes.LedgerAccrualSchedules}?fundProfileId=fund&entityId=entity&ledgerBookId={monthEnd.LedgerBookId:D}"));
+            list.RootElement.GetProperty("schedules")[0].GetProperty("monthEnd").GetBoolean().Should().BeTrue();
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public void AccrualSchedules_MonthEnd_RefusesDatesThatWouldDropOrMoveAnAccrual()
+    {
+        var valid = AccrualInput() with { AnchorDate = new(2026, 11, 30), EndsOn = new(2027, 1, 31), MonthEnd = true };
+        static Action Build(AccrualScheduleInput input) => () => { _ = LedgerEndpoints.BuildAccrualSchedule(input, "tenant", "company"); };
+
+        Build(valid).Should().NotThrow();
+        Build(valid with { EndsOn = new(2027, 1, 30) }).Should().Throw<ArgumentException>().WithMessage("*last accrual date on the last day*");
+        Build(valid with { AnchorDate = new(2026, 11, 29) }).Should().Throw<ArgumentException>().WithMessage("*month-end anchor*");
+        Build(valid with { Cadence = RecurringJournalCadence.Weekly }).Should().Throw<ArgumentException>().WithMessage("*monthly or longer*");
+        JsonSerializer.Serialize(AccrualInput()).Should().NotContain("MonthEnd", "fingerprints of requests that predate the option must not change");
+    }
+
     [Theory]
     [InlineData("not-an-account")]
     [InlineData("00000000-0000-0000-0000-000000000000")]

@@ -51,6 +51,62 @@ describe("Data quality comparison", () => {
     vi.mocked(getJson).mockResolvedValue([]);
   });
 
+  const inputs = {
+    triggerProvider: "West", firstAt: "2026-07-01T22:01:59.9999999Z", secondAt: "2026-07-01T22:02:00Z",
+    firstValue: "98.000000000000000001", secondValue: "100", absoluteDifference: "1.999999999999999999", separationMilliseconds: "0.0001"
+  };
+
+  it("separates third-source checks, same times and legacy evidence and returns focus without another read", async () => {
+    vi.mocked(apiGetJson).mockResolvedValue({ ...answer, disagreements: [
+      { ...difference, inputs }, { ...difference, inputs: { ...inputs, firstAt: inputs.secondAt, triggerProvider: "South", separationMilliseconds: "0" } },
+      difference
+    ] });
+    const { dialog, user, mutate } = await open("gap");
+    const filter = await screen.findByRole("combobox", { name: "Observation inputs" });
+    await user.selectOptions(filter, "third");
+    expect(screen.getByText(/1 of 3 returned/)).toBeVisible();
+    const button = screen.getByRole("button", { name: /Inspect 0.0001 ms/ });
+    button.focus();
+    await user.keyboard("{Enter}");
+    const panel = screen.getByRole("region", { name: "Observation inputs" });
+    expect(within(panel).getByRole("heading")).toHaveFocus();
+    expect(panel).toHaveTextContent("Triggered by West");
+    expect(panel).toHaveTextContent("98.000000000000000001");
+    expect(panel).toHaveTextContent("1.999999999999999999");
+    expect(panel).toHaveTextContent("22:01:59.9999999 UTC");
+    expect((await axe(dialog)).violations).toEqual([]);
+    await user.click(within(panel).getByRole("button", { name: "Back to difference" }));
+    expect(button).toHaveFocus();
+    await user.selectOptions(filter, "same");
+    await user.click(screen.getByRole("button", { name: /Inspect 0 ms/ }));
+    expect(screen.getByText(/Triggered by South/)).toBeVisible();
+    await user.selectOptions(filter, "missing");
+    expect(screen.queryByRole("region", { name: "Observation inputs" })).toBeNull();
+    expect(screen.getByText(/1 of 3 returned/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Inspect / })).toBeNull();
+    await user.click(screen.getByText("Clear filters"));
+    expect(screen.getByText(/3 of 3 returned/)).toBeVisible();
+    expect(apiGetJson).toHaveBeenCalledTimes(1);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it.each(["invalid", "2026-06-30T23:59:59Z", "2026-07-01T12:00:00"])("rejects a bad trigger %s without hourly metadata", async observedAt => {
+    vi.mocked(apiGetJson).mockResolvedValue({ ...answer, disagreements: answer.disagreements.map(row => ({ ...row, inputs, observedAt })) });
+    await open("gap");
+    expect(await screen.findByRole("alert")).toHaveTextContent("incomplete observation inputs");
+    expect(screen.queryByRole("button", { name: /^Inspect / })).toBeNull();
+  });
+
+  it("rejects partial input evidence and retries without falling back to rounded values", async () => {
+    vi.mocked(apiGetJson).mockResolvedValueOnce({ ...answer, disagreements: answer.disagreements.map(row =>
+      ({ ...row, inputs: { ...inputs, firstAt: null } })) }).mockResolvedValue(answer);
+    const { user } = await open("gap");
+    expect(await screen.findByRole("alert")).toHaveTextContent("incomplete observation inputs");
+    expect(screen.queryByText(/North 98/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/rounded to four places/)).toBeVisible();
+  });
+
   it("queries the UTC gap day, groups both directions, preserves recorded thresholds and returns without mutation", async () => {
     vi.mocked(apiGetJson).mockResolvedValue(answer);
     const { dialog, user, trigger, mutate } = await open("gap");

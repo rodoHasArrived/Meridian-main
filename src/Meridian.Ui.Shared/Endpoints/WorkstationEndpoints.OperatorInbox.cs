@@ -60,6 +60,21 @@ public static partial class WorkstationEndpoints
             await AddRunReviewQueueWorkItemsAsync(context, fundAccountId, workItems, asOf).ConfigureAwait(false);
         }
 
+        if (EndpointAuthorization.HasAnyPermission(context, UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster))
+        {
+            await AddBondStudyMonitorWorkItemsAsync(context, workItems, asOf).ConfigureAwait(false);
+        }
+
+        if (EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+        {
+            await AddExerciseNoticeWorkItemsAsync(context, workItems, asOf).ConfigureAwait(false);
+        }
+
+        if (EndpointAuthorization.HasPermission(context, UserPermission.ViewDiagnostics))
+        {
+            await AddRestoreCheckWorkItemAsync(context, workItems, asOf).ConfigureAwait(false);
+        }
+
         var operatorInbox = context.RequestServices.GetService<IOperatorInboxService>();
         if (operatorInbox is not null && HasContributedInboxPermission(context))
         {
@@ -225,7 +240,7 @@ public static partial class WorkstationEndpoints
         if (!tenant.HasTenantScope || !TenantReadPredicate.IsResolvedTenant(tenant.CompanyId))
             return;
 
-        var scope = ResolveDesignerScope(context);
+        var scope = ResolveStrategyRunReadScope(context);
         if (string.IsNullOrWhiteSpace(scope.TenantId) || string.IsNullOrWhiteSpace(scope.CompanyId))
             return;
 

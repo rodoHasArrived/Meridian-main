@@ -23,7 +23,7 @@ public sealed class ThreeWayFillMatcherTests
         check.Status.Should().Be("Matched");
         check.Classification.Should().Be(ThreeWayFillClassification.FillMatched);
         check.CheckId.Should().Be("fill:act-1");
-        check.EvidenceIds.Should().BeEquivalentTo(["broker-activity:act-1", "journal-entry:journal-f1"]);
+        check.EvidenceIds.Should().BeEquivalentTo(["broker-activity:act-1", "broker-order:order-act-1", "fill:f1", "journal-entry:journal-f1"]);
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed class ThreeWayFillMatcherTests
         var check = checks.Should().ContainSingle().Subject;
         check.Status.Should().Be("Break");
         check.Classification.Should().Be(ThreeWayFillClassification.MissingFillInLedger);
-        check.EvidenceIds.Should().Equal("broker-activity:act-1");
+        check.EvidenceIds.Should().Equal("broker-activity:act-1", "broker-order:order-act-1");
     }
 
     [Fact]
@@ -93,6 +93,16 @@ public sealed class ThreeWayFillMatcherTests
         var check = checks.Should().ContainSingle().Subject;
         check.Status.Should().Be("Break");
         check.Classification.Should().Be(expected);
+    }
+
+    [Fact]
+    public void FillCheck_TracesBackThroughOrderFillActivityAndJournal()
+    {
+        Match([Ledger("f1", clientOrderId: "client-1")], [Broker("act-1", clientOrderId: "client-1")])
+            .Should().ContainSingle().Which.EvidenceIds.Should().Equal(
+                "broker-activity:act-1", "broker-order:order-act-1", "order:client-1", "fill:f1", "journal-entry:journal-f1");
+        Match([], [Broker("act-2", clientOrderId: "client-2")]).Should().ContainSingle().Which.EvidenceIds
+            .Should().Equal("broker-activity:act-2", "broker-order:order-act-2", "order:client-2");
     }
 
     [Fact]

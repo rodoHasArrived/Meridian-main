@@ -215,9 +215,15 @@ describe("PortfolioHoldingsMigrationScreen", () => {
     fireEvent.change(screen.getByLabelText("Destination stage id"), { target: { value: "stage-bbbb" } });
     fireEvent.click(screen.getByRole("button", { name: "Reconcile" }));
     const report = await screen.findByRole("region", { name: "Reconciliation report" });
-    expect(reconcileHoldingsMigration).toHaveBeenCalledWith({ sourceStageId: "stage-aaaa", destinationStageId: "stage-bbbb", destinationRunId: null }, expect.anything());
+    expect(reconcileHoldingsMigration).toHaveBeenCalledWith({ sourceStageId: "stage-aaaa", destinationStageId: "stage-bbbb", destinationRunId: null, identityBasis: "SourceIdentifiers" }, expect.anything());
     expect(within(report).getByText("Breaks detected")).toBeInTheDocument();
     expect(within(report).getByRole("table", { name: "Monetary breaks" })).toHaveTextContent("-100.25 USD");
+    // A new basis drops the old report; it is read again only when the operator asks.
+    fireEvent.change(screen.getByLabelText("Match instruments by"), { target: { value: "SecurityMasterAsOf" } });
+    expect(screen.queryByRole("region", { name: "Reconciliation report" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reconcile" }));
+    await screen.findByRole("region", { name: "Reconciliation report" });
+    expect(reconcileHoldingsMigration).toHaveBeenLastCalledWith(expect.objectContaining({ identityBasis: "SecurityMasterAsOf" }), expect.anything());
   });
 
   it("opens a listed stage without its id and offers it as an opening snapshot", async () => {

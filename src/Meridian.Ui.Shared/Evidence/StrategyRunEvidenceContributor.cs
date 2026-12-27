@@ -357,7 +357,7 @@ public sealed class StrategyRunEvidenceContributor : IEvidenceContributor
 
     private StrategyRunReadScope? ResolveStrategyRunReadScope()
     {
-        var trustedScope = ResolveTrustedWorkstationScope();
+        var trustedScope = EvidenceCallerScope.Resolve(_services);
         return string.IsNullOrWhiteSpace(trustedScope.TenantId)
             || string.IsNullOrWhiteSpace(trustedScope.CompanyId)
                 ? null
@@ -382,7 +382,7 @@ public sealed class StrategyRunEvidenceContributor : IEvidenceContributor
             return false;
         }
 
-        var trustedScope = ResolveTrustedWorkstationScope();
+        var trustedScope = EvidenceCallerScope.Resolve(_services);
         return !string.IsNullOrWhiteSpace(trustedScope.TenantId)
                && !string.IsNullOrWhiteSpace(trustedScope.CompanyId)
                && string.Equals(
@@ -393,20 +393,6 @@ public sealed class StrategyRunEvidenceContributor : IEvidenceContributor
                    trustedScope.CompanyId.Trim(),
                    companyId.Trim(),
                    StringComparison.OrdinalIgnoreCase);
-    }
-
-    private WorkstationTenantContext ResolveTrustedWorkstationScope()
-    {
-        var accessor = _services.GetService<IWorkstationTenantContextAccessor>();
-        if (accessor is not null && accessor.TryGetCurrent(out var trustedScope))
-        {
-            return trustedScope;
-        }
-
-        var httpContext = _services.GetService<IHttpContextAccessor>()?.HttpContext;
-        return httpContext is null
-            ? new WorkstationTenantContext(null, null, null, null, UserPermission.None)
-            : HttpContextWorkstationTenantContextAccessor.Resolve(httpContext);
     }
 
     private static IReadOnlyList<EvidenceArtifactRefDto> BuildRunLedgerArtifacts(

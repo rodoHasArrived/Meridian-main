@@ -67,7 +67,11 @@ function ThreeWayCommands({ scope }: { scope: AccountingIntegrationScope }) {
         <Badge variant="outline">{provenanceLabel(result.dataProvenanceToken)}</Badge>
         <span className="text-xs">{result.scope.currency} · Cutoff <TimeText value={result.cutoffUtc} precision="second" /> · Recorded <TimeText value={result.recordedAtUtc} precision="second" /></span></div>
       <div className="grid gap-3 lg:grid-cols-3">
-        {result.sources.map(source => <div key={source.source} className="min-w-0 rounded border border-border p-3 text-xs">
+        {result.sources.map(source => source.notApplicableReason ? <div key={source.source} className="min-w-0 rounded border border-border p-3 text-xs">
+          <p className="font-semibold">{source.source}</p>
+          <p className="mt-2 font-medium">Not used for this account</p>
+          <p className="mt-1 text-muted-foreground">{source.notApplicableReason}</p>
+        </div> : <div key={source.source} className="min-w-0 rounded border border-border p-3 text-xs">
           <p className="font-semibold">{source.source} <span className="font-normal text-muted-foreground">· {provenanceLabel(source.dataProvenanceToken)}</span></p>
           <dl className="mt-2 space-y-1"><div><dt>Cash ({result.scope.currency})</dt><dd className="font-mono">{source.cash ?? VALUE_STATE_LABELS.unavailable}</dd></div>
             <div><dt>Source time</dt><dd><TimeText value={source.asOfUtc} precision="second" /></dd></div>
@@ -84,8 +88,8 @@ function ThreeWayCommands({ scope }: { scope: AccountingIntegrationScope }) {
       <DenseDataTable columns={comparisonColumns} rows={result.checks} getRowId={check => check.checkId}
         ariaLabel="Retained ledger OMS broker comparison operands" emptyText="No comparison checks were retained."
         caption="Retained comparison operands; amounts are displayed as supplied by the server." />
-      {result.adjustmentProposals?.length ? <section className="space-y-3" aria-label="Evidence-backed fee adjustment drafts">
-        <h4 className="text-sm font-semibold">Fee adjustment drafts</h4>
+      {result.adjustmentProposals?.length ? <section className="space-y-3" aria-label="Suggested corrections for review">
+        <h4 className="text-sm font-semibold">Suggested corrections</h4>
         {result.adjustmentProposals.map(proposal => <ThreeWayAdjustmentProposalPanel
           key={`${result.runId}:${proposal.checkId}:${proposal.evidenceHash}:${result.accountingPeriodVersion ?? scope.period.version}`}
           scope={scope} comparison={result} proposal={proposal} disabled={busy || draftBusy} onBusyChange={setDraftBusy} />)}

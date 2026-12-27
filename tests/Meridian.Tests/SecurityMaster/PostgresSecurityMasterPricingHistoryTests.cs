@@ -193,6 +193,22 @@ public sealed class PostgresSecurityMasterPricingHistoryTests(SecurityMasterData
         (await service.GetGoldenCopySelectionAsync(id, "account-b", original.SelectionReceiptId.Value)).Should().BeNull();
         (await service.GetGoldenCopySelectionAsync(Guid.NewGuid(), "account-a", original.SelectionReceiptId.Value)).Should().BeNull();
         (await service.GetGoldenCopySelectionAsync(id, "account-a", Guid.NewGuid())).Should().BeNull();
+        original.Freshness.Should().NotBeNull();
+        replay!.Freshness.Should().Be(original.Freshness);
+        StaleMarkPolicy.MatchesReceipt(replay, "account-a").Should().BeTrue();
+        var reopenedStore = new PostgresSecurityMasterPricingStore(fixture.Options);
+        var legacy = original with { SelectionReceiptId = Guid.NewGuid(), Freshness = null };
+        await store.RetainPriceSelectionAsync(legacy, "account-a");
+        (await reopenedStore.GetPriceSelectionAsync(id, "account-a", legacy.SelectionReceiptId.Value))!
+            .Should().BeEquivalentTo(legacy);
+        var inconsistent = original with
+        {
+            SelectionReceiptId = Guid.NewGuid(),
+            Freshness = original.Freshness! with { Version = StaleMarkPolicy.Version + 1 }
+        };
+        await store.Invoking(s => s.RetainPriceSelectionAsync(inconsistent, "account-a"))
+            .Should().ThrowAsync<ArgumentException>();
+        (await reopenedStore.GetPriceSelectionAsync(id, "account-a", inconsistent.SelectionReceiptId.Value)).Should().BeNull();
         await store.RetainPriceSelectionAsync(original, "account-a");
         await store.Invoking(s => s.RetainPriceSelectionAsync(original with { GoldenCopyPrice = 97m }, "account-a"))
             .Should().ThrowAsync<InvalidOperationException>();
@@ -220,6 +236,30 @@ public sealed class PostgresSecurityMasterPricingHistoryTests(SecurityMasterData
         await using var command = connection.CreateCommand();
         command.CommandText = "select clock_timestamp()";
         return new DateTimeOffset((DateTime)(await command.ExecuteScalarAsync())!);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task HierarchySources_ListsOnlyMatchingSourcesInForceAcrossAccounts()
+    {
+        var securityId = await SeedSecurityAsync();
+        var store = new PostgresSecurityMasterPricingStore(fixture.Options);
+        var start = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        async Task Save(string? account, DateTimeOffset asOf, params string[] sources)
+            => await store.UpsertHierarchyAsync(new(securityId, account,
+                sources.Select((source, index) => new PricingHierarchyEntryDto(index + 1, source, source, 3)).ToArray(), asOf, "operator"));
+        async Task<string[]> SourcesAt(DateTimeOffset asOf)
+            => (await store.ListHierarchySourcesAsync("-close", asOf)).Where(use => use.SecurityId == securityId)
+                .Select(use => use.SourceId).ToArray();
+
+        await Save(null, start, " Alpaca-IEX-close ", "dealer");
+        await Save("account-a", start, "alpaca-iex-close", "alpaca-sip-close");
+        // A future-dated change must not switch the current source off before it takes effect.
+        await Save(null, start.AddDays(10), "dealer");
+        await Save("account-a", start.AddDays(10), "dealer");
+
+        (await SourcesAt(start.AddDays(-1))).Should().BeEmpty();
+        (await SourcesAt(start.AddDays(5))).Should().Equal("alpaca-iex-close", "alpaca-sip-close");
+        (await SourcesAt(start.AddDays(10))).Should().BeEmpty();
     }
 
     private async Task<Guid> SeedSecurityAsync()

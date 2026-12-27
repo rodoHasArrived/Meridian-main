@@ -11,9 +11,11 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Ui.Services;
+using Meridian.Ui.Services.Services;
 using Meridian.Wpf.Contracts;
 using Meridian.Wpf.Models;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -24,16 +26,20 @@ namespace Meridian.Wpf.ViewModels;
 public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifetime, IDisposable
 {
     // P1: Static cached brushes — avoids allocating a new SolidColorBrush per market event.
-    private static readonly SolidColorBrush BrushTrade = new(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush BrushQuote = new(Color.FromRgb(88, 166, 255));
-    private static readonly SolidColorBrush BrushEventOther = new(Color.FromRgb(139, 148, 158));
-    private static readonly SolidColorBrush BrushBuy = new(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush BrushSell = new(Color.FromRgb(244, 67, 54));
-    private static readonly SolidColorBrush BrushConnected = new(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush BrushReconnecting = new(Color.FromRgb(255, 193, 7));
-    private static readonly SolidColorBrush BrushDisconnected = new(Color.FromRgb(139, 148, 158));
+    private static readonly SolidColorBrush BrushTrade = BrushRegistry.Success;
+    private static readonly SolidColorBrush BrushQuote = BrushRegistry.Info;
+    private static readonly SolidColorBrush BrushEventOther = BrushRegistry.MutedText;
+    private static readonly SolidColorBrush BrushBuy = BrushRegistry.Success;
+    private static readonly SolidColorBrush BrushSell = BrushRegistry.Error;
+    private static readonly SolidColorBrush BrushConnected = BrushRegistry.Success;
+    private static readonly SolidColorBrush BrushReconnecting = BrushRegistry.Warning;
+    private static readonly SolidColorBrush BrushDisconnected = BrushRegistry.MutedText;
 
-    private readonly HttpClient _httpClient = new();
+    // A hung request must not freeze the feed: give up and let the next tick retry.
+    private static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly HttpClient _httpClient;
+    private readonly SingleFlightRefresh _refresh = new(RefreshTimeout);
     private readonly WpfServices.StatusService _statusService;
     private readonly WpfServices.ConnectionService _connectionService;
     private readonly WpfServices.LoggingService _loggingService;
@@ -44,10 +50,9 @@ public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifet
 
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _statsTimer;
-    // P3: Two separate CancellationTokenSources so symbol loading and live-data polling
-    //     cannot inadvertently cancel each other.
+    // P3: Symbol loading has its own CancellationTokenSource, so it and live-data polling
+    //     (_refresh) cannot inadvertently cancel each other.
     private CancellationTokenSource? _loadSymbolsCts;
-    private CancellationTokenSource? _liveDataCts;
     private CancellationTokenSource? _activationCts;
     // P2: Persistent set of already-seen event IDs — updated incrementally instead of
     //     rebuilding a HashSet on every 500 ms timer tick.
@@ -160,7 +165,29 @@ public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifet
         SymbolManagementService symbolManagementService,
         WpfServices.TearOffPanelService tearOffPanelService,
         WpfServices.ConfigService configService)
+        : this(
+            statusService,
+            connectionService,
+            loggingService,
+            notificationService,
+            symbolManagementService,
+            tearOffPanelService,
+            configService,
+            new HttpClient())
     {
+    }
+
+    internal LiveDataViewerViewModel(
+        WpfServices.StatusService statusService,
+        WpfServices.ConnectionService connectionService,
+        WpfServices.LoggingService loggingService,
+        WpfServices.NotificationService notificationService,
+        SymbolManagementService symbolManagementService,
+        WpfServices.TearOffPanelService tearOffPanelService,
+        WpfServices.ConfigService configService,
+        HttpClient httpClient)
+    {
+        _httpClient = httpClient;
         _statusService = statusService;
         _connectionService = connectionService;
         _loggingService = loggingService;
@@ -215,7 +242,7 @@ public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifet
     public void CancelActivation()
     {
         CancelAndDispose(Interlocked.Exchange(ref _loadSymbolsCts, null));
-        CancelAndDispose(Interlocked.Exchange(ref _liveDataCts, null));
+        _refresh.Cancel();
         CancelAndDispose(Interlocked.Exchange(ref _activationCts, null));
     }
 
@@ -254,6 +281,8 @@ public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifet
 
     public void SelectSymbol(string symbol)
     {
+        // Drop the previous symbol's request so its answer cannot land in the new feed.
+        _refresh.Cancel();
         _selectedSymbol = symbol;
         RaisePropertyChanged(nameof(SelectedSymbol));
         ResetSessionStats();
@@ -343,29 +372,40 @@ public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifet
         }
     }
 
-    // P3: Uses a dedicated CTS so that live-data polling never cancels an in-flight symbol load.
+    /// <summary>
+    /// Timer tick: refreshes the feed and quote unless the previous refresh is still running.
+    /// Only a symbol change, deactivation or the time limit cancels a refresh in flight.
+    /// </summary>
     // P2: Uses the persistent _seenEventIds set — avoids rebuilding a HashSet on every 500 ms tick.
-    private async Task RefreshLiveDataAsync(CancellationToken ct = default)
+    internal async Task RefreshLiveDataAsync()
     {
         if (!_isActive)
             return;
 
-        if (_isPaused || string.IsNullOrEmpty(_selectedSymbol))
+        var symbol = _selectedSymbol;
+        if (_isPaused || string.IsNullOrEmpty(symbol))
             return;
 
+        var outcome = await _refresh.TryRunAsync(ct => RefreshLiveDataAsync(symbol, ct), ActivationToken);
+        if (outcome == RefreshOutcome.TimedOut)
+        {
+            _loggingService.LogWarning("Live data refresh timed out; retrying.", ("symbol", symbol));
+        }
+    }
+
+    private async Task RefreshLiveDataAsync(string symbol, CancellationToken ct)
+    {
         try
         {
-            var liveDataCts = CancellationTokenSource.CreateLinkedTokenSource(ActivationToken, ct);
-            var previousCts = Interlocked.Exchange(ref _liveDataCts, liveDataCts);
-            CancelAndDispose(previousCts);
-
-            var response = await _httpClient.GetAsync(
-                $"{_baseUrl}{WpfServices.LiveDataApiPayloads.TradesRoute(_selectedSymbol, 50)}",
-                liveDataCts.Token);
+            using var response = await _httpClient.GetAsync(
+                $"{_baseUrl}{WpfServices.LiveDataApiPayloads.TradesRoute(symbol, 50)}",
+                ct);
+            ct.ThrowIfCancellationRequested();
 
             if (response.IsSuccessStatusCode)
             {
-                var json = await response.Content.ReadAsStringAsync(liveDataCts.Token);
+                var json = await response.Content.ReadAsStringAsync(ct);
+                ct.ThrowIfCancellationRequested();
                 var data = JsonSerializer.Deserialize<JsonElement>(json);
 
                 // GET /api/data/trades/{symbol} returns a TradesResponse envelope; the tape rows
@@ -409,9 +449,13 @@ public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifet
                 }
             }
 
-            await RefreshQuoteAsync(liveDataCts.Token);
+            await RefreshQuoteAsync(symbol, ct);
         }
-        catch (OperationCanceledException) { /* Cancellation is expected */ }
+        catch (Exception ex) when (ex is OperationCanceledException || ct.IsCancellationRequested)
+        {
+            // Superseded, stopped or timed out: this answer must not touch the view.
+            throw new OperationCanceledException(ex.Message, ex, ct);
+        }
         catch (HttpRequestException ex)
         {
             _loggingService.LogError("HTTP error refreshing live data", ex);
@@ -422,17 +466,19 @@ public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifet
         }
     }
 
-    private async Task RefreshQuoteAsync(CancellationToken ct = default)
+    private async Task RefreshQuoteAsync(string symbol, CancellationToken ct)
     {
         try
         {
-            var response = await _httpClient.GetAsync(
-                $"{_baseUrl}{WpfServices.LiveDataApiPayloads.QuoteRoute(_selectedSymbol)}",
+            using var response = await _httpClient.GetAsync(
+                $"{_baseUrl}{WpfServices.LiveDataApiPayloads.QuoteRoute(symbol)}",
                 ct);
+            ct.ThrowIfCancellationRequested();
 
             if (response.IsSuccessStatusCode)
             {
                 var json = await response.Content.ReadAsStringAsync(ct);
+                ct.ThrowIfCancellationRequested();
                 var payload = JsonSerializer.Deserialize<JsonElement>(json);
 
                 // The quotes endpoint answers 200 with a null quote until the collector has a
@@ -448,7 +494,6 @@ public sealed class LiveDataViewerViewModel : BindableBase, IPageActivationLifet
                 UpdateQuoteDisplay();
             }
         }
-        catch (OperationCanceledException) { /* Cancellation is expected */ }
         catch (HttpRequestException ex)
         {
             System.Diagnostics.Debug.WriteLine($"[LiveDataViewerViewModel] HTTP error refreshing quote: {ex.Message}");

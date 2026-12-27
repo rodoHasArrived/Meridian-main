@@ -50,6 +50,7 @@ SOURCE_EXCLUDED_FILES = {
     # CI-produced mirrors must not make reviewed source depend on whether npm
     # has run. Their authored inputs remain covered by source and contract checks.
     "ui-api-routes.generated.ts", "workspace-catalog.generated.ts",
+    "panel-workspace-catalog.generated.ts",
 }
 PACKAGE_MANIFEST = "package.json"
 # package.json sections whose values are dependency version specifiers. Package

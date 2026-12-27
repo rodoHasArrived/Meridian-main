@@ -1,9 +1,9 @@
 # ADR-037: Local-First Personal Workspace and Installation Identity
 
-**Status:** Proposed; first increment implemented (installation identity, revisioned personal workspace exchange, browser saved-layout sync)
+**Status:** Proposed; first increment implemented (installation identity, revisioned personal workspace exchange, browser saved-layout sync); second increment implemented (strategy drafts, host-outage behaviour)
 **Date:** 2026-12-07
 **Owner:** core-team
-**Reviewed:** 2026-12-07
+**Reviewed:** 2026-12-23
 **Deciders:** Product owner (merge decision pending)
 **Supersedes:** none
 **Superseded by:** none
@@ -67,6 +67,7 @@ did not give them local-first behaviour:
    | `already-applied` | change id already recorded, or stored content already identical | none; the recorded item is returned |
    | `conflict` | the item moved on and content differs | none; the current item is returned |
    | `wrong-installation` | the change names a different installation | none |
+   | `wrong-operator` | the change names a different operator's workspace fingerprint | none |
 
    Two more rules apply:
    - A change id is bound to its content. A retry with the same id and the same content returns
@@ -78,7 +79,7 @@ did not give them local-first behaviour:
      requests return 400.
 
 4. **The browser is local-first for saved layouts.** Layouts are written to `localStorage` first and
-   synced opportunistically (`lib/workspace-sync.ts`):
+   synced opportunistically (`lib/workspace-sync-engine.ts`):
    - **Outbox.** An outbox entry is marked attempted, with its base revision fixed, and persisted
      *before* it is sent. A retry after a lost acknowledgment or a crash therefore resends the same
      change.
@@ -99,8 +100,10 @@ did not give them local-first behaviour:
    - **Deliberate deletions only.** A layout reaches the host as a deletion only after a deliberate
      delete, or after being replaced by a same-named layout. A layout that falls off the browser's
      40-layout limit stays on the host and is counted as hidden.
-   - **Concurrency.** Each checkpoint re-reads the stored layouts and re-applies only that pass's own
-     changes, so a layout saved or deleted while a pass awaits the host is never overwritten. Passes
+   - **Concurrency.** Every host answer is settled against what is stored at that moment, so an item
+     saved, edited or deleted while a pass awaits the host is never overwritten. An edit queued
+     behind a change that is then refused is dropped from the outbox, because the conflict copy
+     already holds it; sent alone, it would overwrite the version that caused the conflict. Passes
      are serialised across tabs with the Web Locks API where available. A conflict at the
      40-layout limit keeps this browser's version locally (as the copy) and leaves the host's
      version on the host.
@@ -109,13 +112,43 @@ did not give them local-first behaviour:
 
 5. **Consequential operations are never queued for automatic replay.** Personal workspace items
    are presentation context. Restoring one navigates and arranges panes; it never submits, approves,
-   posts or transfers anything. The item kinds the host accepts are an allow-list (`saved-layout`).
+   posts or transfers anything. The item kinds the host accepts are an allow-list (`saved-layout`,
+   `strategy-draft`).
    Financial records, approvals, orders, cash movements and governed configuration are not, and will
    not become, personal workspace items. Offline preparation of consequential drafts needs its own
    decision. Such drafts must be revalidated against current host state and separately authorised on
    reconnection. They are out of scope here.
 
-### State-authority matrix (this increment)
+6. **Unsaved Strategy Builder work is a personal workspace item (`strategy-draft`).** A strategy
+   definition is research authoring, not a consequential operation, so Decision 5's restriction on
+   consequential drafts does not apply to it.
+   - **Proposal only.** A draft carries the content and the saved revision it started from. The host
+     stores it and never runs it or writes it over a saved definition. Saving goes through the
+     definition store's existing revision check with that starting revision, so a definition that
+     changed meanwhile refuses the save.
+   - **Edit tokens.** Each local write stamps the draft with a new token that never leaves the
+     browser. An editor writes only over the version it last wrote or opened. If another tab or a
+     sync pass replaced it, the editor's content goes into a new draft. A conflict copy keeps the
+     token, so the editor carries on in its own copy.
+   - **Not kept is stated.** A full draft list (20) or a refused browser write is shown to the
+     operator. Nothing is evicted to make room.
+   - **Never claim a version that is not stored.** The browser advances an item's known revision and
+     the pull watermark only over versions it stored. If it cannot record the outbox, it sends
+     nothing. Otherwise an older local version would look like an edit of the newer one.
+   - **Operator guard.** Every change names the operator fingerprint the browser is bound to, and the
+     host refuses it for anyone else. Before the first binding the browser confirms that the
+     signed-in operator owns the drafts.
+   - **Lost save answers.** When a save is refused and the stored definition is identical to the
+     submitted one, the save is reported as already done. Identity of content is the evidence; no
+     clock or retry count is used.
+
+7. **An unreachable host hides the workspace but not the operator's own drafts.** Without the host
+   nobody can confirm the operator or the currency of a figure, so figures and actions stay hidden,
+   as before. The browser now tells a connection failure (or a gateway's 502, 503 or 504) from an
+   error the host returned. For the former only, it asks again every 10 seconds and offers an editor
+   limited to the last confirmed operator's drafts. That editor makes no request.
+
+### State-authority matrix
 
 | State | Authority | Local cache | Offline edit | Conflict policy |
 | --- | --- | --- | --- | --- |
@@ -124,18 +157,23 @@ did not give them local-first behaviour:
 | Installation identity | Host data root | Client remembers the bound id | No | A mismatch blocks sync; the operator rebinds explicitly |
 | Operator display preferences | Host (`FileOperatorPreferenceStore`) | Browser and WPF apply locally | Yes | Whole-set replace (display-only; unchanged) |
 | Saved layouts | Host revision order; browser holds the working copy | Yes (`localStorage`) | Yes | Revision check, then conflict copy |
+| Saved strategy definitions | Host definition store (unchanged) | No | No | Revision check; refused, never merged |
+| Unsaved strategy drafts | Host revision order; browser holds the working copy | Yes (`localStorage`, per operator and company) | Yes | Revision check, then conflict copy |
 | WPF workspace templates and sessions | Desktop file (unchanged) | Yes | Yes | Not yet exchanged (see Remaining work) |
 
-### Operating modes surfaced to the operator (saved layouts)
+### Operating modes surfaced to the operator (saved layouts and drafts)
 
 | Mode | Meaning | What still works |
 | --- | --- | --- |
-| `synced` | Bound host reachable, outbox empty | Everything |
+| `synced` | Bound host reachable, outbox empty; items the host refused are counted and stated | Everything |
 | `pending` | Changes saved locally, not yet accepted | Everything; sync resumes |
 | `offline` | Host unreachable or outcome unknown | Save, restore, delete locally; retries are idempotent |
 | `host-changed` | A different installation answered | Local layouts only; the operator may rebind |
 | `unsupported-host` | Different sync protocol version | Local layouts only |
-| `unavailable` | Not signed in, or the host lacks the feature | Local layouts only |
+| `other-operator` | The host reports a different signed-in operator | Local items only; nothing sent or received |
+| `signed-out` | The session ended | Local items only until sign-in |
+| `storage-full` | The browser could not record or store part of the exchange | Local items; the pass is tried again |
+| `unavailable` | The host lacks the feature | Local items only |
 
 Network reachability is not treated as authority. A reachable host with a different installation id
 is `host-changed`, not `synced`.
@@ -149,7 +187,10 @@ is `host-changed`, not `synced`.
 | Identity store | `src/Meridian.Ui.Shared/Workflows/FileInstallationIdentityStore.cs` | Per-data-root identity, copy detection, declared classification |
 | Workspace store | `src/Meridian.Ui.Shared/Workflows/FilePersonalWorkspaceStore.cs` | Revisioned, idempotent, conflict-refusing item store |
 | Endpoints | `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.LocalFirstWorkspace.cs` | HTTP surface |
-| Browser engine | `src/Meridian.Ui/dashboard/src/lib/workspace-sync.ts` | Outbox, checkpoints, conflict copies, host binding |
+| Browser engine | `src/Meridian.Ui/dashboard/src/lib/workspace-sync-engine.ts` | Outbox, checkpoints, conflict copies, host binding for any item kind |
+| Browser layouts | `src/Meridian.Ui/dashboard/src/lib/workspace-sync.ts` | How saved layouts are stored and described |
+| Browser drafts | `src/Meridian.Ui/dashboard/src/screens/strategy-builder-drafts.store.ts`, `strategy-builder-drafts.state.ts` | Draft storage, edit tokens, restore and exchange |
+| Outage gate | `src/Meridian.Ui/dashboard/src/components/meridian/host-unreachable-gate.tsx` | Hidden workspace, recheck, offline drafts |
 | Browser consumer | `src/Meridian.Ui/dashboard/src/components/meridian/layout-switcher.tsx` | Sync status, conflict notices, rebind |
 | Host tests | `tests/Meridian.Tests/Ui/WorkstationEndpointsTests.LocalFirstWorkspace.cs` | Identity, concurrency, lost acknowledgment, interrupted transfer, isolation |
 | Browser tests | `src/Meridian.Ui/dashboard/src/lib/workspace-sync.test.ts` | Offline/reconnect, cross-device, conflict, resume, host change |
@@ -210,8 +251,8 @@ production, so it was rejected in favour of declared classification plus data-ro
   a different classification is treated as a different host. A copy that declares the same
   classification is not detected. An explicit administrator re-identification step, or a
   machine/volume marker, remains future work.
-- The browser keeps at most 40 layouts. Layouts the host holds beyond that stay hidden, and a hidden
-  layout is not fetched again when local space frees up unless it changes on the host.
+- The browser keeps at most 40 layouts. Layouts the host holds beyond that stay hidden until
+  local space frees up.
 - Host items this build cannot read are skipped and are not fetched again until they change.
 - Browsers without the Web Locks API fall back to change-id idempotency for concurrent tabs:
   - a double send is answered `already-applied`;
@@ -240,7 +281,7 @@ public interface IPersonalWorkspaceStore
 ### Runtime Verification
 
 - `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~WorkstationEndpointsTests&(FullyQualifiedName~InstallationIdentity|FullyQualifiedName~PersonalWorkspace|FullyQualifiedName~LocalFirst)"`
-- `npx vitest run src/lib/workspace-sync.test.ts src/components/meridian/layout-switcher.test.tsx` (from `src/Meridian.Ui/dashboard`)
+- `npx vitest run src/lib/workspace-sync.test.ts src/screens/strategy-builder-drafts.test.tsx src/components/meridian/host-unreachable-gate.test.tsx src/components/meridian/layout-switcher.test.tsx` (from `src/Meridian.Ui/dashboard`)
 
 ## Remaining work
 
@@ -251,7 +292,11 @@ public interface IPersonalWorkspaceStore
   [storage design §2b](../architecture/storage-design.md#2b-research-working-sets-for-offline-research-implemented).
   Still open: desktop selection, and sealing corporate actions, dividends and Security Master
   records alongside the market data.
-- Governed offline drafts need revalidation on reconnect (separate ADR; never automatic replay).
+- Governed offline drafts of consequential operations need revalidation on reconnect (separate ADR;
+  never automatic replay). Strategy drafts (Decision 6) are research authoring only.
+- The browser workstation cannot be opened or reloaded while its host is down, because the host
+  serves it. A cached application shell needs its own decision on version skew and sign-in.
+- Backtest settings are not part of a strategy draft, and the desktop app does not exchange drafts.
 - Execution, approval and other consequential surfaces should refuse to run against an
   `unclassified` installation, or one with a `clonedFromInstallationId`, without an explicit
   administrator acknowledgment (a Level 3 decision).
@@ -263,4 +308,4 @@ public interface IPersonalWorkspaceStore
 
 ---
 
-*Last Updated: 2026-12-07*
+*Last Updated: 2026-12-23*

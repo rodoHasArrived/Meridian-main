@@ -9,6 +9,19 @@ export type ActivityCashDateBasis = "TradeDate" | "SettlementDate";
 /** Exactly one activity source: a staged file, or the retained register of a source system. */
 export type RollForwardActivitySource = { activityStageId: string } | { activitySourceSystem: string };
 
+/** How two source identifiers are taken to name one instrument. The operator states it; the server never switches on its own. */
+export type ExchangeIdentityBasis = "SourceIdentifiers" | "SecurityMasterAsOf" | "SecurityMasterAsOfOrCurrent";
+
+export function holdingsMigrationReconciliationEndpoint(query: {
+  sourceStageId: string;
+  destinationStageId?: string | null;
+  destinationRunId?: string | null;
+  identityBasis?: ExchangeIdentityBasis;
+}): string {
+  pathSegment(query.sourceStageId, "sourceStageId");
+  return `${UI_API_ROUTES.PortfolioHoldingsMigrationReconciliations}${queryString({ ...query })}`;
+}
+
 export function holdingsMigrationStagesEndpoint(limit?: number): string {
   return `${UI_API_ROUTES.PortfolioHoldingsMigrationStages}${queryString({ limit })}`;
 }
@@ -68,8 +81,16 @@ export function activityExchangeJournalPreviewEndpoint(
   return `${routeWithParam(route, "rowNumber", String(rowNumber))}${queryString({ fundProfileId: query.fundProfileId, ledgerBookId: query.ledgerBookId })}`;
 }
 
+export function activityExchangeDraftsPreviewEndpoint(): string {
+  return UI_API_ROUTES.PortfolioActivityExchangeJournalsPreview;
+}
+
+export function activityExchangeDraftsAcceptEndpoint(): string {
+  return UI_API_ROUTES.PortfolioActivityExchangeJournalsAccept;
+}
+
 export function activityExchangeRollForwardEndpoint(
-  query: { openingStageId: string; closingStageId: string; cashDateBasis: ActivityCashDateBasis } & RollForwardActivitySource
+  query: { openingStageId: string; closingStageId: string; cashDateBasis: ActivityCashDateBasis; identityBasis?: ExchangeIdentityBasis } & RollForwardActivitySource
 ): string {
   pathSegment(query.openingStageId, "openingStageId");
   pathSegment(query.closingStageId, "closingStageId");

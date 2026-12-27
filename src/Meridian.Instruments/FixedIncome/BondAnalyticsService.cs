@@ -64,7 +64,11 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
         { return await CalculateCoreAsync(request, model, ct).ConfigureAwait(false); }
         catch (SecurityScheduleValidationException exception)
         {
-            return Blocked(request, request.Context, string.Empty, "InvalidEconomicSchedule", exception.Message, model);
+            // Two fixings for one reset date keep their own code: the operator must choose one of them.
+            var duplicateFixing = model.Floating && exception.Diagnostics.All(static item => item.Code == "SM_SCHEDULE_DUPLICATE_DATE"
+                && (item.Path.StartsWith("resetSchedule[", StringComparison.Ordinal) || item.Path.StartsWith("fixings[", StringComparison.Ordinal)));
+            return Blocked(request, request.Context, string.Empty,
+                duplicateFixing ? "DuplicateFixing" : "InvalidEconomicSchedule", exception.Message, model);
         }
         catch (ArithmeticException)
         {
@@ -304,8 +308,6 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
             return refuse("CouponUnitRequired", "A floating bond requires an explicit Percent or Fraction coupon rate unit.");
         if (leg.CapRate is { } capRate && leg.FloorRate is { } floorRate && floorRate > capRate)
             return refuse("InvalidRateBounds", "The declared floor rate exceeds the cap rate; contradictory coupon bounds cannot be priced.");
-        if (leg.ResetSchedule?.GroupBy(static row => row.ResetDate).Any(static group => group.Count() > 1) == true)
-            return refuse("DuplicateFixing", "Floating reset dates must be unique; conflicting retained fixings for one reset date cannot be priced.");
         if (terms.IssueDate is not { } issue || terms.MaturityDate is not { } maturity || settlement < issue || settlement >= maturity)
             return refuse("SettlementOutsideLife", "Settlement must be on or after the retained issue date and before maturity.");
         var declared = ScheduleSpecFactory.Resolve(security, terms, _calendars);

@@ -1,6 +1,8 @@
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
+using PeriodPostingDecision = Meridian.FSharp.Ledger.PeriodPostingDecision;
+using PeriodRules = Meridian.FSharp.Ledger.PeriodRules;
 
 namespace Meridian.Storage.Ledger;
 
@@ -29,7 +31,7 @@ public static class LedgerPeriodPostingGuard
         ArgumentNullException.ThrowIfNull(entry.Entry);
         ArgumentNullException.ThrowIfNull(period);
 
-        var postingDate = DateOnly.FromDateTime(entry.Entry.Timestamp.UtcDateTime);
+        var postingDate = LedgerPostingAccountingDate.For(entry);
         if (postingDate < period.StartDate || postingDate > period.EndDate)
         {
             throw new LedgerValidationException(
@@ -40,51 +42,30 @@ public static class LedgerPeriodPostingGuard
         ValidateSecurityMasterLineage(entry, verifiedAmortizationReversal, verifiedPriorPeriodAdjustment);
         ValidateTreasuryLedgerMetadata(entry, period);
 
-        if (string.Equals(period.Status, "Open", StringComparison.Ordinal))
+        // Closing entries are the sanctioned soft-close exception: the governed period-close workflow
+        // produces them after human approval, and they must post before hard close, which stays the
+        // final mutation boundary for the period.
+        var decision = PeriodRules.DecidePosting(
+            period.Status,
+            isAdjustment: entry.PostingKind == LedgerPostingKindDto.Adjustment,
+            isClosingEntry: entry.PostingKind == LedgerPostingKindDto.ClosingEntry,
+            isApproved: entry.AdjustmentApproval is not null);
+        if (decision == PeriodPostingDecision.Allowed)
         {
-            if (entry.PostingKind == LedgerPostingKindDto.ClosingEntry)
-            {
-                throw new LedgerValidationException(
-                    $"Accounting period '{period.Label}' is open; ClosingEntry postings are accepted only while the period is soft-closed.");
-            }
-
             return;
         }
 
-        if (string.Equals(period.Status, "SoftClosed", StringComparison.Ordinal))
+        throw new LedgerValidationException($"Accounting period '{period.Label}' " + decision switch
         {
-            // Period-close closing entries are the sanctioned soft-close exception. They are
-            // produced only by the governed period-close workflow after human approval and must
-            // post before hard close so the hard-close transition remains the final mutation
-            // boundary for the period.
-            if (entry.PostingKind == LedgerPostingKindDto.ClosingEntry)
-            {
-                return;
-            }
-
-            if (entry.PostingKind == LedgerPostingKindDto.Adjustment)
-            {
-                if (entry.AdjustmentApproval is null)
-                {
-                    throw new LedgerValidationException(
-                        $"Accounting period '{period.Label}' is soft-closed; Adjustment postings require approved governance metadata.");
-                }
-
-                return;
-            }
-
-            throw new LedgerValidationException(
-                $"Accounting period '{period.Label}' is soft-closed; only ClosingEntry and approved Adjustment postings are accepted.");
-        }
-
-        if (string.Equals(period.Status, "HardClosed", StringComparison.Ordinal))
-        {
-            throw new LedgerValidationException(
-                $"Accounting period '{period.Label}' is hard-closed; no postings are permitted.");
-        }
-
-        throw new LedgerValidationException(
-            $"Accounting period '{period.Label}' has unsupported status '{period.Status}'.");
+            PeriodPostingDecision.ClosingEntryNeedsSoftClose =>
+                "is open; ClosingEntry postings are accepted only while the period is soft-closed.",
+            PeriodPostingDecision.AdjustmentNeedsApproval =>
+                "is soft-closed; Adjustment postings require approved governance metadata.",
+            PeriodPostingDecision.SoftClosed =>
+                "is soft-closed; only ClosingEntry and approved Adjustment postings are accepted.",
+            PeriodPostingDecision.HardClosed => "is hard-closed; no postings are permitted.",
+            _ => $"has unsupported status '{period.Status}'."
+        });
     }
 
     private static void ValidateAdjustmentApprovalMetadata(LedgerJournalEntryWrite entry)
@@ -376,6 +357,9 @@ public static class LedgerPeriodPostingGuard
             normalized.Equals("DiscountAmortizationExpense", StringComparison.OrdinalIgnoreCase) ||
             normalized.Equals("LoanPremium", StringComparison.OrdinalIgnoreCase) ||
             normalized.Equals("PremiumAmortizationIncome", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("UnamortizedLoanPremium", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("DiscountAccretionIncome", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("PremiumAmortizationExpense", StringComparison.OrdinalIgnoreCase) ||
             normalized.Equals("RestructuringLoss", StringComparison.OrdinalIgnoreCase);
     }
 

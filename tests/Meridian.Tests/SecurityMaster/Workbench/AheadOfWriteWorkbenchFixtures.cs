@@ -40,8 +40,7 @@ internal sealed class CanonicalAmendHarness
             new SecurityMasterAggregateRebuilder(eventStore, snapshotStore),
             new SecurityMasterOptions
             {
-                SnapshotIntervalVersions = 50,
-                ResolveInactiveByDefault = true
+                SnapshotIntervalVersions = 50
             },
             NullLogger<SecurityMasterService>.Instance,
             assetProfileCatalog: assetProfileCatalog,

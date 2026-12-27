@@ -10,6 +10,8 @@ and evidence available to each author; they do not establish current delivery or
 
 ## Planning and Acceptance Records
 
+- [Which observations were compared? (2026-12-21)](reviews/observation-inputs/README.md) covers provider evidence, cross-domain journeys, product priorities and acceptance checks.
+
 - [Retained strategy run losses and evidence across the workstation (2026-12-13)](reviews/run-window-investigation-2026-12-13.md) covers the shared-window research comparison, financial interpretation and remaining product opportunities.
 - [Single-principal attestation policy proposal (2026-11-02)](history/single-principal-attestation-policy-proposal-2026-11-02.md) and [synthetic acceptance matrix](history/single-principal-attestation-acceptance-matrix-2026-11-02.md) are draft decision inputs for `W14-ATTEST-001`, registered by merged PR #3358. They compare eligibility and exclusions, preserve existing approval controls, and leave owner adoption and independent Security/Accounting review outstanding; they implement no exception or metric.
 - [Product Plans](plans/README.md#next-work-determinations) owns the latest prioritization pointer
@@ -31,6 +33,7 @@ and evidence available to each author; they do not establish current delivery or
 
 | Review | Scope at the time of review |
 |---|---|
+| [External financial connectivity review: rate publishers and price files without a connector (2026-12-24)](reviews/financial-connectivity/financial-connectivity-review-2026-12-24-configured-rate-and-file-sources.md) | Interest-rate fixings from a configured publisher, a stated publisher of record for contractual fixings, and a checked CSV import for bond quotes, fixings, factors and ratings; continues the 22 December review |
 | [External financial connectivity review: what changed at the broker between syncs (2026-12-22)](reviews/financial-connectivity/financial-connectivity-review-2026-12-22-broker-account-changes.md) | A retained history of each linked broker account's reported condition, and stale marking on the entitlement report; continues the 21 December review |
 | [External financial connectivity review: what is borrowed, and how much room is left (2026-12-21)](reviews/financial-connectivity/financial-connectivity-review-2026-12-21-broker-financing-capacity.md) | Broker financing figures the adapters read but account sync dropped; continues the 14 December review |
 | [External financial connectivity review: what a connection can do, by whose word (2026-12-14)](reviews/financial-connectivity/financial-connectivity-review-2026-12-14-declared-account-capabilities.md) | Account capabilities declared by adapters instead of assumed from the connection type; continues the 13 December review |
@@ -54,13 +57,19 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Feature completeness: exercise notices from record to scenario (2026-12-24)](reviews/feature-completeness-exercise-notices-2026-12-24.md) lists 20 unfinished or misleading capabilities and records why the exercise-notice workflow was completed first. Changes no roadmap status.
+- [Recurring Opportunity Review (2026-12-23)](reviews/recurring-opportunity-review-2026-12-23.md) checks the 2026-12-03 recommendations against current code, ranks four new findings from rarely changed projects led by the live-promotion gate accepting untraceable walk-forward evidence, and repeats the shared decision-record proposal with new evidence. Changes no roadmap status.
+- [Keeping scenarios and comparing choices (2026-12-24)](reviews/holdings-scenario-records-2026-12-24.md) records which hypothetical results can be kept and checked, ranks 26 opportunities and explains why kept scenarios and side-by-side trades were built. Changes no roadmap status.
+- [Replaying a past period on current holdings (2026-12-23)](reviews/holdings-period-replay-2026-12-23.md) compares the three loss studies, ranks 26 opportunities and records why the period replay was built. Changes no roadmap status.
 - [Holdings scenario and forward-looking analysis (2026-12-22)](reviews/holdings-scenario-2026-12-22.md) maps what each scenario tool covers, ranks 24 opportunities and records why option-aware repricing of current holdings was built first. Changes no roadmap status.
+- [Feature completeness: scheduling fund fees and changing their terms (2026-12-24)](reviews/feature-completeness-2026-12-24.md) lists 20 capabilities and records why fee schedules, and a safe way to end them, were completed first.
 - [Feature completeness: reconciling any general ledger by file (2026-12-22)](reviews/feature-completeness-2026-12-22.md) lists 22 unfinished or unreachable capabilities and records why the trial-balance file workflow was completed first.
 - [Holdings loss study and product opportunities (2026-12-21)](reviews/holdings-loss-study-2026-12-21.md) maps current capabilities, ranks 28 opportunities and records why portfolio loss evidence was built first. Changes no roadmap status.
 - [From financing totals to retained events (2026-12-13)](reviews/financing-events-2026-12-13.md) traces the statement investigation, ranks seven proposals and records the product and workflow review.
 - [Bank statement authority in transfer tracing (2026-12-13)](reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md) examines corrected wires, competing batches and the next account and financing controls.
 - [From a quality exception to comparable evidence (2026-12-12)](reviews/provider-investigation-2026-12-12.md) covers provider comparison, historical ticker scope, the product capability map and follow-up experiments.
 - [Feature completeness (2026-12-21)](reviews/feature-completeness-2026-12-21.md) lists API-only, placeholder and test-only capabilities, and the loan servicing workflow completed from it.
+- [Priced bond opportunity screen (2026-12-22)](reviews/bond-opportunity-screen-2026-12-22.md) finds that bonds could be screened on terms but not on what they yield, ranks sixteen opportunities, and selects priced criteria, provider disagreement, retained studies with explained rechecks, and hand-off to the bond comparison. Changes no roadmap status.
 - [Investment discovery and research origination (2026-12-17)](reviews/investment-discovery-review-2026-12-17.md) reviews the current financial-data boundaries, open overlap and twenty research opportunities. Changes no roadmap status.
 - [Investment discovery and bond research origination (2026-12-10)](reviews/bond-opportunity-origination-2026-12-10.md)
   assesses 19 opportunities and traces a retained bond screen and comparison workflow against the

@@ -113,6 +113,86 @@ public sealed class BrokerAccountingReconciliationTests
         report.IsClean.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task HostedReconciliation_RetainsEachAccountsBreakAcrossRestart()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"reconciliation-{Guid.NewGuid():N}");
+        try
+        {
+            // The broker reports 0.5 XYZ: a quantity break for the first account, an unknown position for the second.
+            var portfolio = new PaperTradingPortfolio([
+                new("held", "Held", AccountKind.Brokerage, 1_000m), new("flat", "Flat", AccountKind.Brokerage, 1_000m)]);
+            portfolio.ApplyFill("held", new ExecutionReport
+            {
+                OrderId = "fill-1",
+                Symbol = "XYZ",
+                Side = OrderSide.Buy,
+                ReportType = ExecutionReportType.Fill,
+                FilledQuantity = 1m,
+                FillPrice = 10m,
+                OrderStatus = Meridian.Execution.Sdk.OrderStatus.Filled,
+                Timestamp = DateTimeOffset.UtcNow
+            });
+            var registry = new PortfolioRegistry();
+            registry.Register("run", portfolio);
+            var options = Microsoft.Extensions.Options.Options.Create(new PositionSyncOptions());
+            var service = new PositionReconciliationService([("synthetic", new SyntheticBroker())], registry, options,
+                NullLogger<PositionReconciliationService>.Instance);
+            using (var hosted = new PortfolioAccountingReconciliationHostedService(service, options,
+                NullLogger<PortfolioAccountingReconciliationHostedService>.Instance, new JsonlReconciliationReportStore(root)))
+            {
+                await hosted.StartAsync(CancellationToken.None);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                while ((await new JsonlReconciliationReportStore(root).ReadAsync("flat", 1, timeout.Token)).Reports.Count == 0)
+                    await Task.Delay(20, timeout.Token);
+                await hosted.StopAsync(CancellationToken.None);
+            }
+
+            var restarted = new JsonlReconciliationReportStore(root);
+            var held = (await restarted.ReadAsync("HELD", 10)).Reports.Should().ContainSingle().Subject;
+            var flat = (await restarted.ReadAsync("flat", 10)).Reports.Should().ContainSingle().Subject;
+
+            held.AccountId.Should().Be("held");
+            held.PortfolioRunId.Should().Be("run");
+            held.IsClean.Should().BeFalse();
+            held.AccountingBreaks.Should().ContainSingle(b => b.Reference == "Quantity:XYZ" && b.LocalAmount == 1m && b.BrokerAmount == 0.5m);
+            flat.AccountingBreaks.Should().Contain(b => b.Reference == "Position:XYZ")
+                .And.NotContain(b => b.Reference == "Quantity:XYZ");
+            service.GetLastReconciliationReport("held")!.ReconciledAt.Should().Be(held.ReconciledAt);
+            service.GetLastReconciliationReport("flat")!.ReconciledAt.Should().Be(flat.ReconciledAt);
+            (await restarted.ReadAsync("unknown", 10)).Reports.Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RetainedReports_AreReadNewestFirstAcrossDaysAndCountUnreadableLines()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"reconciliation-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new JsonlReconciliationReportStore(root);
+            var first = new DateTimeOffset(2026, 1, 5, 23, 59, 0, TimeSpan.Zero);
+            for (var index = 0; index < 3; index++)
+                await store.AppendAsync(new ReconciliationReport("../escape", "synthetic", [], [], [], [], first.AddMinutes(index)));
+            var newest = Directory.GetFiles(root, "2026-01-06.jsonl", SearchOption.AllDirectories).Should().ContainSingle().Subject;
+            await File.AppendAllTextAsync(newest, "{ truncated" + Environment.NewLine);
+
+            var history = await store.ReadAsync("../escape", 2);
+
+            history.Reports.Select(report => report.ReconciledAt).Should().Equal(first.AddMinutes(2), first.AddMinutes(1));
+            history.HasMore.Should().BeTrue();
+            history.UnreadableReportCount.Should().Be(1);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static async Task<ReconciliationReport> ReconcileCashOnlyAsync(decimal? brokerMarginBalance,
         decimal? accountSnapshotMarginLoan, BrokerageBalanceGaps gaps = BrokerageBalanceGaps.None)
     {

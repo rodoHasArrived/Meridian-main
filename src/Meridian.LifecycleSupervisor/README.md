@@ -35,6 +35,9 @@ identity that it started.
 - `LifecycleSupervisorDatabase.cs` - dedicated PostgreSQL preflight, initialization, and ownership.
 - `LifecycleSupervisorPipe.cs` - current-user-only command channel.
 - `LifecycleSupervisorConfiguration.cs` - manifest validation, paths, and per-install identity.
+- `LifecycleSupervisorMetrics.cs` - crash and forced-stop counters, published as a Prometheus
+  textfile and kept across supervisor processes.
+- `HostExitDescription.cs` - signal and Windows status names for host exit codes.
 - `LifecycleStartupOutcome.cs` - verified startup outcomes, evidence locations, and stable exit
   codes.
 

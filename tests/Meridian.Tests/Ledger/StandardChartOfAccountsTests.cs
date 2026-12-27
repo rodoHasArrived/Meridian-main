@@ -98,9 +98,16 @@ public sealed class StandardChartOfAccountsTests
         foreach (var role in Enum.GetValues<LedgerAccountRole>())
         {
             var securityKeyed = role is LedgerAccountRole.Securities or LedgerAccountRole.ShortSecuritiesPayable
-                or LedgerAccountRole.DividendReceivable or LedgerAccountRole.AccruedInterestReceivable;
+                or LedgerAccountRole.DividendReceivable or LedgerAccountRole.AccruedInterestReceivable
+                or LedgerAccountRole.CorporateActionDistribution;
             var security = LedgerSecurityKey.Resolved(Guid.Parse("f2f2f2f2-0000-4000-8000-0000000000a1"), "AAPL");
-            var symbol = role is LedgerAccountRole.FuturesMtmSettlement ? "AAPL" : null;
+            var symbol = role switch
+            {
+                LedgerAccountRole.FuturesMtmSettlement or LedgerAccountRole.OptionPremiumAsset
+                    or LedgerAccountRole.OptionPremiumLiability => "AAPL",
+                LedgerAccountRole.CashInCurrency => "EUR",
+                _ => null
+            };
             var account = securityKeyed
                 ? _chart.Resolve(role, "broker-1", security)
                 : _chart.Resolve(role, "broker-1", symbol);
@@ -114,6 +121,100 @@ public sealed class StandardChartOfAccountsTests
                     : StandardChartOfAccounts.Instance.ResolveCode(reference!.AccountCode!, "broker-1", symbol))
                 .Should().Be(account);
         }
+    }
+
+    public static TheoryData<string, LedgerAccount> FundAndSharedAccounts()
+    {
+        var security = LedgerSecurityKey.Unresolved("AAPL");
+        return new()
+        {
+            { "1010", LedgerAccounts.CashInCurrency("EUR", "owner") },
+            { "1140", LedgerAccounts.CapitalCallReceivableFor("owner") },
+            { "1150", LedgerAccounts.CapitalCallDefaultInterestReceivableFor("owner") },
+            { "1160", LedgerAccounts.GpClawbackReceivableFor("owner") },
+            { "1170", LedgerAccounts.OptionPremiumAsset("AAPL", "owner") },
+            { "1180", LedgerAccounts.AllocationControl },
+            { "1300", LedgerAccounts.FixedAssetCostFor("owner") },
+            { "1310", LedgerAccounts.AccumulatedDepreciationFor("owner") },
+            { "2120", LedgerAccounts.OptionPremiumLiability("AAPL", "owner") },
+            { "2130", LedgerAccounts.CommissionPayableFor("owner") },
+            { "2140", LedgerAccounts.WithholdingTaxPayableFor("owner") },
+            { "2300", LedgerAccounts.ManagementFeePayableFor("owner") },
+            { "2310", LedgerAccounts.PerformanceFeePayableFor("owner") },
+            { "2320", LedgerAccounts.AccruedExpensesPayableFor("owner") },
+            { "2330", LedgerAccounts.FundDistributionPayableFor("owner") },
+            { "2340", LedgerAccounts.RedemptionPayableFor("owner") },
+            { "3010", LedgerAccounts.RetainedEarningsFor("owner") },
+            { "3100", LedgerAccounts.InvestorCapitalFor("owner") },
+            { "3110", LedgerAccounts.CarriedInterestAllocationFor("owner") },
+            { "4055", LedgerAccounts.CorpActionDistribution(security, "owner") },
+            { "4070", LedgerAccounts.UnrealizedGainFor("owner") },
+            { "4080", LedgerAccounts.RealizedFxGainOrDefault("owner") },
+            { "4090", LedgerAccounts.UnrealizedFxGainFor("owner") },
+            { "4200", LedgerAccounts.CapitalCallDefaultInterestIncomeFor("owner") },
+            { "5060", LedgerAccounts.UnrealizedLossFor("owner") },
+            { "5070", LedgerAccounts.RealizedFxLossOrDefault("owner") },
+            { "5080", LedgerAccounts.UnrealizedFxLossFor("owner") },
+            { "5090", LedgerAccounts.StockBorrowFeeExpenseFor("owner") },
+            { "5200", LedgerAccounts.ManagementFeeExpenseFor("owner") },
+            { "5210", LedgerAccounts.PerformanceFeeExpenseFor("owner") },
+            { "5220", LedgerAccounts.FundOperatingExpenseFor("owner") },
+            { "5230", LedgerAccounts.WithholdingTaxExpenseFor("owner") },
+            { "5300", LedgerAccounts.DepreciationExpenseFor("owner") },
+        };
+    }
+
+    /// <summary>Codes are permanent once posted: a change here is a governed rebook, not a refactor.</summary>
+    [Theory]
+    [MemberData(nameof(FundAndSharedAccounts))]
+    public void FundAndSharedAccounts_KeepTheirApprovedCodes(string code, LedgerAccount account)
+        => _chart.GetPostingReference(account)!.AccountCode.Should().Be(code);
+
+    [Fact]
+    public void Registrations_StateTypeNormalBalanceAndParentForEveryRole()
+    {
+        var all = StandardChartOfAccounts.Registrations;
+
+        all.Select(item => item.Role).Should().BeEquivalentTo(Enum.GetValues<LedgerAccountRole>());
+        all.Should().OnlyContain(item => item.ParentPath.StartsWith(
+            item.AccountType == LedgerAccountType.Asset ? "Assets:"
+            : item.AccountType == LedgerAccountType.Liability ? "Liabilities:"
+            : item.AccountType == LedgerAccountType.Equity ? "Equity:"
+            : item.AccountType == LedgerAccountType.Revenue ? "Revenue:" : "Expenses:"));
+        all.Where(item => (item.NormalBalance == LedgerNormalBalance.Debit)
+                != (item.AccountType is LedgerAccountType.Asset or LedgerAccountType.Expense))
+            .Select(item => item.Role).Should().BeEquivalentTo(
+                [LedgerAccountRole.LoanDiscount, LedgerAccountRole.AccumulatedDepreciation],
+                "only contra accounts carry the side opposite their type");
+    }
+
+    [Fact]
+    public void FundAccountWithoutItsOwner_IsNotRegistered()
+    {
+        _chart.TryGetRegistered(new LedgerAccount("Investor Capital", LedgerAccountType.Equity), out _).Should().BeFalse();
+        var resolve = () => _chart.Resolve(LedgerAccountRole.ManagementFeeExpense);
+        resolve.Should().Throw<ArgumentException>().WithParameterName("financialAccountId");
+    }
+
+    [Theory]
+    [InlineData("Cash (EUR)", "USD")]
+    [InlineData("Cash (EUR)", null)]
+    [InlineData("Cash (eur)", "eur")]
+    [InlineData("Cash (AAPL)", "AAPL")]
+    [InlineData("Cash (Currency)", "EUR")]
+    public void CurrencyCash_RequiresTheNameToMatchItsCurrencyCode(string name, string? symbol)
+        => _chart.TryGetRegistered(new LedgerAccount(name, LedgerAccountType.Asset, symbol), out _).Should().BeFalse();
+
+    [Fact]
+    public void CurrencyCash_SharesOneCodeWhileKeepingBalancesSeparate()
+    {
+        var eur = _chart.Resolve(LedgerAccountRole.CashInCurrency, "broker", " eur ");
+        var gbp = _chart.Resolve(LedgerAccountRole.CashInCurrency, "broker", "GBP");
+
+        eur.Should().Be(LedgerAccounts.CashInCurrency("EUR", "broker")).And.NotBe(gbp);
+        _chart.GetPostingReference(eur).Should().Be(_chart.GetPostingReference(gbp));
+        var resolve = () => _chart.Resolve(LedgerAccountRole.CashInCurrency, "broker");
+        resolve.Should().Throw<ArgumentException>().WithParameterName("symbol");
     }
 
     [Theory]

@@ -41,6 +41,13 @@ describe("KPI registry ownership and financial meaning", () => {
     expect(resolveKpi("portfolio.total-exposure", models).status).toBe("unavailable");
   });
 
+  it("withholds an active-run count the host never reported but keeps a counted zero", () => {
+    const resolve = (activeRuns: number | null) =>
+      resolveKpi("system.active-runs", { overview: { activeRuns } } as KpiReadModels);
+    expect(resolve(null)).toMatchObject({ value: "Unavailable", status: "unavailable", delta: "The host does not report this count" });
+    expect(resolve(0)).toMatchObject({ value: "0", status: "available" });
+  });
+
   it("distinguishes a verified empty live model from an unavailable book", () => {
     const empty = amount("0.00");
     empty.financialValue = { ...empty.financialValue!, coveredCount: 0, totalCount: 0 };

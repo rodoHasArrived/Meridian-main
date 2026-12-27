@@ -18,7 +18,7 @@ digraph UiNavigationMap {
   node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];
   edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.3, arrowsize=0.8];
 
-  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: 70bb28966037\nWorkspaces: 7\nRegistry pages: 102"];
+  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Workspaces: 7\nRegistry pages: 106"];
   shell [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="ShellNavigationCatalog\nWorkspace registry"];
   navigation [shape=component, fillcolor="#7c3aed", color="#c4b5fd", label="NavigationService\nBuildDefault registry"];
   shell -> navigation [label="resolve canonical page tags", color="#38bdf8"];
@@ -79,7 +79,7 @@ digraph UiNavigationMap {
     label="Accounting workspace";
     color="#334155";
     style="rounded";
-    workspace_3 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Accounting\n17 shell entries"];
+    workspace_3 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Accounting\n18 shell entries"];
     shell -> workspace_3 [color="#22d3ee"];
     page_AccountingShell [label="Accounting Workspace\nAccountingShell → AccountingWorkspaceShellPage", fillcolor="#1e293b"];
     workspace_3 -> page_AccountingShell;
@@ -113,6 +113,8 @@ digraph UiNavigationMap {
     workspace_3 -> page_MarginControl;
     page_FundAuditTrail [label="Fund audit trail\nFundAuditTrail → FundLedgerPage", fillcolor="#1e293b"];
     workspace_3 -> page_FundAuditTrail;
+    page_BondOpportunities [label="Bond opportunities\nBondOpportunities → BondOpportunityPage", fillcolor="#1e293b"];
+    workspace_3 -> page_BondOpportunities;
     page_SecurityInstrumentExplorer [label="Security and instrument explorer\nSecurityInstrumentExplorer → FinancialRecordExplorerPage", fillcolor="#1e293b"];
     workspace_3 -> page_SecurityInstrumentExplorer;
   }
@@ -149,7 +151,7 @@ digraph UiNavigationMap {
     label="Strategy workspace";
     color="#334155";
     style="rounded";
-    workspace_5 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Strategy\n14 shell entries"];
+    workspace_5 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Strategy\n15 shell entries"];
     shell -> workspace_5 [color="#22d3ee"];
     page_LeanIntegration [label="Lean integration\nLeanIntegration → LeanIntegrationPage", fillcolor="#1e293b"];
     workspace_5 -> page_LeanIntegration;
@@ -169,6 +171,8 @@ digraph UiNavigationMap {
     workspace_5 -> page_Charts;
     page_RunMat [label="Run scripts\nRunMat → RunMatPage", fillcolor="#1e293b"];
     workspace_5 -> page_RunMat;
+    page_PanelWorkspace [label="Panel workspaces\nPanelWorkspace → PanelWorkspacePage", fillcolor="#1e293b"];
+    workspace_5 -> page_PanelWorkspace;
     page_BatchBacktest [label="Batch backtest\nBatchBacktest → BatchBacktestPage", fillcolor="#1e293b"];
     workspace_5 -> page_BatchBacktest;
     page_AdvancedAnalytics [label="Advanced analytics\nAdvancedAnalytics → AdvancedAnalyticsPage", fillcolor="#1e293b"];
@@ -243,7 +247,7 @@ digraph UiNavigationMap {
     label="Settings workspace";
     color="#334155";
     style="rounded";
-    workspace_7 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Settings\n18 shell entries"];
+    workspace_7 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Settings\n20 shell entries"];
     shell -> workspace_7 [color="#22d3ee"];
     page_ActivityLog [label="Activity log\nActivityLog → ActivityLogPage", fillcolor="#1e293b"];
     workspace_7 -> page_ActivityLog;
@@ -269,6 +273,8 @@ digraph UiNavigationMap {
     workspace_7 -> page_LifecycleControl;
     page_Diagnostics [label="Diagnostics\nDiagnostics → DiagnosticsPage", fillcolor="#1e293b"];
     workspace_7 -> page_Diagnostics;
+    page_StatementToleranceProfiles [label="Statement tolerance profiles\nStatementToleranceProfiles → StatementToleranceProfilesPage", fillcolor="#1e293b"];
+    workspace_7 -> page_StatementToleranceProfiles;
     page_ServiceManager [label="Service manager\nServiceManager → ServiceManagerPage", fillcolor="#1e293b"];
     workspace_7 -> page_ServiceManager;
     page_AdminMaintenance [label="Admin maintenance\nAdminMaintenance → AdminMaintenancePage", fillcolor="#1e293b"];
@@ -279,6 +285,8 @@ digraph UiNavigationMap {
     workspace_7 -> page_MessagingHub;
     page_NotificationCenter [label="Notification center\nNotificationCenter → NotificationCenterPage", fillcolor="#1e293b"];
     workspace_7 -> page_NotificationCenter;
+    page_Investigations [label="Investigations\nInvestigations → InvestigationsPage", fillcolor="#1e293b"];
+    workspace_7 -> page_Investigations;
     page_WorkflowLibrary [label="Workflow library\nWorkflowLibrary → WorkflowLibraryPage", fillcolor="#1e293b"];
     workspace_7 -> page_WorkflowLibrary;
   }

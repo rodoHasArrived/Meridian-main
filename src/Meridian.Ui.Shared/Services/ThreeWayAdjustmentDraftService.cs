@@ -4,6 +4,7 @@ using System.Text.Json;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Events;
+using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
@@ -57,7 +58,7 @@ public sealed class ThreeWayAdjustmentDraftService(
         await sources.CaptureAsync(scope, ct).ConfigureAwait(false);
         var cutoff = _time.GetUtcNow();
         var latestSources = await sources.ReadAsync(scope, cutoff, ct).ConfigureAwait(false);
-        var checks = ThreeWayReconciliationComparer.Compare(latestSources, cutoff, options.MaximumSourceAge, options.MaximumSourceDrift);
+        var checks = ThreeWayReconciliationComparer.Compare(latestSources, cutoff, options);
         var fresh = ThreeWayAdjustmentProposalBuilder.Build(latestSources, checks, cutoff)
             .SingleOrDefault(candidate => candidate.CheckId == proposal.CheckId && candidate.Status == "Ready");
         if (fresh is null || fresh.EvidenceHash != proposal.EvidenceHash || fresh.Amount != proposal.Amount ||
@@ -65,8 +66,10 @@ public sealed class ThreeWayAdjustmentDraftService(
             !fresh.EvidenceIds.SequenceEqual(proposal.EvidenceIds, StringComparer.Ordinal))
             throw new InvalidOperationException("Current source operands or posted fee identities changed; rerun and review reconciliation before preparing a correction.");
         var fee = latestSources.Single(source => source.Source == "broker").CashActivities.Single(activity => activity.TransactionId == feeId);
-        var date = DateOnly.FromDateTime(fee.PostedAtUtc.UtcDateTime);
-        if (date < period.StartDate || date > period.EndDate)
+        var feeDate = DateOnly.FromDateTime(fee.PostedAtUtc.UtcDateTime);
+        // A fee found after its own period is corrected in this one, and refers back to the original date.
+        var date = feeDate < period.StartDate ? period.StartDate : feeDate;
+        if (date > period.EndDate)
             throw new InvalidOperationException("The evidenced fee is outside the selected accounting period.");
         var workspace = await configuration.GetWorkspaceAsync(scope.FundProfileId, scope.LedgerBookId, ct,
             scope.TenantId, scope.CompanyId).ConfigureAwait(false);
@@ -75,12 +78,13 @@ public sealed class ThreeWayAdjustmentDraftService(
             throw new InvalidOperationException("Correction mappings do not belong to the exact active account/book configuration.");
         var cash = Resolve(options.CashAccountPath, "Asset");
         var expense = Resolve(options.FeeExpenseAccountPath, "Expense");
-        if (!cash.AccountName.StartsWith("Cash", StringComparison.OrdinalIgnoreCase))
+        if (!LedgerCashAccounts.HasCashName(cash.AccountName))
             throw new InvalidOperationException("The configured cash account is not recognized by the ledger cash convention.");
         var links = new[] { "urn:sha256:" + request.EvidenceHash, fee.EvidenceReference,
             "evidence://three-way/runs/" + Uri.EscapeDataString(retained.Result.RunId) }.Distinct(StringComparer.Ordinal).ToArray();
         var now = retained.Result.RecordedAtUtc;
-        var memo = $"Missing broker fee {feeId}; source run {retained.Result.RunId}; check {request.CheckId}; review required.";
+        var memo = $"Missing broker fee {feeId}; source run {retained.Result.RunId}; check {request.CheckId}; review required."
+            + (date == feeDate ? string.Empty : FormattableString.Invariant($" Charged {feeDate:yyyy-MM-dd}, in an earlier period; posts on the first day of this one."));
         var draft = new ManualJournalEntryDraftDto(draftId, ManualJournalEntryStatusDto.Draft, scope.FundProfileId,
             scope.LedgerBookId, AccountingBasisKindDto.Primary, date, scope.AccountingPeriodId.ToString("D"),
             scope.EntityId.ToString("D"), null, scope.Currency, memo, actor, now, now, 0,
@@ -102,6 +106,9 @@ public sealed class ThreeWayAdjustmentDraftService(
             ThreeWayFeeCorrection = new(economicHash, scope.TenantId, scope.CompanyId, scope.ProviderId, scope.ExternalAccountId,
                 feeId, accountId, scope.LedgerBookId, retained.Result.RunId, request.EvidenceHash, proposal.Amount.Value,
                 scope.Currency, fee.PostedAtUtc)
+            {
+                LaterPeriodPostingDate = date == feeDate ? null : date
+            }
         };
         // The existing manual workbench retains evidence and draft validation; its independent
         // submission/approval/posting controls continue to own every material transition.

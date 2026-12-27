@@ -31,6 +31,7 @@ interface SettingsAccessPostureSectionProps {
 /** Profile authentication and system posture cards. */
 export function SettingsAccessPostureSection({ vm, overview, providerHealth }: SettingsAccessPostureSectionProps) {
   const openPositionsKpi = useKpi("portfolio.open-positions");
+  const activeRunsKpi = useKpi("system.active-runs");
   return (
     <section className="grid gap-4 xl:grid-cols-[0.95fr_1.05fr]">
       <Card
@@ -141,7 +142,7 @@ export function SettingsAccessPostureSection({ vm, overview, providerHealth }: S
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-2">
             <SettingsChip label="Providers healthy" value={providerHealth ? formatProviderHealth(providerHealth) : VALUE_STATE_LABELS.unavailable} />
-            <SettingsChip label="Runs" value={overview ? String(overview.activeRuns) : VALUE_STATE_LABELS.unavailable} />
+            <SettingsChip label="Runs" kpi={activeRunsKpi} />
             <SettingsChip label="Positions" kpi={openPositionsKpi} />
             <SettingsChip label="Storage" value={overview?.storageHealth ?? VALUE_STATE_LABELS.unavailable} />
           </div>

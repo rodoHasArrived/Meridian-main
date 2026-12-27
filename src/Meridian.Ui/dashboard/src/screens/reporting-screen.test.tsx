@@ -5,6 +5,7 @@ import { useState } from "react";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { ReportingScreen } from "@/screens/reporting-screen";
 import { renderWithRouter, TestMemoryRouter } from "@/test/render";
+import { normalizeDesignSystemSeverity } from "@/design-system/status";
 import { useReportRunStream } from "@/hooks/use-report-run-stream";
 import type {
   AccountingWorkspaceResponse,
@@ -1446,6 +1447,19 @@ describe("ReportingScreen", () => {
     expect(screen.getByLabelText("Route Daily Reporting Cockpit")).toBeInTheDocument();
   });
 
+  it("shows the record-limit banner only when the server reports omitted report packs", () => {
+    const warning = "Only the 200 most recently updated of 201 report packs are included; totals and rows omit the older 1.";
+    const { unmount } = renderWithRouter(
+      <ReportingScreen data={{ ...accounting, reporting: { ...accounting.reporting, recordLimitWarning: warning } }} />,
+      { initialEntries: ["/reporting"] }
+    );
+    expect(screen.getByRole("status", { name: "Report data limit" })).toHaveTextContent(warning);
+    unmount();
+
+    renderWithRouter(<ReportingScreen data={accounting} />, { initialEntries: ["/reporting"] });
+    expect(screen.queryByRole("status", { name: "Report data limit" })).toBeNull();
+  });
+
   it("renders route-aware loading copy for report packs", () => {
     renderWithRouter(<ReportingScreen data={null} />, { initialEntries: ["/reporting/report-packs"] });
 
@@ -1672,6 +1686,7 @@ describe("ReportingScreen", () => {
         ...accounting.reporting,
         recentRuns: [recentRun({
           status: "Published",
+          lineageLinkedSections: 1,
           asOfDate: null
         })]
       }
@@ -1684,6 +1699,11 @@ describe("ReportingScreen", () => {
     expect(freshness).toHaveTextContent("Needs review");
     expect(freshness).toHaveTextContent("No as-of date retained");
     expect(screen.getAllByText("Investor Monthly Statement").length).toBeGreaterThan(0);
+    const queue = screen.getByRole("list", { name: "Report run review queue" });
+    expect(within(queue).getByText("Published")).toBeVisible();
+    // The same status has the same colour on every screen, whether or not the period is confirmed.
+    expect(within(queue).getByText("Published")).toHaveAttribute("data-severity", normalizeDesignSystemSeverity("Published"));
+    expect(within(queue).getByText("Incomplete evidence · 1/2 sections linked")).toBeVisible();
     expect(screen.getByText("Period confirmation required")).toBeInTheDocument();
     expect(screen.getByText("The workflow state is retained, but this run has no as-of date. Confirm the report period before treating the output as approved or published.")).toBeInTheDocument();
     expect(screen.queryByText(/As of As-of date unavailable/i)).not.toBeInTheDocument();
@@ -1931,6 +1951,11 @@ describe("ReportingScreen", () => {
       "href",
       "/api/workstation/reporting?consolidationId=cross-fund%3Acompany"
     );
+
+    // This payload has no strategyRuns field, so the row says the run balances are missing.
+    expect(within(companyRow).getByRole("group", { name: "Fund accounts" })).toHaveTextContent("$1,200");
+    expect(within(companyRow).getByRole("group", { name: "Strategy runs (not added to accounts)" }))
+      .toHaveTextContent("Run balances are not available.");
 
     const fundRow = screen.getByRole("listitem", { name: "fund-alpha Fund cross-fund consolidation" });
     expect(fundRow).toHaveTextContent("cross-fund:20260411160000:funds-1:entities-1:sources-3");

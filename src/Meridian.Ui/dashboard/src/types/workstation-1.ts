@@ -845,8 +845,13 @@ export interface StrategyRunSummaryApiRecord {
   strategyVersionSha256?: string | null;
   dataProvenanceToken?: string | null;
   fundAccountId?: string | null;
+  reproducibility?: StrategyRunReproducibility | null;
+  datasetIdentity?: string | null;
 }
+/** "sealed" when the input hash fixes the market data a backtest read; absent for paper and live runs. */
+export type StrategyRunReproducibility = "sealed" | "mutable";
 export interface StrategyRunRecord {
+  reproducibility?: StrategyRunReproducibility | null;
   searchText?: string | null;
   maxDrawdown?: number | null;
   trendValues?: number[] | null;
@@ -896,6 +901,44 @@ export interface PromotionEvaluationResult {
   requiresWalkForwardEvidence?: boolean;
   /** Walk-forward evidence recorded on the source run, as the policy judged it. */
   walkForwardEvidence?: StrategyRunWalkForwardEvidence | null;
+  /** Facts to weigh before approving. None changes eligibility. */
+  disclosures?: PromotionDisclosure[] | null;
+  /** The figures behind the selection disclosure; for a paper run, of the backtest it was promoted from. */
+  selection?: PromotionSelectionAssessment | null;
+  /** The items an approval must confirm, in review order. */
+  checklistItems?: string[] | null;
+  /** Evidence Vault references recorded with the run that its checklist items can cite. */
+  citableEvidenceReferences?: string[] | null;
+  /** Reasons the approval cannot go ahead whatever the reviewer enters. */
+  approvalBlockers?: Array<{ code: string; message: string }> | null;
+}
+
+/** `id` changes with the text, so an acknowledgement names what was read. */
+export interface PromotionDisclosure {
+  id: string;
+  code: string;
+  severity: "info" | "warning" | string;
+  title: string;
+  detail: string;
+  requiresAcknowledgement: boolean;
+}
+
+/** Ratios are annualized; the probability runs from 0 to 1. */
+export interface PromotionSelectionAssessment {
+  /** Probability that the true ratio is above zero, before allowing for other variants. */
+  probabilisticSharpeRatio?: number | null;
+  trialCount: number;
+  rawSharpeRatio: number;
+  expectedMaximumSharpeRatio?: number | null;
+  deflatedSharpeProbability?: number | null;
+  returnsRetained: boolean;
+  notComputedReason?: string | null;
+}
+
+export interface PromotionChecklistReview {
+  item: string;
+  evidenceReference?: string | null;
+  note?: string | null;
 }
 
 /** Out-of-sample evidence recorded on a run from a retained walk-forward report. Drawdown is a fraction (0.12 = 12%). */
@@ -906,15 +949,60 @@ export interface StrategyRunWalkForwardEvidence {
   windowCount: number;
   recordedAt: string;
   sourceReference?: string | null;
+  /** The retained report the figures were derived from; absent on older evidence, which the live gate refuses. */
+  reportId?: string | null;
 }
 
-/** Body of POST /api/promotion/runs/{runId}/walk-forward-evidence. Drawdown is a fraction. */
+/** Body of POST /api/promotion/runs/{runId}/walk-forward-evidence. */
 export interface RecordWalkForwardEvidenceRequest {
+  reportId: string;
+}
+
+export interface WalkForwardWindowRequest {
+  trainingRunId: string;
+  testRunId: string;
+}
+
+/** Body of POST /api/promotion/runs/{runId}/walk-forward-reports. */
+export interface CreateWalkForwardReportRequest {
+  windows: WalkForwardWindowRequest[];
+}
+
+export interface RetainedWalkForwardWindow {
+  trainingRunId: string;
+  trainFrom: string;
+  trainTo: string;
+  trainSharpeRatio: number;
+  testRunId: string;
+  testFrom: string;
+  testTo: string;
+  testSharpeRatio: number;
+}
+
+/** A report the server derived from retained backtests of the exact strategy revision under review. Drawdown is a fraction. */
+export interface RetainedWalkForwardReport {
+  reportId: string;
+  runId: string;
+  windows: RetainedWalkForwardWindow[];
   outOfSampleSharpeRatio: number;
   outOfSampleMaxDrawdownPercent: number;
   degradationRatio: number;
-  windowCount: number;
-  sourceReference: string;
+  outOfSampleDays: number;
+  disclosures: string[];
+  recordedBy: string;
+  recordedAt: string;
+}
+
+export interface WalkForwardCandidateRun {
+  runId: string;
+  from: string;
+  to: string;
+  sharpeRatio: number;
+}
+
+export interface WalkForwardReportList {
+  reports: RetainedWalkForwardReport[];
+  candidates: WalkForwardCandidateRun[];
 }
 
 export interface PromotionDecisionResult {
@@ -929,6 +1017,7 @@ export interface PromotionDecisionResult {
 export interface PromotionRecord {
   strategyArtifactId?: string | null;
   liveAuthorizationStatus?: { state: string; reason?: string | null } | null;
+  runBudget?: { maxGrossNotional: number; maxLoss: number; maxCumulativeNotional?: number | null } | null;
   liveAuthorization?: {
     fundAccountId: string;
     allowedSymbols: string[];
@@ -950,6 +1039,11 @@ export interface PromotionRecord {
   reviewNotes?: string | null;
   approvalChecklist?: string[] | null;
   evidenceReferences?: string[] | null;
+  /** What was confirmed item by item; absent when the approval gave only the checklist. */
+  checklistReviews?: PromotionChecklistReview[] | null;
+  /** What the evaluation disclosed at approval, and which of it was acknowledged. */
+  disclosures?: PromotionDisclosure[] | null;
+  acknowledgedDisclosures?: string[] | null;
   auditReference?: string | null;
   manualOverrideId?: string | null;
   qualifyingSharpe: number;
@@ -1293,7 +1387,8 @@ export type OperatorWorkItemKind =
   | "BrokerExecutionReconciliation"
   | "RunEvidenceGap"
   | "DiscoveryMembershipChange"
-  | "StrategyRunReview";
+  | "StrategyRunReview"
+  | "BackupRecovery";
 
 export type OperatorWorkItemTone = "Info" | "Success" | "Warning" | "Critical";
 export type TradingAcceptanceGateStatus = "Ready" | "ReviewRequired" | "Blocked" | "Unknown";
@@ -1722,6 +1817,16 @@ export interface OperationsApproverSeparation {
 }
 
 export interface OperationsContinuityWorkflow extends OperationsContinuityWorkflowSummary {
+  closeSubject?: {
+    scope: { fundProfileId: string; ledgerBookId: string; fundAccountId: string; entityId: string; periodId: string };
+    accountName: string;
+    bookName: string;
+    periodLabel: string;
+    canonicalPeriodId?: string;
+    asOfDate: string;
+    ledgerStatus: "Open" | "SoftClosed" | "HardClosed";
+    certification: string | null;
+  } | null;
   /** Eligibility of the current session to decide the pending approval, from the detail read; null when none is pending. */
   approverSeparation?: OperationsApproverSeparation | null;
   brokerIntakeState: OperationsBrokerIntakeState;

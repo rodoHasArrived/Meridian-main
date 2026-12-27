@@ -93,6 +93,7 @@ public sealed class AccountingFeatureModuleTests
             "MarginControl",
             "FundReconciliation",
             "FundAuditTrail",
+            "BondOpportunities",
             "SecurityInstrumentExplorer");
     }
 

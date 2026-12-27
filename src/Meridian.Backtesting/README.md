@@ -41,6 +41,11 @@ Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
 `/walk-forward-training/<window index>` for the training batch and
 `/walk-forward-test/<window index>` for the out-of-sample run. Each child writes its own journal.
 
+The runs of one study share one reading of the stored daily bars (`StudyReplayInputs`), so every run
+sees the bars as the study first read them, and the next study reads the files again. Folders that
+also hold ticks, and studies over 500,000 bars, are read by each run. Create one instance per study
+and never keep it longer. Each run on a sealed working set still verifies the stored files itself.
+
 Canonical cash-dividend entitlement receipts retain versioned position evidence, the native unit
 and lot multiplier, and the ledger functional currency. Declaration and cash settlement leave
 position quantity and carrying basis unchanged; the entitlement remains fixed through later sales.
@@ -93,8 +98,38 @@ by name. It retains nothing, and no risk control reads it. See the
 volatility, rates and time for `POST /api/portfolio/scenario`. It decides what may be priced and names
 what may not; `HoldingScenarios` in `Meridian.FSharp` does the arithmetic. Each option starts from the
 volatility that returns its own mark, so the baseline is the value the portfolio page shows. A share's
-mark also prices the options on it. It retains nothing, and no risk control reads it. See the
+mark also prices the options on it. No risk control reads it. See the
 [operator guide](../../docs/operators/holdings-scenario.md).
+
+Every evaluation reads through `ScenarioInputs`, which remembers each mark and reference it returned.
+`HoldingsScenarioRecordService` keeps a result with that `HoldingsScenarioBaseline` in
+`risk/holdings-scenarios/<account or whole-book>/`, write once, through the store margin stress runs use
+(`WriteOnceJsonStore` in `Meridian.Storage`). `HoldingsScenarioService.Since.cs` reruns a kept baseline and
+explains the difference from today's book. `HoldingsScenarioService.Choices.cs` puts several sets of trades
+through the same conditions, on either. To change the arithmetic, raise `ModelVersion`: kept results are
+never recalculated in place, and the comparison reports when today's model disagrees with one.
+
+## Holdings period replay
+
+`HoldingsRisk/HoldingsPeriodReplayService.cs` carries the same book through a past period's stored closes
+for `POST /api/portfolio/period-replay`, or finds the stretch that would have cost it the most. It shares
+`HoldingPricing` with the scenario (what may be repriced, and from which volatility) and `StoredCloses`
+with the loss study (sources, price bases and the shared calendar), so all three leave out the same
+holdings for the same reasons. Moves are always measured from the period's first close. An option that
+expires on the way keeps its exercise value. A stand-in is used only when the caller names one. No risk
+control reads it. See the [operator guide](../../docs/operators/holdings-period-replay.md).
+
+A replay reads holdings, identities and closes through `ReplayInputs`. `HoldingsReplayRecordService` keeps a
+result with a `HoldingsReplayBaseline`, which holds the closes on the dates replayed and not the history a
+search looked through. A comparison with today pins those dates and closes, and reports stored closes that
+were corrected since. Kept scenarios and replays share `KeptStudyFiles` (one file per study, by account) and
+`HoldingsAttribution` (how a difference is split).
+
+A replay may hold 250,000 closes, so a list never holds more than it must. `KeptStudyFiles.ListAsync` checks and
+parses one file, keeps its summary and lets the study go before the next. `KeptStudyListing` limits this host to
+two such files at a time, whatever the account or kind, so lists that run together wait for each other. A summary
+must not refer to the result, path, holdings or baseline. A file over 64 MiB is counted as unreadable. See the
+[measurements](../../benchmarks/results/kept-study-listing-2026-12-26/README.md).
 
 ## Source-sensitive research
 
@@ -138,6 +173,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 ## Key folders and files
 
 - `Meridian.Backtesting.csproj` - backtesting runtime project boundary.
+- [Contractual income research](../../docs/examples/contractual-income/README.md) ranks verified security and loan projections and stresses the selected portfolio through `ContractualIncome/IncomeStrategy.cs`.
 - `BacktestStudioContracts.cs` - Backtest Studio request, handle, status, and engine contracts.
 - `BacktestStudioRunOrchestrator.cs` - validates and records accepted, terminal, cancelled, and
   failed Studio runs when invoked directly; it is not registered in the workstation host and is
@@ -157,7 +193,10 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 - `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
 - `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the
   strategy-builder routes.
-- `WalkForward/` - `WalkForwardService`.
+- `WalkForward/` - `WalkForwardService`. Each training and test window replays
+  `WarmupDays` of earlier history to the strategy first (default: `TrainingDays`; `0` starts
+  cold), through `BacktestRequest.WarmupFrom` (backtesting-010).
+  `EmbargoDays` leaves unused days between training and test; warm-up still replays them.
 - `Plugins/` - `StrategyPluginLoader` for strategy plugins.
 - `Portfolio/BrokerFees/` - broker commission schedules ported from QuantConnect LEAN (Apache-2.0,
   modified; provenance in each file header) behind `IBrokerFeeSchedule`, plus
@@ -203,7 +242,10 @@ before replay. Fund definitions retain `Units` and equities retain `Shares`, bot
 percentage of par, so cash, market value and P&L divide by 100 once (100,000 face at 101.25 moves
 $101,250). Backtests do not model accrued interest. Definitions requiring notional, commitment,
 currency, or contract pricing, or a face multiplier other than 1, are refused until a compatible
-pricing model exists; replay cannot silently apply equity calculations to them. Legacy runs without a resolved security definition explicitly retain the symbol-only
+pricing model exists; replay cannot silently apply equity calculations to them. That rule lives in
+`Meridian.Contracts.Backtesting.BacktestInstrumentSupport`; change it there, so preflight, the
+Strategy Builder and the support reports (`BacktestInstrumentSupportService`) keep describing what the
+engine runs. Legacy runs without a resolved security definition explicitly retain the symbol-only
 equity assumption. Lot snapshots require explicit units and positive multipliers.
 
 Long sales and short covers use Ledger's `LotBasisRelief` allocator over the shared decimal
@@ -424,7 +466,8 @@ definition model) to the workstation:
   rules, rolling series, the trade ledger and dividend fields still read pre-split quantities and
   closes, so a 2:1 split would read as a 50% loss and fire false exits. The refusal names the
   symbol and date; run that window on adjusted prices or choose one that does not span the
-  change. A definition made only of base allocations (no rules, series, rebalances or halts)
+  change. A share-count change after the symbol's first replayed warm-up day is refused the same way, and so
+  is a warm-up whose stored actions cannot be read. A definition made only of base allocations (no rules, series, rebalances or halts)
   reads none of that state and still runs.
 - `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
   request properties rejected. The endpoints use it for both directions instead of the host's
@@ -463,8 +506,13 @@ definition model) to the workstation:
     Both describe the sample only. Neither is a forecast, a statement that the research is
     statistically valid, or an input to promotion.
   - **Walk-forward** (`/walk-forward`): picks the best combination on each training period and
-    scores it on the period after it, then totals the out-of-sample results. Each period starts
-    cold, so short periods understate how often rules trade. Training requires an observed day.
+    scores it on the period after it, then totals the out-of-sample results. Before each period
+    the rules see `warmupDays` calendar days of earlier history (default: the training length;
+    `0` starts cold), so rolling series can signal from the first day. Nothing trades,
+    is journaled or counts towards coverage during warm-up. Positions still start afresh in each
+    period. Training requires an observed day. `embargoDays` leaves that many calendar days unused
+    between each training period and its test. Warm-up still replays them, so set `warmupDays` no
+    longer than the embargo to keep training prices out of the test's indicators.
     The two objective means use matched periods. The current study and saved research share
     `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
     sealed dataset identity when applicable, and the result with each test omitted. See
@@ -569,6 +617,9 @@ source is `UNKNOWN`). The run is refused, and nothing substituted, when those so
 for an instrument. Without it every stored bar is replayed, so a session stored from two sources is
 replayed twice: orders can fill against either copy and the copy read last sets the close. A
 backtest now says so, per instrument, with the number of repeated sessions.
+Copies of a session with the same source, prices, volume and price basis (two backfills of the same
+days) are replayed once. Bars from a file named weekly, monthly or intraday are left out, and the run
+says how many. A run whose instrument has only such bars is refused.
 
 The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
@@ -723,6 +774,15 @@ and include residual accounts for closed positions. Return-of-capital distributi
 long lot/component's exact basis to zero before recognizing excess gain. `BasisReturned` stays
 separate from income in cash-flow evidence and symbol attribution; short payments remain expenses.
 
+Each run also screens its daily bars for splits it did not account for. An overnight move within 4%
+of a 3:2, 5:2 or whole-number split ratio (or its reverse) that no applied action explains, and that
+holds into the close, adds a `possible-missing-split` Warning item to the bias disclosure. The
+previous close is first restated for the splits and cash the run applied, so a recorded split
+replayed over already-adjusted prices is also caught. The screen never changes prices or postings,
+and a genuine price collapse can trigger it. It does not cover splits smaller than 3:2, gaps longer
+than 10 calendar days, dates with a merger or spin-off, runs without daily bars, or securities
+mastered as something other than shares or funds.
+
 Financing accrues on every calendar date using ACT/365 fixed. Margin interest is charged on the
 debit carried into the day; short rebates and borrow fees then update that debit, so a fee that
 overdraws an account bears interest from the next day and a rebate that repays it stops interest.
@@ -752,7 +812,31 @@ accepted partial fills rather than charging each execution as a new order.
 - `BacktestRequest.DelistingPolicy` defaults to `LiquidateAtLastPrice`: positions in symbols whose
   data goes silent for more than `DelistingGraceDays` are force-liquidated at the last observed
   price adjusted by `DelistingHaircutPercent`, instead of being marked at a stale price forever.
-  Every forced liquidation is recorded on the result.
+  Every forced liquidation is recorded on the result. `BacktestRequest.DelistedSymbols` names
+  symbols recorded as delisted. They are liquidated on data end even under `Hold`, but held
+  through a gap that has later data inside the window, whatever the policy. The list
+  is part of the realism fingerprint when given. Under `Hold`, a position kept open after its data
+  ended is named in a `delisting-held` bias warning (`Engine/DelistingMonitor.cs`, backtesting-011).
+  Strategy Builder runs hold thin names through gaps but pass the Security Master's inactive
+  names as `DelistedSymbols`. Their response and retained evidence carry the run's own bias
+  warnings and cautions (`BiasWarnings`), and the evidence review's assumptions check asks for
+  review when there are any. Items the Builder states itself or that hold for every Builder run
+  are left out: universe, in-sample, hold policy and corporate-action mode.
+- Each strategy order records `DecisionPrice`, the symbol's last price when it was placed, and its
+  fills carry it. `TcaReport.DecisionShortfall` measures the fills from those prices in basis
+  points, as the execution journal does for paper orders. Under next-bar timing that includes the
+  move from the decision bar to the fill bar. The backtest-to-paper parity check compares a paper
+  run's decision cost with that figure when the parent backtest's fills or retained cost report
+  carry it, then with the average slippage charged, and with the stated slippage otherwise
+  (`StrategyRunCostComparison.Benchmark`, backtesting-005).
+- Bar-midpoint fills scale `SlippageBasisPoints` by `1 + (high - low) / price x
+  SlippageVolatilityMultiplier`. The multiplier defaults to 50, so 5 bp stated is 10 bp charged on a
+  bar with a 2% range; 0 charges exactly the stated figure (backtesting-012). It is part of the
+  realism fingerprint and serialized request only when it is not 50, so earlier hashes are
+  unchanged. `TcaReport.EffectiveSlippage` and the `slippage` bias-disclosure item report the
+  average charged to market fills. Sweeps accept it by name and QuantScript through
+  `WithSlippageVolatilityMultiplier`. Named cost presets do not carry it. Market-impact fills charge
+  the stated figure and add impact.
 - Every `BacktestResult` carries a `BiasDisclosureReport` (fill timing, limit/stop realism,
   universe provenance/survivorship, corporate-action handling, Security Master gaps, delisting
   liquidations, in-sample caveat). UI surfaces render it as a bias-disclosure panel next to the
@@ -822,9 +906,34 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
 - `BacktestRequest.OrderBookQueueAheadFraction` feeds `OrderBookFillModel` when order-book
   execution is selected. The model infers a bounded queue-ahead quantity from each visible L2
   level, reducing fillable depth without retaining per-order book state across large replay windows.
+- An order-book snapshot also prices the symbol, at the midpoint of its best bid and ask, so a run
+  with only order books values positions and charges short financing at market. A book with an empty
+  side, crossed sides or a market state other than `Normal` leaves the earlier price in place. A
+  trade or quote older than the current book still reaches the strategy but does not replace the
+  book's price. Once a symbol has a daily bar, books no longer price it: bars are stamped at the start
+  of their session and may be adjusted, so a book would replace the official close
+  (`Engine/BacktestEngine.Streaming.cs`).
+- `BacktestRequest.WarmupFrom` replays events from an earlier date to the strategy before
+  `From`. `IBacktestContext.IsWarmingUp` is true while they replay, and the strategy gets a
+  day-end callback for each warm-up day. Orders placed then are discarded, reported through
+  `IBacktestOrderTerminationObserver` and counted in a `warm-up` bias item. Nothing fills and no
+  snapshot, cash flow or metric is recorded before `From`, so equity on `From` is the initial cash.
+  The warm-up start is part of the realism fingerprint. Canonical corporate-action replay refuses
+  it (`Engine/WarmupReplay.cs`). The composed strategy only advances its rolling series on
+  warm-up days. Warm-up bars are screened for missing splits like the window's, but they cover no
+  session of the run. A stored split after a symbol's first warm-up bar adds a `warm-up-split`
+  warning, and stored actions that cannot be read add a caution. A run bound to a sealed working set verifies and reads its partitions from
+  the warm-up start. When the set starts later, the warm-up starts with the set and the `warm-up`
+  item becomes a caution that says so.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
-  market-impact fills. A value of `0` preserves the historical full-fill behavior; positive values
-  leave oversized market-impact orders working across bars when partial fills are allowed.
+  market-impact fills. It defaults to `0.10` (`BacktestDefaults.MaxParticipationRate`), so by default
+  orders take at most 10% of a bar's traded volume. Set it to `0` to restore the historical
+  full-fill behavior and reproduce older results. A bar with no traded volume fills nothing,
+  capped or not (`FSharp.Trading/FillLiquidity.fs`). Positive values leave oversized orders working
+  across bars when partial fills are allowed. Every run's bias disclosure carries a `liquidity` item.
+  It says whether a cap applied, and how many traded bars had more than 10% of their volume filled
+  and the largest share any bar gave. It is a caution when the run was uncapped, and a warning
+  when any bar went above 10% (`Engine/BarParticipationTally.cs`, backtesting-009).
   The cap is one budget per bar and symbol, shared by every working order in that symbol:
   `floor(bar volume × rate)` shares in total, buys and sells together (`Engine/ParticipationBudget.cs`).
   Orders draw on it in a fixed priority: orders without a limit price first, then buys before

@@ -88,6 +88,96 @@ public sealed class ResearchWorkingSetReplayTests : IDisposable
         response.Error.Should().Contain("does not cover XYZ");
     }
 
+    [Fact]
+    public async Task Warmup_VerifiesAndReadsTheSealedPartitionsBeforeTheWindow()
+    {
+        await ImportDailyPartitionsAsync("XYZ");
+        var manifest = await SealAsync(_sessions[0], _sessions[^1]);
+
+        var result = await RunWarmedUpAsync(manifest.WorkingSetId, warmupFrom: _sessions[0]);
+
+        result.ResearchWorkingSet!.PartitionsVerified.Should().Be(_sessions.Count, "each warm-up day is a partition of its own");
+        var warmup = result.BiasDisclosure!.Items.Single(static item => item.Code == "warm-up");
+        warmup.Severity.Should().Be(BiasSeverity.Info);
+        warmup.Detail.Should().Contain("25 event(s) on 25 session(s)").And.Contain($"the first on {_sessions[0]:yyyy-MM-dd}");
+    }
+
+    [Fact]
+    public async Task Warmup_WhoseSealedPartitionChanged_IsRefused()
+    {
+        await ImportDailyPartitionsAsync("XYZ");
+        var manifest = await SealAsync(_sessions[0], _sessions[^1]);
+        await File.AppendAllTextAsync(DailyPartition("XYZ", 3), "\n");
+
+        var run = () => RunWarmedUpAsync(manifest.WorkingSetId, warmupFrom: _sessions[0]);
+
+        await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no longer matches*");
+    }
+
+    [Theory]
+    [InlineData(20, 5)] // the set covers part of the requested warm-up
+    [InlineData(25, 0)] // the set starts with the window
+    public async Task Warmup_BeforeTheSealedRange_IsCutShort_AndSaysSo(int sealedFrom, int warmupSessions)
+    {
+        await ImportDailyPartitionsAsync("XYZ");
+        var manifest = await SealAsync(_sessions[sealedFrom], _sessions[^1]);
+
+        var result = await RunWarmedUpAsync(manifest.WorkingSetId, warmupFrom: _sessions[0]);
+
+        var warmup = result.BiasDisclosure!.Items.Single(static item => item.Code == "warm-up");
+        warmup.Severity.Should().Be(BiasSeverity.Caution);
+        warmup.Detail.Should().Contain($"The sealed working set starts on {_sessions[sealedFrom]:yyyy-MM-dd}");
+        warmup.Detail.Should().Contain(warmupSessions > 0
+            ? $"{warmupSessions} event(s) on {warmupSessions} session(s), the first on {_sessions[sealedFrom]:yyyy-MM-dd}"
+            : "started cold");
+    }
+
+    [Fact]
+    public async Task Warmup_WithAnUnsealedPartitionInsideTheSealedRange_IsRefused()
+    {
+        await ImportDailyPartitionsAsync("XYZ");
+        var late = DailyPartition("XYZ", 3);
+        var bar = await File.ReadAllTextAsync(late);
+        File.Delete(late);
+        var manifest = await SealAsync(_sessions[0], _sessions[^1]);
+        await File.WriteAllTextAsync(late, bar);
+
+        var run = () => RunWarmedUpAsync(manifest.WorkingSetId, warmupFrom: _sessions[0]);
+
+        await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("*were not sealed*");
+    }
+
+    /// <summary>
+    /// Splits the imported history into one dated file per session, as daily collection stores it.
+    /// The importer's single file has no date the working set can read, so it is always in scope.
+    /// </summary>
+    private async Task ImportDailyPartitionsAsync(string symbol)
+    {
+        var imported = await ImportAsync(symbol);
+        var bars = await File.ReadAllLinesAsync(imported);
+        File.Delete(imported);
+        bars.Should().HaveCount(_sessions.Count);
+        for (var i = 0; i < bars.Length; i++)
+            await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(imported)!, $"{_sessions[i]:yyyy-MM-dd}.jsonl"), bars[i] + "\n");
+    }
+
+    private string DailyPartition(string symbol, int session) =>
+        Directory.EnumerateFiles(Path.Combine(_dataRoot, symbol), $"{_sessions[session]:yyyy-MM-dd}.jsonl", SearchOption.AllDirectories).Single();
+
+    private Task<ResearchWorkingSetManifest> SealAsync(DateOnly from, DateOnly to) =>
+        new FileResearchWorkingSetStore(new StorageOptions { RootPath = _dataRoot })
+            .SealAsync(new ResearchWorkingSetRequest("XYZ", ["XYZ"], from, to), "researcher-1");
+
+    /// <summary>The window opens on session 25.</summary>
+    private Task<BacktestResult> RunWarmedUpAsync(string workingSetId, DateOnly warmupFrom) =>
+        new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions())).RunAsync(
+            new BacktestRequest(_sessions[25], _sessions[^1], Symbols: ["XYZ"], DataRoot: _dataRoot, AdjustForCorporateActions: false)
+            {
+                ResearchWorkingSetId = workingSetId,
+                WarmupFrom = warmupFrom
+            },
+            new ComposedStrategy(StrategyDefinitionExamples.MeanReversionDip("XYZ")));
+
     private StrategyBuilderBacktestRequest Request(DateOnly from, DateOnly to) =>
         new(StrategyDefinitionExamples.MeanReversionDip("XYZ"), from, to, CommissionPerShare: 0m, CommissionMinimum: 0m, SlippageBasisPoints: 0m);
 

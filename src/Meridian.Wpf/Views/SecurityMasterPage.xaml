@@ -566,6 +566,8 @@
                                         <ComboBox ItemsSource="{Binding StatusFilters}" SelectedItem="{Binding StatusFilter}" AutomationProperties.Name="Exception case status" />
                                     </StackPanel>
                                     <Button Content="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource SecondaryButtonStyle}" Padding="12,6" Margin="0,0,8,0" VerticalAlignment="Bottom" />
+                                    <Button Content="Run quality scan" Command="{Binding ScanCommand}" Style="{StaticResource SecondaryButtonStyle}" Padding="12,6" Margin="0,0,8,0" VerticalAlignment="Bottom"
+                                            ToolTip="Check every active security against the data-quality rules now." />
                                     <Button Content="Sync cases" Command="{Binding SyncCommand}" Style="{StaticResource SecondaryButtonStyle}" Padding="12,6" Margin="0,0,16,0" VerticalAlignment="Bottom"
                                             ToolTip="Open, refresh and close cases to match current conflicts, ambiguities and violations." />
                                     <StackPanel Width="180" Margin="0,0,8,0">

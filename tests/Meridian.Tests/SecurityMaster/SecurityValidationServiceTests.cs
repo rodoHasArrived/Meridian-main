@@ -1065,6 +1065,32 @@ public sealed class SecurityValidationServiceTests
             .Should().NotContain(static issue => issue.Code.StartsWith("SM_STRUCTURED_CREDIT_", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("someday", SchemaTermsAssetClassValidator.TypeCode)]
+    [InlineData("2037-01-15", "SM_STRUCTURED_CREDIT_ISSUE_DATE_INVALID")]
+    public void Scenario_StructuredCreditIssueDate_MustBeADateOnOrBeforeMaturity(string issueDate, string code)
+    {
+        var record = CreateProjection(
+            Guid.NewGuid(),
+            "StructuredCredit",
+            [CreateIdentifier(SecurityIdentifierKind.Cusip, "037833100", isPrimary: true)],
+            assetSpecificTerms: JsonSerializer.SerializeToElement(new
+            {
+                schemaVersion = SecurityMasterSchemaVersions.LegacyAssetSpecificTerms,
+                tranche = "A-1",
+                collateralType = "CLO",
+                originalFace = 1000000m,
+                couponOrIndex = "SOFR+250",
+                maturity = "2036-01-15",
+                issueDate
+            }));
+        var service = new SecurityValidationService(
+            Substitute.For<ISecurityMasterStore>(),
+            AssetClassValidatorRegistry.CreateDefault());
+
+        service.ValidateRecord(record, [record], Now).Issues.Should().Contain(issue => issue.Code == code);
+    }
+
     [Fact]
     public void Scenario_StructuredCreditMalformedPeriodEndAndSeniority_BlockReadiness()
     {

@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from "react";
+import { ExactCurveInputs } from "@/components/meridian/exact-curve-inputs";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText, DECIMAL_LITERAL } from "@/lib/bond-decimal-format";
 import { reconstructFinancialArrangementRevisions } from "@/lib/api/financial-arrangement-revisions.api";
 import type { FinancialArrangementDefinition } from "@/types/financial-arrangement.types";
 import type {
+  ArrangementAmendment,
+  ArrangementReamortizationElection,
   ArrangementRecordedAmendment,
   FinancialArrangementRevisionHistory
 } from "@/types/financial-arrangement-revisions.types";
+import type { ExactCurvePin } from "@/types/security-curves.types";
 
 interface Props {
   definition: FinancialArrangementDefinition;
@@ -21,12 +26,23 @@ interface DraftRow {
   recordedOn: string;
   effectiveDate: string;
   reason: string;
+  /** A new fixed rate, or a new spread on a floating arrangement. */
   newRate: string;
+  cancelCommitment: string;
   newMaturityDate: string;
+  feeId: string;
+  feeAmount: string;
+  replaceBounds: boolean;
+  floor: string;
+  cap: string;
+  election: ArrangementReamortizationElection | "";
+  /** One installment per line: a date, a space and an amount. */
+  installments: string;
 }
 
 const MAX_ROWS = 50;
-const emptyRow = (key: number): DraftRow => ({ key, recordedOn: "", effectiveDate: "", reason: "", newRate: "", newMaturityDate: "" });
+const emptyRow = (key: number): DraftRow => ({ key, recordedOn: "", effectiveDate: "", reason: "", newRate: "", cancelCommitment: "", newMaturityDate: "",
+  feeId: "", feeAmount: "", replaceBounds: false, floor: "", cap: "", election: "", installments: "" });
 
 /**
  * Recorded amendment history for the previewed arrangement. Each row is a change with a recording
@@ -38,6 +54,12 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
   const [originalRecordedOn, setOriginalRecordedOn] = useState("");
   const [rows, setRows] = useState<DraftRow[]>([emptyRow(1)]);
   const [asRecordedOn, setAsRecordedOn] = useState("");
+  const [asOfDate, setAsOfDate] = useState("");
+  const [pins, setPins] = useState<ExactCurvePin[]>([]);
+  const floating = definition.floating != null;
+  const delayedDraw = definition.delayedDraw != null;
+  const amortizing = definition.repayment.kind !== "Bullet";
+  const changeableFees = (definition.fees ?? []).filter((fee) => fee.kind !== "Upfront");
   const [history, setHistory] = useState<FinancialArrangementRevisionHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,15 +95,37 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
       if (!row.recordedOn || !row.effectiveDate) return `${label}: enter both the recording date and the effective date.`;
       if (!row.reason.trim()) return `${label}: record why the terms change.`;
       if (rate !== "" && !DECIMAL_LITERAL.test(rate)) return `${label}: enter the new rate as a plain decimal number in ${definition.rateUnit ?? "the definition's rate unit"}.`;
-      if (rate === "" && !row.newMaturityDate) return `${label}: change the rate, the maturity or both.`;
+      const cancelled = delayedDraw ? row.cancelCommitment.trim() : "";
+      if (cancelled !== "" && !DECIMAL_LITERAL.test(cancelled)) return `${label}: enter the cancelled commitment as a plain decimal number.`;
+      const extra: Partial<ArrangementAmendment> = {};
+      if (row.feeId) {
+        if (!DECIMAL_LITERAL.test(row.feeAmount.trim())) return `${label}: enter the new amount of fee ${row.feeId} as a plain decimal number; 0 ends it.`;
+        extra.newFee = { feeId: row.feeId, amount: row.feeAmount.trim() };
+      }
+      if (floating && row.replaceBounds) {
+        const [floor, cap] = [row.floor.trim(), row.cap.trim()];
+        if ([floor, cap].some((bound) => bound !== "" && !DECIMAL_LITERAL.test(bound))) return `${label}: enter the floor and cap as plain decimal numbers, or leave one blank to remove it.`;
+        extra.newBounds = { floor: floor || null, cap: cap || null };
+      }
+      if (amortizing && row.newMaturityDate && !row.election) return `${label}: state how remaining principal is repaid under the new maturity.`;
+      if (amortizing && row.election) {
+        const lines = row.installments.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => line.split(/\s+/));
+        if (row.election === "StateInstallments" && (lines.length === 0 || lines.some((parts) => parts.length !== 2 || !/^\d{4}-\d{2}-\d{2}$/.test(parts[0]) || !DECIMAL_LITERAL.test(parts[1]))))
+          return `${label}: list one installment per line as a date and an amount, for example 2029-01-01 10000.`;
+        extra.reamortization = { election: row.election, ...(row.election === "StateInstallments" ? { installments: lines.map(([paymentDate, amount]) => ({ paymentDate, amount })) } : {}) };
+      }
+      if (rate === "" && !row.newMaturityDate && cancelled === "" && !extra.newFee && !extra.newBounds) return `${label}: change at least one term.`;
       amendments.push({
         revisionId: `rev-${index + 1}`,
         recordedOn: row.recordedOn,
         amendment: {
           effectiveDate: row.effectiveDate,
           reason: row.reason.trim(),
-          newRate: rate === "" ? null : rate,
-          newMaturityDate: row.newMaturityDate || null
+          newRate: rate === "" || floating ? null : rate,
+          newMaturityDate: row.newMaturityDate || null,
+          ...(rate !== "" && floating ? { newSpread: rate } : {}),
+          ...(cancelled !== "" ? { cancelCommitment: cancelled } : {}),
+          ...extra
         }
       });
     }
@@ -92,6 +136,10 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
     if (!originalRecordedOn) { setError("Enter the date the original terms were recorded."); return; }
     const amendments = buildAmendments();
     if (typeof amendments === "string") { setError(amendments); return; }
+    if (floating && pins.some((pin) => !pin.role.trim() || !pin.curveId || !pin.curveVersionId)) {
+      setError("Complete each curve pin: the reference index, curve and exact version.");
+      return;
+    }
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
@@ -99,7 +147,12 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
     setError(null);
     try {
       const result = await reconstructFinancialArrangementRevisions(
-        { original: definition, originalRecordedOn, amendments, asRecordedOn: asRecordedOn || null },
+        {
+          original: definition, originalRecordedOn, amendments, asRecordedOn: asRecordedOn || null,
+          ...(floating && asOfDate ? { asOfDate } : {}),
+          ...(floating && pins.length > 0
+            ? { curvePins: pins.map((pin) => ({ benchmarkKey: pin.role.trim(), curveId: pin.curveId, curveVersionId: pin.curveVersionId })) } : {})
+        },
         { signal: controller.signal });
       if (!controller.signal.aborted) setHistory(result);
     } catch (reason) {
@@ -122,7 +175,17 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
           <Input aria-label="Terms as recorded on" type="date" value={asRecordedOn}
             onChange={(e) => { setAsRecordedOn(e.target.value); invalidate(); }} />
         </label>
+        {floating ? (
+          <label className="grid gap-1 font-medium text-muted-foreground">Show cash from (optional; start date when blank)
+            <Input aria-label="Revision history as-of date" type="date" value={asOfDate}
+              onChange={(e) => { setAsOfDate(e.target.value); invalidate(); }} />
+          </label>
+        ) : null}
       </div>
+      {floating ? (
+        <ExactCurveInputs roleLabel="Reference index" pins={pins} onChange={(next) => { setPins(next); invalidate(); }}
+          helpText="Resets after the date cash is shown from need a pinned forward curve. Earlier resets use the fixings in the terms. That date cannot be later than any amendment’s effective date." />
+      ) : null}
       <ol className="grid gap-2" aria-label="Recorded amendments">
         {rows.map((row, index) => (
           <li key={row.key} className="flex flex-wrap items-end gap-2">
@@ -135,14 +198,56 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
               <Input aria-label={`Revision ${index + 1} effective date`} type="date" value={row.effectiveDate}
                 onChange={(e) => update(row.key, { effectiveDate: e.target.value })} />
             </label>
-            <label className="grid gap-1 font-medium text-muted-foreground">New fixed rate ({definition.rateUnit ?? "rate unit"})
-              <Input aria-label={`Revision ${index + 1} new rate`} value={row.newRate}
+            <label className="grid gap-1 font-medium text-muted-foreground">{floating ? "New spread, from an accrual start" : "New fixed rate"} ({definition.rateUnit ?? "rate unit"})
+              <Input aria-label={`Revision ${index + 1} new ${floating ? "spread" : "rate"}`} value={row.newRate}
                 onChange={(e) => update(row.key, { newRate: e.target.value })} />
             </label>
-            <label className="grid gap-1 font-medium text-muted-foreground">New maturity (bullet only)
+            {delayedDraw ? (
+              <label className="grid gap-1 font-medium text-muted-foreground">Cancel undrawn commitment ({definition.currency})
+                <Input aria-label={`Revision ${index + 1} cancelled commitment`} value={row.cancelCommitment}
+                  onChange={(e) => update(row.key, { cancelCommitment: e.target.value })} />
+              </label>
+            ) : null}
+            <label className="grid gap-1 font-medium text-muted-foreground">New maturity
               <Input aria-label={`Revision ${index + 1} new maturity`} type="date" value={row.newMaturityDate}
                 onChange={(e) => update(row.key, { newMaturityDate: e.target.value })} />
             </label>
+            {amortizing ? (
+              <label className="grid gap-1 font-medium text-muted-foreground">Remaining principal
+                <Select aria-label={`Revision ${index + 1} remaining principal`} value={row.election} onChange={(e) => update(row.key, { election: e.target.value as DraftRow["election"] })}>
+                  <option value="">Unchanged</option><option value="PreserveInstallments">Keep installments, balloon at maturity</option>
+                  <option value="RecastInstallments">Recast over remaining dates</option><option value="StateInstallments">List installments</option>
+                </Select>
+              </label>
+            ) : null}
+            {amortizing && row.election === "StateInstallments" ? (
+              <label className="grid gap-1 font-medium text-muted-foreground">Installments (one “date amount” per line)
+                <textarea aria-label={`Revision ${index + 1} installments`} className="rounded border border-border bg-background p-1 font-mono" rows={3} value={row.installments}
+                  onChange={(e) => update(row.key, { installments: e.target.value })} />
+              </label>
+            ) : null}
+            {changeableFees.length > 0 ? (
+              <>
+                <label className="grid gap-1 font-medium text-muted-foreground">Change fee
+                  <Select aria-label={`Revision ${index + 1} fee`} value={row.feeId} onChange={(e) => update(row.key, { feeId: e.target.value })}>
+                    <option value="">No fee change</option>{changeableFees.map((fee) => <option key={fee.feeId} value={fee.feeId}>{fee.feeId}</option>)}
+                  </Select>
+                </label>
+                {row.feeId ? (
+                  <label className="grid gap-1 font-medium text-muted-foreground">New fee ({changeableFees.find((fee) => fee.feeId === row.feeId)?.basis === "FixedAmount" ? definition.currency : definition.rateUnit})
+                    <Input aria-label={`Revision ${index + 1} new fee`} value={row.feeAmount} onChange={(e) => update(row.key, { feeAmount: e.target.value })} />
+                  </label>
+                ) : null}
+              </>
+            ) : null}
+            {floating ? (
+              <label className="flex items-center gap-2"><input type="checkbox" aria-label={`Revision ${index + 1} replace floor and cap`} checked={row.replaceBounds} onChange={(e) => update(row.key, { replaceBounds: e.target.checked })} />Replace floor and cap</label>
+            ) : null}
+            {floating && row.replaceBounds ? (["floor", "cap"] as const).map((bound) => (
+              <label key={bound} className="grid gap-1 font-medium text-muted-foreground">New {bound} ({definition.rateUnit}, blank removes it)
+                <Input aria-label={`Revision ${index + 1} new ${bound}`} value={row[bound]} onChange={(e) => update(row.key, { [bound]: e.target.value })} />
+              </label>
+            )) : null}
             <label className="grid gap-1 font-medium text-muted-foreground">Reason
               <Input aria-label={`Revision ${index + 1} reason`} value={row.reason}
                 onChange={(e) => update(row.key, { reason: e.target.value })} />

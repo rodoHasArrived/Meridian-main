@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
@@ -45,7 +46,7 @@ public sealed class ReportGenerationService
             .ToArray();
         var trialBalance = BuildTrialBalance(frozenJournal);
         var dimensionsByAccount = BuildDimensionsByAccount(frozenJournal);
-        var referencesBySymbol = await CaptureSecurityReferencesAsync(
+        var references = await CaptureSecurityReferencesAsync(
                 trialBalance.Keys,
                 request.AsOf,
                 ct)
@@ -57,9 +58,8 @@ public sealed class ReportGenerationService
                 pair.Key.Symbol,
                 pair.Value,
                 dimensionsByAccount.GetValueOrDefault(pair.Key),
-                pair.Key.Symbol is null
-                    ? null
-                    : referencesBySymbol.GetValueOrDefault(pair.Key.Symbol)))
+                references.GetValueOrDefault(ReferenceKey(pair.Key)),
+                pair.Key.SecurityId))
             .ToArray();
         var snapshot = CertifiedReportingSnapshotBuilder.Build(
             request.FundId,
@@ -83,30 +83,35 @@ public sealed class ReportGenerationService
             SnapshotReceipt: snapshot.Receipt);
     }
 
-    private async Task<IReadOnlyDictionary<string, SecurityMasterReportingReference?>> CaptureSecurityReferencesAsync(
+    // One read per security: accounts keyed by SecurityId share the identity's reference whatever ticker
+    // they show, and legacy accounts share the ticker's.
+    private async Task<IReadOnlyDictionary<(Guid? SecurityId, string Symbol), SecurityMasterReportingReference?>> CaptureSecurityReferencesAsync(
         IEnumerable<LedgerAccount> accounts,
         DateTimeOffset asOf,
         CancellationToken ct)
     {
-        var references = new Dictionary<string, SecurityMasterReportingReference?>(
-            StringComparer.OrdinalIgnoreCase);
-        var symbols = accounts
-            .Select(static account => account.Symbol)
-            .Where(static symbol => !string.IsNullOrWhiteSpace(symbol))
-            .Select(static symbol => symbol!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(static symbol => symbol, StringComparer.Ordinal)
+        var references = new Dictionary<(Guid? SecurityId, string Symbol), SecurityMasterReportingReference?>();
+        var securities = accounts
+            .Where(static account => account.IsSecurityKeyed || !string.IsNullOrWhiteSpace(account.Symbol))
+            .GroupBy(ReferenceKey)
+            .OrderBy(static group => group.Key.Symbol, StringComparer.Ordinal)
+            .ThenBy(static group => group.Key.SecurityId)
             .ToArray();
-        foreach (var symbol in symbols)
+        foreach (var security in securities)
         {
             ct.ThrowIfCancellationRequested();
-            references[symbol] = await SecurityMasterReportingLookup
-                .TryGetReportingReferenceByTickerAsync(_securityMaster, _log, symbol, asOf, ct)
+            references[security.Key] = await SecurityMasterReportingLookup
+                .TryGetReportingReferenceForAccountAsync(_securityMaster, _log, security.First(), asOf, ct)
                 .ConfigureAwait(false);
         }
 
         return references;
     }
+
+    private static (Guid? SecurityId, string Symbol) ReferenceKey(LedgerAccount account)
+        => account.SecurityId is { } securityId
+            ? (securityId, string.Empty)
+            : (null, account.Symbol?.Trim().ToUpperInvariant() ?? string.Empty);
 
     /// <summary>
     /// Net assets are assets less liabilities. Every balance in the trial balance is positive in
@@ -313,7 +318,8 @@ public sealed record EnrichedLedgerRow(
     string LookupQuality,
     string? DisplayName,
     decimal NetBalance,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SecurityId = null);
 
 file sealed class AccountDimensionAccumulator
 {

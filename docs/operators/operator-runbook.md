@@ -12,6 +12,10 @@ Those links are enforced: `build/scripts/ci/validate-observability-contract.py` 
 when an alert links to a section that does not exist here, so an operator paged at 03:00 cannot
 land on a missing anchor.
 
+Prometheus sends firing alerts to the Alertmanager in `docker-compose.monitoring.yml`. Its default
+configuration notifies nobody. Set `ALERTMANAGER_CONFIG_FILE` to a copy of
+`deploy/monitoring/alertmanager.yml` with your own receiver.
+
 The workstation also raises some of these alerts itself, without Prometheus. See
 [Checks Meridian runs on itself](./service-level-objectives.md#checks-meridian-runs-on-itself).
 
@@ -89,7 +93,11 @@ OS out-of-memory reaper.
 
 1. Check the per-user lifecycle supervisor state and the most recent lifecycle receipts under
    `%LOCALAPPDATA%\Meridian\service\receipts` — a receipt records why the last transition ended.
-2. Read `%LOCALAPPDATA%\Meridian\service\logs\lifecycle-supervisor.log` for the exit reason.
+2. Read `%LOCALAPPDATA%\Meridian\service\logs\lifecycle-supervisor.log`. After a crash one line
+   starts `Meridian host exited unexpectedly` and gives the exit code, uptime and last readiness.
+   The session receipt under `<data-root>\runtime\lifecycle\receipts` carries the same message
+   and `hostExitCode`. An unhandled .NET exception is also the last `Fatal` entry in
+   `<data-root>\_logs`.
 3. Check disk space and memory — an exhausted data root and an OOM kill both present as a crash.
 4. Restart through the supervisor, then watch the first two minutes of the log for a repeat.
 
@@ -105,6 +113,32 @@ one full scrape interval.
 **Escalate if:** the process crashes again within 10 minutes of restart. Two crashes is a
 recurring fault, not a transient one — capture the diagnostics bundle before the third restart.
 
+## Host Crash Loop
+
+Alert: `MeridianHostCrashLoop` — severity critical, priority P1, objective
+[SLO-AV-001](./service-level-objectives.md#slo-av-001).
+
+The host process ended without a requested shutdown at least three times in about ten minutes. The
+count comes from the lifecycle supervisor, which keeps it across its own restarts in
+`<data-root>\runtime\lifecycle\metrics\meridian_supervisor.prom`. The alert works only when
+windows_exporter serves that directory and Prometheus scrapes it; see
+[Supervisor metrics](../reference/lifecycle-control-plane.md#supervisor-metrics).
+
+**Probable causes:** unhandled exception; out of memory; exhausted data root; incompatible
+configuration or database; native fault.
+
+**Immediate actions**
+
+1. Read the `Meridian host exited unexpectedly` lines in
+   `%LOCALAPPDATA%\Meridian\service\logs\lifecycle-supervisor.log`. The same exit code each time
+   points to one cause. `0xE0434352` is an unhandled .NET exception and `0xC0000005` a native fault.
+2. Read the last `Fatal` entry in `<data-root>\_logs` for the exception.
+3. Compare uptimes. Crashes at the same age suggest startup work or a timer; varying ages suggest
+   load or memory.
+4. Capture the [diagnostics bundle](#diagnostics-bundle) before restarting again.
+
+**Resolved when:** the host stays `Ready` for 15 minutes with no new unexpected exit.
+
 ## Unhealthy Status
 
 Alert: `MeridianUnhealthy` — severity warning, priority P2, objective
@@ -114,7 +148,8 @@ The process is up and scraping, but it is discarding more than 5% of events — 
 critical threshold that [High drop rate](#high-drop-rate) pages on. This is a degradation, not an
 outage, but it is losing data.
 
-This alert reads `mdc_drop_rate_percent`; symbol freshness is monitored separately by the
+This alert reads the share of events dropped over the last five minutes, not the lifetime average in
+`mdc_drop_rate_percent`; symbol freshness is monitored separately by the
 [freshness SLA alert](#freshness-sla-violation).
 
 **Probable causes:** storage sink blocking; pipeline backpressure; a provider burst exceeding
@@ -145,7 +180,8 @@ subscriptions than the host can process.
 **Immediate actions**
 
 1. `GET /api/backpressure` and read the queue utilization.
-2. Check disk I/O latency on the data root — a slow sink is the most common cause.
+2. Read `mdc_pipeline_stage_duration_seconds`: a slow `sink_flush` or `wal_flush` stage is the data
+   disk, and a slow `admit` stage is validation or dedup. A slow disk is the most common cause.
 3. Reduce symbol subscriptions if the host is genuinely oversubscribed.
 4. Check the configured `EventPipeline` channel capacity against the observed inbound rate.
 
@@ -217,6 +253,49 @@ write; a validator or dedup-ledger failure.
 **Resolved when:** after restart `mdc_pipeline_consumers_faulted` is 0 and
 `mdc_pipeline_queue_depth` drains.
 
+## Pipeline Consumer Failing
+
+Alert: `MeridianPipelineConsumerFailing` — severity critical, priority P1, objective
+[SLO-ING-002](./service-level-objectives.md#slo-ing-002).
+
+A persistence step is failing and the pipeline keeps retrying the same events. The consumer has not
+faulted, so [Pipeline consumer faulted](#pipeline-consumer-faulted) stays silent, but newer events wait
+behind the failing ones. When only the flush to the data files fails, events are still written to the
+write-ahead log until 80,000 wait for a flush; then the channel fills.
+
+**Probable causes:** the data root is full or read-only; the storage sink fails; the write-ahead log
+or dedup ledger is unavailable.
+
+**Immediate actions**
+
+1. Read the `Pipeline consumer iteration failed` and `Pipeline checkpoint failed` lines in
+   `<data-root>/_logs`.
+2. Check free space (`mdc_disk_free_bytes`) and permissions on the data root.
+3. Check `mdc_sink_write_failures_total`.
+
+**Resolved when:** `mdc_pipeline_consumer_failures_total` stops increasing. The pipeline resumes by
+itself; no restart is needed.
+
+## Pipeline Stalled
+
+Alert: `MeridianPipelineStalled` — severity critical, priority P1, objective
+[SLO-ING-002](./service-level-objectives.md#slo-ing-002).
+
+Events have been queued for five minutes and none has finished. The pipeline is waiting on something
+that neither fails nor returns. If that is a flush to the data files, this alert comes late: the pipeline
+keeps writing events to the write-ahead log until 80,000 wait for the flush.
+
+**Probable causes:** a disk operation that never returns; a hung storage sink; persistence failing on
+every retry (see [Pipeline consumer failing](#pipeline-consumer-failing)).
+
+**Immediate actions**
+
+1. Check disk latency and free space on the data root.
+2. Check `mdc_sink_write_failures_total` and the last `EventPipeline` lines in `<data-root>/_logs`.
+3. If the disk is healthy, restart the host. WAL recovery replays unacknowledged events.
+
+**Resolved when:** `mdc_pipeline_events_consumed_total` increases and `mdc_pipeline_queue_depth` drains.
+
 ## No Events
 
 Alert: `MeridianNoEventsPublished` — severity warning, priority P2, objective
@@ -276,7 +355,9 @@ Alert: `MeridianHighProviderLatency` — severity warning, priority P3, objectiv
 The alert fires when the P99 of `mdc_processing_latency_microseconds` stays above 5000 µs for
 5 minutes, while at least 0.1 samples per second arrive. The histogram measures the pipeline
 itself: from an event's publish to the end of its batch's WAL append, sink append and flush,
-sampled one event in eight. Provider-side delay before publish is not included. The P99 is
+sampled one event in eight. Provider-side delay before publish is not included; see
+`mdc_provider_receive_lag_seconds`, which compares the exchange's clock with this host's, and
+`mdc_provider_receive_lag_negative_total`, which rises when the two disagree. The P99 is
 `histogram_quantile(0.99, sum by (le) (rate(mdc_processing_latency_microseconds_bucket[5m])))`;
 `mdc_average_latency_microseconds` is the mean of the same samples. Treat sustained latency as a
 leading indicator for drops.
@@ -354,6 +435,9 @@ The storage sink has failed three or more write attempts in five minutes, sustai
 minutes (`mdc_sink_write_failures_total`, labelled by `sink`). Failed batches are restored and
 retried, so a single failure that the next flush clears does not fire this alert. Sustained
 failures mean the data root is not accepting writes: events are held in memory and the WAL only.
+With more than one sink configured, the count also includes events a failing sink was not offered
+while its circuit was open. `mdc_sink_undelivered_events` shows how many it still has to receive;
+they are recorded on disk and delivered when it recovers.
 
 This is distinct from [Storage write errors](#storage-write-errors), which reports WAL corruption
 found at recovery.
@@ -392,7 +476,9 @@ another process filling the volume.
 2. Check `mdc_sink_write_failures_total`; if it is rising, also follow
    [Sink write failures](#sink-write-failures).
 3. Check retention settings (`Storage` `RetentionDays` / `MaxTotalBytes`) and the size of `_logs`
-   and archive directories under the data root.
+   and archive directories under the data root. `mdc_wal_archive_bytes` reports archived WAL
+   segments. They grow without limit unless `Storage.WalArchiveRetentionDays` or
+   `Storage.WalArchiveMaxMegabytes` is set.
 4. To reclaim market data through retention, preview first. `GET
    /api/storage/lifecycle/disposition-preview?retentionDays=<n>` (or the browser **Data → Storage
    assurance → Market-data retention safety** panel) shows each file's decision and what keeps it:
@@ -490,8 +576,7 @@ data from the provider.
    Distinguish no observations, a single source, nonconcurrent observations and actual comparisons.
    Review **Differences by trigger hour** in the browser. The buttons count all retained
    differences for the UTC day before the row limit, grouped by the event that triggered
-   each check. One check can report several fields and a pair can recur. The monitor does
-   not supply both input timestamps. **Exception start** marks the hour containing the
+   each check. One check can report several fields and a pair can recur. **Exception start** marks the hour containing the
    start, even if the exception spans other hours.
 
    Select an hour to read its first 250 differences in priority order. The outcome,
@@ -499,6 +584,13 @@ data from the provider.
    makes another read. Both reads can change as the host processes events. Hour selection
    is temporary. Pair, field and alert filters persist during drill-down. Clear them to
    see all returned rows. Export is unavailable for a truncated selection.
+
+   To see exactly what was compared, choose **Inspect** in the **Event interval** column. It shows each
+   provider's own value and event time, how far apart the two events were, and which provider's
+   event triggered the check. This explains rows whose rounded values look identical. Filter by
+   same time, different times or a third-source trigger. The interval compares event times: it is not
+   network delay, and equal times do not prove that both rows describe the same trade. **Inputs
+   unavailable** means the original pair was not retained.
 
    The host keeps at most 1,000 differences per ticker and event type across dates.
    Older differences can disappear before comparison counts. The absence of retained alerts cannot
@@ -573,6 +665,88 @@ issues.
 2. `GET /api/sla/metrics` for the trend — a slow decline and a step change have different causes.
 3. Evaluate provider health across all active providers, not just the primary.
 
+## Backfill Failing
+
+Alert: `MeridianBackfillFailing` — severity warning, priority P2.
+
+At least one backfill failed or threw in the last six hours (`mdc_backfill_runs_total` with outcome
+`failed` or `error`). The `source` label is `scheduled` for runs a schedule started and `on_demand`
+for the rest. A run also counts as failed when any of its symbols failed, or when a scheduled run
+was cut off at its maximum duration.
+
+**Probable causes:** provider outage or rejected credentials; exhausted provider quota; data root
+not writable; invalid schedule symbols.
+
+**Immediate actions**
+
+1. Open the backfill execution history and read the failed run's error and per-symbol results.
+2. For `error`, read the `Error executing scheduled backfill` or `Backfill error` entry in
+   `<data-root>/_logs`.
+3. Check provider connectivity, credentials and quota.
+4. Fix the cause, then rerun the affected range.
+
+**Resolved when:** a rerun of the same range succeeds. The alert clears by itself six hours after
+the last failure, so a cleared alert does not show that the gap was filled.
+
+## Reconciliation Unbooked Fills
+
+Alert: `MeridianReconciliationUnbookedFills` — severity critical, priority P1.
+
+The latest three-way comparison found a broker fill with no posted Meridian fill. Ledger cash and
+positions for that account are wrong until the fill posts.
+
+**Probable causes:** fill-to-ledger posting stopped or failed; a fill was missed while the broker
+stream was disconnected; the trade was placed directly at the broker.
+
+**Immediate actions**
+
+1. Load the latest comparison (Accounting → three-way comparison, or `GET
+   /api/fund-accounts/{accountId}/brokerage-sync/three-way-reconciliation/latest`) and open the
+   `MissingFillInLedger` cases.
+2. Trace each case through its evidence ids: `broker-activity:`, `broker-order:` and `order:`.
+3. Replay the retained fill handoff. Do not hand-post the trade.
+4. Rerun the comparison.
+
+**Resolved when:** the latest comparison has no `MissingFillInLedger` break.
+
+## Reconciliation Degraded
+
+Alert: `MeridianReconciliationDegraded` — severity warning, priority P2.
+
+The latest comparison was blocked, or none completed within 36 hours. Records were not compared, so
+drift would not be detected.
+
+**Probable causes:** broker sync failing or stale; the accounting period rolled over without a
+schedule update; incomplete ledger lot, OMS or currency evidence.
+
+**Immediate actions**
+
+1. Load the latest comparison and read each source's coverage failures.
+2. Check the brokerage sync status and rerun the sync.
+3. Confirm `Reconciliation:ThreeWay:Schedules` names the current accounting period.
+
+**Resolved when:** a new comparison completes without `Blocked` checks.
+
+## Reconciliation Breaks Open
+
+Alert: `MeridianReconciliationBreaksOpen` — severity warning, priority P2.
+
+The ledger, position and broker records disagree beyond tolerance. Unbooked fills and blocked runs
+have their own alerts above.
+
+**Probable causes:** an unbooked corporate action or dividend; a missing broker fee; a fill price,
+quantity or commission difference.
+
+**Immediate actions**
+
+1. Load the latest comparison and group its breaks by classification. One cause usually appears
+   twice: once as a cash or quantity difference and once as the check that explains it.
+2. Follow each case's recommended action and evidence ids. See
+   [Reconciliation Operations](./reconciliation-operations.md#ledger-oms-and-broker-comparison).
+3. Submit any correction through journal approval, then rerun the comparison.
+
+**Resolved when:** the latest comparison has no breaks.
+
 ## Live provider and tolerance changes
 
 Every workstation save reports, per setting, what the running host did with it. The browser
@@ -621,10 +795,11 @@ applies these changes when the file changes, but the UI cannot see that process 
 
 | Alert | Owning lane |
 | --- | --- |
-| `MeridianDown`, `MeridianUnhealthy` | Runtime Host |
+| `MeridianDown`, `MeridianHostCrashLoop`, `MeridianUnhealthy` | Runtime Host |
 | `MeridianHighDropRate`, `MeridianPipelineBackpressure`, `MeridianHighProviderLatency` | Provider Platform |
 | `MeridianNoEventsPublished`, `MeridianLowDataQuality`, `MeridianDataFreshnessViolation`, `MeridianSlaComplianceLow` | Provider Platform |
-| `MeridianProviderDisconnected` | Provider Platform |
+| `MeridianProviderDisconnected`, `MeridianBackfillFailing` | Provider Platform |
+| `MeridianReconciliationUnbookedFills`, `MeridianReconciliationDegraded`, `MeridianReconciliationBreaksOpen` | Accounting |
 | `MeridianStorageWriteErrors`, `MeridianDirectoryFsyncFailures` | Storage |
 
 ## Troubleshooting
@@ -640,6 +815,36 @@ For problems that did not arrive as an alert:
 | Provider credentials rejected | [Provider Credentials and Access](./provider-credentials.md) |
 | Backfill gaps remain after recovery | [Provider Backfill Operations](./provider-backfill-operations.md) |
 | Need to review what a cancel-all or kill-switch sweep did | [Cancel-all incident review](#cancel-all-incident-review) |
+
+## Rolling back a host with retained broker orders
+
+The broker recovery state is `broker-orders.json` plus the `broker-orders.json.journal-<number>` file it
+names. Both are in `<data-root>/workstation/execution/<hash>/`, where `<hash>` is the SHA-256
+of the gateway ID; the snapshot's `gatewayId` field shows which gateway it belongs to. The snapshot is
+version 3. A build that reads only versions 1 and 2 refuses it and does not start with that gateway. The
+refusal is deliberate: the older build cannot read the journal, which may hold orders the snapshot does
+not.
+
+**There is no supported way to convert the state back to version 2.** Do not work around the refusal:
+
+- **Do not change the version number in the file.** The older build would start without every order that
+  is only in the journal.
+- **Do not move, rename or delete the file.** The older build would start with no retained orders.
+- **Do not restore an older copy of the snapshot.** It is missing everything recorded since.
+
+In each case an order the broker already accepted can be unknown to the host, and its client order ID
+could be used again.
+
+**Immediate actions**
+
+1. Go back to the newer build. It reads its own state and versions 1 and 2.
+2. If the newer build cannot run, keep broker order submission stopped and copy the snapshot and every
+   journal file together, from a stopped host.
+3. Escalate. Resume on an older build only after every open and recent order has been checked at the
+   broker, and record who accepted the loss of the retained identities.
+
+**Before upgrading,** stop the host and copy the recovery directory. That copy is safe to restore only if no
+broker order was submitted, filled or changed after the upgrade.
 
 ## Cancel-all incident review
 

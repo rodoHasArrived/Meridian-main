@@ -11,6 +11,8 @@ export interface TreasuryAccountEvidence {
   snapshotId?: string | null;
   recordedAt?: string | null;
   source?: string | null;
+  /** Why the currency totals do not add this account; absent when they do. */
+  leftOutReason?: string | null;
 }
 
 export interface TreasuryCurrencyEvidence {
@@ -26,9 +28,16 @@ export interface TreasuryCurrencyEvidence {
   accounts: TreasuryAccountEvidence[];
 }
 
-interface TreasuryEvidence {
+export interface TreasuryEvidence {
   fundProfileId: string;
   currencies: TreasuryCurrencyEvidence[];
+  /** What the totals leave out and why. */
+  notes?: string[] | null;
+}
+
+/** The accounts the currency totals add. */
+export function countedAccounts(row: TreasuryCurrencyEvidence) {
+  return row.accounts.filter(account => account.leftOutReason == null);
 }
 
 function decimal(value: unknown) {
@@ -47,7 +56,7 @@ function validAccount(account: TreasuryAccountEvidence) {
 function validCurrency(row: TreasuryCurrencyEvidence) {
   if (!row?.currency || !Array.isArray(row.accounts) || !row.accounts.length || !row.accounts.every(validAccount)) return false;
   const dates = (field: "cash" | "pendingSettlement") =>
-    row.accounts.filter(account => account[field] != null).map(account => account.asOfDate).sort();
+    countedAccounts(row).filter(account => account[field] != null).map(account => account.asOfDate).sort();
   const cash = dates("cash");
   const settlement = dates("pendingSettlement");
   const validAmount = (amount: unknown, count: number) =>
@@ -63,10 +72,12 @@ export async function getTreasuryEvidence(fundProfileId: string, signal: AbortSi
     UI_API_ROUTES.FundAccountTreasuryEvidence + queryString({ fundProfileId }),
     { signal, allowDevelopmentFallback: false }
   );
+  const leavesAccountsOut = answer?.currencies?.some?.(row => row?.accounts?.some?.(account => account?.leftOutReason != null));
   if (answer?.fundProfileId !== fundProfileId || !Array.isArray(answer.currencies)
+    || (answer.notes != null && !Array.isArray(answer.notes)) || (leavesAccountsOut && !answer.notes?.length)
     || !answer.currencies.every(validCurrency)
     || new Set(answer.currencies.map(row => row.currency)).size !== answer.currencies.length) {
     throw new Error("Unverified account evidence.");
   }
-  return answer.currencies;
+  return answer;
 }

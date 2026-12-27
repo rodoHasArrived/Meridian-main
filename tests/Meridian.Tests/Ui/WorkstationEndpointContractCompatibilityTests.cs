@@ -100,8 +100,11 @@ public sealed class WorkstationEndpointContractCompatibilityTests
     [Fact]
     public void WorkstationBootstrapContracts_ShouldUseCanonicalWorkspaceTypeNames()
     {
-        var contractTypes = typeof(WorkstationDataPayload).Assembly
-            .GetTypes()
+        // The workstation namespace spans Meridian.Contracts and Meridian.Contracts.Workflows.
+        var contractTypes = new[] { typeof(WorkstationDataPayload), typeof(Meridian.Contracts.Domain.ProviderId), typeof(Meridian.Contracts.Api.UiApiRoutes) }
+            .Select(static type => type.Assembly)
+            .Distinct()
+            .SelectMany(static assembly => assembly.GetTypes())
             .Where(static type => type.Namespace == typeof(WorkstationDataPayload).Namespace)
             .Select(static type => type.Name)
             .ToHashSet(StringComparer.Ordinal);

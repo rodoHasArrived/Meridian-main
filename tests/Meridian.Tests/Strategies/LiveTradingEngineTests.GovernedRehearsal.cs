@@ -119,10 +119,19 @@ public sealed partial class LiveTradingEngineTests
             paper.Metrics!.Metrics.SharpeRatio.Should().BeGreaterThan(0.5);
             var inSample = await backtest.RunAsync(backtestRequest with { To = firstDay.AddDays(2) }, new BuyAndHoldLiveStrategy(), ct: ct);
             var outOfSample = await backtest.RunAsync(backtestRequest with { From = firstDay.AddDays(3) }, new BuyAndHoldLiveStrategy(), ct: ct);
-            var degradation = outOfSample.Metrics.SharpeRatio / inSample.Metrics.SharpeRatio;
-            await paperPromotion.RecordWalkForwardEvidenceAsync(paper.RunId,
-                new(outOfSample.Metrics.SharpeRatio, outOfSample.Metrics.MaxDrawdownPercent, degradation, 2,
-                    DateTimeOffset.UtcNow, "synthetic-rehearsal/chronological-windows"), ct);
+            // The report is derived from two retained chronological runs of the promoted artifact.
+            var windows = new List<string>();
+            foreach (var window in new[] { inSample, outOfSample })
+            {
+                var windowRun = StrategyRunEntry.StartForFundAccount(paper.StrategyId, paper.StrategyName, RunType.Backtest,
+                    account, parameterSet: paper.ParameterSet).WithStrategyArtifact(artifactId).Complete(window);
+                await runs.RecordRunAsync(windowRun, ct);
+                windows.Add(windowRun.RunId);
+            }
+            var walkForwardReports = new JsonlWalkForwardReportStore(root);
+            var walkForward = await new WalkForwardReportService(runs, walkForwardReports)
+                .CreateAsync(paper.RunId, [new(windows[0], windows[1])], "synthetic-reviewer", scope: null, ct);
+            walkForward.Report.Should().NotBeNull(walkForward.Refusal);
 
             await using var broker = new RehearsalBroker();
             var config = CreateLiveBrokerageConfiguration();
@@ -134,7 +143,10 @@ public sealed partial class LiveTradingEngineTests
                 StrategyId: paper.StrategyId, RunId: paper.RunId), ct);
             var grant = new StrategyLiveAuthorizationRequest(artifactId, [symbol], 1_200m, "USD", clock.GetUtcNow().AddHours(1));
             var livePromotion = new PromotionService(runs, new BacktestToLivePromoter(), history, NullLogger<PromotionService>.Instance,
-                controls, audit, config, trustEvidenceProvider: new PromotionTrustEvidenceStub(), liveAuthorizations: authorization);
+                controls, audit, config, trustEvidenceProvider: new PromotionTrustEvidenceStub(), liveAuthorizations: authorization,
+                walkForwardReports: walkForwardReports);
+            (await livePromotion.RecordWalkForwardEvidenceAsync(paper.RunId, walkForward.Report!.ReportId, scope: null, ct))
+                .Refusal.Should().BeNull();
             var approved = await livePromotion.ApproveAsync(RehearsalApproval(paper.RunId, RunType.Live, allow.OverrideId)
                 with
             { LiveAuthorization = grant }, ct);

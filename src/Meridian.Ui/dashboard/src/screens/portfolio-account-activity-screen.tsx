@@ -6,8 +6,10 @@
  *   2. Stage a file. Staging is retained evidence with no financial effect.
  *   3. Review how each row was read and how it relates to the activity already retained.
  *   4. Retain the new transactions and corrections in the account's activity register, after a
- *      confirmation step. The register is evidence: no position, balance or journal changes.
- *   5. Check that opening holdings plus the activity explain a closing holdings snapshot.
+ *      confirmation step. A retained transaction the file leaves out can be recorded as cancelled,
+ *      by name and with a reason. The register is evidence: no position, balance or journal changes.
+ *   5. Draft journals from the register for one ledger book. Drafts wait for approval elsewhere.
+ *   6. Check that opening holdings plus the activity explain a closing holdings snapshot.
  *
  * The URL keeps identifiers and read parameters. Restoring the page re-reads those records and the
  * server's retention state; it never retains anything.
@@ -19,6 +21,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FileUpload } from "@/components/ui/file-upload";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { PageHeading } from "@/components/ui/page-heading";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
@@ -37,6 +41,7 @@ import {
   type AccountActivityStageRetention
 } from "@/lib/api/account-activity.api";
 import { formatCount, formatTimestamp } from "@/lib/format";
+import { JournalDraftSection } from "@/screens/portfolio-account-activity-drafts";
 import { MeasuredJournalSection } from "@/screens/portfolio-account-activity-journal";
 import { ActivityProfileSection } from "@/screens/portfolio-account-activity-profile";
 import { RollForwardSection } from "@/screens/portfolio-account-activity-roll-forward";
@@ -220,7 +225,7 @@ export function PortfolioAccountActivityScreen() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <FileUpload label="Activity file" multiple={false} accept=".csv,.txt,.xlsx" disabled={stageBusy}
+          <FileUpload label="Activity file" multiple={false} accept=".csv,.txt,.xlsx,.ofx,.qfx" disabled={stageBusy}
             onFilesSelected={(files) => { setFile(files[0] ?? null); setFileError(null); }} />
           {fileError ? <p role="alert" className="text-sm text-danger">{fileError}</p> : null}
           <div>
@@ -261,6 +266,9 @@ export function PortfolioAccountActivityScreen() {
             onDownloadRegister={(format) => void download(() => downloadAccountActivityRegister(currentStage.sourceSystem, currentStage.accountId ?? "", format),
               `activity-register-${currentStage.accountId}.${format}`)}
           />
+          {currentStage.accountId && retention.state === "ready" && retention.data.registerEntries > 0 ? (
+            <JournalDraftSection key={`drafts-${currentStage.sourceSystem}-${currentStage.accountId}`} sourceSystem={currentStage.sourceSystem} accountId={currentStage.accountId} />
+          ) : null}
           {currentStage.status === "Blocked" ? null : (
             <RollForwardSection
               key={`roll-${currentStage.stageId}`}
@@ -373,6 +381,9 @@ function RetentionSection({ stage, view, retention, onReload, onRetained, onDown
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<HoldingsMigrationErrorView | null>(null);
+  const [cancelIds, setCancelIds] = useState<readonly string[]>([]);
+  const [reason, setReason] = useState("");
+  const locked = busy || confirming;
   const needsConsent = stage.status === "ReadyWithExclusions";
   const state = retention.state === "ready" ? retention.data : null;
   const receipt = state?.receipt ?? null;
@@ -381,7 +392,10 @@ function RetentionSection({ stage, view, retention, onReload, onRetained, onDown
     setBusy(true);
     setError(null);
     try {
-      const result = await retainAccountActivityStage(stage.stageId, { expectedStageHash: stage.stageHash, retainWithExclusions: consent });
+      const result = await retainAccountActivityStage(stage.stageId, {
+        expectedStageHash: stage.stageHash, retainWithExclusions: consent,
+        ...(cancelIds.length > 0 ? { cancelTransactionIds: [...cancelIds], cancellationReason: reason.trim() } : {})
+      });
       onRetained({ stageId: stage.stageId, state: "Retained", detail: "", registerEntries: result.registerEntries, receipt: result });
     } catch (failure) {
       const described = describeActivityError(failure, "retain");
@@ -393,6 +407,22 @@ function RetentionSection({ stage, view, retention, onReload, onRetained, onDown
       setConfirming(false);
     }
   };
+
+  const blockedReason = needsConsent && !consent ? "Agree to leave out the excluded rows, or correct the file and stage it again."
+    : cancelIds.length > 0 && !reason.trim() ? "State why the selected transactions are cancelled."
+      : view.retainable === 0 && cancelIds.length === 0 ? "The file adds nothing new. Select a transaction to cancel, or leave the register as it is." : undefined;
+  const dropColumns: DenseDataTableColumn<StageView["notInFile"][number]>[] = [
+    { id: "cancel", label: "Cancel", render: (row) => (
+      <Checkbox aria-label={`Record ${row.id} as cancelled`} checked={cancelIds.includes(row.id)} disabled={locked}
+        onCheckedChange={(checked) => setCancelIds((current) => checked ? [...current, row.id] : current.filter((id) => id !== row.id))} />
+    ) },
+    { id: "transaction", label: "Transaction", rowHeader: true, render: (row) => <span className="font-mono">{row.id}</span> },
+    { id: "type", label: "Type", render: (row) => row.typeLabel },
+    { id: "trade", label: "Trade date", render: (row) => row.tradeDateLabel },
+    { id: "instrument", label: "Instrument", render: (row) => <span className="font-mono">{row.instrumentLabel}</span> },
+    { id: "quantity", label: "Quantity", numeric: true, render: (row) => row.quantityLabel },
+    { id: "net", label: "Net cash", numeric: true, render: (row) => row.netCashLabel }
+  ];
 
   return (
     <Card>
@@ -422,8 +452,22 @@ function RetentionSection({ stage, view, retention, onReload, onRetained, onDown
         {state?.state === "Open" ? (
           <>
             {needsConsent ? (
-              <Checkbox label={`Retain without the excluded rows (${view.excludedLabel})`} checked={consent} disabled={busy || confirming}
+              <Checkbox label={`Retain without the excluded rows (${view.excludedLabel})`} checked={consent} disabled={locked}
                 hint="Correct those rows at the source and stage them again later." onCheckedChange={setConsent} />
+            ) : null}
+            {view.notInFile.length > 0 ? (
+              <>
+                <StatusBanner tone="warning" title="Retained earlier, but not in this file"
+                  detail="These transactions fall inside this file's dates. The source may have cancelled them, or the file may be a filtered export. They stay in the register unless you select them." />
+                <DenseDataTable ariaLabel="Retained transactions not in this file" caption="Select only what the source has cancelled" rows={view.notInFile}
+                  getRowId={(row) => row.id} emptyText="Every retained transaction in these dates is in the file." columns={dropColumns} />
+                {cancelIds.length > 0 ? (
+                  <div className="flex max-w-xl flex-col gap-1.5">
+                    <Label htmlFor="cancellation-reason">Why are they cancelled?</Label>
+                    <Input id="cancellation-reason" value={reason} maxLength={500} disabled={locked} onChange={(event) => setReason(event.target.value)} />
+                  </div>
+                ) : null}
+              </>
             ) : null}
             {confirming ? (
               <div role="group" aria-label="Confirm retention" className="flex flex-col gap-3 rounded-md border border-warning p-3">
@@ -433,6 +477,9 @@ function RetentionSection({ stage, view, retention, onReload, onRetained, onDown
                   <Field label="Corrections">{formatCount(view.corrections)}</Field>
                   <Field label="Higher revisions, same content">{formatCount(view.acknowledged)}</Field>
                   <Field label="Left out">{view.excludedLabel}</Field>
+                  {cancelIds.length > 0 ? <Field label="Recorded as cancelled">{cancelIds.join(", ")}</Field> : null}
+                  {cancelIds.length > 0 ? <Field label="Reason">{reason.trim()}</Field> : null}
+                  {view.reinstated > 0 ? <Field label="Corrections that reinstate a cancelled transaction">{formatCount(view.reinstated)}</Field> : null}
                 </dl>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => void retain()} busy={busy} busyLabel="Retaining…">Confirm and retain</Button>
@@ -441,8 +488,7 @@ function RetentionSection({ stage, view, retention, onReload, onRetained, onDown
               </div>
             ) : (
               <div>
-                <Button size="sm" onClick={() => { setError(null); setConfirming(true); }} disabled={needsConsent && !consent}
-                  disabledReason="Agree to leave out the excluded rows, or correct the file and stage it again.">
+                <Button size="sm" onClick={() => { setError(null); setConfirming(true); }} disabled={Boolean(blockedReason)} disabledReason={blockedReason}>
                   Review retention
                 </Button>
               </div>
@@ -457,6 +503,7 @@ function RetentionSection({ stage, view, retention, onReload, onRetained, onDown
               <Field label="Corrections added">{formatCount(receipt.revisions)}</Field>
               <Field label="Higher revisions, same content">{formatCount(receipt.acknowledgedRevisions)}</Field>
               <Field label="Unchanged">{formatCount(receipt.unchanged)}</Field>
+              <Field label="Recorded as cancelled">{formatCount(receipt.cancelled)}</Field>
               <Field label="Excluded">{formatCount(receipt.excluded)}</Field>
               <Field label="Retained">{`${formatTimestamp(receipt.retainedAtUtc)} by ${receipt.retainedBy}`}</Field>
               <Field label="Observations in the register">{formatCount(receipt.registerEntries)}</Field>

@@ -166,6 +166,10 @@ public static partial class ContractualCashFlowEngine
             Require(s.ReferenceFloor is null || s.ReferenceCap is null || s.ReferenceFloor <= s.ReferenceCap, "The reference-rate floor exceeds its cap.");
             Require(s.SpreadSteps is null || s.SpreadSteps.Count is > 0 and <= 1200 && s.SpreadSteps.All(p => p is not null && p.EffectiveDate > contract.IssueDate && p.EffectiveDate < contract.MaturityDate),
                 "Spread steps must be strictly inside the term.");
+            Require(s.BoundSteps is null || s.IndexName is not null && s.BoundSteps.Count is > 0 and <= 1200
+                && s.BoundSteps.All(p => p is not null && p.EffectiveDate > contract.IssueDate && p.EffectiveDate < contract.MaturityDate
+                    && !(p.Floor > p.Cap) && !(p.ReferenceFloor > p.ReferenceCap)),
+                "Floor and cap steps need an indexed stream, dates strictly inside the term and floors at or below their caps.");
             Require((s.OpeningBalance is null) == (s.OpeningBalanceDate is null) && s.OpeningBalance is not < 0, "Opening balance requires its evidence date.");
             ValidateAdvances(contract, s, request);
             Require(s.OpeningBalanceDate is null || s.OpeningBalanceDate <= request.ValuationDate, "Opening balance evidence is after valuation.");
@@ -184,6 +188,7 @@ public static partial class ContractualCashFlowEngine
             Unique(s.NotionalSchedule?.Select(p => p.EffectiveDate), "notional step");
             Unique(s.Resets?.Select(p => p.ResetDate), "reset");
             Unique(s.SpreadSteps?.Select(p => p.EffectiveDate), "spread step");
+            Unique(s.BoundSteps?.Select(p => p.EffectiveDate), "floor and cap step");
             Unique(s.CouponAmounts?.Select(p => p.PaymentDate), "coupon amount");
         }
         var ids = contract.Streams.Select(s => s.StreamId).ToHashSet(StringComparer.Ordinal);

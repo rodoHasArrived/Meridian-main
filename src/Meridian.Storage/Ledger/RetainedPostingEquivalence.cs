@@ -232,6 +232,9 @@ public static class RetainedPostingEquivalence
         => !key.StartsWith("lineDimensions.", StringComparison.OrdinalIgnoreCase)
            // The append boundary adds this immutable decision receipt after command review.
            && !string.Equals(key, "controls.eligibility", StringComparison.OrdinalIgnoreCase)
+           // Whether the rule was activated is recorded once, at first posting. The configuration may
+           // legitimately be activated or edited before an identical retry arrives.
+           && !string.Equals(key, Meridian.Contracts.Ledger.PostingRuleEvidenceDto.JournalTag, StringComparison.OrdinalIgnoreCase)
            && !string.Equals(key, "approvalState", StringComparison.OrdinalIgnoreCase)
            && !string.Equals(key, "approvalId", StringComparison.OrdinalIgnoreCase)
            && !string.Equals(

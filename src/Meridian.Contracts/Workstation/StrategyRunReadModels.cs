@@ -255,6 +255,24 @@ public sealed record StrategyRunSummary(
     public string? StrategyVersionSha256 { get; init; }
     public string? DataProvenanceToken { get; init; }
     public Guid? FundAccountId { get; init; }
+
+    /// <summary>One of <see cref="StrategyRunReproducibility"/> for a backtest; null for paper and live runs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reproducibility { get; init; }
+
+    /// <summary>Identity of the sealed working set bound into the run's input hash, when there is one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DatasetIdentity { get; init; }
+}
+
+/// <summary>Whether a backtest's input hash fixes the market data it read.</summary>
+public static class StrategyRunReproducibility
+{
+    /// <summary>The input hash includes the identity of sealed or content-hashed market data.</summary>
+    public const string Sealed = "sealed";
+
+    /// <summary>The run read storage that can change afterwards, so it is not reproducible by construction.</summary>
+    public const string Mutable = "mutable";
 }
 
 public sealed record StrategySweepObjectiveRanking(
@@ -544,6 +562,9 @@ public enum StrategyRunExecutionAssumptionsOrigin
 /// for <c>PerShare</c>, basis points of notional for <c>Percentage</c>, and unused for <c>Free</c>.
 /// <see cref="CommissionMaximum"/> is null when the commission is uncapped. <see cref="CostPreset"/> names the
 /// preset version the run used, when it was launched from one.
+/// <see cref="SlippageVolatilityMultiplier"/> is how strongly bar-midpoint fills scaled
+/// <see cref="SlippageBasisPoints"/> with the range of each bar: zero charges the stated figure, and null
+/// means the producer did not state it.
 /// </summary>
 public sealed record StrategyRunExecutionAssumptionsDto(
     StrategyRunExecutionAssumptionsOrigin Origin,
@@ -565,7 +586,9 @@ public sealed record StrategyRunExecutionAssumptionsDto(
     double AnnualMarginRate,
     double AnnualShortRebateRate,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    CostAndFillPresetReferenceDto? CostPreset = null)
+    CostAndFillPresetReferenceDto? CostPreset = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? SlippageVolatilityMultiplier = null)
 {
     /// <summary>Broker fee schedule id when <see cref="CommissionKind"/> is <c>BrokerSchedule</c>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -1,5 +1,6 @@
 import { DecisionStudies } from "./trading-screen.decision-studies";
 import { PageHeading } from "@/components/ui/page-heading";
+import { PromotionDisclosureList } from "@/screens/strategy-screen.promotion-review-form";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
 import { Activity, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
@@ -29,6 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { RiskHeadroomBoard } from "@/screens/trading-risk-headroom-board";
 import { Input } from "@/components/ui/input";
+import { RunBudgetFields } from "@/screens/trading-screen.run-budget";
 import { LiveAuthorizationRevokeForm } from "@/screens/trading-screen.live-authorization-revoke";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { OrderStatusBanner } from "@/components/ui/order-status-banner";
@@ -102,8 +104,10 @@ import {
 } from "@/screens/trading-screen.view-model";
 import { ExecutionControlsHeader } from "@/screens/trading-screen.execution-controls-header";
 import { BrokerageRecoveryPanel } from "@/screens/trading-screen.brokerage-recovery";
+import { DeploymentDraftCitationPanel } from "@/screens/trading-screen.deployment-draft-citation-panel";
 import { PromotionReadinessPanel } from "@/screens/trading-screen.promotion-readiness-panel";
 import { ExecutionJourneyPanel } from "@/screens/execution-journey";
+import { OrderTimelinePanel } from "@/screens/order-timeline";
 import { LIVE_GOVERNED_APPROVAL_SERVICES, useGovernedApprovalsViewModel } from "@/screens/trading-screen.governed-approvals";
 import type { ExecutionAuditEntry, ExecutionControlSnapshot, MetricFreshness, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, PromotionRecord, TradingOperatorReadiness, TradingWorkspaceResponse } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
@@ -783,6 +787,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               </Button>
             ) : null}
           />
+          {journeyOrderId && fundAccountId ? <OrderTimelinePanel accountId={fundAccountId} orderId={journeyOrderId} /> : null}
           {journeyOrderId ? <ExecutionJourneyPanel key={`${fundAccountId}:${data.brokerage.account}:${journeyOrderId}`} orderId={journeyOrderId} fills={data.fills} /> : null}
         </div>
       )}>
@@ -1674,6 +1679,9 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 </label>
               </fieldset>
             )}
+            {promotionGate.evaluation?.targetMode && (
+              <RunBudgetFields form={promotionGate.form} disabled={promotionGate.busy} update={promotionGate.updateField} />
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
@@ -1753,6 +1761,12 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                     </div>
                   )}
                 </div>
+                <PromotionDisclosureList
+                  disclosures={promotionGate.evaluation?.disclosures ?? []}
+                  acknowledged={promotionGate.form.acknowledgedDisclosures ?? []}
+                  onAcknowledge={promotionGate.acknowledgeDisclosure}
+                  disabledReason={promotionGate.busy ? "Wait for the running promotion command." : null}
+                />
                 <WalkForwardEvidencePanel
                   evaluation={promotionGate.evaluation}
                   reevaluate={promotionGate.evaluateGateChecks}
@@ -1777,6 +1791,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 </div>
               </div>
             )}
+            {promotionGate.evaluation?.found && promotionGate.evaluation.runId ? (
+              <DeploymentDraftCitationPanel key={promotionGate.evaluation.runId} runId={promotionGate.evaluation.runId}
+                evidenceReferences={promotionGate.form.evidenceReferences} disabled={promotionGate.busy}
+                onEvidenceReferencesChange={(next) => promotionGate.updateField("evidenceReferences", next)} />
+            ) : null}
             <PromotionReadinessPanel form={promotionGate.form} evaluation={promotionGate.evaluation} disabled={promotionGate.busy} resetToken={promotionGate.outcome ?? promotionGate.evaluation} />
             {promotionGate.outcome && (
               <p role="status" className={cn("text-xs", promotionOutcomeTone[promotionGate.outcome.level])}>

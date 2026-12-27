@@ -252,7 +252,7 @@ public sealed class ReportingOrchestrationService : IReportingOrchestrationServi
                         ? catalog.Get(contract.TemplateId, contract.OperationalScope)
                         : catalog.Get(contract.ResolvedTemplate, contract.OperationalScope);
                     var renderedReportWriterGrids = ReportWriterGridEngine
-                        .RenderGrids(template.ReportWriterGrids, contract.DatasetRows)
+                        .RenderGrids(template.ReportWriterGrids, contract.DatasetRows, contract.DatasetWarning)
                         .ToImmutableArray();
                     var invalidBindings = renderedReportWriterGrids
                         .SelectMany(static grid => grid.ValidationChecks ?? [])

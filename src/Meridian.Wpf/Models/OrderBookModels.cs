@@ -1,4 +1,5 @@
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
 
@@ -30,5 +31,5 @@ public sealed class RecentTradeModel
     public string Time { get; set; } = string.Empty;
     public string Price { get; set; } = string.Empty;
     public string Size { get; set; } = string.Empty;
-    public SolidColorBrush PriceColor { get; set; } = new(System.Windows.Media.Colors.Gray);
+    public SolidColorBrush PriceColor { get; set; } = BrushRegistry.MutedText;
 }

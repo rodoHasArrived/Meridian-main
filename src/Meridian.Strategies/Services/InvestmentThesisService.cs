@@ -38,10 +38,11 @@ public sealed record InvestmentThesisResult(
 /// live authorization and order admission do not read it. Every figure comes from a run retained
 /// in the caller's tenant and company; a figure that is not retained is unavailable, never zero.
 /// </remarks>
-public sealed class InvestmentThesisService(
+public sealed partial class InvestmentThesisService(
     IStrategyRepository repository,
     IInvestmentThesisStore store,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    StrategyRetirementChecks? retirementChecks = null)
 {
     public const int MaxCriteria = 12;
     public const int MaxTitleLength = 200;
@@ -102,7 +103,7 @@ public sealed class InvestmentThesisService(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(scope);
-        var run = await GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
             return null;
 
@@ -166,7 +167,7 @@ public sealed class InvestmentThesisService(
         StrategyRunEntry? candidateRun = null;
         if (!string.IsNullOrWhiteSpace(request.CandidateRunId))
         {
-            candidateRun = await GetVisibleRunAsync(request.CandidateRunId.Trim(), scope, ct).ConfigureAwait(false);
+            candidateRun = await repository.GetVisibleRunAsync(request.CandidateRunId.Trim(), scope, ct).ConfigureAwait(false);
             if (candidateRun is null)
                 errors.Add("The run named as the first candidate was not found.");
             else if (candidateRun.RunType != RunType.Backtest)
@@ -270,7 +271,7 @@ public sealed class InvestmentThesisService(
         if (errors.Count > 0)
             return InvestmentThesisResult.Invalid(errors);
 
-        var run = await GetVisibleRunAsync(request.RunId!.Trim(), scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(request.RunId!.Trim(), scope, ct).ConfigureAwait(false);
         if (run is null)
             return InvestmentThesisResult.Invalid("The run named as the candidate was not found.");
         if (run.RunType != RunType.Backtest)
@@ -562,7 +563,7 @@ public sealed class InvestmentThesisService(
         // criteria were written.
         foreach (var candidate in withdrawn)
         {
-            var seen = await GetVisibleRunAsync(candidate.RunId, scope, ct).ConfigureAwait(false);
+            var seen = await repository.GetVisibleRunAsync(candidate.RunId, scope, ct).ConfigureAwait(false);
             if (seen?.EndedAt is { } ended && (earliestResearchEnd is null || ended < earliestResearchEnd))
                 earliestResearchEnd = ended;
         }
@@ -619,7 +620,10 @@ public sealed class InvestmentThesisService(
             state.Conclusions.Take(Math.Max(0, state.Conclusions.Count - 1)).Reverse().ToArray(),
             fingerprint,
             notesOnThesis,
-            Method);
+            Method)
+        {
+            Retirements = [.. state.Retirements.AsEnumerable().Reverse()]
+        };
     }
 
     private static string TrialStatement(int candidates, int withdrawn, int versionBacktests, int otherBacktests, bool statedAfterResults)
@@ -981,27 +985,17 @@ public sealed class InvestmentThesisService(
         return trimmed;
     }
 
-    private async Task<StrategyRunEntry?> GetVisibleRunAsync(string runId, StrategyRunReadScope scope, CancellationToken ct)
-    {
-        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        return run is not null && StrategyRunRepositoryVisibility.IsVisible(run, ToRepositoryScope(scope)) ? run : null;
-    }
-
     private async Task<IReadOnlyList<StrategyRunEntry>> GetVisibleRunsAsync(string strategyId, StrategyRunReadScope scope, CancellationToken ct)
     {
-        var repositoryScope = ToRepositoryScope(scope);
         var runs = new List<StrategyRunEntry>();
         await foreach (var run in repository.GetRunsAsync(strategyId, ct).ConfigureAwait(false))
         {
-            if (StrategyRunRepositoryVisibility.IsVisible(run, repositoryScope))
+            if (StrategyRunRepositoryVisibility.IsVisible(run, scope))
                 runs.Add(run);
         }
 
         return runs;
     }
-
-    private static StrategyRunRepositoryScope ToRepositoryScope(StrategyRunReadScope scope) =>
-        new(scope.TenantId, scope.CompanyId);
 
     /// <summary>
     /// Folds events into theses, reading only those recorded in the caller's tenant and company.
@@ -1055,6 +1049,9 @@ public sealed class InvestmentThesisService(
                 case Kinds.Concluded when stored.Conclusion is not null:
                     state.Conclusions.Add(stored.Conclusion);
                     break;
+                case Kinds.Retired when stored.Retirement is not null:
+                    state.Retirements.Add(stored.Retirement);
+                    break;
             }
         }
 
@@ -1067,6 +1064,7 @@ public sealed class InvestmentThesisService(
         public List<InvestmentThesisRevisionDto> Revisions { get; } = [];
         public List<InvestmentThesisCandidateDto> Candidates { get; } = [];
         public List<InvestmentThesisConclusionDto> Conclusions { get; } = [];
+        public List<StrategyRetirementDto> Retirements { get; } = [];
         public int EventCount { get; set; }
         public DateTimeOffset LastChangedAt { get; set; }
         public InvestmentThesisRevisionDto Current => Revisions[^1];

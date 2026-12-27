@@ -70,7 +70,20 @@ public sealed record ContractualCashFlowStream(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ContractualPrincipalAdvance>? Advances { get; init; }
+
+    /// <summary>
+    /// Dated replacements of every floor and cap of an indexed stream. Written only when stated, so
+    /// contracts without it keep the same serialized bytes and input hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ContractualBoundStep>? BoundSteps { get; init; }
 }
+
+/// <summary>
+/// The complete set of rate bounds in force from <paramref name="EffectiveDate"/> (inclusive) until the
+/// next step. An absent bound no longer applies; nothing carries over from the previous set.
+/// </summary>
+public sealed record ContractualBoundStep(DateOnly EffectiveDate, decimal? Floor, decimal? Cap, decimal? ReferenceFloor, decimal? ReferenceCap);
 
 /// <summary>
 /// Principal advanced on <paramref name="Date"/>. It accrues interest from that date (inclusive) and

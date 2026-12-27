@@ -3,8 +3,8 @@
 **Status:** Proposed
 **Date:** 2026-11-25
 **Owner:** core-team
-**Reviewed:** 2026-11-25
-**Deciders:** repository owner (chose full valid-time terms on 2026-11-25; acceptance of this ADR pending)
+**Reviewed:** 2026-12-23
+**Deciders:** repository owner (chose full valid-time terms on 2026-11-25; acceptance of this ADR and of its 2026-12-23 amendment pending)
 **Supersedes:** —
 **Superseded by:** —
 
@@ -55,6 +55,8 @@ Three facts bound the design:
 | Metadata key | `src/Meridian.Contracts/SecurityMaster/SecurityEvents.cs` | `ValidFromMetadataKey` |
 | Writers | `src/Meridian.Application/SecurityMaster/SecurityMasterMapping.cs`, `src/Meridian.Application/SecurityMaster/SecurityMasterService.cs`, `src/Meridian.Application/SecurityMaster/SecurityMasterService.Creation.cs`, `src/Meridian.Application/SecurityMaster/SecurityMasterService.Deactivation.cs` | Stamp `validFrom` on create, amend and deactivate |
 | Read path | `src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs`, `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Merge.cs` | Bitemporal read and route |
+| Correction window | `src/Meridian.Application/SecurityMaster/SecurityCorrectionWindow.cs`, `src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.CorrectionWindow.cs` | End date of a proposed correction, and its acknowledgement |
+| Amendment tests | `tests/Meridian.Tests/SecurityMaster/ValidTime/IdentityEventValidTimeTests.cs`, `tests/Meridian.Tests/SecurityMaster/ValidTime/CorrectionWindowGovernanceTests.cs` | Identity-only and status events; bounded corrections |
 | Tests | `tests/Meridian.Tests/SecurityMaster/SecurityMasterValidTimePostgresTests.cs` | A back-dated correction applies from its valid-from and is invisible before it was recorded |
 | Shared rule | `src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs` | `ISecurityTermsValidTimeReader`, the valid-time assignment rule and economic equality, shared by every reader |
 | Cash-flow consumer | `src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.ValidTime.cs` | Period-correct calculated schedules |
@@ -117,6 +119,43 @@ store, which registers `ISecurityTermsValidTimeReader`; other hosts keep "latest
    `SupersededByStreamVersion`. The browser Security Master change-history panel and the WPF History grid
    show Valid from and Valid to: an end date, "open", or "superseded by vN".
 
+## Amendment 2026-12-23: only term changes occupy the axis
+
+Decision 2 treated every event as an assertion of its full state. Two defects followed. A CUSIP added
+after a back-dated correction ended that correction on the CUSIP's date, because the later event repeated
+the terms it was recorded with. A late identifier event dated before a repricing carried the newer coupon
+back to its own date. Decision 2 now reads:
+
+- **Term change.** The first event, an event whose terms differ from the event recorded before it, and an
+  event that changes nothing at all (a deliberate restatement from another date) assert terms as before.
+  An event that changes both identifiers and terms is a term change.
+- **Status change.** An event that changes only the status, such as a deactivation, starts a period on its
+  date. That period carries the terms already governing the date, not the terms it was recorded with.
+- **Identity-only change.** An event that changes only identifiers or display data asserts no terms. It
+  has no period, bounds nothing and never wins a date. Its identifiers are still read at the date asked for.
+
+The rule is derived when the stream is read (`SecurityTermsValidTime.Place`). Nothing is migrated, no
+event is rewritten and no posted entry changes. A period computed under the old reading can compute
+differently now, so the accounting owner reviews the changed periods.
+
+**A correction's end date is seen before it is approved.** A genuine later term change still bounds an
+earlier correction.
+
+- `GET /api/security-master/{securityId}/workbench/revisions/{revisionId}/correction-window` returns how
+  long a proposed field edit would govern, and which version ends it.
+- Approval and publication of a bounded correction must repeat that end date in `acknowledgedGovernsUntil`.
+  Otherwise they are refused with 409 `correction-window-unacknowledged`. The acknowledged date is retained
+  in the approval rationale as `[security-master-window:<UTC instant>]`. If the end moves after approval,
+  publication is refused until the publisher acknowledges the new date.
+- The publication merge calls a value "already canonical" only when the terms on the effective date hold
+  it. Comparing with today's terms made it impossible to carry a corrected value past its end date.
+- Both workstations show the window. The browser review inbox offers to stage the same value again from
+  the end date, as a new draft with its own review.
+
+**Known limit.** A field edit is written as the latest full document plus the edited field. Where another
+term also changed after the effective date, its latest value applies from the effective date too. The
+window names those terms in `otherTermsRestated`; it does not correct them.
+
 **Still proposed:** reporting consumers, and splitting one accrual period across two sets of terms.
 
 ## Rationale
@@ -159,7 +198,7 @@ the Decision section, including how a later valid-from bounds an earlier correct
 
 ### Negative
 
-- A full-state correction applies only until the next later valid-from. A correction that must also
+- A full-state correction applies only until the next later term change. A correction that must also
   change later periods needs a later-dated amendment too.
 - Valid-time reads replay the stream. That is cheap for single securities, and the cost is
   documented for bulk use.
@@ -186,4 +225,4 @@ dotnet run --project build/dotnet/DocGenerator/DocGenerator.csproj -- verify-adr
 
 ---
 
-*Last Updated: 2026-11-25 (consumer migrations)*
+*Last Updated: 2026-12-23 (identity-only events and correction windows)*

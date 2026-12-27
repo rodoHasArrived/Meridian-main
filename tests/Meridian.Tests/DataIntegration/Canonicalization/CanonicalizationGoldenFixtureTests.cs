@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Catalog;
+using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.DataIntegration.Canonicalization;
@@ -67,6 +68,20 @@ public sealed class CanonicalizationGoldenFixtureTests
 
         foreach (var file in Directory.GetFiles(FixturesDir, "*.json").OrderBy(f => f))
             yield return new object[] { Path.GetFileName(file) };
+    }
+
+    [Theory]
+    [InlineData("NYSE", "XNYS")]
+    [InlineData("ARCA", "ARCX")]
+    [InlineData("AMEX", "XASE")]
+    public void NyseFeedVenue_MapsToItsMic(string venue, string mic)
+    {
+        var at = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);
+        var trade = new Trade(at, "SPY", 100m, 10, AggressorSide.Unknown, 1, Venue: venue);
+
+        var result = _canonicalizer.Canonicalize(MarketEvent.Trade(at, "SPY", trade, MarketDataSources.Nyse));
+
+        result.CanonicalVenue.Should().Be(mic);
     }
 
     [Theory]

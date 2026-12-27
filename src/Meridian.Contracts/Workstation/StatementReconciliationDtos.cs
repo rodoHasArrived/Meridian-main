@@ -167,7 +167,33 @@ public sealed record StatementMatchSummaryDto(
     StatementMatchTier? HighestUnresolvedTier = null,
     decimal? MatchedNotional = null,
     decimal? UnmatchedNotional = null,
-    string? BaseCurrency = null);
+    string? BaseCurrency = null)
+{
+    /// <summary>Within-tolerance matches with a nonzero monetary difference. Null when the run retains no match evidence.</summary>
+    public int? ToleranceAbsorbedCount { get; init; }
+
+    /// <summary>
+    /// Sum of those matches' absolute monetary differences, in <see cref="ToleranceAbsorbedCurrency"/>. Null when
+    /// they are not known to share one currency; read <see cref="ToleranceAbsorbedByCurrency"/> then.
+    /// </summary>
+    public decimal? ToleranceAbsorbedTotal { get; init; }
+
+    /// <summary>The largest single absolute monetary difference, null on the same terms as the total.</summary>
+    public decimal? ToleranceAbsorbedLargest { get; init; }
+
+    /// <summary>Currency of the total and the largest difference; null when nothing was absorbed or they are null.</summary>
+    public string? ToleranceAbsorbedCurrency { get; init; }
+
+    /// <summary>The differences in each comparison currency. A match with no FX rate stays in its own currency.</summary>
+    public IReadOnlyList<StatementToleranceAbsorbedAmountDto>? ToleranceAbsorbedByCurrency { get; init; }
+}
+
+/// <summary>Within-tolerance differences compared in one currency. A null <paramref name="Currency"/> means the run kept none.</summary>
+public sealed record StatementToleranceAbsorbedAmountDto(
+    string? Currency,
+    int Count,
+    decimal Total,
+    decimal Largest);
 
 /// <summary>
 /// Open or resolved variance between normalized statement data and Meridian books/activity.

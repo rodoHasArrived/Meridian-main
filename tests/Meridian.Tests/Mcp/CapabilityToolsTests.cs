@@ -28,8 +28,10 @@ public sealed class CapabilityToolsTests
         await tools.GetProviderCapabilityMatrixAsync();
         await tools.GetInstrumentCapabilityAvailabilityAsync();
         await tools.GetInstrumentCapabilityAvailabilityAsync(" Bond ");
+        await tools.GetBacktestSupportAsync();
+        await tools.GetBacktestSupportAsync(" AAPL,ESZ6 ");
         await tools.GetMultiAssetCoverageAsync();
-        await tools.GetMultiAssetCoverageAsync(fundAccountId: " acct-7 ", entity: "Fund I LP", assetClass: "Bond");
+        await tools.GetMultiAssetCoverageAsync(fundAccountId: " {6F1D2A8E-3C4B-4B8E-9A51-0C2D7E3F9B10} ", entity: "Fund I LP", assetClass: "Bond");
 
         handler.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
         handler.Requests.Should().OnlyContain(request => request.Cookie.StartsWith("mdc-session=", StringComparison.Ordinal));
@@ -39,8 +41,10 @@ public sealed class CapabilityToolsTests
             "/api/providers/capability-matrix",
             "/api/providers/instrument-availability",
             "/api/providers/instrument-availability?instrumentType=Bond",
+            "/api/workstation/strategy/backtest-support",
+            "/api/workstation/strategy/backtest-support?symbols=AAPL%2CESZ6",
             "/api/workstation/portfolio/multi-asset-coverage",
-            "/api/workstation/portfolio/multi-asset-coverage?fundAccountId=acct-7&entity=Fund%20I%20LP&assetClass=Bond");
+            "/api/workstation/portfolio/multi-asset-coverage?fundAccountId=6f1d2a8e-3c4b-4b8e-9a51-0c2d7e3f9b10&entity=Fund%20I%20LP&assetClass=Bond");
     }
 
     [Fact]
@@ -51,7 +55,25 @@ public sealed class CapabilityToolsTests
             CapabilityTools.GatewayHealthRoute,
             CapabilityTools.ProviderCapabilityMatrixRoute,
             CapabilityTools.InstrumentAvailabilityRoute,
+            CapabilityTools.BacktestSupportRoute,
             CapabilityTools.MultiAssetCoverageRoute]);
+    }
+
+    [Theory]
+    [InlineData("FA-1")]
+    [InlineData("acct-7")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task Coverage_RefusesAFundAccountThatIsNotAGuid_WithoutCallingTheServer(string fundAccountId)
+    {
+        // The host answers 200 with no account evidence for an identifier it cannot parse, so the
+        // answer would read as coverage scoped to an account that was never looked up.
+        var handler = new RecordingHandler(HttpStatusCode.OK, "{}");
+        var tools = new CapabilityTools(CreateClient(handler));
+
+        (await Assert.ThrowsAsync<ArgumentException>(() => tools.GetMultiAssetCoverageAsync(fundAccountId: fundAccountId)))
+            .ParamName.Should().Be("fundAccountId");
+
+        handler.Requests.Should().BeEmpty();
     }
 
     [Fact]
@@ -63,6 +85,8 @@ public sealed class CapabilityToolsTests
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetMultiAssetCoverageAsync(assetClass: "Bond\nEquity"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetMultiAssetCoverageAsync(entity: new string('e', 257)));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetInstrumentCapabilityAvailabilityAsync("Bond\r\nEquity"));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetBacktestSupportAsync(new string('A', 1025)));
 
         handler.Requests.Should().BeEmpty();
     }
@@ -100,12 +124,14 @@ public sealed class CapabilityToolsTests
 
         tools.Select(tool => tool.Name).Should().BeEquivalentTo(
             "get_execution_order_terms", "get_execution_gateway_health", "get_provider_capability_matrix",
-            "get_instrument_capability_availability", "get_multi_asset_coverage");
+            "get_instrument_capability_availability", "get_backtest_support", "get_multi_asset_coverage");
         tools.Should().OnlyContain(tool => tool.Description!.Contains("Reading it changes nothing", StringComparison.Ordinal));
         tools.Single(tool => tool.Name == "get_execution_order_terms").Description.Should().Contain("never authority to trade");
         tools.Single(tool => tool.Name == "get_provider_capability_matrix").Description.Should().Contain("implementation support only");
         tools.Single(tool => tool.Name == "get_instrument_capability_availability").Description.Should()
             .Contain("never market evidence").And.Contain("does not prove a symbol is entitled");
+        tools.Single(tool => tool.Name == "get_backtest_support").Description.Should()
+            .Contain("does not establish that price history is stored").And.Contain("never authority to trade");
     }
 
     private static LedgerApiClient CreateClient(HttpMessageHandler handler) =>

@@ -61,12 +61,26 @@ public sealed class ConsolidationBookCreationTests
         await database.JournalStore.SaveLedgerBookAsync(Book(FundStructureNodeKindDto.Fund, "Old reporting", "consolidation-v2", "w10-v2"));
         await database.JournalStore.SaveLedgerBookAsync(Book(FundStructureNodeKindDto.Fund, "New reporting", "consolidation-v3", "w10-v3"));
         await database.JournalStore.SaveLedgerBookAsync(Book(FundStructureNodeKindDto.Fund, "Ordinary fund", "legacy-v1", "legacy-v1"));
+        // Majority-owned books (V_ledger_095): a transition needs two beside the ordinary book, under distinct names.
+        await database.JournalStore.SaveLedgerBookAsync(Book(FundStructureNodeKindDto.Fund, "Majority reporting", "consolidation-v5", "w10-v5"));
+        await database.JournalStore.SaveLedgerBookAsync(Book(FundStructureNodeKindDto.Fund, "Majority reporting 2", "consolidation-v5", "w10-v5"));
+        var repeatedName = await Assert.ThrowsAsync<PostgresException>(() => database.JournalStore.SaveLedgerBookAsync(Book(FundStructureNodeKindDto.Fund, "majority reporting", "consolidation-v5", "w10-v5")));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, repeatedName.SqlState);
         var ordinaryDuplicate = await Assert.ThrowsAsync<PostgresException>(() => database.JournalStore.SaveLedgerBookAsync(Book(FundStructureNodeKindDto.Fund, "Ordinary duplicate", "arbitrary-consolidation", "w10-v2")));
         Assert.Equal(PostgresErrorCodes.UniqueViolation, ordinaryDuplicate.SqlState);
         var entity = Book(FundStructureNodeKindDto.Entity, "Source primary", "consolidation-v2", "w10-v2") with { FundStructureNodeId = Guid.NewGuid() };
         await database.JournalStore.SaveLedgerBookAsync(entity);
         var sourceDuplicate = await Assert.ThrowsAsync<PostgresException>(() => database.JournalStore.SaveLedgerBookAsync(entity with { LedgerBookId = Guid.NewGuid(), DisplayName = "Second source primary" }));
         Assert.Equal(PostgresErrorCodes.UniqueViolation, sourceDuplicate.SqlState);
+    }
+
+    [Fact]
+    public async Task EveryDedicatedConsolidationPolicyIsRegisteredWithItsGovernedRules()
+    {
+        var validator = new Meridian.FinancialOperations.Consolidation.ConsolidationBookPolicyValidator(
+            new Meridian.FinancialOperations.Ledger.AccountingPolicyService());
+        foreach (var (policy, version) in ConsolidationRuleVersions.DedicatedPolicies)
+            await validator.ValidateAsync(policy, version);
     }
 
     private static CreateLedgerBookRequest Request(Guid root, string name)

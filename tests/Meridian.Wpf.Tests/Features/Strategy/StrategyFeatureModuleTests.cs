@@ -19,6 +19,7 @@ public sealed class StrategyFeatureModuleTests
             "RunDetail",
             "Charts",
             "RunMat",
+            "PanelWorkspace",
             "BatchBacktest",
             "AdvancedAnalytics",
             "QuantScript",

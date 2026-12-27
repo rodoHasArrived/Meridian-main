@@ -37,6 +37,7 @@ public static class BacktestingServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.TryAddSingleton<BacktestInstrumentSupportService>();
         services.TryAddSingleton<IBacktestPreflightService, BacktestPreflightService>();
         services.TryAddSingleton<Func<BacktestRequest, BacktestEngine>>(static sp =>
         {
@@ -133,6 +134,7 @@ public static class BacktestingServiceCollectionExtensions
         services.TryAddSingleton(sp => new FileFredEconomicDatasetStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyDefinitionStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDividendStore(resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderBarVersionService(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderReferenceService(sp.GetService<ISecurityMasterQueryService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderBacktestService(
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
@@ -165,6 +167,12 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(), sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new HoldingsRisk.HoldingsScenarioService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new HoldingsRisk.HoldingsScenarioRecordService(
+            sp.GetRequiredService<HoldingsRisk.HoldingsScenarioService>(), resolveDataRoot(sp), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new HoldingsRisk.HoldingsPeriodReplayService(
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new HoldingsRisk.HoldingsReplayRecordService(
+            sp.GetRequiredService<HoldingsRisk.HoldingsPeriodReplayService>(), resolveDataRoot(sp), sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryStore(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryMonitorService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(),
@@ -176,6 +184,10 @@ public static class BacktestingServiceCollectionExtensions
         // Retained Strategy Builder research re-runs against stored market data: retention preserves it.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Meridian.Storage.Lifecycle.IMarketDataDependencySource,
             StrategyBuilder.StrategyBuilderResearchMarketDataDependencySource>());
+        services.TryAddSingleton(sp => new PriceChanges.ResearchUsingPriceService(
+            sp.GetServices<Meridian.Storage.Lifecycle.IMarketDataDependencySource>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),
+            sp.GetService<Meridian.Strategies.Services.StrategyRunReadService>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderEvidenceStore>(),

@@ -52,7 +52,22 @@ public sealed class StrategyBuilderBacktestService(
             "trend-allocation",
             "Trend-following allocation",
             "Holds a risk asset while it is above its 100-day average and a defensive asset otherwise, rebalancing weekly, with a drawdown halt.",
-            StrategyDefinitionExamples.TrendAllocation())
+            StrategyDefinitionExamples.TrendAllocation()),
+        new(
+            "sector-momentum-rotation",
+            "Sector momentum rotation",
+            "Ranks a group of sector funds each month by momentum per unit of volatility and holds the best three, sized by inverse volatility, with unfilled slots left in cash and half exposure in a market downtrend.",
+            StrategyDefinitionExamples.SectorMomentumRotation()),
+        new(
+            "staged-breakout",
+            "Staged breakout",
+            "Buys a breakout in three stages as the trade proves itself, sells half at a target, and trails a stop below the best close.",
+            StrategyDefinitionExamples.StagedBreakout()),
+        new(
+            "financed-income-selection",
+            "Financed income selection",
+            "Holds the preferred shares whose contractual income most exceeds the cost of financing them, avoiding any close to a call, and goes to cash when none clears the hurdle.",
+            StrategyDefinitionExamples.FinancedIncomeSelection())
     ];
 
     /// <summary>
@@ -72,7 +87,12 @@ public sealed class StrategyBuilderBacktestService(
     }
 
     /// <summary>Runs <paramref name="request"/> and returns its result, or the reason it could not run.</summary>
-    public async Task<StrategyBuilderBacktestResponse> RunAsync(StrategyBuilderBacktestRequest request, CancellationToken ct = default)
+    public Task<StrategyBuilderBacktestResponse> RunAsync(StrategyBuilderBacktestRequest request, CancellationToken ct = default) =>
+        RunAsync(request, studyInputs: null, ct);
+
+    /// <summary>Runs one backtest of a study, sharing the study's stored bars.</summary>
+    internal async Task<StrategyBuilderBacktestResponse> RunAsync(
+        StrategyBuilderBacktestRequest request, StudyReplayInputs? studyInputs, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Definition is null)
@@ -139,18 +159,28 @@ public sealed class StrategyBuilderBacktestService(
             // adjusted prices already contain them, and applying both would count income twice.
             AdjustForCorporateActions: request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices,
             MaxParticipationRate: request.MaxParticipationRate,
-            // Thin instruments have multi-day gaps; a gap is not a delisting.
+            // Thin instruments have multi-day gaps; a gap is not a delisting. A name the Security
+            // Master records as inactive did stop trading, so it is liquidated when its data ends.
             DelistingPolicy: DelistingPolicy.Hold)
         {
+            DelistedSymbols = reference.Instruments
+                .Where(static card => card.Status == StrategyBuilderInstrumentStatus.Inactive)
+                .Select(static card => card.Symbol)
+                .ToArray() is { Length: > 0 } inactive ? inactive : null,
             ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster,
             BarSources = request.BarSources,
-            ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim()
+            ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
+            WarmupFrom = request.WarmupFrom,
+            DataReceivedThroughUtc = request.DataReceivedThroughUtc
         };
 
+        // The run and its rules-off baseline read the same bars, so even a single backtest shares them.
+        if (request.Definition.Rules.Count > 0)
+            studyInputs ??= StudyReplayInputs.For(engineRequest);
         BacktestResult result;
         try
         {
-            result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, ct: ct).ConfigureAwait(false);
+            result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, progress: null, studyInputs, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or NotSupportedException)
         {
@@ -158,12 +188,13 @@ public sealed class StrategyBuilderBacktestService(
         }
 
         var missing = strategy.Symbols.Where(symbol => !result.Universe.Contains(symbol)).ToArray();
+        var coverage = result.EngineMetadata?.InputCoverage;
+        var windowSources = WindowSources(coverage);
+        var read = windowSources.Select(row => row.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (missing.Length == 0 && request.BarSources is not null)
         {
             // The universe is found from what is stored, not from what the restriction let through,
             // so an instrument the chosen sources hold nothing for has to be found from the bars read.
-            var read = (result.EngineMetadata?.InputCoverage?.SourceMix ?? [])
-                .Select(row => row.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var unread = strategy.Symbols.Where(symbol => !read.Contains(symbol)).ToArray();
             if (unread.Length > 0)
             {
@@ -173,6 +204,21 @@ public sealed class StrategyBuilderBacktestService(
             }
         }
 
+        if (missing.Length == 0 && request.DataReceivedThroughUtc is { } cutoff
+            && strategy.Symbols.Where(symbol => !read.Contains(symbol)).ToArray() is { Length: > 0 } notYetStored)
+        {
+            return Refused(validation,
+                $"No daily bars for {string.Join(", ", notYetStored)} between {request.From:yyyy-MM-dd} and {request.To:yyyy-MM-dd} " +
+                $"had been received by the data cutoff, {cutoff.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC.");
+        }
+
+        // Weekly, monthly or intraday files put an instrument in the universe but replay no bars.
+        if (missing.Length == 0)
+        {
+            missing = strategy.Symbols.Where(symbol => !read.Contains(symbol)
+                && coverage?.NonDailyBarSymbols.Contains(symbol, StringComparer.OrdinalIgnoreCase) == true).ToArray();
+        }
+
         if (missing.Length > 0)
         {
             return Refused(validation,
@@ -180,7 +226,7 @@ public sealed class StrategyBuilderBacktestService(
                 "Backfill them or import them with --import-bars-csv.");
         }
 
-        if (ShareCountChangeError(request.Definition, strategy.Symbols, result.Request.AssetEvents) is { } shareCountError)
+        if (ShareCountChangeError(request.Definition, strategy.Symbols, result) is { } shareCountError)
             return Refused(validation, shareCountError);
 
         var economicEvidence = StrategyBuilderEconomicEvidence.Capture(request.Definition, retainedEconomicInputs, strategy.Journal);
@@ -214,7 +260,7 @@ public sealed class StrategyBuilderBacktestService(
         warnings.AddRange(dataQuality.Warnings);
         var dataSources = DescribeSources(result.EngineMetadata?.InputCoverage?.SourceMix);
         warnings.AddRange(MixedSourceWarnings(dataSources));
-        var repeated = RepeatedSessionWarnings(dataSources, SessionsWithBars(request.Definition, strategy)).ToArray();
+        var repeated = RepeatedSessionWarnings(DescribeSources(windowSources), SessionsWithBars(request.Definition, strategy)).ToArray();
         warnings.AddRange(repeated);
         if (request.BarSources is not null)
             warnings.Add($"Only bars stored from {string.Join(", ", request.BarSources)} were read; bars from any other source were left out.");
@@ -234,7 +280,7 @@ public sealed class StrategyBuilderBacktestService(
             try
             {
                 var baselineStrategy = new ComposedStrategy(request.Definition with { Rules = [] }, referenceData: reference.Data, economicDatasets: economicDatasets);
-                var baseline = await engineFactory(engineRequest).RunAsync(engineRequest, baselineStrategy, ct: ct).ConfigureAwait(false);
+                var baseline = await engineFactory(engineRequest).RunAsync(engineRequest, baselineStrategy, progress: null, studyInputs, ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(request.WorkingSetId)
                     && (string.IsNullOrWhiteSpace(result.ResearchWorkingSet?.DatasetIdentity)
                         || result.ResearchWorkingSet.DatasetIdentity != baseline.ResearchWorkingSet?.DatasetIdentity))
@@ -267,7 +313,7 @@ public sealed class StrategyBuilderBacktestService(
             [.. result.Fills.Take(MaxReturnedFills).Select(fill => new StrategyBuilderFill(
                 DateOnly.FromDateTime(fill.FilledAt.UtcDateTime), fill.Symbol, fill.FilledQuantity, fill.FillPrice, fill.Commission))],
             [.. strategy.Journal.Where(row => row.Events.Count > 0)],
-            [.. request.Definition.Series.Select(series => series.Name)],
+            [.. strategy.ExpandedDefinition.Series.Select(series => series.Name)],
             warnings,
             Baseline: baselineSummary,
             Attribution: attribution,
@@ -275,7 +321,7 @@ public sealed class StrategyBuilderBacktestService(
             TradeStatistics: statistics,
             DataQuality: dataQuality,
             SignalBreakdown: SignalBreakdown(request.Definition, strategy.Journal),
-            Daily: request.IncludeDailySeries ? DailySeries(request.Definition, strategy) : null,
+            Daily: request.IncludeDailySeries ? DailySeries(strategy.ExpandedDefinition, strategy) : null,
             TradeSignificance: significance,
             Regimes: Regimes(request.RegimeSeries, strategy.Journal, trades),
             DataSources: dataSources,
@@ -283,8 +329,32 @@ public sealed class StrategyBuilderBacktestService(
             EconomicInputs: economicEvidence.Count == 0 ? null : economicEvidence)
         {
             RepeatedSessions = repeated.Length > 0,
-            SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy)
+            SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy),
+            DataReceivedThroughUtc = result.EngineMetadata?.InputCoverage?.DataReceivedThroughUtc,
+            BiasWarnings = BiasWarnings(result.BiasDisclosure)
         };
+    }
+
+    // Engine bias items the Builder reports itself or that hold for every Builder run: an explicit
+    // universe, the single-period caveat (the review has its own out-of-sample requirement), the
+    // always-on hold policy (the run-specific "delisting-held" item names what it affected) and the
+    // corporate-action mode (warned above in the Builder's own words).
+    private static readonly HashSet<string> BuilderReportedBiasCodes = new(StringComparer.Ordinal)
+    {
+        "universe", "in-sample", "delisting-policy", "corporate-actions"
+    };
+
+    /// <summary>
+    /// The engine's warnings and cautions about this run that could flatter its result, for the
+    /// review's assumptions check (backtesting-011). Null when there are none.
+    /// </summary>
+    internal static IReadOnlyList<BiasDisclosureItem>? BiasWarnings(BiasDisclosureReport? disclosure)
+    {
+        var items = (disclosure?.Items ?? [])
+            .Where(static item => item.Severity is BiasSeverity.Warning or BiasSeverity.Caution
+                && !BuilderReportedBiasCodes.Contains(item.Code))
+            .ToArray();
+        return items.Length == 0 ? null : items;
     }
 
     private static IReadOnlyList<StrategyBuilderSecurityTermInput>? EvaluatedTerms(
@@ -396,6 +466,28 @@ public sealed class StrategyBuilderBacktestService(
         return stored.Count == 0
             ? (request, [])
             : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
+    }
+
+    /// <summary>One reading of the stored bars for a study whose runs lie inside <paramref name="request"/>'s warm-up and window.</summary>
+    internal static StudyReplayInputs ShareStoredBars(StrategyBuilderBacktestRequest request, int warmupDays = 0)
+    {
+        var from = request.WarmupFrom is { } warmup && warmup < request.From ? warmup : request.From;
+        return new StudyReplayInputs(from.AddDays(-warmupDays), request.To);
+    }
+
+    /// <summary>
+    /// The bars read inside the window. Warm-up bars are in the source mix, because a change of source
+    /// there still moves the rolling series, but they are not trading days of the run.
+    /// </summary>
+    private static IReadOnlyList<BacktestSourceCount> WindowSources(BacktestInputCoverage? coverage)
+    {
+        var warmup = (coverage?.WarmupSourceMix ?? []).ToDictionary(row => (row.Symbol, row.Source), row => row.Bars);
+        return
+        [
+            .. (coverage?.SourceMix ?? [])
+                .Select(row => row with { Bars = row.Bars - warmup.GetValueOrDefault((row.Symbol, row.Source)) })
+                .Where(row => row.Bars > 0)
+        ];
     }
 
     private static IReadOnlyList<StrategyBuilderDataSource>? DescribeSources(IReadOnlyList<BacktestSourceCount>? mix) =>
@@ -588,6 +680,8 @@ public sealed class StrategyBuilderBacktestService(
             return "The end date is before the start date.";
         if (request.To.DayNumber - request.From.DayNumber > MaxYears * 366)
             return $"The window is longer than {MaxYears} years.";
+        if (new BacktestRequest(request.From, request.To) { WarmupFrom = request.WarmupFrom }.ValidateWarmup() is { Count: > 0 } warmupProblems)
+            return string.Join(" ", warmupProblems);
         if (request.InitialCash <= 0m)
             return "Initial cash must be positive.";
         if (request.MaxParticipationRate is < 0m or > 1m)
@@ -603,7 +697,7 @@ public sealed class StrategyBuilderBacktestService(
         if (BarSourceError(request.BarSources) is { } sourceError)
             return sourceError;
         if (!string.IsNullOrWhiteSpace(request.RegimeSeries)
-            && !request.Definition!.Series.Any(series => string.Equals(series.Name, request.RegimeSeries, StringComparison.OrdinalIgnoreCase)))
+            && !StrategyDefinitionValidator.ExpandedSeries(request.Definition!).Any(series => string.Equals(series.Name, request.RegimeSeries, StringComparison.OrdinalIgnoreCase)))
         {
             return $"'{request.RegimeSeries}' is not a series of the definition, so trades cannot be split by it.";
         }
@@ -617,26 +711,41 @@ public sealed class StrategyBuilderBacktestService(
     /// the definition trades. The engine rescales the position, but a definition's trade records,
     /// rolling series and dividend fields still read pre-event quantities and unadjusted closes:
     /// a 2:1 split reads as a 50% loss, so stops fire falsely, exits sell only the pre-split
-    /// share count, and the trade statistics sweeps rank by are wrong. A definition made only of
+    /// share count, and the trade statistics sweeps rank by are wrong. A split during the warm-up
+    /// leaves the same mixed closes in the series the window opens with. A definition made only of
     /// base allocations reads none of these, so it still runs.
     /// </summary>
     private static string? ShareCountChangeError(
-        StrategyDefinition definition, IReadOnlyList<string> symbols, IReadOnlyList<AssetEvent>? applied)
+        StrategyDefinition definition, IReadOnlyList<string> symbols, BacktestResult result)
     {
-        if (applied is not { Count: > 0 }
-            || definition is { Rules.Count: 0, Series.Count: 0, Rebalances.Count: 0, Halts.Count: 0 })
-        {
+        if (definition is { Rules.Count: 0, Series.Count: 0, Rebalances.Count: 0, Halts.Count: 0 } && definition.Selections is not { Count: > 0 })
             return null;
-        }
 
         var traded = symbols.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var changes = applied
-            .Where(assetEvent => assetEvent.PositionFactor != 1m && traded.Contains(assetEvent.Symbol))
-            .Select(assetEvent => $"{assetEvent.Symbol.ToUpperInvariant()} on {DateOnly.FromDateTime(assetEvent.EffectiveAt.UtcDateTime):yyyy-MM-dd}")
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
+        string[] Changes(IReadOnlyList<AssetEvent>? events) =>
+        [
+            .. (events ?? [])
+                .Where(assetEvent => assetEvent.PositionFactor != 1m && traded.Contains(assetEvent.Symbol))
+                .Select(assetEvent => $"{assetEvent.Symbol.ToUpperInvariant()} on {DateOnly.FromDateTime(assetEvent.EffectiveAt.UtcDateTime):yyyy-MM-dd}")
+                .Distinct(StringComparer.Ordinal)
+        ];
+
+        var changes = Changes(result.Request.AssetEvents);
         if (changes.Length == 0)
-            return null;
+        {
+            if (result.WarmupActionsError is { } unreadable)
+            {
+                return $"Corporate actions during the warm-up could not be read, so a split in it cannot be ruled out: {unreadable} " +
+                    "Run it on adjusted prices, or shorten the warm-up.";
+            }
+
+            var warmupChanges = Changes(result.WarmupShareCountChanges);
+            return warmupChanges.Length == 0
+                ? null
+                : $"A split or other share-count change falls inside the warm-up before the window ({string.Join(", ", warmupChanges)}). " +
+                    "The rolling series would open the window mixing prices from before and after it. Run it on adjusted prices, " +
+                    "or shorten the warm-up so it does not span the change.";
+        }
 
         return $"A split or other share-count change falls inside the window ({string.Join(", ", changes)}). " +
             "Trade rules, series and dividend fields do not yet follow a share-count change on unadjusted prices, " +

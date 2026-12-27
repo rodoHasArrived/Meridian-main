@@ -65,6 +65,29 @@ describe("accrual schedule journey", () => {
     fireEvent.change(screen.getByLabelText("Fund-account identity"), { target: { value: "e67d8302-6391-4bc1-b48b-e6250217c8e4" } });
     expect(screen.queryByRole("region", { name: "Accrual occurrence preview" })).not.toBeInTheDocument();
   });
+  it("offers month-end dates only where they apply, on by default, and sends what was reviewed", async () => {
+    render(<AccrualScheduleWorkbench {...props} />); await fill();
+    const monthEnd = () => screen.queryByRole("checkbox", { name: /Run on the last day of each month/ });
+    const previewed = () => { fireEvent.click(screen.getByRole("button", { name: "Preview accrual schedule" })); return screen.findByRole("region", { name: "Accrual occurrence preview" }); };
+    expect(monthEnd()).not.toBeInTheDocument();
+    expect(api.previewAccrualSchedule).toHaveBeenLastCalledWith(expect.objectContaining({ monthEnd: false }), expect.anything());
+
+    fireEvent.change(screen.getByLabelText("First accrual date"), { target: { value: "2026-11-30" } });
+    expect(monthEnd()).toBeChecked();
+    await previewed();
+    expect(api.previewAccrualSchedule).toHaveBeenLastCalledWith(expect.objectContaining({ anchorDate: "2026-11-30", monthEnd: true }), expect.anything());
+
+    fireEvent.click(monthEnd()!);
+    expect(screen.queryByRole("region", { name: "Accrual occurrence preview" })).not.toBeInTheDocument();
+    await previewed();
+    expect(api.previewAccrualSchedule).toHaveBeenLastCalledWith(expect.objectContaining({ monthEnd: false }), expect.anything());
+
+    fireEvent.click(monthEnd()!);
+    fireEvent.change(screen.getByLabelText("Cadence"), { target: { value: "Weekly" } });
+    expect(monthEnd()).not.toBeInTheDocument();
+    await previewed();
+    expect(api.previewAccrualSchedule).toHaveBeenLastCalledWith(expect.objectContaining({ monthEnd: false }), expect.anything());
+  });
   it("invalidates previews on edits and scope changes", async () => {
     const { rerender } = render(<AccrualScheduleWorkbench {...props} />); await fill();
     fireEvent.change(screen.getByLabelText("Amount per occurrence"), { target: { value: "9" } });

@@ -83,8 +83,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         ISecurityMasterImpactPreviewService? impactPreview = null,
         ISecurityMasterImpactScopeAccessor? impactScope = null,
         ISecurityMasterChangeOutbox? changeOutbox = null,
-        ISecurityMasterCreateValidator? createValidator = null)
+        ISecurityMasterCreateValidator? createValidator = null,
+        ISecurityTermsValidTimeReader? validTime = null)
     {
+        _validTime = validTime;
         _changeOutbox = changeOutbox ?? (eventStore as PostgresSecurityMasterEventStore)?.ChangeOutbox;
         _createValidator = createValidator;
         _impactPreview = impactPreview;
@@ -988,6 +990,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         SecurityMasterRestatementDecision restatement;
         if (routing is null)
         {
+            await EnsurePublicationWindowIsAcknowledgedAsync(request, revision, ct).ConfigureAwait(false);
             var evt = await RunPublicationHandlersAsync(request, revision, currentVersion, invalidated, ct).ConfigureAwait(false);
             canonicalMerge = TakeCanonicalMergeOutcome(request.RevisionId);
             restatement = await _restatementResolver.ResolveAsync(evt, ct).ConfigureAwait(false);

@@ -3,8 +3,10 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Tenancy;
 using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -55,6 +57,35 @@ public sealed class ProviderLedgerDailyReconciliationWorkerTests
         await worker.RunDueAsync(Due.AddMinutes(15));
         ids.Should().HaveCount(2);
         ids[0].Should().Be(ids[1]);
+    }
+
+    [Theory]
+    [InlineData("06:00:00", 15, true)]
+    [InlineData("23:42:59", 15, true)]
+    [InlineData("23:44:30", 15, false)] // Due 23:59:30: a tick a few milliseconds early leaves none before midnight.
+    [InlineData("23:45:00", 15, false)]
+    [InlineData("23:56:59", 1, true)]
+    [InlineData("23:58:00", 1, false)]
+    public void Retry_IsPromisedOnlyWhenATickWillStillReachItThatDay(string utcTime, int retryMinutes, bool expected)
+        => ProviderLedgerDailyReconciliationWorker.CanRetryToday(
+            new DateTimeOffset(2026, 11, 12, 0, 0, 0, TimeSpan.Zero) + TimeSpan.Parse(utcTime, System.Globalization.CultureInfo.InvariantCulture),
+            retryMinutes).Should().Be(expected);
+
+    [Fact]
+    public async Task BlockedResult_WarnsBecauseTheAccountIsNotComparedAgainThatDay()
+    {
+        var logger = new RecordingLogger<ProviderLedgerDailyReconciliationWorker>();
+        var runs = 0;
+        var worker = new ProviderLedgerDailyReconciliationWorker(new() { Targets = [Target] }, TimeProvider.System, logger, (_, _, _) =>
+        {
+            runs++;
+            return Task.FromResult(OperationTerminalState.Blocked);
+        });
+        await worker.RunDueAsync(Due);
+        await worker.RunDueAsync(Due.AddMinutes(30));
+        runs.Should().Be(1);
+        logger.Entries.Should().ContainSingle(entry => entry.LogLevel == LogLevel.Warning)
+            .Which.Message.Should().Contain("blocked");
     }
 
     [Fact]

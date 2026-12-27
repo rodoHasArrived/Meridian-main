@@ -1,25 +1,18 @@
-using System.Globalization;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using Meridian.Contracts.Integrity;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.PortfolioRecords.FundAccounts;
-using Meridian.Application.SecurityMaster;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.FundStructure;
-using Meridian.Contracts.Ledger;
-using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
 using Meridian.Reporting;
-using Meridian.Storage.Export;
 using Meridian.Storage.Ledger;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
+
+using Meridian.Ui.Shared.Endpoints;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -35,7 +28,9 @@ public sealed partial class FundOperationsWorkspaceReadService
     private readonly PortfolioReadService _portfolioReadService;
     private readonly ISecurityReferenceLookup? _securityReferenceLookup;
     private readonly IReconciliationRunService? _strategyReconciliationService;
-    private readonly IReconciliationBreakQueueRepository? _breakQueueRepository;
+    private readonly FundReconciliationQueueReader _caseworkReader;
+    private readonly TimeProvider _timeProvider;
+    private readonly IWorkstationTenantContextAccessor? _tenantContext;
     private readonly NavAttributionService _navAttributionService;
     private readonly ReportGenerationService _reportGenerationService;
     private readonly IGovernanceReportPackRepository? _reportPackRepository;
@@ -69,7 +64,9 @@ public sealed partial class FundOperationsWorkspaceReadService
         ReportPackRunReadService? reportPackRunReadService = null,
         DirectLendingOperationsReadService? directLendingOperationsReadService = null,
         ILedgerJournalStore? ledgerJournalStore = null,
-        BrokeragePortfolioSyncService? brokerageSync = null)
+        BrokeragePortfolioSyncService? brokerageSync = null,
+        TimeProvider? timeProvider = null,
+        IWorkstationTenantContextAccessor? tenantContext = null)
     {
         _fundAccountService = fundAccountService ?? throw new ArgumentNullException(nameof(fundAccountService));
         _strategyRepository = strategyRepository ?? throw new ArgumentNullException(nameof(strategyRepository));
@@ -78,7 +75,9 @@ public sealed partial class FundOperationsWorkspaceReadService
         _reportGenerationService = reportGenerationService ?? throw new ArgumentNullException(nameof(reportGenerationService));
         _securityReferenceLookup = securityReferenceLookup;
         _strategyReconciliationService = strategyReconciliationService;
-        _breakQueueRepository = breakQueueRepository;
+        _caseworkReader = new FundReconciliationQueueReader(breakQueueRepository);
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _tenantContext = tenantContext;
         _reportPackRepository = reportPackRepository;
         _reportPackValidationService = reportPackValidationService ?? new ReportPackValidationService();
         _securityValidationGate = securityValidationGate;
@@ -90,6 +89,17 @@ public sealed partial class FundOperationsWorkspaceReadService
         _directLendingOperationsReadService = directLendingOperationsReadService;
         _ledgerJournalStore = ledgerJournalStore;
         _brokerageSync = brokerageSync;
+    }
+
+    private WorkspaceReadContext CaptureContext(
+        string fundProfileId, DateTimeOffset asOf, ReportAccessQueryContext? access = null)
+    {
+        // Requests for NAV history and reports have no explicit access argument. Capture their
+        // authenticated identity at the entry point. An explicit incomplete scope stays incomplete.
+        if (access is null && _tenantContext is not null && _tenantContext.TryGetCurrent(out var caller))
+            return new(caller.TenantId, caller.CompanyId, fundProfileId, asOf.ToUniversalTime());
+
+        return new(access?.TenantId, access?.CompanyId, fundProfileId, asOf.ToUniversalTime());
     }
 
     public async Task<FundOperationsWorkspaceDto> GetWorkspaceAsync(
@@ -106,20 +116,24 @@ public sealed partial class FundOperationsWorkspaceReadService
         ArgumentException.ThrowIfNullOrWhiteSpace(query.FundProfileId);
         ct.ThrowIfCancellationRequested();
 
-        var reconciliationQueueScope = ResolveReconciliationQueueScope(accessContext);
         var normalizedFundProfileId = query.FundProfileId.Trim();
+        var asOf = query.AsOf ?? _timeProvider.GetUtcNow();
+        var context = CaptureContext(normalizedFundProfileId, asOf, accessContext);
+        _caseworkReader.RequireScope(context);
         var fundId = TranslateFundProfileId(normalizedFundProfileId);
 
-        var runsTask = LoadRunsAsync(normalizedFundProfileId, ct);
-        var allRunsTask = LoadFundScopedRunsAsync(ct);
+        var selectedLedgerIds = NormalizeSelectedLedgerIds(query.SelectedLedgerIds);
+        var allRunsTask = LoadFundScopedRunsAsync(context.RunScope, ct);
         var accountProjectionsTask = GetAccountProjectionsAsync(fundId, ct);
         var allAccountProjectionsTask = GetAllAccountProjectionsAsync(ct);
         var bankSnapshotsTask = GetBankSnapshotsAsync(fundId, ct);
 
-        await Task.WhenAll(runsTask, accountProjectionsTask, bankSnapshotsTask).ConfigureAwait(false);
+        await Task.WhenAll(allRunsTask, accountProjectionsTask, bankSnapshotsTask).ConfigureAwait(false);
 
-        var runs = await runsTask.ConfigureAwait(false);
-        var selectedLedgerIds = NormalizeSelectedLedgerIds(query.SelectedLedgerIds);
+        var allRuns = await allRunsTask.ConfigureAwait(false);
+        IReadOnlyList<StrategyRunEntry> runs = allRuns
+            .Where(run => string.Equals(run.FundProfileId, normalizedFundProfileId, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
         if (selectedLedgerIds.Count > 0)
         {
             runs = runs.Where(run => selectedLedgerIds.Contains(run.RunId)).ToArray();
@@ -132,7 +146,6 @@ public sealed partial class FundOperationsWorkspaceReadService
             .ToArray();
 
         var baseCurrency = ResolveCurrency(query.Currency, accountSummaries);
-        var asOf = query.AsOf ?? DateTimeOffset.UtcNow;
         var displayName = ResolveDisplayName(normalizedFundProfileId, runs);
         var ledgerBook = await BuildLedgerBookAsync(normalizedFundProfileId, runs, asOf, ct).ConfigureAwait(false);
         var ledger = await BuildLedgerSummaryAsync(
@@ -154,7 +167,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             normalizedFundProfileId,
             accountProjections,
             runs,
-            reconciliationQueueScope,
+            context,
             ct);
         var navTask = BuildNavSummaryAsync(
             normalizedFundProfileId,
@@ -173,7 +186,6 @@ public sealed partial class FundOperationsWorkspaceReadService
         var directLendingOperations = directLendingOperationsTask is null
             ? null
             : await directLendingOperationsTask.ConfigureAwait(false);
-        var allRuns = await allRunsTask.ConfigureAwait(false);
         var allAccountProjections = await allAccountProjectionsTask.ConfigureAwait(false);
         var crossFundConsolidations = await BuildCrossFundReportingConsolidationsAsync(
             normalizedFundProfileId,
@@ -182,9 +194,11 @@ public sealed partial class FundOperationsWorkspaceReadService
             allRuns,
             asOf,
             ct).ConfigureAwait(false);
+        var accountScope = await TreasuryAccountScope.ResolveAsync(accountSummaries, _brokerageSync, ct).ConfigureAwait(false);
         var reporting = BuildReportingSummary(
             normalizedFundProfileId,
             accountSummaries,
+            accountScope,
             ledger,
             ledgerReconciliationSnapshot,
             cashFinancing,
@@ -199,7 +213,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             reconciliation,
             ct).ConfigureAwait(false);
         var accountHeadline = await BuildAccountHeadlineAsync(
-            query, normalizedFundProfileId, selectedLedgerIds.Count, baseCurrency, asOf, accountProjections, ct)
+            query, normalizedFundProfileId, selectedLedgerIds.Count, baseCurrency, asOf, accountProjections, accountScope, ct)
             .ConfigureAwait(false);
         var workspace = BuildWorkspaceSummary(
             normalizedFundProfileId,
@@ -252,7 +266,7 @@ public sealed partial class FundOperationsWorkspaceReadService
     {
         var securityResolvedCount = ledger.TrialBalance.Count(static line => line.Security is not null);
         var securityMissingCount = ledger.TrialBalance.Count(static line =>
-            !string.IsNullOrWhiteSpace(line.Symbol) &&
+            (line.SecurityId.HasValue || !string.IsNullOrWhiteSpace(line.Symbol)) &&
             line.Security is null);
 
         return new FundWorkspaceSummary(

@@ -142,6 +142,7 @@ class GeneratedDeliveryTests(unittest.TestCase):
         before = hashes.tree_hash(self.root, self.root / 'src/UI')
         self.write('src/UI/ui-api-routes.generated.ts', 'generated route cache\n')
         self.write('src/UI/workspace-catalog.generated.ts', 'generated workspace cache\n')
+        self.write('src/UI/panel-workspace-catalog.generated.ts', 'generated panel registry cache\n')
         self.assertEqual(before, hashes.tree_hash(self.root, self.root / 'src/UI'))
         self.write('src/UI/authored.ts', 'export const source = false;\n')
         self.assertNotEqual(before, hashes.tree_hash(self.root, self.root / 'src/UI'))

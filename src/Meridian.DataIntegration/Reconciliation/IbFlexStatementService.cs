@@ -435,7 +435,12 @@ public sealed class IbFlexBrokerStatementService(ICanonicalStatementStore store)
                     RequireDate(position, "reportDate", statementToDate, rowNumber),
                     HashElement(position))
                 {
-                    Currency = FlexCurrency(position)
+                    Currency = FlexCurrency(position),
+                    // Bonds are marked per 100 face and options per share, so quantity x mark is not
+                    // the value. Keep the value the broker states.
+                    MarketValue = string.IsNullOrWhiteSpace((string?)position.Attribute("positionValue"))
+                        ? null
+                        : ParseDecimal(position, "positionValue")
                 };
             }
 

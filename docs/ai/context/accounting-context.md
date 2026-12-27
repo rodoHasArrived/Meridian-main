@@ -6,6 +6,9 @@
 
 ## Meridian Accounting Rules
 
+- For statement coverage, follow the [operator workflow](../../operators/statement-reconciliation-report-operations.md#review-source-coverage-before-period-close).
+  Keep accepted exceptions distinct from complete coverage and retain the evaluated snapshot with close evidence.
+
 - Accounting workflows are double-entry only.
 - Journal entries are immutable after posting.
 - Corrections occur through reversal and rebook, not in-place mutation.

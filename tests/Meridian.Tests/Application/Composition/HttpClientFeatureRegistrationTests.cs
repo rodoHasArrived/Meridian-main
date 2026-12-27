@@ -27,6 +27,9 @@ public sealed class HttpClientFeatureRegistrationTests
         opened.State.Should().Be("Open");
         opened.LastError.Should().Be(nameof(HttpStatusCode.ServiceUnavailable));
         opened.TripCount.Should().Be(1);
+        // Without the pause length, a pause that ended hours ago looks the same as an active one.
+        opened.CooldownRemaining.Should().BePositive()
+            .And.BeLessThanOrEqualTo(SharedResiliencePolicies.DefaultBreakDuration);
 
         policy.Reset();
 

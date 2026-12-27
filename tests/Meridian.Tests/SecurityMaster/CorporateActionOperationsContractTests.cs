@@ -3,6 +3,7 @@ using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Xunit;
+using CorporateActionCaseTransitions = Meridian.FSharp.Ledger.CorporateActionCaseTransitions;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -285,19 +286,19 @@ public sealed class CorporateActionOperationsContractTests
     [Fact]
     public void LifecyclePolicy_RestatementHandoff_ReturnsToAccountingReview()
     {
-        CorporateActionCaseTransitionPolicy.CanTransition(
+        CorporateActionCaseTransitions.CanTransition(
                 CorporateActionCaseStates.AccountingReview,
                 CorporateActionCaseStates.RestatementRequired)
             .Should().BeTrue();
-        CorporateActionCaseTransitionPolicy.CanTransition(
+        CorporateActionCaseTransitions.CanTransition(
                 CorporateActionCaseStates.ReadyForApproval,
                 CorporateActionCaseStates.RestatementRequired)
             .Should().BeTrue();
-        CorporateActionCaseTransitionPolicy.CanTransition(
+        CorporateActionCaseTransitions.CanTransition(
                 CorporateActionCaseStates.RestatementRequired,
                 CorporateActionCaseStates.AccountingReview)
             .Should().BeTrue();
-        CorporateActionCaseTransitionPolicy.CanTransition(
+        CorporateActionCaseTransitions.CanTransition(
                 CorporateActionCaseStates.Closed,
                 CorporateActionCaseStates.RestatementRequired)
             .Should().BeTrue("closed cases may enter the governed correction/restatement lane");
@@ -338,8 +339,8 @@ public sealed class CorporateActionOperationsContractTests
         string fromState,
         string toState)
     {
-        CorporateActionCaseTransitionPolicy.CanTransition(fromState, toState).Should().BeTrue();
-        CorporateActionCaseTransitionPolicy.RequiresConflictFreeTerms(fromState, toState)
+        CorporateActionCaseTransitions.CanTransition(fromState, toState).Should().BeTrue();
+        CorporateActionCaseStates.PresupposesConfirmedTerms(toState)
             .Should().BeTrue();
     }
 
@@ -500,7 +501,7 @@ public sealed class CorporateActionOperationsContractTests
         };
 
         preparationStates.Should().OnlyContain(state =>
-            !CorporateActionCaseTransitionPolicy.CanTransition(state, downstreamState));
+            !CorporateActionCaseTransitions.CanTransition(state, downstreamState));
     }
 
     [Fact]

@@ -178,11 +178,19 @@ public static partial class DirectLendingEndpoints
                 return ServiceUnavailable();
             }
 
-            var snapshot = await service.RebuildStateFromHistoryAsync(loanId, context.RequestAborted).ConfigureAwait(false);
-            return snapshot is null ? Results.NotFound() : Results.Json(snapshot, jsonOptions);
+            try
+            {
+                var snapshot = await service.RebuildStateFromHistoryAsync(loanId, context.RequestAborted).ConfigureAwait(false);
+                return snapshot is null ? Results.NotFound() : Results.Json(snapshot, jsonOptions);
+            }
+            catch (DirectLendingCommandException ex)
+            {
+                return ToProblem(ex);
+            }
         })
         .WithName("RebuildLoanState")
         .Produces<LoanAggregateSnapshotDto>(StatusCodes.Status200OK)
+        .ProducesProblem(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status404NotFound)
         .AddEndpointFilter(requireManageDirectLending)
         .RequireFundScopedWriteTenant()

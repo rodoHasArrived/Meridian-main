@@ -66,8 +66,8 @@ public sealed partial class PromotionService
             ? "Run not found, incomplete, or has no metrics."
             : !HasSuccessfulRetainedCompletion(run)
                 ? "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion."
-                : await CheckDesignerPromotionAsync(run, ct).ConfigureAwait(false) is { } designerBlocker
-                    ? designerBlocker
+                : await CheckSourceVersionAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker
+                    ? revisionBlocker
                     : run.RunType == RunType.Live
                         ? "Live runs cannot be promoted further."
                         : null;
@@ -90,6 +90,8 @@ public sealed partial class PromotionService
                 PromotionReadinessGateCodes.LiveAuthorization, "Live authorization",
                 "Live authorization applies only to a reviewed Paper run."));
         }
+
+        gates.Add(Gate(PromotionReadinessGateCodes.RunBudget, "Run budget", CheckRunBudget(run, request.RunBudget)));
 
         var existingDecision = await FindExistingDecisionAsync(run, targetRunType, ct).ConfigureAwait(false);
         gates.Add(Gate(
@@ -115,14 +117,7 @@ public sealed partial class PromotionService
             policyReasons.Length == 0 ? PromotionReadinessStatus.Passed : PromotionReadinessStatus.Blocked,
             policyReasons));
 
-        var simulated = !string.IsNullOrWhiteSpace(run.DataProvenanceToken)
-            && !string.Equals(run.DataProvenanceToken.Trim(), "real", StringComparison.OrdinalIgnoreCase);
-        gates.Add(Gate(
-            PromotionReadinessGateCodes.DataProvenance, "Data provenance",
-            simulated
-                ? $"Source run {run.RunId} is marked '{run.DataProvenanceToken!.Trim().ToLowerInvariant()}': " +
-                  "figures derived from simulated or seeded data cannot enter promotion evidence."
-                : null));
+        gates.Add(Gate(PromotionReadinessGateCodes.DataProvenance, "Data provenance", DescribeSimulatedProvenance(run)));
 
         var required = PromotionApprovalChecklist.CreateRequiredFor(targetRunType);
         var missingChecklist = PromotionApprovalChecklist.GetMissingRequiredItems(targetRunType, approvalChecklist);
@@ -137,9 +132,26 @@ public sealed partial class PromotionService
             .Select(item => BuildReadinessItem(item, missingChecklist, missingEvidence, invalidEvidence, evidenceReferences))
             .ToArray();
         var requiredSet = required.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A deployment draft is optional and is verified above, so it is not reported as uncounted.
         var unused = evidenceReferences
-            .Where(reference => !requiredSet.Contains(PromotionEvidenceReference.GetRequirementKey(reference)))
+            .Where(reference => PromotionEvidenceReference.GetRequirementKey(reference) is var key && !requiredSet.Contains(key) &&
+                !string.Equals(key, Meridian.Contracts.Workstation.StrategyDeploymentDraftTokens.EvidenceRequirementKey, StringComparison.OrdinalIgnoreCase))
             .ToArray();
+
+        // A draft that carries neither is one from a caller that does not show them, as in the approval.
+        var reviewBlockers = new[]
+            {
+                ValidateChecklistReviews(targetRunType, NormalizeChecklistReviews(request.ChecklistReviews), evidenceReferences),
+                ValidateAcknowledgements(request.AcknowledgedDisclosures, evaluation)
+            }
+            .OfType<string>().ToArray();
+        if (request.ChecklistReviews is not null || request.AcknowledgedDisclosures is not null)
+        {
+            gates.Add(new PromotionReadinessGate(
+                PromotionReadinessGateCodes.ReviewDetail, "Review detail",
+                reviewBlockers.Length == 0 ? PromotionReadinessStatus.Passed : PromotionReadinessStatus.Blocked,
+                reviewBlockers));
+        }
 
         if (targetRunType == RunType.Live && _operatorControls is null)
         {
@@ -216,6 +228,7 @@ public sealed partial class PromotionService
         return FirstNonNull(
             Blocked(PromotionReadinessGateCodes.ReviewerAndReason),
             BlockedPaperLiveAuthorization(gates, targetRunType),
+            Blocked(PromotionReadinessGateCodes.RunBudget),
             Blocked(PromotionReadinessGateCodes.PriorDecision),
             Blocked(PromotionReadinessGateCodes.LiveAuthorization),
             Blocked(PromotionReadinessGateCodes.PromotionPolicy),
@@ -229,6 +242,7 @@ public sealed partial class PromotionService
             invalidEvidence.Length > 0
                 ? $"{GetPromotionPath(targetRunType)} promotion evidence references are invalid: {string.Join(", ", invalidEvidence)}."
                 : null,
+            Blocked(PromotionReadinessGateCodes.ReviewDetail),
             Blocked(PromotionReadinessGateCodes.ExecutionControls));
     }
 
@@ -248,9 +262,11 @@ public static class PromotionReadinessGateCodes
     public const string SourceRun = "SOURCE_RUN";
     public const string PriorDecision = "PRIOR_DECISION";
     public const string LiveAuthorization = "LIVE_AUTHORIZATION";
+    public const string RunBudget = "RUN_BUDGET";
     public const string PromotionPolicy = "PROMOTION_POLICY";
     public const string DataProvenance = "DATA_PROVENANCE";
     public const string ExecutionControls = "EXECUTION_CONTROLS";
+    public const string ReviewDetail = "REVIEW_DETAIL";
 }
 
 /// <summary>Serialized by name so the readiness route answers "Passed" or "Blocked".</summary>

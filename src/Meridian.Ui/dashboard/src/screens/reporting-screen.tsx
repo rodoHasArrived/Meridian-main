@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ReviewFacts } from "@/components/meridian/review-facts";
 import { FreshnessChip } from "@/components/ui/freshness-chip";
 import { useReportRunStream } from "@/hooks/use-report-run-stream";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
@@ -38,6 +39,7 @@ import {
 } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
 import { ReportingTemplateDecisionReview, useReportingTemplateDecision } from "@/screens/reporting-template-decision-review";
+import { StatusBanner } from "@/components/ui/status-banner";
 import { cn } from "@/lib/utils";
 import { useQueueKeyboard } from "@/lib/use-queue-keyboard";
 import { buildReportingHubModel, formatReportingFamilyLabel } from "@/lib/reporting-hub";
@@ -48,14 +50,14 @@ import {
 } from "@/lib/reporting-workspace";
 import { workstationRouteWithQuery } from "@/lib/workspace";
 import { isRetained, retainedAmount } from "@/screens/reporting-cut-cash-basis";
-import { ReportingPortfolioCuts, formatReportingMoney, formatReportingVariance } from "@/screens/reporting-portfolio-cuts";
+import { consolidationReadiness, ConsolidationFigures } from "@/screens/reporting-screen.consolidation-figures";
+import { ReportingPortfolioCuts, formatReportingMoney } from "@/screens/reporting-portfolio-cuts";
 import {
   hasRetainedReportingAsOfDate,
   presentReportingAsOfDate,
   presentReportingIdentifier,
   presentReportingRunStatusLabel,
   presentReportingStatusLabel,
-  resolveReportingRunSeverityStatus,
   resolveReportPackProfileKeyCommand,
   useReportingScreenViewModel,
   type ReportingProfileRow,
@@ -275,8 +277,6 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
     isWatchedRunLive(run) && watchedRunStreamStatus ? watchedRunStreamStatus.status : run.status;
   const resolveRowStatusLabel = (run: ReportingRunStatusRow): string =>
     presentReportingRunStatusLabel(resolveRowStatus(run), run.asOfDateLabel);
-  const resolveRowSeverityStatus = (run: ReportingRunStatusRow): string =>
-    resolveReportingRunSeverityStatus(resolveRowStatus(run), run.asOfDateLabel);
   const [reviewSearch, setReviewSearch] = useState("");
   const [reviewFilter, setReviewFilter] = useState<string | null>(null);
   const term = reviewSearch.trim().toLowerCase();
@@ -880,6 +880,15 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
         compact={isDailyReportingCockpitLanding}
         context={isDailyReportingCockpitLanding ? reportingConfidence : undefined}
       />
+      {reportingData?.recordLimitWarning ? (
+        <StatusBanner
+          role="status"
+          aria-label="Report data limit"
+          tone="warning"
+          title="Some report packs are not included"
+          detail={reportingData.recordLimitWarning}
+        />
+      ) : null}
       {isExportsTaskMode ? <GeneralLedgerExportPanel /> : null}
       {!isDailyReportingCockpitLanding ? reportingConfidence : null}
 
@@ -1243,7 +1252,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
             <CardHeader>
               <div className="eyebrow-label">Cross-fund</div>
               <CardTitle>Company, fund, and entity rollups</CardTitle>
-              <CardDescription>Reporting aggregates source-backed exposure, cash, P&L, and shadow NAV across available funds and entities.</CardDescription>
+              <CardDescription>Fund account cash, exposure and shadow NAV across available funds and entities. Strategy runs are shown apart and never added in.</CardDescription>
             </CardHeader>
             <CardContent>
               <div role="list" aria-label="Cross-fund consolidation rows" className="grid gap-3 lg:grid-cols-3">
@@ -1261,19 +1270,10 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                       </span>
                       <span className="flex flex-wrap items-center justify-end gap-1.5">
                         <Badge variant="outline">{row.scope}</Badge>
-                        <Badge variant="outline">{row.isReady ? "Ready" : "Blocked"}</Badge>
+                        <Badge variant="outline">{consolidationReadiness(row)}</Badge>
                       </span>
                     </div>
-                    <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                      <ReportingCutMetric label="Funds" value={formatCount(row.fundCount)} />
-                      <ReportingCutMetric label="Entities" value={formatCount(row.entityCount)} />
-                      <ReportingCutMetric label="Gross" value={formatReportingMoney(row.grossExposure, row.currency)} />
-                      <ReportingCutMetric label="Net" value={formatReportingMoney(row.netExposure, row.currency)} />
-                      <ReportingCutMetric label="Cash" value={formatReportingMoney(row.totalCash, row.currency)} />
-                      <ReportingCutMetric label="P&L" value={formatReportingMoney(row.totalPnl, row.currency)} />
-                      <ReportingCutMetric label="Shadow NAV" value={formatReportingMoney(row.shadowNav, row.currency)} />
-                      <ReportingCutMetric label="Variance" value={formatReportingVariance(row.shadowNavVariance, row.currency)} />
-                    </dl>
+                    <ConsolidationFigures row={row} />
                     <p className="mt-2 text-xs leading-5 text-muted-foreground">{row.readinessSummary}</p>
                     <p className="mt-2 break-all font-mono text-xs text-muted-foreground">
                       {row.sourceCount} source{row.sourceCount === 1 ? "" : "s"} · {row.versionStamp ?? row.asOf}
@@ -1705,11 +1705,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                     <EntityLink record={{ kind: "run", id: run.id, label: run.templateLabel,
                       workspaceHref: workstationRouteWithQuery("reportingRunDetail", { runId: run.id }),
                       summary: [{ label: "Report", value: run.templateLabel }, { label: "Family", value: presentReportingIdentifier(run.family, "Report") }, { label: "As of", value: presentReportingAsOfDate(run.asOfDateLabel) }] }} />
-                    <span className="mt-0.5 block text-xs text-muted-foreground">
-                      {presentReportingIdentifier(run.family, "Report")} · {hasRetainedReportingAsOfDate(run.asOfDateLabel)
-                        ? `As of ${presentReportingAsOfDate(run.asOfDateLabel)}`
-                        : presentReportingAsOfDate(run.asOfDateLabel)}
-                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{presentReportingIdentifier(run.family, "Report")}</span>
                   </span>
                   <div className="flex items-center gap-2">
                     {isWatchedRunLive(run) ? (
@@ -1720,9 +1716,13 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                         staleBudgetMs={REPORT_RUN_STREAM_FRESHNESS_BUDGET_MS}
                       />
                     ) : null}
-                    <SeverityBadge status={resolveRowSeverityStatus(run)} label={resolveRowStatusLabel(run)} />
                   </div>
                 </div>
+                <ReviewFacts
+                  lifecycle={<SeverityBadge status={resolveRowStatus(run)} label={presentReportingStatusLabel(resolveRowStatus(run))} />}
+                  freshness={hasRetainedReportingAsOfDate(run.asOfDateLabel) ? `As of ${presentReportingAsOfDate(run.asOfDateLabel)}`
+                    : resolveRowStatusLabel(run) === "Period confirmation required" ? "Period confirmation required" : "As-of date unavailable"}
+                  completeness={run.evidenceCoverage} />
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   {humanizeStatus(run.trigger)} run · {run.attemptLabel} · {run.comparisonSummary}
                 </p>
@@ -1866,11 +1866,13 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                     {vm.workflowTaskPanel.publicationReview.description}
                   </p>
                 </div>
-                <SeverityBadge
-                  status={reportingStatusFromVariant[vm.workflowTaskPanel.publicationReview.statusVariant]}
-                  label={vm.workflowTaskPanel.publicationReview.statusLabel}
-                />
               </div>
+              <ReviewFacts lifecycle={<SeverityBadge
+                status={reportingStatusFromVariant[vm.workflowTaskPanel.publicationReview.statusVariant]}
+                label={vm.workflowTaskPanel.publicationReview.statusLabel} />}
+                freshness={vm.workflowTaskPanel.publicationReview.publicationTime}
+                completeness={vm.workflowTaskPanel.publicationReview.evidenceCoverage}
+                source={vm.workflowTaskPanel.publicationReview.publicationScope} />
               <p className="mt-3 rounded-md border border-border/70 bg-background/40 px-3 py-2 text-sm leading-6 text-foreground">
                 {vm.workflowTaskPanel.publicationReview.summaryText}
               </p>

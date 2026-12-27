@@ -116,6 +116,48 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task ResolveAssessedAsync_RejectsAChangedOpenConflictWithoutWritingAResolution()
+    {
+        var securityA = Guid.NewGuid();
+        var securityB = Guid.NewGuid();
+        var store = StoreReturning(
+            MakeProjection(securityA, "Isin", "US0378331005", "first"),
+            MakeProjection(securityB, "Isin", "US0378331005", "second"));
+        var service = NewService(store);
+        var current = (await service.GetOpenConflictsAsync(default)).Single(c => IsPairConflict(c, securityA, securityB));
+        var request = new ResolveConflictRequest(current.ConflictId, "Dismiss", "operator", "bulk review");
+
+        (await service.ResolveAssessedAsync(current with { ValueB = "stale" }, request, default)).Should().BeNull();
+        (await NewService(store).GetConflictAsync(current.ConflictId, default)).Should().Be(current);
+
+        var persisted = await service.GetConflictAsync(current.ConflictId, default);
+        (await service.ResolveAssessedAsync(persisted!, request, default))!.Status.Should().Be("Dismissed");
+        (await NewService(store).ResolveAssessedAsync(persisted!, request, default)).Should().BeNull();
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task GetStoredOpenConflictsAsync_ReadsOneSecurityForEitherClaimant_WithoutScanning()
+    {
+        var securityA = Guid.NewGuid();
+        var securityB = Guid.NewGuid();
+        await NewService(StoreReturning(
+                MakeProjection(securityA, "Isin", "US5949181045", "alpaca"),
+                MakeProjection(securityB, "Isin", "US5949181045", "polygon")))
+            .GetOpenConflictsAsync(CancellationToken.None);
+
+        var store = Substitute.For<ISecurityMasterStore>();
+        var reader = NewService(store);
+
+        foreach (var claimant in new[] { securityA, securityB })
+        {
+            (await reader.GetStoredOpenConflictsAsync(claimant, CancellationToken.None))
+                .Should().ContainSingle(conflict => IsPairConflict(conflict, securityA, securityB));
+        }
+        (await reader.GetStoredOpenConflictsAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeEmpty();
+        await store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task ResolveAsync_PersistsWinnerAndResolverAcrossInstances()
         => await AssertResolutionPersistsAcrossInstancesAsync(reverseClaimants: false);
 

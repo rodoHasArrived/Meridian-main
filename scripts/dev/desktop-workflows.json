@@ -223,6 +223,12 @@
           "notes": "Capture the Fund audit trail screen from the registered WPF shell catalog."
         },
         {
+          "title": "Bond opportunities",
+          "pageTag": "BondOpportunities",
+          "captureName": "wpf-bond-opportunities",
+          "notes": "Capture the Bond opportunities screen from the registered WPF shell catalog."
+        },
+        {
           "title": "Security and instrument explorer",
           "pageTag": "SecurityInstrumentExplorer",
           "captureName": "wpf-security-instrument-explorer",
@@ -335,6 +341,12 @@
           "pageTag": "RunMat",
           "captureName": "wpf-run-mat",
           "notes": "Capture the Run scripts screen from the registered WPF shell catalog."
+        },
+        {
+          "title": "Workspaces",
+          "pageTag": "PanelWorkspace",
+          "captureName": "wpf-panel-workspace",
+          "notes": "Capture the Workspaces screen from the registered WPF shell catalog."
         },
         {
           "title": "Batch backtest",
@@ -559,6 +571,12 @@
           "notes": "Capture the Diagnostics screen from the registered WPF shell catalog."
         },
         {
+          "title": "Statement tolerance profiles",
+          "pageTag": "StatementToleranceProfiles",
+          "captureName": "wpf-statement-tolerance-profiles",
+          "notes": "Capture the Statement tolerance profiles screen from the registered WPF shell catalog."
+        },
+        {
           "title": "Service manager",
           "pageTag": "ServiceManager",
           "captureName": "wpf-service-manager",
@@ -623,6 +641,12 @@
           "pageTag": "Workspaces",
           "captureName": "wpf-workspaces",
           "notes": "Capture the Workspace layouts screen from the registered WPF shell catalog."
+        },
+        {
+          "title": "Investigations",
+          "pageTag": "Investigations",
+          "captureName": "wpf-investigations",
+          "notes": "Capture the Investigations screen from the registered WPF shell catalog."
         },
         {
           "title": "Welcome",

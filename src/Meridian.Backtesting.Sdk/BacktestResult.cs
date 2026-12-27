@@ -162,6 +162,17 @@ public sealed record BacktestResult(
     /// <summary>The sealed research working set the run read, when it was run against one.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ResearchWorkingSetEvidence? ResearchWorkingSet { get; init; }
+
+    /// <summary>
+    /// Stored splits and other share-count changes after the symbol's first warm-up day and before the window.
+    /// The warm-up's unadjusted prices were not restated for them. Run-local.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<AssetEvent> WarmupShareCountChanges { get; init; } = [];
+
+    /// <summary>Why the warm-up's stored corporate actions could not be read; null when they were. Run-local.</summary>
+    [JsonIgnore]
+    public string? WarmupActionsError { get; init; }
 }
 
 /// <summary>
@@ -173,7 +184,7 @@ public sealed record BacktestResult(
 /// <param name="SealedAtUtc">When it was sealed.</param>
 /// <param name="VerifiedAtUtc">When the engine re-hashed the partitions this run could read.</param>
 /// <param name="PartitionsVerified">Sealed partitions in the run's scope that were re-hashed.</param>
-/// <param name="CoverageGaps">Symbols with weekdays in the run's range that have no sealed partition.</param>
+/// <param name="CoverageGaps">Symbols with weekdays in the run's range, including any warm-up, that have no sealed partition.</param>
 /// <param name="UsageRights">What is known about the provider's terms for the sealed data.</param>
 public sealed record ResearchWorkingSetEvidence(
     string WorkingSetId,

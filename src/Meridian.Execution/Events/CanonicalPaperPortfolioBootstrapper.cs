@@ -2,6 +2,7 @@ using System.Globalization;
 using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Execution.Adapters;
 using Meridian.Execution.Sdk;
@@ -18,8 +19,10 @@ public sealed class CanonicalPaperPortfolioBootstrapper(
     AutomatedTradeFillAccountingOptions options, TradeFillLedgerPostingContext context,
     PaperTradingPortfolio portfolio, ILedgerJournalStore journals, IConfiguredLedgerAccountResolver accounts,
     ISecurityMasterQueryService securities, LedgerPostingConsumer? consumer = null,
-    ITradeFillHandoffFailureStore? fallbackStore = null, PaperTradingCostOptions? costs = null)
+    ITradeFillHandoffFailureStore? fallbackStore = null, PaperTradingCostOptions? costs = null,
+    IOperationalTradingCalendar? calendar = null, TimeProvider? timeProvider = null)
 {
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _initialized;
 
@@ -70,10 +73,12 @@ public sealed class CanonicalPaperPortfolioBootstrapper(
                 throw new InvalidOperationException("The account-owned book differs from the granted financial account.");
             if (book.BaseCurrency != "USD" || book.AccountingPolicyId != grant.PolicyId || book.AccountingPolicyVersion != grant.PolicyVersion)
                 throw new InvalidOperationException("Canonical paper startup book currency or policy differs from its grant.");
-            var cutoff = DateTimeOffset.UtcNow;
+            var cutoff = _time.GetUtcNow();
+            // Fills are posted under their exchange trade date. Reading to the UTC date instead would
+            // hide a weekend fill, dated to the next session, and restore the account without it.
+            var businessDate = ExchangeTradeDate.For(cutoff, calendar);
             var snapshot = await snapshots.CaptureOpenPositionReportingSnapshotAsync(new LedgerJournalEntryQuery(
-                LedgerBookId: book.LedgerBookId, OccurredTo: cutoff, EffectiveTo: DateOnly.FromDateTime(cutoff.UtcDateTime)), context.PeriodId, ct).ConfigureAwait(false);
-            var businessDate = DateOnly.FromDateTime(cutoff.UtcDateTime);
+                LedgerBookId: book.LedgerBookId, OccurredTo: cutoff, EffectiveTo: businessDate), context.PeriodId, ct).ConfigureAwait(false);
             if (snapshot.Period is not { Status: "Open" } period || period.PeriodId != grant.PeriodId
                 || period.LedgerBookId != grant.LedgerBookId || period.Version != context.ExpectedPeriodVersion
                 || businessDate < period.StartDate || businessDate > period.EndDate)
@@ -184,13 +189,13 @@ public sealed class CanonicalPaperPortfolioBootstrapper(
                 || request.OptionContract is not null || request.Legs is { Count: > 0 })
                 return "Canonical paper accounting supports immediate unit market orders with an explicit simulated price only; resting orders and derivatives require a separate reviewed mode.";
             var security = await securities.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, request.Symbol, null, ct,
-                DateTimeOffset.UtcNow).ConfigureAwait(false);
+                _time.GetUtcNow()).ConfigureAwait(false);
             if (security is not { Status: SecurityStatusDto.Active, Currency: "USD" }
                 || SecurityAssetClassCatalog.ResolveLabel(security.AssetClass, out var descriptor) != SecurityAssetClassLabelResolution.Resolved
                 || descriptor is not { SupportsEquityClassification: true } || LotQuantity.UnitFor(descriptor.AssetClass, security.AssetSpecificTerms) is not (SecurityLotUnitKind.Shares, 1m))
                 return "Canonical paper accounting requires an authoritative active USD cash-equity security with unit shares.";
-            var now = DateTimeOffset.UtcNow;
-            var date = DateOnly.FromDateTime(now.UtcDateTime);
+            var now = _time.GetUtcNow();
+            var date = ExchangeTradeDate.For(now, calendar);
             var snapshot = await ((ILedgerOpenPositionReportingSnapshotSource)journals).CaptureOpenPositionReportingSnapshotAsync(
                 new LedgerJournalEntryQuery(LedgerBookId: grant.LedgerBookId, OccurredTo: now, EffectiveTo: date), grant.PeriodId, ct).ConfigureAwait(false);
             if (snapshot.Period is not { Status: "Open" } period || period.Version != context.ExpectedPeriodVersion

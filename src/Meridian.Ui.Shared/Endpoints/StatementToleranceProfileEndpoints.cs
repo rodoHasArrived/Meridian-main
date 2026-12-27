@@ -14,7 +14,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// Host-scoped statement reconciliation tolerance profiles. Anyone who can read statement runs can read
 /// profiles, so a run's recorded profile version is explainable. Previewing and changing a profile is
 /// governed host policy: it needs <see cref="UserPermission.ModifyConfig"/>, a reason and an
-/// authenticated actor, and a loosening must be confirmed explicitly.
+/// authenticated actor, and a loosening must be confirmed explicitly. A confirmed loosening waits as a
+/// pending revision until a second person approves it (reconciliation-007).
 /// </summary>
 public static class StatementToleranceProfileEndpoints
 {
@@ -61,7 +62,23 @@ public static class StatementToleranceProfileEndpoints
                 (string profileId, ReviseStatementToleranceProfileRequest request, HttpContext context, CancellationToken ct) =>
                     ChangeAsync(context, jsonOptions, StatusCodes.Status200OK, (store, actor) => store.ReviseAsync(profileId, request, actor, ct)))
             .WithName("ReviseStatementToleranceProfile")
-            .WithDescription("Adds a version to a tolerance profile. Earlier versions, and runs that recorded them, are unchanged.")
+            .WithDescription("Adds a version to a tolerance profile, or holds a loosening for a second person's approval. Earlier versions, and runs that recorded them, are unchanged.")
+            .RequirePermission(UserPermission.ModifyConfig)
+            .Produces<StatementToleranceProfileDto>(200);
+
+        group.MapPost(UiApiRoutes.ReconciliationToleranceProfileApprove,
+                (string profileId, ApproveStatementToleranceRevisionRequest request, HttpContext context, CancellationToken ct) =>
+                    ChangeAsync(context, jsonOptions, StatusCodes.Status200OK, (store, actor) => store.ApproveAsync(profileId, request, actor, ct)))
+            .WithName("ApproveStatementToleranceRevision")
+            .WithDescription("Approves a pending loosening as the next version. Its maker cannot approve it, and it applies only to statement periods ending on or after its effective date.")
+            .RequirePermission(UserPermission.ModifyConfig)
+            .Produces<StatementToleranceProfileDto>(200);
+
+        group.MapPost(UiApiRoutes.ReconciliationToleranceProfileWithdraw,
+                (string profileId, WithdrawStatementToleranceRevisionRequest request, HttpContext context, CancellationToken ct) =>
+                    ChangeAsync(context, jsonOptions, StatusCodes.Status200OK, (store, actor) => store.WithdrawAsync(profileId, request, actor, ct)))
+            .WithName("WithdrawStatementToleranceRevision")
+            .WithDescription("Discards a pending loosening without saving it. A reason is required and audited.")
             .RequirePermission(UserPermission.ModifyConfig)
             .Produces<StatementToleranceProfileDto>(200);
 
@@ -128,7 +145,10 @@ public static class StatementToleranceProfileEndpoints
         var status = failure.Code switch
         {
             "unknown_profile" => StatusCodes.Status404NotFound,
-            "stale_version" or "duplicate_profile" or "unsupported_schema" or "store_unreadable" => StatusCodes.Status409Conflict,
+            "stale_version" or "duplicate_profile" or "unsupported_schema" or "store_unreadable"
+                or "pending_revision_exists" or "stale_pending_revision" => StatusCodes.Status409Conflict,
+            "self_approval" => StatusCodes.Status403Forbidden,
+            "no_pending_revision" => StatusCodes.Status404NotFound,
             _ => StatusCodes.Status400BadRequest
         };
         return Results.Json(new { code = failure.Code, error = failure.Message }, jsonOptions, statusCode: status);

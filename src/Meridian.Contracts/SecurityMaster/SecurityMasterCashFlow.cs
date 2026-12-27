@@ -378,6 +378,13 @@ public sealed record StructuredCashFlowProjectionDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SecurityCashFlowBlockerDto? Blocker { get; init; }
 
+    /// <summary>
+    /// The strip whose single leg the schedule pays; null for a security that receives both. A strip
+    /// schedule is analytical and never posts.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StructuredCreditStripKind? StripKind { get; init; }
+
     /// <summary>Calendar and kernel evidence for a declared projection; absent on legacy projections.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StructuredCashFlowScheduleEvidence? ScheduleEvidence { get; init; }

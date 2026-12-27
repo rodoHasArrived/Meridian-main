@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using System.Threading.RateLimiting;
 using FluentAssertions;
+using Meridian.Application.Composition.Startup;
 using Meridian.Application.Monitoring;
 using Meridian.Application.Pipeline;
 using Meridian.Application.Services;
@@ -13,6 +14,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Coordination;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Lifecycle;
 using Meridian.Contracts.Monitoring;
 using Meridian.Core.Config;
 using Meridian.Core.Performance;
@@ -443,32 +445,40 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
     [Fact]
     public async Task DiagnosticsMetrics_IncludesSanitizedShutdownSequenceStatus()
     {
-        var shutdownDiagnostics = new ShutdownDiagnosticsService();
-        shutdownDiagnostics.RecordStarted(
-            "shutdown-correlation",
-            ShutdownReason.Error,
-            DateTimeOffset.UtcNow.AddSeconds(-2),
-            flushableCount: 1,
-            disposableCount: 1,
-            callbackCount: 1);
-        shutdownDiagnostics.RecordCompleted(new ShutdownResult(
-            Success: true,
-            Reason: ShutdownReason.Error,
-            StartedAt: DateTimeOffset.UtcNow.AddSeconds(-2),
-            CompletedAt: DateTimeOffset.UtcNow,
-            DurationMs: 1250,
-            EventsFlushed: 0,
-            FlushTimeoutOccurred: false,
-            ComponentsDisposed: 1,
-            Warnings:
+        using var lifecycle = ApplicationLifecycleCoordinator.Create(Serilog.Core.Logger.None);
+        var accepted = await lifecycle.RequestShutdownAsync(new LifecycleShutdownRequestDto
+        {
+            Reason = LifecycleShutdownReason.Operator,
+            Detail = "operator note token=detail-secret",
+            RequestedBy = "operator-name"
+        });
+        var requestedAt = lifecycle.ActiveShutdownOperation!.RequestedAtUtc;
+        lifecycle.CompleteShutdown(new LifecycleShutdownReceiptDto
+        {
+            SessionId = lifecycle.Snapshot.SessionId,
+            OperationId = accepted.OperationId,
+            Reason = LifecycleShutdownReason.Operator,
+            Outcome = LifecycleShutdownOutcome.SucceededWithWarnings,
+            StartedAtUtc = requestedAt,
+            CompletedAtUtc = requestedAt.AddMilliseconds(1250),
+            ForcedTermination = false,
+            Participants =
             [
-                "Flush error for JsonlWriter: token=shutdown-secret accountNumber=ACCT-987654"
-            ],
-            CorrelationId: "shutdown-correlation"));
+                new LifecycleShutdownParticipantReceiptDto
+                {
+                    ParticipantId = "jsonl-writer",
+                    Stage = LifecycleShutdownStage.Flushing,
+                    Outcome = LifecycleShutdownOutcome.Failed,
+                    Critical = false,
+                    DurationMilliseconds = 10,
+                    Message = "token=shutdown-secret accountNumber=ACCT-987654"
+                }
+            ]
+        });
 
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(shutdownDiagnostics);
+            services.AddSingleton<IRuntimeLifecycleControlPlane>(lifecycle);
         });
 
         var response = await app.GetTestClient().GetAsync(UiApiRoutes.DiagnosticsMetrics);
@@ -476,7 +486,9 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var payload = await response.Content.ReadAsStringAsync();
         payload.Should().Contain("runtime.shutdown.sequence");
-        payload.Should().Contain("shutdown-correlation");
+        payload.Should().Contain(accepted.OperationId);
+        payload.Should().NotContain("detail-secret");
+        payload.Should().NotContain("operator-name");
         payload.Should().Contain("[REDACTED]");
         payload.Should().NotContain("shutdown-secret");
         payload.Should().NotContain("ACCT-987654");
@@ -485,6 +497,7 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
         var shutdown = document.RootElement.GetProperty("shutdown");
         shutdown.GetProperty("available").GetBoolean().Should().BeTrue();
         shutdown.GetProperty("status").GetString().Should().Be("Completed");
+        shutdown.GetProperty("durationMs").GetDouble().Should().Be(1250);
         shutdown.GetProperty("incompleteFlushCount").GetInt32().Should().Be(1);
         shutdown.GetProperty("warningCount").GetInt32().Should().Be(1);
     }

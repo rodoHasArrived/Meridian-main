@@ -51,6 +51,9 @@ prove a symbol is entitled or that a request returns data, and order routing and
 are reported by the execution order terms and multi-asset coverage reads instead. An unknown
 `instrumentType` returns 400 with the known types.
 
+Each instrument type also carries `backtesting`: which kinds of backtest can price it. That does not
+depend on a provider. See [Which instruments can be backtested](backtest-preflight-and-stage-telemetry.md#which-instruments-can-be-backtested).
+
 Interactive Brokers backfill requires the vendor API build. Nasdaq Data Link supports limited
 anonymous backfill, and Robinhood symbol search can use its public endpoint when enabled.
 

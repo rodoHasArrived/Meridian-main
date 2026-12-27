@@ -17,7 +17,7 @@
       ]
     },
     {
-      "memo": "Performance fee accrual for golden-fund period 00000000-0000-4000-8000-000020260001 (200000.00 on 1000000.00 above high-water mark); net asset value before fee 11000000.00 at 2026-01-31, high-water mark 10000000.00, hurdle 0.00, rate 0.2, already accrued 0.00",
+      "memo": "Performance fee accrual for golden-fund period 00000000-0000-4000-8000-000020260001 (200000.00 on 1000000.00 above high-water mark); net asset value before fee 11000000.00 at 2026-01-31 (net assets 10000000.00 at the mark plus performance 1000000.00; capital movement 0.00 excluded), high-water mark 10000000.00 at 2025-12-31 from the schedule terms, hurdle 0.00, rate 0.2, already accrued 0.00",
       "status": "Draft",
       "lines": [
         {
@@ -67,7 +67,7 @@
       ]
     },
     {
-      "memo": "Performance fee accrual reversal for golden-fund period 00000000-0000-4000-8000-000020260002 (2997.26: cumulative 197002.74 less 200000.00 already accrued); net asset value before fee 10985013.70 at 2026-02-28, high-water mark 10000000.00, hurdle 0.00, rate 0.2, already accrued 200000.00",
+      "memo": "Performance fee accrual reversal for golden-fund period 00000000-0000-4000-8000-000020260002 (2997.26: cumulative 197002.74 less 200000.00 already accrued); net asset value before fee 10985013.70 at 2026-02-28 (net assets 10000000.00 at the mark plus performance 985013.70; capital movement 0.00 excluded), high-water mark 10000000.00 at 2025-12-31 from the schedule terms, hurdle 0.00, rate 0.2, already accrued 200000.00",
       "status": "Draft",
       "lines": [
         {

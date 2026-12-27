@@ -195,9 +195,11 @@ and what the retained audit trail recorded. They use the same session client, cr
 | Why one workstation page is empty, refusing or limited on this host | `get_page_readiness` | `page` |
 | Which workstation feature switches are on, which surfaces honour each one, the desktop pages each hides and the setup readiness it depends on (a switch no surface reads changes nothing when off) | `get_feature_capabilities` | none |
 | Which reconciliation breaks are open, for whom, how large | `list_reconciliation_breaks` | none (`status`, `fundAccountId`, `ledgerBookId`, `team`, `assignee`, `counterparty` optional) |
-| One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` |
+| One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` (an identifier from the list or inbox; `taxonomy` is refused) |
 | Who assigned, reviewed, resolved or reopened a break, and why | `get_reconciliation_break_history` | `breakId` |
 | Why a fund account cannot close yet | `get_close_readiness` | `accountId` |
+| What the operator is investigating, and the pages gathered for each question (personal working state, never a record) | `list_investigations` | none |
+| Whether the record behind each page of an investigation changed since the page was added | `get_investigation_changes` | `investigationId` (from `list_investigations`) |
 | Which security a ticker, name or identifier refers to | `search_security_master` | `query` (`take`, `activeOnly` optional) |
 | A security's classification and economic definition in force | `get_security_master_record` | `securityId` |
 | Whether a security's terms changed, when and by whom | `get_security_master_history` | `securityId` (`take` optional) |
@@ -215,7 +217,8 @@ same rules below.
 | Which execution gateway is selected and whether the broker is actually connected, not just configured | `get_execution_gateway_health` | none |
 | Which provider family implements streaming, history, search, corporate actions, options or brokerage for an instrument type (implementation support, not configuration or entitlement) | `get_provider_capability_matrix` | none (needs ManageProviders) |
 | Whether streaming, backfill, symbol search, corporate actions or an options chain for an instrument type works in this installation now (Available, Impaired, NotConfigured, Unsupported), which providers implement it and the next step for the closest one; flags workflows served only by synthetic data | `get_instrument_capability_availability` | none (`instrumentType` optional) |
-| Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId`, `entity`, `assetClass` optional) |
+| Whether a symbol or asset class can be backtested, by a coded strategy, a Strategy Builder definition or canonical corporate-action replay, and what limits the result | `get_backtest_support` | none (`symbols` optional) |
+| Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId` as a GUID, `entity`, `assetClass` optional) |
 
 #### Portfolio tool routing
 
@@ -265,7 +268,7 @@ company boundary, and check that every allowlisted route is a mapped GET endpoin
 
 | Tool | Answers |
 |---|---|
-| `route_task` | Best subsystem and task route for a task (optionally with the files it will touch): start projects, docs to read first, recommended skill and agent |
+| `route_task` | Best subsystem and task route for a task (optionally with the files it will touch): start projects, start paths and symbols, docs to read first, recommended skill and agent. It names a subsystem with no route when the task has no keyword or file of any one route |
 | `find_subsystem` | Subsystems whose keywords match a topic, with their projects and key contracts |
 | `find_entrypoints` | Curated entrypoints, contracts, related docs and catalogued symbols of one project |
 | `find_related_projects` | A project's references and its consumers from the dependency graph — check consumers before changing a shared contract |
@@ -300,6 +303,7 @@ operations reads.
 | Everything a reviewer reads before acting on a run | `get_strategy_run_review_packet` | `runId` (`fundAccountId` optional) |
 | Who reviewed this paper or live run, what they concluded, and whether that review still describes the run | `get_strategy_run_reviews` | `runId` (`maxAgeDays` optional) |
 | Which deployed runs need a reviewer now, and why | `get_strategy_run_review_queue` | none (`maxAgeDays`, `limit` optional) |
+| What a paper or live run has done so far, whether it is still running, and whether it is outside its research or past its loss tolerance | `get_strategy_run_monitoring` | `runId` (`asOf` optional) |
 | Which deployment configuration a paper or live run was approved under, and which drafts were written from a run | `get_strategy_run_deployment_drafts` | `runId` |
 | Whether a deployment draft can be cited by a promotion: its findings, capital beside the source run, and requested parameters | `get_strategy_deployment_draft` | `draftId` |
 

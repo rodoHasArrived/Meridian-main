@@ -998,6 +998,8 @@ export interface LedgerTrialBalanceLine {
   balanceProofSubjectId?: string | null;
   balanceProofScope?: import("./ledger-amount-proof").LedgerAmountScope | null;
   balanceProofCurrency?: string | null;
+  /** Server-issued Number Passport handle for the net balance; absent when the row is not bound to one population. */
+  balanceAmountPassport?: import("./amount-passport").AmountPassportReference | null;
   journalEntryIds?: string[];
   ledgerEntryIds?: string[];
   entryCount: number;
@@ -1077,6 +1079,8 @@ export interface LedgerPeriodTrialBalanceLine {
   balanceProofSubjectId?: string | null;
   balanceProofScope?: import("./ledger-amount-proof").LedgerAmountScope | null;
   balanceProofCurrency?: string | null;
+  /** Server-issued Number Passport handle for the net balance; absent when the row is not bound to one population. */
+  balanceAmountPassport?: import("./amount-passport").AmountPassportReference | null;
   journalEntryIds?: string[];
   ledgerEntryIds?: string[];
   accountName: string;
@@ -1479,6 +1483,8 @@ export interface StrategyRunSummary {
   lastUpdatedAt: string;
   auditReference: string | null;
   parameters?: Record<string, string> | null;
+  reproducibility?: import("./workstation-1").StrategyRunReproducibility | null;
+  datasetIdentity?: string | null;
 }
 
 export interface StrategySweepResultGroup {
@@ -1573,6 +1579,8 @@ export interface StrategyRunExecutionAssumptions {
   commissionScheduleId?: string | null;
   commissionScheduleVersion?: string | null;
   slippageBasisPoints: number;
+  /** How strongly bar fills scale slippage with the range of each bar; zero charges the stated figure. */
+  slippageVolatilityMultiplier?: number | null;
   maxParticipationRate: number;
   marketImpactCoefficient: number;
   adjustForCorporateActions: boolean;
@@ -1642,6 +1650,7 @@ export interface StrategyRunCashFlowDigest {
 }
 
 export interface ReconciliationRunSummary {
+  hasExplicitCheckScopes?: boolean;
   reconciliationRunId: string;
   runId: string;
   bankEntityId?: string | null;

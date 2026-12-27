@@ -126,6 +126,8 @@ configuration, not connectivity, entitlement, or production readiness.
 tenant-scoped routing, trust and selection use it so family-wide telemetry shared with other owners
 cannot rank a tenant's connection. Its default delegates to `GetHealthAsync`, so sources that fall back
 to provider-family telemetry must override it.
+`GetAccountHealthAsync` narrows that to one external account, for a binding that names one; its default
+reports the whole connection.
 `ICapabilityRouter.RouteForTenantAsync` routes using only the authorized tenant's retained connections;
 tenant-bound consumers call it instead of `RouteAsync`. Its default refuses with `NotSupportedException`
 rather than falling back to unscoped routing.

@@ -68,6 +68,17 @@ public interface IStrategyRepository
         return null;
     }
 
+    /// <summary>
+    /// Says whether <paramref name="run"/> was ever active. The default reads only the snapshot,
+    /// which a deferral can leave inconclusive; <see cref="Storage.StrategyRunStore"/> reads every
+    /// lifecycle event it retained for the run.
+    /// </summary>
+    Task<StrategyRunActivationHistory> GetActivationHistoryAsync(StrategyRunEntry run, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return Task.FromResult(run.ReadActivationHistory());
+    }
+
     /// <summary>Returns the runs matching the supplied run IDs.</summary>
     async Task<IReadOnlyList<StrategyRunEntry>> GetRunsByIdsAsync(IReadOnlyCollection<string> runIds, CancellationToken ct = default)
     {
@@ -160,7 +171,7 @@ public interface IStrategyRepository
     /// </remarks>
     async Task<IReadOnlyList<StrategyRunEntry>> QueryVisibleRunsAsync(
         StrategyRunRepositoryQuery query,
-        StrategyRunRepositoryScope? scope,
+        StrategyRunReadScope? scope,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -178,16 +189,6 @@ public interface IStrategyRepository
     }
 }
 
-/// <summary>
-/// Trusted tenant and company boundary for repository-owned strategy-run visibility filtering.
-/// </summary>
-/// <remarks>
-/// A non-null instance means the caller is operating in a scoped workstation context even when
-/// one of the identifiers is missing. Missing identifiers fail closed for retained scoped runs
-/// while legacy runs that declared neither identifier remain visible for compatibility.
-/// </remarks>
-public sealed record StrategyRunRepositoryScope(string? TenantId, string? CompanyId);
-
 internal readonly record struct StrategyRunRepositoryScopeKey(string TenantId, string CompanyId);
 
 internal static class StrategyRunRepositoryVisibility
@@ -199,7 +200,7 @@ internal static class StrategyRunRepositoryVisibility
 
     internal static bool IsVisible(
         StrategyRunEntry run,
-        StrategyRunRepositoryScope? scope)
+        StrategyRunReadScope? scope)
     {
         ArgumentNullException.ThrowIfNull(run);
 
@@ -212,6 +213,23 @@ internal static class StrategyRunRepositoryVisibility
             TryGetRetainedScope(run, out var retainedScope) &&
             TryCreateScopeKey(scope, out var requestedScope) &&
             retainedScope == requestedScope;
+    }
+
+    /// <summary>
+    /// Reads one run and returns it only when <paramref name="scope"/> may see it. A missing run
+    /// and a run outside the scope both yield <see langword="null"/>, so a caller cannot tell a
+    /// foreign run from one that does not exist.
+    /// </summary>
+    internal static async Task<StrategyRunEntry?> GetVisibleRunAsync(
+        this IStrategyRepository repository,
+        string runId,
+        StrategyRunReadScope? scope,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+
+        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
+        return run is not null && IsVisible(run, scope) ? run : null;
     }
 
     internal static bool IsLegacyUnscopedVisible(StrategyRunEntry run)
@@ -263,7 +281,7 @@ internal static class StrategyRunRepositoryVisibility
     }
 
     internal static bool TryCreateScopeKey(
-        StrategyRunRepositoryScope scope,
+        StrategyRunReadScope scope,
         out StrategyRunRepositoryScopeKey key)
     {
         ArgumentNullException.ThrowIfNull(scope);

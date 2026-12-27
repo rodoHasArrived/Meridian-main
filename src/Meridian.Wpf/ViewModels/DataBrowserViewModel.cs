@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.Input;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -644,9 +645,9 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
 /// </summary>
 public sealed class DataBrowserRecord
 {
-    private static readonly SolidColorBrush TradeBrush = new(Color.FromRgb(0x4E, 0xC9, 0xB0)); // teal
-    private static readonly SolidColorBrush QuoteBrush = new(Color.FromRgb(0x56, 0x9C, 0xD6)); // blue
-    private static readonly SolidColorBrush DepthBrush = new(Color.FromRgb(0xDC, 0xDC, 0xAA)); // gold
+    private static readonly SolidColorBrush TradeBrush = BrushRegistry.Success;
+    private static readonly SolidColorBrush QuoteBrush = BrushRegistry.Info;
+    private static readonly SolidColorBrush DepthBrush = BrushRegistry.ChartTertiary;
 
     public DateTime Timestamp { get; init; }
 

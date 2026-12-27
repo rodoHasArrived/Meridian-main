@@ -46,6 +46,15 @@ erDiagram
         text previous_hash
         jsonb payload
     }
+    fund_structure_entity_master_link_proposal {
+        text tenant_id PK
+        uuid proposal_id PK
+        bigint version PK
+        uuid entity_id FK
+        text status
+        jsonb payload
+        timestamp_with_time_zone recorded_at
+    }
     fund_structure_fund {
         uuid fund_id PK
         uuid business_id
@@ -194,6 +203,14 @@ erDiagram
         timestamp_with_time_zone updated_at
         text tenant_id
     }
+    fund_structure_legal_entity_master_link {
+        text tenant_id PK
+        uuid entity_id PK,FK
+        bigint version PK
+        uuid master_entity_id
+        jsonb payload
+        timestamp_with_time_zone recorded_at
+    }
     fund_structure_organization {
         uuid organization_id PK
         text code
@@ -258,3 +275,5 @@ erDiagram
     fund_structure_intercompany_agreement_snapshot ||--o{ fund_structure_intercompany_agreement : "intercompany_agreement_snapshot_pointer"
     fund_structure_legal_entity ||--o{ fund_structure_entity_lifecycle_legacy_baseline : "entity_lifecycle_legacy_baseline_entity_id_fkey"
     fund_structure_legal_entity ||--o{ fund_structure_entity_lifecycle_revision : "entity_lifecycle_revision_entity_id_fkey"
+    fund_structure_legal_entity ||--o{ fund_structure_entity_master_link_proposal : "entity_master_link_proposal_entity_id_fkey"
+    fund_structure_legal_entity ||--o{ fund_structure_legal_entity_master_link : "legal_entity_master_link_entity_id_fkey"

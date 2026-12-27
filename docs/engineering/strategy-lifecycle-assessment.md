@@ -15,13 +15,13 @@ The canonical strategy artifact binds the authoring route, source revision, effe
 | 5. Assess robustness | Windows, parameters, retained runs → walk-forward evidence and comparison rows | Walk-forward service and promotion tests exist. Mixed engines and source hashes require disclosure. A different return does not identify its cause. |
 | 6. Assess portfolio feasibility | Budget, holdings, account constraints and working orders → feasible proposal | OMS admission and readiness checks cover execution constraints. Retained runs can be read as one portfolio over the dates they share, with the cash they drew on the same dates set against a shared amount (see [Reading retained runs as one portfolio](#reading-retained-runs-as-one-portfolio)). Sleeve targets can be netted into proposed trades for the account they share and checked against settled cash (see [Planning a rebalance across sleeves](#planning-a-rebalance-across-sleeves)). Both are stateless: neither reserves anything, and order admission reads neither. |
 | 7. Qualify revision | Exact source run, artifact and keyed research evidence → review checklist | Promotion service and checklist implemented. Covered Call exit criteria bind evidence to the source run. Incomplete evidence requires review. |
-| 8. Prepare execution | Artifact, account, risk policy, feed and readiness evidence → scoped candidate | Trading readiness and Designer paper lane implemented for bounded combinations. A proposed deployment of one retained run can be saved as a draft, read against that run and cited by the promotion approval (see [Drafting a deployment](#drafting-a-deployment)). The draft's capital, feed and schedule are a record for the approver and are not enforced. Full broker capability portability is unverified. |
+| 8. Prepare execution | Artifact, account, risk policy, feed and readiness evidence → scoped candidate | Trading readiness and Designer paper lane implemented for bounded combinations. A proposed deployment of one retained run can be saved as a draft, read against that run and cited by the promotion approval (see [Drafting a deployment](#drafting-a-deployment)). The draft's capital, feed and schedule are a record for the approver and are not enforced. Its loss tolerance is read against the deployed run while it runs, and the draft chooses whether a passed tolerance only warns or pauses the run. Full broker capability portability is unverified. |
 | 9. Authorize | Scoped promotion request, operator, checks and audit → durable approval or rejection | Governed promotion endpoint and retained target run. Research review alone gives no execution permission. A live approval that cites a retained review of its paper run has that citation verified, and a latest review that concludes against the paper run holds the live promotion back. |
 | 10. Deploy | Approved target and operational prerequisites → registered run and verified start outcome | Lifecycle manager records requested and observed outcomes. Recovery can require a new attempt. Live-support claims require separate evidence. |
 | 11. Generate signal | Bound strategy and observed inputs → evaluation decision | Designer paper execution has a bounded support envelope. Universal replay of every indicator and schedule tick was unverified. |
 | 12. Validate order intent | Proposed action, account, instrument and risk state → admission decision | OrderAdmissionPolicy and admission tests implemented. An admitted proposal still needs dispatch and broker confirmation. |
 | 13. Execute and reconcile | Account-bound order, external acknowledgments and fills → OMS status, durable fill posting and reconciliation exceptions | BrokerageExecutionReconciliationService and LedgerPostingConsumer implement distinct steps. An unknown broker outcome remains unresolved. |
-| 14. Monitor | Scoped run ID, continuity, fills, attribution and optional brokerage sync → packet and work items | StrategyRunReviewPacketService aggregates authoritative sources. Its baseline success fallback can report evidence available without checking every optional component. A reviewer's reading of a paper or live run beside its research can be retained and is checked for currency on every read (see [Reviewing a deployed run](#reviewing-a-deployed-run)). The runs that need a reviewer are listed across strategies, most pressing first, and reach the operator inbox and each run's packet (see [Finding the runs that need a reviewer](#finding-the-runs-that-need-a-reviewer)). |
+| 14. Monitor | Scoped run ID, continuity, fills, attribution and optional brokerage sync → packet and work items | StrategyRunReviewPacketService aggregates authoritative sources. Its baseline success fallback can report evidence available without checking every optional component. A reviewer's reading of a paper or live run beside its research can be retained and is checked for currency on every read (see [Reviewing a deployed run](#reviewing-a-deployed-run)). The runs that need a reviewer are listed across strategies, most pressing first, and reach the operator inbox and each run's packet (see [Finding the runs that need a reviewer](#finding-the-runs-that-need-a-reviewer)). A run is also read while it runs: what it has done at each day close beside its research and its approved loss tolerance, and whether the engine is running it (see [Monitoring a run while it runs](#monitoring-a-run-while-it-runs)). |
 | 15. Evaluate performance | Run metrics, symbol attribution, position, ledger coverage and two chosen runs → financial comparison | StrategyRunReadService and StrategyRunComparisonService feed workstation APIs. Baseline diff substitutes zero for missing return and P&L. Run attribution uses retained metrics. Reconciled performance needs ledger evidence. A paper or live run can be read beside its parent backtest per weekday (see [Comparing a deployed run with its research](#comparing-a-deployed-run-with-its-research)); that comparison uses retained figures and is not reconciled performance. |
 | 16. Adapt | Changed rules, parameters or universe → new artifact ID and candidate evaluation | Artifact diff and authorization tests exist. A reviewer can list which retained evidence and approvals name the earlier version and which the revision does not have (see [What a revised version must earn again](#what-a-revised-version-must-earn-again)). The same reading lists the latest run review per version, so a review of the earlier version is shown as something the revision does not have. Reassessment ownership, economic-thesis revision, controlled handover and schedule-sensitive replacement need further validation. |
 | 17. Suspend or retire | Explicit operator request and current run → pause, stop, reconciliation or recovery outcome | Lifecycle endpoints and recovery tests cover retained terminal facts, retry and new attempts. A terminal run alone does not establish canceled orders, closed positions or retired strategy definitions. Before sending pause or stop, the operator can read what the command leaves in place (see [Previewing a pause or stop](#previewing-a-pause-or-stop)). The reading includes the run's orders held for risk approval, which never reach the order book. Cancelling the remaining orders, closing positions and revoking authorization remain separate commands. |
@@ -224,6 +224,7 @@ The Strategy Builder combination study re-runs builder definitions over one wind
 | Shared window | Latest first date to earliest last date of the runs' retained daily values. A run with no value on a date in the window carries its previous one; carried dates are counted per run | Fewer than two shared dates: status `no-common-window` |
 | Combined value, return and largest fall | Sum of the runs' values per date, measured from the first shared date | A run retained totals only: status `result-unavailable`, naming the run |
 | Sum of each run's largest fall | Each run's own largest fall inside the window, added. The combined fall cannot exceed it | — |
+| Without each run | The other runs added over the same dates: gain or loss, largest fall, most cash drawn together and dates over the shared cash. Amounts only, because a percentage would depend on whether the capital of the run left out is kept as cash | Nothing was combined; cash as for "Cash drawn together" |
 | Correlation per pair | Pearson correlation of returns between successive dates on which both runs have their own value. Below 20 such returns it is shown as `small-sample` | Fewer than two shared returns, or a run that did not vary |
 | Share of risk | Each run's share of the variance of the combined daily return; the shares add up to one | Fewer than three dates, or a combined value that is not positive or does not vary |
 | Cash drawn together | Per date, each run's starting capital less its retained cash balance, added. With a shared cash amount: the dates on which the total exceeded it, the first such date and the largest shortfall | A run whose value comes from a separately modelled option layer (Covered Call): its cash covers the underlying account only |
@@ -234,6 +235,7 @@ A run can be given a capital amount in place of the capital it ran with. Its val
 Limits a reader should keep in mind:
 
 - The runs are added as they were retained. In one account their orders in the same symbol would have interacted, and risk limits and available cash would have applied to the total.
+- The result without a run is what the other runs retained. They are not given its capital, and orders or limits it affected in a shared account are not replayed. The broker-account [decision study](../reference/decision-studies.md) asks the forward question instead: what closing one run's current positions would change under a stated price move.
 - Cash drawn rises with purchases, realised losses and borrowing, and falls with sales and realised gains. It is not buying power, margin requirement or a reservation. A date over the shared amount means the runs could not all have traded as retained on that date.
 - Runs that report different currencies are not added and nothing is converted: status `mixed-currency`. When a run retained no currency the amounts are added as retained and the response says so.
 - Mixing a backtest with a paper or live run is allowed and disclosed. A backtest's values are simulated fills.
@@ -245,7 +247,7 @@ Limits a reader should keep in mind:
 
 ## Stating a thesis and reading it on its candidates
 
-Reviewed source baseline `47605037`. A thesis records why a strategy is being researched and what would count against it, before or beside the runs that test it. It is a research record. Promotion, live authorization and order admission do not read it, and recording or concluding one approves nothing.
+Reviewed source baseline `47605037`. A thesis records why a strategy is being researched and what would count against it, before or beside the runs that test it. It is a research record. Promotion reads only whether the version was [retired](#retiring-a-strategy-version), live authorization and order admission do not read it, and recording or concluding one approves nothing.
 
 Before this, the run library held results with no retained reason for them. A reviewer comparing two variants had to know from memory that they tested the same idea, and nothing recorded how many variants had been tried. The Strategy Builder keeps a thesis on one saved definition (see [Strategy builder research evidence](strategy-builder-research-evidence.md)); registered and Designer strategies had none, and no record spanned several versions.
 
@@ -256,6 +258,7 @@ Before this, the run library held results with no retained reason for them. A re
 | `POST …/{thesisId}/revisions` | Add a wording. Needs the current revision number and a reason. Earlier wordings are kept. |
 | `POST …/{thesisId}/candidates`, `POST …/{thesisId}/candidate-withdrawals` | Link a strategy version by naming the backtest that is its research; withdraw a candidate with a reason. |
 | `POST …/{thesisId}/conclusions` | Record a conclusion on the reading the caller saw. |
+| `POST …/{thesisId}/retirements` | Retire a candidate's strategy version with what was learned. |
 | `GET /api/workstation/runs/{runId}/theses` | The theses a run's strategy version was researched under. |
 
 Reads need `ViewStrategies` or `ManageStrategies`; writes need `ManageStrategies` and name the signed-in caller. A thesis is visible only in the tenant and company that recorded it, and reads only runs visible there. The browser Strategy screen shows the panel on a selected run: the rationale, each criterion read per candidate, the trial counts and the conclusion. From a backtest it can state a thesis, link the backtest to a thesis of the same strategy, and record a conclusion. Revising and withdrawing are API-only.
@@ -292,6 +295,20 @@ Limits a reader should keep in mind:
 - Thresholds are absolute. There is no benchmark-relative or cost-adjusted criterion, and the benchmark field is text.
 - The conclusion identifier and the fingerprint are unkeyed hashes. They detect change and damage, not a deliberate rewrite of the file.
 - Storage is the append-only file `strategies/theses/theses.jsonl` under the data root. There is no migration; an older binary ignores the file.
+
+### Retiring a strategy version
+
+A retirement keeps the thesis conclusion, the latest paper or live run read beside its backtest, and what was learned. It is refused unless:
+
+- the thesis has a conclusion on its current figures;
+- no paper or live run of the version is executing. A run whose restart was deferred cannot be stopped, so the caller must confirm (`endIdleRuns`) that it is ended as cancelled. It then does not start again. It stays ended if saving the retirement fails, and the caller can retry;
+- no order of the version is open or held for risk approval;
+- any live authorization is revoked or expired;
+- each run is flat by its own fills. When a run's record shows a position, or is incomplete, the caller must state what became of it. The note is kept beside the reading. Without it, a position closed at the broker would block retirement for good, because the run never sees that trade. A fill made while the host was down counts as incomplete when the order history shows it and the run's record does not.
+
+Orders, runs, authorizations and stored thesis records that cannot be read count against retiring, and no note overrides them. A version is retired once. The record closes no position and revokes nothing.
+
+A retired version cannot be promoted, to paper or live, in the browser or on the desktop. Evaluating, previewing and approving all refuse it; a new version of the strategy is promoted instead. If the retirement records cannot be opened, every promotion is refused. A single damaged record refuses only the version it names, so one bad line does not stop all promotions; a record too damaged to name its version is not caught.
 
 ## Planning a rebalance across sleeves
 
@@ -404,8 +421,10 @@ A retained review could be read only by opening the run it belonged to. Nothing 
 | `awaiting-review` | The run has a recorded end and no review | None. An unreviewed run is not held |
 | `review-stale` | The latest review is older than `maxAgeDays` | None. Without `maxAgeDays` no review is stale |
 | `observing` | The latest review asked for more observation and still describes the run | None |
+| `running-attention` | The run is open and its monitoring reading has a finding that asks for attention and that no later review has answered | None. A passed loss tolerance has urgency `act`; the finding says whether the run was paused, which happens only when its draft asks for it |
+| `running-review-due` | With `maxAgeDays`, the run has been open longer than that and has no review | None |
 
-A run with a supporting review that still describes it is counted as `reviewedCurrent` and not listed. An unreviewed run with no recorded end is counted as `notEnded` and not listed, because a running run retains no result to compare. A running run that already has a review is read like any other. The counts add up to the deployed runs read.
+A run with a supporting review that still describes it is counted as `reviewedCurrent` and not listed. A run with no recorded end is listed only for what its monitoring reading shows or, under an age limit, for having no review (the two `running-` states below); otherwise, unreviewed, it is counted as `notEnded`. A running run that already has a review is otherwise read like any other. The counts add up to the deployed runs read.
 
 Three rules keep the list short enough to act on:
 
@@ -413,7 +432,7 @@ Three rules keep the list short enough to act on:
 - **A promoted run is never folded.** An unreviewed paper run that a live run descends from is listed whatever came after it, ahead of other unreviewed runs, with the live run named.
 - **What happened after an adverse review.** The item reports the latest backtest and the latest paper or live run of the strategy started after the review, and whether that backtest retained a different strategy version (`followUp`: `none`, `research-since`, `deployed-since`). With nothing started the urgency is `act`; otherwise `information`, unless a live run descends from the reviewed run, which keeps the item at `act` and names the live run. A later run does not answer the review: the reviewed run stays held until a later review of it supports it, and the later run is reviewed on its own figures.
 
-Order: an adverse review with nothing started since, a superseded review, an unreviewed run with a live descendant, an unreviewed run, a stale review, an adverse review with something started since, a request for more observation; then the most recently ended first. Urgency orders a reviewer's attention. It is not a measure of risk or loss, and a run that is not listed has not been found sound.
+Order: a running run past its loss tolerance, an adverse review with nothing started since, another running run that needs attention or a superseded review, an unreviewed run with a live descendant, an unreviewed run, a stale review, an adverse review with something started since, a request for more observation; then the most recently ended first. Urgency orders a reviewer's attention. It is not a measure of risk or loss, and a run that is not listed has not been found sound.
 
 When the review store holds a record that no longer matches its identifier, or a line that cannot be read, `storeUnreadableReason` says so. The promotion gate holds every live promotion in that state, so every paper item reads `holdsLivePromotion: true`, and a run's review packet carries the same critical item even when the run has no item of its own. The queue still lists what the readable records show.
 
@@ -453,7 +472,7 @@ A deployment draft is a named, append-only record written for one retained run: 
 
 | Route | Effect |
 |---|---|
-| `POST /api/workstation/deployment-drafts` | Save a draft for a run: name, planned capital, optional currency, loss tolerance, fund account, feed, schedule, parameter changes and notes. |
+| `POST /api/workstation/deployment-drafts` | Save a draft for a run: name, planned capital, optional currency, loss tolerance, what happens when it is passed (`lossToleranceAction`: `warn` or `pause`), fund account, feed, schedule, parameter changes and notes. |
 | `GET /api/workstation/deployment-drafts`, `GET …/{draftId}` | List drafts; read one against its source run as retained now. |
 | `POST …/{draftId}/revisions` | Add a wording. Needs the revision the caller read and a reason. Earlier wordings are kept. The new wording is bound to the source run as it is retained at that moment. |
 | `POST …/{draftId}/withdrawals` | Withdraw the draft with a reason. Its wordings stay. |
@@ -475,6 +494,7 @@ Each wording retains the source run's strategy version, input hash and a digest 
 | `store-damaged` | blocking | A stored draft record cannot be read. It might be a later wording or a withdrawal |
 | `capital-above-source`, `capital-source-unavailable` | review | Planned capital is larger than the run's starting capital, or the run retained none |
 | `drawdown-unavailable` | review | A tolerance is stated and the run retained no measured drawdown (an imported summary, or an account-bound paper session whose figures describe the whole account) |
+| `pause-cannot-act` | review | The draft asks for a pause at the loss tolerance and the paper run would be bound to a fund account, so its own fall could not be measured |
 | `competing-drafts` | review | Other open drafts for the same fund account and target; their planned capital is summed as written |
 | `no-strategy-version` | review | The source run retained no strategy version |
 | `gate-refuses` | review | The promotion gate does not accept the source run now. The gate, not the draft, decides |
@@ -515,13 +535,105 @@ Worked fixture (`StrategyDeploymentDraftTests`): the source backtest started wit
 ### Limits
 
 - A draft is not a deployment configuration the engine runs. Capital, feed and schedule are read by people. Binding a sleeve budget to order admission needs settlement, currency and concurrency rules first (see the remaining priorities).
-- The loss tolerance is checked against one retained drawdown of one run. It is not monitored after deployment and stops nothing.
+- Before approval the loss tolerance is checked against one retained drawdown of one run. After deployment it is read against the run's own falls (see [Monitoring a run while it runs](#monitoring-a-run-while-it-runs)). It is not an order limit; see [Choosing what a passed loss tolerance does](#choosing-what-a-passed-loss-tolerance-does).
 - Planned capital of competing drafts is summed without currency conversion and is not compared with any account balance.
 - The gate reading is the gate's evaluation at read time, without the evidence an approval would supply. The approval evaluates everything again.
 - A source run that retained no strategy version is bound by parameters and input hash only.
 - The store is read whole on every request, under a lock file, like the review and thesis stores.
 - The desktop registers the draft store so its promotion gate can verify a citation; it has no page to write or read a draft.
-- The browser's promotion gate does not offer the citation as a field of its own. The operator copies the reference into the approval's evidence references.
+- The browser's promotion gate lists the open drafts of the evaluated run and cites or removes one in the approval's evidence references. The desktop gate has no such list; the reference is copied there.
+
+## Monitoring a run while it runs
+
+Reviewed source baseline `b714d650`. Evidence is synthetic: fixture runs, a temporary observation store, a scripted price feed, substituted order responses, no brokerage connection and no order.
+
+A paper or live run kept its fills, equity and drawdown in memory and retained them when it ended. Until then the comparison with research answered "has not retained a result yet", the review queue counted the run and did not list it, and the loss tolerance its approver had read was never set beside what the run was losing. A run whose feed had stopped, whose orders were all refused, or that the engine had declined to start, looked like any other open run.
+
+The live session now retains an **observation** when an activation begins, at each day close and when the activation ends, in `strategies/run-observations` (one file per run). `StrategyRunMonitoringService` (`src/Meridian.Strategies/Services/StrategyRunMonitoringService.cs`) derives a reading from them on each request.
+
+`GET /api/workstation/runs/{runId}/monitoring[?asOf=]` needs `ViewStrategies` or `ManageStrategies` and a run visible in the caller's tenant and company. A backtest or an unknown run is 404. With `asOf` it reads the observations retained by then, so what a reviewer could have seen on a past date can be read again; what the engine was doing then is not retained and reads `unknown`. The run record keeps only its latest state, so a silence finding for a past moment says when a pause at that time cannot be ruled out.
+
+| Finding | Severity | When |
+|---|---|---|
+| `loss-tolerance-exceeded` | act | The largest measured fall is above the loss tolerance of the draft revision the run's promotion cited. Equal is not above |
+| `outside-research/{measure}` | review | A measure is outside its range from the parent backtest, by the same measures, ranges and minimum samples as the [comparison of an ended run](#comparing-a-deployed-run-with-its-research) |
+| `pause-cannot-act` | review | The draft asks for a pause at the loss tolerance and the run's fall, or a fall beyond the one it was already paused for, cannot be measured, so the pause would not happen |
+| `approval-unreadable` | review | A promotion created the run, and its decision or the draft wording it cited can no longer be read. No tolerance is applied |
+| `orders-all-refused` | review | The current activation placed orders, none filled, and every one was refused |
+| `not-loaded` | review | The run is open and this host's engine is not running it, with the reason when the engine declined to start it |
+| `no-recent-activity` | review | Two whole weekdays have passed since the last sign of an unpaused run |
+| `observations-unreadable` | review | A stored observation cannot be read |
+| `no-observations`, `no-research`, `tolerance-not-stated`, `tolerance-unmeasured`, `capital-differs`, `restarted` | information | Stated for the reader |
+
+### What is measured
+
+- Counts and traded amounts are added across activations. A rate divides by the weekdays on which an activation was open, so days the host was down do not lower it.
+- A fall is measured between day closes. A day is closed, and priced, when the first market event of a later date arrives.
+- After a restart the engine values the run without the positions it already held. The fall is therefore read only while every earlier activation ended in order with no open position or order, and none is missing: the run record names its last activation, each observation names the one before it, and a named activation with no observation is a gap; losses on both sides of such a restart add up. Otherwise it is unavailable, not zero; a fall already measured before the restart can still show that a limit was passed.
+- A run measured from its whole financial account has no fall or return of its own, and its tolerance is unmeasured.
+- The tolerance is compared as the amount stated. The draft's currency is shown; the run book's currency is not verified, and the tolerance is not scaled when the run started with other capital than planned.
+
+### How a review answers a finding
+
+A finding read from the observations carries the time it arose: the observation that first showed it without a break until now. The [review queue](#finding-the-runs-that-need-a-reviewer) lists a running run while such a finding arose after the latest review, so recording a review answers it, the same finding a day later is not raised again, and a new or returning one is. `not-loaded`, `no-recent-activity` and `observations-unreadable` carry no time and stay listed until they are put right. A run whose monitoring cannot be read at all is listed as `monitoring-unreadable`; the other runs are listed as usual. An adverse review followed by new research is information only, unless the run has shown something new since. Recording a review of an open run still cannot support a live promotion, because the run has no retained result.
+
+Worked fixture (`LiveStrategyRunSessionObservationTests.FromAnApprovedDraft_ARunningRunPastItsTolerance_ReachesTheReviewer_WhileItStillRuns`): a draft planning 100,000 with a tolerance of 8,500 is cited by the approval of a backtest whose largest fall was 0.08. The paper run buys 1,000 at 100; the first day closes at 90, a fall of 10,000 or 0.10. The reading reports the tolerance passed and the fall above research, the queue lists the run as `running-attention`, urgency `act`, and the strategy keeps running. A `continue-observing` review turns the item to `observing`. The host stops with the position open and starts again; the tolerance still reads as passed from the first activation and the return is withheld.
+
+### Choosing what a passed loss tolerance does
+
+The draft states it, and the approval that cites the draft approves it with the rest of the wording. A draft that chose nothing, including every draft written before the choice existed, warns.
+
+| `lossToleranceAction` | When the run passes the tolerance |
+|---|---|
+| `warn` (default) | The finding `loss-tolerance-exceeded` and the review queue item. The run goes on |
+| `pause` | The same, and the trading host pauses the run |
+
+- `StrategyLossTolerancePauseWorker` (`src/Meridian.Strategies/Live/StrategyLossTolerancePauseWorker.cs`) reads a run each time it retains an observation, by the monitoring reading above, and pauses it through the lifecycle command an operator's pause uses. The run record names the actor `loss-tolerance-pause` and the reason: the fall, the tolerance, the draft and its revision.
+- A pause stops evaluation and new orders. It cancels no open order, closes no position and does not end the run; an order that was already working can still fill. Nothing resumes the run except a person.
+- Whoever resumes the run accepts the fall it was paused for. Only a larger measured one pauses it again; the accepted fall survives a host restart. A pause an operator made counts for nothing here: a run past its tolerance that was only paused by hand is paused once more after it is resumed. Prices are not read during a pause, so a loss that grew meanwhile counts as larger at the first close after the resume.
+- An observation that cannot be written is tried again while the session runs, and at once when it ends. A pause waits for it, and only the host's log says so. A reading or pause that fails, or a run whose controls are held for more than 10 seconds, is tried again after 15 seconds, then at doubling intervals up to 10 minutes; another run waits at most 15 seconds for it. A pause that took effect and could not be recorded is recorded on the next attempt. A pause the strategy itself refused is retained as failed and tried again on the same timing, until the run is paused or has ended. Until it succeeds the finding says that the run is not paused.
+- The choice cannot be changed for a run that is already approved. An operator can pause or stop any run at any time.
+- The pause needs a measured fall. A run measured from its whole financial account, which includes every paper run bound to a fund account, and a run restarted with holdings are not paused for a new fall, and `pause-cannot-act` says so. A paused run usually still holds its positions, so after a host restart it is normally in this state.
+- A host that crashes between requesting a pause and recording it leaves a run that cannot be activated again and ends as failed, as with an operator's pause.
+- The tolerance is a fixed amount of money, not a share of capital. A run whose account is larger or smaller than the draft's planned capital passes it after a much smaller or larger percentage fall.
+- A run recovered after it ended is a new run. Its fall is measured from its own start, so it has the full tolerance again whatever the earlier run lost.
+- It is not an intraday stop. A day closes at the first market event of a later date, so a fall is acted on then, and the strategy can place orders in the moments between that event and the pause.
+
+Worked fixture (`StrategyLossTolerancePauseTests`): capital 100,000, tolerance 8,500, 1,000 bought at 100. A close at 91.5 is a fall of exactly 8,500 and pauses nothing. A close at 90 is 10,000: with `pause` the run is paused with its position open and no order cancelled; with `warn` or no choice it keeps running. Resumed, it runs on at 90 and is paused again at 85 for 15,000. Resumed again and restarted, it is not paused for the same 15,000.
+
+| Consumer | What it shows |
+|---|---|
+| Browser, Strategy → run library → a paper or live run's detail: **What the run has done so far** | Activity, findings, the tolerance, the measures of an open run, and the latest observations. A reading that fails says it does not mean the run is healthy |
+| Browser, Trading → promotion gate: **Deployment draft** | The open drafts of the evaluated run, to cite one. Without a citation no tolerance applies to the promoted run |
+| Review queue, operator inbox and run review packet | The two `running-` states |
+| MCP | `get_strategy_run_monitoring`, GET-only |
+
+### Limits
+
+- Observations are monitoring evidence, not ledger records. They are not reconciled, and no order check, promotion or risk control reads them. The one thing that acts on them is the pause a draft can ask for.
+- Observations are written in the background, so storage never delays the strategy. A failed write is logged and tried again. When the session ends, waiting writes are tried at once and for up to five seconds; the log then names each one not confirmed as saved, and it is lost. The gap is not otherwise marked.
+- A run is read at day closes. A fall during a day is seen only if it lasts to the close.
+- A run that was already active when this change is installed has observations from its next activation only.
+- Weekdays are not trading days: a rate over a week with a holiday reads low, and two holidays in a row would report silence. Paused days count as weekdays.
+- Fills made after the last observation of an activation that did not end in order are missing from the counts.
+- Each queue read loads the drafts and promotion decisions once per open run.
+- The desktop shows the items through the shared operator inbox and has no monitoring page. It runs no engine, so its own reading cannot say whether a run is loaded.
+
+### Why profit is not checked against an expected range
+
+A range for profit drawn from the backtest, with a pause when the run leaves it, was tested on simulated returns before any of it was built. It was not built, because it stops healthy runs and misses most failing ones.
+
+The test drew 250 pairs of a backtest and a later run per row, from daily returns with heavy tails and changing volatility (1% a day, annual Sharpe ratio 1.5). The range came from 1,000 block resamples of the backtest, at a 5% level. A run was flagged if its cumulative return fell below the range on any day from the fifth. The figures below are the lowest and highest over backtests of 252 and 756 days and runs of 60 and 120 days; with 250 pairs each can be off by several points.
+
+| What the run really did | Range set for each day alone | Range set for the whole path | Whole path, backtest uncertainty included |
+|---|---|---|---|
+| Behaved like the backtest (false alarm) | 20–32% | 5–11% | 5–9% |
+| Had no edge left | 38–51% | 15–23% | 12–18% |
+| Lost at the rate the backtest gained | 63–82% | 30–44% | 26–38% |
+| Lost a further 0.10% a day | 41–53% | 12–22% | 9–18% |
+| Swung twice as much | 44–56% | 26–36% | 24–34% |
+
+A fan chart shows the first kind of range, so a healthy run would often appear to have failed. The simulated backtests were also free of selection: a backtest chosen as the best of many overstates its result, which raises false alarms further. The limits that do act on losses are stated amounts: the run budget's loss limit, which refuses new risk, and the approved loss tolerance, which is reported here and pauses the run when its draft asks for that.
 
 ## Remaining priorities
 
@@ -531,13 +643,14 @@ Worked fixture (`StrategyDeploymentDraftTests`): the source backtest started wit
 4. **Done: review reminders.** See [Finding the runs that need a reviewer](#finding-the-runs-that-need-a-reviewer). Still open: a schedule that reads the queue, and a policy for how long an ended run may wait.
 5. **Next: builder definitions in the shared artifact identity**, so the revision assessment and the promotion checklist can read builder research and its thesis.
 6. **Later: bounds from research.** Derive the comparison's ranges from the backtest's own period-to-period variation. This needs a retained per-period series first.
-7. **Done as a record: deployment draft.** See [Drafting a deployment](#drafting-a-deployment). Still open: a citation field on the browser promotion gate, a draft the engine reads (capital, feed and schedule applied to the target run rather than recorded), and the loss tolerance read against the deployed run in the review comparison.
+7. **Done as a record: deployment draft.** See [Drafting a deployment](#drafting-a-deployment). The browser promotion gate cites a draft, and its loss tolerance is read against the running strategy. Still open: a draft the engine reads (capital, feed and schedule applied to the target run rather than recorded).
 8. **Later: WPF.** The review, the preview, the research comparison, the revision assessment, the portfolio study and the deployment draft have no desktop page. The review queue reaches the desktop only as operator inbox items. The reviews and the queue have MCP read tools.
 9. **Next: carry a plan line into the governed order ticket.** A funded line should open the existing order preview with its sleeve, target and plan inputs attached, and order admission should re-read cash and holdings rather than trust the plan. Sleeve targets should come from the strategy's own retained targets where it has them.
 10. **Next: bind the shared-cash reading to a reservation.** The portfolio study describes retained runs. `SleeveCapitalReservationPlanner` already grants or refuses reservations against settled cash, and the sleeve rebalance plan proposes trades without one. A deployment draft that names a sleeve budget per strategy and is checked by order admission would turn the reading into a control; it needs settlement, currency and concurrency rules first.
 11. **Later: one annualisation convention.** `BacktestMetricsEngine` annualises Sharpe and Sortino with √365 over the days it has snapshots for, `LiveRunMetricsTracker` with √252, and the Strategy Builder with 261 weekdays, so a backtest Sharpe and a paper Sharpe of the same strategy are not on one scale. Promotion thresholds read the backtest figure, so changing it is a policy decision, not a refactor.
 12. **Next: close the loop from an adverse review.** The queue reports that a backtest or a run was started after the review; it cannot say the revision answers it. A review that names the run it supersedes, and a revision assessment opened from the queue item, would let a reviewer close an adverse item deliberately.
-13. **Next: review a live run on a schedule.** A live run retains its result only when it ends, so a running live run is never listed. A retained interim result per period would let the queue ask for a periodic review of a running strategy.
+13. **Done: read a run while it runs.** See [Monitoring a run while it runs](#monitoring-a-run-while-it-runs). Still open: a schedule that reads the queue and sends a notification. Whether a passed loss tolerance pauses a run is chosen per deployment (see [Choosing what a passed loss tolerance does](#choosing-what-a-passed-loss-tolerance-does)). Still open there: changing the choice for a run already approved, and measuring a run bound to a fund account.
+14. **Next: value a resumed run with what it already holds.** The engine gives a resumed run a new book without the positions it held, so its equity and drawdown after a restart are not its own; monitoring withholds them and the final result still reports them. The run's journal already rebuilds its open lots and could seed the book.
 
 ## Remaining priorities before the run review (superseded)
 

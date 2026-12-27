@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Platform.Diagnostics;
+using Meridian.Testing;
 using Xunit;
 
 namespace Meridian.Tests.Platform.Diagnostics;
@@ -86,5 +87,52 @@ public sealed class SystemHealthCheckerTests
             warning.Category == HealthWarningCategory.Memory &&
             warning.Severity == HealthWarningSeverity.Critical);
         checker.GetOverallStatus().Should().Be(SystemHealthStatus.Critical);
+    }
+
+    [Fact]
+    public void AddMonitoredPath_WhileAnEarlierSampleIsInFlight_TheLastPublishedSnapshotIncludesThePath()
+    {
+        // UiServerDiagnosticsWiringTests flaked on main because an earlier tick that had already
+        // read the path list published after the resample AddMonitoredPath requested, leaving the
+        // data root out of the snapshot until the next interval. Hold one sample mid-read, register
+        // another path, and let both ticks finish: the snapshot left behind must include both.
+        using var root = TestArtifactDirectory.Create(nameof(SystemHealthCheckerTests));
+        var first = Directory.CreateDirectory(Path.Combine(root.RootPath, "first")).FullName;
+        var second = Directory.CreateDirectory(Path.Combine(root.RootPath, "second")).FullName;
+        using var holdNextRead = new ManualResetEventSlim(false);
+        using var heldReadEntered = new ManualResetEventSlim(false);
+        using var releaseHeldRead = new ManualResetEventSlim(false);
+        var publications = 0;
+        using var checker = new SystemHealthChecker(new SystemHealthConfig
+        {
+            CheckIntervalSeconds = 3600,
+            WarningDiskSpaceGb = 0,
+            CriticalDiskSpaceGb = 0,
+            WarningMemoryMb = 0,
+            CriticalMemoryMb = 0
+        }, path =>
+        {
+            if (string.Equals(path, first, StringComparison.Ordinal) && holdNextRead.IsSet)
+            {
+                holdNextRead.Reset();
+                heldReadEntered.Set();
+                releaseHeldRead.Wait(TimeSpan.FromSeconds(30));
+            }
+            return new DriveInfo(Path.GetPathRoot(path)!);
+        });
+        // A zero memory threshold raises exactly one critical warning per sample, after it is published.
+        checker.OnCriticalIssue += _ => Interlocked.Increment(ref publications);
+        SpinWait.SpinUntil(() => Volatile.Read(ref publications) >= 1, TimeSpan.FromSeconds(10)).Should().BeTrue();
+
+        holdNextRead.Set();
+        checker.AddMonitoredPath(first);
+        heldReadEntered.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue("the resample for the first path reads it");
+        checker.AddMonitoredPath(second);
+        // Unserialized, the second resample publishes now, before the held one; serialized, it waits.
+        SpinWait.SpinUntil(() => Volatile.Read(ref publications) >= 2, TimeSpan.FromSeconds(1));
+        releaseHeldRead.Set();
+
+        SpinWait.SpinUntil(() => Volatile.Read(ref publications) >= 3, TimeSpan.FromSeconds(10)).Should().BeTrue();
+        checker.GetSnapshot().DiskInfo.Select(disk => disk.Path).Should().Contain(new[] { first, second });
     }
 }

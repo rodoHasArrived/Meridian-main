@@ -185,6 +185,24 @@ public sealed class SloDefinitionRegistry
             SloDocSection = "docs/operators/service-level-objectives.md#slo-pc-001"
         });
 
+        // --- Reconciliation Plane ---
+        Register(new SloDefinition
+        {
+            Id = "SLO-RC-001",
+            Subsystem = SloSubsystem.Reconciliation,
+            Name = "Broker Fills Booked",
+            Description = "Worst account in the latest three-way comparison (0=healthy, 1=blocked or overdue, 2=broker fill missing from the ledger)",
+            MetricName = "mdc_reconciliation_health",
+            TargetValue = 0.0,
+            CriticalThreshold = 2.0,
+            Unit = "count",
+            MeasurementWindow = TimeSpan.FromDays(1),
+            AlertAfter = TimeSpan.FromMinutes(5),
+            AlertRuleName = "MeridianReconciliationUnbookedFills",
+            RunbookSection = "docs/operators/operator-runbook.md#reconciliation-unbooked-fills",
+            SloDocSection = "docs/operators/service-level-objectives.md#slo-rc-001"
+        });
+
         _log.LogInformation("Registered {Count} default SLO definitions", _definitions.Count);
     }
 
@@ -331,7 +349,8 @@ public enum SloSubsystem : byte
     Availability,
     DataFreshness,
     Storage,
-    ProviderConnectivity
+    ProviderConnectivity,
+    Reconciliation
 }
 
 /// <summary>

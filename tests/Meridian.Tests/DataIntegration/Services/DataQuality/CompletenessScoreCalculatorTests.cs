@@ -430,6 +430,61 @@ public sealed class CompletenessScoreCalculatorTests : IDisposable
 
     #endregion
 
+    #region Trading-session boundaries
+
+    [Fact]
+    public void GetScore_EveryMinuteIncludingClosingMinute_CoverageDoesNotExceedWholeSession()
+    {
+        using var sut = CreatePropertyCalculator();
+
+        // 13:30 through 20:00 inclusive: 391 distinct minutes, of which 390 are in session.
+        for (var minute = 0; minute <= 390; minute++)
+            sut.RecordEvent("SPY", PropertyTradingStart.AddMinutes(minute), "trade");
+
+        // Enough extra volume to saturate the event-count component.
+        for (var i = 0; i < 650; i++)
+            sut.RecordEvent("SPY", PropertyTradingStart, "trade");
+
+        var score = sut.GetScore("SPY", PropertyDate)!;
+
+        score.CoveragePercent.Should().Be(100.0);
+        score.CoveredDuration.Should().Be(score.TradingDuration);
+        score.Score.Should().Be(1.0);
+    }
+
+    [Fact]
+    public void GetScore_OnlyClosingAuctionMinute_HasNoSessionCoverage()
+    {
+        using var sut = CreatePropertyCalculator();
+        sut.RecordEvent("SPY", PropertyTradingStart.AddMinutes(390), "trade");
+
+        sut.GetScore("SPY", PropertyDate)!.CoveredDuration.Should().Be(TimeSpan.Zero);
+    }
+
+    [Theory]
+    [InlineData(-5)]
+    [InlineData(9)]
+    public void RecordEvent_NonUtcOffset_ScoresSameAsEquivalentUtcInstant(int offsetHours)
+    {
+        using var utc = CreatePropertyCalculator();
+        using var local = CreatePropertyCalculator();
+        for (var minute = 0; minute < 120; minute++)
+        {
+            var instant = PropertyTradingStart.AddMinutes(minute);
+            utc.RecordEvent("SPY", instant, "trade");
+            local.RecordEvent("SPY", instant.ToOffset(TimeSpan.FromHours(offsetHours)), "trade");
+        }
+
+        var expected = utc.GetScore("SPY", PropertyDate)!;
+        var actual = local.GetScore("SPY", PropertyDate)!;
+
+        actual.CoveredDuration.Should().Be(TimeSpan.FromMinutes(120));
+        actual.CoveragePercent.Should().Be(expected.CoveragePercent);
+        actual.Score.Should().Be(expected.Score);
+    }
+
+    #endregion
+
     #region Dispose
 
     [Fact]

@@ -1,6 +1,6 @@
 {
   "$schema": "venue-mapping-schema",
-  "version": 2,
+  "version": 3,
   "description": "Provider-specific venue identifiers to ISO 10383 MIC (Market Identifier Code) mapping. Key format: 'PROVIDER:raw_venue' -> ISO MIC.",
   "mappings": {
     "ALPACA": {
@@ -50,6 +50,11 @@
       "19": "BATS",
       "20": "EPRL",
       "21": "MEMX"
+    },
+    "NYSE": {
+      "NYSE": "XNYS",
+      "ARCA": "ARCX",
+      "AMEX": "XASE"
     },
     "IB": {
       "ISLAND": "XNAS",

@@ -146,6 +146,40 @@ class GenerateDk1PilotParityPacketTests(unittest.TestCase):
                 "Expected sample identifiers to remain linked for replay continuity verification.",
             )
 
+    def test_promotion_subject_is_retained_only_when_run_and_input_hash_are_given(self) -> None:
+        pwsh = shutil.which("pwsh")
+        if pwsh is None:
+            self.skipTest("pwsh is not available")
+
+        def generate(*subject: str) -> tuple[subprocess.CompletedProcess[str], dict | None]:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+                summary_path = Path(temp_dir) / "wave1-validation-summary.json"
+                summary_path.write_text(json.dumps(_build_passing_summary()), encoding="utf-8")
+                result = subprocess.run(
+                    [pwsh, "-NoProfile", "-File", str(SCRIPT_PATH), "-SummaryJsonPath", str(summary_path), *subject],
+                    cwd=REPO_ROOT,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                packet_path = Path(temp_dir) / "dk1-pilot-parity-packet.json"
+                packet = json.loads(packet_path.read_text(encoding="utf-8")) if packet_path.exists() else None
+                return result, packet
+
+        bound, bound_packet = generate("-PromotionRunId", "paper-7", "-PromotionInputHashSha256", "AB" * 32)
+        unbound, unbound_packet = generate()
+        partial, partial_packet = generate("-PromotionRunId", "paper-7")
+        malformed, malformed_packet = generate("-PromotionRunId", "paper-7", "-PromotionInputHashSha256", "short")
+
+        self.assertEqual(0, bound.returncode, bound.stderr)
+        self.assertEqual({"runId": "paper-7", "inputHashSha256": "ab" * 32}, bound_packet["promotionSubject"])
+        self.assertEqual(0, unbound.returncode, unbound.stderr)
+        self.assertNotIn("promotionSubject", unbound_packet)
+        self.assertNotEqual(0, partial.returncode)
+        self.assertIsNone(partial_packet)
+        self.assertNotEqual(0, malformed.returncode)
+        self.assertIsNone(malformed_packet)
+
     def test_operator_signoff_path_rejects_stale_packet_binding(self) -> None:
         pwsh = shutil.which("pwsh")
         if pwsh is None:

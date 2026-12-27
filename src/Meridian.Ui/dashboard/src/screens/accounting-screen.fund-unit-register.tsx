@@ -16,6 +16,7 @@ import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { LedgerBook } from "@/types";
 import { MutationFeedback, OperationError, useEntityData, useEntityMutation } from "./accounting-screen.entity-operations.shared";
 import { DealingForm, DistributionForm, Field, StatementForm, StrikeResult, show } from "./accounting-screen.fund-unit-register.forms";
+import { NavBridge, StrikeLedgerCheck } from "./accounting-screen.fund-nav-review";
 import { LedgerTieOut, RegisterLiquidity } from "./accounting-screen.fund-unit-settlement";
 import { DistributionResult, StatementResult } from "./accounting-screen.investor-unit-statement";
 
@@ -131,6 +132,8 @@ function Register({ bookId, classId }: { bookId: string; classId: string }) {
           <TechnicalDetails label="Build an investor statement"><StatementForm key={view.revision} view={view} onChanged={changed} /></TechnicalDetails>
         </>}
         <LedgerTieOut view={view} />
+        <StrikeLedgerCheck view={view} />
+        <TechnicalDetails label="Explain why net assets moved"><NavBridge view={view} /></TechnicalDetails>
         <TechnicalDetails label="Plan cash for what this book owes"><RegisterLiquidity bookId={bookId} currency={view.scope.currency} /></TechnicalDetails>
       </>}
       <Statements view={view} />

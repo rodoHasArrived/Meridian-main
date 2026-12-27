@@ -395,6 +395,7 @@ public sealed partial class CorporateActionAccountingPostgresRoundTripTests
         posted.Case.State.Should().Be(CorporateActionCaseStates.Posted);
         var journalRecord = (await journal.GetByPeriodAsync(periodId, ct)).Should().ContainSingle().Subject;
         var journalEntry = journalRecord.Entry;
+        journalEntry.Metadata.Tags.Should().ContainKey(PostingRuleEvidenceDto.JournalTag);
         journalEntry.JournalEntryId.Should().Be(posted.Posting.JournalEntryId);
         posted.Posting.AccountingBasis.Should().Be(attached.Projection.AccountingBasis);
         posted.Posting.PostedAtUtc.Should().Be(journalRecord.CreatedAt);

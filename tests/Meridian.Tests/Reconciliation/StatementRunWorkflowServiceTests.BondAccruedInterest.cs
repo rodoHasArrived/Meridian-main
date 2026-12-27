@@ -73,6 +73,26 @@ public sealed partial class StatementRunWorkflowServiceTests
         result.Breaks.Should().NotContain(record => record.BreakCode == StatementAccruedInterestReconciliation.VarianceBreakCode);
     }
 
+    [Theory]
+    // 100,000 face at 101.25 per 100 is 101,250; face x price would be 10,125,000.
+    [InlineData("BOND,100000,101.25,101250", 100_000, 101_250)]
+    // Ten option contracts at 5.25 on 100 shares each are 5,250; quantity x price would be 52.50.
+    [InlineData("OPT,10,5.25,5250", 10, 5_250)]
+    public async Task CreateAsync_BrokerPositionUsesTheStatedValueCarriedInCashAmount(string position, int quantity, int value)
+    {
+        var path = await WriteStatementAsync("stated-value.csv", $"EXT-1,{position},position,2026-05-28,,USD,,");
+        var symbol = position.Split(',')[0];
+        InternalPortfolioPosition Book(decimal marketValue) =>
+            new("i-1", "EXT-1", symbol, new DateOnly(2026, 5, 28), quantity, marketValue, "internal:pos:1");
+
+        var agreed = await CreateWorkflow(Populations(new InternalReconciliationPopulations([Book(value)], [], [])))
+            .CreateAsync(Request(path), CancellationToken.None);
+        agreed.Breaks.Should().BeEmpty();
+
+        var unmatched = await CreateWorkflow().CreateAsync(Request(path), CancellationToken.None);
+        unmatched.Breaks.Should().ContainSingle().Which.Delta.Should().Be(Math.Max(quantity, value));
+    }
+
     [Fact]
     public async Task CreateAsync_EquityStatementWithoutAccruedColumns_IsUnchanged()
     {

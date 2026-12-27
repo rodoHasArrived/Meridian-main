@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Calendars;
@@ -160,6 +161,30 @@ public sealed class FinancialArrangementBuilderTests
         var tooLong = FinancialArrangementBuilder.Build(definition with { Repayment = new(ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal, 4) });
         tooLong.Contract.Should().BeNull();
         tooLong.Diagnostics.Should().Contain(d => d.Code == "InterestOnlyPeriodsExceedTerm");
+    }
+
+    [Theory]
+    [InlineData("USD", "33333.33", "33333.34")]
+    [InlineData("JPY", "33333", "33334")]
+    [InlineData("BYR", "33333", "33334")]
+    [InlineData("KWD", "33333.333", "33333.334")]
+    [InlineData("CLF", "33333.3333", "33333.3334")]
+    [InlineData("jpy", "33333", "33334")]
+    public void Equal_repayments_are_whole_minor_units_and_the_last_absorbs_the_rest(string currency, string regular, string last)
+    {
+        // 100,000 over three annual repayments is 33,333.33…; two regular repayments leave the last to make 100,000.
+        var preview = FinancialArrangementBuilder.Preview(new(Bullet() with
+        {
+            TemplateId = FinancialArrangementTemplates.InterestOnlyThenAmortizingLoan,
+            Currency = currency,
+            MaturityDate = new DateOnly(2031, 1, 1),
+            Repayment = new(ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal, InterestOnlyPeriods: 2)
+        }));
+
+        preview.IsCalculated.Should().BeTrue(string.Join("; ", preview.Diagnostics.Select(d => d.Message)));
+        var (each, final) = (decimal.Parse(regular, CultureInfo.InvariantCulture), decimal.Parse(last, CultureInfo.InvariantCulture));
+        preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Principal).Select(l => l.Amount).Should().Equal(each, each, final);
+        preview.Totals!.Principal.Should().Be(100_000m);
     }
 
     private static readonly ArrangementFee ServicingFee = new("servicing", ArrangementFeeKind.AnnualOpeningBalance,
@@ -426,7 +451,7 @@ public sealed class FinancialArrangementBuilderTests
         preview.Totals.Fees.Should().Be(1_000m);
         preview.Totals.TotalPayments.Should().Be(113_000m);
         preview.Contract!.Streams[0].Principal.Should().Be(100_000m);
-        preview.Capabilities.Single(c => c.Capability == "Accounting").Level.Should().Be(ArrangementSupportLevel.Unsupported);
+        preview.Capabilities.Single(c => c.Capability == "Accounting").Level.Should().Be(ArrangementSupportLevel.Partial);
         preview.Capabilities.Single(c => c.Capability == "Fees").Reason.Should().Contain("accounting recognition");
     }
 
@@ -458,7 +483,7 @@ public sealed class FinancialArrangementBuilderTests
         At(preview, Y1, ArrangementCashFlowComponent.Principal).Should().Be(0m, "an available call date is not a redemption");
         At(preview, Y2, ArrangementCashFlowComponent.Principal).Should().Be(100_000m);
         preview.Capabilities.Single(c => c.Capability == "CallOptionality").Level.Should().Be(ArrangementSupportLevel.Partial);
-        preview.Capabilities.Single(c => c.Capability == "FairValue").Level.Should().Be(ArrangementSupportLevel.Unsupported);
+        preview.Capabilities.Single(c => c.Capability == "FairValue").Level.Should().Be(ArrangementSupportLevel.Partial);
     }
 
     [Fact]
@@ -600,7 +625,7 @@ public sealed class FinancialArrangementBuilderTests
         first.EngineResult.Evidence.SourceTermsHash.Should().Be(first.DefinitionHash);
         second.EngineResult!.Evidence.OutputHash.Should().Be(first.EngineResult.Evidence.OutputHash);
         first.Capabilities.Single(c => c.Capability == "TransactionAuthority").Level.Should().Be(ArrangementSupportLevel.Unsupported);
-        first.Capabilities.Single(c => c.Capability == "TreasuryForecast").Level.Should().Be(ArrangementSupportLevel.Unsupported);
+        first.Capabilities.Single(c => c.Capability == "TreasuryForecast").Level.Should().Be(ArrangementSupportLevel.Partial);
     }
 
     [Fact]

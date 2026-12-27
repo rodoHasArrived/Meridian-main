@@ -67,7 +67,7 @@ public sealed class RecurringJournalCalculationPostgresTests
                 await RegisterAsync(session, scope, "management-fee", ManagementFeeAccrualCalculation.CalculationKind,
                     new() { ["annualRate"] = 0.02m, ["yearBasisDays"] = 365m }, ct);
                 await RegisterAsync(session, scope, "performance-fee", PerformanceFeeAccrualCalculation.CalculationKind,
-                    new() { ["performanceFeeRate"] = 0.20m, ["highWaterMark"] = 10_000_000m, ["hurdleAmount"] = 0m, ["crystallize"] = 0m }, ct);
+                    new() { ["performanceFeeRate"] = 0.20m, ["highWaterMark"] = 10_000_000m, ["highWaterMarkDate"] = 20251231m, ["hurdleAmount"] = 0m, ["crystallize"] = 0m }, ct);
                 await RegisterAsync(session, scope, "fx-revaluation", FxRevaluationCalculation.CalculationKind,
                     new() { ["maxRateAgeDays"] = 0m }, ct);
             }

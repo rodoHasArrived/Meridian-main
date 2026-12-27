@@ -30,7 +30,7 @@ public sealed class JsonlStrategyRunReviewStore : IStrategyRunReviewStore
     public async Task<StrategyRunReviewLoad> LoadAsync(CancellationToken ct = default)
     {
         // Nothing has been recorded: there is nothing to lock, and a read creates no directory.
-        if (HistoryIsAbsent())
+        if (JsonlHistoryFile.IsAbsent(_historyPath))
             return new StrategyRunReviewLoad([], 0);
 
         await using var authorityLock = await JsonlPromotionRecordStore
@@ -63,33 +63,9 @@ public sealed class JsonlStrategyRunReviewStore : IStrategyRunReviewStore
         return created;
     }
 
-    /// <summary>
-    /// Opens the history, or returns null when it does not exist. Only a missing file or directory
-    /// is an empty store. A history that exists and cannot be opened might hold the review that
-    /// holds a run, so that failure is thrown to the caller and never read as "no reviews".
-    /// </summary>
-    private FileStream? OpenHistory()
-    {
-        try
-        {
-            return new FileStream(
-                _historyPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 4096, FileOptions.Asynchronous);
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-    }
-
-    private bool HistoryIsAbsent()
-    {
-        using var stream = OpenHistory();
-        return stream is null;
-    }
-
     private async Task<StrategyRunReviewLoad> LoadCoreAsync(CancellationToken ct)
     {
-        if (OpenHistory() is not { } opened)
+        if (JsonlHistoryFile.OpenOrNull(_historyPath) is not { } opened)
             return new StrategyRunReviewLoad([], 0);
 
         var reviews = new List<StoredStrategyRunReview>();

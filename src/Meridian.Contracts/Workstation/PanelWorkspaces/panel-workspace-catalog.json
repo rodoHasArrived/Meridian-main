@@ -1,0 +1,1382 @@
+{
+  "catalogVersion": 1,
+  "documentSchemaVersion": 1,
+  "contextDimensions": [
+    {
+      "id": "instrument",
+      "label": "Instrument",
+      "description": "One Security Master record.",
+      "financialScope": false
+    },
+    {
+      "id": "portfolio",
+      "label": "Portfolio",
+      "description": "A fund profile.",
+      "financialScope": true
+    },
+    {
+      "id": "account",
+      "label": "Account",
+      "description": "A fund account.",
+      "financialScope": true
+    },
+    {
+      "id": "strategy",
+      "label": "Strategy",
+      "description": "A strategy and, where chosen, one retained run.",
+      "financialScope": false
+    },
+    {
+      "id": "dateRange",
+      "label": "Date range",
+      "description": "First and last day, inclusive.",
+      "financialScope": false
+    },
+    {
+      "id": "asOf",
+      "label": "As of",
+      "description": "Show records as they stood at the end of this day.",
+      "financialScope": true
+    },
+    {
+      "id": "dataset",
+      "label": "Dataset",
+      "description": "A sealed research working set.",
+      "financialScope": false
+    }
+  ],
+  "panels": [
+    {
+      "id": "instrument-finder",
+      "title": "Instrument finder",
+      "description": "Search the Security Master and select an instrument for the linked panels.",
+      "category": "Research",
+      "keywords": [
+        "search",
+        "security",
+        "ticker",
+        "isin"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [],
+      "optionalContext": [],
+      "acceptsSelections": [],
+      "emitsSelections": [
+        "instrument"
+      ],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        }
+      ],
+      "readPermissions": [
+        "ViewSecurityMaster",
+        "ModifySecurityMaster"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "price-history",
+      "title": "Price history",
+      "description": "Daily bars built from stored trades for the selected instrument.",
+      "category": "Research",
+      "keywords": [
+        "chart",
+        "bars",
+        "ohlc",
+        "close"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "instrument"
+      ],
+      "optionalContext": [
+        "dateRange",
+        "asOf"
+      ],
+      "acceptsSelections": [
+        "instrument",
+        "dateRange",
+        "asOf"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-instrument",
+          "label": "Open instrument record",
+          "kind": "navigate",
+          "route": "/records/instrument/{instrument}",
+          "desktopPageTag": "SecurityMaster"
+        }
+      ],
+      "readPermissions": [
+        "ViewHistoricalData"
+      ],
+      "limitations": [
+        "Bars are looked up by the ticker recorded for the last day shown. An instrument without one has no price history here.",
+        "A historical as-of date ends the range on that date. It does not undo later corrections to stored trades."
+      ]
+    },
+    {
+      "id": "contract-terms",
+      "title": "Contractual terms",
+      "description": "Terms in force for the selected instrument, today or on the as-of date.",
+      "category": "Research",
+      "keywords": [
+        "terms",
+        "coupon",
+        "maturity",
+        "conventions"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "instrument"
+      ],
+      "optionalContext": [
+        "asOf"
+      ],
+      "acceptsSelections": [
+        "instrument",
+        "asOf"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-instrument",
+          "label": "Open instrument record",
+          "kind": "navigate",
+          "route": "/records/instrument/{instrument}",
+          "desktopPageTag": "SecurityMaster"
+        }
+      ],
+      "readPermissions": [
+        "ViewSecurityMaster",
+        "ModifySecurityMaster"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "issuer-profile",
+      "title": "Issuer",
+      "description": "Issuer, country and classification for the selected instrument.",
+      "category": "Research",
+      "keywords": [
+        "issuer",
+        "country",
+        "classification"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "instrument"
+      ],
+      "optionalContext": [
+        "asOf"
+      ],
+      "acceptsSelections": [
+        "instrument",
+        "asOf"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-instrument",
+          "label": "Open instrument record",
+          "kind": "navigate",
+          "route": "/records/instrument/{instrument}",
+          "desktopPageTag": "SecurityMaster"
+        }
+      ],
+      "readPermissions": [
+        "ViewSecurityMaster",
+        "ModifySecurityMaster"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "financial-events",
+      "title": "Financial events",
+      "description": "Dividends, splits and other corporate actions for the selected instrument.",
+      "category": "Research",
+      "keywords": [
+        "dividend",
+        "split",
+        "corporate action",
+        "event"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "instrument"
+      ],
+      "optionalContext": [
+        "dateRange"
+      ],
+      "acceptsSelections": [
+        "instrument",
+        "dateRange"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-instrument",
+          "label": "Open instrument record",
+          "kind": "navigate",
+          "route": "/records/instrument/{instrument}",
+          "desktopPageTag": "SecurityMaster"
+        }
+      ],
+      "readPermissions": [
+        "ViewSecurityMaster",
+        "ModifySecurityMaster"
+      ],
+      "limitations": [
+        "Lists the events recorded now. It cannot show which events were known on an earlier date."
+      ]
+    },
+    {
+      "id": "source-evidence",
+      "title": "Source evidence",
+      "description": "Recorded changes and field sources behind the selected instrument.",
+      "category": "Research",
+      "keywords": [
+        "provenance",
+        "lineage",
+        "audit",
+        "history"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "instrument"
+      ],
+      "optionalContext": [
+        "asOf"
+      ],
+      "acceptsSelections": [
+        "instrument",
+        "asOf"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-instrument",
+          "label": "Open instrument record",
+          "kind": "navigate",
+          "route": "/records/instrument/{instrument}",
+          "desktopPageTag": "SecurityMaster"
+        }
+      ],
+      "readPermissions": [
+        "ViewSecurityMaster",
+        "ModifySecurityMaster"
+      ],
+      "limitations": [
+        "With an as-of date, only changes recorded by the end of that day are listed. Field sources are current-only and are left out."
+      ]
+    },
+    {
+      "id": "strategy-runs",
+      "title": "Strategy runs",
+      "description": "Retained backtest, paper and live runs. Select one for the linked panels.",
+      "category": "Strategy",
+      "keywords": [
+        "backtest",
+        "run",
+        "paper"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [],
+      "optionalContext": [
+        "account"
+      ],
+      "acceptsSelections": [
+        "account"
+      ],
+      "emitsSelections": [
+        "strategy"
+      ],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-strategy",
+          "label": "Open Strategy",
+          "kind": "navigate",
+          "route": "/strategy",
+          "desktopPageTag": "StrategyShell"
+        }
+      ],
+      "readPermissions": [
+        "ViewStrategies",
+        "ManageStrategies"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "run-performance",
+      "title": "Run performance",
+      "description": "Equity curve and drawdown for the selected strategy run.",
+      "category": "Strategy",
+      "keywords": [
+        "equity",
+        "drawdown",
+        "sharpe"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "strategy"
+      ],
+      "optionalContext": [
+        "dateRange"
+      ],
+      "acceptsSelections": [
+        "strategy",
+        "dateRange"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-run-ledger",
+          "label": "Open run ledger",
+          "kind": "navigate",
+          "route": "/strategy/run-ledger?runId={strategy.runId}",
+          "desktopPageTag": "StrategyShell"
+        }
+      ],
+      "readPermissions": [
+        "ViewStrategies",
+        "ManageStrategies"
+      ],
+      "limitations": [
+        "The date range limits the curve. The summary statistics always cover the whole run."
+      ]
+    },
+    {
+      "id": "research-datasets",
+      "title": "Research datasets",
+      "description": "Sealed research working sets. Select one for the linked panels.",
+      "category": "Strategy",
+      "keywords": [
+        "dataset",
+        "working set",
+        "sealed"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [],
+      "optionalContext": [],
+      "acceptsSelections": [],
+      "emitsSelections": [
+        "dataset"
+      ],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        }
+      ],
+      "readPermissions": [
+        "ViewHistoricalData",
+        "ViewStrategies",
+        "ManageStorage"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "dataset-evidence",
+      "title": "Dataset evidence",
+      "description": "Coverage, sources and usage rights of the selected sealed dataset.",
+      "category": "Strategy",
+      "keywords": [
+        "dataset",
+        "coverage",
+        "rights"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "dataset"
+      ],
+      "optionalContext": [],
+      "acceptsSelections": [
+        "dataset"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        }
+      ],
+      "readPermissions": [
+        "ViewHistoricalData",
+        "ViewStrategies",
+        "ManageStorage"
+      ],
+      "limitations": [
+        "Shows the sealed manifest. It does not re-hash the stored files."
+      ]
+    },
+    {
+      "id": "account-positions",
+      "title": "Account positions",
+      "description": "Broker-reported positions for the chosen account.",
+      "category": "Portfolio",
+      "keywords": [
+        "holdings",
+        "positions",
+        "market value"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "account"
+      ],
+      "optionalContext": [],
+      "acceptsSelections": [
+        "account"
+      ],
+      "emitsSelections": [
+        "instrument"
+      ],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-portfolio",
+          "label": "Open Portfolio",
+          "kind": "navigate",
+          "route": "/portfolio?fundAccountId={account}",
+          "desktopPageTag": "PortfolioShell"
+        }
+      ],
+      "readPermissions": [
+        "ViewTrades"
+      ],
+      "limitations": [
+        "Shows the latest broker sync. Historical positions are not available here."
+      ]
+    },
+    {
+      "id": "account-balances",
+      "title": "Account balances",
+      "description": "Retained cash and securities balances for the chosen account.",
+      "category": "Portfolio",
+      "keywords": [
+        "cash",
+        "balance",
+        "history"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "account"
+      ],
+      "optionalContext": [
+        "dateRange",
+        "asOf"
+      ],
+      "acceptsSelections": [
+        "account",
+        "dateRange",
+        "asOf"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-account",
+          "label": "Open account activity",
+          "kind": "navigate",
+          "route": "/portfolio/account-activity?fundAccountId={account}",
+          "desktopPageTag": "FundAccounts"
+        }
+      ],
+      "readPermissions": [
+        "ViewTrades"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "nav-trend",
+      "title": "NAV trend",
+      "description": "Ledger net asset value at recent month-ends for the chosen portfolio.",
+      "category": "Portfolio",
+      "keywords": [
+        "nav",
+        "net asset value"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [
+        "portfolio"
+      ],
+      "optionalContext": [
+        "asOf"
+      ],
+      "acceptsSelections": [
+        "portfolio",
+        "asOf"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-nav",
+          "label": "Open NAV",
+          "kind": "navigate",
+          "route": "/portfolio/nav",
+          "desktopPageTag": "FundPortfolio"
+        }
+      ],
+      "readPermissions": [
+        "ManageFundStructure",
+        "ManageDirectLending",
+        "AdminMaintenance"
+      ],
+      "limitations": [
+        "With an as-of date, the trend ends on it. Each value is the ledger as posted today for that date."
+      ]
+    },
+    {
+      "id": "risk-controls",
+      "title": "Risk controls",
+      "description": "Current state of pre-trade risk rules. Read-only: limits are changed in Trading.",
+      "category": "Trading",
+      "keywords": [
+        "limits",
+        "risk",
+        "breach"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [],
+      "optionalContext": [],
+      "acceptsSelections": [],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-risk",
+          "label": "Open Trading risk",
+          "kind": "navigate",
+          "route": "/trading/risk",
+          "desktopPageTag": "RunRisk"
+        }
+      ],
+      "readPermissions": [
+        "ViewTrades",
+        "ManageOrders"
+      ],
+      "limitations": [
+        "Rules are shown for the whole installation, not for one account."
+      ]
+    },
+    {
+      "id": "reconciliation-breaks",
+      "title": "Reconciliation breaks",
+      "description": "Open differences to investigate. Select one to load its instrument.",
+      "category": "Accounting",
+      "keywords": [
+        "break",
+        "difference",
+        "exception"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [],
+      "optionalContext": [
+        "account"
+      ],
+      "acceptsSelections": [
+        "account"
+      ],
+      "emitsSelections": [
+        "instrument"
+      ],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-reconciliation",
+          "label": "Open Reconciliation",
+          "kind": "navigate",
+          "route": "/accounting/reconciliation",
+          "desktopPageTag": "FundReconciliation"
+        }
+      ],
+      "readPermissions": [
+        "ViewDirectLending",
+        "ManageDirectLending",
+        "ViewSecurityMaster",
+        "ModifySecurityMaster",
+        "AdminMaintenance"
+      ],
+      "limitations": []
+    },
+    {
+      "id": "obligations",
+      "title": "Obligations",
+      "description": "Dated income, debt service and deadlines across the ledger.",
+      "category": "Accounting",
+      "keywords": [
+        "due",
+        "coupon",
+        "dividend",
+        "deadline"
+      ],
+      "hosts": [
+        "browser",
+        "desktop"
+      ],
+      "authority": "read-only",
+      "requiredContext": [],
+      "optionalContext": [
+        "asOf"
+      ],
+      "acceptsSelections": [
+        "asOf"
+      ],
+      "emitsSelections": [],
+      "actions": [
+        {
+          "id": "refresh",
+          "label": "Refresh panel",
+          "kind": "refresh"
+        },
+        {
+          "id": "open-obligations",
+          "label": "Open Obligations",
+          "kind": "navigate",
+          "route": "/portfolio/obligations",
+          "desktopPageTag": "ObligationAgenda"
+        }
+      ],
+      "readPermissions": [
+        "ViewDirectLending",
+        "ManageDirectLending",
+        "ViewLedgerReports",
+        "ManageLedgerReports",
+        "ViewCorporateActions",
+        "AdminMaintenance"
+      ],
+      "limitations": [
+        "Covers every source you may read, not one account."
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "id": "instrument-research",
+      "name": "Instrument research",
+      "description": "Select an instrument and read its prices, terms, issuer, events and evidence together.",
+      "groups": [
+        {
+          "id": "group-a",
+          "name": "Group A",
+          "context": {}
+        }
+      ],
+      "panels": [
+        {
+          "id": "finder",
+          "type": "instrument-finder",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "prices",
+          "type": "price-history",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "terms",
+          "type": "contract-terms",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "events",
+          "type": "financial-events",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "issuer",
+          "type": "issuer-profile",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "evidence",
+          "type": "source-evidence",
+          "groupId": "group-a",
+          "overrides": {}
+        }
+      ],
+      "layout": {
+        "type": "split",
+        "orientation": "row",
+        "sizes": [
+          0.24,
+          0.44,
+          0.32
+        ],
+        "children": [
+          {
+            "type": "tabs",
+            "id": "left",
+            "panelIds": [
+              "finder"
+            ],
+            "activePanelId": "finder"
+          },
+          {
+            "type": "split",
+            "orientation": "column",
+            "sizes": [
+              0.52,
+              0.48
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "centre-top",
+                "panelIds": [
+                  "prices"
+                ],
+                "activePanelId": "prices"
+              },
+              {
+                "type": "tabs",
+                "id": "centre-bottom",
+                "panelIds": [
+                  "terms",
+                  "events"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          },
+          {
+            "type": "split",
+            "orientation": "column",
+            "sizes": [
+              0.42,
+              0.58
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "right-top",
+                "panelIds": [
+                  "issuer"
+                ],
+                "activePanelId": "issuer"
+              },
+              {
+                "type": "tabs",
+                "id": "right-bottom",
+                "panelIds": [
+                  "evidence"
+                ],
+                "activePanelId": "evidence"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "strategy-formulation",
+      "name": "Strategy formulation",
+      "description": "Compare retained runs with the datasets and instruments behind an idea.",
+      "groups": [
+        {
+          "id": "group-a",
+          "name": "Group A",
+          "context": {}
+        },
+        {
+          "id": "group-b",
+          "name": "Group B",
+          "context": {}
+        }
+      ],
+      "panels": [
+        {
+          "id": "runs",
+          "type": "strategy-runs",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "performance",
+          "type": "run-performance",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "datasets",
+          "type": "research-datasets",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "dataset",
+          "type": "dataset-evidence",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "finder",
+          "type": "instrument-finder",
+          "groupId": "group-b",
+          "overrides": {}
+        },
+        {
+          "id": "prices",
+          "type": "price-history",
+          "groupId": "group-b",
+          "overrides": {}
+        }
+      ],
+      "layout": {
+        "type": "split",
+        "orientation": "row",
+        "sizes": [
+          0.36,
+          0.36,
+          0.28
+        ],
+        "children": [
+          {
+            "type": "split",
+            "orientation": "column",
+            "sizes": [
+              0.6,
+              0.4
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left-top",
+                "panelIds": [
+                  "runs"
+                ],
+                "activePanelId": "runs"
+              },
+              {
+                "type": "tabs",
+                "id": "left-bottom",
+                "panelIds": [
+                  "datasets"
+                ],
+                "activePanelId": "datasets"
+              }
+            ]
+          },
+          {
+            "type": "split",
+            "orientation": "column",
+            "sizes": [
+              0.6,
+              0.4
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "centre-top",
+                "panelIds": [
+                  "performance"
+                ],
+                "activePanelId": "performance"
+              },
+              {
+                "type": "tabs",
+                "id": "centre-bottom",
+                "panelIds": [
+                  "dataset"
+                ],
+                "activePanelId": "dataset"
+              }
+            ]
+          },
+          {
+            "type": "split",
+            "orientation": "column",
+            "sizes": [
+              0.5,
+              0.5
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "right-top",
+                "panelIds": [
+                  "finder"
+                ],
+                "activePanelId": "finder"
+              },
+              {
+                "type": "tabs",
+                "id": "right-bottom",
+                "panelIds": [
+                  "prices"
+                ],
+                "activePanelId": "prices"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "portfolio-analysis",
+      "name": "Portfolio analysis",
+      "description": "Review one account's positions and balances, then look into a holding.",
+      "groups": [
+        {
+          "id": "group-a",
+          "name": "Group A",
+          "context": {}
+        }
+      ],
+      "panels": [
+        {
+          "id": "positions",
+          "type": "account-positions",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "balances",
+          "type": "account-balances",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "nav",
+          "type": "nav-trend",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "prices",
+          "type": "price-history",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "terms",
+          "type": "contract-terms",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "events",
+          "type": "financial-events",
+          "groupId": "group-a",
+          "overrides": {}
+        }
+      ],
+      "layout": {
+        "type": "split",
+        "orientation": "row",
+        "sizes": [
+          0.58,
+          0.42
+        ],
+        "children": [
+          {
+            "type": "split",
+            "orientation": "column",
+            "sizes": [
+              0.58,
+              0.42
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left-top",
+                "panelIds": [
+                  "positions"
+                ],
+                "activePanelId": "positions"
+              },
+              {
+                "type": "tabs",
+                "id": "left-bottom",
+                "panelIds": [
+                  "balances",
+                  "nav"
+                ],
+                "activePanelId": "balances"
+              }
+            ]
+          },
+          {
+            "type": "split",
+            "orientation": "column",
+            "sizes": [
+              0.5,
+              0.5
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "right-top",
+                "panelIds": [
+                  "prices"
+                ],
+                "activePanelId": "prices"
+              },
+              {
+                "type": "tabs",
+                "id": "right-bottom",
+                "panelIds": [
+                  "terms",
+                  "events"
+                ],
+                "activePanelId": "terms"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "trading-supervision",
+      "name": "Trading supervision",
+      "description": "Watch risk controls, positions and runs. Orders are placed in Trading, never here.",
+      "groups": [
+        {
+          "id": "group-a",
+          "name": "Group A",
+          "context": {}
+        },
+        {
+          "id": "group-b",
+          "name": "Group B",
+          "context": {}
+        }
+      ],
+      "panels": [
+        {
+          "id": "risk",
+          "type": "risk-controls",
+          "overrides": {}
+        },
+        {
+          "id": "positions",
+          "type": "account-positions",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "prices",
+          "type": "price-history",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "runs",
+          "type": "strategy-runs",
+          "groupId": "group-b",
+          "overrides": {}
+        },
+        {
+          "id": "performance",
+          "type": "run-performance",
+          "groupId": "group-b",
+          "overrides": {}
+        }
+      ],
+      "layout": {
+        "type": "split",
+        "orientation": "column",
+        "sizes": [
+          0.5,
+          0.5
+        ],
+        "children": [
+          {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.5,
+              0.5
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "top-left",
+                "panelIds": [
+                  "risk"
+                ],
+                "activePanelId": "risk"
+              },
+              {
+                "type": "tabs",
+                "id": "top-right",
+                "panelIds": [
+                  "positions"
+                ],
+                "activePanelId": "positions"
+              }
+            ]
+          },
+          {
+            "type": "split",
+            "orientation": "row",
+            "sizes": [
+              0.34,
+              0.33,
+              0.33
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "bottom-left",
+                "panelIds": [
+                  "runs"
+                ],
+                "activePanelId": "runs"
+              },
+              {
+                "type": "tabs",
+                "id": "bottom-centre",
+                "panelIds": [
+                  "performance"
+                ],
+                "activePanelId": "performance"
+              },
+              {
+                "type": "tabs",
+                "id": "bottom-right",
+                "panelIds": [
+                  "prices"
+                ],
+                "activePanelId": "prices"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "accounting-investigation",
+      "name": "Accounting investigation",
+      "description": "Work through a break with the account balances, terms and evidence behind it.",
+      "groups": [
+        {
+          "id": "group-a",
+          "name": "Group A",
+          "context": {}
+        }
+      ],
+      "panels": [
+        {
+          "id": "breaks",
+          "type": "reconciliation-breaks",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "obligations",
+          "type": "obligations",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "balances",
+          "type": "account-balances",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "terms",
+          "type": "contract-terms",
+          "groupId": "group-a",
+          "overrides": {}
+        },
+        {
+          "id": "evidence",
+          "type": "source-evidence",
+          "groupId": "group-a",
+          "overrides": {}
+        }
+      ],
+      "layout": {
+        "type": "split",
+        "orientation": "row",
+        "sizes": [
+          0.58,
+          0.42
+        ],
+        "children": [
+          {
+            "type": "split",
+            "orientation": "column",
+            "sizes": [
+              0.58,
+              0.42
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "left-top",
+                "panelIds": [
+                  "breaks"
+                ],
+                "activePanelId": "breaks"
+              },
+              {
+                "type": "tabs",
+                "id": "left-bottom",
+                "panelIds": [
+                  "balances",
+                  "obligations"
+                ],
+                "activePanelId": "balances"
+              }
+            ]
+          },
+          {
+            "type": "split",
+            "orientation": "column",
+            "sizes": [
+              0.45,
+              0.55
+            ],
+            "children": [
+              {
+                "type": "tabs",
+                "id": "right-top",
+                "panelIds": [
+                  "terms"
+                ],
+                "activePanelId": "terms"
+              },
+              {
+                "type": "tabs",
+                "id": "right-bottom",
+                "panelIds": [
+                  "evidence"
+                ],
+                "activePanelId": "evidence"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

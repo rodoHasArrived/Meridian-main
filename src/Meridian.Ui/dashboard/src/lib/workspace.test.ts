@@ -310,6 +310,7 @@ describe("workspace metadata", () => {
       "ObligationAgenda",
       "OperationsClose",
       "OperationsContinuity",
+      "PanelWorkspace",
       "PortfolioFamilyOffice",
       "PortfolioLoanBook",
       "PortfolioShell",

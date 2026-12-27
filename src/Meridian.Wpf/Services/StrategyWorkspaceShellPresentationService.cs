@@ -1,12 +1,8 @@
 using Meridian.Contracts.Workstation;
-using Meridian.Strategies.Models;
-using Meridian.Strategies.Promotions;
-using Meridian.Strategies.Services;
 using Meridian.Ui.Services;
 using Meridian.Ui.Shared.Services;
 using Meridian.Wpf.Copy;
 using Meridian.Wpf.Models;
-using WpfLoggingService = Meridian.Wpf.Services.LoggingService;
 
 namespace Meridian.Wpf.Services;
 
@@ -23,7 +19,6 @@ public sealed class StrategyWorkspaceShellPresentationService : IWorkspaceScoped
     private readonly WorkspaceShellContextService _shellContextService;
     private readonly WorkstationWorkflowSummaryService? _workflowSummaryService;
     private readonly DesktopAuthenticationSession? _authenticationSession;
-    private readonly PromotionService? _promotionService;
     private bool _started;
 
     public StrategyWorkspaceShellPresentationService(
@@ -34,7 +29,6 @@ public sealed class StrategyWorkspaceShellPresentationService : IWorkspaceScoped
         WorkstationOperatingContextService? operatingContextService,
         WorkspaceShellContextService shellContextService,
         WorkstationWorkflowSummaryService? workflowSummaryService = null,
-        PromotionService? promotionService = null,
         DesktopAuthenticationSession? authenticationSession = null)
     {
         _runService = runService ?? throw new ArgumentNullException(nameof(runService));
@@ -45,7 +39,6 @@ public sealed class StrategyWorkspaceShellPresentationService : IWorkspaceScoped
         _shellContextService = shellContextService ?? throw new ArgumentNullException(nameof(shellContextService));
         _workflowSummaryService = workflowSummaryService;
         _authenticationSession = authenticationSession;
-        _promotionService = promotionService;
     }
 
     public event EventHandler? PresentationInvalidated;
@@ -158,54 +151,21 @@ public sealed class StrategyWorkspaceShellPresentationService : IWorkspaceScoped
     internal async Task SetActiveRunContextAsync(string? runId, CancellationToken ct = default)
         => await _runService.SetActiveRunContextAsync(runId, ct).ConfigureAwait(false);
 
-    internal async Task<StrategyWorkspaceShellActionRequest> PromoteActiveRunAsync(
-        ActiveRunContext? activeRun,
-        CancellationToken ct = default)
-    {
-        if (activeRun is null)
-        {
-            return default;
-        }
+    internal static StrategyWorkspaceShellActionRequest CreatePromotedRunActionRequest(string paperRunId)
+        => new(
+            "PromoteToPaper",
+            StrategyWorkspaceShellActionKind.Navigate,
+            "TradingShell",
+            PaneDropAction.Replace,
+            paperRunId);
 
-        if (_promotionService is null)
-        {
-            return CreateActionRequest("RunDetail", activeRun);
-        }
-
-        try
-        {
-            var result = await _promotionService.ApproveAsync(new PromotionApprovalRequest(
-                    RunId: activeRun.RunId,
-                    ReviewNotes: "Promoted from strategy workspace shell.",
-                    ApprovedBy: Environment.UserName,
-                    ApprovalReason: "Strategy workstation promotion",
-                    ApprovalChecklist: PromotionApprovalChecklist.CreateRequiredFor(RunType.Paper)),
-                ct).ConfigureAwait(false);
-
-            if (result.Success && !string.IsNullOrWhiteSpace(result.NewRunId))
-            {
-                await _runService.SetActiveRunContextAsync(result.NewRunId, ct).ConfigureAwait(false);
-                return new StrategyWorkspaceShellActionRequest(
-                    "PromoteToPaper",
-                    StrategyWorkspaceShellActionKind.Navigate,
-                    "TradingShell",
-                    PaneDropAction.Replace,
-                    result.NewRunId);
-            }
-
-            return CreateActionRequest("RunDetail", activeRun);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            WpfLoggingService.Instance.LogError("[StrategyWorkspaceShell] Failed to promote active run: {Error}", ex,
-                ("Error", ex.Message));
-            return CreateActionRequest("RunDetail", activeRun);
-        }
-    }
+    internal static StrategyWorkspaceShellActionRequest CreateRunEvidenceActionRequest(string runId)
+        => new(
+            "OpenRunEvidence",
+            StrategyWorkspaceShellActionKind.Navigate,
+            $"EvidenceWorkbench:strategy-run/{runId}",
+            PaneDropAction.Replace,
+            null);
 
     internal static StrategyWorkspaceShellActionRequest CreateActionRequest(
         string? actionId,
@@ -219,9 +179,6 @@ public sealed class StrategyWorkspaceShellPresentationService : IWorkspaceScoped
         return actionId switch
         {
             "ResetStudio" => new(actionId, StrategyWorkspaceShellActionKind.ResetLayout, null, PaneDropAction.Replace, null),
-            "PromoteToPaper" => activeRun is null
-                ? default
-                : new(actionId, StrategyWorkspaceShellActionKind.Dock, "RunDetail", PaneDropAction.SplitRight, activeRun.RunId),
             "OpenTradingCockpit" or "TradingShell" => activeRun is null
                 ? default
                 : new(actionId, StrategyWorkspaceShellActionKind.Navigate, "TradingShell", PaneDropAction.Replace, activeRun.RunId),
@@ -289,7 +246,7 @@ public sealed class StrategyWorkspaceShellPresentationService : IWorkspaceScoped
                 {
                     Id = "PromoteToPaper",
                     Label = "Promote to Paper",
-                    Description = "Promote the selected run",
+                    Description = "Review the selected run and approve it for paper trading",
                     DisabledReason = canPromoteActiveRun
                         ? string.Empty
                         : "Select a completed run that is eligible for paper promotion.",

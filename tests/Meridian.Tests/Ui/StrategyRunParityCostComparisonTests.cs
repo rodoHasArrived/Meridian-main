@@ -10,7 +10,7 @@ using ExecutionSdk = Meridian.Execution.Sdk;
 namespace Meridian.Tests.Ui;
 
 /// <summary>
-/// The run comparison sets the flat slippage the research assumed beside what the run's retained
+/// The run comparison sets the slippage the research stated and charged beside what the run's retained
 /// orders cost against the prices its strategy was acting on. Expected figures are worked by hand
 /// in the comments. The comparison is evidence only and never changes the report's parity status.
 /// </summary>
@@ -35,11 +35,132 @@ public sealed class StrategyRunParityCostComparisonTests
         report!.Cost.Should().Be(new StrategyRunCostComparison(
             backtest.RunId, "parent-run", 20m, 0m, FilledOrders: 1, MeasuredOrders: 1, DispatchToFillBasisPoints: 29.94m,
             DecisionMeasuredOrders: 1, FromDecisionBasisPoints: 50m, FromDecisionLessAssumedBasisPoints: 30m,
-            StrategyRunCostComparisonStatus.AboveAssumption, ExplicitSlippageIncluded: false));
+            StrategyRunCostComparisonStatus.AboveAssumption, ExplicitSlippageIncluded: false)
+        { SlippageVolatilityMultiplier = 50m });
         var check = report.Checks.Single(item => item.Code == "COST_ASSUMPTION");
         check.Status.Should().Be("warning");
         check.Message.Should().Contain("the parent run give 20 bp of slippage").And.Contain("cost 50 bp, 30 bp above the assumption")
             .And.Contain("so none is added to the observed figure").And.Contain("Commissions and fees are in neither figure");
+    }
+
+    [Fact]
+    public async Task ParentBacktestFillsWithDecisionPrices_AreTheBenchmark_NotTheFlatSlippage()
+    {
+        // backtesting-005: the backtest decided at the 100.00 close and filled next bar at 101.20 on
+        // 10 shares (a 1% gap plus slippage): 12.00 on 1,000, or 120 bp from its decision price,
+        // although its flat slippage assumption is only 5 bp.
+        var backtestFill = new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "SPY", 10, 101.20m, 0m, At.AddDays(-1)) { DecisionPrice = 100.00m };
+        var exitWithoutDecision = new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "SPY", -10, 102m, 0m, At.AddDays(-1));
+        var (store, paper, backtest) = await RunsAsync(assumedSlippageBasisPoints: 5m, backtestFills: [backtestFill, exitWithoutDecision]);
+        await using var journal = new ExecutionJournal(Root());
+        // Paper decided 100.00 and filled 101.50 on 10 shares: 15.00 on 1,000, or 150 bp: 30 bp above the backtest.
+        await OrderAsync(journal, "o1", paper.RunId, quantity: 10m, decision: 100.00m, quote: 101.40m, fill: 101.50m);
+
+        var report = await new StrategyRunParityService(store).GetAsync(Account, paper.RunId, journal: journal, journalScope: Scope);
+
+        report!.Cost.Should().BeEquivalentTo(new
+        {
+            AssumptionRunId = backtest.RunId,
+            AssumedSlippageBasisPoints = 5m,
+            FromDecisionBasisPoints = 150m,
+            FromDecisionLessAssumedBasisPoints = 30m,
+            Status = StrategyRunCostComparisonStatus.AboveAssumption,
+            Benchmark = StrategyRunCostBenchmark.BacktestDecisionCost,
+            BacktestFromDecisionBasisPoints = 120m,
+            BacktestMeasuredFills = 1
+        });
+        var check = report.Checks.Single(item => item.Code == "COST_ASSUMPTION");
+        check.Status.Should().Be("warning");
+        check.Message.Should().Contain("The parent backtest's 1 fills with a decision price cost 120 bp against it")
+            .And.Contain("cost 150 bp, 30 bp above the backtest");
+    }
+
+    [Fact]
+    public async Task ParentBacktestFillsWithoutDecisionPrices_FallBackToTheFlatSlippageAndSaySo()
+    {
+        var olderFill = new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "SPY", 10, 101.20m, 0m, At.AddDays(-1));
+        var (store, paper, _) = await RunsAsync(assumedSlippageBasisPoints: 20m, backtestFills: [olderFill]);
+        await using var journal = new ExecutionJournal(Root());
+        await OrderAsync(journal, "o1", paper.RunId, quantity: 10m, decision: 100.00m, quote: 100.20m, fill: 100.50m);
+
+        var report = await new StrategyRunParityService(store).GetAsync(Account, paper.RunId, journal: journal, journalScope: Scope);
+
+        report!.Cost!.Benchmark.Should().Be(StrategyRunCostBenchmark.FlatSlippage);
+        report.Cost.BacktestFromDecisionBasisPoints.Should().BeNull();
+        report.Cost.FromDecisionLessAssumedBasisPoints.Should().Be(30m);
+        report.Checks.Single(item => item.Code == "COST_ASSUMPTION").Message
+            .Should().Contain("retains no cost measured from decision prices, so the stated figure stands in for its cost")
+            .And.Contain("(multiplier 50)").And.Contain("was not retained, so the stated figure understates it");
+    }
+
+    [Fact]
+    public async Task ParentBacktestWithoutDecisionCost_IsComparedWithTheAverageSlippageItCharged()
+    {
+        // backtesting-012: 5 bp stated, 10 bp charged on 2% bars. Paper cost 8 bp, which is above the
+        // stated figure but 2 bp below what the backtest really charged.
+        var (store, paper, _) = await RunsAsync(assumedSlippageBasisPoints: 5m, backtestFills: [],
+            backtestCosts: Costs(new TcaEffectiveSlippage(5m, 50m, 10m, MarketFills: 4, OtherFills: 0)));
+        await using var journal = new ExecutionJournal(Root());
+        await OrderAsync(journal, "o1", paper.RunId, quantity: 10m, decision: 100.00m, quote: 100.05m, fill: 100.08m);
+
+        var report = await new StrategyRunParityService(store).GetAsync(Account, paper.RunId, journal: journal, journalScope: Scope);
+
+        report!.Cost.Should().BeEquivalentTo(new
+        {
+            AssumedSlippageBasisPoints = 5m,
+            EffectiveSlippageBasisPoints = 10m,
+            SlippageVolatilityMultiplier = 50m,
+            FromDecisionLessAssumedBasisPoints = -2m,
+            Status = StrategyRunCostComparisonStatus.WithinAssumption,
+            Benchmark = StrategyRunCostBenchmark.EffectiveSlippage
+        });
+        var check = report.Checks.Single(item => item.Code == "COST_ASSUMPTION");
+        check.Status.Should().Be("passed");
+        check.Message.Should().Contain("give 5 bp of slippage").And.Contain("charged 10 bp on average")
+            .And.Contain("that average stands in for its cost").And.Contain("2 bp below the average slippage charged");
+    }
+
+    [Fact]
+    public async Task RecordedResearchRunWithoutFills_UsesTheDecisionCostKeptInItsCostReport()
+    {
+        // Recording a research run drops its fills but keeps its cost report.
+        var (store, paper, _) = await RunsAsync(assumedSlippageBasisPoints: 5m, backtestFills: [],
+            backtestCosts: Costs(new TcaEffectiveSlippage(5m, 50m, 10m, MarketFills: 4, OtherFills: 0)) with
+            {
+                DecisionShortfall = new TcaDecisionShortfall(4, 0, 4_000m, 48m, 120m)
+            });
+        await using var journal = new ExecutionJournal(Root());
+        await OrderAsync(journal, "o1", paper.RunId, quantity: 10m, decision: 100.00m, quote: 101.40m, fill: 101.50m);
+
+        var report = await new StrategyRunParityService(store).GetAsync(Account, paper.RunId, journal: journal, journalScope: Scope);
+
+        report!.Cost.Should().BeEquivalentTo(new
+        {
+            FromDecisionLessAssumedBasisPoints = 30m,
+            Benchmark = StrategyRunCostBenchmark.BacktestDecisionCost,
+            BacktestFromDecisionBasisPoints = 120m,
+            BacktestMeasuredFills = 4
+        });
+    }
+
+    private static TcaReport Costs(TcaEffectiveSlippage slippage) =>
+        new(At, null, new TcaCostSummary(0m, 0m, 0m, 0m, 0d, 0, 0, 0), [], []) { EffectiveSlippage = slippage };
+
+    [Fact]
+    public void DecisionShortfall_SignsSellsAndSkipsFillsWithoutADecisionPrice()
+    {
+        // Buy 10 decided 100, filled 101: cost 10. Sell 5 decided 50, filled 49: cost 5.
+        // 15 on 1,000 + 250 = 1,250: 120 bp. The exit without a decision price is not measured.
+        var measured = TcaDecisionShortfall.Measure(
+        [
+            new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "A", 10, 101m, 0m, At) { DecisionPrice = 100m },
+            new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "B", -5, 49m, 0m, At) { DecisionPrice = 50m },
+            new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "B", -5, 40m, 0m, At)
+        ]);
+
+        measured.Should().Be(new TcaDecisionShortfall(MeasuredFills: 2, UnmeasuredFills: 1, DecisionValue: 1_250m, Shortfall: 15m,
+            ShortfallBasisPoints: 120m));
+        TcaDecisionShortfall.Measure([new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "A", 10, 101m, 0m, At)]).Should().BeNull();
     }
 
     [Fact]
@@ -59,7 +180,7 @@ public sealed class StrategyRunParityCostComparisonTests
         var check = report.Checks.Single(item => item.Code == "COST_ASSUMPTION");
         check.Status.Should().Be("passed");
         check.Message.Should().Contain("10 bp below the assumption")
-            .And.Contain("size-dependent impact, which this flat figure leaves out");
+            .And.Contain("size-dependent impact, which this figure leaves out");
         report.Cost.AssumedMarketImpactCoefficient.Should().Be(0.1m);
         // The cost comparison adds evidence. It does not alter the parity verdict or the other checks.
         report.Status.Should().Be(withoutJournal!.Status);
@@ -134,11 +255,19 @@ public sealed class StrategyRunParityCostComparisonTests
     }
 
     private static async Task<(StrategyRunStore Store, StrategyRunEntry Paper, StrategyRunEntry Backtest)> RunsAsync(
-        decimal assumedSlippageBasisPoints, decimal marketImpactCoefficient = 0m)
+        decimal assumedSlippageBasisPoints, decimal marketImpactCoefficient = 0m, IReadOnlyList<FillEvent>? backtestFills = null,
+        TcaReport? backtestCosts = null)
     {
-        var realism = new BacktestRequest(new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), Symbols: ["SPY"],
-            SlippageBasisPoints: assumedSlippageBasisPoints, MarketImpactCoefficient: marketImpactCoefficient).ToRealismDescriptor();
-        var backtest = StrategyRunEntry.Start("trend", "Trend", RunType.Backtest) with { FundAccountId = Account, ExecutionRealism = realism };
+        var request = new BacktestRequest(new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30), Symbols: ["SPY"],
+            SlippageBasisPoints: assumedSlippageBasisPoints, MarketImpactCoefficient: marketImpactCoefficient);
+        var realism = request.ToRealismDescriptor();
+        var backtest = StrategyRunEntry.Start("trend", "Trend", RunType.Backtest) with
+        {
+            FundAccountId = Account,
+            ExecutionRealism = realism,
+            Metrics = backtestFills is null ? null : new BacktestResult(request, new HashSet<string> { "SPY" }, [], [], backtestFills,
+                Meridian.Tests.Strategies.PromotionTestMetrics.Create(), new global::Meridian.Ledger.Ledger(), TimeSpan.Zero, 1, TcaReport: backtestCosts)
+        };
         var paper = StrategyRunEntry.Start("trend", "Trend", RunType.Paper) with { FundAccountId = Account, ParentRunId = backtest.RunId };
         var store = new StrategyRunStore();
         await store.RecordRunAsync(backtest);

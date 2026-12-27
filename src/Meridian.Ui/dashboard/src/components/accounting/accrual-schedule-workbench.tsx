@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/select";
 import { FormGrid, FormRow } from "@/components/ui/form";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { ApiError, describeApiError } from "@/lib/api-errors";
+import { isMonthEnd } from "@/lib/local-date";
 import { getAccrualSchedules, previewAccrualSchedule, configureAccrualSchedule, runAccrualSchedule,
   type AccrualScheduleInput, type AccrualSchedulePreview, type AccrualScheduleRegistry,
   type AccrualCadence, type AccrualAccountType } from "@/lib/api/accrual-schedules.api";
@@ -29,9 +30,13 @@ interface Props {
 }
 const initial = { fundAccountId: "", scheduleId: "", description: "", currency: "", cadence: "Monthly" as AccrualCadence,
   anchorDate: "", endsOn: "", amount: "", debitAccount: "", debitAccountType: "Expense" as AccrualAccountType,
-  creditAccount: "", creditAccountType: "Liability" as AccrualAccountType, expectedScheduleVersion: 0, expectedTemplateVersion: 0 };
+  creditAccount: "", creditAccountType: "Liability" as AccrualAccountType, expectedScheduleVersion: 0, expectedTemplateVersion: 0,
+  // Applies only where offersMonthEnd is true; a first date on a month end nearly always means "month end".
+  monthEnd: true };
 const accountTypes: AccrualAccountType[] = ["Asset", "Liability", "Equity", "Revenue", "Expense"];
 const cadences: AccrualCadence[] = ["Daily", "Weekly", "Monthly", "Quarterly", "SemiAnnually", "Annually"];
+const offersMonthEnd = (form: Pick<typeof initial, "cadence" | "anchorDate">) =>
+  form.cadence !== "Daily" && form.cadence !== "Weekly" && isMonthEnd(form.anchorDate);
 type AccrualOccurrence = AccrualSchedulePreview["occurrences"][number];
 const occurrenceColumns: DenseDataTableColumn<AccrualOccurrence>[] = [
   { id: "date", label: "Date", rowHeader: true, render: row => <LocalDateText value={row.effectiveDate} /> },
@@ -100,7 +105,7 @@ function AccrualScopeWorkbench({ scope, availableDraftIds, onSelectDraft, onDraf
     try {
       const references = [retainedEvidenceReference(evidence)];
       if (!/^\d+(?:\.\d+)?$/.test(form.amount)) throw new Error("Enter an exact decimal amount without exponents or separators.");
-      const input = { ...form, ...scope, fundAccountId: form.fundAccountId.trim() || null, evidence: references } as AccrualScheduleInput;
+      const input = { ...form, ...scope, monthEnd: form.monthEnd && offersMonthEnd(form), fundAccountId: form.fundAccountId.trim() || null, evidence: references } as AccrualScheduleInput;
       const result = await previewAccrualSchedule(input, { signal: request.signal });
       if (!request.signal.aborted) { setPreview({ input, result }); setMessage("Review every occurrence and its authoritative period before configuring."); }
     } catch (cause) { if (!request.signal.aborted) setError(describeApiError(cause, "Accrual preview unavailable.").summary); }
@@ -141,7 +146,7 @@ function AccrualScopeWorkbench({ scope, availableDraftIds, onSelectDraft, onDraf
       {!scope ? <p role="status">Select a fund, ledger book and entity to configure accrual schedules.</p> : <>
         {!registry && !(quietFailure && loadError) ? <p role="status">{busy === "load" ? "Loading schedule permissions and definitions…" : "Schedule authority unavailable. Retry to load permissions and retained definitions."}</p> : !canConfigure ? <p role="status">Read only: ManageLedgerReports permission is required to configure schedules or generate due drafts.</p> : null}
         <PanelReload reload={() => { if (busy === null) void load(); }} failed={!registry && busy !== "load" && !quietFailure} busy={busy !== null} what="retained schedules" />
-        {registry?.schedules.map(row => <article key={row.scheduleId} className="rounded border border-border p-3 text-sm"><p className="break-all font-semibold">{row.scheduleId} · v{row.version}</p><p>{row.description} · {row.cadence} · <LocalDateText value={row.anchorDate} /> to <LocalDateText value={row.endsOn} fallback="No end date" /> · {row.currency}</p>{row.fundAccountId ? <details className="my-2"><summary>Retained account scope</summary><Input aria-label={`Retained fund-account identity for ${row.scheduleId}`} readOnly value={row.fundAccountId} /></details> : null}<Button type="button" variant="outline" disabled={!!generateDisabledReason} disabledReason={generateDisabledReason} onClick={() => void run(row.scheduleId, row.version)}>Generate due drafts for {row.scheduleId}</Button></article>)}
+        {registry?.schedules.map(row => <article key={row.scheduleId} className="rounded border border-border p-3 text-sm"><p className="break-all font-semibold">{row.scheduleId} · v{row.version}</p><p>{row.description} · {row.cadence}{row.monthEnd ? " on the last day of the month" : ""} · <LocalDateText value={row.anchorDate} /> to <LocalDateText value={row.endsOn} fallback="No end date" /> · {row.currency}</p>{row.fundAccountId ? <details className="my-2"><summary>Retained account scope</summary><Input aria-label={`Retained fund-account identity for ${row.scheduleId}`} readOnly value={row.fundAccountId} /></details> : null}<Button type="button" variant="outline" disabled={!!generateDisabledReason} disabledReason={generateDisabledReason} onClick={() => void run(row.scheduleId, row.version)}>Generate due drafts for {row.scheduleId}</Button></article>)}
         {registry?.schedules.length === 0 ? <p role="status">No retained accrual schedules for this scope.</p> : null}
         <details><summary className="cursor-pointer font-semibold">Configure a new accrual schedule</summary>
           <form className="mt-3 space-y-3" onSubmit={event => { event.preventDefault(); void prepare(); }}>
@@ -150,6 +155,8 @@ function AccrualScopeWorkbench({ scope, availableDraftIds, onSelectDraft, onDraf
                 <FormRow label="Cadence" labelFor={`${id}-cadence`}><Select id={`${id}-cadence`} value={form.cadence} onChange={event => edit("cadence", event.target.value as AccrualCadence)}>{cadences.map(value => <option key={value}>{value}</option>)}</Select></FormRow>
                 {([ ["debitAccountType", "Debit account type"], ["creditAccountType", "Credit account type"] ] as const).map(([field, label]) => <FormRow key={field} label={label} labelFor={`${id}-${field}`}><Select id={`${id}-${field}`} value={form[field]} onChange={event => edit(field, event.target.value as AccrualAccountType)}>{accountTypes.map(value => <option key={value}>{value}</option>)}</Select></FormRow>)}
               </FormGrid>
+              {offersMonthEnd(form) ? <Checkbox checked={form.monthEnd} disabled={locked || !canConfigure} onCheckedChange={value => edit("monthEnd", value)}
+                label="Run on the last day of each month" hint="Clear this to repeat the same day number instead, such as the 30th." /> : null}
               <FormRow label="Fund-account identity" labelFor={`${id}-fundAccountId`}
                 hint="Required for account-owned and sleeve-owned books. Enter the retained account identity belonging to this entity and book; membership is checked before preview and retention.">
                 <Input id={`${id}-fundAccountId`} value={form.fundAccountId} onChange={event => edit("fundAccountId", event.target.value)} />

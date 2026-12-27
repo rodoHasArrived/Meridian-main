@@ -360,7 +360,7 @@ public sealed class MarketDataArchiveRetrievalService
 
             // No overwrite: a file that appeared at the destination since the assessment wins, and
             // this retrieval fails without touching it.
-            File.Move(staging, destinationPath, overwrite: false);
+            ExclusiveFilePublisher.PublishNew(staging, destinationPath);
         }
         catch (Exception ex)
         {

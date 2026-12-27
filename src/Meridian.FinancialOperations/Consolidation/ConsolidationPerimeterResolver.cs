@@ -17,13 +17,22 @@ public sealed class ConsolidationPerimeterResolver(IFundStructureService structu
         + "Ownership applies from EffectiveFrom inclusive to EffectiveTo exclusive. "
         + "Eliminations use a dedicated Fund book and must be posted in date order; backdating before a posted elimination is unsupported.";
 
+    /// <summary>A directly owned entity is a w10-v5 member only above this ownership percentage.</summary>
+    public const decimal MajorityThresholdPercent = 50m;
+
+    public const string MajorityOwnedLimitation =
+        "All direct entities owned above 50%, consolidated in full: intercompany balances and income are eliminated at 100%. "
+        + "Entities owned at 50% or less are outside the perimeter. Noncontrolling-interest holdings are retained as ownership "
+        + "evidence only; no indirect ownership, investment and equity elimination, or noncontrolling-interest allocation.";
+
     public async Task<ConsolidationPerimeter> ResolveAsync(
         Guid organizationId,
         Guid ownershipRootId,
         DateTimeOffset asOf,
         CancellationToken ct = default,
         bool allowMultipleEntities = false,
-        bool allowTranslation = false)
+        bool allowTranslation = false,
+        bool allowMajorityOwned = false)
     {
         if (organizationId == Guid.Empty || ownershipRootId == Guid.Empty)
             throw new ArgumentException("Consolidation requires organization and ownership-root identifiers.");
@@ -57,20 +66,43 @@ public sealed class ConsolidationPerimeterResolver(IFundStructureService structu
         if (organizationLink.ParentNodeId != organizationId || businessLink.ParentNodeId != business.BusinessId)
             throw new InvalidOperationException("The authoritative ownership path disagrees with the requested organization and root.");
 
-        var memberLinks = links.Where(link => link.ParentNodeId == ownershipRootId
+        var rootLinks = links.Where(link => link.ParentNodeId == ownershipRootId
             && link.RelationshipType == OwnershipRelationshipTypeDto.Owns).ToArray();
+        if (allowMajorityOwned && rootLinks.Any(link => link.OwnershipPercent is not { } percent || percent <= 0m || percent > 100m))
+            throw new InvalidOperationException("Every directly owned entity requires an explicit authoritative ownership percentage above 0% and at most 100%.");
+        // A majority-owned perimeter (w10-v5) consolidates only entities the root controls through more than
+        // half of the ownership. Entities held at 50% or less are not members, so their balances stay external.
+        var memberLinks = allowMajorityOwned
+            ? rootLinks.Where(link => link.OwnershipPercent > MajorityThresholdPercent).ToArray()
+            : rootLinks;
         if ((!allowMultipleEntities && memberLinks.Length != 2) || memberLinks.Length < 2 ||
             memberLinks.Select(link => link.ChildNodeId).Distinct().Count() != memberLinks.Length)
             throw new InvalidOperationException("The first consolidation slice requires exactly two directly owned legal entities.");
 
         var entities = new List<LegalEntitySummaryDto>(2);
+        var minorityLinks = new List<OwnershipLinkDto>();
         foreach (var link in memberLinks)
         {
-            if (link.OwnershipPercent != 100m)
-                throw new InvalidOperationException("Every entity requires explicit authoritative 100% ownership; partial or unspecified ownership is unsupported.");
-            if (links.Count(candidate => candidate.ChildNodeId == link.ChildNodeId
-                && candidate.RelationshipType == OwnershipRelationshipTypeDto.Owns) != 1)
-                throw new InvalidOperationException("Overlapping or competing ownership claims make the consolidation perimeter ambiguous.");
+            var owners = links.Where(candidate => candidate.ChildNodeId == link.ChildNodeId
+                && candidate.RelationshipType == OwnershipRelationshipTypeDto.Owns).ToArray();
+            if (!allowMajorityOwned)
+            {
+                if (link.OwnershipPercent != 100m)
+                    throw new InvalidOperationException("Every entity requires explicit authoritative 100% ownership; partial or unspecified ownership is unsupported.");
+                if (owners.Length != 1)
+                    throw new InvalidOperationException("Overlapping or competing ownership claims make the consolidation perimeter ambiguous.");
+            }
+            else
+            {
+                // Other holders are the noncontrolling interest. Their links are retained as evidence, so a change
+                // to any holder's share invalidates a reviewed elimination, and together they cannot exceed 100%.
+                var others = owners.Where(candidate => candidate.OwnershipLinkId != link.OwnershipLinkId).ToArray();
+                if (others.Any(candidate => candidate.ParentNodeId == ownershipRootId)
+                    || others.Any(candidate => candidate.OwnershipPercent is not { } percent || percent <= 0m)
+                    || owners.Sum(candidate => candidate.OwnershipPercent!.Value) > 100m)
+                    throw new InvalidOperationException("Overlapping or competing ownership claims make the consolidation perimeter ambiguous.");
+                minorityLinks.AddRange(others);
+            }
 
             var entity = RequireSingle(graph.Entities.Where(item => item.EntityId == link.ChildNodeId), "owned legal entity");
             RequireActive(entity.IsActive, entity.EffectiveFrom, entity.EffectiveTo, asOf, "owned legal entity");
@@ -82,14 +114,15 @@ public sealed class ConsolidationPerimeterResolver(IFundStructureService structu
         if (!allowTranslation && entities.Any(entity => !StringComparer.Ordinal.Equals(currency, NormalizeCurrency(entity.BaseCurrency))))
             throw new InvalidOperationException("Both consolidation entities must use the same base currency; currency translation is unsupported.");
 
-        var evidence = memberLinks.Concat([organizationLink, businessLink]).OrderBy(link => link.OwnershipLinkId).ToArray();
+        var evidence = memberLinks.Concat(minorityLinks).Concat([organizationLink, businessLink]).OrderBy(link => link.OwnershipLinkId).ToArray();
         if (evidence.Select(link => link.OwnershipLinkId).Distinct().Count() != evidence.Length
             || evidence.Any(link => link.OwnershipLinkId == Guid.Empty))
             throw new InvalidOperationException("Ownership evidence requires unique, nonempty link identifiers.");
 
         return new ConsolidationPerimeter(organizationId, ownershipRootId, asOf, currency,
             entities.OrderBy(entity => entity.EntityId).ToArray(), evidence,
-            allowMultipleEntities ? "All direct 100%-owned entities; no partial ownership or minority interest. " +
+            allowMajorityOwned ? MajorityOwnedLimitation + (allowTranslation ? " Governed reporting-currency translation." : " One shared functional currency.")
+            : allowMultipleEntities ? "All direct 100%-owned entities; no partial ownership or minority interest. " +
                 (allowTranslation ? "Governed reporting-currency translation." : "One shared functional currency.") : FirstSliceLimitation);
     }
 

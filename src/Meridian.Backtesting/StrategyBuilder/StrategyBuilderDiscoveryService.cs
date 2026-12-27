@@ -5,7 +5,9 @@ using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Domain.Events;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
 
@@ -612,6 +614,7 @@ public sealed partial class StrategyBuilderDiscoveryService(
             new([], new StrategyBuilderDiscoveryDataQuality(null, null, 0, null, sources ?? [], [], 0, [finding]), finding, null, available);
 
         var stored = new List<HistoricalBar>();
+        string? excluded = null;
         try
         {
             // The same layout the backtest engine replays: a folder per symbol, or the root.
@@ -623,11 +626,20 @@ public sealed partial class StrategyBuilderDiscoveryService(
                     root = directory;
             }
             var replayer = new JsonlReplayer(root, new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [symbol] = 0 });
+            var downloads = new SeriesDownloads(dataRoot, DateTimeOffset.UtcNow);
+            var daily = new List<MarketEvent>();
             await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
+            {
+                if (evt.Payload is HistoricalBar)
+                    daily.Add(evt);
+            }
+            foreach (var evt in await HistoricalBarVersions.SelectAsync(daily, downloads, ct).ConfigureAwait(false))
             {
                 if (evt.Payload is HistoricalBar bar && bar.Symbol.Equals(symbol, StringComparison.OrdinalIgnoreCase) && bar.SessionDate <= asOf)
                     stored.Add(bar);
             }
+            if (replayer.NonDailyBarsExcluded.Count > 0)
+                excluded = $"{replayer.NonDailyBarsExcluded.Sum(row => row.Bars)} stored bars are not daily and were left out.";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
@@ -635,7 +647,7 @@ public sealed partial class StrategyBuilderDiscoveryService(
         }
 
         if (stored.Count == 0)
-            return Empty($"No daily bars are stored on or before {asOf:yyyy-MM-dd}.");
+            return Empty($"No daily bars are stored on or before {asOf:yyyy-MM-dd}.{(excluded is null ? "" : $" {excluded}")}");
 
         var sources = stored.Select(bar => bar.Source).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
         if (!string.IsNullOrWhiteSpace(barSource))
@@ -672,6 +684,8 @@ public sealed partial class StrategyBuilderDiscoveryService(
         var bars = chosen.Select(bar => new StrategyBuilderDiscoveryBar(bar.SessionDate, (double)bar.Close, bar.Volume)).ToArray();
 
         var findings = new List<string>();
+        if (excluded is not null)
+            findings.Add(excluded);
         string? priceProblem = null;
         if (bases.Any(value => value != wanted))
         {

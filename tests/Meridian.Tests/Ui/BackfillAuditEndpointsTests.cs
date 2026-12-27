@@ -16,7 +16,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
-using UiBackfillCoordinator = Meridian.Ui.Shared.Services.BackfillCoordinator;
 
 namespace Meridian.Tests.Ui;
 
@@ -87,7 +86,7 @@ public sealed class BackfillAuditEndpointsTests
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(new ConfigStore(configPath));
-        builder.Services.AddSingleton<UiBackfillCoordinator>();
+        builder.Services.AddSingleton(_ => new BackfillCoordinator(new Meridian.Application.UI.ConfigStore(configPath)));
         if (auditReader is not null)
         {
             builder.Services.AddSingleton(auditReader);

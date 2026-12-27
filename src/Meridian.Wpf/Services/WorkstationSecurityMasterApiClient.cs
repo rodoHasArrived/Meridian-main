@@ -60,6 +60,16 @@ public interface IWorkstationSecurityMasterApiClient : ICashDividendAttestationA
     Task<ApiResponse<SecurityMasterPublishResultDto>> PublishRevisionAsync(
         Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default);
 
+    /// <summary>Retains impact evidence for a revision; the returned receipt goes with its approval.</summary>
+    Task<ApiResponse<SecurityMasterImpactPreviewReceipt>> CreateImpactPreviewAsync(
+        Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<SecurityMasterImpactPreviewReceipt>.Fail("Impact evidence is unavailable in this host.", 501));
+
+    /// <summary>How long a revision's correction would apply before a later recorded change ends it (ADR-034).</summary>
+    Task<ApiResponse<SecurityCorrectionWindowDto>> GetCorrectionWindowAsync(
+        Guid securityId, Guid revisionId, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<SecurityCorrectionWindowDto>.Fail("The correction window is unavailable in this host.", 501));
+
     /// <summary>
     /// Withdraws a Draft or Submitted revision so its staged value stops blocking the field. The
     /// discarded revision comes back Rejected.
@@ -199,6 +209,19 @@ public sealed partial class WorkstationSecurityMasterApiClient : IWorkstationSec
         Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default)
         => _apiClient.PostWithResponseAsync<SecurityMasterPublishResultDto>(
             SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchPublish, securityId), request, ct);
+
+    public Task<ApiResponse<SecurityMasterImpactPreviewReceipt>> CreateImpactPreviewAsync(
+        Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, CancellationToken ct = default)
+        => _apiClient.PostWithResponseAsync<SecurityMasterImpactPreviewReceipt>(
+            RevisionRoute(UiApiRoutes.SecurityMasterRevisionImpactPreview, securityId, revisionId), request, ct);
+
+    public Task<ApiResponse<SecurityCorrectionWindowDto>> GetCorrectionWindowAsync(
+        Guid securityId, Guid revisionId, CancellationToken ct = default)
+        => _apiClient.GetWithResponseAsync<SecurityCorrectionWindowDto>(
+            RevisionRoute(UiApiRoutes.SecurityMasterWorkbenchCorrectionWindow, securityId, revisionId), ct);
+
+    private static string RevisionRoute(string route, Guid securityId, Guid revisionId)
+        => SecurityIdRoute(route, securityId).Replace("{revisionId:guid}", revisionId.ToString("D"), StringComparison.Ordinal);
 
     public Task<ApiResponse<SecurityMasterEditResultDto>> DiscardRevisionAsync(
         Guid securityId, DiscardSecurityMasterRevisionRequest request, CancellationToken ct = default)

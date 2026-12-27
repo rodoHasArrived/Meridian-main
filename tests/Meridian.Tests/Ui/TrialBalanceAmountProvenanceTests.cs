@@ -66,6 +66,22 @@ public sealed class TrialBalanceAmountProvenanceTests
             .Should().Be(EvidenceStatusDto.Blocked, "every contributor needs verified retained support");
     }
 
+    [Fact]
+    public async Task BoundRow_CarriesThePassportHandleTheEndpointAccepts()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddJournalAsync(125m, retainSources: true);
+        var row = (await fixture.BindAsync()).Single(value => value.AccountName == "Cash");
+
+        row.BalanceAmountPassport.Should().NotBeNull();
+        row.BalanceAmountPassport!.Identity.Should().Be(fixture.PassportIdentity(row));
+        row.BalanceAmountPassport.ExactValue.Should().Be("125");
+        row.BalanceAmountPassport.Origin.Should().Be("calculated");
+
+        var passport = await fixture.Service.GetPassportAsync(row.BalanceAmountPassport.Identity, fixture.Scope);
+        passport!.Reference.Identity.Should().Be(row.BalanceAmountPassport.Identity);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

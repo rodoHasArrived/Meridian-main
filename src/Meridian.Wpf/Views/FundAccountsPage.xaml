@@ -175,7 +175,7 @@
                                 <TextBlock Text="Enter JSON assumptions. Replace required nulls with amounts and use decimal rates (0.05 for 5%). Evaluation never submits an order."
                                            TextWrapping="Wrap" />
                                 <TextBox Text="{Binding Assumptions, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
-                                         MinHeight="48" MaxHeight="230" Margin="0,6" FontFamily="Consolas"
+                                         MinHeight="48" MaxHeight="230" Margin="0,6" FontFamily="{DynamicResource MeridianDataFontFamily}"
                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                          AutomationProperties.Name="Study assumptions" />
                                 <WrapPanel>
@@ -183,7 +183,7 @@
                                     <Button Content="Refresh and evaluate" Command="{Binding RefreshCommand}" Style="{StaticResource PrimaryButtonStyle}" />
                                 </WrapPanel>
                                 <TextBlock Text="{Binding Summary}" Margin="0,8" TextWrapping="Wrap" />
-                                <TextBox Text="{Binding Details, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" MaxHeight="220"
+                                <TextBox Text="{Binding Details, Mode=OneWay}" IsReadOnly="True" FontFamily="{DynamicResource MeridianDataFontFamily}" MaxHeight="220"
                                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                          AutomationProperties.Name="Decision study results" />
                                 <StackPanel>

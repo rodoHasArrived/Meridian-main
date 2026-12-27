@@ -310,7 +310,8 @@ export const KPI_REGISTRY = {
   "system.active-runs": {
     label: "Active runs", owner: "overview", computation: "Read the system overview's activeRuns; this is the system population, not the Strategy workspace's retained runs.",
     scopeDimensions: ["source", "account"], currencyRule: "Not a monetary figure.",
-    compute: ({ overview }: KpiReadModels) => overview ? scalar(overview.activeRuns) : unavailable()
+    compute: ({ overview }: KpiReadModels) => !overview ? unavailable()
+      : overview.activeRuns == null ? unavailable("The host does not report this count") : scalar(overview.activeRuns)
   },
   "system.storage-health": {
     label: "Storage health", owner: "overview", computation: "Read storageHealth from system overview.",

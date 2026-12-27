@@ -15,7 +15,8 @@ export const blockableConfirmationCodes: { code: string; label: string }[] = [
   { code: "awaiting-confirmation", label: "Awaiting the other side" },
   { code: "disputed", label: "Disputed" },
   { code: "balances-changed", label: "Balances changed since confirmation" },
-  { code: "resolved-awaiting-proposal", label: "Resolved, awaiting a new proposal" }
+  { code: "resolved-awaiting-proposal", label: "Resolved, awaiting a new proposal" },
+  { code: "settled-awaiting-confirmation", label: "Settled, awaiting a fresh confirmation" }
 ];
 
 /**

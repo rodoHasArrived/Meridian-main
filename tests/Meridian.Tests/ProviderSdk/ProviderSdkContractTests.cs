@@ -138,6 +138,18 @@ public sealed class ProviderSdkContractTests
             [ProviderCapabilityKind.PnLStream] = ProviderSafetyMode.NoAutomaticFailover,
             [ProviderCapabilityKind.MarketRules] = ProviderSafetyMode.HealthAwareFailover,
             [ProviderCapabilityKind.InstrumentDiscovery] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.SettlementStatus] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.MarginAndFinancing] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.SecuritiesBorrow] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.TaxLots] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.Documents] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.OrderPreview] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.OrderCancellation] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.OrderStatus] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.FinancingTerms] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.BorrowAvailability] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.MarginRequirements] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.CollateralHoldings] = ProviderSafetyMode.NoAutomaticFailover,
         };
 
     [Fact]

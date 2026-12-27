@@ -139,12 +139,16 @@ public sealed partial class AccountingPostingCandidatePostService
         var bindingEvidence = existing is null && rebuilt.Candidate.ResolvedAccounts is { } bindings
             ? System.Text.Json.JsonSerializer.Serialize(bindings, CanonicalJsonOptions)
             : existing?.Entry.Metadata.Tags?.GetValueOrDefault(ResolvedAccountsTag);
-        attestedWrite = WithAccountBindingEvidence(attestedWrite, bindingEvidence);
+        attestedWrite = BindRuleEvidence(WithAccountBindingEvidence(attestedWrite, bindingEvidence), rebuilt.RuleEvidence, existing);
         attestedWrite = AccountingPostingCommandValidator.NormalizeAndValidate(attestedWrite,
             requirePostingCommand: true, requireExpectedVersion: true, allowPreparerAttestation: true);
 
         if (existing is not null)
         {
+            attestedWrite = attestedWrite with
+            {
+                Entry = PostingChartAccounts.WithRetainedReferences(attestedWrite.Entry, existing.Entry)
+            };
             if (existing.Entry.JournalEntryId != attestedWrite.Entry.JournalEntryId
                 || existing.Entry.Metadata.PreparerAttestation is not { } prior
                 || !PayloadEquals(prior, decision)

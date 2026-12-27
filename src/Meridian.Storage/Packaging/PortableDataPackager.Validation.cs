@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -216,7 +217,7 @@ public sealed partial class PortableDataPackager
 
                     // Recheck links after directory creation and immediately before publication.
                     ResolveSafeExtractionPath(extractionRoot, entry.FullName);
-                    File.Move(stagedPath, destinationPath, overwrite: false);
+                    ExclusiveFilePublisher.PublishNew(stagedPath, destinationPath);
                     if (!string.IsNullOrEmpty(destinationDir))
                     {
                         movedDestinationDirs.Add(destinationDir);

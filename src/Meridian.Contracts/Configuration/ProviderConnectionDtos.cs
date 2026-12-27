@@ -142,4 +142,19 @@ public sealed record ProviderCredentialDraftVerificationResultDto(
     ProviderCredentialDraftStatusDto Status,
     string Message);
 
+/// <summary>Credentials used for one read-only request, to learn which account they belong to. Never saved.</summary>
+public sealed record ProviderAccountLookupRequestDto(
+    string? ProviderId,
+    IReadOnlyDictionary<string, string?>? Credentials,
+    string? Environment = null);
+
+/// <param name="Environment">The environment that was asked, after the provider's own naming was applied.</param>
+/// <param name="ExternalAccountId">The account the credentials belong to. Null unless <paramref name="Status"/> is Verified.</param>
+public sealed record ProviderAccountLookupResultDto(
+    string ProviderId,
+    ProviderCredentialDraftStatusDto Status,
+    string Message,
+    string? Environment,
+    string? ExternalAccountId);
+
 public sealed record AlpacaFeedUpdateDto(string Feed, string? SourceId = null);

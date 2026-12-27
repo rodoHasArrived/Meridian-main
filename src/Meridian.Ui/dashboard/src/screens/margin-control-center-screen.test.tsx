@@ -256,6 +256,18 @@ describe("MarginControlCenterScreen", () => {
     expect((await axe(blockedCard)).violations).toEqual([]);
   });
 
+  it("does not report zero accounts when the first read fails, and keeps a counted zero once read", async () => {
+    vi.mocked(api.getMarginControlCenter).mockRejectedValueOnce(new Error("Margin read model offline")).mockResolvedValue(center);
+    renderWithRouter(<MarginControlCenterScreen />);
+    expect(await screen.findByText("Margin read model offline")).toBeInTheDocument();
+    const summary = screen.getByLabelText("Margin control summary");
+    expect(within(summary).getAllByText(VALUE_STATE_LABELS.unavailable)).toHaveLength(5);
+
+    await userEvent.click(screen.getByRole("button", { name: /Retry/ }));
+    await waitFor(() => expect(within(summary).getByText("Accounts").nextElementSibling).toHaveTextContent(/^1$/));
+    expect(within(summary).getByText("Intraday provisional").nextElementSibling).toHaveTextContent(/^0$/);
+  });
+
   it("does not offer certification for an already certified snapshot", async () => {
     vi.mocked(api.getMarginControlCenter).mockResolvedValue({
       ...center,

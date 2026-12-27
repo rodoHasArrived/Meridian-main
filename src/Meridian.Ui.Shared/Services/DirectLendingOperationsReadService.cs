@@ -263,19 +263,32 @@ public sealed class DirectLendingOperationsReadService
         LoanSummaryDto loan,
         LoanServicingStateDto? servicing)
     {
-        var collateralValue = servicing?.Collateral?.Sum(static item => item.EstimatedValue) ?? 0m;
         var principal = loan.PrincipalOutstanding;
+        var collateral = servicing?.Collateral ?? [];
+        var otherCurrency = collateral.Where(item => item.Currency != loan.BaseCurrency).ToArray();
+        // Collateral in another currency cannot be measured against this principal without an
+        // exchange rate, so it neither adds to coverage nor is ignored: the row asks for review.
+        var collateralValue = collateral.Where(item => item.Currency == loan.BaseCurrency).Sum(static item => item.EstimatedValue);
         var ratio = principal == 0m ? (collateralValue > 0m ? 999m : 0m) : collateralValue / principal;
         var status = principal == 0m
             ? "Ready"
             : collateralValue <= 0m
-                ? "Blocked"
+                ? otherCurrency.Length > 0 ? "ReviewRequired" : "Blocked"
                 : ratio < 1m
                     ? "ReviewRequired"
                     : "Ready";
         var detail = collateralValue <= 0m
             ? "No retained collateral value covers the outstanding principal."
             : $"Collateral coverage is {ratio:P1} against outstanding principal.";
+        if (otherCurrency.Length > 0)
+        {
+            var amounts = otherCurrency
+                .GroupBy(static item => item.Currency)
+                .OrderBy(static group => group.Key)
+                .Select(static group => string.Create(CultureInfo.InvariantCulture, $"{group.Key} {group.Sum(static item => item.EstimatedValue):#,##0.00}"));
+            detail = $"{(collateralValue <= 0m ? $"No retained collateral is valued in {loan.BaseCurrency}." : detail)} Collateral valued in other currencies ({string.Join(", ", amounts)}) is not converted and is not counted in coverage.";
+        }
+
         return new DirectLendingOperationsCollateralCoverageDto(
             loan.LoanId,
             loan.FacilityName,

@@ -7,6 +7,7 @@ using Meridian.Core.IO;
 using Meridian.Core.ReferenceData;
 using Meridian.Domain.Reconciliation;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -113,7 +114,8 @@ public sealed partial class StatementImportService(
     IStatementRunWorkflowService workflow,
     string dataRoot,
     StatementIngressLimits? ingressLimits = null,
-    IStatementPublicationSink? publications = null) : IStatementImportCommitService
+    IStatementPublicationSink? publications = null,
+    IFinancialImportStore? financialImports = null) : IStatementImportCommitService
 {
     private readonly StatementIngressLimits _ingressLimits = ingressLimits ?? StatementIngressLimits.Default;
 
@@ -137,6 +139,7 @@ public sealed partial class StatementImportService(
         string? connectorId,
         CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (document.Content.Length > _ingressLimits.MaxDocumentBytes)
         {
             return BuildPreview(
@@ -221,6 +224,12 @@ public sealed partial class StatementImportService(
         if (request.Document.Content.Length > _ingressLimits.MaxDocumentBytes)
             throw new InvalidDataException(Describe(_ingressLimits.DocumentTooLarge(request.Document.Content.Length)));
 
+        if (request.ConnectorId == FinancialImportBatchService.ConnectorId)
+        {
+            await FinancialBatchManifest.ResolveAsync(financialImports, request, ct).ConfigureAwait(false);
+            return;
+        }
+
         var (connector, issue) = ResolveConnector(request.Document, request.ConnectorId);
         if (connector is null)
             throw new InvalidDataException(Describe(issue!));
@@ -248,6 +257,7 @@ public sealed partial class StatementImportService(
         StatementImportCommitRequest request,
         CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
 
         // The byte cap has to be checked before this copy, not after. Every connector enforces the same
@@ -264,13 +274,19 @@ public sealed partial class StatementImportService(
         var capturedDocument = request.Document with { Content = capturedSourceBytes };
         var sourceKind = NormalizeSourceKind(request.SourceKind);
 
-        var (connector, resolutionIssue) = ResolveConnector(capturedDocument, request.ConnectorId);
-        if (connector is null)
+        StatementParseResult parse;
+        if (request.ConnectorId == FinancialImportBatchService.ConnectorId)
         {
-            throw new InvalidDataException(Describe(resolutionIssue!));
+            parse = await FinancialBatchManifest.ResolveAsync(financialImports, request with { Document = capturedDocument }, ct)
+                .ConfigureAwait(false);
         }
-
-        var parse = await connector.ParseAsync(capturedDocument, ct).ConfigureAwait(false);
+        else
+        {
+            var (connector, resolutionIssue) = ResolveConnector(capturedDocument, request.ConnectorId);
+            if (connector is null)
+                throw new InvalidDataException(Describe(resolutionIssue!));
+            parse = await connector.ParseAsync(capturedDocument, ct).ConfigureAwait(false);
+        }
 
         // The record cap is enforced here, not only inside the connectors that stream it. camt.053 and
         // BAI2 refuse mid-parse, but every other connector resolves through this service too, so without
@@ -325,6 +341,11 @@ public sealed partial class StatementImportService(
         // for another fund account must not overwrite that owner and move the evidence's visibility.
         var rawHash = ComputeSha256Hex(capturedSourceBytes);
         var canonicalHash = ComputeSha256Hex(artifactBytes);
+        using var lease = await AcquireAccountLeaseAsync(request.FundAccountId, ct).ConfigureAwait(false);
+        var backfillReplayRunId = request.ImportedBy == BackfillActor
+            ? await ValidateBackfillAsync(request, parse, canonicalHash, ct).ConfigureAwait(false)
+            : null;
+
         var ownerKey = parse.BankStatement is { } bank
             ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
             {
@@ -384,7 +405,13 @@ public sealed partial class StatementImportService(
             TaxLots: parse.TaxLots ?? [],
             BorrowPositions: parse.BorrowPositions ?? [],
             FundAccountId: request.FundAccountId.Trim())
-        { SelectedStatement = parse.SelectedStatement, BankStatement = parse.BankStatement };
+        {
+            SelectedStatement = parse.SelectedStatement,
+            ReportedStart = parse.ReportedStart,
+            ReportedEnd = parse.ReportedEnd,
+            BankStatement = parse.BankStatement,
+            ExecutedMappingFingerprint = parse.ExecutedMappingFingerprint
+        };
         var canonicalEvidenceBytes = JsonSerializer.SerializeToUtf8Bytes(
             canonicalEvidence,
             StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact);
@@ -392,15 +419,10 @@ public sealed partial class StatementImportService(
         await AtomicFileWriter.WriteAsync(rawPath, capturedSourceBytes, ct).ConfigureAwait(false);
         _retainedPathGuard.EnsurePath(canonicalPath);
         await AtomicFileWriter.WriteAsync(canonicalPath, artifactBytes, ct).ConfigureAwait(false);
-        if (parse.SelectedStatement is null && parse.BankStatement is null)
-            await AtomicFileWriter.WriteAsync(canonicalEvidencePath, canonicalEvidenceBytes, ct).ConfigureAwait(false);
-        else
-            await RetainSelectedEvidenceAsync(canonicalEvidencePath, canonicalEvidenceBytes, ct).ConfigureAwait(false);
+        // Raw and canonical bytes share a content address. A duplicate can still carry
+        // another profile ID or timestamp, so the sidecar is immutable after its first write.
+        var publishedEvidence = await RetainEvidenceOnceAsync(canonicalEvidencePath, canonicalEvidenceBytes, ct).ConfigureAwait(false);
 
-        // The bank store owns its own transaction. Replaying this step after an interruption
-        // returns the same receipt before the reconciliation workflow resumes.
-        var publication = publications is null ? null : await publications.RetainAsync(
-            request with { Document = capturedDocument }, reviewedSource, excluded, [], ct).ConfigureAwait(false);
         var runRequest = new StatementRunCreateRequest(
             Broker: sourceKind,
             SourceInstitution: request.SourceInstitution.Trim(),
@@ -450,12 +472,33 @@ public sealed partial class StatementImportService(
         var retainedImportIds = (await workflow.ListImportsAsync(ct).ConfigureAwait(false))
             .Select(static import => import.ImportId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingRun = backfillReplayRunId ?? compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains);
+        if (!publishedEvidence && existingRun is null)
+        {
+            // A previous attempt may have stopped after the immutable sidecar was written but
+            // before importing. It can be resumed only with the very same source and mapping.
+            await using var stream = File.OpenRead(canonicalEvidencePath);
+            var retained = await JsonSerializer.DeserializeAsync(stream,
+                StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact, ct).ConfigureAwait(false);
+            if (retained is null || retained.ConnectorId != parse.ConnectorId || retained.ProfileId != parse.ProfileId
+                || retained.ExecutedMappingFingerprint != parse.ExecutedMappingFingerprint
+                || retained.Fingerprint?.Sha256 != parse.Fingerprint.Sha256
+                || !string.Equals(retained.FundAccountId, request.FundAccountId.Trim(), StringComparison.OrdinalIgnoreCase)
+                || retained.Records is null || !string.Equals(canonicalHash, Sha256Digest.ComputeUtf8(
+                    RenderCanonicalArtifact(retained.Records, retained.SelectedStatement?.Selector)), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Retained statement evidence does not match this attempt. Resume with the original source and mapping profile.");
+        }
+
+        // The bank store owns its own transaction. Replaying this step after an interruption
+        // returns the same receipt before the reconciliation workflow resumes.
+        var publication = publications is null ? null : await publications.RetainAsync(
+            request with { Document = capturedDocument }, reviewedSource, excluded, [], ct).ConfigureAwait(false);
         var matchRequest = runRequest.ToStatementRunRequest() with
         {
             ExpectedBankStatementReceiptId = publication?.ReceiptId,
             BankReportWorkflowId = publication?.ReceiptId is not null ? request.ReportWorkflowId : null
         };
-        if (compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains) is { } retainedRunId)
+        if (existingRun is { } retainedRunId)
         {
             return await DuplicateResultAsync(retainedRunId).ConfigureAwait(false);
         }
@@ -566,6 +609,7 @@ public sealed partial class StatementImportService(
         string? connectorId,
         CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(document);
 
         if (document.Content.Length > _ingressLimits.MaxDocumentBytes)
@@ -677,11 +721,11 @@ public sealed partial class StatementImportService(
         }
     }
 
-    private static async Task RetainSelectedEvidenceAsync(string path, byte[] evidence, CancellationToken ct)
+    private static async Task<bool> RetainEvidenceOnceAsync(string path, byte[] evidence, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (File.Exists(path))
-            return;
+            return false;
 
         var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
         try
@@ -695,7 +739,7 @@ public sealed partial class StatementImportService(
             catch (IOException) when (File.Exists(path))
             {
                 // A concurrent import published this immutable selection first.
-                return;
+                return false;
             }
 
             await AtomicFileWriter.SyncDirectoryAsync(Path.GetDirectoryName(path)!, CancellationToken.None).ConfigureAwait(false);
@@ -704,6 +748,8 @@ public sealed partial class StatementImportService(
         {
             File.Delete(temporaryPath);
         }
+
+        return true;
     }
 
     private static void EnsureSelectedStatementPeriod(StatementImportCommitRequest request, StatementParseResult parse)
@@ -799,12 +845,8 @@ public sealed partial class StatementImportService(
             }
         }
 
-        var detected = connectors.Detect(document);
-        return detected is null
-            ? (null, StatementParseIssue.Error(
-                "CONNECTOR_NOT_DETECTED",
-                $"No statement connector recognizes '{document.FileName}'. Choose a connector explicitly or check the file format."))
-            : ResolveSelection(detected);
+        var detected = connectors.Detect(document, out var issue);
+        return detected is null ? (null, issue) : ResolveSelection(detected);
 
         (IStatementConnector?, StatementParseIssue?) ResolveSelection(IStatementConnector connector)
             => document.StatementSelector is not null && connector.Descriptor.ConnectorId != Camt.Camt053StatementConnector.ConnectorId

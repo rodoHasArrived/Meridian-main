@@ -4,22 +4,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
-using Meridian.FinancialOperations.OperationsContinuity;
-using Meridian.PortfolioRecords.FundAccounts;
-using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Api;
-using Meridian.Contracts.FundStructure;
-using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Reporting;
-using Meridian.Storage.Export;
-using Meridian.Storage.Ledger;
-using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
-using Meridian.Strategies.Services;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -36,10 +26,11 @@ public sealed partial class FundOperationsWorkspaceReadService
 
         var normalizedFundProfileId = request.FundProfileId.Trim();
         var brandingTheme = FundReportArtifactRenderer.ResolveReportBrandingTheme(request.BrandingThemeId, request.BrandingThemeOverride);
-        var runs = await LoadRunsAsync(normalizedFundProfileId, ct).ConfigureAwait(false);
+        var asOf = request.AsOf ?? _timeProvider.GetUtcNow();
+        var context = CaptureContext(normalizedFundProfileId, asOf);
+        var runs = await LoadRunsAsync(context, ct).ConfigureAwait(false);
         var displayName = ResolveDisplayName(normalizedFundProfileId, runs);
         var currency = ResolveCurrency(request.Currency, []);
-        var asOf = request.AsOf ?? DateTimeOffset.UtcNow;
         var ledgerBook = await BuildLedgerBookAsync(normalizedFundProfileId, runs, asOf, ct).ConfigureAwait(false);
 
         var report = await _reportGenerationService.GenerateAsync(
@@ -88,9 +79,10 @@ public sealed partial class FundOperationsWorkspaceReadService
         var brandingTheme = FundReportArtifactRenderer.ResolveReportBrandingTheme(request.BrandingThemeId, request.BrandingThemeOverride);
         var normalizedFundProfileId = request.FundProfileId.Trim();
         var fundId = TranslateFundProfileId(normalizedFundProfileId);
-        var runs = await LoadRunsAsync(normalizedFundProfileId, ct).ConfigureAwait(false);
+        var asOf = request.AsOf ?? _timeProvider.GetUtcNow();
+        var context = CaptureContext(normalizedFundProfileId, asOf);
+        var runs = await LoadRunsAsync(context, ct).ConfigureAwait(false);
         var displayName = ResolveDisplayName(normalizedFundProfileId, runs);
-        var asOf = request.AsOf ?? DateTimeOffset.UtcNow;
         var accountProjections = await GetAccountProjectionsAsync(fundId, ct).ConfigureAwait(false);
         var accountSummaries = accountProjections.Select(static projection => projection.Summary).ToArray();
         var currency = ResolveCurrency(request.Currency, accountSummaries);
@@ -111,7 +103,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             normalizedFundProfileId,
             accountProjections,
             runs,
-            accessScope: null,
+            context,
             ct);
         var navTask = BuildNavSummaryAsync(normalizedFundProfileId, currency, ledgerBook, asOf, ct);
 
@@ -124,7 +116,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         var securityResolvedCount = report.TrialBalance.Count(static row =>
             !string.Equals(row.LookupQuality, "missing", StringComparison.OrdinalIgnoreCase));
         var securityMissingCount = report.TrialBalance.Count(static row =>
-            !string.IsNullOrWhiteSpace(row.Symbol)
+            (row.SecurityId.HasValue || !string.IsNullOrWhiteSpace(row.Symbol))
             && string.Equals(row.LookupQuality, "missing", StringComparison.OrdinalIgnoreCase));
         var auditActor = request.AuditActor.Trim();
         var correlationId = string.IsNullOrWhiteSpace(request.CorrelationId)
@@ -301,26 +293,35 @@ public sealed partial class FundOperationsWorkspaceReadService
             return [];
         }
 
-        var symbols = report.TrialBalance
-            .Select(static row => row.Symbol)
-            .Where(static symbol => !string.IsNullOrWhiteSpace(symbol))
-            .Select(static symbol => symbol!.Trim().ToUpperInvariant())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(static symbol => symbol, StringComparer.Ordinal)
+        // Rows keyed by SecurityId are validated by that identity; the ticker is only the label.
+        var securities = report.TrialBalance
+            .Where(static row => row.SecurityId.HasValue || !string.IsNullOrWhiteSpace(row.Symbol))
+            .Select(static row => (row.SecurityId, Symbol: row.Symbol?.Trim().ToUpperInvariant()))
+            .OrderBy(static row => row.Symbol, StringComparer.Ordinal)
+            .ThenBy(static row => row.SecurityId)
+            .DistinctBy(static row => row.SecurityId?.ToString() ?? row.Symbol)
             .ToArray();
 
-        var results = new List<SecurityValidationGateResultDto>(symbols.Length);
-        foreach (var symbol in symbols)
+        var results = new List<SecurityValidationGateResultDto>(securities.Length);
+        foreach (var (securityId, symbol) in securities)
         {
             ct.ThrowIfCancellationRequested();
-            results.Add(await _securityValidationGate
-                .ValidateSymbolAsync(
-                    symbol,
-                    SecurityValidationWorkflowDto.ReportPackEvidence,
-                    workflowReference: report.ReportId.ToString("N"),
-                    actor: auditActor,
-                    persistSnapshot: true,
-                    ct)
+            results.Add(await (securityId is { } id
+                    ? _securityValidationGate.ValidateSecurityAsync(
+                        id,
+                        SecurityValidationWorkflowDto.ReportPackEvidence,
+                        workflowReference: report.ReportId.ToString("N"),
+                        actor: auditActor,
+                        persistSnapshot: true,
+                        symbol: symbol,
+                        ct: ct)
+                    : _securityValidationGate.ValidateSymbolAsync(
+                        symbol!,
+                        SecurityValidationWorkflowDto.ReportPackEvidence,
+                        workflowReference: report.ReportId.ToString("N"),
+                        actor: auditActor,
+                        persistSnapshot: true,
+                        ct))
                 .ConfigureAwait(false));
         }
 
@@ -681,7 +682,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             var lineKey = string.IsNullOrWhiteSpace(line.Symbol)
                 ? line.AccountName
                 : $"{line.AccountName}:{line.Symbol}";
-            var evidenceKey = BuildLedgerEvidenceKey(line.AccountName, line.Symbol);
+            var evidenceKey = BuildLedgerEvidenceKey(line.AccountName, line.Symbol, line.SecurityId);
             ledgerEvidence.TryGetValue(evidenceKey, out var lineEvidence);
             pointers.Add(new FundReportPackLineagePointerDto(
                 "line",
@@ -735,7 +736,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             .ConsolidatedJournalEntries()
             .Where(entry => entry.Timestamp <= asOf)
             .SelectMany(entry => entry.Lines.Select(line => new { entry.JournalEntryId, entry.Timestamp, Line = line }))
-            .GroupBy(item => BuildLedgerEvidenceKey(item.Line.Account.Name, item.Line.Account.Symbol), StringComparer.OrdinalIgnoreCase)
+            .GroupBy(item => BuildLedgerEvidenceKey(item.Line.Account.Name, item.Line.Account.Symbol, item.Line.Account.SecurityId), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
                 static group => group.Key,
                 static group =>
@@ -751,8 +752,11 @@ public sealed partial class FundOperationsWorkspaceReadService
                 },
                 StringComparer.OrdinalIgnoreCase);
 
-    private static string BuildLedgerEvidenceKey(string accountName, string? symbol)
-        => string.IsNullOrWhiteSpace(symbol)
+    // The ledger's own account identity: two securities that have shared a ticker keep separate evidence.
+    private static string BuildLedgerEvidenceKey(string accountName, string? symbol, Guid? securityId)
+        => securityId is { } id
+            ? $"{accountName.Trim()}:security:{id:D}"
+            : string.IsNullOrWhiteSpace(symbol)
             ? accountName.Trim()
             : $"{accountName.Trim()}:{symbol.Trim()}";
 

@@ -1,4 +1,5 @@
 import type { ApprovePromotionRequest, RejectPromotionRequest } from "@/lib/api";
+import type { StrategyRunBudget } from "@/lib/api/promotion.contracts";
 import type { PromotionEvaluationResult } from "@/types";
 import { formatDecimal, formatPercent } from "@/lib/format";
 
@@ -21,12 +22,18 @@ export interface PromotionGateForm {
   manualOverrideId: string;
   evidenceReferences: string;
   approvalChecklist: string[];
+  /** Ids of the evaluation's disclosures the reviewer acknowledged. */
+  acknowledgedDisclosures?: string[];
   liveSymbols?: string;
   liveNotional?: string;
   liveExpiry?: string;
+  budgetGross?: string;
+  budgetLoss?: string;
+  budgetTraded?: string;
 }
 
 export type LiveAuthorizationField = "liveSymbols" | "liveNotional" | "liveExpiry";
+export type RunBudgetField = "budgetGross" | "budgetLoss" | "budgetTraded";
 
 export const emptyPromotionGateForm: PromotionGateForm = {
   runId: "",
@@ -89,6 +96,12 @@ export function validatePromotionApproval(
     return "Run id, operator, and approval reason are required.";
   }
 
+  const unread = evaluation.disclosures?.find((disclosure) =>
+    disclosure.requiresAcknowledgement && !form.acknowledgedDisclosures?.includes(disclosure.id));
+  if (unread) {
+    return `Acknowledge "${unread.title}" before approving.`;
+  }
+
   const liveTarget = isLivePromotionTarget(evaluation);
   const requiredChecklist = liveTarget
     ? livePromotionApprovalChecklist
@@ -122,6 +135,10 @@ export function validatePromotionApproval(
     return "Enter authorized symbols, a positive USD order ceiling, and a future expiry.";
   }
 
+  if (readRunBudget(form) === "invalid") {
+    return "A run budget needs a positive position limit and loss limit. Clear all three fields to set none.";
+  }
+
   return null;
 }
 
@@ -144,6 +161,7 @@ export function buildPromotionApprovalRequest(
   const approvalChecklist = evaluation
     ? buildPromotionApprovalChecklistTokens(evaluation)
     : trimmedForm.approvalChecklist;
+  const runBudget = readRunBudget(form) ?? undefined;
   return {
     runId: trimmedForm.runId,
     approvedBy: trimmedForm.approvedBy,
@@ -152,10 +170,21 @@ export function buildPromotionApprovalRequest(
     evidenceReferences: evidenceReferences.length > 0 ? evidenceReferences : undefined,
     reviewNotes: trimmedForm.reviewNotes || undefined,
     manualOverrideId: trimmedForm.manualOverrideId || undefined,
+    ...(evaluation?.disclosures ? { acknowledgedDisclosures: form.acknowledgedDisclosures ?? [] } : {}),
     ...(isLivePromotionTarget(evaluation) && evaluation
       ? { liveAuthorization: buildLiveAuthorization(form, evaluation) }
-      : {})
+      : {}),
+    ...(typeof runBudget === "object" ? { runBudget } : {})
   };
+}
+
+/** The entered budget, null when all three fields are empty, or "invalid". */
+function readRunBudget(form: PromotionGateForm): StrategyRunBudget | null | "invalid" {
+  const [gross, loss, traded] = [form.budgetGross, form.budgetLoss, form.budgetTraded].map((value) => value?.trim() ?? "");
+  if (!gross && !loss && !traded) return null;
+  const positive = (value: string) => Number.isFinite(Number(value)) && Number(value) > 0;
+  if (!positive(gross) || !positive(loss) || (traded && !positive(traded))) return "invalid";
+  return { maxGrossNotional: Number(gross), maxLoss: Number(loss), ...(traded ? { maxCumulativeNotional: Number(traded) } : {}) };
 }
 
 function buildLiveAuthorization(
@@ -196,7 +225,8 @@ export function trimPromotionGateForm(form: PromotionGateForm): PromotionGateFor
     reviewNotes: form.reviewNotes.trim(),
     manualOverrideId: form.manualOverrideId.trim(),
     evidenceReferences: form.evidenceReferences.trim(),
-    approvalChecklist: form.approvalChecklist
+    approvalChecklist: form.approvalChecklist,
+    ...(form.acknowledgedDisclosures ? { acknowledgedDisclosures: form.acknowledgedDisclosures } : {})
   };
 }
 

@@ -59,6 +59,21 @@ public sealed class PaperExecutionGatewayLotSizeTests
         report.FilledQuantity.Should().Be(200m);
     }
 
+    [Fact]
+    public async Task Shared_quotes_cannot_split_a_security_master_lot()
+    {
+        var feed = new Meridian.Execution.Adapters.LiveMarketDataCache();
+        feed.RecordQuote("XYZ", Meridian.Contracts.Domain.Models.BboQuotePayload.FromUpdate(
+            DateTimeOffset.UtcNow, "XYZ", 49, 200, 50, 150, 1));
+        await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance,
+            new StubSecurityMaster(Guid.NewGuid(), 100m),
+            new Meridian.Execution.Adapters.PaperTradingGatewayOptions { ShareDisplayedLiquidity = true }, feed);
+        var report = await gateway.SubmitOrderAsync(MarketBuy("XYZ", 200));
+        report.FilledQuantity.Should().Be(100);
+        report.OrderStatus.Should().Be(OrderStatus.PartiallyFilled);
+        (await gateway.SubmitOrderAsync(MarketBuy("XYZ", 100))).FilledQuantity.Should().Be(0);
+    }
+
     private static OrderRequest MarketBuy(string symbol, decimal qty, decimal? simulatedPrice = null) => new()
     {
         Symbol = symbol,

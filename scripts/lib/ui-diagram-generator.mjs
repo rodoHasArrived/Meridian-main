@@ -219,7 +219,7 @@ function createAutogenHeader() {
   ].join('\n');
 }
 
-export function buildUiNavigationDot({ fingerprint, navigationPages, workspacePages }) {
+export function buildUiNavigationDot({ navigationPages, workspacePages }) {
   const workspaceMap = new Map();
   for (const item of workspacePages) {
     if (!workspaceMap.has(item.workspace)) {
@@ -251,7 +251,7 @@ export function buildUiNavigationDot({ fingerprint, navigationPages, workspacePa
     '  node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];',
     '  edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.3, arrowsize=0.8];',
     '',
-    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: ${escapeLabel(fingerprint)}\\nWorkspaces: ${workspaceMap.size}\\nRegistry pages: ${navigationPages.length}"];`,
+    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Workspaces: ${workspaceMap.size}\\nRegistry pages: ${navigationPages.length}"];`,
     '  shell [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="ShellNavigationCatalog\\nWorkspace registry"];',
     '  navigation [shape=component, fillcolor="#7c3aed", color="#c4b5fd", label="NavigationService\\nBuildDefault registry"];',
     '  shell -> navigation [label="resolve canonical page tags", color="#38bdf8"];',
@@ -314,7 +314,7 @@ export function buildUiNavigationDot({ fingerprint, navigationPages, workspacePa
   return `${createAutogenHeader()}${lines.join('\n')}\n`;
 }
 
-export function buildUiImplementationDot({ fingerprint, appPages, pagesBySection, navigationPages, mainWindowDeps, mainPageDeps }) {
+export function buildUiImplementationDot({ appPages, pagesBySection, navigationPages, mainWindowDeps, mainPageDeps }) {
   const uniqueAppPages = new Set(appPages);
   const sectionMap = new Map();
   for (const page of pagesBySection) {
@@ -340,7 +340,7 @@ export function buildUiImplementationDot({ fingerprint, appPages, pagesBySection
     '  node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];',
     '  edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.3, arrowsize=0.8];',
     '',
-    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: ${escapeLabel(fingerprint)}\\nTransient pages in App.xaml.cs: ${uniqueAppPages.size}\\nRegistry tags: ${navigationPages.length}"];`,
+    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Transient pages in App.xaml.cs: ${uniqueAppPages.size}\\nRegistry tags: ${navigationPages.length}"];`,
     '  app [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="App.xaml.cs\\nHost + DI composition"];',
     '  window [shape=component, fillcolor="#2563eb", color="#93c5fd", label="MainWindow.xaml(.cs)\\nRoot frame + global shortcuts"];',
     '  page [shape=component, fillcolor="#7c3aed", color="#c4b5fd", label="MainPage.xaml(.cs)\\nSidebar shell + command palette"];',
@@ -416,7 +416,7 @@ function countByVisibility(pages, visibilityTier) {
   return pages.filter((page) => page.visibilityTier === visibilityTier).length;
 }
 
-export function buildWpfScreenSummaryDot({ fingerprint, registryPages }) {
+export function buildWpfScreenSummaryDot({ registryPages }) {
   const workspaceMap = groupRegistryPagesByWorkspace(registryPages);
   const lines = [
     'digraph WpfScreenSummary {',
@@ -434,7 +434,7 @@ export function buildWpfScreenSummaryDot({ fingerprint, registryPages }) {
     '  node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];',
     '  edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.3, arrowsize=0.8];',
     '',
-    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: ${escapeLabel(fingerprint)}\\nWorkspaces: ${workspaceMap.size}\\nScreens: ${registryPages.length}"];`,
+    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Workspaces: ${workspaceMap.size}\\nScreens: ${registryPages.length}"];`,
     '  shell [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="WPF Shell\\nMainWindow + MainPage"];',
     '  catalog [shape=component, fillcolor="#7c3aed", color="#c4b5fd", label="ShellNavigationCatalog\\nworkspace + screen descriptors"];',
     '  shell -> catalog [label="loads screen registry", color="#38bdf8"];',
@@ -457,7 +457,7 @@ export function buildWpfScreenSummaryDot({ fingerprint, registryPages }) {
   return `${createAutogenHeader()}${lines.join('\n')}\n`;
 }
 
-export function buildWpfScreenCatalogDot({ fingerprint, registryPages }) {
+export function buildWpfScreenCatalogDot({ registryPages }) {
   const workspaceMap = groupRegistryPagesByWorkspace(registryPages);
   const lines = [
     'digraph WpfScreenCatalog {',
@@ -475,7 +475,7 @@ export function buildWpfScreenCatalogDot({ fingerprint, registryPages }) {
     '  node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];',
     '  edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.1, arrowsize=0.7];',
     '',
-    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: ${escapeLabel(fingerprint)}\\nScreens: ${registryPages.length}\\nSource: src/Meridian.Wpf shell registry"];`,
+    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Screens: ${registryPages.length}\\nSource: src/Meridian.Wpf shell registry"];`,
     '  registry [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="ShellPageRegistryBuilder\\nfeature modules + catalog partials"];',
     '  generated -> registry [color="#38bdf8"];',
     '',
@@ -529,7 +529,7 @@ export function buildWpfScreenCatalogDot({ fingerprint, registryPages }) {
   return `${createAutogenHeader()}${lines.join('\n')}\n`;
 }
 
-export function buildWpfWorkspaceScreenDot({ fingerprint, workspaceName, pages }) {
+export function buildWpfWorkspaceScreenDot({ workspaceName, pages }) {
   const sectionMap = new Map();
   for (const page of pages) {
     if (!sectionMap.has(page.section)) {
@@ -555,7 +555,7 @@ export function buildWpfWorkspaceScreenDot({ fingerprint, workspaceName, pages }
     '  node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];',
     '  edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.2, arrowsize=0.75];',
     '',
-    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: ${escapeLabel(fingerprint)}\\n${escapeLabel(workspaceName)} screens: ${pages.length}\\nSections: ${sectionMap.size}"];`,
+    `  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="${escapeLabel(workspaceName)} screens: ${pages.length}\\nSections: ${sectionMap.size}"];`,
     `  workspace [shape=folder, fillcolor="#0f766e", color="#2dd4bf", label="${escapeLabel(workspaceName)} workspace\\nPrimary ${countByVisibility(pages, 'Primary')} | Secondary ${countByVisibility(pages, 'Secondary')} | Overflow ${countByVisibility(pages, 'Overflow')}"];`,
     '  generated -> workspace [color="#38bdf8"];',
     '',
@@ -624,8 +624,6 @@ export async function readUiDiagramInputs(repoRoot) {
 
 export async function buildUiDiagramOutputs(repoRoot) {
   const contents = await readUiDiagramInputs(repoRoot);
-  const fingerprint = createFingerprint(Object.values(contents));
-
   const registryPages = parseShellPageDescriptors(contents.registrySources);
   const pagesBySection = registryPages.map((page) => ({
     section: `${workspaceDisplayName(page.workspaceId)} / ${page.section}`,
@@ -649,17 +647,16 @@ export async function buildUiDiagramOutputs(repoRoot) {
     const workspaceSlug = workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     screenDiagramFiles.set(
       `ui-wpf-screens-${workspaceSlug}.dot`,
-      buildWpfWorkspaceScreenDot({ fingerprint, workspaceName, pages }),
+      buildWpfWorkspaceScreenDot({ workspaceName, pages }),
     );
   }
 
   return {
-    fingerprint,
     files: new Map([
-      ['ui-navigation-map.dot', buildUiNavigationDot({ fingerprint, navigationPages, workspacePages })],
-      ['ui-implementation-flow.dot', buildUiImplementationDot({ fingerprint, appPages, pagesBySection, navigationPages, mainWindowDeps, mainPageDeps })],
-      ['ui-wpf-screen-summary.dot', buildWpfScreenSummaryDot({ fingerprint, registryPages })],
-      ['ui-wpf-screen-catalog.dot', buildWpfScreenCatalogDot({ fingerprint, registryPages })],
+      ['ui-navigation-map.dot', buildUiNavigationDot({ navigationPages, workspacePages })],
+      ['ui-implementation-flow.dot', buildUiImplementationDot({ appPages, pagesBySection, navigationPages, mainWindowDeps, mainPageDeps })],
+      ['ui-wpf-screen-summary.dot', buildWpfScreenSummaryDot({ registryPages })],
+      ['ui-wpf-screen-catalog.dot', buildWpfScreenCatalogDot({ registryPages })],
       ...screenDiagramFiles,
     ]),
   };

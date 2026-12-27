@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getInstrumentCapabilityAvailability } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
 import type {
+  BacktestSupportState,
   InstrumentCapabilityAvailabilityReport,
   InstrumentWorkflowAvailability,
   InstrumentWorkflowAvailabilityState
@@ -32,6 +33,29 @@ const STATE_SEVERITY: Record<InstrumentWorkflowAvailabilityState, string> = {
   Unsupported: "info"
 };
 
+const BACKTEST_LABELS: Record<string, string> = {
+  NativeReplay: "Coded strategy",
+  StrategyDefinition: "Strategy Builder",
+  CanonicalCorporateActions: "Recorded corporate actions"
+};
+
+const BACKTEST_STATES: Record<BacktestSupportState, { label: string; severity: string }> = {
+  Supported: { label: "Supported", severity: "ready" },
+  SupportedWithLimits: { label: "Supported with limits", severity: "review" },
+  DependsOnTerms: { label: "Depends on the security", severity: "review" },
+  Unsupported: { label: "Unsupported", severity: "info" },
+  Unknown: { label: "Not checked", severity: "review" }
+};
+
+export interface BacktestSupportRowModel {
+  path: string;
+  label: string;
+  state: BacktestSupportState;
+  stateLabel: string;
+  severity: string;
+  reason: string;
+}
+
 export interface InstrumentWorkflowRowModel {
   workflow: string;
   label: string;
@@ -48,6 +72,8 @@ export interface InstrumentAvailabilityModel {
   instrumentType: string;
   summary: string;
   rows: InstrumentWorkflowRowModel[];
+  /** Empty when the host does not report it, which is not a claim either way. */
+  backtesting: BacktestSupportRowModel[];
   limitations: string[];
   knownInstrumentTypes: string[];
 }
@@ -69,6 +95,14 @@ export function buildInstrumentAvailabilityModel(report: InstrumentCapabilityAva
     summary: instrument.summary,
     limitations: report.limitations,
     knownInstrumentTypes: report.knownInstrumentTypes,
+    backtesting: (instrument.backtesting ?? []).map((support) => ({
+      path: support.path,
+      label: BACKTEST_LABELS[support.path] ?? support.path,
+      state: support.state,
+      stateLabel: BACKTEST_STATES[support.state]?.label ?? support.state,
+      severity: BACKTEST_STATES[support.state]?.severity ?? "info",
+      reason: support.reason
+    })),
     rows: instrument.workflows.map((workflow) => ({
       workflow: workflow.workflow,
       label: WORKFLOW_LABELS[workflow.workflow] ?? workflow.workflow,

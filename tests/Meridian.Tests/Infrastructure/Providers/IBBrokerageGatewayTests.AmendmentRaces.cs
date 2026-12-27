@@ -33,6 +33,29 @@ public sealed partial class IBBrokerageGatewayTests
     }
 
     [Theory]
+    [InlineData(OrderSessionIntent.ExtendedHours)]
+    [InlineData(OrderSessionIntent.RegularOnly)]
+    [InlineData(null)]
+    public async Task ModifyOrderAsync_EveryAmendmentKeepsTheSessionChoice(OrderSessionIntent? intent)
+    {
+        var client = CreateAcknowledgingClient();
+        await using var sut = CreateSut(client);
+        await sut.ConnectAsync();
+        await sut.SubmitOrderAsync(WorkingOrder() with { SessionIntent = intent });
+        var amendments = new List<OrderRequest>();
+        client.OnPlaceOrder = (c, id, request) =>
+        {
+            amendments.Add(request);
+            c.RaiseOpenOrder(OpenOrder(id, request));
+        };
+
+        await sut.ModifyOrderAsync("working-order", new OrderModification { NewQuantity = 11m });
+        await sut.ModifyOrderAsync("working-order", new OrderModification { NewLimitPrice = 101m });
+
+        amendments.Should().HaveCount(2).And.OnlyContain(request => request.SessionIntent == intent);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ModifyOrderAsync_StoppedWaitRetainsTermsForLateAcknowledgment(bool timeout)

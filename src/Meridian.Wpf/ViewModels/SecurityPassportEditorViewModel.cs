@@ -52,6 +52,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
 
     private void LoadPassportContext(SecurityPassportEditorParameter context)
     {
+        IsNewSecurity = context.IsNewSecurity;
         SecurityId = context.SecurityId;
         Version = context.Version;
         Symbol = context.Symbol ?? string.Empty;
@@ -69,10 +70,13 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
         // The editor instance is reused across contextual launches, so clear every write input — a
         // prior security's draft, conflict, or approval data must never post against this passport.
         ResetWriteInputs();
+        WorkflowId = context.WorkflowId;
 
         var subject = string.IsNullOrWhiteSpace(Symbol) ? SecurityId.ToString("D") : Symbol;
         StatusText = SecurityId == Guid.Empty
             ? string.Empty
+            : IsNewSecurity
+                ? $"Reviewing the proposed security {subject}; it is {RevisionState?.ToString() ?? "pending"}."
             : RevisionId is { } opened
                 ? $"Editing {subject} at v{Version}; revision {opened:D} is {RevisionState?.ToString() ?? "pending"}."
                 : $"Editing {subject} at v{Version}.";
@@ -86,7 +90,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
         BondPositionValuation?.Dispose();
         BondPositionValuation = carriesBondCoupon ? new BondPositionValuationViewModel(_client, SecurityId) : null;
         // Every security may be projected; the server resolves the contract or returns blockers.
-        CashFlowScenarios = _cashFlowClient is not null && SecurityId != Guid.Empty
+        CashFlowScenarios = _cashFlowClient is not null && !IsNewSecurity && SecurityId != Guid.Empty
             ? new CashFlows.ContractualCashFlowScenarioViewModel(_cashFlowClient, ContractualCashFlowSubjectKinds.Security, SecurityId,
                 string.IsNullOrWhiteSpace(Symbol) ? SecurityId.ToString("D") : Symbol)
             : null;
@@ -200,6 +204,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
     [NotifyCanExecuteChangedFor(nameof(ApproveCommand))]
     [NotifyCanExecuteChangedFor(nameof(PublishCommand))]
     [NotifyCanExecuteChangedFor(nameof(DiscardRevisionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CreateImpactEvidenceCommand))]
     private Guid _securityId;
 
     [ObservableProperty] private string _symbol = string.Empty;
@@ -213,6 +218,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
     // ── Working revision ──────────────────────────────────────────────────────
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(DiscardRevisionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CreateImpactEvidenceCommand))]
     private Guid? _revisionId;
 
     [ObservableProperty]
@@ -220,6 +226,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
     [NotifyCanExecuteChangedFor(nameof(ApproveCommand))]
     [NotifyCanExecuteChangedFor(nameof(PublishCommand))]
     [NotifyCanExecuteChangedFor(nameof(DiscardRevisionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CreateImpactEvidenceCommand))]
     private SecurityMasterRevisionStateDto? _revisionState;
 
     [ObservableProperty]
@@ -229,6 +236,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
     [NotifyCanExecuteChangedFor(nameof(ApproveCommand))]
     [NotifyCanExecuteChangedFor(nameof(PublishCommand))]
     [NotifyCanExecuteChangedFor(nameof(DiscardRevisionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CreateImpactEvidenceCommand))]
     private bool _isBusy;
 
     [ObservableProperty] private string _statusText = string.Empty;
@@ -355,6 +363,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
 
     private bool CanSaveDraft()
         => HasLoadedPassport
+           && !IsNewSecurity
            && !IsBusy
            && !string.IsNullOrWhiteSpace(FieldPath)
            && !string.IsNullOrWhiteSpace(Justification)
@@ -369,9 +378,9 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
 
     private bool CanSubmit() => HasLoadedPassport && !IsBusy && RevisionState == SecurityMasterRevisionStateDto.Draft;
 
-    private bool CanApprove() => HasLoadedPassport && !IsBusy && RevisionState == SecurityMasterRevisionStateDto.Submitted;
+    private bool CanApprove() => HasLoadedPassport && !IsBusy && RevisionState == SecurityMasterRevisionStateDto.Submitted && !CorrectionEndIsUnseen;
 
-    private bool CanPublish() => HasLoadedPassport && !IsBusy && RevisionState == SecurityMasterRevisionStateDto.Approved;
+    private bool CanPublish() => HasLoadedPassport && !IsBusy && RevisionState == SecurityMasterRevisionStateDto.Approved && !CorrectionEndIsUnseen;
 
     /// <summary>Same eligibility as the browser inbox: an abandoned Draft or a gate-rejected Submitted revision.</summary>
     private bool CanDiscardRevision()
@@ -450,7 +459,11 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
                 Actor: string.Empty,
                 Reviewer: string.Empty,
                 Rationale: string.IsNullOrWhiteSpace(Justification) ? "Approved via passport workbench." : Justification.Trim(),
-                ReportPackId: string.IsNullOrWhiteSpace(ReportPackId) ? string.Empty : ReportPackId.Trim());
+                ReportPackId: string.IsNullOrWhiteSpace(ReportPackId) ? string.Empty : ReportPackId.Trim())
+            {
+                ImpactReceiptId = ImpactReceiptId,
+                AcknowledgedGovernsUntil = AcknowledgedGovernsUntil
+            };
             return _client.ApproveRevisionAsync(SecurityId, request, ct);
         }, ApplyLifecycleResult, ct);
     }
@@ -464,7 +477,12 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
                 SecurityId: SecurityId,
                 RevisionId: RevisionId ?? Guid.Empty,
                 Actor: string.Empty,
-                ApproverActor: string.Empty);
+                ApproverActor: string.Empty)
+            {
+                // The server reuses the receipt retained with the approval when none is named.
+                ImpactReceiptId = ImpactReceiptId,
+                AcknowledgedGovernsUntil = AcknowledgedGovernsUntil
+            };
             return _client.PublishRevisionAsync(SecurityId, request, ct);
         }, ApplyPublishResult, ct);
     }
@@ -627,4 +645,6 @@ public sealed record SecurityPassportEditorParameter(
     string? TrustPosture = null,
     string? FundProfileId = null,
     Guid? RevisionId = null,
-    SecurityMasterRevisionStateDto? RevisionState = null);
+    SecurityMasterRevisionStateDto? RevisionState = null,
+    bool IsNewSecurity = false,
+    Guid? WorkflowId = null);

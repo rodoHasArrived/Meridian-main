@@ -46,7 +46,8 @@ public sealed class AutomatedTradeFillAccountingService(
     ILedgerJournalStore journals, IAtomicTaxLotJournalStore atomicLots,
     IGovernedLedgerPostingTarget journalTarget, IConfiguredLedgerAccountResolver accounts,
     IAccountingAutomaticPostingPolicyValidator policies, ISecurityMasterQueryService securities,
-    IAssetOperationsQueryService positions) : IAutomatedTradeFillAccountingService, IDisposable
+    IAssetOperationsQueryService positions,
+    Meridian.Contracts.Services.IOperationalTradingCalendar? calendar = null) : IAutomatedTradeFillAccountingService, IDisposable
 {
     private const string Actor = "authorized-synthetic-fill-accounting";
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -196,7 +197,7 @@ public sealed class AutomatedTradeFillAccountingService(
         var retainedGrant = await grantStore.GetAsync(grant.GrantId, grant.TenantId, ct).ConfigureAwait(false);
         if (retainedGrant is null || !retainedGrant.IsActive || retainedGrant.Reference != grant)
             throw new InvalidOperationException("The configured automatic posting grant is inactive, changed, or missing.");
-        var date = DateOnly.FromDateTime(fill.OccurredAt.UtcDateTime);
+        var date = ExchangeTradeDate.For(fill.OccurredAt, calendar);
         var book = await journals.GetLedgerBookAsync(context.LedgerBookId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The configured accounting book is missing.");
         if (book.BaseCurrency != "USD" || book.AccountingPolicyId != grant.PolicyId || book.AccountingPolicyVersion != grant.PolicyVersion)
@@ -255,15 +256,13 @@ public sealed class AutomatedTradeFillAccountingService(
         // Both directions remain cash funded: sale proceeds may cover expenses, but a large
         // charge cannot create an implicit overdraft after otherwise valid lot relief.
         {
-            var history = await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: book.LedgerBookId,
-                AccountName: cash.Name, OccurredTo: fill.OccurredAt, EffectiveTo: date), ct).ConfigureAwait(false);
-            var cashLines = history.SelectMany(record => record.Entry.Lines).Where(line => line.Account == cash).ToArray();
-            if (cashLines.Length == 0)
+            var activity = await journals.ReadAccountActivityAsync(book.LedgerBookId, cash, "USD", date, fill.OccurredAt, ct)
+                .ConfigureAwait(false);
+            if (activity.LineCount == 0)
                 throw new InvalidOperationException("Canonical fill accounting requires retained opening cash evidence for the exact financial account.");
-            if (cashLines.Any(line => line.Currency is not { TransactionCurrency: "USD", FunctionalCurrency: "USD", FxRateToFunctional: 1m }
-                || line.Currency.TransactionDebit != line.Debit || line.Currency.TransactionCredit != line.Credit))
+            if (activity.UnprovenCurrencyLineCount != 0)
                 throw new InvalidOperationException("The retained cash history has unproven currency; review the opening state before automatic posting.");
-            var available = cashLines.Sum(line => line.Debit - line.Credit);
+            var available = activity.Balance;
             var required = fill.Commission + (fill.Fees?.Sum(fee => fee.Amount) ?? 0m)
                 + (fill.Side == OrderSide.Buy ? fill.GrossValue : -fill.GrossValue);
             if (available < required)
@@ -356,7 +355,7 @@ public sealed class AutomatedTradeFillAccountingService(
     {
         var securityId = security.SecurityId;
         var id = Identity(context, fill.FillId, activity + ":journal");
-        var date = DateOnly.FromDateTime(fill.OccurredAt.UtcDateTime);
+        var date = ExchangeTradeDate.For(fill.OccurredAt, calendar);
         var sourceId = Identity(context, fill.FillId, activity + ":source");
         var commandId = Identity(context, fill.FillId, activity + ":command");
         var key = $"execution:{context.PostingScope}:{fill.FillId:D}:{activity}";

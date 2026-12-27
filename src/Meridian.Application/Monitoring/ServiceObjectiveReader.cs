@@ -62,7 +62,8 @@ public sealed class ProcessServiceObjectiveReader : IServiceObjectiveReader
                 "A stopped service cannot report its own downtime. Prometheus measures this from outside."),
             ["SLO-DF-001"] = ReadFreshness(sla, now, sinceOpen, percentile: 0.95),
             ["SLO-ST-001"] = ServiceObjectiveReading.Of(WriteAheadLog.CorruptedRecordsSinceStart),
-            ["SLO-PC-001"] = ReadCircuitBreaker(metrics.Resubscription, sla)
+            ["SLO-PC-001"] = ReadCircuitBreaker(metrics.Resubscription, sla),
+            ["SLO-RC-001"] = ReconciliationHealth.Read(ReconciliationHealth.Worst)
         };
     }
 

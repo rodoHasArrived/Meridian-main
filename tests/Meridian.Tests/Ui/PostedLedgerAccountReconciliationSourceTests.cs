@@ -169,7 +169,7 @@ public sealed class PostedLedgerAccountReconciliationSourceTests
         var store = Store([Record(1, 200m, 25m)]);
         store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
             .Returns(new[] { Record(1, 200m, 25m) }, new[] { Record(2, 200m, 25m) });
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<PostedJournalChangedException>(() =>
             new PostedLedgerAccountReconciliationSource(store).CompareAsync(Book, AccountId, Provider(), 0.01m));
     }
 

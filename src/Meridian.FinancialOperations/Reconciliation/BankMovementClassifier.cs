@@ -46,12 +46,13 @@ internal static class BankMovementClassifier
             return Decision(category, "instrument", "Check the investment or income obligation before recognizing cash.");
         if (code is null)
             return Decision(category, "description", "An exact statement description suggests this category. Confirm the source type.");
-        if (category is "Deposit" or "Payment")
+        var hasComponents = row.FeesCommission is not (null or 0) || row.MarketValue is not (null or 0) ||
+            row.AccruedInterest is not (null or 0) || row.Quantity != 0 || row.Price != 0;
+        if (category is "Deposit" or "Payment" && !hasComponents)
             return Decision(category, "settlement", "Identify the underlying receivable, payable or funding source.");
         if (status != "Confirmed")
             return Decision(category, "uncorroborated", "The statement code agrees with the amount. Independent bank confirmation is missing or disputed.");
-        if (row.FeesCommission is not (null or 0) || row.MarketValue is not (null or 0) ||
-            row.AccruedInterest is not (null or 0) || row.Quantity != 0 || row.Price != 0)
+        if (hasComponents)
             return Decision(category, "components", "Review the additional amounts or units before recording cash.");
 
         return Decision(category, category == "Bank fee" ? "fee" : "interest",

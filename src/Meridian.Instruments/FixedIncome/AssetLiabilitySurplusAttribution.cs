@@ -4,6 +4,11 @@ using Meridian.Contracts.Ledger;
 namespace Meridian.Instruments.FixedIncome;
 
 /// <summary>
+/// A base run's discount basis read back for one currency: (valuation date, payment date) to factor, or why it is unavailable.
+/// </summary>
+public sealed record AlmRetainedFactor(Func<DateOnly, DateOnly, decimal?>? Factor, string? Issue);
+
+/// <summary>
 /// Splits the economic surplus change between two retained ALM runs into additive effects. It uses the
 /// retained position values and liability flows of both runs plus the base run's own discount basis;
 /// holdings are never repriced. Liability effects are sequential: flows that fell due, then revised flows, then the
@@ -15,20 +20,20 @@ public static class AssetLiabilitySurplusAttribution
 
     /// <param name="baseline">The earlier retained run.</param>
     /// <param name="compare">The later retained run.</param>
-    /// <param name="baseFactor">The base discount basis: (valuation date, payment date) to factor; null when unavailable.</param>
-    /// <param name="basisIssue">Why <paramref name="baseFactor"/> is null.</param>
+    /// <param name="baseFactors">The base run's discount bases by currency.</param>
     public static IReadOnlyList<AlmSurplusAttributionDto> Build(AssetLiabilityAnalysisResult baseline, AssetLiabilityAnalysisResult compare,
-        Func<DateOnly, DateOnly, decimal?>? baseFactor, string? basisIssue)
+        IReadOnlyDictionary<string, AlmRetainedFactor> baseFactors)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(compare);
+        ArgumentNullException.ThrowIfNull(baseFactors);
         return baseline.EconomicPositions.Concat(compare.EconomicPositions).Select(p => p.Currency)
             .Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal)
-            .Select(currency => Attribute(baseline, compare, currency, baseFactor, basisIssue)).ToArray();
+            .Select(currency => Attribute(baseline, compare, currency, baseFactors.GetValueOrDefault(currency))).ToArray();
     }
 
     private static AlmSurplusAttributionDto Attribute(AssetLiabilityAnalysisResult baseline, AssetLiabilityAnalysisResult compare,
-        string currency, Func<DateOnly, DateOnly, decimal?>? baseFactor, string? basisIssue)
+        string currency, AlmRetainedFactor? basisFactor)
     {
         AlmSurplusAttributionDto Unavailable(string reason) => new(MethodologyVersion, currency, false, false, null, null, null, [], [reason]);
         decimal Money(decimal value) => LedgerCurrencyRounding.RoundCurrency(value, currency);
@@ -56,10 +61,10 @@ public static class AssetLiabilitySurplusAttribution
         var match = MatchFlows(flows0, flows1, compare.AnalysisStart);
         if (flows0.Length > 0 || flows1.Length > 0)
         {
-            if (baseFactor is null)
-                return Unavailable(basisIssue ?? "The base run's discount basis is unavailable.");
-            if (baseline.LiabilityDiscount is { } used && used.Currency != currency)
-                return Unavailable($"The base run's discount basis is in {used.Currency}, not {currency}.");
+            if (basisFactor is null)
+                return Unavailable($"The base run has no {currency} liability discount basis.");
+            if (basisFactor.Factor is not { } baseFactor)
+                return Unavailable(basisFactor.Issue ?? "The base run's discount basis is unavailable.");
             foreach (var flow in flows0)
                 if (baseFactor(baseline.AnalysisStart, flow.PaymentDate) is not { } factor
                     || Math.Abs(factor - flow.DiscountFactor!.Value) > 0.000000000001m * Math.Max(1m, factor))

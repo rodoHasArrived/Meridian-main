@@ -32,7 +32,45 @@ public enum ProviderCapabilityKind : byte
     Scanner = 19,
     PnLStream = 20,
     MarketRules = 21,
-    InstrumentDiscovery = 22
+    InstrumentDiscovery = 22,
+
+    /// <summary>Settled and unsettled cash as the institution reports it. Declared and reported only; nothing is routed by it.</summary>
+    SettlementStatus = 23,
+
+    /// <summary>
+    /// The margin loan as the institution reports it: what the account owes. The requirement on it is
+    /// <see cref="MarginRequirements"/>. Declared and reported only; nothing is routed by it.
+    /// </summary>
+    MarginAndFinancing = 24,
+
+    /// <summary>
+    /// The status, rate, cost or recall date of stock borrowed or lent, as the institution reports it.
+    /// Declared and reported only; nothing is routed by it.
+    /// </summary>
+    SecuritiesBorrow = 25,
+
+    TaxLots = 26,
+    Documents = 27,
+
+    /// <summary>Asks the institution to price or check an order without placing it.</summary>
+    OrderPreview = 28,
+    OrderCancellation = 29,
+    OrderStatus = 30,
+
+    /// <summary>
+    /// The limit, rate basis, spread or maturity of a loan or credit facility. An amount owed is not a
+    /// term. Declared and reported only; nothing is routed by it.
+    /// </summary>
+    FinancingTerms = 31,
+
+    /// <summary>How much of a security the institution says can be borrowed. Not a locate and not a right to borrow. Declared and reported only; nothing is routed by it.</summary>
+    BorrowAvailability = 32,
+
+    /// <summary>Initial and maintenance margin and excess liquidity as the institution reports them. Declared and reported only; nothing is routed by it.</summary>
+    MarginRequirements = 33,
+
+    /// <summary>Collateral the institution reports holding against a loan or a stock borrow. Declared and reported only; nothing is routed by it.</summary>
+    CollateralHoldings = 34
 }
 
 /// <summary>
@@ -81,7 +119,27 @@ public static class ProviderSafetyModes
             ProviderCapabilityKind.AccountPositions or
             ProviderCapabilityKind.CashTransactions or
             ProviderCapabilityKind.BankStatements or
-            ProviderCapabilityKind.PnLStream;
+            ProviderCapabilityKind.PnLStream or
+            ProviderCapabilityKind.TaxLots or
+            ProviderCapabilityKind.Documents or
+            ProviderCapabilityKind.OrderPreview or
+            ProviderCapabilityKind.OrderCancellation or
+            ProviderCapabilityKind.OrderStatus ||
+            IsReportedOnly(capability);
+
+    /// <summary>
+    /// Account facts the ordinary account read carries along with balances and positions. An adapter
+    /// declares them and the entitlement report says whether each sync delivered them. No caller asks
+    /// the router for one, so a connection template does not request them and no binding is needed.
+    /// </summary>
+    public static bool IsReportedOnly(ProviderCapabilityKind capability)
+        => capability is ProviderCapabilityKind.SettlementStatus or
+            ProviderCapabilityKind.MarginAndFinancing or
+            ProviderCapabilityKind.SecuritiesBorrow or
+            ProviderCapabilityKind.FinancingTerms or
+            ProviderCapabilityKind.BorrowAvailability or
+            ProviderCapabilityKind.MarginRequirements or
+            ProviderCapabilityKind.CollateralHoldings;
 
     /// <summary>
     /// True when <paramref name="overrideMode"/> may replace <paramref name="policyMode"/> for
@@ -300,12 +358,25 @@ public sealed record ProviderSafetyPolicy(
             ProviderCapabilityKind.AccountPositions or
             ProviderCapabilityKind.CashTransactions or
             ProviderCapabilityKind.BankStatements or
-            ProviderCapabilityKind.PnLStream
+            ProviderCapabilityKind.PnLStream or
+            ProviderCapabilityKind.SettlementStatus or
+            ProviderCapabilityKind.MarginAndFinancing or
+            ProviderCapabilityKind.SecuritiesBorrow or
+            ProviderCapabilityKind.FinancingTerms or
+            ProviderCapabilityKind.BorrowAvailability or
+            ProviderCapabilityKind.MarginRequirements or
+            ProviderCapabilityKind.CollateralHoldings or
+            ProviderCapabilityKind.TaxLots or
+            ProviderCapabilityKind.Documents or
+            ProviderCapabilityKind.OrderPreview or
+            ProviderCapabilityKind.OrderCancellation or
+            ProviderCapabilityKind.OrderStatus
                 => new ProviderSafetyPolicy(
                     capability,
                     ProviderSafetyMode.NoAutomaticFailover,
                     RequireExplicitBinding: true,
-                    RequireProductionReady: capability is ProviderCapabilityKind.OrderExecution or ProviderCapabilityKind.BankStatements),
+                    RequireProductionReady: capability is ProviderCapabilityKind.OrderExecution or
+                        ProviderCapabilityKind.OrderCancellation or ProviderCapabilityKind.BankStatements),
 
             ProviderCapabilityKind.ReconciliationFeed
                 => new ProviderSafetyPolicy(
@@ -361,6 +432,18 @@ public sealed record ProviderRouteDecision(
     double PolicyGateScore = 0,
     string? FailoverForConnectionId = null)
 {
+    /// <summary>
+    /// The one external account of the connection the binding names, or null when the binding is for the
+    /// connection as a whole. A backup carries the account of the binding it backs up.
+    /// </summary>
+    public string? ExternalAccountId { get; init; }
+
+    /// <summary>
+    /// True when a better-matching binding names the route's account and this candidate is not for it. Such a
+    /// candidate is listed with its <see cref="PolicyGate"/> and never selected.
+    /// </summary>
+    public bool IsForAnotherAccount { get; init; }
+
     /// <summary>
     /// True for a backup that exists only to stand in for <see cref="FailoverForConnectionId"/> at the
     /// same institution. It is never selected while that primary is healthy.

@@ -257,6 +257,21 @@
       ]
     },
     {
+      "id": "W02L",
+      "name": "web-portfolio-tax-lots",
+      "path": "/portfolio/tax-lots",
+      "docLabel": "Portfolio — Tax Lots",
+      "waitForText": "1. Mapping profile",
+      "requiredApiRoutes": [
+        "/api/portfolio/lot-exchange/profiles",
+        "/api/portfolio/lot-exchange/stages"
+      ],
+      "waitForTexts": [
+        "2. Stage a lot file",
+        "june-lots.csv"
+      ]
+    },
+    {
       "id": "W02N",
       "name": "web-portfolio-nav",
       "chartTables": true,
@@ -405,15 +420,19 @@
       "name": "web-accounting-security-master",
       "path": "/accounting/security-master",
       "docLabel": "Accounting — Security Master",
-      "waitForText": "Security & Instrument Explorer",
+      "waitForText": "Needs attention",
       "requiredApiRoutes": [
         "/api/workstation/accounting",
         "/api/accounting-system/providers",
         "/api/accounting-system/import/latest",
-        "/api/accounting-system/reconciliation/latest"
+        "/api/accounting-system/reconciliation/latest",
+        "/api/security-master/workbench/revisions",
+        "/api/security-master/exception-cases",
+        "/api/security-master/held-amendments"
       ],
       "waitForTexts": [
-        "Security Master command deck"
+        "Maturity differs between trustee-file and bloomberg",
+        "Identifier conflicts"
       ]
     },
     {
@@ -493,6 +512,35 @@
       "waitForTexts": [
         "No file has been accepted for this book",
         "Export Meridian's trial balance"
+      ]
+    },
+    {
+      "id": "W03D7",
+      "name": "web-accounting-price-changes",
+      "path": "/accounting/price-changes?ledgerBookId=00000000-0000-0000-0000-0000000000aa",
+      "docLabel": "Accounting \u2014 Price Changes",
+      "waitForText": "These dates have not been checked yet.",
+      "requiredApiRoutes": [
+        "/api/ledger/books"
+      ],
+      "waitForTexts": [
+        "Check prices",
+        "Fund Alpha Master Book"
+      ]
+    },
+    {
+      "id": "W03D6",
+      "name": "web-accounting-fund-fees",
+      "path": "/accounting/fund-fees?ledgerBookId=00000000-0000-0000-0000-0000000000aa",
+      "docLabel": "Accounting — Fund Fees",
+      "waitForText": "Schedules",
+      "requiredApiRoutes": [
+        "/api/ledger/books",
+        "/api/ledger/fund-fees"
+      ],
+      "waitForTexts": [
+        "2% a year of opening net assets, 365-day year",
+        "Awaiting approval"
       ]
     },
     {
@@ -1283,6 +1331,20 @@
         "PARAMS SCAN",
         "Scanning source for runtime parameters"
       ]
+    },
+    {
+      "id": "W05W",
+      "name": "web-strategy-workspaces",
+      "path": "/strategy/workspaces",
+      "docLabel": "Strategy — Panel workspaces",
+      "waitForText": "Start from a template",
+      "requiredApiRoutes": [
+        "/api/workstation/strategy"
+      ],
+      "waitForTexts": [
+        "Instrument research"
+      ],
+      "variant": "default"
     },
     {
       "id": "W05D",

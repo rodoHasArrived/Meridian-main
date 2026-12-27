@@ -583,6 +583,7 @@ public static partial class LedgerEndpoints
                     {
                         ApprovalEvidence = request.ApprovalEvidence,
                         ExpectedResolvedAccounts = request.ExpectedResolvedAccounts,
+                        ExpectedPostingRule = request.ExpectedPostingRule,
                         AcquisitionTermsCompletion = request.AcquisitionTermsCompletion
                     }, context.RequestAborted)
                     .ConfigureAwait(false);

@@ -171,11 +171,12 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
     [Fact]
     public async Task Study_ForwardsAWarningOnlyOneSourcesRunRaised()
     {
-        // BETA's own store holds session 5 twice, so only its run replays a session twice.
+        // BETA's own store holds session 5 twice at different prices, so only its run replays a
+        // session twice. An identical copy would be one observation and raise nothing.
         var mixed = Root("mixed");
         await StoreAsync(mixed, "DIP", "ALPHA", Agreed());
         await StoreAsync(mixed, "DIP", "BETA", Agreed());
-        await StoreAsync(mixed, "DIP", "BETA", Agreed(), from: 5, to: 5, file: "again");
+        await StoreAsync(mixed, "DIP", "BETA", (source, session) => Agreed()(source, session) + 0.01m, from: 5, to: 5, file: "again");
 
         var response = await Research(mixed).ProviderSensitivityAsync(new(Request(BuyTheDip("DIP"))));
 

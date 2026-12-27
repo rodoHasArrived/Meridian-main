@@ -945,10 +945,6 @@ public sealed class DiagnosticBundleService
             warningCount = snapshot.WarningCount,
             warningSummary = snapshot.WarningSummary.Select(RuntimeDiagnosticRedactor.SanitizeText).ToArray(),
             flushableComponentCount = snapshot.FlushableComponentCount,
-            disposableComponentCount = snapshot.DisposableComponentCount,
-            callbackCount = snapshot.CallbackCount,
-            duplicateRequestCount = snapshot.DuplicateRequestCount,
-            lastDuplicateRequestAtUtc = snapshot.LastDuplicateRequestAtUtc,
             lastUpdatedAtUtc = snapshot.LastUpdatedAtUtc
         };
     }

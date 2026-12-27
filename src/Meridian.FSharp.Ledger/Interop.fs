@@ -211,7 +211,7 @@ type LedgerInterop private () =
 
     // ── Fund-economics accruals ──────────────────────────────────────────────
 
-    /// <summary>Day-weighted management fee accrual (net assets × rate × days / basis).</summary>
+    /// <summary>Day-weighted management fee accrual (net assets × rate × days / basis), 2 decimals.</summary>
     static member ManagementFeeAccrual(
         netAssets: decimal,
         annualRate: decimal,
@@ -219,22 +219,50 @@ type LedgerInterop private () =
         yearBasisDays: int) : decimal =
         FundEconomics.managementFeeAccrual netAssets annualRate accrualDays yearBasisDays
 
-    /// <summary>Straight-line expense accrual (annual amount × days / basis).</summary>
+    /// <summary>Day-weighted management fee accrual rounded to <paramref name="currencyDecimals"/>.</summary>
+    static member ManagementFeeAccrual(
+        netAssets: decimal,
+        annualRate: decimal,
+        accrualDays: int,
+        yearBasisDays: int,
+        currencyDecimals: int) : decimal =
+        FundEconomics.managementFeeAccrualIn currencyDecimals netAssets annualRate accrualDays yearBasisDays
+
+    /// <summary>Straight-line expense accrual (annual amount × days / basis), 2 decimals.</summary>
     static member ExpenseAccrual(
         annualAmount: decimal,
         accrualDays: int,
         yearBasisDays: int) : decimal =
         FundEconomics.expenseAccrual annualAmount accrualDays yearBasisDays
 
-    /// <summary>Performance fee against the high-water mark, net of a hurdle, with crystallization.</summary>
+    /// <summary>Straight-line expense accrual rounded to <paramref name="currencyDecimals"/>.</summary>
+    static member ExpenseAccrual(
+        annualAmount: decimal,
+        accrualDays: int,
+        yearBasisDays: int,
+        currencyDecimals: int) : decimal =
+        FundEconomics.expenseAccrualIn currencyDecimals annualAmount accrualDays yearBasisDays
+
+    /// <summary>Performance fee against the high-water mark, net of a hurdle, with crystallization (2 decimals).</summary>
     static member PerformanceFeeAccrual(
         endingNavBeforeFee: decimal,
         priorHighWaterMark: decimal,
         hurdleAmount: decimal,
         performanceFeeRate: decimal,
         crystallize: bool) : PerformanceFeeAccrualDto =
+        LedgerInterop.PerformanceFeeAccrual(endingNavBeforeFee, priorHighWaterMark, hurdleAmount, performanceFeeRate, crystallize, 2)
+
+    /// <summary>Performance fee against the high-water mark, rounded to <paramref name="currencyDecimals"/>.</summary>
+    static member PerformanceFeeAccrual(
+        endingNavBeforeFee: decimal,
+        priorHighWaterMark: decimal,
+        hurdleAmount: decimal,
+        performanceFeeRate: decimal,
+        crystallize: bool,
+        currencyDecimals: int) : PerformanceFeeAccrualDto =
         let result =
-            FundEconomics.performanceFeeAccrual
+            FundEconomics.performanceFeeAccrualIn
+                currencyDecimals
                 endingNavBeforeFee
                 priorHighWaterMark
                 hurdleAmount

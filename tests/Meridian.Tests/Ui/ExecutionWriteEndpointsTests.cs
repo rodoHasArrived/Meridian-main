@@ -1595,7 +1595,7 @@ public sealed partial class ExecutionWriteEndpointsTests
             .Where(static endpoint => endpoint.RoutePattern.RawText?.StartsWith("/api/promotion", StringComparison.Ordinal) == true)
             .ToArray();
 
-        promotionEndpoints.Should().HaveCount(7);
+        promotionEndpoints.Should().HaveCount(9);
         promotionEndpoints.Should().OnlyContain(endpoint =>
             endpoint.Metadata.GetMetadata<WorkstationTenantScopeMetadata>() != null);
     }
@@ -1622,7 +1622,7 @@ public sealed partial class ExecutionWriteEndpointsTests
             JsonContent(new RevokeStrategyLiveAuthorizationRequest("Withdraw approval.")));
         var walkForward = await client.PostAsync(
             "/api/promotion/runs/run-backtest-01/walk-forward-evidence",
-            JsonContent(new RecordWalkForwardEvidenceRequest(1.0d, 0.05m, 0.8d, 4)));
+            JsonContent(new RecordWalkForwardEvidenceRequest("wf1-report")));
 
         evaluate.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         approve.StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -1655,7 +1655,7 @@ public sealed partial class ExecutionWriteEndpointsTests
                 EvidenceReferences: CreatePromotionEvidenceReferences(RunType.Paper))));
         var walkForward = await client.PostAsync(
             "/api/promotion/runs/run-backtest-01/walk-forward-evidence",
-            JsonContent(new RecordWalkForwardEvidenceRequest(1.0d, 0.05m, 0.8d, 4, "reports/wf-foreign.json")));
+            JsonContent(new RecordWalkForwardEvidenceRequest("wf1-foreign")));
         var history = await client.GetAsync("/api/promotion/history");
         var historyRecords = await ReadAsync<StrategyPromotionRecord[]>(history);
         var retainedRun = await app.Services
@@ -1671,42 +1671,78 @@ public sealed partial class ExecutionWriteEndpointsTests
     }
 
     [Fact]
-    public async Task PromotionWalkForwardEvidence_WithoutSourceReference_IsRefusedWithoutMutation()
+    public async Task PromotionWalkForwardEvidence_WithoutRetainedReportId_IsRefusedWithoutMutation()
     {
         await using var app = await CreateAppAsync(services => RegisterPromotionServices(services));
         var client = app.GetTestClient();
 
         var response = await client.PostAsync(
             "/api/promotion/runs/run-backtest-01/walk-forward-evidence",
-            JsonContent(new RecordWalkForwardEvidenceRequest(1.0d, 0.05m, 0.8d, 4, "   ")));
+            JsonContent(new RecordWalkForwardEvidenceRequest("   ")));
         var retainedRun = await app.Services
             .GetRequiredService<StrategyRunStore>()
             .GetRunByIdAsync("run-backtest-01");
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync()).Should().Contain("source reference");
+        (await response.Content.ReadAsStringAsync()).Should().Contain("retained walk-forward report");
         retainedRun!.WalkForwardEvidence.Should().BeNull();
     }
 
     [Fact]
-    public async Task PromotionWalkForwardEvidence_WhenRecorded_IsReturnedByTheNextEvaluation()
+    public async Task PromotionWalkForwardReport_IsDerivedFromRetainedRunsAndReturnedByTheNextEvaluation()
     {
         await using var app = await CreateAppAsync(services => RegisterPromotionServices(services));
         var client = app.GetTestClient();
+        var runs = app.Services.GetRequiredService<StrategyRunStore>();
+        var subject = (await runs.GetRunByIdAsync("run-backtest-01"))!;
+        foreach (var (id, from, to) in new[]
+                 {
+                     ("wf-train", new DateOnly(2025, 1, 1), new DateOnly(2025, 1, 31)),
+                     ("wf-test", new DateOnly(2025, 2, 1), new DateOnly(2025, 2, 28))
+                 })
+        {
+            var snapshots = new[] { 0.01m, -0.004m, 0.02m }.Select((dailyReturn, index) => new PortfolioSnapshot(
+                new DateTimeOffset(from.AddDays(index), new TimeOnly(21, 0), TimeSpan.Zero), from.AddDays(index), 0m, 0m, 0m, 0m, 0m,
+                dailyReturn, new Dictionary<string, Position>(), new Dictionary<string, FinancialAccountSnapshot>(), [])).ToArray();
+            await runs.RecordRunAsync(subject with
+            {
+                RunId = id,
+                Metrics = subject.Metrics! with { Request = subject.Metrics.Request with { From = from, To = to }, Snapshots = snapshots }
+            });
+        }
+        var reportsPath = UiApiRoutes.PromotionWalkForwardReports.Replace("{runId}", subject.RunId, StringComparison.Ordinal);
 
+        var created = await client.PostAsync(reportsPath, JsonContent(new CreateWalkForwardReportRequest([new("wf-train", "wf-test")])));
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var report = await ReadAsync<RetainedWalkForwardReport>(created);
+        var listed = await ReadAsync<WalkForwardReportList>(await client.GetAsync(reportsPath));
         var record = await client.PostAsync(
-            UiApiRoutes.PromotionWalkForwardEvidence.Replace("{runId}", "run-backtest-01", StringComparison.Ordinal),
-            JsonContent(new RecordWalkForwardEvidenceRequest(0.9d, 0.07m, 0.75d, 6, " reports/wf-2026-q4.json ")));
+            UiApiRoutes.PromotionWalkForwardEvidence.Replace("{runId}", subject.RunId, StringComparison.Ordinal),
+            JsonContent(new RecordWalkForwardEvidenceRequest(report.ReportId)));
         var evaluate = await client.GetAsync("/api/promotion/evaluate/run-backtest-01");
 
+        report.RecordedBy.Should().Be("ops-user");
+        listed.Reports.Should().ContainSingle(item => item.ReportId == report.ReportId);
+        listed.Candidates.Select(candidate => candidate.RunId).Should().Contain(["wf-train", "wf-test"]);
         record.StatusCode.Should().Be(HttpStatusCode.Created);
         evaluate.StatusCode.Should().Be(HttpStatusCode.OK);
         var evaluation = await ReadAsync<PromotionEvaluationResult>(evaluate);
-        evaluation.WalkForwardEvidence.Should().NotBeNull();
-        evaluation.WalkForwardEvidence!.WindowCount.Should().Be(6);
-        evaluation.WalkForwardEvidence.OutOfSampleMaxDrawdownPercent.Should().Be(0.07m);
-        evaluation.WalkForwardEvidence.SourceReference.Should().Be("reports/wf-2026-q4.json");
+        evaluation.WalkForwardEvidence!.ReportId.Should().Be(report.ReportId);
+        evaluation.WalkForwardEvidence.OutOfSampleSharpeRatio.Should().Be(report.OutOfSampleSharpeRatio);
         evaluation.RequiresWalkForwardEvidence.Should().BeFalse("a backtest run targets paper, where walk-forward evidence is optional");
+    }
+
+    [Fact]
+    public async Task PromotionWalkForwardEvidence_WithTypedFigures_IsRefused()
+    {
+        await using var app = await CreateAppAsync(services => RegisterPromotionServices(services));
+
+        var response = await app.GetTestClient().PostAsync(
+            "/api/promotion/runs/run-backtest-01/walk-forward-evidence",
+            JsonContent(new { outOfSampleSharpeRatio = 3.0, outOfSampleMaxDrawdownPercent = 0.01, degradationRatio = 0.9, windowCount = 8, sourceReference = "reports/typed.json" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("retained walk-forward report");
     }
 
     [Fact]
@@ -1717,7 +1753,7 @@ public sealed partial class ExecutionWriteEndpointsTests
 
         var response = await client.PostAsync(
             "/api/promotion/runs/run-backtest-01/walk-forward-evidence",
-            JsonContent(new RecordWalkForwardEvidenceRequest(1.0d, 0.05m, 0.8d, 4, "reports/wf.json")));
+            JsonContent(new RecordWalkForwardEvidenceRequest("wf1-report")));
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
@@ -1940,7 +1976,12 @@ public sealed partial class ExecutionWriteEndpointsTests
             sp.GetRequiredService<BacktestToLivePromoter>(),
             sp.GetRequiredService<IPromotionRecordStore>(),
             NullLogger<PromotionService>.Instance,
-            auditTrail: sp.GetRequiredService<ExecutionServices.ExecutionAuditTrailService>()));
+            auditTrail: sp.GetRequiredService<ExecutionServices.ExecutionAuditTrailService>(),
+            walkForwardReports: sp.GetRequiredService<Meridian.Strategies.Interfaces.IWalkForwardReportStore>()));
+        services.AddSingleton<Meridian.Strategies.Interfaces.IWalkForwardReportStore>(
+            _ => new JsonlWalkForwardReportStore(promotionArtifactRoot));
+        services.AddSingleton(sp => new WalkForwardReportService(
+            sp.GetRequiredService<StrategyRunStore>(), sp.GetRequiredService<Meridian.Strategies.Interfaces.IWalkForwardReportStore>()));
     }
 
     private static async Task<SharedEndpointGraph.EndpointTestApp> CreateAppAsync(
@@ -2166,7 +2207,8 @@ public sealed partial class ExecutionWriteEndpointsTests
                 ["workstationTenantId"] = tenantId,
                 ["workstationCompanyId"] = companyId
             },
-            RetainedEvidenceReferences: CreatePromotionRetainedEvidenceReferences(RunType.Paper));
+            RetainedEvidenceReferences: CreatePromotionRetainedEvidenceReferences(RunType.Paper))
+            .WithStrategyArtifact("sa1-" + new string('a', 64));
     }
 
     private static string[] CreatePromotionEvidenceReferences(RunType targetRunType) =>

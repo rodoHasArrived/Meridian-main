@@ -40,6 +40,7 @@ internal static class RestingOrderSplitAdjuster
                 StopPrice = ScalePrice(order.StopPrice, factor),
                 TakeProfitPrice = ScalePrice(order.TakeProfitPrice, factor),
                 StopLossPrice = ScalePrice(order.StopLossPrice, factor),
+                DecisionPrice = ScalePrice(order.DecisionPrice, factor),
             };
         }
     }

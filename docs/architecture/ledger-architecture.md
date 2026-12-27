@@ -98,6 +98,11 @@ raised before anything is mutated:
 | Line without currency | `PostLines` overloads without currency stamp `LedgerPolicy.FunctionalAmount` (functional currency, FX 1). `Post` rejects a line with no currency. |
 | Line in another functional currency | Rejected. Foreign transaction currencies are fine when converted into the functional currency. |
 
+`StandardChartOfAccounts` also registers the shared fund, investor, valuation, FX and fixed-asset
+accounts. Accounts owned by a fund, investor, broker account or fixed asset are registered only with that owner's id,
+and all currencies of `Cash (<ISO code>)` share code `1010` while keeping separate balances. A ledger
+bound to this chart therefore accepts those accounts too.
+
 `LedgerPolicy.Trading(currency)` binds `StandardChartOfAccounts`. The backtest engine creates its
 run ledger this way. `new Ledger()` (unbound) is **transitional**: fund, partnership,
 consolidation, lending and workbench callers still post accounts outside the posting chart and
@@ -194,6 +199,12 @@ book, type, and financial scope and retains the chart revision on the posting li
 can carry a line memo separately from the journal description. The posted-journal views and
 audit exports expose those fields and transaction and functional currency evidence.
 
+Manual journals, posting-rule candidates and operations close postings attach the reference when the
+account is coded and the book's configuration is active. Operations lines name accounts rather than
+nodes, so a line whose name matches no account, or more than one, carries no reference. The reference
+records the chart as posted: an exact retry keeps the retained one, even if the chart was revised or
+the journal predates references. A retry that names a different node or code is still refused.
+
 #### Durable run journals (`Meridian.Storage.Ledger`)
 
 `FileLedgerJournalLog` is an append-only, hash-chained journal of posted entries.
@@ -220,6 +231,12 @@ engine journals every run whose request sets `LedgerJournalScopeId`. The native 
 engine and the covered-call service set it to the run id. `GET
 /api/workstation/runs/{runId}/ledger/integrity` and the MCP tool `get_run_ledger_integrity`
 re-verify a run's journal read-only, alongside its writer.
+
+Live and paper strategy runs use the same log, scoped by run id. `LiveRunJournal` posts the opening
+capital and one entry per fill with deterministic ids, so a redelivered fill posts once across
+restarts. A recovered run continues its log. There are no snapshots: a reopen replays and verifies
+the whole chain, because trusting a snapshot would skip that check. See the
+[strategy live-run notes](../../src/Meridian.Strategies/README.md).
 
 Hosted native paper sessions keep separate append-only journal batches for opening balances,
 fills, settlements, and assessed financing. Each batch binds the session, account, source and
@@ -398,12 +415,10 @@ receivable and credits coupon income. Discount accretion increases the carrying-
 credits coupon income. Premium amortization debits coupon income and credits the carrying-value
 asset, reducing interest income over the amortization period.
 
-Structured cash flow projections reach this projector through
-`StructuredCashFlowLedgerBridge` (see
-[Structured cash flow → ledger bridge](#structured-cash-flow--ledger-bridge)), which maps a fresh,
-base-scenario projection's per-period interest into coupon-accrual inputs. The bridge is the
-production caller for the coupon-accrual path; discount/premium amortization inputs remain available
-for callers that carry cost-basis evidence.
+Structured cash flow projections reach this projector only through
+`SecurityMasterAmortizationLedgerBridge`, on a scratch ledger, to prepare a recurring-journal draft
+(see [Structured cash flow → ledger bridge](#structured-cash-flow--ledger-bridge)). No projection posts
+directly to the books.
 
 ### `LedgerAccountTaxLotPolicyBook`
 
@@ -420,6 +435,12 @@ lots and returns the accounting projection for a sale. FIFO, LIFO, HIFO, and Spe
 the same validation path: the sale quantity must be positive, sale price cannot be negative, and
 open lots must cover the requested relief quantity. SpecificId requires explicit lot identifiers
 and rejects unknown or duplicate selections.
+
+FIFO, LIFO and HIFO order is defined once, in the F# `LotReliefOrdering`
+(`src/Meridian.FSharp.Ledger/LotReliefOrdering.fs`), and shared with `OpenLotReliefService`, paper
+positions and backtest portfolios. Lots with a durable identity order by acquisition date, then
+ascending lot identity. Simulated lots have identities that are random per run, so they order by exact opening
+time instead; the two agree whenever lots were acquired on different dates.
 
 The projector permits partial-lot relief, rounds proceeds, per-lot cost basis and wash-sale
 disallowed amounts to **2 decimal places** (half away from zero) whatever the lot currency, debits
@@ -642,21 +663,21 @@ cash flow projection path now closes those gaps:
 - **Staleness as a gate.** Each projection carries a typed `StructuredCashFlowStaleness` status
   computed from the source's last-updated timestamp. The status is advisory for UI display (stale
   projections are still returned, but flagged) and a hard gate for posting.
-- **Ledger wiring.** `StructuredCashFlowLedgerBridge` converts a fresh, base-scenario projection's
-  per-period interest into `FixedIncomeAmortizationProjector` coupon-accrual inputs and returns
-  balanced `StructuredCashFlowLedgerPostingResult` journal postings (preview). The heavier
-  `SecurityMasterAmortizationLedgerBridge` posts one balanced accrual/amortization entry per period —
-  coupon accrual plus straight-line premium/discount when a position is supplied — and a separate
-  principal-paydown entry, into a live ledger. Both bridges consult a single
-  `StructuredCashFlowLedgerGate`, so neither the preview nor the posting path can route a stale source
-  or a rate-shocked what-if scenario to the general ledger. In order, the gate refuses a projection
+- **Ledger wiring.** One bridge remains. The recurring fixed-income accrual calculation
+  (`FixedIncomeAccrualCalculation`) runs `SecurityMasterAmortizationLedgerBridge` against a scratch
+  ledger and turns the result into a journal draft: coupon accrual, plus premium or discount
+  amortization when the position's lots are supplied. The draft then needs the ordinary approval and
+  posting steps. Principal paydowns are not drafted this way, because they arrive as cash activity.
+  The bridge first consults `StructuredCashFlowLedgerGate`, so a stale source or a rate-shocked
+  what-if scenario cannot reach a draft. In order, the gate refuses a projection
   that carries its own `BlockedReason`; one generated from declared schedule conventions (it
   carries `ScheduleEvidence`, ADR-025), until journal identity keys on schedule period identity and
   calendar evidence retention is decided, because journal ids key on payment dates, which a
   calendar change moves; a normalized per-100 schedule; a source whose freshness is unknown or
-  stale; and any scenario other than base. `ISecurityMasterCashFlowService.BuildLedgerPostingsAsync`
-  is the reachable preview entry point; both bridges are registered in the Security Master service
-  graph and are the production callers for the coupon-accrual projector path.
+  stale; and any scenario other than base.
+- **Retired path.** The earlier direct bridge, `StructuredCashFlowLedgerBridge`, and its
+  `BuildLedgerPostingsAsync` entry point were removed. `PostingCalculationConnectionTests` fails if
+  either returns, so do not build on references to them in older records.
 
 ## Operations continuity workflow
 
@@ -790,6 +811,23 @@ event lineage, currency, period-slice dates, non-negative interest/fee/penalty a
 aggregate version, then summarizes valid entries by loan, reporting period, and normalized
 currency.
 
+### Accounting-period rules
+
+`PeriodRules` in `PeriodManagement.fs` decides whether an entry may post to a period, which close steps
+are allowed (open to soft-closed to hard-closed), and when a period can be reopened. A soft-closed
+period takes only closing entries and approved adjustments; a hard-closed period takes nothing.
+
+`LedgerPeriodPostingGuard` applies the decision when an entry is stored. The posting candidate service
+and loan accounting use the same rules for their earlier checks, but give closing entries no
+soft-close exception. Period close, governed reopen, and the daily accrual check use them too.
+Approval evidence, error messages, locking, and storage stay in C#.
+
+### Workflow transitions
+
+`WorkflowTransitions.fs` holds which step may follow which for journal approvals, ledger report packs, operator report packs and corporate-action cases. An unknown state has no legal step. `WorkflowTransitionVocabularyTests` fails when a C# state is added or renamed without updating its table.
+
+The ledger and operator report-pack lifecycles are separate on purpose: only the ledger one can archive a pack at any stage or restate it more than once, and only the operator one has review, rejection and return to draft. Roles, evidence, stored-conflict checks and persistence stay in C#. Reconciliation cases use `ReconciliationCaseWorkflow.fs`.
+
 ### Reconciliation
 
 `Reconciliation.reconcilePayment` and `Reconciliation.reconcileEventStream` compare projected cash flows to actual `CashLedgerEvent` values:
@@ -808,6 +846,40 @@ Each `ReconciliationResult` carries a `ReconciliationStatus`:
 | `CurrencyMismatch` | Currencies differ |
 | `TimingMismatch` | Settlement outside the tolerance window |
 | `MissingActual` | Expected flow has no corresponding event |
+
+### Shared matching decisions (ReconciliationMatching)
+
+`ReconciliationMatchKernel` in `Meridian.FinancialOperations` calls the F# `ReconciliationMatching` for two decisions used by both matching engines, bank activity and book receipts:
+
+- `SelectAssignment` walks pairs ordered best-first and takes each one whose members are all still free.
+- `FindSplit` finds two or more same-sign amounts that add up to a target: smallest difference first, then fewest legs, then lowest ids. A unique search reports a second qualifying split, or too many candidates, as ambiguous.
+
+### Cross-source matching (SnapshotMatching)
+
+`ReconciliationMatchingEngine` compares positions and cash from several sources. The F# `SnapshotMatching` decides which rows match, in this order: exact, scored pairs within tolerance, splits, then (cash only) shared references as a hint. Rows of one source never match each other, and the first tolerance that allows a pair governs it.
+
+- Position score: quantity 50%, market value 30%, price 20%, each as a share of its tolerance. Lower is better.
+- Cash score: amount 70%, posting time 30%, less 0.2 when the rows share a reference. A settlement window of a day or longer also counts business days.
+
+`ReconciliationMatchingEngine` supplies the rows and the calendar, and records matches, breaks and evidence.
+
+### Statement matching (StatementMatching)
+
+`StatementMatchingEngine` compares a broker statement with internal positions, cash and ledger transactions. The F# `StatementMatching` decides every match. Each stage only sees rows that earlier stages left:
+
+1. Exact.
+2. Configured tolerance rules in order. Without a profile, one set of limits applies instead.
+3. Candidates that need operator review.
+
+Positions and cash take the closest pair first. A position whose stated market value cannot be compared, for example without an FX rate, can only be a candidate when the internal position states a market value. When it states none, there was nothing to compare and the position matches on quantity. Settlement windows of a day or more and the candidate trade-date window count business days when the engine supplies a calendar (the statement workflow uses the weekends-only calendar so replay stays deterministic); matcher revision v6 and earlier measured calendar days and replay that way. Transactions differ:
+
+- Transactions outside the statement window are not compared.
+- Rows sharing an external ID are compared only with each other. A repeated ID goes to review.
+- Other transactions match on economics, as pairs and then as splits of up to four rows. Ties are never broken: all rows involved go to review as one item.
+
+`ReconciliationMatchingEngine` differs here: it picks the best of several equal splits.
+
+`StatementMatchingEngine` supplies the rows and writes rule IDs, break codes, evidence and explanations. `PositionTolerance`, `CashTolerance` and `TransactionTolerance` are the single definition of the tolerance rules both engines use.
 
 ### Matching rules (ReconciliationRules)
 

@@ -348,6 +348,17 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             repeated.Warnings.Should().Contain(message => message.Contains("Multiple valuations"));
         });
 
+    [Fact]
+    public Task Performance_NegativeOpeningEquity_ReportsTheGainWithoutAPercentage()
+        => WithCashHistoryAsync([], async (service, id, _, ct) =>
+        {
+            // 120,000 cash less 130,000 of short securities is -10,000; closing equity is 125,000.
+            var result = await service.GetPerformanceAsync(id, null, null, ct);
+            result.BeginningEquity.Should().Be(-10_000m);
+            result.CashAdjustedReturn.Should().Be(135_000m);
+            result.CashAdjustedReturnPercent.Should().BeNull("135,000 / -10,000 would show a gain as -1,350%");
+        }, openingSecurities: -130_000m);
+
     private static void AssertPerformanceUnavailable(BrokeragePortfolioPerformanceDto performance)
     {
         performance.HasSufficientHistory.Should().BeFalse();
@@ -364,7 +375,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         IReadOnlyList<BrokerageCashTransactionDto> rows,
         Func<BrokeragePortfolioSyncService, Guid, CashWindowAdapter, CancellationToken, Task> verify,
         Action<CashWindowAdapter>? arrange = null,
-        decimal closingEquity = 125_000m)
+        decimal closingEquity = 125_000m,
+        decimal? openingSecurities = null)
     {
         var root = CreateTempRoot();
         try
@@ -383,7 +395,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
                 "SYNTH-CASH", "Synthetic cash", "USD", CashClose.AddDays(-30), "tests"), ct);
             await service.LinkAccountAsync(id, new BrokerageAccountLinkRequestDto("alpaca", "SYNTH-CASH"), ct);
             await accounts.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
-                id, new DateOnly(2026, 7, 29), "USD", 120_000m, "manual-opening-balance"), ct);
+                id, new DateOnly(2026, 7, 29), "USD", 120_000m, "manual-opening-balance",
+                SecuritiesMarketValue: openingSecurities), ct);
             await service.RunSyncAsync(id, ct: ct);
             time.UtcNow = CashEnd.AddSeconds(-1);
             activity.Root = root;

@@ -69,8 +69,7 @@ public sealed class SecurityMasterImportServiceTests
             rebuilder,
             new SecurityMasterOptions
             {
-                SnapshotIntervalVersions = 50,
-                ResolveInactiveByDefault = true
+                SnapshotIntervalVersions = 50
             },
             NullLogger<SecurityMasterService>.Instance,
             conflictService);

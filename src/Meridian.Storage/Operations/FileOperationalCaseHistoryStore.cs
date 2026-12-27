@@ -157,6 +157,14 @@ public sealed partial class FileOperationalCaseHistoryStore : IOperationalCaseHi
                 "AfterSequence cannot be negative.");
         }
 
+        if (query.MaxRecords is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(query),
+                query.MaxRecords,
+                "MaxRecords must be greater than zero.");
+        }
+
         EnsureSafePaths();
         var includeStrategies = string.IsNullOrWhiteSpace(query.CaseType) ||
             query.CaseType == MarketDataEvidenceContinuity.StrategyCaseType;
@@ -189,6 +197,7 @@ public sealed partial class FileOperationalCaseHistoryStore : IOperationalCaseHi
                     (string.IsNullOrWhiteSpace(query.CaseType) ||
                      string.Equals(record.CaseType, query.CaseType, StringComparison.Ordinal)) &&
                     (!query.AfterSequence.HasValue || record.Sequence > query.AfterSequence.Value))
+                .Take(query.MaxRecords ?? int.MaxValue)
                 .ToArray();
         }
         finally

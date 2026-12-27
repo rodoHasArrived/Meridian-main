@@ -584,7 +584,7 @@ public sealed class TierMigrationService : ITierMigrationService
     {
         try
         {
-            File.Move(staged, targetPath, overwrite: false);
+            ExclusiveFilePublisher.PublishNew(staged, targetPath);
             return true;
         }
         catch (IOException) when (File.Exists(targetPath))

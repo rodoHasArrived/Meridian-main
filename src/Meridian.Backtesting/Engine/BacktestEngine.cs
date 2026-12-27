@@ -67,11 +67,20 @@ public sealed partial class BacktestEngine(
     /// <param name="strategy">Strategy implementation to drive.</param>
     /// <param name="progress">Optional real-time progress notifications.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<BacktestResult> RunAsync(
+    public Task<BacktestResult> RunAsync(
         BacktestRequest request,
         IBacktestStrategy strategy,
         IProgress<BacktestProgressEvent>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RunAsync(request, strategy, progress, studyInputs: null, ct);
+
+    /// <summary>Runs one backtest of a study, reading its stored bars through <paramref name="studyInputs"/> when given.</summary>
+    internal async Task<BacktestResult> RunAsync(
+        BacktestRequest request,
+        IBacktestStrategy strategy,
+        IProgress<BacktestProgressEvent>? progress,
+        StudyReplayInputs? studyInputs,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(strategy);
@@ -83,6 +92,11 @@ public sealed partial class BacktestEngine(
             throw new InvalidOperationException("A record-time cutoff requires enabled corporate-action adjustment and a configured service without portfolio action accounting.");
 
         request.OrderBookReplay?.Validate();
+        if (request.ValidateWarmup() is { Count: > 0 } warmupProblems)
+            throw new ArgumentException(string.Join(" ", warmupProblems), nameof(request));
+        // The fill rules decline to price a negative multiplier, which would silently fill nothing.
+        if (request.SlippageVolatilityMultiplier < 0m)
+            throw new ArgumentOutOfRangeException(nameof(request), "The slippage volatility multiplier cannot be negative.");
         if (!Enum.IsDefined(request.CorporateActionMode))
             throw new ArgumentOutOfRangeException(nameof(request), "Unknown corporate-action mode.");
         var rawCanonical = request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents;
@@ -131,11 +145,23 @@ public sealed partial class BacktestEngine(
         // A run bound to a sealed research working set reads only data the set sealed, unchanged.
         ResearchWorkingSetEvidence? workingSetEvidence = null;
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null;
+        // The warm-up reads from this date, so everything the strategy sees is verified, not only the window.
+        var warmupStart = request.WarmupFrom;
+        DateOnly? sealedStart = null;
         if (request.ResearchWorkingSetId is { } workingSetId)
         {
-            var decision = await FileResearchWorkingSetStore
-                .CheckReplayAsync(request.DataRoot, workingSetId, request.Symbols, request.From, request.To, ct: ct)
-                .ConfigureAwait(false);
+            var decision = await CheckWorkingSetAsync(warmupStart ?? request.From).ConfigureAwait(false);
+            if (!decision.Permitted && decision.Manifest is { } sealedSet && warmupStart < sealedSet.From)
+            {
+                // Nothing before the sealed range can be verified, so the warm-up starts with it
+                // and the disclosure says what was left out.
+                sealedStart = sealedSet.From;
+                warmupStart = sealedSet.From < request.From ? sealedSet.From : null;
+                decision = await CheckWorkingSetAsync(warmupStart ?? request.From).ConfigureAwait(false);
+            }
+
+            Task<ResearchWorkingSetReplayDecision> CheckWorkingSetAsync(DateOnly readFrom) => FileResearchWorkingSetStore
+                .CheckReplayAsync(request.DataRoot, workingSetId, request.Symbols, readFrom, request.To, ct: ct);
             if (!decision.Permitted || decision.Manifest is null || decision.Verification is null)
                 throw new InvalidOperationException($"Research working set check failed: {decision.Reason}");
 
@@ -156,13 +182,13 @@ public sealed partial class BacktestEngine(
         // 1. Discover universe
         stageTimer.Transition(BacktestStage.ValidatingCoverage);
         var universe = await UniverseDiscovery.DiscoverAsync(
-            catalogService, request.DataRoot, request.Symbols, request.From, request.To, ct)
+            catalogService, request.DataRoot, request.Symbols, request.From, request.To, ct, studyInputs)
             .ConfigureAwait(false);
         var replayIdentityAsOf = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         var resolvedIdentities = new Dictionary<string, SecurityDetailDto?>(StringComparer.OrdinalIgnoreCase);
         var scheduleResolver = new HistoricalSessionScheduleResolver(
             _securityIdentity, identityAsOfUtc: replayIdentityAsOf, resolvedIdentities: resolvedIdentities);
-        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver);
+        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc, BacktestInputEvidence.FirstDayRead(request));
 
         if (rawCanonical && universe.Count == 0)
             throw new InvalidOperationException("Canonical raw-price replay requires a nonempty historical-bar universe.");
@@ -176,7 +202,8 @@ public sealed partial class BacktestEngine(
             {
                 ResearchWorkingSet = workingSetEvidence,
                 ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow,
-                    preflightEnabled: backtestPreflightService is not null, corporateActionsApplied: false)
+                    preflightEnabled: backtestPreflightService is not null, corporateActionsApplied: false,
+                    datasetIdentity: workingSetEvidence?.DatasetIdentity)
             };
             return await AttachCoverageAsync(empty, inputEvidence, ct).ConfigureAwait(false);
         }
@@ -213,13 +240,17 @@ public sealed partial class BacktestEngine(
             if (successorSymbols.Length > 0)
             {
                 var successors = await UniverseDiscovery.DiscoverAsync(
-                    catalogService, request.DataRoot, successorSymbols, request.From, request.To, ct).ConfigureAwait(false);
+                    catalogService, request.DataRoot, successorSymbols, request.From, request.To, ct, studyInputs).ConfigureAwait(false);
                 var missing = successorSymbols.Where(symbol => !successors.Contains(symbol)).ToArray();
                 if (missing.Length > 0)
                     throw new InvalidOperationException($"Corporate-action successors require historical replay data: {string.Join(", ", missing)}.");
                 universe = universe.Concat(successors).ToHashSet(StringComparer.OrdinalIgnoreCase);
             }
         }
+
+        var (warmupActions, warmupActionsError) = warmupStart is { } actionsFrom
+            ? await LoadWarmupActionsAsync(request, storedActionSource, universe, actionsFrom, ct).ConfigureAwait(false)
+            : ([], null);
 
         // 1b. Pre-flight Security Master validation — resolve all universe symbols before the
         //     event loop begins so bad symbol lists surface immediately. Missing and inactive
@@ -284,7 +315,7 @@ public sealed partial class BacktestEngine(
         IReadOnlyList<IAsyncEnumerable<MarketEvent>> streams = [];
         if (rawCanonical)
         {
-            streams = await BuildSymbolStreamsAsync(replaySymbols, request with { AdjustForCorporateActions = false }, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions).ConfigureAwait(false);
+            streams = await BuildSymbolStreamsAsync(replaySymbols, request with { AdjustForCorporateActions = false }, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, studyInputs: studyInputs).ConfigureAwait(false);
             await rawCapture.CaptureAsync(streams, symbolOrder, ct).ConfigureAwait(false);
             streams = [rawCapture.ReadAsync(ct)];
         }
@@ -316,7 +347,7 @@ public sealed partial class BacktestEngine(
             commissionModel,
             queueAheadFraction: request.OrderBookQueueAheadFraction)
         { TickHistory = tickSizes };
-        var barFillModel = new BarMidpointFillModel(commissionModel, request.SlippageBasisPoints, spreadAware: true, maxParticipationRate: request.MaxParticipationRate, conservatism: request.FillConservatism) { TickHistory = tickSizes };
+        var barFillModel = new BarMidpointFillModel(commissionModel, request.SlippageBasisPoints, spreadAware: true, volatilityMultiplier: request.SlippageVolatilityMultiplier, maxParticipationRate: request.MaxParticipationRate, conservatism: request.FillConservatism) { TickHistory = tickSizes };
         var marketImpactFillModel = new MarketImpactFillModel(
             commissionModel,
             request.MarketImpactCoefficient,
@@ -324,7 +355,8 @@ public sealed partial class BacktestEngine(
             maxParticipationRate: request.MaxParticipationRate,
             conservatism: request.FillConservatism)
         { TickHistory = tickSizes };
-        var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays);
+        var participation = new BarParticipationTally();
+        var slippage = new SlippageTally();
 
         var pendingOrders = new List<Order>();
         var allSnapshots = new List<PortfolioSnapshot>();
@@ -336,9 +368,14 @@ public sealed partial class BacktestEngine(
             request.From,
             request.To);
 
-        // 3. Initialise strategy
-        ctx.CurrentTime = startTimestamp;
-        ctx.CurrentDate = request.From;
+        // 3. Initialise strategy. With a warm-up, the clock starts where the warm-up replay does.
+        var warmup = new WarmupReplay(warmupStart, request.From) { SealedStart = sealedStart };
+        ctx.CurrentTime = warmup.Active
+            ? new DateTimeOffset(warmupStart!.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
+            : startTimestamp;
+        ctx.CurrentDate = warmupStart ?? request.From;
+        ctx.IsWarmingUp = warmup.Active;
+        ctx.Random = new Random(request.RandomSeed ?? BacktestDefaults.RandomSeed);
         strategy.Initialize(ctx);
         ApplyScheduledAssetEvents(request.From, assetEventsByDate, portfolio, ctx);
 
@@ -347,9 +384,13 @@ public sealed partial class BacktestEngine(
         var evidence = new List<CorporateActionPlanEvidence>();
         // Position/cash economics and backwards-adjusted bars cannot both account for the same
         // action. Retain the original request and the captured events as run provenance.
+        // A warm-up reads from its own start date; adjustment still uses the window's factors.
+        var streamRequest = warmupStart is { } warmupFrom ? request with { From = warmupFrom } : request;
         if (!rawCanonical)
             streams = await BuildSymbolStreamsAsync(replaySymbols,
-                portfolioActionAccounting ? request with { AdjustForCorporateActions = false } : request, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence).ConfigureAwait(false);
+                portfolioActionAccounting ? streamRequest with { AdjustForCorporateActions = false } : streamRequest, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions, evidence: evidence, studyInputs: studyInputs).ConfigureAwait(false);
+        var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays,
+            request.DelistedSymbols, await FindDelistedDataEndsAsync(replaySymbols, request, verifiedPartitions, studyInputs, ct).ConfigureAwait(false));
 
         // 5. Replay loop — multi-symbol chronological merge
         stageTimer.Transition(BacktestStage.Replaying);
@@ -360,6 +401,14 @@ public sealed partial class BacktestEngine(
         var rollingState = new RollingMetricsState(portfolio.ComputeCurrentEquity());
         var dayAttempts = new HashSet<Guid>();
         var historicalPriceBases = new Dictionary<string, HistoricalPriceBasis>(StringComparer.OrdinalIgnoreCase);
+
+        // An unmastered symbol is screened too: it is where a split is most likely to be missing.
+        var splitDetector = new UnexplainedSplitDetector(
+            // The warm-up's actions already include any supplied ones dated then.
+            (resolvedAssetEvents ?? []).Where(action => warmupActions.Count == 0 || DateOnly.FromDateTime(action.EffectiveAt.UtcDateTime) >= request.From)
+                .Concat(warmupActions).Concat(canonicalActions?.PriceEffects() ?? []),
+            symbol => resolvedIdentities.GetValueOrDefault(symbol)?.AssetClass is not { } assetClass
+                || BacktestInstrumentSupport.IsShareSized(assetClass));
 
         var projections = new Dictionary<string, StreamingMark>(StringComparer.OrdinalIgnoreCase);
         await foreach (var received in MultiSymbolMergeEnumerator.MergeAsync(streams, ct, symbolOrder))
@@ -395,6 +444,41 @@ public sealed partial class BacktestEngine(
 
             var evtDate = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
 
+            // Warm-up history before the window reaches the strategy only: no fills, day-end
+            // accounting or delisting screening, and no orders survive. Its bars are screened for
+            // missing splits, because the strategy's series carry them into the window.
+            if (evtDate < request.From)
+            {
+                warmup.AdvanceTo(evtDate, strategy, ctx);
+                ctx.CurrentTime = evt.Timestamp;
+                ctx.CurrentDate = evtDate;
+                if (action is StreamAction.Cancel or StreamAction.Withdraw)
+                {
+                    ctx.MarkUnavailable(evt.EffectiveSymbol);
+                    inputEvidence.InvalidatePrice(evt.EffectiveSymbol);
+                    if (action == StreamAction.Cancel)
+                        continue;
+                }
+
+                var warmupRevision = action == StreamAction.Replace;
+                inputEvidence.Observe(evt, warmupRevision, projection.MarksPrice, warmup: true);
+                if (projection.MarksPrice && UpdateLastPrice(portfolio, evt, projection.BookMidpoint))
+                    ctx.MarkAvailable(evt.EffectiveSymbol);
+                if (warmupRevision)
+                    continue;
+                if (evt.Payload is HistoricalBar warmupBar)
+                    splitDetector.Observe(evt.EffectiveSymbol, warmupBar);
+                if (evt.Payload is AggregateBarPayload)
+                    continue;
+
+                warmup.CountEvent(evtDate, evt.Symbol, evt.EffectiveSymbol);
+                DispatchEvent(strategy, ctx, evt);
+                warmup.DiscardOrders(strategy, ctx);
+                continue;
+            }
+
+            warmup.Finish(strategy, ctx);
+
             // Day boundary — close out the previous day and apply any gap-day asset events.
             if (evtDate > currentDay)
             {
@@ -412,13 +496,15 @@ public sealed partial class BacktestEngine(
                     continue;
             }
             var reprice = action == StreamAction.Replace;
-            inputEvidence.Observe(evt, reprice);
-            if (UpdateLastPrice(portfolio, evt))
+            inputEvidence.Observe(evt, reprice, projection.MarksPrice);
+            if (projection.MarksPrice && UpdateLastPrice(portfolio, evt, projection.BookMidpoint))
                 ctx.MarkAvailable(evt.EffectiveSymbol);
             // A revision updates the mark at receipt. It cannot create another fill,
             // a second strategy callback or an additional independent observation.
             if (reprice)
                 continue;
+            if (evt.Payload is HistoricalBar dailyBar)
+                splitDetector.Observe(evt.EffectiveSymbol, dailyBar);
             eventsProcessed++;
             var providerId = ProviderProvenanceLabels.PublicProviderId(evt.Source) ?? "unrecorded";
             sourceCounts[providerId] = sourceCounts.GetValueOrDefault(providerId) + 1;
@@ -437,7 +523,7 @@ public sealed partial class BacktestEngine(
             pendingOrders.AddRange(newOrders);
 
             // Try to fill pending orders against current event
-            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, dayAttempts, depth, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate, request.OrderBookReplay);
+            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, dayAttempts, depth, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate, request.OrderBookReplay, participation, slippage);
 
             // A cancellation requested while this event was being dispatched was decided on
             // seeing the event, so it cannot pre-empt the fills the event itself produced: an
@@ -445,6 +531,9 @@ public sealed partial class BacktestEngine(
             // whatever is left from here on.
             ApplyStrategyCancellations(ctx, pendingOrders, strategy, dayAttempts);
         }
+
+        // A window with no events of its own still ends the warm-up before its first day-end.
+        warmup.Finish(strategy, ctx);
 
         // Final day-end for the last processed day and any remaining asset-event-only dates.
         ProcessDayEnd(currentDay, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, dayAttempts, ct);
@@ -483,7 +572,8 @@ public sealed partial class BacktestEngine(
             eventsProcessed, metrics.FinalEquity, metrics.NetPnl, sw.ElapsedMilliseconds);
 
         var tradeTickets = BuildTradeTickets(allCashFlows);
-        var tcaReport = PostSimulationTcaReporter.Generate(request, allFills);
+        var effectiveSlippage = slippage.Summarize(request, allFills.Count);
+        var tcaReport = PostSimulationTcaReporter.Generate(request, allFills, effectiveSlippage);
         var biasDisclosure = BuildBiasDisclosure(
             request,
             corporateActionsApplied: !rawCanonical && request.AdjustForCorporateActions && corporateActionAdjustment is not null,
@@ -491,7 +581,10 @@ public sealed partial class BacktestEngine(
             inactiveSecurityMasterSymbols,
             delistingMonitor,
             storedCorporateActionsApplied: portfolioActionAccounting,
-            snapshots: allSnapshots);
+            snapshots: allSnapshots,
+            participation: participation.Summarize(BacktestDefaults.ParticipationDisclosureThreshold),
+            warmup: warmup,
+            slippage: effectiveSlippage);
         var ledgerIntegrityBreaks = portfolio.LedgerIntegrityBreaks;
         if (ledgerIntegrityBreaks.Count > 0)
         {
@@ -500,6 +593,18 @@ public sealed partial class BacktestEngine(
                 ledgerIntegrityBreaks.Count, ledgerIntegrityBreaks[0].AsOf, ledgerIntegrityBreaks[0].Check);
             biasDisclosure = WithLedgerIntegrityDisclosure(biasDisclosure, ledgerIntegrityBreaks);
         }
+
+        if (splitDetector.Moves is { Count: > 0 } splitMoves)
+        {
+            logger.LogWarning(
+                "Backtest replayed {MoveCount} split-sized overnight price move(s) that no applied corporate action explains; first in {Symbol} on {Session}",
+                splitMoves.Count, splitMoves[0].Symbol, splitMoves[0].Session);
+            biasDisclosure = WithUnexplainedSplitDisclosure(biasDisclosure, splitMoves);
+        }
+
+        var warmupChanges = warmup.ShareCountChanges(warmupActions);
+        var unreadWarmupActions = warmup.FirstDay is null ? null : warmupActionsError;
+        biasDisclosure = WarmupReplay.WithShareCountDisclosure(biasDisclosure, warmupChanges, unreadWarmupActions);
 
         // A run whose books could not be stored must not complete as if they were.
         if (journalStream is not null)
@@ -511,10 +616,13 @@ public sealed partial class BacktestEngine(
             CorporateActionPlans = evidence.OrderBy(plan => plan.Ticker, StringComparer.Ordinal).ToArray(),
             CanonicalCorporateActions = canonicalActions?.Snapshot,
             ResearchWorkingSet = workingSetEvidence,
+            WarmupShareCountChanges = warmupChanges,
+            WarmupActionsError = unreadWarmupActions,
             ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow, sourceCounts,
                 preflightEnabled: backtestPreflightService is not null,
                 corporateActionsApplied: rawCanonical || portfolioActionAccounting ||
-                    (request.AdjustForCorporateActions && corporateActionAdjustment is not null))
+                    (request.AdjustForCorporateActions && corporateActionAdjustment is not null),
+                datasetIdentity: workingSetEvidence?.DatasetIdentity)
         };
         return await AttachCoverageAsync(result, inputEvidence, ct, securityInputs).ConfigureAwait(false);
     }
@@ -556,17 +664,14 @@ public sealed partial class BacktestEngine(
         Func<string, IReadOnlyDictionary<string, int>, CancellationToken, IAsyncEnumerable<MarketEvent>>? sourceFactory = null,
         BacktestInputEvidence? inputEvidence = null,
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null,
-        List<CorporateActionPlanEvidence>? evidence = null)
+        List<CorporateActionPlanEvidence>? evidence = null,
+        StudyReplayInputs? studyInputs = null)
     {
         // The replayer validates every source record but spools only the request window, so a short
         // backtest over a long history no longer sorts and merges events it would discard. The
         // date filter below stays, with the same UTC-date rule, for injected sources.
         sourceFactory ??= (root, symbols, token) =>
-            new JsonlReplayer(root, symbols, request.From, request.To)
-            {
-                OrderByReceipt = true,
-                VerifiedPartitions = verifiedPartitions
-            }.ReadEventsAsync(token);
+            ReadStoredEventsAsync(root, symbols, request.From, request.To, verifiedPartitions, inputEvidence, studyInputs, token);
         var sourceSymbols = new Dictionary<string, Dictionary<string, int>>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         for (var rank = 0; rank < replaySymbols.Count; rank++)
@@ -590,7 +695,7 @@ public sealed partial class BacktestEngine(
             // outer merge. Shared roots are therefore captured once, rather than once per symbol.
             var source = FilterBySymbolsAndDate(sourceFactory(sourceRoot, symbols, ct), symbols, request.From, request.To, allowedSources, ct);
             if (inputEvidence is not null)
-                source = inputEvidence.VerifyAsync(source, ct);
+                source = inputEvidence.VerifyAsync(inputEvidence.ReceivedByCutoffAsync(source, ct), ct);
             if (request.CorporateActionMode == BacktestCorporateActionMode.Legacy && request.AdjustForCorporateActions && corporateActionAdjustment != null)
             {
                 streams.Add(CapturePrepareAndReplayAsync(source, symbols, request, evidence, ct));
@@ -773,46 +878,6 @@ public sealed partial class BacktestEngine(
         }
     }
 
-    /// <summary>
-    /// Explicit request events always win. Otherwise, when the request opts in, events come from
-    /// the configured source. The opt-in fails closed rather than silently running without events
-    /// or counting each action twice on back-adjusted prices.
-    /// </summary>
-    private async Task<IReadOnlyList<AssetEvent>?> ResolveAssetEventsAsync(
-        BacktestRequest request,
-        IReadOnlyCollection<string> universe,
-        CancellationToken ct)
-    {
-        if (request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents ||
-            request.AssetEvents is not null || !request.PopulateAssetEventsFromSecurityMaster)
-        {
-            return request.AssetEvents;
-        }
-
-        if (request.AdjustForCorporateActions)
-        {
-            throw new InvalidOperationException(
-                "PopulateAssetEventsFromSecurityMaster requires AdjustForCorporateActions = false: " +
-                "back-adjusted prices already contain dividends and splits, so applying them as asset events would count them twice.");
-        }
-
-        var source = assetEventSource ?? AssetEventSource;
-        if (source is null)
-        {
-            throw new InvalidOperationException(
-                "PopulateAssetEventsFromSecurityMaster was requested but no Security Master asset-event source is configured on this host.");
-        }
-
-        var assetEvents = await source
-            .GetAssetEventsAsync(universe, request.From, request.To, ct)
-            .ConfigureAwait(false);
-        logger.LogInformation(
-            "Populated {Count} asset events from the Security Master for {SymbolCount} symbols",
-            assetEvents.Count,
-            universe.Count);
-        return assetEvents;
-    }
-
     private static Dictionary<DateOnly, List<AssetEvent>> BuildAssetEventIndex(
         IReadOnlyList<AssetEvent>? assetEvents,
         DateOnly from,
@@ -951,7 +1016,7 @@ public sealed partial class BacktestEngine(
         return set;
     }
 
-    private static bool UpdateLastPrice(SimulatedPortfolio portfolio, MarketEvent evt)
+    private static bool UpdateLastPrice(SimulatedPortfolio portfolio, MarketEvent evt, decimal? bookMidpoint)
     {
         decimal? price = evt.Payload switch
         {
@@ -959,6 +1024,7 @@ public sealed partial class BacktestEngine(
             BboQuotePayload { IsTwoSided: true } bbo => bbo.MidPrice ?? (bbo.BidPrice + bbo.AskPrice) / 2m,
             AggregateBarPayload aggregate => aggregate.Close,
             HistoricalBar bar => bar.Close,
+            LOBSnapshot => bookMidpoint,
             _ => null
         };
         if (price is not > 0m)
@@ -1004,7 +1070,9 @@ public sealed partial class BacktestEngine(
         ExecutionModel requestDefault,
         FillTiming fillTiming,
         decimal maxParticipationRate,
-        OrderBookReplayPolicy? bookPolicy)
+        OrderBookReplayPolicy? bookPolicy,
+        BarParticipationTally participation,
+        SlippageTally slippage)
     {
         if (pendingOrders.Count == 0)
             return;
@@ -1079,6 +1147,8 @@ public sealed partial class BacktestEngine(
                     Commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder,
                         candidate.FilledQuantity, candidate.FillPrice)
                 } : candidate;
+                if (order.DecisionPrice is { } decisionPrice)
+                    fill = fill with { DecisionPrice = decisionPrice };
                 try
                 {
                     portfolio.ProcessFill(fill);
@@ -1098,6 +1168,9 @@ public sealed partial class BacktestEngine(
 
                 ContingentOrderManager.ReconcileOcoSiblings(pendingOrders, order, fill);
                 allFills.Add(fill);
+                slippage.Record(fill, result.SlippageBasisPoints);
+                if (evt.Payload is HistoricalBar tradedBar && model is not OrderBookFillModel)
+                    participation.Record(tradedBar, evt.Timestamp, fill.FilledQuantity);
                 acceptedFilledQuantity += fill.FilledQuantity;
                 acceptedCommission += fill.Commission;
                 acceptedNotional += Math.Abs(fill.FilledQuantity) * fill.FillPrice;
@@ -1246,7 +1319,10 @@ public sealed partial class BacktestEngine(
         {
             EngineMetadata = (result.EngineMetadata ?? new BacktestEngineMetadata("MeridianNative")) with
             {
-                InputCoverage = coverage
+                InputCoverage = coverage,
+                CoverageWarnings = evidence.ExclusionWarnings is { Count: > 0 } excluded
+                    ? [.. result.EngineMetadata?.CoverageWarnings ?? [], .. excluded]
+                    : result.EngineMetadata?.CoverageWarnings
             },
             BiasDisclosure = result.BiasDisclosure! with
             {
@@ -1311,6 +1387,58 @@ public sealed partial class BacktestEngine(
             charged.Count == 0 ? "Short borrow cost not modelled" : "Short borrow fees charged", fees);
     }
 
+    /// <summary>
+    /// Says how much of each bar's volume the run assumed it could trade. A missing cap is a
+    /// caution even when no bar was heavily traded, because the result could not have been limited
+    /// by liquidity; heavy participation on any bar is a warning (backtesting-009).
+    /// </summary>
+    internal static BiasDisclosureItem LiquidityDisclosure(decimal maxParticipationRate, BarParticipationSummary? participation)
+    {
+        var threshold = BacktestDefaults.ParticipationDisclosureThreshold;
+        var capped = maxParticipationRate > 0m;
+        var cap = capped
+            ? $"Orders on a bar could fill at most {Math.Min(maxParticipationRate, 1m).ToString("P0", CultureInfo.InvariantCulture)} of its traded volume, shared between them."
+            : "Orders were not limited to a share of each bar's traded volume, so any size filled at the bar price. Bars with no traded volume filled nothing.";
+
+        var figures = participation is not { BarsTraded: > 0 } summary
+            ? " No order filled against bar volume."
+            : string.Create(CultureInfo.InvariantCulture,
+                $" {summary.BarsAboveThreshold} of {summary.BarsTraded} traded bar(s) had more than {threshold:P0} of their volume filled; the largest share was {summary.LargestParticipation.GetValueOrDefault():P1} ({summary.LargestSymbol} at {summary.LargestAt?.UtcDateTime:yyyy-MM-dd HH:mm}Z).")
+                + (summary.ZeroVolumeBars > 0
+                    ? string.Create(CultureInfo.InvariantCulture, $" {summary.ZeroVolumeBars} bar(s) with no recorded volume were filled.")
+                    : string.Empty);
+
+        var heavy = participation is { } p && (p.BarsAboveThreshold > 0 || p.ZeroVolumeBars > 0);
+        var severity = heavy ? BiasSeverity.Warning : capped ? BiasSeverity.Info : BiasSeverity.Caution;
+        var title = heavy
+            ? "Fills took a large share of bar volume"
+            : capped ? "Fills limited by bar volume" : "Fills not limited by bar volume";
+        return new BiasDisclosureItem("liquidity", severity, title, cap + figures);
+    }
+
+    /// <summary>
+    /// States the slippage the request asked for, how bar fills scale it, and the average the run's
+    /// market executions were charged, so the stated figure is not mistaken for the cost (backtesting-012).
+    /// </summary>
+    internal static BiasDisclosureItem SlippageDisclosure(TcaEffectiveSlippage slippage)
+    {
+        var scaled = slippage is { StatedBasisPoints: not 0m, VolatilityMultiplier: not 0m };
+        var stated = string.Create(CultureInfo.InvariantCulture, $"The request states {slippage.StatedBasisPoints:0.##} bp of slippage. ")
+            + (scaled
+                ? string.Create(CultureInfo.InvariantCulture,
+                    $"Bar-midpoint fills scale it by 1 + bar range / price x {slippage.VolatilityMultiplier:0.####}, so a bar with a 2% range is charged {slippage.StatedBasisPoints * (1m + 0.02m * slippage.VolatilityMultiplier):0.##} bp.")
+                : "It is charged as stated, whatever the bar's range.");
+        var charged = slippage.AverageBasisPoints is { } average
+            ? string.Create(CultureInfo.InvariantCulture,
+                $" The run's {slippage.MarketFills} market fill(s) were charged {average:0.##} bp on average, weighted by traded value and before tick rounding and market impact.")
+            : " No fill was charged slippage.";
+        var others = slippage.OtherFills > 0
+            ? string.Create(CultureInfo.InvariantCulture, $" {slippage.OtherFills} other fill(s) (limit, order-book or forced liquidation) carry none.")
+            : string.Empty;
+        return new BiasDisclosureItem("slippage", BiasSeverity.Info,
+            scaled ? "Slippage scaled by bar range" : "Slippage charged as stated", stated + charged + others);
+    }
+
     private static BiasDisclosureReport BuildBiasDisclosure(
         BacktestRequest request,
         bool corporateActionsApplied,
@@ -1318,7 +1446,10 @@ public sealed partial class BacktestEngine(
         IReadOnlyList<string> inactiveSecurityMasterSymbols,
         DelistingMonitor? delistingMonitor,
         bool storedCorporateActionsApplied = false,
-        IReadOnlyList<PortfolioSnapshot>? snapshots = null)
+        IReadOnlyList<PortfolioSnapshot>? snapshots = null,
+        BarParticipationSummary? participation = null,
+        WarmupReplay? warmup = null,
+        TcaEffectiveSlippage? slippage = null)
     {
         var items = new List<BiasDisclosureItem>();
         var universeIsExplicit = request.Symbols is { Count: > 0 };
@@ -1339,6 +1470,11 @@ public sealed partial class BacktestEngine(
             : new BiasDisclosureItem(
                 "fill-conservatism", BiasSeverity.Info, "Conservative limit/stop fills",
                 "Limit orders require the bar to trade through the limit (a bare touch does not fill) and stop fills are anchored to the worse of the stop and the open, so simulated executions cannot beat prices achievable live."));
+
+        items.Add(LiquidityDisclosure(request.MaxParticipationRate, participation));
+        items.Add(SlippageDisclosure(slippage ?? new SlippageTally().Summarize(request, 0)));
+        if (request.WarmupFrom is { } warmupFrom)
+            items.Add(WarmupReplay.Disclosure(warmupFrom, request.From, warmup));
 
         items.Add(universeIsExplicit
             ? new BiasDisclosureItem(
@@ -1399,7 +1535,18 @@ public sealed partial class BacktestEngine(
         {
             items.Add(new BiasDisclosureItem(
                 "delisting-policy", BiasSeverity.Warning, "Delisted positions held at stale marks",
-                "Positions in symbols whose data ends mid-run stay open and marked at the last observed price, overstating equity for delisted names."));
+                "Positions in symbols whose data ends mid-run stay open and marked at the last observed price, overstating equity for delisted names."
+                + (request.DelistedSymbols is { Count: > 0 } delisted
+                    ? $" Symbols recorded as delisted are liquidated instead: {string.Join(", ", delisted.Take(10))}{(delisted.Count > 10 ? ", …" : string.Empty)}."
+                    : string.Empty)));
+        }
+
+        if (delistingMonitor?.HeldStaleSymbols is { Count: > 0 } heldStale)
+        {
+            items.Add(new BiasDisclosureItem(
+                "delisting-held", BiasSeverity.Warning, $"{heldStale.Count} position(s) held after their data ended",
+                $"Data stopped for more than {request.DelistingGraceDays} session(s) while a position was open in: {string.Join(", ", heldStale.Take(10))}{(heldStale.Count > 10 ? ", …" : string.Empty)}. "
+                + "The positions stayed open at the last observed price, so equity may be overstated if the names were delisted."));
         }
 
         if (delistingLiquidations.Count > 0)
@@ -1459,6 +1606,39 @@ public sealed partial class BacktestEngine(
             $"The run's ledger did not reconcile to its portfolio at day-end ({string.Join(", ", checks)}). "
             + $"First difference {first.AsOf:yyyy-MM-dd}: {first.Message} Expected {first.Expected.ToString(CultureInfo.InvariantCulture)}, "
             + $"ledger {first.Actual.ToString(CultureInfo.InvariantCulture)}. Treat reported cash, basis and P&L as unverified until the difference is explained.");
+        return disclosure with
+        {
+            Items = disclosure.Items.Append(item).OrderByDescending(static entry => entry.Severity).ToList()
+        };
+    }
+
+    /// <summary>
+    /// Discloses overnight moves that look like a split the run did not account for. The run still
+    /// completes: a real price collapse can look the same, so the reader decides.
+    /// </summary>
+    internal static BiasDisclosureReport WithUnexplainedSplitDisclosure(
+        BiasDisclosureReport disclosure,
+        IReadOnlyList<UnexplainedSplitMove> moves)
+    {
+        if (moves.Count == 0)
+            return disclosure;
+
+        const int maximumListed = 5;
+        var listed = string.Join("; ", moves.Take(maximumListed).Select(static move =>
+        {
+            var ratio = move.SplitRatio >= 1m
+                ? FormattableString.Invariant($"{move.SplitRatio:0.##}-for-1 split")
+                : FormattableString.Invariant($"1-for-{1m / move.SplitRatio:0.##} reverse split");
+            return FormattableString.Invariant($"{move.Symbol} {move.Session:yyyy-MM-dd} opened at {move.Open:0.####} against an expected {move.ExpectedOpen:0.####} (like a {ratio}")
+                + (move.ActionApplied ? ", after the actions the run applied)" : ")");
+        }));
+        var item = new BiasDisclosureItem(
+            "possible-missing-split",
+            BiasSeverity.Warning,
+            $"{moves.Count} possible missing or misapplied split(s)",
+            $"{listed}{(moves.Count > maximumListed ? "; …" : string.Empty)}. No corporate action applied by this run explains the move. "
+            + "Check the Security Master for a missing or wrong split, and whether these prices were already adjusted. "
+            + "A genuine overnight price move can look the same. Until checked, treat returns for these symbols as unverified.");
         return disclosure with
         {
             Items = disclosure.Items.Append(item).OrderByDescending(static entry => entry.Severity).ToList()
@@ -1708,8 +1888,7 @@ public sealed partial class BacktestEngine(
         foreach (var (symbol, security) in definitions)
         {
             var convention = LotQuantity.UnitFor(security.AssetClass, security.AssetSpecificTerms);
-            if (convention.UnitKind is not (SecurityLotUnitKind.Shares or SecurityLotUnitKind.Units or SecurityLotUnitKind.FaceValue)
-                || convention.Multiplier != 1m)
+            if (!BacktestInstrumentSupport.CanPriceLot(convention.UnitKind, convention.Multiplier))
             {
                 throw new NotSupportedException($"Native backtesting cannot price '{symbol}' ({security.AssetClass}) with lot unit {convention.UnitKind} and multiplier {convention.Multiplier}. A compatible asset pricing model is required.");
             }

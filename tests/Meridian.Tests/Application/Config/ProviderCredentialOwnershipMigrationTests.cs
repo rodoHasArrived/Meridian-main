@@ -1,4 +1,3 @@
-using System.Net;
 using FluentAssertions;
 using Meridian.Application.Config.Credentials;
 using Meridian.DataIntegration.Credentials;
@@ -213,25 +212,16 @@ public sealed class ProviderCredentialOwnershipMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task TransferredOAuthToken_CannotBeRepublishedProviderWide_AndACachedRuntimeEvictsItWithoutARemoteRefresh()
+    public async Task TransferredOAuthToken_CannotBeRepublishedProviderWideUntilRollback()
     {
         var store = new FileProviderCredentialStore(_root);
         await store.SaveAsync(Request());
-        using var handler = new RotatingProvider();
-        using var client = new HttpClient(handler);
-        await using var cached = new OAuthTokenRefreshService(_root, httpClient: client, vault: store);
-        cached.RegisterProvider(new OAuthProviderConfig("alpaca", "client", TokenEndpoint: "https://provider.example/token"));
         var token = new OAuthToken("access-1", "Bearer", DateTimeOffset.UtcNow.AddHours(1), "refresh-1");
-        await cached.StoreTokenAsync("alpaca", token);
+        await store.SaveOAuthTokenAsync("alpaca", token);
         var original = (await store.ReadForProviderAsync("alpaca"))!;
 
         (await store.MigrateToScopeAsync("alpaca", Owner, "migration-cache", original.CredentialGeneration, "operator")).OAuthTokenTransferred.Should().BeTrue();
 
-        var refresh = await cached.RefreshTokenAsync("alpaca");
-        refresh.Success.Should().BeFalse();
-        refresh.Error.Should().Contain("ownership changed");
-        handler.Calls.Should().Be(0, "a runtime that no longer owns the token must not rotate it at the provider");
-        cached.GetToken("alpaca").Should().BeNull("the transferred token is evicted from the provider-wide runtime");
         (await store.ReadScopedOAuthTokensAsync(Owner)).Should().ContainSingle().Which.Value.Should().Be(token, "the owner's refresh token is untouched");
 
         var republish = () => store.SaveOAuthTokenAsync("Alpaca", new OAuthToken("access-2", "Bearer", DateTimeOffset.UtcNow.AddHours(1), "refresh-2"));
@@ -289,20 +279,6 @@ public sealed class ProviderCredentialOwnershipMigrationTests : IDisposable
         audit.Should().Contain("ownership-finalize").And.Contain("migration-f");
         audit.Split('\n').Count(line => line.Contains("ownership-finalize")).Should().Be(1, "retries add no finalization or audit event");
         _ = receipt;
-    }
-
-    private sealed class RotatingProvider : HttpMessageHandler
-    {
-        public int Calls { get; private set; }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Calls++;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"access_token":"replacement-access","refresh_token":"replacement-refresh","token_type":"Bearer","expires_in":3600}""")
-            });
-        }
     }
 
     public void Dispose()

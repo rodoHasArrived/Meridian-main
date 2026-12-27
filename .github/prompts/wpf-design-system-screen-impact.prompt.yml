@@ -66,7 +66,7 @@ messages:
       - Add or update the view model in `src/Meridian.Wpf/ViewModels/`
       - Add the page class declaration in `src/Meridian.Wpf/Views/Pages.cs`
       - Register the route in the correct `ShellNavigationCatalog.<Workspace>.cs`
-      - Update `ShellNavigationCatalog.Workspaces.cs` only if default panes, shell layout, or workspace landing changes
+      - Update `ShellNavigationCatalog.Workspaces.cs` (or the Trading, Data, or Settings feature module) only if default panes, shell layout, or workspace landing changes
       - Update `NavigationService.cs` only if route parameter transformation is needed
 
       Strategy workspace:

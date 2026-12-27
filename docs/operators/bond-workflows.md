@@ -2,7 +2,7 @@
 title: Bond workflows
 status: active
 owner: core-team
-reviewed: 2026-12-22
+reviewed: 2026-12-24
 audience: operators
 ---
 
@@ -33,8 +33,10 @@ posting a journal or executing a payment.
 | Assemble account income | `POST /bond-income/preview` |
 | Read/retain collection evidence | `GET /bond-monitoring`, `POST /bond-monitoring` |
 | Calculate/read retained risk | `POST /bond-risk`, `GET /bond-risk/{runId}` |
+| Compare screened bonds with accepted holdings | `POST /bond-holdings/overlap` |
 | Save/read a comparison | `POST /bond-comparisons`, `GET /bond-comparisons/{runId}` |
 | Analyze/list/read/compare asset-liability runs | `POST /asset-liability`, `GET /asset-liability`, `GET /asset-liability/{runId}`, `GET /asset-liability/{runId}/compare/{otherRunId}` |
+| Read a liability CSV, check a run for duplicate financing | `POST /asset-liability-profile-import`, `GET /asset-liability/{runId}/financing-check` |
 | Test/list/read portfolio alternatives | `POST /asset-liability-alternatives`, `GET /asset-liability-alternatives`, `GET /asset-liability-alternatives/{runId}` |
 | Explain period performance | `POST /bond-performance` |
 | Import reviewed performance transactions | `POST /bond-performance/transactions/import` |
@@ -42,8 +44,11 @@ posting a journal or executing a payment.
 | Preview/prepare coupon recognition | `POST /bond-accounting/coupon-preview`, `POST /bond-accounting/coupon-prepare` |
 
 Reference routes under `/api/reference-data/bonds` include `POST /screen`,
-`POST /{securityId}/workflow`, `POST /comparisons/preview`, `GET /connection-readiness` and
-`GET`/`POST /market-observations`. `POST /identifier-discovery` preserves competing bond FIGIs;
+`POST /{securityId}/workflow`, `POST /comparisons/preview`, `POST /opportunities/screen`,
+`GET`/`POST /opportunities/studies`, `GET /opportunities/studies/{studyId}`,
+`POST /opportunities/studies/{studyId}/recheck`, `GET`/`POST /opportunities/studies/{studyId}/monitor`,
+`POST /opportunities/studies/{studyId}/monitor/review`, `GET /connection-readiness` and
+`GET`/`POST /market-observations` and `POST /market-observations/csv`. `POST /identifier-discovery` preserves competing bond FIGIs;
 `POST /fred-observations/import` performs the reviewed typed intake below, and
 `GET /provider-responses/{contentSha256}` reopens the exact retained provider JSON within its original
 tenant/company scope. Use account routes for account-specific pricing or retained results.
@@ -160,6 +165,142 @@ missing and conflicting evidence in its coverage gaps.
   The stored request preserves the selected membership even if an individual calculation becomes
   unavailable. The criteria describe the researcher's selection and the reference screen cannot
   verify when its terms were recorded.
+
+### Import market inputs from a CSV file
+
+Use this for a source Meridian has no connector for: a pricing vendor's evaluated prices, a
+custodian's factor file, an agency's ratings. Open **Retained quotes, fixings and market inputs**,
+then **Import market inputs from a CSV file**. State the source once for the file: an identifier
+(lower-case letters, digits and hyphens, the same for every file from that source), its name, and a
+delivery reference (the file name when left blank). The panel offers a template.
+
+| Column | Rule |
+|---|---|
+| `kind` | Required: `Quote`, `Fixing`, `InflationIndex`, `PrincipalFactor` or `CreditRating` |
+| `seriesKey` | Required. A reference index uses its contractual series name, such as `SOFR` |
+| `economicDate` | Required, `YYYY-MM-DD` only |
+| `unit` | Required: `PercentOfPar` or `CurrencyPerUnit` for a quote, `Percent` or `AnnualFraction` for a fixing, `IndexLevel`, `PrincipalFactor`, `Rating`. Never inferred from the size of a number |
+| `value` | A plain number such as `99.875` or `-0.25`. Blank only for a rating. A blank is never read as zero |
+| `securityId` | The Security Master identifier. Required for a quote, factor or rating |
+| `currency` | ISO code. Required for a quote |
+| `rating`, `ratingAgency` | Required for a rating, blank otherwise |
+| `quoteCategory`, `priceBasis`, `settlementDate` | Required for a quote: `EvaluatedValuation`, `ReportedTrade`, `IndicativeQuote` or `ExecutableQuote`; `Clean` or `Dirty`; the settlement date the price is for. A price is never assumed to be clean |
+| `availableFace`, `providerYield`, `providerYieldConvention`, `pricingSourceId`, `observedAtUtc`, `expiresAtUtc`, `settlementBasis` | Optional quote details. A yield must name its convention. Times are UTC, written `2026-11-30T16:00:00Z` |
+| `observationKey`, `revision` | Optional. Without a key, an observation is identified by its kind, series, security and date (and, for a quote, its category and basis). `revision` defaults to 1 |
+| `publishedAtUtc`, `sourceVintageDate` | Optional |
+
+The file must be UTF-8, comma-separated, at most 10,000 observations and 4 MB. A longer file is
+refused whole, never read as its first part. Thousands separators,
+decimal commas, exponents, other date formats and unknown columns are refused.
+
+**Check file** reads the file and stores nothing. It lists each row as **New**, **Correction** or
+**Already stored**. **Store N observations** is offered only after a check with no refusal, and any
+edit to the file or the source discards the check. The store step names the checked file by its
+SHA-256, and the server refuses any other text. The source fields are locked while a request is in
+flight. Any refused row refuses the whole file and lists
+the rows, so a partly read price file is never stored as if complete.
+
+- A row whose observation, revision and facts are already stored is **Already stored**, even when a
+  later file delivers it again. Nothing is written for it and the first delivery stays its evidence.
+  `4.31` and `4.310` are the same fact. When a stored row has since been corrected, a warning names
+  the row and the correction, which stays in force.
+- A row that changes a stored observation at the same revision is refused, with the stored value and
+  the revision to use. Give the next `revision` to correct it; the earlier revision stays readable at
+  its knowledge time.
+- A correction keeps its kind, series, security and date. Use another `observationKey` for a
+  different observation.
+- Each stored row carries the SHA-256 of the file's text, the delivery reference, the operator and
+  the time. A file from another source is a separate set of observations: two sources that disagree
+  on a fixing are both kept, and the workflow still asks for a source selection.
+- A fixing, index level or factor dated after today is refused as a forecast.
+
+Storing a file selects no valuation price, changes no bond terms and posts nothing to the ledger. It
+needs the permission to change Security Master.
+
+### Price and order matching bonds
+
+After **Screen comparison bonds** runs, **Price and order matching bonds** evaluates every bond those
+filters match, up to 100, on quotes Meridian already retains. It answers which bonds yield enough at one
+settlement date, and which cannot be judged.
+
+1. Choose the settlement date, the kinds of quote to accept, the oldest quote allowed and, if you want
+   only one, a provider.
+2. Enter a minimum or maximum for any of: yield to worst, yield to maturity, yield over funding, spread
+   to curve, duration and quoted clean price. Enter rates as percentages. Blank criteria are ignored.
+3. For yield over funding, enter your own annual effective funding rate and its currency. It is subtracted
+   from yield to worst. Haircuts, margin, funding term and resets are not modelled.
+4. Choose the figure to order by and what to do when a figure is missing.
+
+| Standing | Meaning |
+| --- | --- |
+| Qualifies | Meets every criterion on every eligible quote |
+| Does not qualify | Fails a criterion on every eligible quote |
+| Depends on the quote | Meets the criteria on one eligible quote and fails on another |
+| Not enough data | Priced, but a figure a criterion needs is unavailable; the reason is shown |
+| No usable quote | Nothing retained is recent, timed, accepted and in the bond's currency |
+
+- **No provider is chosen.** The latest quote of each provider and category is read. An older quote never
+  replaces a latest one that is stale or expired. A bond whose quotes give different figures is not
+  ordered until you name a provider.
+- **Order stays within one currency and cash-flow basis.** Yields on forecast floating coupons are ordered
+  apart from yields on contractual cash flows. Ties share a position.
+- **Cutoffs apply to quotes and terms.** A quote recorded, published or timed after the cutoffs is not
+  read. A bond is left unjudged when the terms recorded by the knowledge cutoff are not the version the
+  filters matched.
+- **Settlement is not guessed.** A quote for another settlement date needs a retained discount curve to be
+  moved. Without one the yield is unavailable. Spread and duration always need that curve.
+- **Inflation-linked bonds are not priced here**, because a retained quote does not say whether it is real
+  or nominal. Use the comparison, where you choose.
+- **Excluded issuers** are flagged and kept off the shortlist. A bond with no recorded issuer is flagged
+  too, because the list cannot be checked against it.
+- A population over 100 bonds, or one that cannot be searched to the end, is refused rather than shortened.
+
+**Compare selected bonds on these quotes** opens the comparison below with the same cutoffs, settlement
+and quotes. A bond with several quotes opens without one, for you to choose.
+
+**Save study** retains the reviewed result for the company: criteria, bonds, quotes, figures and reasons.
+The server repeats the calculation first and refuses if the evidence has changed. Saving needs permission
+to manage strategies or modify the Security Master. A study is never rewritten. **Recheck the same
+criteria** runs them at a later date and lists bonds that now qualify, no longer qualify, or can no longer
+be judged, each with its figures and quotes before and after. A bond that lost its quote is listed as
+unjudged, not as failing. Nothing here places an order, changes a holding or selects a valuation price.
+
+#### Recheck a study every weekday
+
+Open a saved study and choose **Recheck every weekday**. The server repeats its criteria once a day for the
+last completed weekday, using what is known at that moment.
+
+- **Settlement** keeps the study's lag in weekdays: a T+2 study stays two weekdays out over a weekend.
+  Market holidays are not known, so a holiday can leave bonds unjudged for a day.
+- **Each change is reported once.** Bonds are compared with their last judged standing. A bond that loses its
+  quote is reported once as no longer judged. If it is quoted again and fails, that is then reported.
+- **Review.** A change or a failed run adds one item per study to the operator inbox for people who may view
+  the Security Master in the same company. **Mark reviewed** clears it. Later runs stay unreviewed.
+- **Failures** are recorded with their reason, once a day, and do not stop other studies. A damaged schedule
+  file is reported in the inbox and not run.
+- Turning a schedule on or off, and marking it reviewed, need permission to manage strategies or modify the
+  Security Master. The saved study never changes. The last 30 runs are kept.
+
+#### Check against an account's holdings
+
+**Check against an account's holdings** compares every screened bond with the account's accepted holdings at
+the screen's own dates. It needs ledger read access to that account and book. For each bond it shows the face
+held, other bonds held from the same issuer, and the issuer's share of the account's bond face in that currency.
+
+- Shares use gross current face, so a short position adds to exposure. They exclude any purchase, and nothing
+  is converted between currencies.
+- The share is not available when a holding in that currency has no recorded issuer or cannot be identified as
+  a bond, because it would be understated.
+- Issuers match on the exact recorded name. Affiliates and renamed issuers are not combined.
+- No accepted snapshot is reported as unknown, never as holding nothing. Older holdings show their date.
+- The optional limit only flags. It does not block, reserve or approve anything.
+
+#### Desktop
+
+**Accounting → Bond opportunities** on the desktop uses the same routes for screening, studies, schedules and
+holdings. Inbox items for bond studies open it. The side-by-side bond comparison remains in the browser.
+
+### Call protection and quote evidence
 
 Call protection considers future European and Bermudan exercise dates relative to the screening
 date. An expired discrete exercise does not remain an eligible call. Continuous rights, unmatched
@@ -318,6 +459,30 @@ history can reopen or a new capture can be created. Native forecast requests sel
 `account-cash-forecast-v3`; historical native forecast v2 snapshots keep their original replay.
 Captured exceptions enter existing reconciliation casework. Later source-clearing evidence does not
 automatically resolve, sign off or reopen a governed case; use the existing casework commands.
+
+## Record and use an exercise notice
+
+Use this when an issuer calls a bond, or a holder puts it, and you hold the notice. An approved notice
+lets a cash-flow scenario treat the exercise as noticed instead of hypothetical. Recording and approving
+post nothing and redeem nothing.
+
+You need **Modify Security Master** to record or decide. Two operators are required.
+
+1. Open **Portfolio → Asset detail**, select the security, then **Cash-flow scenarios**.
+2. Select **Preview scenario**. This loads the call and put dates from the retained terms.
+3. Under **Exercise notices**, select **Record a notice**. Enter the dates, the price per 100 and, if
+   stated, the amount. Choose the source document to fill in its SHA-256. The file is not uploaded, so keep it.
+4. A different operator opens the item from the operator inbox, checks their copy of the document, and
+   selects **Approve notice** or **Reject notice**. A rejection needs a reason. A decision is final.
+5. Preview again. When **Retained terms** says **Matches**, select **Use in scenario**, then **Preview scenario**.
+   The exercise result names the approved notice.
+
+| What you see | What to do |
+| --- | --- |
+| **Differs** under Retained terms | Compare the document with the retained terms. Correct whichever is wrong; a wrong notice is rejected and recorded again. |
+| The knowledge cutoff moved | The scenario's cutoff was before the approval, so it moved to the approval time. To see what was known earlier, set it back and clear the exercise. |
+| `NoticeEvidenceUnverified` | Read the reason shown. Your selection is kept, so you can correct it and preview again. |
+| **Exercise notices unavailable** | A retained record could not be read. Repair or restore `exercise-notices` under the data root before relying on the list. |
 
 ## Explain risk and performance
 
@@ -489,9 +654,9 @@ accepted bond holdings with a liability profile you supply. The current methodol
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
   unavailable, `basis` `Contractual` or `Projected`, `category`). Projected flows require stated
   assumptions; Meridian does not generate mortality, lapse, benefit or withdrawal assumptions and treats
-  external actuarial projections as analysis inputs, never confirmed obligations. Do not re-enter
-  financing liabilities that another Meridian service already owns unless you intend to analyze them
-  here; the analysis does not deduplicate against direct-lending or financing records.
+  external actuarial projections as analysis inputs, never confirmed obligations. The analysis
+  counts only the liabilities in the profile. It warns about payments Meridian already records but never
+  removes one; see [import and duplicate check](#import-liabilities-from-csv-and-check-for-duplicates).
 - **Funding ladder.** Per currency, settled opening cash (one sourced row per currency with an
   optional `minimumReserve`) plus scheduled asset receipts minus liability payments, in monthly,
   quarterly or annual buckets. Reserve checks use each dated end-of-day balance, including the
@@ -543,10 +708,31 @@ accepted bond holdings with a liability profile you supply. The current methodol
   identify displaced flows. Reopening uses saved evidence and authorizes no trades or postings.
   Results carry `alm-funding-stress-v1`. For example, Fixture A with receipts 10 days late keeps
   the USD 20,000 closing balance. Its worst gap deepens from USD 20,000 to USD 60,000.
+- **Funding headroom and tolerances.** A stress tests a value you guess. This block (`alm-funding-resilience-v1`)
+  finds the value at which each complete contractual ladder breaks:
+
+  | Limit | Meaning |
+  |---|---|
+  | Lowest cash above reserve | Smallest day-end liquidity above the reserve, and the day it occurs. It is the settled cash that could leave on the analysis start without a breach within the horizon. Negative means the cash that must be added. |
+  | All receipts can be late by | Most whole days that every positive receipt can be late together |
+  | Projected payments can rise by | Largest uniform increase of `Projected` payments; contractual payments are never scaled |
+  | Loss that can be absorbed, per holding | Largest share of that holding's receipts that can be lost, with no recovery, and the shortfall if all are lost |
+
+  Each limit has the meaning of the matching stress lever and changes one input alone, so limits cannot be
+  combined. Amounts and percentages round down. A ladder that is already short reports no tolerance, and an incomplete
+  ladder reports nothing. Forecast receipts count and are disclosed. Payments after the horizon are not
+  covered, so free cash may still be needed for them. The limits are not probabilities or forecasts.
+
+  For example, cash is 100 with a reserve of 20. Bond A pays 60 on day 10 and bond B pays 70 on day 20. A
+  contractual 100 is due on day 25 and a projected 50 on day 40. Liquidity after the last payment is 80, so
+  headroom is 60. Receipts can be 15 days late, and the projected payment can rise by 120%. Losing A leaves exactly the
+  reserve. Losing B leaves 10 too little, so funding depends on B.
 - **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained
   Discount curve version (rejected when recorded after the knowledge cutoff or dated after the
-  analysis start) or a stated flat annual-effective rate with currency and label. Asset yields are never
-  substituted. Asset value, DV01 and scenarios come from the shared bond risk model.
+  analysis start) or a stated flat annual-effective rate with currency and label. A profile in several
+  currencies needs one basis per currency: `liabilityDiscount` names the first and
+  `additionalLiabilityDiscounts` up to 10 more. Two bases for one currency are refused, and a currency without
+  a basis stays unavailable. Asset yields are never substituted. Asset value, DV01 and scenarios come from the shared bond risk model.
 - **Surplus and sensitivity.** Surplus, funding ratio, DV01, effective duration, leverage-adjusted
   duration gap and a first-order surplus change (labelled an approximation) per currency. Parallel
   up/down and steepening rows are full revaluations of both sides with the bond model's continuously
@@ -587,7 +773,8 @@ accepted bond holdings with a liability profile you supply. The current methodol
 Each run is retained under its run ID with its request; retrying the same inputs returns the retained
 result and different inputs under the same ID are refused. Revise a liability projection as a new run:
 earlier runs keep their original projection. The comparison route reports which inputs changed
-(holdings, profile, discount basis, economic date) and per-currency measure differences.
+(holdings, profile, discount basis, economic date) and per-currency measure differences, including funding
+headroom. Runs retained before headroom was calculated show it as unavailable.
 
 **Why the surplus changed.** Open the earlier run and compare it with the later one. For each currency the
 comparison splits the surplus change into effects that sum exactly to it (`alm-surplus-attribution-v1`):
@@ -610,6 +797,37 @@ maturities lower asset value and appear as cash only if the later run's opening 
 
 Nothing in this workflow trades, transfers cash, posts journals or changes
 mandates or limits.
+
+### Import liabilities from CSV and check for duplicates
+
+**Import liabilities from CSV** (inside the asset-liability analysis) fills the liability profile from a file.
+State the profile ID, name, version, source and any assumptions; the panel offers a template.
+
+| Column | Rule |
+|---|---|
+| `paymentDate` | Required, `YYYY-MM-DD` only |
+| `amount` | Required column, positive, such as `1250.50` or `1,250.50`. Blank means unavailable, not zero |
+| `basis` | Required, `Contractual` or `Projected`. Projected rows need a stated assumption |
+| `currency` | ISO code in capitals. Leave the column out only when you state one currency for the file |
+| `flowId`, `category`, `note` | Optional. A missing ID becomes `row-N` |
+
+The file must be UTF-8, comma-separated and at most 5,000 payments. Unknown columns and values that could be
+read two ways, such as `31/01/2027` or `35,00`, are refused. Any error refuses the whole file and lists the rows.
+Rows with the same date, currency, amount and category are reported as possible repeats.
+
+The import and every opened analysis compare the liabilities with two kinds of record
+(`alm-financing-check-v1`):
+
+| Record | Likely | Possible |
+|---|---|---|
+| Outstanding expected payments in this account's retained cash forecasts | Same currency, date and amount | Same amount within five days, rows that add up to the payment on its date, or a liability without an amount on that date |
+| Active or scheduled intercompany loans borrowed by the account's legal entity | Never: agreements record no payment amount | Same currency on a scheduled payment or end date, or a liability that names the agreement code |
+
+A match is a prompt to review. The analysis counts only the profile, so keep the payment there once. A loan
+belongs to the legal entity, so it may relate to another of its accounts. A source that is not configured, cannot
+be read or lacks a legal entity is shown as not checked, which never means there are no duplicates.
+Direct-lending loans are assets and are not compared. The check uses the records you can access at that moment.
+It is not saved with the run, and it changes no liability, record or result.
 
 ### Find dedicated funding for a liability shortfall
 
@@ -660,7 +878,7 @@ refused. A proposal is analytical: it creates no order, holding, journal, transf
 **Test portfolio alternatives** (below the dedicated funding proposal) answers: *if I made these trades, or
 this bond were called, which liability measures would improve and which would worsen?* It starts from one
 retained asset-liability run, so the liabilities, discount basis, dates and stated assumptions stay the same.
-The methodology is `alm-alternatives-v1`, routed at
+The methodology is `alm-alternatives-v2`, routed at
 `POST /api/ledger/books/{book}/accounts/{account}/asset-liability-alternatives`, with `GET` on the same route
 for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for one request and result.
 
@@ -682,8 +900,8 @@ for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for 
   forecast receipts because the exercise is not confirmed. Only funding is evaluated: economic value, surplus
   and rate exposure are unavailable. Floating, inflation-linked and mid-coupon exercises are refused, including
   a call moved off its coupon date by a business-day calendar. The base run's funding stresses are not re-run.
-- **Results.** For each currency: the largest shortfall, surplus including cash, net DV01 and the largest net
-  key-rate DV01, each marked improved, unchanged, worsened or unavailable. Immunization checks that change
+- **Results.** For each currency: the largest shortfall, funding headroom (since `alm-alternatives-v2`), surplus
+  including cash, net DV01 and the largest net key-rate DV01, each marked improved, unchanged, worsened or unavailable. Immunization checks that change
   status are listed. Measures are not weighted or scored, and no alternative is recommended.
 - **From a proposal.** The panel can add a retained dedicated funding proposal's purchases and new money, if
   it was solved for the same start date and liability profile and stated a price for each purchase. The base run's

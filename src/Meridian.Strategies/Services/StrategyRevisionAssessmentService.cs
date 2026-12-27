@@ -64,8 +64,7 @@ public sealed class StrategyRevisionAssessmentService(
                 AuthorityStatement);
         }
 
-        var repositoryScope = new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId);
-        var runs = await ReadStrategyRunsAsync(runId, againstRunId, repositoryScope, ct).ConfigureAwait(false);
+        var runs = await ReadStrategyRunsAsync(runId, againstRunId, scope, ct).ConfigureAwait(false);
         var runsById = runs.ToDictionary(static run => run.RunId, StringComparer.Ordinal);
 
         var baseRuns = runs.Where(run => HasVersion(run, baseId)).ToArray();
@@ -92,7 +91,7 @@ public sealed class StrategyRevisionAssessmentService(
                 }
 
                 if (record.SourceRunId is { } sourceRunId && runsById.TryGetValue(sourceRunId, out var source) &&
-                    HasExactScope(source, repositoryScope) &&
+                    HasExactScope(source, scope) &&
                     !string.IsNullOrWhiteSpace(record.StrategyArtifactId ?? source.StrategyArtifactId))
                 {
                     assigned.Add(record);
@@ -177,7 +176,7 @@ public sealed class StrategyRevisionAssessmentService(
     }
 
     private async Task<IReadOnlyList<StrategyRunEntry>> ReadStrategyRunsAsync(
-        string runId, string? againstRunId, StrategyRunRepositoryScope scope, CancellationToken ct)
+        string runId, string? againstRunId, StrategyRunReadScope scope, CancellationToken ct)
     {
         // The diff has already established that both named runs are visible.
         var strategyIds = new List<string>(2);
@@ -185,9 +184,8 @@ public sealed class StrategyRevisionAssessmentService(
         {
             if (string.IsNullOrWhiteSpace(id))
                 continue;
-            var run = await repository.GetRunByIdAsync(id, ct).ConfigureAwait(false);
-            if (run is not null && StrategyRunRepositoryVisibility.IsVisible(run, scope) &&
-                !strategyIds.Contains(run.StrategyId, StringComparer.Ordinal))
+            var run = await repository.GetVisibleRunAsync(id, scope, ct).ConfigureAwait(false);
+            if (run is not null && !strategyIds.Contains(run.StrategyId, StringComparer.Ordinal))
             {
                 strategyIds.Add(run.StrategyId);
             }
@@ -430,7 +428,7 @@ public sealed class StrategyRevisionAssessmentService(
     private static bool IsApprovalKind(string kind) =>
         kind is Tokens.KindPaperApproval or Tokens.KindLiveApproval or Tokens.KindLiveAuthorization;
 
-    private static bool HasExactScope(StrategyRunEntry run, StrategyRunRepositoryScope scope) =>
+    private static bool HasExactScope(StrategyRunEntry run, StrategyRunReadScope scope) =>
         StrategyRunRepositoryVisibility.TryGetRetainedScope(run, out var retained) &&
         StrategyRunRepositoryVisibility.TryCreateScopeKey(scope, out var requested) &&
         retained == requested;

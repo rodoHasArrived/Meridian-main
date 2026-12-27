@@ -173,11 +173,20 @@ Gateways whose providers keep client and broker order IDs in separate lookup nam
 `OrderCancellationIdentifier`; identifier shape is never used to guess whether a value is a broker
 ID, because a UUID-shaped client ID can otherwise target an unrelated broker order.
 `IExplicitOrderModificationGateway` applies the same namespace discipline to amendments.
+`IOrderConnectionAuthority` says whether the operator's connection settings still allow new orders
+through a broker gateway. It is optional; the OMS reads it at admission and again before dispatch, and
+never for cancellation, cancel-all or recovery.
 Each gateway's amendment path has one send boundary immediately before the call that can reach the
 venue. Any failure or cancellation before it (identity resolution, local validation, an operation
 conflict, a read-only lookup) raises `BrokerageRequestNotSentException` and discards local attempt
 state; the OMS releases reservations and rejects the amendment as never dispatched. Anything after
 the boundary stays dispatch-uncertain.
+New submissions follow the same contract. The OMS rejects an order whose gateway raises
+`BrokerageRequestNotSentException`: it releases reservations, restores approvals and requires no
+recovery. If broker evidence for the order already exists, the evidence wins and the order stays
+uncertain. A gateway must never raise it once a send may have begun, including for a refused
+connection. The Alpaca gateway raises it for submissions; other gateways' local submission failures
+remain uncertain.
 `ExecutionReportType.CancelRejected` and `ModificationRejected` describe refused operations;
 their `OrderStatus` describes the actual order and does not imply terminal rejection. Report
 consumers retain cumulative fills and original client identity across broker replacements.
@@ -246,14 +255,17 @@ Generic execution and backtesting lot prices are raw quotes: debt is priced as p
 and contract quotes are scaled by the declared multiplier. Cost, value, and P&L methods apply
 those conventions; retained exact monetary basis is never scaled again.
 
-Two small rules have one owner here, and code outside the SDK calls them instead of spelling them
+Three small rules have one owner here, and code outside the SDK calls them instead of spelling them
 again. `OrderStatusFacts.IsTerminal` (filled, cancelled, rejected, expired) and
 `OrderStatusFacts.IsWorking` (pending new, accepted, partially filled, pending cancel) classify an
 order status; `AwaitingApproval` is neither, because a parked intent has not reached a gateway.
 `ContractSizing.MultiplierOrOne` values a row whose stamped multiplier is zero or negative as an
 outright (multiplier 1). It is only that floor: `OptionContractSizing.ResolveMultiplier` still
 assumes 100 for an option contract with no usable multiplier, and the paper book still refuses a
-non-positive multiplier when it books a fill.
+non-positive multiplier when it books a fill. `OrderQuantities.Unfilled` is the ordered quantity
+not yet filled, never below zero, and a plain `0` for a fully filled order. The kill switch's
+reducing-order sum (which counts an over-fill's excess), the execution journal and the Interactive
+Brokers adapter (which keep the difference's own decimal scale) do not use it.
 
 `OrderState.ParentOrderId` links a broker-side exit leg to its parent order, so risk rules can count
 one-cancels-other legs once. It is omitted when null; records written before it existed read as

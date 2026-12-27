@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using System.Text.Json;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Core;
@@ -29,9 +30,13 @@ public sealed class BackfillStatusStore
         _symbolBarCountsPath = Path.Combine(statusDir, "backfill-symbol-barcounts.json");
         _symbolCoveragePath = Path.Combine(statusDir, "backfill-symbol-coverage.json");
         Batches = new BackfillBatchStore(Path.Combine(statusDir, "backfill-batches"));
+        SeriesDownloads = new SeriesDownloads(root);
     }
 
     public BackfillBatchStore Batches { get; }
+
+    /// <summary>Downloads that fetched a whole adjusted series again.</summary>
+    public SeriesDownloads SeriesDownloads { get; }
 
     public static BackfillStatusStore FromConfig(AppConfig cfg) => new(cfg.DataRoot);
 
@@ -59,7 +64,7 @@ public sealed class BackfillStatusStore
             try
             {
                 // Publish a complete receipt once. Retrying the same write is idempotent.
-                File.Move(temporary, destination, overwrite: false);
+                ExclusiveFilePublisher.PublishNew(temporary, destination);
             }
             catch (IOException) when (File.Exists(destination))
             {

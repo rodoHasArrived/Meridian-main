@@ -74,6 +74,46 @@ public sealed class FileOperationalCaseHistoryVerifiedPrefixTests : IDisposable
             .Should().Equal(5, 6);
     }
 
+    [Fact]
+    public async Task PagedReads_ReturnEveryRecordOnce_AndStillVerifyTheWholeHistory()
+    {
+        var store = new FileOperationalCaseHistoryStore(_root);
+        for (var number = 0; number < 5; number++)
+            await store.AppendAsync(Request(number));
+
+        var sequences = new List<long>();
+        long? after = null;
+        while (true)
+        {
+            var page = await new FileOperationalCaseHistoryStore(_root).ReadAsync(
+                new OperationalCaseHistoryQuery { AfterSequence = after, MaxRecords = 2 });
+            if (page.Count == 0)
+                break;
+            page.Count.Should().BeLessThanOrEqualTo(2);
+            sequences.AddRange(page.Select(static record => record.Sequence));
+            after = page[^1].Sequence;
+        }
+
+        sequences.Should().Equal(1, 2, 3, 4, 5);
+
+        // Damage in the last record must refuse even a first page that does not include it.
+        var lines = await File.ReadAllLinesAsync(store.HistoryPath);
+        lines[^1] = lines[^1][..^2];
+        await File.WriteAllLinesAsync(store.HistoryPath, lines);
+        Func<Task> read = async () => await new FileOperationalCaseHistoryStore(_root).ReadAsync(
+            new OperationalCaseHistoryQuery { MaxRecords = 1 });
+        await read.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [Fact]
+    public async Task NonPositivePageSize_IsRejected()
+    {
+        Func<Task> read = async () => await new FileOperationalCaseHistoryStore(_root).ReadAsync(
+            new OperationalCaseHistoryQuery { MaxRecords = 0 });
+
+        await read.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
     private static byte[] Changed(string change, byte[] intact)
     {
         var text = Encoding.UTF8.GetString(intact);

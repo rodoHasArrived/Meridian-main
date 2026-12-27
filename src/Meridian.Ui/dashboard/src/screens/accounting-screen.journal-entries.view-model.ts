@@ -70,6 +70,7 @@ import type {
   PrivateCapitalReportOutput,
   SecurityMasterEntry,
 } from "@/types";
+import { sumAmounts } from "@/lib/exact-decimal";
 import { formatCount, formatCurrencyAmount, formatCurrencyWithCode, VALUE_STATE_LABELS } from "@/lib/format";
 
 const defaultManualJournalEntryWorkbenchServices: ManualJournalEntryWorkbenchServices = {
@@ -1693,18 +1694,18 @@ function createManualJournalEntryDraft(
 }
 
 function withManualJournalTotals(draft: ManualJournalEntryDraft): ManualJournalEntryDraft {
-  const totalDebits = draft.lines
-    .filter((line) => line.side === "Debit")
-    .reduce((sum, line) => sum + (Number.isFinite(line.amount) ? line.amount : 0), 0);
-  const totalCredits = draft.lines
-    .filter((line) => line.side === "Credit")
-    .reduce((sum, line) => sum + (Number.isFinite(line.amount) ? line.amount : 0), 0);
+  // Exact decimal sums: with floating point, 0.10 + 0.20 is not 0.30 and the draft looks unbalanced.
+  const amounts = (side: "Debit" | "Credit") => draft.lines
+    .filter((line) => line.side === side && Number.isFinite(line.amount))
+    .map((line) => line.amount);
+  const debits = amounts("Debit");
+  const credits = amounts("Credit");
 
   return {
     ...draft,
-    totalDebits,
-    totalCredits,
-    imbalance: totalDebits - totalCredits
+    totalDebits: sumAmounts(debits),
+    totalCredits: sumAmounts(credits),
+    imbalance: sumAmounts([...debits, ...credits.map((amount) => -amount)])
   };
 }
 
@@ -1771,7 +1772,7 @@ function buildManualJournalBalanceImpactRows(
   chartOfAccounts: ChartOfAccountsNode[]
 ): ManualJournalBalanceImpactRowViewModel[] {
   const accountsByPath = new Map(chartOfAccounts.map((account) => [account.path, account]));
-  const groups = new Map<string, { debit: number; credit: number; count: number }>();
+  const groups = new Map<string, { debits: number[]; credits: number[]; count: number }>();
 
   for (const line of draft.lines) {
     const accountPath = line.accountPath.trim();
@@ -1779,12 +1780,12 @@ function buildManualJournalBalanceImpactRows(
       continue;
     }
 
-    const current = groups.get(accountPath) ?? { debit: 0, credit: 0, count: 0 };
+    const current = groups.get(accountPath) ?? { debits: [], credits: [], count: 0 };
     const amount = Number.isFinite(line.amount) ? Math.max(line.amount, 0) : 0;
     if (line.side === "Debit") {
-      current.debit += amount;
+      current.debits.push(amount);
     } else {
-      current.credit += amount;
+      current.credits.push(amount);
     }
 
     current.count += 1;
@@ -1796,9 +1797,11 @@ function buildManualJournalBalanceImpactRows(
     .map(([accountPath, totals]) => {
       const account = accountsByPath.get(accountPath);
       const normalBalanceSide = manualJournalNormalBalanceSide(account?.accountType);
+      const debit = sumAmounts(totals.debits);
+      const credit = sumAmounts(totals.credits);
       const netEffect = normalBalanceSide === "Debit"
-        ? totals.debit - totals.credit
-        : totals.credit - totals.debit;
+        ? sumAmounts([debit, -credit])
+        : sumAmounts([credit, -debit]);
       const direction = netEffect > 0 ? "increases" : netEffect < 0 ? "decreases" : "does not change";
       const absoluteEffect = formatCurrencyAmount(Math.abs(netEffect), draft.currency);
 
@@ -1807,12 +1810,12 @@ function buildManualJournalBalanceImpactRows(
         accountPath,
         accountName: account?.accountName ?? accountPath,
         accountType: account?.accountType ?? "Unclassified",
-        debitLabel: formatCurrencyAmount(totals.debit, draft.currency),
-        creditLabel: formatCurrencyAmount(totals.credit, draft.currency),
+        debitLabel: formatCurrencyAmount(debit, draft.currency),
+        creditLabel: formatCurrencyAmount(credit, draft.currency),
         netEffectLabel: `${netEffect >= 0 ? "+" : "-"}${absoluteEffect}`,
         balanceDirectionLabel: `This draft ${direction} the ${normalBalanceSide.toLowerCase()}-normal account balance by ${absoluteEffect}.`,
         lineCountLabel: `${totals.count} line${totals.count === 1 ? "" : "s"}`,
-        tone: netEffect === 0 ? "default" : totals.debit > 0 && totals.credit > 0 ? "warning" : "success"
+        tone: netEffect === 0 ? "default" : debit > 0 && credit > 0 ? "warning" : "success"
       };
     });
 }

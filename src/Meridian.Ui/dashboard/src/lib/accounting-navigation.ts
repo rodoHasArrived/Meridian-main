@@ -81,6 +81,11 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
         route: WORKSTATION_ROUTE_CATALOG.accountingConsolidation
       },
       {
+        id: "fund-fees",
+        label: "Fund fees",
+        route: WORKSTATION_ROUTE_CATALOG.accountingFundFees
+      },
+      {
         id: "fixed-assets",
         label: "Fixed assets",
         route: WORKSTATION_ROUTE_CATALOG.accountingFixedAssets
@@ -146,6 +151,11 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
         id: "exceptions",
         label: "Exceptions",
         route: WORKSTATION_ROUTE_CATALOG.accountingExceptions
+      },
+      {
+        id: "price-changes",
+        label: "Price changes",
+        route: WORKSTATION_ROUTE_CATALOG.accountingPriceChanges
       },
       {
         id: "approvals",

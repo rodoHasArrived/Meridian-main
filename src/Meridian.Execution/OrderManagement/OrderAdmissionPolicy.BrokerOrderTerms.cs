@@ -5,6 +5,8 @@ namespace Meridian.Execution.OrderManagement;
 internal sealed partial class OrderAdmissionPolicy
 {
     internal const string BrokerOrderTermsSource = "broker order terms";
+    internal const string OvernightCode = "BROKER_OVERNIGHT_NOT_ACCEPTED";
+    internal const string EarlyCloseLateSessionCode = "BROKER_EARLY_CLOSE_LATE_SESSION_NOT_ACCEPTED";
 
     // The ticker alone does not identify the instrument when the order names its own class.
     private static readonly string[] InstrumentClassMetadataKeys =
@@ -43,10 +45,8 @@ internal sealed partial class OrderAdmissionPolicy
             await _instrumentCoverage.IsUsdEquityAsync(request, ct).ConfigureAwait(false))
             wholeShares = true;
 
-        var brokerName = string.IsNullOrWhiteSpace(brokerage.BrokerDisplayName)
-            ? brokerage.GatewayId : brokerage.BrokerDisplayName;
         return BrokerOrderTerms.Assess(
-            declared, brokerName, request, new BrokerOrderTermFacts(quantityIsUnits, wholeShares, option));
+            declared, BrokerName(brokerage), request, new BrokerOrderTermFacts(quantityIsUnits, wholeShares, option));
     }
 
     /// <summary>
@@ -58,6 +58,29 @@ internal sealed partial class OrderAdmissionPolicy
         BrokerOrderTerms.FirstNotAccepted(findings) is { } finding
             ? new OrderAdmissionRefusal(finding.Message, BrokerOrderTermsSource, finding.Code)
             : null;
+
+    /// <summary>
+    /// Refuses an overnight order the brokerage gateway does not declare it can send. The broker would
+    /// otherwise hold it for a later session than the one the operator chose.
+    /// </summary>
+    private OrderCheck OvernightAtBroker(OrderCheck check) =>
+        _gateway is IBrokerageGateway { BrokerageCapabilities: { SupportsOvernightTrading: false } } brokerage
+            ? new(OvernightCode, "blocked",
+                $"{BrokerName(brokerage)} does not accept overnight orders through this connection. Extended hours resume at 4:00 AM ET.")
+            : check;
+
+    /// <summary>
+    /// Refuses an order in the late session after an early close unless the brokerage gateway declares
+    /// that it trades then. The order could otherwise be shown as tradable while the broker holds it.
+    /// </summary>
+    private OrderCheck EarlyCloseLateSessionAtBroker(OrderCheck check) =>
+        _gateway is IBrokerageGateway { BrokerageCapabilities: { SupportsEarlyCloseLateSession: false } } brokerage
+            ? new(EarlyCloseLateSessionCode, "blocked",
+                $"The market closed early today, and it is not confirmed that {BrokerName(brokerage)} trades from 1:00 PM to 5:00 PM ET on early-close days. Queue the order for the next session, or resubmit it then.")
+            : check;
+
+    private static string BrokerName(IBrokerageGateway brokerage) =>
+        string.IsNullOrWhiteSpace(brokerage.BrokerDisplayName) ? brokerage.GatewayId : brokerage.BrokerDisplayName;
 
     private static bool StatesInstrumentClass(OrderRequest request) =>
         request.Metadata?.Any(pair => !string.IsNullOrWhiteSpace(pair.Value) &&

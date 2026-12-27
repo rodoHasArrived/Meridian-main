@@ -29,6 +29,11 @@ modules:
     readme: src/Meridian.Contracts/README.md
     status: covered
     last_reviewed: 2026-05-20
+  - module_id: SRC-CONTRACTS-WORKFLOWS
+    path: src/Meridian.Contracts.Workflows
+    readme: src/Meridian.Contracts.Workflows/README.md
+    status: covered
+    last_reviewed: 2026-12-24
   - module_id: SRC-CORE
     path: src/Meridian.Core
     readme: src/Meridian.Core/README.md

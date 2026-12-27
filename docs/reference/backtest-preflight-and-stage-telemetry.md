@@ -54,10 +54,42 @@ continues.
 | Symbol Scope | Always | — | No symbols are given, or symbols repeat |
 | Replay Coverage | The data root exists | — | A requested symbol and month has no stored data of a required type |
 | Execution Model Compatibility | The data root exists and an execution model is requested | `OrderBook` execution is requested but Level 2 (`book`) replay data is missing for a symbol and month | — |
+| Instrument Support | A Security Master is available and symbols are given | The engine cannot price a requested symbol | The Security Master could not be read for a symbol |
 | Security Master Validation | A security validation gate is composed | The gate blocks any requested symbol | No symbols are given, or the gate reports non-blocking issues |
 
 A warning is not a pass. Replay coverage gaps in particular can leave the run with fewer
 observations than its date range suggests. Treat a missing session as a gap, not as a zero.
+
+## Which instruments can be backtested
+
+`BacktestInstrumentSupport` (`src/Meridian.Contracts/Backtesting/BacktestInstrumentSupport.cs`) is the
+one rule. The engine and simulated portfolio refuse through it. Preflight, the Strategy Builder and the
+reports below read it. A regression test compares its answer with the engine's for every asset class.
+
+| Kind of backtest | Accepts |
+| --- | --- |
+| `NativeReplay`: a coded strategy | Lots held in shares, fund units or face value, with no contract multiplier |
+| `StrategyDefinition`: a Strategy Builder definition | Shares and funds, because it sizes orders as whole shares at the quoted price |
+| `CanonicalCorporateActions`: raw prices with the Security Master's own corporate actions | Active equities that trade in USD |
+
+| State | Meaning |
+| --- | --- |
+| `Supported` | Priced on its own terms |
+| `SupportedWithLimits` | It runs, and the reason names a simplification that applies to every result, such as accrued interest not being modelled for bonds |
+| `DependsOnTerms` | The asset class does not settle it. Ask with the symbol |
+| `Unsupported` | The run is refused. No configuration change helps |
+| `Unknown` | The Security Master could not be read. This is never support |
+
+Ask before a run with any of these:
+
+- `GET /api/workstation/strategy/backtest-support?symbols=AAPL,ESZ6` (at most 50 symbols; omit
+  `symbols` for asset classes only), or MCP `get_backtest_support`.
+- The Data workspace **What works here now** panel, by instrument type.
+- **Validate** in the Strategy Builder, which names each instrument a definition cannot trade and says
+  whether a coded strategy could replay it.
+
+A symbol missing from the Security Master is replayed as plain USD shares, and the answer says so.
+Support does not mean that price history is stored.
 
 ## Engine wiring
 

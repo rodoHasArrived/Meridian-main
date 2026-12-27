@@ -324,6 +324,25 @@ public sealed class StrategyRunBrowserViewModelTests
         vm.OpenLedgerCommand.CanExecute(null).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(StrategyRunReproducibility.Sealed, "Sealed market data")]
+    [InlineData(StrategyRunReproducibility.Mutable, "not reproducible by construction")]
+    [InlineData(null, null)]
+    public void SelectionContextText_StatesWhetherTheMarketDataWasSealed(string? reproducibility, string? expected)
+    {
+        var vm = CreateEmpty();
+
+        vm.SelectedRun = MakeSummary("run-a", "Momentum", StrategyRunMode.Backtest, DateTimeOffset.UtcNow) with
+        {
+            Reproducibility = reproducibility
+        };
+
+        if (expected is null)
+            vm.SelectionContextText.Should().NotContain("market data");
+        else
+            vm.SelectionContextText.Should().Contain(expected);
+    }
+
     // ── Comparison flow tests ─────────────────────────────────────────────
 
     [Fact]

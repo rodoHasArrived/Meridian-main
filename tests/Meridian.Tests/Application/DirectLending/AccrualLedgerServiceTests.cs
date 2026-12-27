@@ -233,7 +233,8 @@ public sealed class AccrualLedgerServiceTests
     {
         var act = () => ProjectSingleAsync("loan.mixed-payment-applied", SplitPaymentJson.Replace("\"amount\":257000", "\"amount\":257001", StringComparison.Ordinal));
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*would not balance*");
+        await act.Should().ThrowAsync<DirectLendingCommandException>()
+            .WithMessage("*would not balance*journal entry*source event*");
     }
 
     [Fact]

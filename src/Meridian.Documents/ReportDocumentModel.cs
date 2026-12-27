@@ -25,4 +25,5 @@ public sealed record ReportDocumentModel(
     IReadOnlyList<ReportDocumentField> HeaderFields,
     IReadOnlyList<ReportDocumentTable> Tables,
     string? Subtitle = null,
-    string? FooterNote = null);
+    string? FooterNote = null,
+    string? Notice = null);

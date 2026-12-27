@@ -78,6 +78,7 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
             violations.AddRange(RunTermsFormatRules(security, now));
             violations.AddRange(RunConsistencyRules(security, now));
             violations.AddRange(RunListingIdentityRules(security, now));
+            violations.AddRange(RunStructuredCreditRules(security, now));
             violations.AddRange(RunStalenessRules(security, now));
         }
 
@@ -179,6 +180,54 @@ public sealed class SecurityMasterDataQualityService : ISecurityMasterDataQualit
                 security.SecurityId, $"assetSpecificTerms.{field.Key}",
                 $"{assetClass} securities require '{field.Key}'.",
                 DataQualityRuleSeverity.Error, now);
+        }
+    }
+
+    // The work list for ADR-024 v7: records whose cash flows are refused until the reference-data owner
+    // supplies the missing conventions with evidence. The scan names them and never fills one in.
+    private static IEnumerable<DataQualityRuleViolationDto> RunStructuredCreditRules(
+        SecurityProjectionRecord security, DateTimeOffset now)
+    {
+        if (!SecurityStructuredCreditSupport.AppliesTo(security.AssetClass))
+            yield break;
+
+        var detail = SecurityMasterMapping.ToDetail(security);
+        var declaresConventions = SecurityVersionedTerms.ReadDeclaredScheduleConventions(
+            security.AssetClass, security.AssetSpecificTerms).Status != SecurityDeclaredConventionsStatus.None;
+        StructuredCashFlowTerms? terms = null;
+        string? invalidSchedule = null;
+        try
+        {
+            terms = StructuredCashFlowTermsResolver.Resolve(detail);
+        }
+        catch (SecurityScheduleValidationException exception)
+        {
+            invalidSchedule = exception.Message;
+        }
+
+        // One unreadable record is a finding on that record, never the end of the whole scan.
+        if (terms is null)
+        {
+            yield return Violation(
+                "SC003", "Economic Schedule Invalid", DataQualityRuleCategory.ValueConsistency,
+                security.SecurityId, "assetSpecificTerms", invalidSchedule!, DataQualityRuleSeverity.Error, now);
+            yield break;
+        }
+
+        if (!declaresConventions
+            && SecurityStructuredCreditSupport.EvaluateConventions(security.AssetClass, terms) is { } conventions)
+        {
+            yield return Violation(
+                "SC001", "Structured Credit Conventions Missing", DataQualityRuleCategory.MinimumAttribute,
+                security.SecurityId, "assetSpecificTerms", conventions.Reason, DataQualityRuleSeverity.Error, now);
+        }
+
+        if (SecurityStructuredCreditSupport.ResolveStripKind(detail) is { } kind
+            && SecurityStructuredCreditSupport.EvaluateStripProjection(kind, terms) is { } strip)
+        {
+            yield return Violation(
+                "SC002", "Strip Cash Flows Unsupported", DataQualityRuleCategory.ValueConsistency,
+                security.SecurityId, "assetSpecificTerms.structuredCreditKind", strip.Reason, DataQualityRuleSeverity.Warning, now);
         }
     }
 

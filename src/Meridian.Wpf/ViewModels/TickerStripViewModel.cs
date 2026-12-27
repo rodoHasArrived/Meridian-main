@@ -10,6 +10,7 @@ using Meridian.Contracts.Api;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Contracts;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -19,19 +20,9 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class TickerItemViewModel : BindableBase
 {
-    private static readonly SolidColorBrush UptickBrush;
-    private static readonly SolidColorBrush DowntickBrush;
-    private static readonly SolidColorBrush NeutralBrush;
-
-    static TickerItemViewModel()
-    {
-        UptickBrush = new SolidColorBrush(Color.FromRgb(63, 185, 80));
-        DowntickBrush = new SolidColorBrush(Color.FromRgb(244, 67, 54));
-        NeutralBrush = new SolidColorBrush(Colors.White);
-        UptickBrush.Freeze();
-        DowntickBrush.Freeze();
-        NeutralBrush.Freeze();
-    }
+    private static readonly SolidColorBrush UptickBrush = BrushRegistry.DarkSurfacePositive;
+    private static readonly SolidColorBrush DowntickBrush = BrushRegistry.DarkSurfaceNegative;
+    private static readonly SolidColorBrush NeutralBrush = BrushRegistry.LightText;
 
     private readonly DispatcherTimer _flashTimer;
 

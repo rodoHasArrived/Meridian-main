@@ -1,6 +1,6 @@
 // Shared HTTP transport for the workstation API client: JSON/blob/form requests, mutation headers,
 // error mapping, and development-fixture fallback. Re-exported publicly through @/lib/api.
-import { ApiResponseFormatError, createApiErrorFromResponseBody } from "@/lib/api-errors";
+import { ApiResponseFormatError, createApiErrorFromResponseBody, isAbortError } from "@/lib/api-errors";
 
 export const developmentFixtureHeader = "x-meridian-dev-fixture";
 
@@ -294,6 +294,11 @@ async function readJsonResponse<T>(path: string, response: Response): Promise<T>
       return await response.json() as T;
     }
   } catch (error) {
+    // A cancelled request, or a host that went away part-way through its answer, is not an empty
+    // answer: reported as one, it reaches screens as missing data they do not expect.
+    if (isAbortError(error) || error instanceof TypeError) {
+      throw error;
+    }
     const text = await readResponseSuccessBody(textFallback);
     if (!text.trim()) {
       return null as T;

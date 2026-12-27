@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.AccountingClose;
@@ -10,7 +11,7 @@ namespace Meridian.FinancialOperations.OperationsContinuity;
 /// Assembles financial operations workflow, close-input, and output-evidence views for the command
 /// center.
 /// </summary>
-public sealed partial class FinancialOperationsCommandCenterReadService : IFinancialOperationsCommandCenterReadService
+public sealed partial class FinancialOperationsCommandCenterReadService : IFinancialOperationsCommandCenterReadService, IFinancialCloseEvidenceVerifier
 {
     private static readonly IReadOnlyList<OperationsGateKeyDto> CoreFlowGateOrder =
     [
@@ -26,6 +27,8 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
     private readonly IPrivateCapitalCloseCockpitService? _privateCapitalCloseCockpitService;
     private readonly ILedgerBookService? _ledgerBookService;
     private readonly IAccountingCloseManagementService? _closeManagementService;
+    private readonly IFinancialCloseContributor[] _financialChecks;
+    private readonly ISourceCoverageReader? _coverage;
     private readonly ICloseReadinessSubjectSource? _closeSubjectSource;
     private readonly IIntercompanyCloseAdvisorySource? _intercompanyAdvisories;
     private readonly Func<IBookOfRecordGuard?>? _bookOfRecordGuardFactory;
@@ -40,7 +43,9 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
         ICloseReadinessSubjectSource? closeSubjectSource = null,
         IIntercompanyCloseAdvisorySource? intercompanyAdvisories = null,
         Func<IBookOfRecordGuard?>? bookOfRecordGuardFactory = null,
-        IIntercompanyConfirmationCloseGate? confirmationCloseGate = null)
+        IIntercompanyConfirmationCloseGate? confirmationCloseGate = null,
+        ISourceCoverageReader? coverage = null,
+        IEnumerable<IFinancialCloseContributor>? financialChecks = null)
     {
         _workflowService = workflowService ?? throw new ArgumentNullException(nameof(workflowService));
         _closeCalendarService = closeCalendarService;
@@ -51,6 +56,11 @@ public sealed partial class FinancialOperationsCommandCenterReadService : IFinan
         _intercompanyAdvisories = intercompanyAdvisories;
         _bookOfRecordGuardFactory = bookOfRecordGuardFactory;
         _confirmationCloseGate = confirmationCloseGate;
+        _coverage = coverage;
+        _financialChecks = (financialChecks ?? []).OrderBy(c => c.ContributorId, StringComparer.Ordinal).ToArray();
+        if (_financialChecks.Any(c => string.IsNullOrWhiteSpace(c.ContributorId) || string.IsNullOrWhiteSpace(c.Owner))
+            || _financialChecks.Select(c => c.ContributorId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != _financialChecks.Length)
+            throw new ArgumentException("Financial controls require a unique identity and owner.", nameof(financialChecks));
     }
 
     public async Task<FinancialOperationsCommandCenterDto> GetCommandCenterAsync(

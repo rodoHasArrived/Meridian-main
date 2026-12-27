@@ -92,6 +92,13 @@ public sealed record AssetLiabilityAnalysisRequest(BondCalculationContext Contex
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? AssetSpreadWideningBps { get; init; }
+
+    /// <summary>
+    /// Optional discount bases for liabilities in currencies other than that of <see cref="LiabilityDiscount"/>,
+    /// at most one per currency. Each values only its own currency; values are never converted or added together.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmLiabilityDiscountDto>? AdditionalLiabilityDiscounts { get; init; }
 }
 
 /// <summary>
@@ -334,6 +341,14 @@ public sealed record AssetLiabilityAnalysisResult(string RunId, string Methodolo
     /// <summary>Funding stress outcomes; absent when none were requested.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<AlmFundingStressResultDto>? FundingStresses { get; init; }
+
+    /// <summary>Resolved bases of the additional liability currencies; absent when none were requested.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmDiscountBasisDto>? AdditionalLiabilityDiscounts { get; init; }
+
+    /// <summary>Breaking points of each contractual ladder. Absent on runs retained before they were calculated.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmFundingResilienceDto>? FundingResilience { get; init; }
 }
 
 public sealed record AlmArrangementLiabilityEvidenceDto(string DefinitionHash, ContractualCashFlowEvidence ProjectionEvidence,
@@ -347,7 +362,12 @@ public sealed record AssetLiabilityRunSummaryDto(string RunId, DateTimeOffset Ge
     IReadOnlyList<AlmCurrencyHeadlineDto> Currencies);
 
 public sealed record AlmCurrencyHeadlineDto(string Currency, decimal? Surplus, decimal? FundingRatio, decimal? NetDv01,
-    DateOnly? FirstShortfallBucketEnd, decimal? LargestShortfall);
+    DateOnly? FirstShortfallBucketEnd, decimal? LargestShortfall)
+{
+    /// <summary>Absent on runs retained before funding headroom was calculated.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? FundingHeadroom { get; init; }
+}
 
 /// <summary>
 /// Measure differences between two retained runs and which inputs changed, with an additive
@@ -403,7 +423,14 @@ public sealed record AlmSurplusAttributionDto(string MethodologyVersion, string 
 
 public sealed record AlmCurrencyDeltaDto(string Currency, decimal? SurplusBase, decimal? SurplusCompare, decimal? SurplusChange,
     decimal? FundingRatioBase, decimal? FundingRatioCompare, decimal? NetDv01Base, decimal? NetDv01Compare,
-    decimal? LargestShortfallBase, decimal? LargestShortfallCompare);
+    decimal? LargestShortfallBase, decimal? LargestShortfallCompare)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? FundingHeadroomBase { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? FundingHeadroomCompare { get; init; }
+}
 
 public interface IAssetLiabilityAnalysisService
 {

@@ -14,6 +14,8 @@ namespace Meridian.Instruments.FixedIncome;
 public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk, IBondWorkflowService bonds,
     ISecurityCurveStore? curves = null, TimeProvider? clock = null) : IAssetLiabilityAnalysisService
 {
+    public const int MaxAdditionalDiscounts = 10;
+
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     public async Task<AssetLiabilityAnalysisResult> AnalyzeAsync(AccountCashForecastScopeDto scope,
@@ -66,6 +68,8 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
         var issues = new List<string>();
         var discount = await ResolveDiscountAsync(curves, request.LiabilityDiscount, start, knownAt, issues, ct).ConfigureAwait(false);
 
+        var additional = await ResolveAdditionalDiscountsAsync(curves, request, discount, start, knownAt, issues, ct).ConfigureAwait(false);
+
         var portfolio = await risk.CalculateAsync(scope, new BondPortfolioRiskRequest(request.Context, request.ParallelShiftBps,
                 request.AssetSpreadWideningBps ?? 0m, pillars), ct)
             .ConfigureAwait(false);
@@ -91,6 +95,7 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             KeyRates = keyRates,
             Reinvestment = reinvestment,
             FundingStresses = request.FundingStresses ?? [],
+            AdditionalDiscounts = additional,
             AssetSpreadWideningBps = request.AssetSpreadWideningBps
         });
         return result with { ArrangementLiability = arrangement };
@@ -141,29 +146,28 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
         AssetLiabilityAnalysisResult compare, CancellationToken ct = default)
     {
         var comparison = AssetLiabilityRunHistory.Compare(baseline, compare);
-        var (factor, issue) = await RetainedFactorAsync(baseline.LiabilityDiscount, ct).ConfigureAwait(false);
-        return comparison with { SurplusAttribution = AssetLiabilitySurplusAttribution.Build(baseline, compare, factor, issue) };
+        var factors = new Dictionary<string, AlmRetainedFactor>(StringComparer.Ordinal);
+        foreach (var basis in (baseline.AdditionalLiabilityDiscounts ?? []).Append(baseline.LiabilityDiscount).OfType<AlmDiscountBasisDto>())
+            factors[basis.Currency] = await RetainedFactorAsync(basis, ct).ConfigureAwait(false);
+        return comparison with { SurplusAttribution = AssetLiabilitySurplusAttribution.Build(baseline, compare, factors) };
     }
 
     /// <summary>
     /// The base run's discount basis at any valuation date, read back by its exact retained identity. A
     /// missing version or changed content is reported rather than replaced by another curve.
     /// </summary>
-    private async Task<(Func<DateOnly, DateOnly, decimal?>? Factor, string? Issue)> RetainedFactorAsync(
-        AlmDiscountBasisDto? basis, CancellationToken ct)
+    private async Task<AlmRetainedFactor> RetainedFactorAsync(AlmDiscountBasisDto basis, CancellationToken ct)
     {
-        if (basis is null)
-            return (null, "The base run has no liability discount basis.");
         if (basis.FlatAnnualEffectiveRate is { } rate)
-            return ((valuation, payment) => AlmEconomics.FlatDiscountFactor(rate, valuation, payment), null);
+            return new((valuation, payment) => AlmEconomics.FlatDiscountFactor(rate, valuation, payment), null);
         var version = curves is not null && basis.CurveId is { } curveId && basis.CurveVersionId is { } versionId
             ? await curves.GetVersionByIdAsync(curveId, versionId, ct).ConfigureAwait(false)
             : null;
         if (version is null)
-            return (null, "The base run's discount curve version is no longer available.");
+            return new(null, "The base run's discount curve version is no longer available.");
         if (!string.Equals(version.ContentSha256, basis.CurveContentSha256, StringComparison.Ordinal))
-            return (null, "The base run's discount curve content no longer matches its retained hash.");
-        return ((valuation, payment) => SecurityCurveRules.DiscountFactorAt(version, valuation, payment), null);
+            return new(null, "The base run's discount curve content no longer matches its retained hash.");
+        return new((valuation, payment) => SecurityCurveRules.DiscountFactorAt(version, valuation, payment), null);
     }
 
     /// <summary>
@@ -235,6 +239,29 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
                 "Loan proceeds are outside the liability profile. Supply sourced opening cash before any fee the scenario still deducts.",
                 "The rate sensitivity shifts discount rates only. It does not change the contractual fixed rates."], flows);
         return new(preview.DefinitionHash, projection.Evidence, profile);
+    }
+
+    /// <summary>
+    /// Resolves the bases of further liability currencies. An unresolved basis leaves its currency unvalued; two bases
+    /// for one currency are refused because the choice between them would be hidden.
+    /// </summary>
+    internal static async Task<IReadOnlyList<AlmResolvedDiscount>> ResolveAdditionalDiscountsAsync(ISecurityCurveStore? curves,
+        AssetLiabilityAnalysisRequest request, AlmResolvedDiscount? primary, DateOnly start, DateTimeOffset knownAt, List<string> issues, CancellationToken ct)
+    {
+        if (request.AdditionalLiabilityDiscounts is not { Count: > 0 } selections)
+            return [];
+        if (request.LiabilityDiscount is null || selections.Count > MaxAdditionalDiscounts || selections.Any(s => s is null))
+            throw new ArgumentException($"Select the first liability discount basis before adding others; at most {MaxAdditionalDiscounts} more are supported.", nameof(request));
+        var resolved = new List<AlmResolvedDiscount>();
+        foreach (var selection in selections)
+        {
+            if (await ResolveDiscountAsync(curves, selection, start, knownAt, issues, ct).ConfigureAwait(false) is not { } discount)
+                continue;
+            if (resolved.Append(primary).Any(other => other?.Basis.Currency == discount.Basis.Currency))
+                throw new ArgumentException($"More than one liability discount basis was selected for {discount.Basis.Currency}.", nameof(request));
+            resolved.Add(discount);
+        }
+        return resolved;
     }
 
     internal static async Task<AlmResolvedDiscount?> ResolveDiscountAsync(ISecurityCurveStore? curves, AlmLiabilityDiscountDto? selection, DateOnly start,

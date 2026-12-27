@@ -70,7 +70,8 @@ public sealed class StrategyDeploymentDraftService(
         "starts and reserves nothing, and order checks do not read it. A promotion approval may cite a draft " +
         "revision; the citation is refused unless that revision is the latest, the draft is open, it names the " +
         "run being promoted, and no blocking finding stands. A promotion copies the source run's parameters and " +
-        "fund account. The draft's capital, feed and schedule are retained for the approver and are not enforced.";
+        "fund account. The draft's capital, feed and schedule are retained for the approver and are not enforced. " +
+        "Its choice for a passed loss tolerance applies to the run created by an approval that cites it.";
 
     // The scope a run is retained in travels in its parameter set; it is not a strategy parameter.
     private static readonly HashSet<string> ScopeParameters = new(StringComparer.Ordinal)
@@ -112,7 +113,7 @@ public sealed class StrategyDeploymentDraftService(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(scope);
-        var run = await GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
             return null;
 
@@ -126,6 +127,7 @@ public sealed class StrategyDeploymentDraftService(
         }
 
         StrategyRunApprovedDeploymentDto? approvedUnder = null;
+        var approvalUnreadable = false;
         if (run.RunType == RunType.Backtest)
         {
             notes.Add("A backtest is not created by a promotion, so no draft was cited for it.");
@@ -137,11 +139,17 @@ public sealed class StrategyDeploymentDraftService(
         else
         {
             var records = await promotions.LoadAllAsync(ct).ConfigureAwait(false);
+            // A recovery attempt has its own identifier and runs under the approval of the run it recovers.
+            var approvedRunId = run.RecoveryParentRunId is null ? run.RunId : run.CorrelationId ?? run.RunId;
             var record = records.LastOrDefault(candidate =>
-                IsApproved(candidate) && string.Equals(candidate.TargetRunId, run.RunId, StringComparison.Ordinal));
+                IsApproved(candidate) && string.Equals(candidate.TargetRunId, approvedRunId, StringComparison.Ordinal));
             if (record is null)
             {
-                notes.Add("No retained promotion decision created this run.");
+                // A run a promotion created names its parent and the decision's audit reference.
+                approvalUnreadable = run.ParentRunId is not null && run.AuditReference is not null;
+                notes.Add(approvalUnreadable
+                    ? "The promotion decision that created this run can no longer be read."
+                    : "No retained promotion decision created this run.");
             }
             else if (FindCitation(record) is not { } cited)
             {
@@ -151,6 +159,7 @@ public sealed class StrategyDeploymentDraftService(
             {
                 var state = states.FirstOrDefault(candidate => candidate.DraftId == cited.DraftId);
                 var wording = state?.Revisions.FirstOrDefault(revision => revision.Revision == cited.Revision);
+                approvalUnreadable = wording is null;
                 if (wording is null)
                     notes.Add($"Promotion {record.PromotionId} cited draft {cited.DraftId} revision {cited.Revision}, which can no longer be read.");
                 approvedUnder = new StrategyRunApprovedDeploymentDto(
@@ -168,7 +177,7 @@ public sealed class StrategyDeploymentDraftService(
             .Select(Summarize)
             .OrderByDescending(static summary => summary.LastChangedAt)
             .ToArray();
-        return new StrategyRunDeploymentDraftsDto(run.RunId, run.RunType.ToString(), approvedUnder, fromRun, notes);
+        return new StrategyRunDeploymentDraftsDto(run.RunId, run.RunType.ToString(), approvedUnder, fromRun, notes, approvalUnreadable);
     }
 
     /// <summary>Retains a new draft for a backtest (towards paper) or a paper run (towards live).</summary>
@@ -184,7 +193,7 @@ public sealed class StrategyDeploymentDraftService(
         if (sourceRunId.Length == 0)
             errors.Add("Name the run this deployment would be promoted from.");
 
-        var run = sourceRunId.Length == 0 ? null : await GetVisibleRunAsync(sourceRunId, scope, ct).ConfigureAwait(false);
+        var run = sourceRunId.Length == 0 ? null : await repository.GetVisibleRunAsync(sourceRunId, scope, ct).ConfigureAwait(false);
         if (sourceRunId.Length > 0 && run is null)
             errors.Add($"Run {sourceRunId} was not found.");
         if (run is { RunType: RunType.Live })
@@ -194,7 +203,7 @@ public sealed class StrategyDeploymentDraftService(
         var wording = BuildWording(
             1, request.Name, request.PlannedCapital, request.Currency, request.LossTolerance, request.FundAccountId,
             request.FeedReference, request.EvaluationSchedule, request.ParameterOverrides, request.Notes,
-            reason: null, run, actor, now, errors);
+            reason: null, run, actor, now, errors, request.LossToleranceAction);
         if (errors.Count > 0 || wording is null || run is null)
             return StrategyDeploymentDraftResult.Invalid(errors);
 
@@ -237,7 +246,7 @@ public sealed class StrategyDeploymentDraftService(
         if (reason is null && errors.Count == 0)
             errors.Add("Write the reason for the revision.");
 
-        var run = await GetVisibleRunAsync(state.Source.SourceRunId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(state.Source.SourceRunId, scope, ct).ConfigureAwait(false);
         if (run is null)
             errors.Add($"Source run {state.Source.SourceRunId} can no longer be read, so a revision cannot be bound to it.");
 
@@ -245,7 +254,7 @@ public sealed class StrategyDeploymentDraftService(
         var wording = BuildWording(
             request.ExpectedRevision + 1, request.Name, request.PlannedCapital, request.Currency, request.LossTolerance,
             request.FundAccountId, request.FeedReference, request.EvaluationSchedule, request.ParameterOverrides,
-            request.Notes, reason, run, actor, now, errors);
+            request.Notes, reason, run, actor, now, errors, request.LossToleranceAction);
         if (errors.Count > 0 || wording is null)
             return StrategyDeploymentDraftResult.Invalid(errors);
 
@@ -400,7 +409,7 @@ public sealed class StrategyDeploymentDraftService(
     {
         var current = state.Current;
         var findings = new List<StrategyDeploymentDraftFindingDto>();
-        var run = await GetVisibleRunAsync(state.Source.SourceRunId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(state.Source.SourceRunId, scope, ct).ConfigureAwait(false);
 
         if (unreadableLines > 0)
         {
@@ -625,6 +634,16 @@ public sealed class StrategyDeploymentDraftService(
 
             if (current.LossTolerance is { } tolerance)
             {
+                if (current.LossToleranceAction == Tokens.LossToleranceActionPause &&
+                    state.Source.TargetMode == Tokens.TargetPaper && run.FundAccountId is not null)
+                {
+                    findings.Add(new(
+                        Tokens.FindingPauseCannotAct,
+                        Tokens.SeverityReview,
+                        "The run would not be paused at the loss tolerance.",
+                        "A paper run bound to a fund account is measured by the whole account's equity, so its own fall is unknown and the pause has nothing to act on."));
+                }
+
                 if (drawdownAtPlanned is not { } atPlanned)
                 {
                     findings.Add(new(
@@ -765,7 +784,8 @@ public sealed class StrategyDeploymentDraftService(
         StrategyRunEntry? run,
         string actor,
         DateTimeOffset now,
-        List<string> errors)
+        List<string> errors,
+        string? lossToleranceAction)
     {
         var cleanName = Clean(name, MaxNameLength, "The name", errors);
         if (string.IsNullOrWhiteSpace(name))
@@ -780,6 +800,12 @@ public sealed class StrategyDeploymentDraftService(
             errors.Add("A loss tolerance is an amount of zero or more.");
         if (lossTolerance is { } tolerance && plannedCapital is { } planned && tolerance > planned)
             errors.Add("A loss tolerance cannot exceed the planned capital.");
+
+        var cleanAction = string.IsNullOrWhiteSpace(lossToleranceAction) ? null : lossToleranceAction.Trim().ToLowerInvariant();
+        if (cleanAction is not (null or Tokens.LossToleranceActionWarn or Tokens.LossToleranceActionPause))
+            errors.Add($"What happens past the loss tolerance is {Tokens.LossToleranceActionWarn} or {Tokens.LossToleranceActionPause}.");
+        if (cleanAction == Tokens.LossToleranceActionPause && lossTolerance is null)
+            errors.Add("State the loss tolerance at which the run is to be paused.");
 
         var cleanCurrency = string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
         if (cleanCurrency is not null && (cleanCurrency.Length != 3 || !cleanCurrency.All(static letter => letter is >= 'A' and <= 'Z')))
@@ -815,7 +841,7 @@ public sealed class StrategyDeploymentDraftService(
         return new StrategyDeploymentDraftRevisionDto(
             revision, cleanName, plannedCapital!.Value, cleanCurrency, lossTolerance, fundAccountId, cleanFeed, cleanSchedule,
             overrides, cleanNotes, reason, run.StrategyArtifactId, run.InputHashSha256, DigestParameters(run.ParameterSet),
-            actor, now);
+            actor, now, cleanAction);
     }
 
     /// <summary>Digest of a run's parameters in key order. A run without parameters has the digest of none.</summary>
@@ -865,15 +891,6 @@ public sealed class StrategyDeploymentDraftService(
         state.Revisions[0].RevisedBy,
         state.Revisions[0].RevisedAt,
         state.LastChangedAt);
-
-    private async Task<StrategyRunEntry?> GetVisibleRunAsync(string runId, StrategyRunReadScope scope, CancellationToken ct)
-    {
-        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        return run is not null &&
-            StrategyRunRepositoryVisibility.IsVisible(run, new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId))
-            ? run
-            : null;
-    }
 
     private static bool InScope(StoredStrategyDeploymentDraftEvent stored, StrategyRunReadScope scope) =>
         string.Equals(stored.TenantId, scope.TenantId, StringComparison.Ordinal) &&

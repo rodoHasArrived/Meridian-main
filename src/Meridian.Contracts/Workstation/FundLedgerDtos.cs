@@ -42,7 +42,12 @@ public sealed record FundTrialBalanceLine(
     decimal Balance,
     int EntryCount,
     WorkstationSecurityReference? Security = null,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null)
+{
+    /// <summary>The security the ledger account is keyed by; null for an account keyed by ticker or by none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
+}
 
 /// <summary>
 /// Journal row for a fund ledger view.

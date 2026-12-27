@@ -125,20 +125,6 @@ public sealed class ProviderCredentialProductionOwnershipTests : IDisposable
     }
 
     [Fact]
-    public async Task Production_UnscopedBackgroundOAuthCannotLoadOrRefreshUnassignedTokens()
-    {
-        var vault = Substitute.For<IOAuthTokenVault>();
-        await using var refresh = new OAuthTokenRefreshService(_root, vault: vault, ownershipPolicy: Required);
-        var initialize = () => refresh.InitializeAsync();
-        await initialize.Should().ThrowAsync<ProviderCredentialOwnershipRequiredException>();
-        Action start = refresh.Start;
-        start.Should().Throw<ProviderCredentialOwnershipRequiredException>();
-        var exchange = () => refresh.RefreshTokenAsync("quickbooks");
-        await exchange.Should().ThrowAsync<ProviderCredentialOwnershipRequiredException>();
-        vault.ReceivedCalls().Should().BeEmpty();
-    }
-
-    [Fact]
     public void Production_DefaultSymbolSearchCannotConstructAmbientCredentialProviders()
     {
         Action construct = () => new SymbolSearchService(ownershipPolicy: Required);

@@ -288,6 +288,12 @@ public sealed record StrategyBuilderSweepResponse(
 /// <param name="StepDays">Calendar days between windows; 0 means the test length.</param>
 /// <param name="AnchoredTraining">When true, every training period starts at the window's start.</param>
 /// <param name="Objective">What training selects on and testing reports.</param>
+/// <param name="WarmupDays">
+/// Calendar days of earlier history replayed to the rules before every training and test period,
+/// so rolling series can signal from the first day. Null uses <paramref name="TrainingDays"/>;
+/// 0 starts every period cold.
+/// </param>
+/// <param name="EmbargoDays">Calendar days left unused between each training period and its test period.</param>
 public sealed record StrategyBuilderWalkForwardRequest(
     StrategyBuilderBacktestRequest? Backtest,
     IReadOnlyList<StrategyBuilderParameterRange>? Parameters,
@@ -295,7 +301,13 @@ public sealed record StrategyBuilderWalkForwardRequest(
     int TestDays,
     int StepDays = 0,
     bool AnchoredTraining = false,
-    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution);
+    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution,
+    int? WarmupDays = null,
+    int EmbargoDays = 0)
+{
+    /// <summary>The warm-up actually applied: <see cref="WarmupDays"/>, or <see cref="TrainingDays"/>.</summary>
+    public int EffectiveWarmupDays => WarmupDays ?? TrainingDays;
+}
 
 /// <summary>One train-then-test step.</summary>
 /// <param name="Index">Position in the walk.</param>

@@ -28,6 +28,11 @@ internal sealed class LiveRunMetricsTracker
     private DrawdownAccumulator _drawdown;
     private ReturnMoments _dailyReturns;
     private decimal _totalCommissions;
+    // Running totals, so an observation at each day close does not re-read every fill of the run.
+    private decimal _tradedNotional;
+    private decimal _fillPrincipal;
+    private decimal _signedCommissions;
+    private int _fillsWithReportedCommission;
 
     public LiveRunMetricsTracker(decimal initialEquity, DateTimeOffset startedAt)
     {
@@ -39,6 +44,9 @@ internal sealed class LiveRunMetricsTracker
 
     public long EventsProcessed { get; set; }
 
+    /// <summary>When the session these figures belong to began.</summary>
+    public DateTimeOffset StartedAt => _startedAt;
+
     public void RecordFill(
         FillEvent fill,
         DateTimeOffset timestamp,
@@ -46,6 +54,15 @@ internal sealed class LiveRunMetricsTracker
         decimal contractMultiplier = 1m)
     {
         _fills.Add(fill);
+        _tradedNotional += Math.Abs((decimal)fill.FilledQuantity) * fill.FillPrice;
+        // Signed, as the comparison with research sums it, so a rebate reduces cost.
+        _signedCommissions += fill.Commission;
+        if (fill.ObservedCosts is { } costs)
+        {
+            _fillPrincipal += costs.Principal;
+            if (costs.CommissionReported)
+                _fillsWithReportedCommission++;
+        }
 
         // A face-value fill routes its quantity as face value and quotes its price as a
         // percentage of par (fixed income), so the booked cash movement scales the price to a
@@ -155,13 +172,33 @@ internal sealed class LiveRunMetricsTracker
         _previousEquity = equity;
     }
 
+    /// <summary>
+    /// What the session has recorded so far, for a running run's observation. Drawdown is measured
+    /// between day closes, as in the final result.
+    /// </summary>
+    public LiveRunProgress ReadProgress()
+    {
+        var drawdown = _drawdown.Current;
+        return new LiveRunProgress(
+            _initialEquity,
+            _startedAt,
+            drawdown.Amount,
+            drawdown.Fraction,
+            _fills.Count,
+            _tradedNotional,
+            _fillPrincipal,
+            _signedCommissions,
+            _fillsWithReportedCommission);
+    }
+
     public BacktestResult Build(
         string engineId,
         IReadOnlySet<string> universe,
         decimal finalEquity,
         IReadOnlyLedger ledger,
         DateTimeOffset endedAt,
-        decimal? runAttributedMarginInterest = null)
+        decimal? runAttributedMarginInterest = null,
+        IReadOnlyList<string>? ledgerCoverageWarnings = null)
     {
         var netPnl = finalEquity - _initialEquity;
         // A context ledger, even when populated, does not prove that account-level charges
@@ -230,7 +267,8 @@ internal sealed class LiveRunMetricsTracker
                     .. (_hasNativeAccountObservation
                         ? new[] { LiveRunCoverage.AccountObservationWarning }
                         : Array.Empty<string>()),
-                    .. (runAttributedMarginInterest.HasValue ? Array.Empty<string>() : new[] { FinancingUnavailableWarning })
+                    .. (runAttributedMarginInterest.HasValue ? Array.Empty<string>() : new[] { FinancingUnavailableWarning }),
+                    .. ledgerCoverageWarnings ?? []
                 ])
             {
                 FinancingCoverageStatus = runAttributedMarginInterest.HasValue
@@ -240,20 +278,22 @@ internal sealed class LiveRunMetricsTracker
     }
     private static decimal ComputeAnnualizedReturn(decimal totalReturn, TimeSpan elapsed)
     {
-        // A loss of 100% or more has no real annualised root; report it as a total loss.
-        if (totalReturn <= -1m)
-            return -1m;
         // The return is earned from the session start (initial equity) to its end, so annualise
         // over that interval. Snapshot dates would miss the first day: sessions record no
         // start-of-run snapshot, so the first end-of-day snapshot already includes a day's return.
         var years = Math.Max(elapsed.TotalDays / 365.0, 1.0 / 365.0);
-        var annualized = Math.Pow(1.0 + (double)totalReturn, 1.0 / years) - 1.0;
-        // Compounding a short run's gain over a year overflows decimal (900% in three days is
-        // ~1e116), which threw from Build. Cap the figure; it is reported, not traded on.
-        return double.IsFinite(annualized) && annualized < MaxAnnualizedReturn
-            ? (decimal)annualized
-            : (decimal)MaxAnnualizedReturn;
+        return PerformanceStatistics.AnnualizedReturn(totalReturn, years);
     }
-
-    private const double MaxAnnualizedReturn = 1e12;
 }
+
+/// <summary>A session's totals so far.</summary>
+internal readonly record struct LiveRunProgress(
+    decimal StartingCapital,
+    DateTimeOffset StartedAt,
+    decimal MaxDrawdown,
+    decimal MaxDrawdownFraction,
+    int FillCount,
+    decimal TradedNotional,
+    decimal FillPrincipal,
+    decimal Commissions,
+    int FillsWithReportedCommission);

@@ -38,15 +38,8 @@ import {
   type WorkspaceSyncRemote,
   type WorkspaceSyncStatus
 } from "@/lib/workspace-sync";
-import { getHostIdentity, getPersonalWorkspace, savePersonalWorkspaceItem } from "@/lib/api/operator-workstation.api";
+import { apiWorkspaceSyncRemote } from "@/lib/workspace-sync-remote";
 import type { AppShellOperatingScopeInput } from "@/app-shell.operating-scope";
-
-/** Saved layouts sync with the signed-in operator's host through the personal workspace API. */
-export const apiWorkspaceSyncRemote: WorkspaceSyncRemote = {
-  getHostIdentity: () => getHostIdentity(),
-  list: (since) => getPersonalWorkspace(since),
-  put: (itemId, change) => savePersonalWorkspaceItem(itemId, change)
-};
 
 export interface LayoutSwitcherProps {
   showLabel?: boolean;

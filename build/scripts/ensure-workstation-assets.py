@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Prepare missing workstation assets before a standalone .NET CI lane."""
+"""Prepare missing workstation assets before a standalone .NET CI lane.
+
+This only produces the bundle that .NET embeds. It does not type-check the dashboard or run its
+governance scan: Vite's output does not depend on either, and `npm run build` in the verify-browser
+lane, which runs for every change and which quality-gate requires, does both.
+"""
 from __future__ import annotations
 
 import argparse
@@ -21,7 +26,7 @@ def ensure(root: Path, runner=subprocess.run) -> int:
             [npm, "--prefix", dashboard, "ci", "--include=optional"],
             [sys.executable, "build/scripts/generate-ui-api-routes-ts.py"],
             [sys.executable, "build/scripts/generate-workspace-catalog-ts.py"],
-            [npm, "--prefix", dashboard, "run", "build"],
+            [npm, "--prefix", dashboard, "run", "build:bundle"],
         )
         for command in commands:
             code = runner(command, cwd=root, check=False).returncode

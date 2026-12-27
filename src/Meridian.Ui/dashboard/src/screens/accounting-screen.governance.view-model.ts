@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAccountingChartEditor } from "./use-accounting-chart-editor";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import {
   activateAccountingConfiguration,
@@ -174,17 +175,6 @@ interface AccountingExternalGlMappingProfileDraft {
   certified: boolean;
 }
 
-interface AccountingChartAccountDraft {
-  nodeId: string;
-  path: string;
-  accountName: string;
-  accountType: string;
-  accountCode: string;
-  parentPath: string;
-  financialAccountId: string;
-  evidenceText: string;
-}
-
 const defaultAccountingConfigurationServices: AccountingConfigurationServices = {
   getConfiguration: () => getAccountingConfiguration(),
   assessProductionReadiness: (request) => assessAccountingProductionReadiness(request),
@@ -198,7 +188,7 @@ const defaultAccountingConfigurationServices: AccountingConfigurationServices = 
   upsertTenantAdministrationProfile: (request) => upsertAccountingTenantAdministrationProfile(request),
   createLedgerBook: (request) => createLedgerBook(request),
   previewTemplate: (request) => previewAccountingConfigurationTemplate(request),
-  upsertChartNode: (request) => upsertAccountingConfigurationChartNode(request),
+  upsertChartNode: (request, options) => upsertAccountingConfigurationChartNode(request, options),
   dryRunRule: (request) => dryRunAccountingConfigurationPostingRule(request),
   buildJournalCandidate: (request) => buildAccountingPostingRuleJournalCandidate(request),
   runRuleTests: (request) => executeAccountingConfigurationPostingRuleTests(request),
@@ -217,7 +207,6 @@ type GovernanceBusyKey =
   | "preview"
   | "dryRun"
   | "createLedgerBook"
-  | "chartAccountSave"
   | "journalCandidate"
   | "applyEventPredicate"
   | "applyThreshold"
@@ -252,9 +241,23 @@ function useGovernanceBusyMap(): [
 
 export function useAccountingConfigurationViewModel(
   services: AccountingConfigurationServices = defaultAccountingConfigurationServices,
-  active = true
+  active = true,
+  sessionKey = ""
 ): AccountingConfigurationViewModel {
-  const [workspace, setWorkspace] = useState<AccountingConfigurationWorkspace | null>(null);
+  const owner = useMemo(() => ({ active, services, sessionKey }), [active, services, sessionKey]);
+  const generation = useRef({ revision: 0 });
+  const committedOwner = useRef(owner);
+  useLayoutEffect(() => {
+    committedOwner.current = owner;
+    const pending = generation.current;
+    return () => { pending.revision += 1; };
+  }, [owner]);
+  const [loaded, setLoaded] = useState<{ owner: object; workspace: AccountingConfigurationWorkspace } | null>(null);
+  const workspace = loaded?.owner === owner ? loaded.workspace : null;
+  const setWorkspace = useCallback((next: AccountingConfigurationWorkspace | null) => {
+    if (owner !== committedOwner.current) return;
+    setLoaded(next ? { owner, workspace: next } : null);
+  }, [owner]);
   // Keyed busy-map: one source of truth for the ~23 per-operation "in flight" flags
   // that were previously separate useState(false) hooks. Each operation still reads
   // `<op>Busy` and calls `set<Op>Busy(...)` exactly as before via the aliases below;
@@ -281,8 +284,6 @@ export function useAccountingConfigurationViewModel(
   const [lastDryRunComponents, setLastDryRunComponents] = useState<PostingRuleJournalCandidateRequest["economicComponents"]>(null);
   const createLedgerBookBusy = governanceBusy["createLedgerBook"] === true;
   const setCreateLedgerBookBusy = (value: boolean) => setGovernanceBusy("createLedgerBook", value);
-  const chartAccountSaveBusy = governanceBusy["chartAccountSave"] === true;
-  const setChartAccountSaveBusy = (value: boolean) => setGovernanceBusy("chartAccountSave", value);
   const journalCandidateBusy = governanceBusy["journalCandidate"] === true;
   const setJournalCandidateBusy = (value: boolean) => setGovernanceBusy("journalCandidate", value);
   const applyEventPredicateBusy = governanceBusy["applyEventPredicate"] === true;
@@ -345,9 +346,6 @@ export function useAccountingConfigurationViewModel(
   const [dryRunError, setDryRunError] = useState<ApiErrorDisplay | null>(null);
   const [createLedgerBookError, setCreateLedgerBookError] = useState<ApiErrorDisplay | null>(null);
   const [createdLedgerBookName, setCreatedLedgerBookName] = useState<string | null>(null);
-  const [chartAccountDraft, setChartAccountDraft] = useState<AccountingChartAccountDraft>(() => buildDefaultAccountingChartAccountDraft());
-  const [chartAccountSaveError, setChartAccountSaveError] = useState<ApiErrorDisplay | null>(null);
-  const [chartAccountSaveMessage, setChartAccountSaveMessage] = useState<string | null>(null);
   const [journalCandidatePreview, setJournalCandidatePreview] = useState<PostingRuleJournalCandidateResult | null>(null);
   const [journalCandidateError, setJournalCandidateError] = useState<ApiErrorDisplay | null>(null);
   const [applyEventPredicateError, setApplyEventPredicateError] = useState<ApiErrorDisplay | null>(null);
@@ -378,6 +376,8 @@ export function useAccountingConfigurationViewModel(
   const [activateError, setActivateError] = useState<ApiErrorDisplay | null>(null);
 
   const refresh = useCallback(async () => {
+    const request = ++generation.current.revision;
+    const current = () => request === generation.current.revision;
     setLoading(true);
     setError(null);
     setProductionReadinessLoading(true);
@@ -391,6 +391,7 @@ export function useAccountingConfigurationViewModel(
     setExternalGlMappingProfileSaveError(null);
     try {
       const next = await services.getConfiguration();
+      if (!current()) return;
       if (!next) {
         throw new Error("Accounting configuration response was empty.");
       }
@@ -410,6 +411,7 @@ export function useAccountingConfigurationViewModel(
             : null
         };
         const readiness = await services.assessProductionReadiness(readinessRequest);
+        if (!current()) return;
         if (!readiness) {
           throw new Error("Accounting production readiness response was empty.");
         }
@@ -419,9 +421,11 @@ export function useAccountingConfigurationViewModel(
             fundProfileId: next.fundProfileId,
             ledgerBookId: next.ledgerBookId ?? null
           });
+          if (!current()) return;
           setExternalGlMappingProfiles(profiles);
           setExternalGlMappingProfileDraft(buildAccountingExternalGlMappingProfileDraft(next, profiles[0] ?? null));
         } catch (mappingErr) {
+          if (!current()) return;
           setExternalGlMappingProfiles([]);
           setExternalGlMappingProfileDraft(buildAccountingExternalGlMappingProfileDraft(next, null));
           setExternalGlMappingProfileError(describeApiError(mappingErr, "Retained external GL mapping profiles are unavailable."));
@@ -433,9 +437,11 @@ export function useAccountingConfigurationViewModel(
             fundProfileId: readiness.fundProfileId,
             ledgerBookId: readiness.ledgerBookId ?? next.ledgerBookId ?? null
           });
+          if (!current()) return;
           setProductionCertificationProfile(profile);
           setProductionCertificationDraft(buildAccountingProductionCertificationProfileDraft(profile));
         } catch (profileErr) {
+          if (!current()) return;
           const fallbackProfile = buildAccountingProductionCertificationProfileFromReadiness(readiness);
           setProductionCertificationProfile(fallbackProfile);
           setProductionCertificationDraft(fallbackProfile ? buildAccountingProductionCertificationProfileDraft(fallbackProfile) : null);
@@ -446,9 +452,11 @@ export function useAccountingConfigurationViewModel(
             tenantId: readiness.tenantAdministration?.tenantId ?? null,
             companyId: readiness.tenantAdministration?.companyId ?? null
           });
+          if (!current()) return;
           setTenantAdministrationProfile(profile);
           setTenantAdministrationDraft(buildAccountingTenantAdministrationProfileDraft(profile));
         } catch (profileErr) {
+          if (!current()) return;
           const fallbackProfile = buildAccountingTenantAdministrationProfileFromReadiness(readiness);
           setTenantAdministrationProfile(fallbackProfile);
           setTenantAdministrationDraft(fallbackProfile ? buildAccountingTenantAdministrationProfileDraft(fallbackProfile) : null);
@@ -459,8 +467,10 @@ export function useAccountingConfigurationViewModel(
             fundProfileId: next.fundProfileId,
             ledgerBookId: next.ledgerBookId ?? null
           });
+          if (!current()) return;
           setMigrationRunArtifacts(artifactList.artifacts ?? readiness.migrationRunArtifacts ?? []);
         } catch {
+          if (!current()) return;
           setMigrationRunArtifacts(readiness.migrationRunArtifacts ?? []);
         }
         try {
@@ -468,11 +478,14 @@ export function useAccountingConfigurationViewModel(
             fundProfileId: next.fundProfileId,
             ledgerBookId: next.ledgerBookId ?? null
           });
+          if (!current()) return;
           setMigrationWorkerPlans(workerPlanList.plans ?? []);
         } catch {
+          if (!current()) return;
           setMigrationWorkerPlans([]);
         }
       } catch (readinessErr) {
+        if (!current()) return;
         setProductionReadiness(null);
         setProductionCertificationProfile(null);
         setProductionCertificationDraft(null);
@@ -482,7 +495,7 @@ export function useAccountingConfigurationViewModel(
         setExternalGlMappingProfileDraft(null);
         setProductionReadinessError(describeApiError(readinessErr, "Accounting production readiness is unavailable."));
       } finally {
-        setProductionReadinessLoading(false);
+        if (current()) setProductionReadinessLoading(false);
       }
       setSelectedRuleId((current) => {
         if (current && next.postingRules.some((rule) => rule.ruleId === current && !rule.isArchived)) {
@@ -492,6 +505,8 @@ export function useAccountingConfigurationViewModel(
         return next.postingRules.find((rule) => !rule.isArchived)?.ruleId ?? null;
       });
     } catch (err) {
+      if (!current()) return;
+      setWorkspace(null);
       setError(describeApiError(err, "Accounting configuration is unavailable."));
       setProductionReadiness(null);
       setMigrationRunArtifacts([]);
@@ -502,11 +517,11 @@ export function useAccountingConfigurationViewModel(
       setProductionCertificationDraft(null);
       setTenantAdministrationProfile(null);
       setTenantAdministrationDraft(null);
-      setProductionReadinessLoading(false);
+      if (current()) setProductionReadinessLoading(false);
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, [services]);
+  }, [services, setWorkspace]);
 
   useEffect(() => {
     if (!active) {
@@ -514,7 +529,7 @@ export function useAccountingConfigurationViewModel(
     }
 
     void refresh();
-  }, [active, refresh]);
+  }, [active, refresh, sessionKey]);
 
   const updateProductionCertificationControl = useCallback((controlId: string, checked: boolean) => {
     setProductionCertificationDraft((current) => {
@@ -1101,72 +1116,21 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setCreateLedgerBookBusy(false);
     }
-  }, [createLedgerBookBusy, services, workspace]);
+  }, [createLedgerBookBusy, services, setWorkspace, workspace]);
 
-  const updateChartAccountDraft = useCallback((patch: Partial<AccountingChartAccountDraft>) => {
-    setChartAccountDraft((current) => ({ ...current, ...patch }));
-    setChartAccountSaveError(null);
-    setChartAccountSaveMessage(null);
-  }, []);
+  const onChartSaved = useCallback((refreshed: AccountingConfigurationWorkspace) => {
+    setWorkspace(refreshed);
+    setSelectedRuleId((current) => {
+      if (current && refreshed.postingRules.some((rule) => rule.ruleId === current && !rule.isArchived)) {
+        return current;
+      }
 
-  const saveChartAccount = useCallback(async () => {
-    if (!workspace || chartAccountSaveBusy) {
-      return;
-    }
-
-    const nodeId = chartAccountDraft.nodeId.trim();
-    const path = chartAccountDraft.path.trim();
-    const accountName = chartAccountDraft.accountName.trim();
-    const accountType = chartAccountDraft.accountType.trim();
-    const retainedCode = workspace.chartOfAccounts.find(node => node.nodeId.toLowerCase() === nodeId.toLowerCase())?.accountCode;
-    const accountCode = retainedCode ?? chartAccountDraft.accountCode.trim();
-    if (!nodeId || !path || !accountName || !accountType) {
-      setChartAccountSaveError({
-        summary: "Chart account is missing required fields.",
-        details: ["Node id, path, account name, and account type are required before saving."]
-      });
-      setChartAccountSaveMessage(null);
-      return;
-    }
-
-    setChartAccountSaveBusy(true);
-    setChartAccountSaveError(null);
-    setChartAccountSaveMessage(null);
-    try {
-      const evidenceLinks = parseNonEmptyLines(chartAccountDraft.evidenceText);
-      const refreshed = await services.upsertChartNode({
-        fundProfileId: workspace.fundProfileId,
-        ledgerBookId: workspace.ledgerBookId ?? null,
-        actor: "browser-accounting-operator",
-        correlationId: `browser-chart-account-upsert-${nodeId}-${Date.now()}`,
-        evidenceLinks: evidenceLinks.length > 0 ? evidenceLinks : null,
-        node: {
-          nodeId,
-          path,
-          accountName,
-          accountType,
-          ...(accountCode ? { accountCode } : {}),
-          parentPath: chartAccountDraft.parentPath.trim() || null,
-          financialAccountId: chartAccountDraft.financialAccountId.trim() || null,
-          isArchived: false
-        }
-      });
-      setWorkspace(refreshed);
-      setChartAccountSaveMessage(`Saved chart account ${path}.`);
-      setChartAccountDraft(buildNextAccountingChartAccountDraft(refreshed));
-      setSelectedRuleId((current) => {
-        if (current && refreshed.postingRules.some((rule) => rule.ruleId === current && !rule.isArchived)) {
-          return current;
-        }
-
-        return refreshed.postingRules.find((rule) => !rule.isArchived)?.ruleId ?? null;
-      });
-    } catch (err) {
-      setChartAccountSaveError(describeApiError(err, "Chart account setup could not be saved."));
-    } finally {
-      setChartAccountSaveBusy(false);
-    }
-  }, [chartAccountDraft, chartAccountSaveBusy, services, workspace]);
+      return refreshed.postingRules.find((rule) => !rule.isArchived)?.ruleId ?? null;
+    });
+  }, [setWorkspace]);
+  const chartAccountEditor = useAccountingChartEditor(
+    active ? workspace : null, loading, services.upsertChartNode, onChartSaved, sessionKey
+  );
 
   const runRuleTests = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1328,7 +1292,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setSaveRuleTestBusy(false);
     }
-  }, [dryRunPreview, saveRuleTestBusy, services, workspace]);
+  }, [dryRunPreview, saveRuleTestBusy, services, setWorkspace, workspace]);
 
   const applyDryRunEventPredicate = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1399,7 +1363,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setApplyEventPredicateBusy(false);
     }
-  }, [applyEventPredicateBusy, dryRunPreview, selectedRuleId, services, workspace]);
+  }, [applyEventPredicateBusy, dryRunPreview, selectedRuleId, services, setWorkspace, workspace]);
 
   const applyDryRunAmountThreshold = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1468,7 +1432,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setApplyThresholdBusy(false);
     }
-  }, [applyThresholdBusy, dryRunPreview, selectedRuleId, services, workspace]);
+  }, [applyThresholdBusy, dryRunPreview, selectedRuleId, services, setWorkspace, workspace]);
 
   const applyDryRunEffectiveStart = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1524,7 +1488,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setApplyEffectiveStartBusy(false);
     }
-  }, [applyEffectiveStartBusy, dryRunPreview, selectedRuleId, services, workspace]);
+  }, [applyEffectiveStartBusy, dryRunPreview, selectedRuleId, services, setWorkspace, workspace]);
 
   const applyDryRunScope = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1580,7 +1544,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setApplyScopeBusy(false);
     }
-  }, [applyScopeBusy, dryRunPreview, selectedRuleId, services, workspace]);
+  }, [applyScopeBusy, dryRunPreview, selectedRuleId, services, setWorkspace, workspace]);
 
   const captureDryRunGeneratedPostings = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1635,7 +1599,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setCapturePostingsBusy(false);
     }
-  }, [capturePostingsBusy, dryRunPreview, selectedRuleId, services, workspace]);
+  }, [capturePostingsBusy, dryRunPreview, selectedRuleId, services, setWorkspace, workspace]);
 
   const applyDryRunFormulaAmount = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1699,7 +1663,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setApplyFormulaBusy(false);
     }
-  }, [applyFormulaBusy, dryRunPreview, selectedRuleId, services, workspace]);
+  }, [applyFormulaBusy, dryRunPreview, selectedRuleId, services, setWorkspace, workspace]);
 
   const applyDryRunAllocationTargets = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1753,7 +1717,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setApplyAllocationBusy(false);
     }
-  }, [applyAllocationBusy, dryRunPreview, selectedRuleId, services, workspace]);
+  }, [applyAllocationBusy, dryRunPreview, selectedRuleId, services, setWorkspace, workspace]);
 
   const raiseSelectedRulePriority = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1802,7 +1766,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setRaisePriorityBusy(false);
     }
-  }, [raisePriorityBusy, selectedRuleId, services, workspace]);
+  }, [raisePriorityBusy, selectedRuleId, services, setWorkspace, workspace]);
 
   const duplicateSelectedRule = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1869,7 +1833,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setDuplicateRuleBusy(false);
     }
-  }, [duplicateRuleBusy, selectedRuleId, services, workspace]);
+  }, [duplicateRuleBusy, selectedRuleId, services, setWorkspace, workspace]);
 
   const archiveSelectedRule = useCallback(async () => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1926,7 +1890,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setArchiveRuleBusy(false);
     }
-  }, [archiveRuleBusy, selectedRuleId, services, workspace]);
+  }, [archiveRuleBusy, selectedRuleId, services, setWorkspace, workspace]);
 
   const approveRulePromotion = useCallback(async (notes: string): Promise<boolean> => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
@@ -1978,7 +1942,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setApproveRulePromotionBusy(false);
     }
-  }, [approveRulePromotionBusy, selectedRuleId, services, workspace]);
+  }, [approveRulePromotionBusy, selectedRuleId, services, setWorkspace, workspace]);
 
   const activate = useCallback(async () => {
     if (activateBusy) {
@@ -2017,7 +1981,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setActivateBusy(false);
     }
-  }, [activateBusy, productionReadiness, productionReadinessError, productionReadinessLoading, ruleTestSuite, services, workspace]);
+  }, [activateBusy, productionReadiness, productionReadinessError, productionReadinessLoading, ruleTestSuite, services, setWorkspace, workspace]);
 
   return useMemo(() => {
     const issueCount = workspace?.validationIssues.length ?? 0;
@@ -2052,21 +2016,6 @@ export function useAccountingConfigurationViewModel(
         : !workspace.ledgerBookSetupCandidate
           ? "No server-provided ledger-book setup candidate is available for this configuration scope."
           : null;
-    const retainedChartAccountCode = workspace?.chartOfAccounts.find(node =>
-      node.nodeId.toLowerCase() === chartAccountDraft.nodeId.trim().toLowerCase())?.accountCode;
-    const chartAccountSaveDisabledReason = loading
-      ? "Accounting configuration is still loading."
-      : !workspace
-        ? "Load accounting configuration before saving a chart account."
-        : !chartAccountDraft.nodeId.trim()
-          ? "Node id is required."
-          : !chartAccountDraft.path.trim()
-            ? "Account path is required."
-            : !chartAccountDraft.accountName.trim()
-              ? "Account name is required."
-              : !chartAccountDraft.accountType.trim()
-                ? "Account type is required."
-                : null;
     const applyThresholdDisabledReason = loading
       ? "Accounting configuration is still loading."
       : !workspace
@@ -2376,7 +2325,7 @@ export function useAccountingConfigurationViewModel(
       saveExternalGlMappingProfile
     );
     const pendingDraftEditorCount = [
-      chartAccountSaveDisabledReason === null && !chartAccountSaveBusy,
+      chartAccountEditor.canSave,
       productionCertificationProfileView.canSave,
       tenantAdministrationProfileView.canSave,
       externalGlMappingProfileView.canSave
@@ -2506,6 +2455,7 @@ export function useAccountingConfigurationViewModel(
       : null;
 
     return {
+      scope: workspace && { fundProfileId: workspace.fundProfileId, ledgerBookId: workspace.ledgerBookId ?? null, updatedAtUtc: workspace.updatedAtUtc },
       title: "Configure accounting",
       description: "Set up books, chart accounts, journal templates, posting rules, validation, and audit evidence before accounting actions are activated.",
       statusLabel: workspace ? `Current saved version: ${workspace.status}` : "Current saved version not loaded",
@@ -2518,24 +2468,7 @@ export function useAccountingConfigurationViewModel(
       ledgerBookRows,
       ledgerBookSummaryLabel,
       ledgerBookEmptyText,
-      chartAccountEditor: {
-        nodeIdValue: chartAccountDraft.nodeId,
-        pathValue: chartAccountDraft.path,
-        accountNameValue: chartAccountDraft.accountName,
-        accountTypeValue: chartAccountDraft.accountType,
-        accountCodeValue: retainedChartAccountCode ?? chartAccountDraft.accountCode,
-        accountCodeReadOnly: Boolean(retainedChartAccountCode),
-        parentPathValue: chartAccountDraft.parentPath,
-        financialAccountIdValue: chartAccountDraft.financialAccountId,
-        evidenceValue: chartAccountDraft.evidenceText,
-        saveButtonLabel: chartAccountSaveBusy ? "Saving chart account" : "Save chart account",
-        saveDisabledReason: chartAccountSaveDisabledReason,
-        statusText: chartAccountSaveError?.summary ?? chartAccountSaveMessage,
-        saveBusy: chartAccountSaveBusy,
-        canSave: chartAccountSaveDisabledReason === null && !chartAccountSaveBusy,
-        updateDraft: updateChartAccountDraft,
-        save: saveChartAccount
-      },
+      chartAccountEditor,
       productionReadiness: productionReadinessView,
       productionCertificationProfile: productionCertificationProfileView,
       tenantAdministrationProfile: tenantAdministrationProfileView,
@@ -2726,10 +2659,7 @@ export function useAccountingConfigurationViewModel(
     approveRulePromotionError,
     approvedRulePromotionId,
     buildJournalCandidate,
-    chartAccountDraft,
-    chartAccountSaveBusy,
-    chartAccountSaveError,
-    chartAccountSaveMessage,
+    chartAccountEditor,
     dryRunBusy,
     dryRunComponentValues,
     dryRunError,
@@ -2795,9 +2725,7 @@ export function useAccountingConfigurationViewModel(
     updateTenantAdministrationControl,
     updateDimensionMappingSetup,
     updateTenantAdministrationEvidence,
-    updateChartAccountDraft,
     updateExternalGlMappingProfileDraft,
-    saveChartAccount,
     workspace
   ]);
 }
@@ -2856,40 +2784,6 @@ function resolveAccountingConfigurationActivationDisabledReason(
   }
 
   return null;
-}
-
-function buildDefaultAccountingChartAccountDraft(): AccountingChartAccountDraft {
-  return {
-    nodeId: "assets-cash-operating",
-    path: "Assets:Cash:Operating",
-    accountName: "Operating Cash",
-    accountType: "Asset",
-    accountCode: "",
-    parentPath: "Assets:Cash",
-    financialAccountId: "",
-    evidenceText: "browser://accounting/configure/chart-account/setup"
-  };
-}
-
-function buildNextAccountingChartAccountDraft(workspace: AccountingConfigurationWorkspace): AccountingChartAccountDraft {
-  const nextIndex = workspace.chartOfAccounts.filter((node) => !node.isArchived).length + 1;
-  return {
-    nodeId: `chart-account-${nextIndex}`,
-    path: `Assets:Configured Account ${nextIndex}`,
-    accountName: `Configured Account ${nextIndex}`,
-    accountType: "Asset",
-    accountCode: "",
-    parentPath: "Assets",
-    financialAccountId: "",
-    evidenceText: `browser://accounting/configure/chart-account/${nextIndex}`
-  };
-}
-
-function parseNonEmptyLines(value: string): string[] {
-  return value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
 }
 
 function cloneLedgerDimensionSet(dimensions: PostingRule["scope"]): PostingRule["scope"] {
@@ -4541,6 +4435,7 @@ function buildAccountingRulesStudioJournalCandidateViewModel(
   return {
     title: "Journal draft candidate",
     resolvedAccountRows: (result.resolvedAccounts ?? []).map(formatBoundPostingAccount),
+    ruleEvidence: result.ruleEvidence ?? null,
     selectedRuleLabel: result.selectedRuleId
       ? `Selected rule ${result.selectedRuleId}${result.selectedRuleVersion ? ` version ${result.selectedRuleVersion}` : ""}`
       : "No selected posting rule",

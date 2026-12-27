@@ -42,6 +42,7 @@ public static partial class ContractualCashFlowEngine
         var timeline = periods.SelectMany(p => new[] { p.AccrualStart, p.AccrualEnd, p.PaymentDate })
             .Concat(principal.Keys).Concat(advances.Keys).Concat(notionals.Keys).Concat((stream.RateSteps ?? []).Select(s => s.EffectiveDate))
             .Concat((stream.Resets ?? []).Select(s => s.ResetDate)).Concat((stream.SpreadSteps ?? []).Select(s => s.EffectiveDate))
+            .Concat((stream.BoundSteps ?? []).Select(s => s.EffectiveDate))
             .Concat(selected.Select(s => s.ExerciseDate))
             .Concat(assumptions.Where(p => p.Method == CashFlowPrepaymentMethod.Amount).Select(p => p.StartDate))
             .Concat(stream.OpeningBalanceDate is { } balanceDate ? new[] { balanceDate } : [])
@@ -259,27 +260,34 @@ public static partial class ContractualCashFlowEngine
                     ?? throw Refuse("ForwardCurveMissing", "Future resets require an identified pinned forward curve.");
                 rate = CurveValue(curve, resetDate, false) + ScenarioShift(request.RateScenario);
             }
-            rate = BoundReference(stream, rate) + SpreadBpsOn(stream, date) / 10000m;
+            rate = BoundReference(stream, rate, date) + SpreadBpsOn(stream, date) / 10000m;
         }
         else
             rate = (stream.RateSteps ?? []).Where(r => r.EffectiveDate <= date).OrderBy(r => r.EffectiveDate).LastOrDefault()?.Rate
             ?? stream.FixedRate ?? throw Refuse("CouponRateMissing", "Fixed coupon rate is missing; zero is not a substitute.");
-        if (stream.Floor is { } floor)
+        var bounds = BoundsOn(stream, date);
+        if (bounds.Floor is { } floor)
             rate = decimal.Max(floor, rate);
-        if (stream.Cap is { } cap)
+        if (bounds.Cap is { } cap)
             rate = decimal.Min(cap, rate);
         return rate;
     }
 
     /// <summary>Applies the reference-rate floor, then cap, to the reference rate alone (before spread).</summary>
-    internal static decimal BoundReference(ContractualCashFlowStream stream, decimal reference)
+    internal static decimal BoundReference(ContractualCashFlowStream stream, decimal reference, DateOnly date)
     {
-        if (stream.ReferenceFloor is { } floor)
+        var bounds = BoundsOn(stream, date);
+        if (bounds.ReferenceFloor is { } floor)
             reference = decimal.Max(floor, reference);
-        if (stream.ReferenceCap is { } cap)
+        if (bounds.ReferenceCap is { } cap)
             reference = decimal.Min(cap, reference);
         return reference;
     }
+
+    /// <summary>The floors and caps in force on <paramref name="date"/>: the latest step dated on or before it, else the stream's own.</summary>
+    internal static ContractualBoundStep BoundsOn(ContractualCashFlowStream stream, DateOnly date)
+        => (stream.BoundSteps ?? []).Where(s => s.EffectiveDate <= date).OrderBy(s => s.EffectiveDate).LastOrDefault()
+            ?? new(DateOnly.MinValue, stream.Floor, stream.Cap, stream.ReferenceFloor, stream.ReferenceCap);
 
     /// <summary>The spread in basis points effective on <paramref name="date"/>: the latest step dated on or before it, else the base spread.</summary>
     internal static decimal SpreadBpsOn(ContractualCashFlowStream stream, DateOnly date)

@@ -53,7 +53,7 @@ public static partial class WorkstationEndpoints
             if (context.RequestServices.GetService<StrategyDefinitionStore>() is not { } store)
                 return StrategyBuilderUnavailable(jsonOptions);
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return Results.Json(
                 await store.ListAsync(scope.TenantId!, scope.CompanyId!, context.RequestAborted).ConfigureAwait(false),
                 StrategyBuilderJsonContext.Default.IReadOnlyListStrategyBuilderDefinitionSummary);
@@ -68,7 +68,7 @@ public static partial class WorkstationEndpoints
             if (context.RequestServices.GetService<StrategyDefinitionStore>() is not { } store)
                 return StrategyBuilderUnavailable(jsonOptions);
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var saved = await store.GetAsync(scope.TenantId!, scope.CompanyId!, definitionId, context.RequestAborted).ConfigureAwait(false);
             return saved is null
                 ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "The strategy definition was not found.")
@@ -94,7 +94,7 @@ public static partial class WorkstationEndpoints
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var (status, saved) = await store.SaveAsync(
                 scope.TenantId!, scope.CompanyId!, actor, request.Definition, request.DefinitionId, request.ExpectedRevision,
                 context.RequestAborted).ConfigureAwait(false);
@@ -132,7 +132,7 @@ public static partial class WorkstationEndpoints
             if (context.RequestServices.GetService<StrategyDefinitionStore>() is not { } store)
                 return StrategyBuilderUnavailable(jsonOptions);
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return await store.DeleteAsync(scope.TenantId!, scope.CompanyId!, definitionId, revision, context.RequestAborted).ConfigureAwait(false) switch
             {
                 null => StrategyBuilderProblem(StatusCodes.Status404NotFound, "The strategy definition was not found."),
@@ -258,11 +258,28 @@ public static partial class WorkstationEndpoints
         .Produces(400)
         .Produces(501);
 
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderBarVersions), async (
+            string symbols, DateOnly from, DateOnly to, DateTimeOffset? receivedThrough, HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyBuilderBarVersionService>() is not { } service)
+                return StrategyBuilderUnavailable(jsonOptions);
+            var names = symbols.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (StrategyBuilderBarVersionService.Problem(names, from, to) is { } problem)
+                return StrategyBuilderProblem(StatusCodes.Status400BadRequest, problem);
+            return Results.Json(
+                await service.ListAsync(names, from, to, receivedThrough, context.RequestAborted).ConfigureAwait(false),
+                StrategyBuilderJsonContext.Default.StrategyBuilderBarVersionsResponse);
+        })
+        .WithName("GetStrategyBuilderBarVersions").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<StrategyBuilderBarVersionsResponse>(200)
+        .Produces(400)
+        .Produces(501);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderSavedScans), async (HttpContext context) =>
         {
             if (context.RequestServices.GetService<StrategyBuilderSavedScanStore>() is not { } store)
                 return StrategyBuilderUnavailable(jsonOptions);
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return Results.Json(
                 await store.ListAsync(scope.TenantId!, scope.CompanyId!, context.RequestAborted).ConfigureAwait(false),
                 StrategyBuilderJsonContext.Default.IReadOnlyListStrategyBuilderSavedScan);
@@ -286,7 +303,7 @@ public static partial class WorkstationEndpoints
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             var saved = await store.SaveAsync(scope.TenantId!, scope.CompanyId!, actor, request.Name, request.Scan, context.RequestAborted).ConfigureAwait(false);
             return saved is null
                 ? StrategyBuilderProblem(StatusCodes.Status409Conflict, $"At most {StrategyBuilderSavedScanStore.MaxScans} scans can be kept. Delete some before saving another.")
@@ -311,7 +328,7 @@ public static partial class WorkstationEndpoints
                 return StrategyBuilderUnavailable(jsonOptions);
             }
 
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             if (await store.GetAsync(scope.TenantId!, scope.CompanyId!, scanId, ct).ConfigureAwait(false) is not { } saved)
                 return StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved scan was not found.");
 
@@ -339,7 +356,7 @@ public static partial class WorkstationEndpoints
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (context.RequestServices.GetService<StrategyBuilderSavedScanStore>() is not { } store)
                 return StrategyBuilderUnavailable(jsonOptions);
-            var scope = ResolveDesignerScope(context);
+            var scope = ResolveStrategyRunReadScope(context);
             return await store.DeleteAsync(scope.TenantId!, scope.CompanyId!, scanId, context.RequestAborted).ConfigureAwait(false)
                 ? Results.NoContent()
                 : StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved scan was not found.");
@@ -422,6 +439,7 @@ public static partial class WorkstationEndpoints
 
         MapStrategyBuilderDiscoveryEndpoints(group, jsonOptions);
         MapStrategyBuilderEvidenceEndpoints(group, jsonOptions);
+        MapResearchUsingPriceEndpoint(group);
         MapStrategyBuilderTrialEndpoints(group, jsonOptions);
     }
 

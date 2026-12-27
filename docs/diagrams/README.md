@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-05
+**Reviewed:** 2026-12-23
 
 This folder contains committed DOT, PlantUML, PNG, and SVG diagram sources and rendered assets. Source-generated WPF views and manually maintained architecture sketches have different refresh rules; a rendering is not evidence of current runtime capability. Registered Mermaid architecture sources live separately in [`docs/architecture/diagrams/`](../architecture/diagrams/) and are indexed through [`docs/source/data/diagram-index.yml`](../source/data/diagram-index.yml).
 
@@ -66,8 +66,8 @@ The index links diagram sources. Consult [Architecture](../architecture/README.m
 | **Data Quality & Monitoring** | Provider sync-run evidence, handoff history, quality scoring, SLA enforcement, outlier detection, and observability stack | [data-quality-monitoring.dot](operations/data-quality-monitoring.dot) |
 | **Backfill Workflow** | CLI/REST/scheduled backfill → CompositeProvider → rate limiting → gap detection → WAL + storage | [backfill-workflow.dot](workflows/operations/backfill-workflow.dot) |
 | **MCP Server** | Model Context Protocol server tools, resources, prompts, and Meridian backend integration | [mcp-server.dot](architecture/platform/mcp-server.dot) |
-| **Configuration Management** | appsettings.json hierarchy, environment variable overrides, IOptionsMonitor hot-reload | [configuration-management.dot](reference/configuration-management.dot) |
-| **Symbol Search & Resolution** | Search query → 5 providers → OpenFIGI canonical ID → SymbolMapper → provider-specific formats | [symbol-search-resolution.dot](reference/symbol-search-resolution.dot) |
+| **Configuration Management** | Configuration sources, resolution, storage and guardrails | [configuration-management.dot](reference/configuration-management.dot) |
+| **Symbol Search & Resolution** | Search query → configured providers → grouping and OpenFIGI identifiers (drawing shows an earlier design) | [symbol-search-resolution.dot](reference/symbol-search-resolution.dot) |
 
 ---
 
@@ -147,7 +147,7 @@ Details the archival-first storage pipeline:
 - **Tiered Storage**: Hot (SSD, 0-7d) → Warm (HDD, 7-30d) → Cold (S3/Glacier, 30d+)
 - **Export Formats**: Python/Pandas, R Statistics, QuantConnect Lean, Excel, PostgreSQL
 - **Quality Assessment**: Multi-dimensional scoring, outlier detection (4σ), A+ to F grading
-- **Security Master**: SecurityMasterEventStore (event-sourced), SnapshotStore, ProjectionCache (FIGI/ISIN/CUSIP lookups)
+- **Security Master**: `PostgresSecurityMasterEventStore` (event-sourced), snapshot store, projection cache (FIGI/ISIN/CUSIP lookups)
 - **Portable Data Packager**: ZIP (JSONL + Parquet + manifest), SQL DDL/COPY scripts, QuantConnect Lean native format
 - **Storage Catalog**: StorageCatalogService — symbol×date×type file inventory, gap identification, data lineage
 
@@ -362,20 +362,21 @@ Shows the end-to-end historical data backfill pipeline:
 Shows the Model Context Protocol server architecture:
 
 - **MCP Clients** — Claude Desktop, Claude.ai, and other MCP-compatible hosts connect via stdio JSON-RPC 2.0
-- **Tools** — `RunBackfill` (BackfillTools), `AddSymbol` / `RemoveSymbol` (SymbolTools), `ListBackfillProviders` / `GetLastBackfillResult` (ProviderTools), `QueryStoredData` (StorageTools)
-- **Resources** — `GetProviderCatalog` (provider health + capabilities), `GetStorageCatalog` (symbol×date inventory), `GetActiveConfiguration` (masked config snapshot)
-- **Prompts** — `BackfillSetup` (guided backfill workflow), `ProviderConfiguration` (API key setup instructions)
-- **Backend wiring** — DI injects BackfillCoordinator, StorageCatalogService, ProviderRegistry, IOptionsMonitor into all tool/resource classes
+- **Repository tools** — navigation, ADR, convention, known-error, provider-guidance and audit tools read the checkout. `preview_repo_edit` and `apply_repo_edit` are the only tools that change files
+- **Workstation read tools** — ledger, reconciliation, Security Master, strategy-run, paper-session, portfolio and capability tools call the running host over its HTTP API, using an operator session. They are read-only. **The drawing does not show this group yet**
+- **Resources** — ADRs, conventions, known errors, guides, repository navigation and provider templates (`mdc://…`)
+- **Prompts** — `implement_provider`, `review_code` and `write_tests`
+- **Not available** — no tool runs a backfill, changes subscriptions or configuration, posts a journal or places an order
+
+The [MCP server guide](../../src/Meridian.Mcp/README.md) lists every tool.
 
 ### Configuration Management
 
 Shows the configuration hierarchy and hot-reload mechanism:
 
-- **Sources (lowest → highest priority)**: Built-in defaults → `appsettings.sample.json` → `appsettings.json` → Environment variables → CLI args
+- **Sources (lowest → highest priority)**: Built-in defaults → `appsettings.json` → environment overlay file → environment variables → CLI args. `appsettings.sample.json` is a template and is not loaded. Some settings are read from the environment only; see [where a setting is read from](../reference/environment-variables.md#where-a-setting-is-read-from)
 - **Credentials**: Workstation-managed credentials use the encrypted store. Environment fallback is policy-controlled; see [provider credentials](../operators/provider-credentials.md) and [ADR-023](../adr/023-host-wide-provider-credential-ownership.md). Never commit secrets.
-- **Options Pattern** — `IOptionsMonitor<T>` preferred for all runtime-mutable config; `IOptions<T>` only for static settings
-- **Hot-Reload** — `--watch-config` flag enables `FileSystemWatcher` on `appsettings.json`; `IOptionsMonitor.OnChange` callbacks propagate to streaming providers, storage, pipeline, and SLA monitor
-- **Typed Options** — `DataSourceOptions`, `SymbolsOptions`, `StorageOptions`, `BackfillOptions`, `DataQualityOptions`
+- **Reload** — `--watch-config` lets a running collector pick up symbol, provider and data-quality tolerance changes from the file. Host-bound sections need a restart
 - **Diagnostics** — `--show-config` prints merged config with masked credentials; startup validation fails fast on bad config with friendly error codes
 
 ### Symbol Search & Resolution
@@ -383,11 +384,13 @@ Shows the configuration hierarchy and hot-reload mechanism:
 Shows the full symbol search and canonical ID resolution flow:
 
 1. **Entry** — Free-text, ticker, ISIN, CUSIP, or SEDOL query via CLI or REST API
-2. **Fanout** — Query dispatched to all 5 search providers (Alpaca, Finnhub, Polygon, StockSharp) in parallel
-3. **Aggregation** — Results deduplicated by ticker+exchange, ranked by confidence (exact match, provider priority, active status, FIGI confirmation)
-4. **OpenFIGI Resolution** — Top candidate resolved to global FIGI ID via `OpenFigiClient`; result cached in `SecurityMasterEventStore` (event-sourced, snapshot + projection cache)
-5. **SymbolMapper** — Canonical FIGI → exchange-qualified ticker in each provider's format (e.g. `AAPL.US` for Stooq, `AAPL [SMART/USD]` for IB); `ContractFactory` for IB contract resolution
-6. **Output** — `CanonicalSymbol` with FIGI, ticker, asset class, currency, and pre-computed provider format cache; registered to `Symbol Registry`
+2. **Fanout** — Query sent in parallel to every configured search provider. The [provider capability matrix](../reference/provider-capability-matrix.md) lists which adapters search; a failed provider is logged and the others still answer
+3. **Aggregation** — Results from different providers are grouped by listing and ranked. A shared ticker alone does not merge two instruments
+4. **OpenFIGI** — `OpenFigiClient` adds FIGI identifiers when it is available
+5. **Provider symbols** — Each adapter owns its own symbol format; Interactive Brokers contracts are built by `ContractFactory`
+
+The drawing shows an earlier design with a fixed set of five providers and a central symbol mapper.
+`SymbolSearchService` is the current behavior.
 
 ### UI Navigation Map _(auto-generated)_
 

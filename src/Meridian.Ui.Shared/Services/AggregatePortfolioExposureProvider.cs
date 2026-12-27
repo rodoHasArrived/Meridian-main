@@ -582,7 +582,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             var available = availableCoveredSales.GetValueOrDefault(order.Symbol);
             // Dollar-sized sell orders cannot be measured as shares. Until the next broker
             // observation, do not let their placeholder quantity free shares for another sell.
-            var reserved = Math.Min(available, order.RoutedNotional is > 0m ? available : Math.Max(0m, order.Quantity - order.FilledQuantity));
+            var reserved = Math.Min(available, order.RoutedNotional is > 0m ? available : OrderQuantities.Unfilled(order.Quantity, order.FilledQuantity));
             availableCoveredSales[order.Symbol] = available - reserved;
             if (!string.IsNullOrWhiteSpace(order.OrderId))
                 coverage[order.OrderId] = coverage.GetValueOrDefault(order.OrderId) + reserved + Math.Max(0m, order.FilledQuantity);

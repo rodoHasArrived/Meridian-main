@@ -15,6 +15,7 @@ import {
   type HoldingsStageSummary,
   type RetainedStageList
 } from "@/lib/api/account-activity.api";
+import { listLotStages, type LotStageSummary } from "@/lib/api/lot-exchange.api";
 import type { ApiRequestOptions } from "@/lib/api/http-client";
 import { formatTimestamp, pluralizeCount } from "@/lib/format";
 import { ErrorState } from "@/screens/portfolio-exchange-shared";
@@ -125,6 +126,7 @@ interface StageListProps {
 
 const loadActivityStages = (options: ApiRequestOptions) => listAccountActivityStages(options);
 const loadHoldingsStages = (options: ApiRequestOptions) => listHoldingsMigrationStages(undefined, options);
+const loadLotStages = (options: ApiRequestOptions) => listLotStages(undefined, options);
 
 export function ActivityStageListCard(props: StageListProps) {
   return (
@@ -148,6 +150,18 @@ export function HoldingsStageListCard(props: StageListProps) {
       title="Staged holdings files"
       description="Files already staged for this company, newest first. Opening one reads its retained preview; it changes nothing."
       load={loadHoldingsStages}
+      dateColumn={{ label: "As of", render: (row) => formatAsOfDate(row.asOfDate) }}
+    />
+  );
+}
+
+export function LotStageListCard(props: StageListProps) {
+  return (
+    <StageListCard<LotStageSummary>
+      {...props}
+      title="Staged lot files"
+      description="Files already staged for this company, newest first. Opening one reads its retained preview; it changes nothing."
+      load={loadLotStages}
       dateColumn={{ label: "As of", render: (row) => formatAsOfDate(row.asOfDate) }}
     />
   );

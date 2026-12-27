@@ -7,11 +7,21 @@ public static class ThreeWayReconciliationComparer
 {
     public static IReadOnlyList<ThreeWayReconciliationCheckDto> Compare(
         IReadOnlyList<ThreeWaySourceSnapshotDto> sources, DateTimeOffset cutoffUtc,
-        TimeSpan maximumAge, TimeSpan maximumDrift,
-        decimal fillPriceTolerance = 0.0001m, decimal fillFeeTolerance = 0.01m)
+        TimeSpan maximumAge, TimeSpan maximumDrift)
+        => Compare(sources, cutoffUtc, new ThreeWayReconciliationOptions
+        {
+            MaximumSourceAge = maximumAge,
+            MaximumSourceDrift = maximumDrift
+        });
+
+    /// <summary>Compares with the configured age, drift and per-difference tolerances.</summary>
+    public static IReadOnlyList<ThreeWayReconciliationCheckDto> Compare(
+        IReadOnlyList<ThreeWaySourceSnapshotDto> sources, DateTimeOffset cutoffUtc, ThreeWayReconciliationOptions options)
     {
+        var maximumAge = options.MaximumSourceAge;
+        var maximumDrift = options.MaximumSourceDrift;
         if (maximumAge <= TimeSpan.Zero || maximumDrift < TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(maximumAge));
+            throw new ArgumentOutOfRangeException(nameof(options));
         var checks = new List<ThreeWayReconciliationCheckDto>();
         var normalized = new List<ThreeWaySourceSnapshotDto>();
         foreach (var name in new[] { "ledger", "oms", "broker" })
@@ -19,6 +29,13 @@ public static class ThreeWayReconciliationComparer
             var candidates = sources.Where(source => source.Source == name).ToArray();
             var source = candidates.Length == 1 ? candidates[0]
                 : new ThreeWaySourceSnapshotDto(name, cutoffUtc, "unavailable", null, [], "Unknown", ["Exactly one independent source snapshot is required."]);
+            if (source.NotApplicableReason is { } notApplicable)
+            {
+                normalized.Add(source);
+                checks.Add(new($"coverage:{name}", "coverage", null, null, name, name,
+                    null, null, 0m, ThreeWayFillMatcher.NotComparedStatus, notApplicable));
+                continue;
+            }
             var issues = source.CoverageFailures.ToList();
             if (source.AsOfUtc > cutoffUtc || cutoffUtc - source.AsOfUtc > maximumAge)
                 issues.Add("Source timestamp is after the cutoff or older than the declared maximum age.");
@@ -35,6 +52,8 @@ public static class ThreeWayReconciliationComparer
         {
             var left = normalized[leftIndex];
             var right = normalized[rightIndex];
+            if (left.NotApplicableReason is not null || right.NotApplicableReason is not null)
+                continue;
             var complete = left.CoverageFailures.Count == 0 && right.CoverageFailures.Count == 0;
             if ((left.AsOfUtc - right.AsOfUtc).Duration() > maximumDrift)
             {
@@ -42,7 +61,7 @@ public static class ThreeWayReconciliationComparer
                     left.Source, right.Source, null, null, 0m, "Blocked", "Source timestamps exceed the declared comparison drift."));
                 complete = false;
             }
-            Add("cash", null, null, complete ? left.Cash : null, complete ? right.Cash : null, 0.01m);
+            Add("cash", null, null, complete ? left.Cash : null, complete ? right.Cash : null, options.CashTolerance);
             var ids = left.Positions.Concat(right.Positions).Where(position => position.SecurityId != Guid.Empty)
                 .Select(position => position.SecurityId).Distinct().Order().ToArray();
             foreach (var id in ids)
@@ -51,12 +70,21 @@ public static class ThreeWayReconciliationComparer
                 var rightPosition = right.Positions.FirstOrDefault(position => position.SecurityId == id);
                 var symbol = leftPosition?.Symbol ?? rightPosition?.Symbol;
                 Add("quantity", id, symbol, complete ? leftPosition?.Quantity ?? 0m : null,
-                    complete ? rightPosition?.Quantity ?? 0m : null, 0m);
+                    complete ? rightPosition?.Quantity ?? 0m : null, options.QuantityTolerance);
                 var comparable = complete &&
                     left.CostBasisConvention == ThreeWayReconciliationOptions.SupportedBasisConvention &&
                     right.CostBasisConvention == left.CostBasisConvention;
+                // A broker's average cost need not follow FIFO. With no trading book to hold the run to,
+                // that leaves cost uncompared; shares and cash are still compared.
+                if (complete && !comparable && normalized[1].NotApplicableReason is not null)
+                {
+                    checks.Add(new($"cost-basis:{id:N}:{left.Source}:{right.Source}", "cost-basis", id, symbol, left.Source, right.Source,
+                        leftPosition is null ? 0m : leftPosition.CostBasis, rightPosition is null ? 0m : rightPosition.CostBasis, options.CostBasisTolerance, ThreeWayFillMatcher.NotComparedStatus,
+                        "The broker's cost convention is not declared comparable with the ledger's, so the amounts are shown but not compared."));
+                    continue;
+                }
                 Add("cost-basis", id, symbol, comparable ? leftPosition is null ? 0m : leftPosition.CostBasis : null,
-                    comparable ? rightPosition is null ? 0m : rightPosition.CostBasis : null, 0.01m);
+                    comparable ? rightPosition is null ? 0m : rightPosition.CostBasis : null, options.CostBasisTolerance);
             }
 
             void Add(string measure, Guid? securityId, string? symbol, decimal? leftAmount, decimal? rightAmount, decimal tolerance)
@@ -81,8 +109,10 @@ public static class ThreeWayReconciliationComparer
         // Fill-level pairing explains the balance checks above: which executions are missing or differ.
         var ledgerSource = normalized[0];
         var brokerSource = normalized[2];
-        checks.AddRange(ThreeWayFillMatcher.Match(ledgerSource, brokerSource, fillPriceTolerance, fillFeeTolerance,
+        checks.AddRange(ThreeWayFillMatcher.Match(ledgerSource, brokerSource, options.FillPriceTolerance, options.FillFeeTolerance,
             maximumDrift > TimeSpan.Zero ? maximumDrift : TimeSpan.FromMinutes(5)));
+        checks.AddRange(ThreeWayCorporateActionMatcher.Match(ledgerSource, brokerSource, checks,
+            options.CashTolerance, options.CorporateActionDateToleranceDays));
         return checks;
     }
 }

@@ -80,6 +80,12 @@ public sealed partial class WorkstationEndpointsTests
         var list = await client.GetFromJsonAsync<InvestmentThesisListDto>("/api/workstation/theses", ServerJsonOptions);
         list!.Theses.Single().LatestConclusion.Should().Be(Tokens.ConclusionSupportedSoFar);
 
+        // This host registers no way to check orders and positions, so the route refuses and says why.
+        var retired = await client.PostAsJsonAsync($"/api/workstation/theses/{thesis.ThesisId}/retirements",
+            new RetireStrategyVersionRequest(read.Candidates.Single().Candidate.CandidateId, "Costs.", read.EvidenceFingerprint), ServerJsonOptions);
+        retired.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await retired.Content.ReadAsStringAsync()).Should().Contain("cannot check the version");
+
         // Recording a thesis and concluding it left the run exactly as it was: no approval, no lifecycle event.
         var paper = await store.GetRunByIdAsync("paper-1");
         paper!.LastLifecycleEvent.Should().Be(StrategyRunResearchComparisonTests.Paper().LastLifecycleEvent);

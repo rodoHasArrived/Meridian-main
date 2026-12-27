@@ -28,6 +28,9 @@ public static class StructuredCashFlowLedgerGate
         if (projection.BlockedReason is { Length: > 0 } blockedReason)
             return blockedReason;
 
+        if (projection.StripKind is not null)
+            return SecurityStructuredCreditSupport.StripReason;
+
         // A declared schedule (ADR-025) stays off the ledger until journal identity keys on schedule
         // period identity and a retention decision covers its calendar evidence.
         if (projection.ScheduleEvidence is not null)

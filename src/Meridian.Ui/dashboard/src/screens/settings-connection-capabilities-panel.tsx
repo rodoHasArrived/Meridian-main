@@ -3,6 +3,7 @@ import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import { getProviderConnectionCapabilities, getProviderConnectionEntitlements } from "@/lib/api/provider-ownership.api";
+import { capabilityLabel } from "@/lib/provider-capability-label";
 import type { ProviderRoutingConnection } from "@/types";
 import { BrokerReportedAccounts } from "./settings-broker-reported-accounts";
 import type { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
@@ -13,13 +14,17 @@ import type {
   ProviderConnectionCapabilityEntitlement,
   ProviderConnectionCapabilityReport,
   ProviderConnectionCapabilityRow,
-  ProviderConnectionEntitlementReport
+  ProviderConnectionEntitlementReport,
+  ProviderConnectionRuntimePath,
+  ProviderConnectionRuntimeState
 } from "@/types/provider-ownership.types";
 
 export interface ConnectionCapabilitiesPanelProps {
   displayName: string;
   /** The owned connection selected in the credential editor; null until the operator selects one. */
   connection: ProviderRoutingConnection | null;
+  /** Changes when the connection's routing changed, so an open report is read again. */
+  revision?: number;
   api?: {
     load?: typeof getProviderConnectionCapabilities;
     loadBrokerReports?: typeof getBrokerReportedAccountStates;
@@ -32,7 +37,8 @@ const supportLabel: Record<ProviderCapabilitySupport, string> = {
   AssumedFromConnectionType: "Assumed from the connection type",
   NotSupported: "Not offered",
   NotRequestedByTemplate: "Not requested by the template",
-  RefusedByConnectionMode: "Refused by the connection mode"
+  RefusedByConnectionMode: "Refused by the connection mode",
+  DeclaredByManifest: "Declared by the integration manifest"
 };
 
 export const stateLabel: Record<ProviderCapabilityConfigurationState, string> = {
@@ -42,7 +48,11 @@ export const stateLabel: Record<ProviderCapabilityConfigurationState, string> = 
   NeedsAccountScopedBinding: "Needs an account-specific binding",
   NotProductionReady: "Not routed: not production ready",
   ConnectionDisabled: "Connection disabled",
-  BoundButNotSupported: "Binding skipped"
+  BoundButNotSupported: "Binding skipped",
+  BoundToUnavailableAccount: "Binding skipped: account not available",
+  ReportedOnly: "Reported only",
+  NotOffered: "Not offered",
+  NotRouted: "Imported, not routed"
 };
 
 export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
@@ -51,18 +61,43 @@ export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
   NotReported: "Not reported",
   ReportedAllowed: "Reported not blocked",
   ReportedBlocked: "Reported blocked",
-  ReportedMixed: "Reported blocked on some accounts"
+  ReportedMixed: "Reported blocked on some accounts",
+  Reported: "Reported by broker",
+  ReportedForSome: "Reported by broker for some accounts",
+  VendorAnswered: "Vendor last answered",
+  VendorRefused: "Vendor last refused",
+  VendorRefusedSome: "Vendor refused some requests",
+  NotOffered: "Not offered"
 };
+
+export const runtimePathLabel: Record<ProviderConnectionRuntimePath["path"], string> = {
+  MarketData: "Market data",
+  AccountSync: "Account sync",
+  OrderRouting: "Orders",
+  AccountingImport: "Accounting import",
+  StatementDownload: "Statement download",
+  BankSync: "Bank linking and sync",
+  BankTransfer: "Bank transfers"
+};
+
+export const runtimeStateLabel: Record<ProviderConnectionRuntimeState, string> = {
+  Serving: "In use",
+  ConfiguredNotServed: "Not in use",
+  NotConfirmed: "Not confirmed",
+  NotApplicable: "Not run by this host"
+};
+
+const runtimeColumns: DenseDataTableColumn<ProviderConnectionRuntimePath>[] = [
+  { id: "path", label: "Used for", rowHeader: true, render: row => runtimePathLabel[row.path] ?? row.path },
+  { id: "state", label: "In this running host", render: row => <>
+    <span className="font-medium">{runtimeStateLabel[row.state] ?? row.state}</span>
+    {row.environment ? <span className="block text-muted-foreground">Environment: {row.environment}</span> : null}
+  </> },
+  { id: "reason", label: "Why", render: row => row.reason }
+];
 
 /** Why the institution column has nothing to show, when the entitlement report is not on screen. */
 type EntitlementLoad = "loading" | "loaded" | "unavailable";
-
-/** Capability names arrive as PascalCase kinds; the operator reads them as words. */
-export function capabilityLabel(capability: string): string {
-  if (capability === "PnLStream") return "P&L stream";
-  const words = capability.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
 
 function bindingsLabel(row: ProviderConnectionCapabilityRow): string {
   if (row.enabledBindingCount === 0) return "None";
@@ -79,6 +114,17 @@ function certificationLabel(report: ProviderConnectionCapabilityReport): string 
   return expiry ? `${certification.status}, expires ${expiry}` : certification.status;
 }
 
+const vendorRefused = (match: ProviderConnectionCapabilityEntitlement) =>
+  match.entitlement === "VendorRefused" || match.entitlement === "VendorRefusedSome";
+
+/** The verdict, with the broker's own time when the verdict is that it reported the figures. */
+function entitlementText(match: ProviderConnectionCapabilityEntitlement): string {
+  const label = entitlementLabel[match.entitlement] ?? match.entitlement;
+  const reported = match.entitlement === "Reported" || match.entitlement === "ReportedForSome";
+  if (!reported || !match.lastAnsweredAt) return label;
+  return `${label} at ${new Date(match.lastAnsweredAt).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
 function institutionCell(row: ProviderConnectionCapabilityRow, entitlements: ProviderConnectionEntitlementReport | null, load: EntitlementLoad) {
   if (load === "loading") return <span className="text-muted-foreground">Loading…</span>;
   if (load === "unavailable" || !entitlements) return <span className="text-muted-foreground">Not available</span>;
@@ -86,7 +132,7 @@ function institutionCell(row: ProviderConnectionCapabilityRow, entitlements: Pro
     entitlements.capabilities.find(candidate => candidate.capability === row.capability);
   if (!match) return <span className="text-muted-foreground">Not available</span>;
   return <>
-    <span className="font-medium">{entitlementLabel[match.entitlement] ?? match.entitlement}</span>
+    <span className="font-medium">{entitlementText(match)}</span>
     {match.staleEvidence ? <span className="block font-medium">Stale: last said, not current</span> : null}
     <span className="block text-muted-foreground">{match.entitlementReason}</span>
   </>;
@@ -119,9 +165,9 @@ const buildColumns = (
 
 /**
  * What the selected connection is configured to do, capability by capability, read from the same
- * rule the router applies. It shows configuration only and changes nothing.
+ * rule the router applies, and whether the running host uses the connection. It changes nothing.
  */
-export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} }: ConnectionCapabilitiesPanelProps) {
+export function ConnectionCapabilitiesPanel({ displayName, connection, revision = 0, api = {} }: ConnectionCapabilitiesPanelProps) {
   const load = api.load ?? getProviderConnectionCapabilities;
   const loadEntitlements = api.loadEntitlements ?? getProviderConnectionEntitlements;
   const connectionId = connection?.connectionId ?? "";
@@ -149,7 +195,7 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
     loadEntitlements({ signal: controller.signal })
       .then(reports => {
         if (controller.signal.aborted) return;
-        setEntitlements(reports.find(candidate => candidate.connectionId.toLowerCase() === connectionId.toLowerCase()) ?? null);
+        setEntitlements(reports.find(candidate => !candidate.source && candidate.connectionId.toLowerCase() === connectionId.toLowerCase()) ?? null);
         setEntitlementLoad("loaded");
       })
       .catch(() => {
@@ -159,8 +205,9 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
     load({ signal: controller.signal })
       .then(reports => {
         if (controller.signal.aborted) return;
-        // Connection identities are compared as the server compares them, without regard to case.
-        const match = reports.find(candidate => candidate.connectionId.toLowerCase() === connectionId.toLowerCase()) ?? null;
+        // Connection identities are compared as the server compares them, without regard to case. A
+        // manifest connection can carry the same identifier; it is not this connection.
+        const match = reports.find(candidate => !candidate.source && candidate.connectionId.toLowerCase() === connectionId.toLowerCase()) ?? null;
         setReport(match);
         setState(match ? "loaded" : "missing");
       })
@@ -170,7 +217,7 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
         setState("failed");
       });
     return () => controller.abort();
-  }, [open, connectionId, load, loadEntitlements]);
+  }, [open, connectionId, revision, load, loadEntitlements]);
 
   const conflicts = entitlements?.capabilities.filter(capability => capability.conflict) ?? [];
 
@@ -190,10 +237,22 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
             <div><dt className="text-muted-foreground">Production ready</dt><dd>{report.productionReady ? "Yes" : "No"}</dd></div>
             <div><dt className="text-muted-foreground">Certification</dt><dd>{certificationLabel(report)}</dd></div>
           </dl>
+          {report.runtime && report.runtime.length > 0
+            ? <DenseDataTable<ProviderConnectionRuntimePath>
+              ariaLabel={`Where this host uses ${report.displayName}`}
+              emptyText="No paths."
+              rows={report.runtime}
+              getRowId={row => row.path}
+              getRowAriaLabel={row => runtimePathLabel[row.path] ?? row.path}
+              columns={runtimeColumns} />
+            : <p className="text-muted-foreground">This host does not report whether it is using this connection.</p>}
           {conflicts.map(conflict => (
             <StatusBanner key={conflict.capability} tone="danger" role="alert"
-              title={`${capabilityLabel(conflict.capability)} is set up here, but the institution reports it blocked`}
-              detail={`${conflict.entitlementReason} The configuration is unchanged; this is the institution's last retained report.`} />
+              title={`${capabilityLabel(conflict.capability)} is set up here, but ${vendorRefused(conflict)
+                ? "the vendor last refused it" : "the institution reports it blocked"}`}
+              detail={vendorRefused(conflict)
+                ? `${conflict.entitlementReason} The configuration is unchanged. Check the plan and the key with the vendor.`
+                : `${conflict.entitlementReason} The configuration is unchanged; this is the institution's last retained report.`} />
           ))}
           {entitlementLoad === "unavailable"
             ? <p className="text-muted-foreground">What the institution reported could not be loaded for this view. It needs trade viewing as well as credential administration, and a host with brokerage sync.</p>

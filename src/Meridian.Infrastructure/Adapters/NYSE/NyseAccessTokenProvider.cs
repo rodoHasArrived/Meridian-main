@@ -70,6 +70,8 @@ internal sealed class NyseAccessTokenProvider : IDisposable
             {
                 Content = authContent
             };
+            // A client-credentials grant only issues a token, so a repeat after a lost response is harmless.
+            authRequest.Options.Set(SharedResiliencePolicies.RetryIsRepeatSafe, true);
 
             using var httpClient = CreateHttpClient();
             using var response = await httpClient.SendAsync(authRequest, ct).ConfigureAwait(false);

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api-errors";
+import { isMonthEnd } from "@/lib/local-date";
 import { asset, run, schedulePreview } from "@/screens/fixed-assets.fixtures";
 import {
-  EMPTY_ASSET_FORM, assetFormProblem, assetStatus, buildRegistration, describeFixedAssetError, isMonthEnd, needsEarlierAnswer, previewProblem, previewRunStatus, reviseAsset, runStatus
+  EMPTY_ASSET_FORM, assetFormProblem, assetStatus, buildRegistration, describeFixedAssetError, needsEarlierAnswer, previewProblem, previewRunStatus, reviseAsset, runStatus
 } from "@/screens/fixed-assets.view-model";
 
 const today = "2026-12-22";

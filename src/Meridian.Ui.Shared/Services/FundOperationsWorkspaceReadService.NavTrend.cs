@@ -29,9 +29,9 @@ public sealed partial class FundOperationsWorkspaceReadService
         ct.ThrowIfCancellationRequested();
 
         var normalizedFundProfileId = fundProfileId.Trim();
-        var currentAsOf = (asOf ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var currentAsOf = (asOf ?? _timeProvider.GetUtcNow()).ToUniversalTime();
         var monthCount = Math.Clamp(months, 1, MaxNavTrendMonths);
-        var runs = await LoadRunsAsync(normalizedFundProfileId, ct).ConfigureAwait(false);
+        var runs = await LoadRunsAsync(CaptureContext(normalizedFundProfileId, currentAsOf), ct).ConfigureAwait(false);
         var displayName = ResolveDisplayName(normalizedFundProfileId, runs);
         var baseCurrency = ResolveCurrency(currency, []);
         var book = await BuildLedgerBookAsync(normalizedFundProfileId, runs, currentAsOf, ct).ConfigureAwait(false);
@@ -66,7 +66,8 @@ public sealed partial class FundOperationsWorkspaceReadService
         var notes = new List<string>
         {
             NavLedgerSourceNote,
-            "Each point is ledger NAV rebuilt as of that date, at the end of each month; the last point is NAV now.",
+            "Each point is ledger NAV rebuilt as of that date, at the end of each month; "
+                + (asOf is null ? "the last point is NAV now." : "the last point is NAV on the requested date."),
             "Cash, financing and strategy cuts that do not take a date are not included.",
             "Exposure is the ledger's securities held long and the short securities payable, at the last posted mark on or before each date."
         };

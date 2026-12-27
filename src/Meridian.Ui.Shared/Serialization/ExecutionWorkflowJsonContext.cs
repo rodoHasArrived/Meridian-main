@@ -17,4 +17,5 @@ namespace Meridian.Ui.Shared.Serialization;
 [JsonSerializable(typeof(ExecutionNotification))]
 [JsonSerializable(typeof(IReadOnlyList<ExecutionNotification>))]
 [JsonSerializable(typeof(StrategyRunParityReport))]
+[JsonSerializable(typeof(Meridian.Contracts.Workstation.OrderTimelineDto))]
 internal sealed partial class ExecutionWorkflowJsonContext : JsonSerializerContext;

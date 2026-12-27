@@ -1,6 +1,7 @@
-using Meridian.Contracts.Workstation;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Workstation;
 using Meridian.Reporting;
+using Meridian.Reporting.ReadModels;
 using Meridian.Storage.Reporting;
 
 namespace Meridian.Ui.Shared.Services;
@@ -145,7 +146,9 @@ public sealed partial class ReportingRunCommandService
             : string.IsNullOrWhiteSpace(request.JobId)
             ? BuildDefaultJobId(templateId, requestedAtUtc)
             : request.JobId.Trim());
-        var datasetRows = certified?.DatasetRows ?? ResolveDatasetRows(request, template, accessContext);
+        var (datasetRows, datasetWarning) = certified is null
+            ? ResolveDatasetRows(request, template, accessContext)
+            : (certified.DatasetRows, null);
         var datasetSourceEvidence = certified is null
             ? ResolveDatasetSourceEvidence(request, template)
             : new DatasetSourceEvidence(
@@ -176,7 +179,8 @@ public sealed partial class ReportingRunCommandService
                 AuthoritativeSource: certified?.AuthoritativeSource)
             {
                 DurableOperationId = operation?.RunId,
-                OperationRequestHash = operation?.RequestHash
+                OperationRequestHash = operation?.RequestHash,
+                DatasetWarning = datasetWarning
             },
             cancellationToken).ConfigureAwait(false);
 
@@ -473,23 +477,23 @@ public sealed partial class ReportingRunCommandService
     private static int CountRemovedLines(ReportingOutputManifest manifest) =>
         manifest.ReportWriterGridDiffs.IsDefaultOrEmpty ? 0 : manifest.ReportWriterGridDiffs.Sum(static diff => diff.RemovedRowCount);
 
-    private IReadOnlyList<IReadOnlyDictionary<string, string>>? ResolveDatasetRows(
+    private (IReadOnlyList<IReadOnlyDictionary<string, string>>? Rows, string? Warning) ResolveDatasetRows(
         ReportingRunRequestDto request,
         ReportingTemplateMetadata template,
         ReportAccessQueryContext? accessContext)
     {
         if (request.DatasetRows is { Count: > 0 })
         {
-            return request.DatasetRows;
+            return (request.DatasetRows, null);
         }
 
         if (_datasetSourceService is null || template.ReportWriterGrids is not { Count: > 0 })
         {
-            return request.DatasetRows;
+            return (request.DatasetRows, null);
         }
 
-        var resolvedRows = _datasetSourceService.BuildDatasetRowsForSource(request.DatasetSourceId, accessContext);
-        return resolvedRows.Count == 0 ? request.DatasetRows : resolvedRows;
+        var dataset = _datasetSourceService.ResolveDataset(request.DatasetSourceId, accessContext);
+        return (dataset.Rows.Count == 0 ? request.DatasetRows : dataset.Rows, dataset.LimitWarning);
     }
 
     private DatasetSourceEvidence ResolveDatasetSourceEvidence(

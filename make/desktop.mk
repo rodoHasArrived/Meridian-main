@@ -12,7 +12,7 @@ verify-desktop: desktop-build desktop-test ## Canonical lane: retained desktop b
 
 desktop-build: ## Build the WPF desktop project (requires Windows or EnableWindowsTargeting)
 	@echo "$(BLUE)Building Meridian.Wpf...$(NC)"
-	@python3 build/python/cli/buildctl.py build --project src/Meridian.Wpf/Meridian.Wpf.csproj --configuration Release --verbosity quiet --full-wpf-build
+	@python3 build/python/cli/buildctl.py build --project src/Meridian.Wpf/Meridian.Wpf.csproj --configuration Release --full-wpf-build
 	@echo "$(GREEN)Desktop build complete$(NC)"
 
 desktop-test: ## Run WPF desktop tests

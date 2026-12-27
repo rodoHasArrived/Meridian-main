@@ -30,7 +30,6 @@ public static class UiEndpoints
 {
     /// <summary>
     /// Registers all shared services required by UI endpoints using the centralized composition root.
-    /// Replaces the core BackfillCoordinator with the UI-extended version that includes preview functionality.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configPath">Optional path to configuration file.</param>
@@ -174,6 +173,7 @@ public static class UiEndpoints
         app.MapPortfolioImportEndpoints();
         app.MapHoldingsMigrationEndpoints();
         app.MapAccountActivityExchangeEndpoints();
+        app.MapLotExchangeEndpoints();
 
         app.MapStorageEndpoints(jsonOptions);
         app.MapStorageQualityEndpoints(jsonOptions);
@@ -242,6 +242,7 @@ public static class UiEndpoints
         app.MapIntercompanyOperationsEndpoints(jsonOptions);
         app.MapIntercompanyRateFixingEndpoints(jsonOptions);
         app.MapIntercompanyBalanceConfirmationEndpoints(jsonOptions);
+        app.MapIntercompanySettlementEndpoints(jsonOptions);
         app.MapIntercompanyAccrualScheduleEndpoints(jsonOptions);
         app.MapIntercompanyConfirmationClosePolicyEndpoints(jsonOptions);
         app.MapIntercompanyAmendmentEndpoints(jsonOptions);

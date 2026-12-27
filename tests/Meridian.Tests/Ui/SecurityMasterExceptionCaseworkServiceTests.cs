@@ -325,6 +325,9 @@ public sealed class SecurityMasterExceptionCaseworkServiceTests
                     .Where(static item => string.Equals(item.Status, "Open", StringComparison.OrdinalIgnoreCase))
                     .ToArray());
 
+        public async Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+            => (await GetOpenConflictsAsync(ct)).Where(conflict => conflict.SecurityId == securityId).ToArray();
+
         public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct)
             => Task.FromResult(_conflicts.GetValueOrDefault(conflictId));
 

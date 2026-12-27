@@ -37,7 +37,7 @@ internal static class BookFxSettlementProjection
             || result.GaapSettlement.JournalEntryId == result.CashSettlement.JournalEntryId)
             throw new ArgumentException("Every required settlement leg must identify a different journal.");
         var account = result.ReceivableAccountName;
-        if (account.StartsWith("Cash", StringComparison.OrdinalIgnoreCase)
+        if (LedgerCashAccounts.HasCashName(account)
             || account == LedgerAccounts.SecuritiesAccountName)
             throw new ArgumentException("The GAAP receivable must identify the approved settlement receivable account.");
         return result;

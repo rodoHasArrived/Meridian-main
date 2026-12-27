@@ -69,6 +69,40 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task AssetLiabilityResilienceAndSecondCurrencyBasis_AreReturnedAndReopenedThroughTheAccountRoute()
+    {
+        using var fixture = await BondEndpointFixture.CreateAsync();
+        await using var app = await CreateAppAsync(fixture.Configure, currentUserPermissions: UserPermission.ViewLedgerReports,
+            currentUserTenantId: fixture.Scope.TenantId, currentUserCompanyId: fixture.Scope.CompanyId, mapLedgerApi: true);
+        var client = app.GetTestClient();
+        var profile = new AlmLiabilityProfileDto("two-currencies", "Synthetic obligations", "v1", "synthetic fixture", [],
+        [
+            new("usd", fixture.Date.AddYears(1), "USD", 110m, AlmLiabilityBasis.Contractual, "Scheduled payment"),
+            new("eur", fixture.Date.AddYears(1), "EUR", 103m, AlmLiabilityBasis.Contractual, "Scheduled payment")
+        ]);
+        var request = new AssetLiabilityAnalysisRequest(fixture.Context, profile, [new("USD", 0m, "synthetic statement"), new("EUR", 120m, "synthetic statement", 5m)],
+            new AlmLiabilityDiscountDto(FlatAnnualEffectiveRate: 0.10m, Currency: "USD", AssumptionLabel: "Synthetic USD rate"),
+            fixture.Date.AddYears(1), AlmBucketFrequency.Quarterly)
+        {
+            RunId = "alm-two-currencies",
+            AdditionalLiabilityDiscounts = [new(FlatAnnualEffectiveRate: 0.03m, Currency: "EUR", AssumptionLabel: "Synthetic EUR rate")]
+        };
+
+        using var analyzed = await client.PostAsJsonAsync(fixture.Route + "/asset-liability", request, BondWorkflowEndpointsTests.Transport);
+        analyzed.StatusCode.Should().Be(HttpStatusCode.OK, await analyzed.Content.ReadAsStringAsync());
+        using var reopened = JsonDocument.Parse(await client.GetStringAsync(fixture.Route + "/asset-liability/alm-two-currencies"));
+        var result = reopened.RootElement.GetProperty("result");
+        result.GetProperty("additionalLiabilityDiscounts")[0].GetProperty("currency").GetString().Should().Be("EUR");
+        var eur = result.GetProperty("fundingResilience").EnumerateArray().Single(r => r.GetProperty("currency").GetString() == "EUR");
+        eur.GetProperty("status").GetString().Should().Be("Funded");
+        decimal.Parse(eur.GetProperty("headroom").GetString()!, System.Globalization.CultureInfo.InvariantCulture)
+            .Should().Be(12m, "120 - 103 leaves 17, which is 12 above the reserve of 5");
+        eur.GetProperty("fundedWithoutReceipts").GetBoolean().Should().BeTrue();
+        decimal.Parse(result.GetProperty("economicPositions").EnumerateArray().Single(p => p.GetProperty("currency").GetString() == "EUR")
+            .GetProperty("liabilityValue").GetString()!, System.Globalization.CultureInfo.InvariantCulture).Should().Be(100m);
+    }
+
+    [Fact]
     public async Task DedicatedFundingProposal_IsSolvedRetainedImmutableAndListedThroughTheAccountRoute()
     {
         using var fixture = await BondEndpointFixture.CreateAsync();

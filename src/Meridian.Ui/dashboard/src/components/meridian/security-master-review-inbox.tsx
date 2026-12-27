@@ -10,16 +10,22 @@ import {
   type SecurityMasterPendingRevision
 } from "@/lib/api/security-master-workbench.api";
 
+import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
+import { isCreationRevision, SecurityRevisionReview, type SecurityRevisionReviewService } from "./security-revision-review";
+
 /**
  * Review inbox (Security Master review P5/D1): governed revisions awaiting action across every security,
  * oldest first. Under the Institutional profile the approver must differ from the drafter, so a reviewer
- * needs to find a colleague's submitted draft without opening each passport. Opening a row hands the
- * security to the passport workbench; discarding withdraws an abandoned revision.
+ * needs to find a colleague's submitted draft without opening each passport. Opening a row reviews that
+ * revision here, from submission to publication; its security opens separately, so reading the record does
+ * not interrupt the review. Discarding withdraws an abandoned revision.
  */
-export interface SecurityMasterReviewInboxPanelProps {
+export interface SecurityMasterReviewInboxPanelProps extends SecurityMasterQueueOutstandingProps {
   load?: () => Promise<SecurityMasterPendingRevision[]>;
   discard?: (row: SecurityMasterPendingRevision, reason: string) => Promise<unknown>;
-  onOpenSecurity?: (securityId: string, revisionId: string) => void;
+  /** Injectable client for the opened revision's review. */
+  reviewService?: Partial<SecurityRevisionReviewService>;
+  onOpenSecurity?: (securityId: string) => void;
 }
 
 type InboxState =
@@ -37,28 +43,39 @@ export function formatRevisionAge(ageHours: number): string {
   return `${Math.round(ageHours / 24)}d`;
 }
 
-export function SecurityMasterReviewInboxPanel({ load, discard, onOpenSecurity }: SecurityMasterReviewInboxPanelProps) {
+export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, onOpenSecurity, onOutstandingChange }: SecurityMasterReviewInboxPanelProps) {
   const [state, setState] = useState<InboxState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [opened, setOpened] = useState<SecurityMasterPendingRevision | null>(null);
   const [busyRevisionId, setBusyRevisionId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setState({ status: "loading" });
+    // A re-read keeps the current rows, so the open review is not interrupted.
+    setState((current) => (current.status === "ready" ? current : { status: "loading" }));
     (load ?? defaultLoad)()
       .then((rows) => {
-        if (!cancelled) setState({ status: "ready", rows });
+        if (cancelled) return;
+        setState({ status: "ready", rows });
+        onOutstandingChange?.({
+          status: "ready",
+          count: rows.length,
+          detail: rows.length === 0 ? "Nothing is awaiting action." : `Oldest waiting ${formatRevisionAge(Math.max(...rows.map((row) => row.ageHours)))}.`
+        });
+        // A published revision leaves the inbox; its review stays open to show the outcome.
+        setOpened((current) => rows.find((row) => row.revisionId === current?.revisionId) ?? current);
       })
       .catch((error: unknown) => {
         if (!cancelled) {
           setState({ status: "error", message: error instanceof Error ? error.message : "The review inbox could not be loaded." });
+          onOutstandingChange?.({ status: "unavailable" });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [load, reloadCount]);
+  }, [load, onOutstandingChange, reloadCount]);
 
   const onDiscard = useCallback(
     async (row: SecurityMasterPendingRevision) => {
@@ -67,6 +84,7 @@ export function SecurityMasterReviewInboxPanel({ load, discard, onOpenSecurity }
       try {
         await (discard ?? defaultDiscard)(row, "Discarded from the review inbox.");
         setNotice(`Discarded revision on ${row.fieldPath ?? "the security"}.`);
+        setOpened((current) => (current?.revisionId === row.revisionId ? null : current));
         setReloadCount((count) => count + 1);
       } catch (error: unknown) {
         const classified = classifyWorkbenchWriteError(error);
@@ -116,17 +134,21 @@ export function SecurityMasterReviewInboxPanel({ load, discard, onOpenSecurity }
             rows={state.rows}
             getRowId={row => row.revisionId}
             columns={[
-              { id: "field", label: "Field", className: "font-mono text-xs", render: row => row.fieldPath ?? "—" },
-              { id: "value", label: "Proposed value", render: row => row.fieldValue ?? "—" },
-              { id: "actor", label: "Drafted by", render: row => row.actor },
+              { id: "field", label: "Field", className: "font-mono text-xs", render: row => isCreationRevision(row) ? "New security" : row.fieldPath ?? "—" },
+              { id: "value", label: "Proposed value", render: row => row.proposedSummary ?? (isCreationRevision(row) ? null : row.fieldValue) ?? "—" },
+              { id: "actor", label: "Drafted by", render: row => row.draftedBy ?? row.actor },
               { id: "state", label: "State", render: row => row.state },
               { id: "waiting", label: "Waiting", render: row => formatRevisionAge(row.ageHours) },
               {
                 id: "actions", label: "", srLabel: "Actions", render: row => (
                   <div className="flex gap-2">
-                    {onOpenSecurity && (
-                      <Button size="sm" variant="outline" onClick={() => onOpenSecurity(row.securityId, row.revisionId)}>
-                        Open
+                    <Button size="sm" variant="outline" onClick={() => setOpened(row)}>
+                      Open
+                    </Button>
+                    {/* A proposed security has no record to open yet. */}
+                    {onOpenSecurity && !isCreationRevision(row) && (
+                      <Button size="sm" variant="outline" onClick={() => onOpenSecurity(row.securityId)}>
+                        Open security
                       </Button>
                     )}
                     {(row.state === "Draft" || row.state === "Submitted") && (
@@ -143,6 +165,14 @@ export function SecurityMasterReviewInboxPanel({ load, discard, onOpenSecurity }
                 )
               }
             ]}
+          />
+        )}
+        {opened && (
+          <SecurityRevisionReview
+            revision={opened}
+            service={reviewService}
+            onChanged={() => setReloadCount((count) => count + 1)}
+            onClose={() => setOpened(null)}
           />
         )}
       </CardContent>

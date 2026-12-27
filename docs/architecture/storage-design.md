@@ -83,7 +83,6 @@ The storage layer currently delivers:
   `execution/`, `ledger/`, `strategies/`, `portfolios/`, `reconciliation/` and `workstation/` are never swept
 - 3 built-in storage profiles: **Research**, **LowLatency**, **Archival** (via `StorageProfilePresets`)
 - Tiered storage with hot/warm/cold/archive tiers (`TieringOptions` + `TierMigrationService`)
-- Per-source, per-symbol, and per-event-type quota management (`QuotaOptions`)
 - Per-event-type lifecycle policies with archive support (`StoragePolicyConfig`)
 - Write-Ahead Log for crash-safe durability (`WriteAheadLog`)
 - Dual-sink fan-out: JSONL + Parquet simultaneously (`CompositeSink` with circuit breaker)
@@ -107,7 +106,7 @@ The storage layer currently delivers:
 | JSONL identity/path safety | ✅ Implemented | `StoragePathSegmentCodec`, `JsonlStoragePolicy`, `JsonlMarketDataStore` |
 | Multi-dimensional partitioning | ✅ Implemented | `PartitionStrategy`, `PartitionDimension` |
 | Tier-based lifecycle policies | ✅ Implemented | `StoragePolicyConfig`, `TierMigrationService` |
-| Per-source/symbol quotas | ✅ Implemented | `QuotaOptions`, `QuotaEnforcementService` |
+| Per-source/symbol quotas | ⚠️ Not active | `QuotaOptions` and `QuotaEnforcementService` exist and are tested, but no host runs them and no configuration key sets them |
 | Archive tier with cold storage | ✅ Implemented | `ArchivePolicyConfig`, `ArchivalStorageService` |
 | Source registries | ✅ Implemented | `SourceRegistry`, `ISourceRegistry` |
 | File health checks | ✅ Implemented | `FileMaintenanceService` |
@@ -161,17 +160,69 @@ Storage profiles are optional presets that map to existing storage options witho
 
 Profiles are applied by `StorageProfilePresets.ApplyProfile` and only adjust the options shown above unless the caller explicitly overrides them. The default profile when none is specified is **Research**.
 
+A profile's compression applies only when the configuration leaves `Compress` unset. `"Compress": false`
+turns compression off under every profile.
+
+Compressed market data is written as plain `.jsonl` while its partition period is open. Appending to a
+gzip file safely means replacing the whole file, which made each small batch cost as much as the file was
+large. The live host gzips a file once its period has closed and it has been quiet for an hour, verifies
+the archive against the source, and only then deletes the source. A pass runs five minutes after startup
+and then hourly. Later events for a closed period are appended to its archive. A file whose path carries
+no date (`DatePartition: None`) stays plain, because nothing says when it stops growing. Files are
+compressed with gzip for every profile, so an open day needs its uncompressed size on disk.
+
+The pass covers only files the live sink wrote, listed in `_wal/{workload}/sink-files.json`, and never
+historical bars. Backfill writers append to plain files, and a day held both as an archive and as a
+different plain file cannot be read. An archive keeps its source's modified time, so compressing does not
+change its age for retention.
+
+`MaxTotalBytes` counts sizes on disk. Open days are now larger, so a budget sized for compressed data is
+reached sooner and the oldest eligible files are deleted earlier. Leave room for at least two uncompressed
+days when setting it.
+
+Several writers may append to one plain file, for example the live sink and a backfill. Each append holds
+the file's `.append-lock` and starts at the file's current end.
+
+The live sink keeps the current file open. Replays, backtests and alignment reads normally lease a file
+exclusively and refuse a writer they do not know. A file the live sink holds is instead read as it stood
+when opened, up to its last complete line. A backtest therefore runs beside live collection, and one whose
+range includes today sees the events stored so far.
+
+Going back to a version that gzips live files needs a conversion step first; see
+[Migration Rollback](../operators/failover-and-recovery.md#return-to-a-version-that-gzips-live-market-data).
+
 ## Event pipeline
 
 Events emitted by each provider travel through a deterministic event pipeline that handles canonicalization, metadata tagging, and sink fan-out. The pipeline wires `MarketEvent` envelopes through the `EventPipelinePolicy`, `WriteAheadLog`, and the `CompositeSink` so storage tiers (JSONL, Parquet, catalog, and export services) all see the same canonicalized data.
 
+### Checkpoints
+
+A batch is durable once its write-ahead log records are flushed, before any of it reaches storage. The
+pipeline then hands the batch to the sink and, once a second or every 20,000 events, makes the whole
+window durable in this order: flush the data files, commit the event identities, commit the log. Nothing
+is acknowledged in the log before the data and identities it covers are on disk.
+
+A crash inside a window leaves events that are in the log and may or may not be in a data file. Recovery
+asks the sink, which reads each affected file from its length at the last checkpoint
+(`_wal/{workload}/sink-checkpoint.json`), and appends only the events that are missing. That file only
+shortens the read: without it recovery reads the affected files from the start and reaches the same
+result. Nothing is ever truncated to a recorded length, because another writer, such as a backfill, may
+have appended to the same file.
+
+`Pipeline:CheckpointIntervalMilliseconds` sets the interval; `0` restores a flush and commit for every
+batch. Checkpoints need a sink that can answer the recovery question, which is the JSONL sink alone. A
+composite sink, for example with Parquet enabled, keeps flushing every batch. While a sink is failing,
+the consumer stops at 80,000 uncommitted events and producers see the full queue.
+
 ## Storage services
 
-Storage responsibilities are split into services that keep data organized, searchable, and healthy. `StorageCatalogService` maintains manifests and metadata, `StorageSearchService` powers lookups, `FileMaintenanceService` enforces retention/quotas, and `TierMigrationService` coordinates hot/warm/cold transitions.
+Storage responsibilities are split into services that keep data organized, searchable, and healthy. `StorageCatalogService` maintains manifests and metadata, `StorageSearchService` powers lookups, `FileMaintenanceService` checks and repairs file health, and `TierMigrationService` coordinates hot/warm/cold transitions.
 
 ## Storage sinks
 
 Storage sinks describe the destinations the pipeline writes to. `StorageSinkRegistry` discovers available sinks, `CompositeSink` fans each event to JSONL/Parquet writers, and `ParquetConversionService` keeps the Parquet tier consistent with the JSONL master copy. Additional sinks (archives, exports, diagnostics) plug into the same registry so new storage targets can be added without touching the core pipeline.
+
+When one sink fails while another accepts, the pipeline still commits and truncates its WAL. `CompositeSink` therefore records what the failing sink missed in `_wal/{workload}/undelivered/{sink}` before its flush succeeds, and delivers it once that sink accepts writes again or after a restart. If the record cannot be written, the flush fails and the WAL commit waits. Delivery is at least once, and redelivered events can land after newer ones.
 
 ---
 
@@ -741,7 +792,7 @@ tiers outside the root) and groups them by what the files hold, decided by locat
 | `MarketData` | JSONL (any compression) and Parquet outside system and record-store directories | Market-data retention, subject to holds and retained dependents |
 | `FinancialAndOperationalRecords` | `MarketDataRetentionScope.ProtectedTopLevelDirectories` (`ledger`, `execution`, `reconciliation`, `portfolios`, ...) | Their owning domains; never market-data retention |
 | `LifecycleEvidence` | `_lifecycle` (holds, receipts, working-set manifests) | Kept as evidence |
-| `WriteAheadLog` | `_wal`, `wal` | The storage pipeline |
+| `WriteAheadLog` | `_wal`, `wal`; archived segments and events undelivered to a sink are listed separately | The storage pipeline; archives by `Storage.WalArchiveRetentionDays` and `Storage.WalArchiveMaxMegabytes` |
 | `SystemState` | Other `_`/`.` directories (catalog, dedup, temp) | The storage pipeline |
 | `Unclassified` | Other files in the market-data area (sidecars, staging, locks) | — |
 
@@ -866,6 +917,11 @@ record IntegrityPolicy(
 ---
 
 ## Capacity Limits & Quotas
+
+> **Status:** design only. No host runs `QuotaEnforcementService`, and a `Quotas` section in
+> `appsettings.json` has no effect. To limit disk use today, set market-data retention
+> (`Storage.RetentionDays`, `Storage.MaxTotalMegabytes`). Connecting quotas needs an owner decision,
+> because `HardLimit` refuses new market data and `DropOldest` calls for deleting stored data.
 
 ### 1. Hierarchical Quota System
 
@@ -3405,7 +3461,7 @@ The roadmap is intentionally sequenced to preserve ingestion reliability while l
 - [x] Implement source registry configuration
 - [x] Add hierarchical naming convention option
 - [x] Create file manifest generation
-- [x] Implement per-source quota tracking
+- [ ] Connect per-source quota tracking (`QuotaEnforcementService` exists; no host runs it)
 - [x] Build basic file health check service
 
 **Exit criteria:**
@@ -3565,12 +3621,7 @@ The roadmap is intentionally sequenced to preserve ingestion reliability while l
     "Compress": true,
     "CompressionCodec": "gzip",
     "RetentionDays": 90,
-    "MaxTotalBytes": 107374182400,
-    "Quotas": {
-      "PerSource": {
-        "alpaca": { "MaxBytes": 53687091200 }
-      }
-    },
+    "MaxTotalMegabytes": 102400,
     "Policies": {
       "Trade": {
         "Classification": "Critical",
@@ -3633,7 +3684,7 @@ This design provides a comprehensive framework for storage organization that sup
 3. **Ensures** data integrity through checksums, validation, and reconciliation
 4. **Supports** perpetual data retention for regulatory compliance
 5. **Enables** flexible querying across multiple sources and time ranges
-6. **Manages** capacity proactively through quotas and forecasting
+6. **Manages** capacity proactively through retention limits and forecasting
 7. **Maintains** file health with automated checks, self-healing, and defragmentation
 8. **Guarantees** data robustness through quality scoring and best-of-breed selection
 9. **Discovers** data efficiently with multi-level indexes and faceted search

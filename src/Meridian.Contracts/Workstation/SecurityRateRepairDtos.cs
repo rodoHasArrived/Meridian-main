@@ -40,12 +40,20 @@ public sealed record CreateSecurityRateRepairBatchRequest(
     string EvidenceId, string Justification, bool EvidenceAppliesToAllRecords);
 
 public sealed record SecurityRateRepairBatchCommandRequest(
-    long ExpectedVersion, string? Reviewer = null, string? Rationale = null);
+    long ExpectedVersion, string? Reviewer = null, string? Rationale = null)
+{
+    /// <summary>End dates acknowledged at approval, by security, for items a later terms change bounds.</summary>
+    public IReadOnlyDictionary<Guid, DateTimeOffset>? AcknowledgedGovernsUntil { get; init; }
+}
 
 public sealed record SecurityRateRepairItemDto(
     Guid SecurityId, long BaseVersion, string DisplayName, string AssetClass, string? RawValue,
     string State, Guid? RevisionId, Guid? WorkflowId, string? ImpactReceiptId,
-    string? ApprovalReceiptId, string? ErrorCode, string? Error);
+    string? ApprovalReceiptId, string? ErrorCode, string? Error)
+{
+    /// <summary>When a later terms change ends this item's correction; null when nothing ends it.</summary>
+    public DateTimeOffset? GovernsUntil { get; init; }
+}
 
 /// <summary>Picker label only. Commands and evidence require a fresh batch detail read.</summary>
 public sealed record SecurityRateRepairSummaryDto(Guid BatchId, DateTimeOffset CreatedAtUtc, string SourceSystem, int ItemCount);

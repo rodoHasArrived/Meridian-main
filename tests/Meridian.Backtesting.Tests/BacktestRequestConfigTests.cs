@@ -29,7 +29,8 @@ public sealed class BacktestRequestConfigTests
         request.CommissionMinimum.Should().Be(1.00m);
         request.CommissionMaximum.Should().Be(decimal.MaxValue);
         request.MarketImpactCoefficient.Should().Be(0.1m);
-        request.MaxParticipationRate.Should().Be(0m);
+        request.MaxParticipationRate.Should().Be(0.10m,
+            "orders share at most 10% of a bar's volume by default (backtesting-009); 0 restores the uncapped model");
         request.OrderBookQueueAheadFraction.Should().Be(0m);
     }
 

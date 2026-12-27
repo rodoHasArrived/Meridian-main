@@ -24,14 +24,15 @@ public sealed record DividendSettlementRequest(
 /// Produces pay-date settlement events for dividend receivables that were actually booked.
 /// The source is the workbench's posted <see cref="AutomatedJournalEventKind.DividendDeclared"/>
 /// accruals, not a recomputation from positions: the cash draft relieves exactly the receivable
-/// the books carry, and a dividend that was never accrued is never settled. Withholding accrued
+/// the books carry, and a dividend that was never accrued is never settled. An accrual whose action
+/// was amended or cancelled after it posted is not settled either: a person corrects it first.
+/// Withholding accrued
 /// with the dividend is treated as retained at source, so cash is received net and the payable is
 /// cleared against the receivable. Everything that cannot settle surfaces as a skip.
 /// </summary>
 public sealed class DividendSettlementEventProducer
 {
     internal const string AccrualKeyPrefix = "corp-act-dividend|";
-    internal const string WithholdingAccrualKeyPrefix = "corp-act-dividend-wht|";
     internal const string PaidKeyPrefix = "corp-act-dividend-paid|";
     internal const string WithholdingSettledKeyPrefix = "corp-act-dividend-wht-settled|";
 
@@ -52,9 +53,13 @@ public sealed class DividendSettlementEventProducer
         ISecurityMasterQueryService? securityMaster)
         => securityMaster is null ? null : new DividendSettlementEventProducer(drafts, securityMaster);
 
-    public async Task<AutomatedJournalEventProduction> ProduceAsync(
+    public Task<AutomatedJournalEventProduction> ProduceAsync(
         DividendSettlementRequest request,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => EvaluateAsync(request, null, ct);
+
+    // Recheck one unposted draft without mistaking the draft itself for a prior settlement.
+    internal async Task<AutomatedJournalEventProduction> EvaluateAsync(
+        DividendSettlementRequest request, Guid? revalidatingDraftId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.FundProfileId);
@@ -67,7 +72,8 @@ public sealed class DividendSettlementEventProducer
             .ListAsync(request.FundProfileId, request.LedgerBookId, ct, request.TenantId, request.CompanyId)
             .ConfigureAwait(false);
         var byKey = new Dictionary<string, ManualJournalEntryDraftDto>(StringComparer.OrdinalIgnoreCase);
-        foreach (var draft in retained.Where(draft => InScope(draft, request)))
+        foreach (var draft in retained.Where(draft => InScope(draft, request) &&
+            (draft.JournalEntryId != revalidatingDraftId || IsPosted(draft))))
         {
             if (draft.TreasuryContext?.IdempotencyKey?.Trim() is { Length: > 0 } key)
                 byKey[key] = draft;
@@ -138,6 +144,17 @@ public sealed class DividendSettlementEventProducer
                     continue;
                 }
 
+                // The receivable carries the terms it accrued. Once those are replaced, paying it out would
+                // book the old amount beside the accrual the replacement produces.
+                if (state.Effective.CorpActId != corpActId)
+                {
+                    skipped.Add(new AutomatedJournalEventProductionSkip(
+                        symbol,
+                        FormattableString.Invariant(
+                            $"Corporate action {corpActId:N} was replaced by {state.Effective.CorpActId:N} after accrual {accrual.JournalEntryId:D} posted; correct the accrual instead of settling it. Reverse it and accrue the replacement, or post the difference and reject the replacement's accrual.")));
+                    continue;
+                }
+
                 if (state.Effective.PayDate is not { } payDate)
                 {
                     skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -161,7 +178,7 @@ public sealed class DividendSettlementEventProducer
 
                 var gross = receivable.Amount;
                 var withholding = 0m;
-                if (byKey.TryGetValue(WithholdingAccrualKeyPrefix + identity, out var withholdingAccrual))
+                if (byKey.TryGetValue(AutomatedJournalEvent.DividendWithholdingAccrualKeyPrefix + identity, out var withholdingAccrual))
                 {
                     if (IsPosted(withholdingAccrual))
                     {

@@ -72,6 +72,10 @@ public static class BrokerageServiceRegistration
                 ResolveBrokerageGateway(sp, brokerageConfig.Gateway), brokerageConfig);
         });
 
+        // The pre-trade identity gate, observe-only unless configuration enforces it. Registered here so
+        // no host can compose an OMS without it.
+        services.TryAddSingleton<ISecurityMasterGate>(SecurityMasterGateFactory.Create);
+
         // Register the OMS with the resolved gateway. Both hosts compose it through the factory.
         services.TryAddSingleton<IOrderManager>(sp =>
             OrderManagementSystemFactory.Create(sp, OrderManagementSystemComposition.BrokerageExecution));
@@ -197,7 +201,9 @@ public static class BrokerageServiceRegistration
                 cancellationTimeout: options.CancellationTimeout,
                 failedPostingRetryInterval: options.FailedPostingRetryInterval,
                 automatedAccounting: postingContext.AccountingProtocolVersion == 2
-                    ? sp.GetRequiredService<IAutomatedTradeFillAccountingService>() : null);
+                    ? sp.GetRequiredService<IAutomatedTradeFillAccountingService>() : null,
+                lotEvidence: sp.GetService<ITradeFillLotEvidenceSource>(),
+                ownerTenant: options.OwnerTenantSource is { } ownerTenant ? ct => ownerTenant(sp, ct) : null);
         });
         services.AddSingleton<ITradeEventPublisher>(sp =>
             sp.GetRequiredService<LedgerPostingConsumer>());
@@ -286,6 +292,12 @@ public sealed class TradeFillLedgerPostingOptions
     /// <see cref="TimeSpan.Zero"/> restores restart-only replay.
     /// </summary>
     public TimeSpan? FailedPostingRetryInterval { get; set; }
+
+    /// <summary>
+    /// Reads the tenant that owns the posting ledger book, for stores that refuse a caller without
+    /// one. Null, or a null result, posts without declaring a tenant.
+    /// </summary>
+    public Func<IServiceProvider, CancellationToken, Task<string?>>? OwnerTenantSource { get; set; }
 }
 
 /// <summary>Authoritative journal store for execution trade-fill postings.</summary>
@@ -330,6 +342,12 @@ public sealed class TradeFillLedgerPostingHostOptions
 
     /// <summary>Null retains the legacy journal-only scope. Set only after reviewed canonical opening-state cutover.</summary>
     public AutomatedTradeFillAccountingOptions? CanonicalAccounting { get; set; }
+
+    /// <summary>
+    /// Opening lots of the broker accounts whose fills should post. Used only when orders route to a
+    /// broker; without it, broker fills are retained but stay pending because their cost is unknown.
+    /// </summary>
+    public BrokerFillLotOptions? BrokerLots { get; set; }
 
     public int ChannelCapacity { get; set; } = 10_000;
 

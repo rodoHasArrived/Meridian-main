@@ -286,7 +286,7 @@ internal static partial class SecurityMasterConflictDetection
     {
         if (IsVersionedContainerPath(fieldPath))
             return ReadVersionedContainerValues(detail).GetValueOrDefault(fieldPath);
-        var terms = StructuredCashFlowTermsResolver.Resolve(detail);
+        var terms = StructuredCashFlowTermsResolver.ResolveRecordTerms(detail);
         return fieldPath switch
         {
             "EconomicTerms.maturityDate" => terms.MaturityDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
@@ -584,8 +584,10 @@ internal static partial class SecurityMasterConflictDetection
             return [];
         }
 
-        var termsA = StructuredCashFlowTermsResolver.Resolve(SecurityMasterMapping.ToDetail(current));
-        var termsB = StructuredCashFlowTermsResolver.Resolve(SecurityMasterMapping.ToDetail(incoming));
+        // Only record-level terms are compared, so a malformed leg already in the stored record must
+        // not block the amendment that repairs it.
+        var termsA = StructuredCashFlowTermsResolver.ResolveRecordTerms(SecurityMasterMapping.ToDetail(current));
+        var termsB = StructuredCashFlowTermsResolver.ResolveRecordTerms(SecurityMasterMapping.ToDetail(incoming));
         var conflicts = new List<SecurityMasterConflict>();
 
         CompareDate("EconomicTerms.maturityDate", termsA.MaturityDate, termsB.MaturityDate);

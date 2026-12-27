@@ -10,9 +10,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using BackfillCoordinator = Meridian.Application.Backfill.BackfillCoordinator;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
 using BackfillResult = Meridian.Contracts.Backfill.BackfillResult;
-using UiBackfillCoordinator = Meridian.Ui.Shared.Services.BackfillCoordinator;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -39,7 +39,7 @@ public static class AnalyticsEndpoints
         // cannot recover missing trades or quotes; the response says so in Scope.
         group.MapPost(UiApiRoutes.AnalyticsGapsRepair, async (
             HttpContext context,
-            [FromServices] UiBackfillCoordinator? backfill,
+            [FromServices] BackfillCoordinator? backfill,
             [FromServices] ILoggerFactory loggerFactory,
             GapRepairRequest? req,
             CancellationToken ct) =>

@@ -6,6 +6,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using static Meridian.Contracts.Text.TextPrimitives;
+using CorporateActionCaseTransitions = Meridian.FSharp.Ledger.CorporateActionCaseTransitions;
 
 namespace Meridian.Application.SecurityMaster.CorporateActions;
 
@@ -810,7 +811,7 @@ public sealed class CorporateActionOperationsService : ICorporateActionOperation
 
     private static CorporateActionProcessingCaseDto WithActionAvailability(CorporateActionProcessingCaseDto processingCase)
     {
-        var policyTargets = CorporateActionCaseTransitionPolicy.GetAllowedTargets(processingCase.State);
+        var policyTargets = CorporateActionCaseTransitions.GetAllowedTargets(processingCase.State);
         var immutable = CorporateActionCaseStates.IsContentFrozen(processingCase.State);
         var canRecordConflict = !immutable
             && !CorporateActionCaseStates.PresupposesConfirmedTerms(processingCase.State);
@@ -825,9 +826,7 @@ public sealed class CorporateActionOperationsService : ICorporateActionOperation
         // action that only the transaction-local write gate can safely decide.
         var unprovenTermsTargets = policyTargets
             .Where(target =>
-                CorporateActionCaseTransitionPolicy.RequiresConflictFreeTerms(
-                    processingCase.State,
-                    target)
+                CorporateActionCaseStates.PresupposesConfirmedTerms(target)
                 && !CorporateActionCaseStates.PresupposesConfirmedTerms(processingCase.State))
             .ToHashSet(StringComparer.Ordinal);
         if (unprovenTermsTargets.Count > 0)

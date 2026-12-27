@@ -166,6 +166,26 @@ public sealed class HistoricalDataQueryServiceBarsTests : IDisposable
         result.Bars[0].TradeCount.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 3)]
+    [InlineData(100, 10)]
+    public async Task GetBarsAsync_StopsReadingOnceTheReturnedBarsAreComplete(int maxBars, int expectedFiles)
+    {
+        for (var day = 1; day <= 10; day++)
+        {
+            var at = new DateTimeOffset(2024, 06, day, 13, 0, 0, TimeSpan.Zero);
+            WriteJsonlGz("NVDA", $"2024-06-{day:00}", [BuildTradeJson("NVDA", at, 900m + day, 1)]);
+        }
+
+        var limited = await _service.GetBarsAsync(new HistoricalBarsQuery("NVDA", IntervalMinutes: 60, MaxBars: maxBars));
+        var all = await _service.GetBarsAsync(new HistoricalBarsQuery("NVDA", IntervalMinutes: 60, MaxBars: 1_000));
+
+        limited.Bars.Should().BeEquivalentTo(all.Bars.Take(maxBars), options => options.WithStrictOrdering());
+        limited.FilesProcessed.Should().Be(expectedFiles);
+        limited.TotalFiles.Should().Be(10);
+    }
+
     [Fact]
     public async Task GetBarsAsync_RejectsInvalidIntervalMinutes()
     {

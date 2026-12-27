@@ -25,6 +25,7 @@ public sealed class BondScreeningService(IBondReferenceService reference, IBondM
         var cursor = ReadCursor(query.Cursor, binding);
         var rows = new List<BondScreeningRow>();
         var gaps = new List<BondScreeningGap>();
+        ILookup<Guid?, BondMarketObservationDto>? retainedRatings = null;
         var pages = 0;
         string? next = null;
         for (; pages < MaximumSourcePages;)
@@ -44,10 +45,11 @@ public sealed class BondScreeningService(IBondReferenceService reference, IBondM
                 var bond = page.Items[index];
                 if (!BaseFilters(bond, query, gaps))
                     continue;
-                var observations = await market.QueryAsync(tenantId, new(Kind: BondMarketObservationKind.CreditRating,
-                    SecurityId: bond.SecurityId, ThroughDate: query.AsOf, KnownAtUtc: query.KnownAtUtc), ct).ConfigureAwait(false);
+                // One lookup serves the whole screen; asking per bond read the entire retained history each time.
+                retainedRatings ??= (await market.QueryAsync(tenantId, new(Kind: BondMarketObservationKind.CreditRating,
+                    ThroughDate: query.AsOf, KnownAtUtc: query.KnownAtUtc), ct).ConfigureAwait(false)).ToLookup(row => row.Input.SecurityId);
                 // Source revisions remain separate by provider and agency. Never manufacture a composite rating.
-                var ratings = observations.Where(row => row.Input.Kind == BondMarketObservationKind.CreditRating
+                var ratings = retainedRatings[bond.SecurityId].Where(row => row.Input.Kind == BondMarketObservationKind.CreditRating
                     && row.Input.SecurityId == bond.SecurityId && row.Input.EconomicDate <= query.AsOf
                     && row.RecordedAtUtc <= query.KnownAtUtc && (row.Input.PublishedAtUtc is null || row.Input.PublishedAtUtc <= query.KnownAtUtc)
                     && (query.RatingAgency is null || string.Equals(row.Input.RatingAgency, query.RatingAgency, StringComparison.OrdinalIgnoreCase)))

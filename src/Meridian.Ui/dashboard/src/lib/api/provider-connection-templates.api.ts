@@ -5,12 +5,14 @@ import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { ProviderCredentialFieldMetadata, ProviderCredentialMutationResult } from "@/types";
 
 export interface ProviderConnectionTemplateOption {
-  template: { name: string; connectionMode: string };
+  template: { name: string; providerKind: string; environment: string; connectionMode: string };
   revision: string;
   isBuiltIn: boolean;
   requiresExternalAccount: boolean;
   reviewRows: { field: string; value: string }[];
   verificationChecks: string[];
+  /** The provider's credential fields, so the account can be looked up before a draft exists. */
+  credentialFields: ProviderCredentialFieldMetadata[];
 }
 
 export interface ProviderTemplateSetupDraft {

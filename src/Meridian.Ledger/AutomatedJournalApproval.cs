@@ -1,3 +1,5 @@
+using JournalApprovalTransitions = Meridian.FSharp.Ledger.JournalApprovalTransitions;
+
 namespace Meridian.Ledger;
 
 /// <summary>
@@ -177,7 +179,7 @@ public sealed record AutomatedJournalApproval
             actorRequiredMessage: "Approval actor is required.",
             reasonRequiredMessage: "Approval reason is required.",
             evidenceRequiredMessage: "Approval evidence is required for this transition.",
-            transitionAllowed: IsAllowedTransition(Status, toStatus),
+            transitionAllowed: JournalApprovalTransitions.CanTransition(Status.ToString(), toStatus.ToString()),
             transitionNotAllowedMessage: $"Cannot transition automated journal approval from {Status} to {toStatus}.");
 
         var transitionedEvents = Events.Concat(
@@ -220,13 +222,4 @@ public sealed record AutomatedJournalApproval
 
         return Draft.Metadata with { Tags = tags };
     }
-
-    private static bool IsAllowedTransition(AutomatedJournalApprovalStatus from, AutomatedJournalApprovalStatus to)
-        => from switch
-        {
-            AutomatedJournalApprovalStatus.Draft => to is AutomatedJournalApprovalStatus.Submitted,
-            AutomatedJournalApprovalStatus.Submitted => to is AutomatedJournalApprovalStatus.Approved or AutomatedJournalApprovalStatus.Rejected,
-            AutomatedJournalApprovalStatus.Approved => to is AutomatedJournalApprovalStatus.Posted,
-            _ => false
-        };
 }

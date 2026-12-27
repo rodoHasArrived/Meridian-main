@@ -242,40 +242,11 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
         line.SecurityId = card?.SecurityId;
         line.CurrencyKnown = card?.Currency is not null;
 
-        // The reader's own basis verdict asks for one exact basis. A one-session move only needs the
-        // two closes to share a basis, so the study judges the declared bases itself; see Admit.
-        async Task<StrategyBuilderDiscoveryService.History> ReadAsync(string? source) =>
-            await bars.LoadAsync(line.Symbol, asOf, StrategyBuilderDiscoveryPriceBasis.Adjusted, source, int.MaxValue, ct).ConfigureAwait(false);
-
-        var wanted = request.BarSource?.Trim();
-        var history = await ReadAsync(null).ConfigureAwait(false);
-        line.StoredSources = history.Quality.Sources;
-        if (line.StoredSources.Count <= 1)
-        {
-            Admit(line, history, request.PriceBasis);
-        }
-        else
-        {
-            foreach (var source in line.StoredSources.Where((source, i) => i < MaximumSources || source.Equals(wanted, StringComparison.OrdinalIgnoreCase)))
-            {
-                var reading = await ReadAsync(source).ConfigureAwait(false);
-                Admit(line, reading, request.PriceBasis);
-                if (source.Equals(wanted, StringComparison.OrdinalIgnoreCase))
-                    history = reading;
-            }
-        }
-
-        line.Selected = line.StoredSources.Count <= 1
-            ? line.Readings.FirstOrDefault()
-            : line.Readings.FirstOrDefault(reading => reading.Source.Equals(wanted, StringComparison.OrdinalIgnoreCase));
-        if (line.Selected is null)
-        {
-            line.Excluded = line.StoredSources.Count > 1 && string.IsNullOrEmpty(wanted)
-                ? $"Its bars come from {string.Join(" and ", line.StoredSources)}. Choose which source to read."
-                : line.StoredSources.Count > 1 && !line.StoredSources.Contains(wanted, StringComparer.OrdinalIgnoreCase)
-                    ? $"{wanted} stores no bars for it (stored sources: {string.Join(", ", line.StoredSources)}); another source was not substituted."
-                    : BasisProblem(history, request.PriceBasis) ?? ReadProblem(history);
-        }
+        var closes = await StoredCloses.ReadAsync(bars, line.Symbol, asOf, request.PriceBasis, request.BarSource, ct).ConfigureAwait(false);
+        line.StoredSources = closes.Sources;
+        line.Readings = closes.Readings;
+        line.Selected = closes.Selected;
+        line.Excluded = closes.Problem;
 
         if (!line.Held && book.ResolveMark(line.Symbol) is > 0m and var mark)
         {
@@ -297,74 +268,18 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
             line.Excluded = $"It has no current mark, and its latest stored close ({line.Selected!.LastDate:yyyy-MM-dd}) is more than {MaximumCloseAgeDays} days old.";
     }
 
-    // The reader's message for a failed read can name a path on the host.
-    private static string ReadProblem(StrategyBuilderDiscoveryService.History history) => history.Quality.Findings.FirstOrDefault() switch
-    {
-        null => "No daily bars are stored for it.",
-        var finding when finding.StartsWith("Could not read", StringComparison.Ordinal) => "Its stored bars could not be read.",
-        var finding => finding
-    };
-
-    /// <summary>Why the stored bases cannot be read under the requested one, or null when they can.</summary>
-    private static string? BasisProblem(StrategyBuilderDiscoveryService.History history, string wanted)
-    {
-        if (history.Bars.Count == 0)
-            return null;
-        var bases = history.Quality.PriceBases;
-        var declared = string.Join(" and ", bases);
-        if (bases.Count != 1)
-            return $"Its stored closes mix price bases ({declared}), so a move between them is not a price move.";
-        return (wanted, bases[0]) switch
-        {
-            (Tokens.BasisAsStored, _) => null,
-            (Tokens.BasisAdjusted, HistoricalPriceBasis.SplitAdjusted or HistoricalPriceBasis.FullyAdjusted) => null,
-            (Tokens.BasisAsTraded, HistoricalPriceBasis.Raw) => null,
-            (_, HistoricalPriceBasis.Unknown) => "Its source does not declare whether the stored closes are adjusted. Study prices as stored to include it.",
-            _ => $"Its stored closes are {declared}, not {wanted}; another basis was not substituted."
-        };
-    }
-
-    private static void Admit(Line line, StrategyBuilderDiscoveryService.History history, string wanted)
-    {
-        if (history.Bars.Count == 0 || BasisProblem(history, wanted) is not null)
-            return;
-        // A close of zero or less has no return from it or to it.
-        var prices = history.Bars.Where(static bar => bar.Close > 0d && double.IsFinite(bar.Close)).ToDictionary(static bar => bar.Date, static bar => bar.Close);
-        if (prices.Count == 0)
-            return;
-        var last = prices.Keys.Max();
-        line.Readings.Add(new Reading(history.Quality.Sources[0], history.Quality.PriceBases[0], prices, last, (decimal)prices[last]));
-    }
-
     // ------------------------------------------------------------------ //
     //  One set of sessions                                                 //
     // ------------------------------------------------------------------ //
 
-    /// <summary>
-    /// Puts the members on one calendar and returns the moves they all have. The calendar is the
-    /// dates more than half of them have a close for, so one holding's missing days do not define it;
-    /// an even split counts only when the others had not begun trading. Weekends count only when
-    /// every member trades them, so coins cannot push shares out of the study.
-    /// </summary>
+    /// <summary>Puts the members on one <see cref="StoredCloses.Calendar"/> and returns the moves they all have.</summary>
     private static Window<T> Align<T>(IReadOnlyList<T> members, Func<T, IReadOnlyDictionary<DateOnly, double>> prices, int sessions, Action<T, string> exclude)
         where T : class
     {
         if (members.Count == 0)
             return new Window<T>([], [], [], new double[0, 0], 0);
 
-        var firsts = members.Select(member => prices(member).Keys.Min()).ToArray();
-        var everyDay = members.All(member => prices(member).Keys.Any(IsWeekend));
-        var calendar = members.SelectMany(member => prices(member).Keys)
-            .Where(date => everyDay || !IsWeekend(date))
-            .GroupBy(static date => date)
-            .Where(group =>
-            {
-                var holders = group.Count();
-                return holders * 2 > members.Count
-                    || holders * 2 == members.Count && firsts.Count(first => first > group.Key) == members.Count - holders;
-            })
-            .Select(static group => group.Key)
-            .Order()
+        var calendar = StoredCloses.Calendar([.. members.Select(prices)])
             .TakeLast(sessions + 1)
             .ToArray();
 
@@ -394,8 +309,6 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
         return new Window<T>(included, [.. steps.Select(t => calendar[t - 1])], [.. steps.Select(t => calendar[t])], returns,
             Math.Max(0, calendar.Length - 1) - steps.Length);
     }
-
-    private static bool IsWeekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
 
     /// <summary>
     /// Aligns the lines, then leaves out any whose ticker named another security when the window
@@ -671,9 +584,7 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
 
     private static string Normalise(string symbol) => symbol.Trim().ToUpperInvariant();
 
-    private sealed record Reading(string Source, HistoricalPriceBasis Basis, IReadOnlyDictionary<DateOnly, double> Prices, DateOnly LastDate, decimal LastClose);
-
-    private sealed record SourceSeries(Line Line, string Source, Reading Reading);
+    private sealed record SourceSeries(Line Line, string Source, StoredReading Reading);
 
     private sealed record Window<T>(IReadOnlyList<T> Members, DateOnly[] Starts, DateOnly[] Ends, double[,] Returns, int Skipped)
         where T : class
@@ -699,11 +610,11 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
         public Guid? SecurityId { get; set; }
         public bool CurrencyKnown { get; set; }
         public DateOnly? UnidentifiedOn { get; set; }
-        public Reading? Selected { get; set; }
+        public StoredReading? Selected { get; set; }
         public IReadOnlyList<string> StoredSources { get; set; } = [];
-        public List<Reading> Readings { get; } = [];
+        public IReadOnlyList<StoredReading> Readings { get; set; } = [];
 
-        public Reading? ReadingFrom(string source) =>
+        public StoredReading? ReadingFrom(string source) =>
             Readings.FirstOrDefault(reading => reading.Source.Equals(source, StringComparison.OrdinalIgnoreCase));
 
         public HoldingsLossHoldingDto ToDto(decimal? proposed) => new(

@@ -198,7 +198,9 @@ public sealed partial class PostgresFundAccountStoreTests : IClassFixture<FundAc
             PendingSettlement: null,
             Source: "manual",
             RecordedAt: DateTimeOffset.UtcNow,
-            ExternalReference: null);
+            ExternalReference: null,
+            ProviderBalanceAt: new DateTimeOffset(2026, 5, 29, 22, 30, 0, TimeSpan.FromHours(-4)),
+            FetchedAt: new DateTimeOffset(2026, 5, 31, 12, 0, 0, TimeSpan.Zero));
 
         await store.InsertBalanceSnapshotAsync(snapshot, cts.Token);
         await store.InsertBalanceSnapshotAsync(snapshot, cts.Token);
@@ -206,6 +208,7 @@ public sealed partial class PostgresFundAccountStoreTests : IClassFixture<FundAc
         var history = await store.GetBalanceHistoryAsync(account.AccountId, null, null, cts.Token);
         history.Should().ContainSingle("a replayed snapshot insert must be a no-op, not a duplicate row");
         history[0].CashBalance.Should().Be(42_000.123456m);
+        (history[0].ProviderBalanceAt, history[0].FetchedAt).Should().Be((snapshot.ProviderBalanceAt, snapshot.FetchedAt));
     }
 
     [FundAccountDatabaseFact]

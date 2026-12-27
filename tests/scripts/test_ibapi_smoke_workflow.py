@@ -38,6 +38,11 @@ class IbApiSmokeWorkflowTests(unittest.TestCase):
         self.assertNotIn("continue-on-error", step)
         self.assertNotIn("continue-on-error", self.job)
 
+    def test_pull_requests_restore_the_nuget_cache_without_saving_it(self):
+        # A pull request's ~1 GB cache is readable only by that pull request (cicd-optimization-019).
+        setup = next(step for step in self.steps if step.get("uses") == "./.github/actions/setup-dotnet-nuget")
+        self.assertEqual(setup["with"]["save-cache"], "${{ github.event_name != 'pull_request' }}")
+
     def test_compile_smoke_precedes_runtime_regression(self):
         compile_step = next(step for step in self.steps if "build-ibapi-smoke.ps1" in step.get("run", ""))
         test_step = next(step for step in self.steps if step.get("run", "").startswith("dotnet test "))

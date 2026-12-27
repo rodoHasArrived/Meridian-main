@@ -225,11 +225,7 @@ public sealed partial class FundOperationsWorkspaceReadService
 
         var entryCounts = BuildEntryCounts(book, scopeKind, scopeId, asOf);
         var securityLookup = await ResolveSecurityReferencesAsync(
-            balances.Keys
-                .Select(static account => account.Symbol)
-                .Where(static symbol => !string.IsNullOrWhiteSpace(symbol))!
-                .Select(static symbol => symbol!),
-            ct).ConfigureAwait(false);
+            balances.Keys, ct).ConfigureAwait(false);
 
         return balances
             .OrderBy(static pair => pair.Key.AccountType)
@@ -241,8 +237,11 @@ public sealed partial class FundOperationsWorkspaceReadService
                 FinancialAccountId: pair.Key.FinancialAccountId,
                 Balance: pair.Value,
                 EntryCount: entryCounts.TryGetValue(pair.Key, out var count) ? count : 0,
-                Security: pair.Key.Symbol is not null ? securityLookup.GetValueOrDefault(pair.Key.Symbol) : null,
-                Dimensions: BuildFundLedgerDimensions(fundProfileId, scopeKind, scopeId, pair.Key.FinancialAccountId)))
+                Security: securityLookup.GetValueOrDefault(SecurityReferenceKey(pair.Key)),
+                Dimensions: BuildFundLedgerDimensions(fundProfileId, scopeKind, scopeId, pair.Key.FinancialAccountId))
+            {
+                SecurityId = pair.Key.SecurityId
+            })
             .ToArray();
     }
 
@@ -334,8 +333,10 @@ public sealed partial class FundOperationsWorkspaceReadService
             .Where(line => string.Equals(line.AccountType, accountType.ToString(), StringComparison.Ordinal))
             .Sum(static line => line.Balance);
 
+    // An account keyed by SecurityId is looked up by that identity alone; the ticker it was posted under is
+    // not offered as a fallback, because another security may hold it now.
     private async Task<Dictionary<string, WorkstationSecurityReference?>> ResolveSecurityReferencesAsync(
-        IEnumerable<string> symbols,
+        IEnumerable<LedgerAccount> accounts,
         CancellationToken ct)
     {
         var lookup = new Dictionary<string, WorkstationSecurityReference?>(StringComparer.OrdinalIgnoreCase);
@@ -344,14 +345,21 @@ public sealed partial class FundOperationsWorkspaceReadService
             return lookup;
         }
 
-        foreach (var symbol in symbols.Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var account in accounts
+                     .Where(static account => account.IsSecurityKeyed || !string.IsNullOrWhiteSpace(account.Symbol))
+                     .DistinctBy(SecurityReferenceKey, StringComparer.OrdinalIgnoreCase))
         {
             ct.ThrowIfCancellationRequested();
-            lookup[symbol] = await _securityReferenceLookup
-                .GetBySymbolAsync(symbol, ct)
+            lookup[SecurityReferenceKey(account)] = await (account.SecurityId is { } securityId
+                    ? _securityReferenceLookup.GetByCanonicalAsync(
+                        new SecurityReferenceLookupRequest(SecurityId: securityId, Source: "ledger-account"), ct)
+                    : _securityReferenceLookup.GetBySymbolAsync(account.Symbol!, ct))
                 .ConfigureAwait(false);
         }
 
         return lookup;
     }
+
+    private static string SecurityReferenceKey(LedgerAccount account)
+        => account.SecurityId is { } securityId ? $"security:{securityId:D}" : $"symbol:{account.Symbol}";
 }

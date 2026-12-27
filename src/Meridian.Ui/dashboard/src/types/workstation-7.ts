@@ -1,4 +1,6 @@
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
+import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition } from "./security-master-trust";
+import type { ProviderConnectionAccount } from "./provider-ownership.types";
 import type { ProviderIntegrationIdentityDecision } from "./provider-integration-identity";
 import type {
   MetricSnapshot,
@@ -107,16 +109,31 @@ export interface SecurityMasterOpenLotReadModel {
  * has more fields; the dashboard surfaces only the passport version (the governed-write concurrency
  * token) and the asset class / currency the editor header needs.
  */
-export interface SecurityMasterTrustSnapshotEconomicDefinition {
-  version: number;
-  assetClass: string;
-  currency: string;
+export interface BulkResolveSecurityMasterConflictsRequest {
+  conflictIds: string[];
+  resolvedBy: string;
+  reason?: string | null;
+  fundProfileId?: string | null;
+}
+
+export interface BulkResolveSecurityMasterConflictsResult {
+  requested: number;
+  eligible: number;
+  resolved: number;
+  skipped: number;
+  resolvedConflictIds: string[];
+  skippedReasons: Record<string, string>;
 }
 
 export interface SecurityMasterTrustSnapshot {
   securityId: string;
+  security?: { securityId: string };
+  identity?: { securityId: string };
+  instrumentPassport?: import("./workstation-8").InstrumentPassport | null;
+  downstreamImpact?: { isScoped: boolean; fundProfileId?: string | null; summary?: string } | null;
   retrievedAtUtc: string;
   economicDefinition?: SecurityMasterTrustSnapshotEconomicDefinition | null;
+  trustPosture?: SecurityMasterTrustPosture | null;
   scheduleSummary?: SecurityMasterScheduleSummary | null;
   lotModel?: SecurityMasterLotModel | null;
   scheduleBook?: SecurityMasterScheduleBook | null;
@@ -193,12 +210,10 @@ export interface ResolveConflictRequest {
 
 export type ProviderKind =
   | "polygon"
-  | "databento"
   | "alpaca"
-  | "interactivebrokers"
   | "plaid"
   | "yahoo"
-  | "custom";
+  | "synthetic";
 
 export interface ProviderKindMeta {
   kind: ProviderKind;
@@ -340,6 +355,8 @@ export interface ProviderRoutingConnection {
   credentialReference: string | null;
   institutionId: string | null;
   externalAccountId: string | null;
+  /** The accounts this login reaches when more than one was listed. Absent or null for a one-account connection. */
+  accounts?: ProviderConnectionAccount[] | null;
   scope: ProviderRouteScope | null;
   tags: string[];
   description: string | null;
@@ -356,6 +373,8 @@ export interface ProviderRoutingBinding {
   failoverConnectionIds: string[];
   safetyModeOverride: string | null;
   notes: string | null;
+  /** The one external account of the connection this binding is for. Absent or null means the whole connection. */
+  externalAccountId?: string | null;
 }
 
 export interface ProviderRoutingTrustSnapshot {
@@ -364,6 +383,8 @@ export interface ProviderRoutingTrustSnapshot {
   score: number;
   isHealthy: boolean;
   healthStatus: string;
+  /** When the outcome behind healthStatus was observed. Null or absent when health is unknown. */
+  healthCheckedAt?: string | null;
   isProductionReady: boolean;
   isCertificationFresh: boolean;
   signals: string[];
@@ -1086,65 +1107,6 @@ export interface ProviderIntegrationActivationResult {
   manifestReference?: ProviderIntegrationManifestReference | null;
 }
 
-export interface ProviderRoutingProposedConfig {
-  bindings?: { bindingId: string; priority?: number; enabled?: boolean }[];
-  backfillProviders?: { providerId: string; priority?: number; enabled?: boolean }[];
-}
-
-export interface ProviderRoutePreviewRequest {
-  capability: string;
-  workspace?: string | null;
-  fundProfileId?: string | null;
-  entityId?: string | null;
-  sleeveId?: string | null;
-  vehicleId?: string | null;
-  accountId?: string | null;
-  securityId?: string | null;
-  symbol?: string | null;
-  market?: string | null;
-  assetClass?: string | null;
-  requireProductionReady?: boolean;
-  proposedConfig?: ProviderRoutingProposedConfig | null;
-  previewBackfill?: boolean;
-  granularity?: string;
-  from?: string | null;
-  to?: string | null;
-}
-
-export interface ProviderRoutePreviewCandidate {
-  connectionId: string;
-  providerFamilyId: string;
-  isHealthy: boolean;
-  scopeRank: number;
-  priority: number;
-  reasonCodes: string[];
-  fallbackConnectionIds: string[];
-  policyGate: string | null;
-  compositeScore: number;
-  healthScore: number;
-  latencyScore: number;
-  dataQualityScore: number;
-  coverageScore: number;
-  policyGateScore: number;
-}
-
-export interface ProviderRoutePreviewResponse {
-  capability: string;
-  isRoutable: boolean;
-  selectedConnectionId: string | null;
-  selectedProviderFamilyId: string | null;
-  safetyMode: string;
-  requiresManualApproval: boolean;
-  reasonCodes: string[];
-  skippedCandidates: string[];
-  fallbackConnectionIds: string[];
-  policyGate: string | null;
-  candidates: ProviderRoutePreviewCandidate[];
-  rankedAlternatives?: ProviderRoutePreviewCandidate[] | null;
-  warnings?: string[] | null;
-  isProposed?: boolean;
-}
-
 // --- Backfill mutation types ---
 
 export interface BackfillTriggerRequest {
@@ -1488,10 +1450,11 @@ export interface SystemOverviewResponse {
   systemStatus: "Healthy" | "Degraded" | "Offline";
   providersOnline: number;
   providersTotal: number;
-  activeRuns: number;
-  openPositions: number;
-  activeBackfills: number;
-  symbolsMonitored: number;
+  /** Null when the host's status response does not carry the count; never read null as zero. */
+  activeRuns: number | null;
+  openPositions: number | null;
+  activeBackfills: number | null;
+  symbolsMonitored: number | null;
   storageHealth: "Healthy" | "Warning" | "Critical";
   lastHeartbeatUtc: string | null;
   metrics: MetricSnapshot[];
@@ -1708,10 +1671,20 @@ export interface InstrumentWorkflowAvailability {
   providers: InstrumentWorkflowProvider[];
 }
 
+export type BacktestSupportState = "Supported" | "SupportedWithLimits" | "DependsOnTerms" | "Unsupported" | "Unknown";
+
+export interface BacktestPathSupport {
+  path: string;
+  state: BacktestSupportState;
+  reason: string;
+}
+
 export interface InstrumentCapabilityAvailability {
   instrumentType: string;
   summary: string;
   workflows: InstrumentWorkflowAvailability[];
+  /** Which backtests can price the type. Absent from older hosts; null when the type has no asset class. */
+  backtesting?: BacktestPathSupport[] | null;
 }
 
 export interface InstrumentCapabilityAvailabilityReport {
@@ -1832,6 +1805,10 @@ export interface ReconciliationCalibrationSummary {
   missingCalibrationMetadataCount: number;
   breakCountTrend?: number | null;
   autoMatchRate?: number | null;
+  /** False when no retained statement run carried match evidence, so `autoMatchRate` was not measured. */
+  autoMatchRateMeasured?: boolean;
+  /** The statement runs and items `autoMatchRate` was measured over. */
+  autoMatch?: { runCount: number; statementItemCount: number; autoMatchedItemCount: number; rate?: number | null; unavailableRunCount?: number } | null;
   t0ClosureRate?: number | null;
   breakCountAlertThreshold?: number | null;
   autoMatchRateAlertThreshold?: number | null;
@@ -1916,6 +1893,8 @@ export interface InstrumentPassportIdentifierSummary {
 }
 
 export interface InstrumentPassportUsage {
+  isScoped?: boolean;
+  fundProfileId?: string | null;
   summary: string;
 }
 

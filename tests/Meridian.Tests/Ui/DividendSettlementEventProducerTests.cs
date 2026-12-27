@@ -178,6 +178,54 @@ public sealed class DividendSettlementEventProducerTests
             .And.Contain(reason => reason.Contains("no pay date"));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task AmendedAfterPosting_WaitsForACorrection_AndOnlyTheReplacementSettles(int amendments)
+    {
+        var original = Dividend() with { DividendPerShare = 0.50m };
+        var chain = new List<CorporateActionDto> { original };
+        for (var index = 0; index < amendments; index++)
+        {
+            chain.Add(Dividend() with { DividendPerShare = 0.40m, SupersedesCorpActId = chain[^1].CorpActId });
+        }
+
+        var replacement = chain[^1];
+        var stale = Accrual(original.CorpActId, ManualJournalEntryStatusDto.Posted, 100m);
+
+        var beforeReview = await CreateProducer([stale], chain).ProduceAsync(Request());
+
+        beforeReview.Events.Should().BeEmpty("the books carry $100 for a dividend that now pays $80");
+        beforeReview.Skipped.Should().ContainSingle().Which.Reason.Should()
+            .Contain("was replaced by").And.Contain(replacement.CorpActId.ToString("N"));
+
+        var afterReview = await CreateProducer(
+            [
+                stale with { Status = ManualJournalEntryStatusDto.Reversed },
+                Accrual(replacement.CorpActId, ManualJournalEntryStatusDto.Posted, 80m)
+            ],
+            chain).ProduceAsync(Request());
+
+        afterReview.Skipped.Should().BeEmpty();
+        afterReview.Events.Should().ContainSingle().Which.Amount.Should().Be(80m);
+    }
+
+    [Fact]
+    public async Task CancelledAfterAnAmendment_AsksForAReversal()
+    {
+        var original = Dividend();
+        var cancelled = Dividend() with
+        {
+            SupersedesCorpActId = original.CorpActId,
+            LifecycleState = CorporateActionLifecycleStates.Cancelled
+        };
+        var production = await CreateProducer(
+            [Accrual(original.CorpActId, ManualJournalEntryStatusDto.Posted, 25m)], [original, cancelled]).ProduceAsync(Request());
+
+        production.Events.Should().BeEmpty();
+        production.Skipped.Should().ContainSingle().Which.Reason.Should().Contain("reverse the accrual");
+    }
+
     [Fact]
     public async Task AccrualFromAnotherBookOrCurrency_IsOutOfScope()
     {

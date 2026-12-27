@@ -16,6 +16,23 @@ public sealed record BacktestInputCoverage(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<BacktestSourceCount>? SourceMix { get; init; }
 
+    /// <summary>
+    /// The run read stored data received up to this instant: the request's cutoff, or for a run
+    /// without one the later of its start and the newest receipt it read. Set
+    /// <see cref="BacktestRequest.DataReceivedThroughUtc"/> to it to repeat the run on the same data.
+    /// Null on results recorded before cutoffs existed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? DataReceivedThroughUtc { get; init; }
+
+    /// <summary>The part of <see cref="SourceMix"/> replayed as warm-up before the window. Run-local.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<BacktestSourceCount> WarmupSourceMix { get; init; } = [];
+
+    /// <summary>Instruments with stored bars the replay left out because they are not daily. Run-local.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> NonDailyBarSymbols { get; init; } = [];
+
     /// <summary>Run-local identity, quantity and grid inputs, absent on legacy results.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ReplaySecurityInput>? SecurityInputs { get; init; }

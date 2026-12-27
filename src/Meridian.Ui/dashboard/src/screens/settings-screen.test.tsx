@@ -749,6 +749,16 @@ describe("SettingsScreen", () => {
     expect(screen.getByText("Open positions").parentElement).not.toHaveTextContent("5");
   });
 
+  it("shows the Runs chip as unavailable, not zero, when the host reports no run count", () => {
+    renderWithRouter(<SettingsScreen session={session} overview={{ ...overview, activeRuns: null }} />, {
+      initialEntries: ["/settings/access"]
+    });
+
+    const runs = screen.getByText("Runs").parentElement!;
+    expect(runs).toHaveTextContent("RunsUnavailable");
+    expect(runs).toHaveAttribute("data-kpi-id", "system.active-runs");
+  });
+
   it("renders profile authentication posture with authority handoffs", async () => {
     // The profile/system row is scoped to the Access view.
     renderWithRouter(

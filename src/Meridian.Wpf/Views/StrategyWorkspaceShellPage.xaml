@@ -172,6 +172,10 @@
                                                   Margin="0,0,0,24"
                                                   AutomationProperties.AutomationId="WorkspaceCommandSurfaceStrategy" />
 
+                <views:StrategyPromotionReviewControl DataContext="{Binding PromotionReview}"
+                                                      Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
+                                                      Margin="0,0,0,24" />
+
                 <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,24">
                     <Grid>
                         <Grid.ColumnDefinitions>

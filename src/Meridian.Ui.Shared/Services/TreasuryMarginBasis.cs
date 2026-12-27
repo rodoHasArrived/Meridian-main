@@ -25,7 +25,7 @@ public static class TreasuryMarginBasis
 {
     /// <summary>Account types that can carry a broker margin debit.</summary>
     public static bool CanCarryMargin(AccountTypeDto accountType)
-        => accountType is AccountTypeDto.Brokerage or AccountTypeDto.PrimeBroker;
+        => accountType is AccountTypeDto.Brokerage or AccountTypeDto.PrimeBroker or AccountTypeDto.Margin;
 
     public static TreasuryMarginBasisResult Build(IReadOnlyList<TreasuryMarginAccount> accounts, string? reportingCurrency)
     {
@@ -60,6 +60,13 @@ public static class TreasuryMarginBasis
             .ToArray();
         if (other.Length > 0)
             highlights.Add($"Margin debit reported in other currencies ({string.Join(", ", other)}) is shown separately and is not converted into {reporting}.");
+
+        // A broker that reports negative cash is reporting its loan there, so cash is already net of it.
+        var netOfLoan = accounts.Count(static account => account.State is { Cash: < 0m, MarginDebit: > 0m } && HasObservation(account));
+        if (netOfLoan > 0)
+        {
+            highlights.Add($"Reported cash is already net of the margin debit for {netOfLoan.ToString(CultureInfo.InvariantCulture)} brokerage account(s); taking the debit off cash again would count the loan twice.");
+        }
 
         var unobserved = positions.Sum(static position => position.AccountsWithoutObservation);
         if (unobserved > 0)

@@ -80,6 +80,22 @@ describe("Brokerage access and retained account evidence", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("shows two logins at one broker as separate rows", async () => {
+    const row = { providerId: "alpaca", portfolioSupported: true, activitySupported: true };
+    serve({
+      "/api/fund-accounts/brokerage-sync/discovery": {
+        isComplete: false, unverifiedLinks: 0, providers: [
+          { ...row, connectionId: "fund-1", status: "Success", accountCount: 1 },
+          { ...row, connectionId: "fund-2", status: "Unavailable", accountCount: 0 }
+        ]
+      }
+    });
+    render(<BrokerDiscovery />);
+    await userEvent.click(screen.getByRole("button", { name: "Check broker access" }));
+    expect(await screen.findByLabelText("alpaca · fund-1")).toHaveTextContent("Matched accounts1");
+    expect(screen.getByLabelText("alpaca · fund-2")).toHaveTextContent("Not available");
+  });
+
   it("keeps restricted and absent balances explicit and preserves native decimals without adding mixed currencies", async () => {
     const request = serve();
     render(<BrokerageAccountReview account={account} />);

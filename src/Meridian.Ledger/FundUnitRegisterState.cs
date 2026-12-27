@@ -21,6 +21,7 @@ public sealed class FundUnitRegisterState
     private readonly PrivateCapitalScopeDto _scope;
     private readonly List<FundUnitActivity> _activities = [];
     private readonly List<FundUnitRegisterEvent> _statements = [];
+    private IReadOnlyList<FundUnitMovement>? _movements;
 
     private FundUnitRegisterState(FundUnitRegisterEvent opened)
     {
@@ -55,6 +56,7 @@ public sealed class FundUnitRegisterState
 
     private void Apply(FundUnitRegisterEvent item)
     {
+        _movements = null;
         switch (item.Kind)
         {
             case FundUnitRegisterEventKind.Opened when Revision == 0:
@@ -115,7 +117,7 @@ public sealed class FundUnitRegisterState
         InEffect.Where(item => item.Distribution is not null && item.ActivityId != except).OrderBy(static item => item.EffectiveDate);
 
     /// <summary>Units issued and cancelled by the dealings in effect, in date order.</summary>
-    public IReadOnlyList<FundUnitMovement> Movements() =>
+    public IReadOnlyList<FundUnitMovement> Movements() => _movements ??=
         FundUnitMovementRegister.Normalize(Dealings().SelectMany(static item => MovementsOf(item.Dealing!)).ToArray(), _scope.Currency);
 
     /// <summary>What the activities in effect require the ledger to recognise, in date order.</summary>
@@ -123,8 +125,11 @@ public sealed class FundUnitRegisterState
         InEffect.OrderBy(static item => item.EffectiveDate).ThenBy(static item => item.Dealing is null)
             .SelectMany(item => FundUnitCapitalJournals.EventsOf(ShareClassId, item)).ToArray();
 
+    private static IEnumerable<FundDealingOrderResult> DealtOrders(FundUnitRegisterDealing dealing) =>
+        dealing.Strike.Orders.Where(static order => order.Outcome == FundDealingOrderOutcome.Dealt);
+
     private static IEnumerable<FundUnitMovement> MovementsOf(FundUnitRegisterDealing dealing) =>
-        dealing.Strike.Orders.Where(static order => order.Outcome == FundDealingOrderOutcome.Dealt)
+        DealtOrders(dealing)
             .Select(order => new FundUnitMovement(order.OrderId, order.InvestorId, dealing.Strike.DealingDate, order.Kind,
                 dealing.Strike.NavPerUnit!.Value, order.CashAmount,
                 order.Kind == FundDealingOrderKind.Subscription ? order.UnitsIssued : order.UnitsCancelled));
@@ -139,19 +144,29 @@ public sealed class FundUnitRegisterState
         // Only the units before this date price it. Checking the whole register here would refuse the
         // correction of a subscription whose units were redeemed later, before its replacement is known.
         var others = Dealings(input.CorrectsActivityId).ToArray();
-        var before = FundUnitMovementRegister.Normalize(others.Where(item => item.EffectiveDate < input.DealingDate)
-            .SelectMany(static item => MovementsOf(item.Dealing!)).ToArray(), _scope.Currency);
+        var before = MovementsBefore(input.DealingDate, input.CorrectsActivityId, others);
         var unconfirmed = input.Orders.Where(static order => order.Kind == FundDealingOrderKind.Subscription
             && order.CashStatus != FundSubscriptionCashStatus.Confirmed).Select(static order => order.OrderId).ToHashSet(StringComparer.Ordinal);
-        var holdings = FundUnitMovementRegister.HoldingsAt(before, input.DealingDate)
+        var holdings = FundUnitMovementRegister.HoldingsBefore(before, input.DealingDate)
             .Where(static pair => pair.Value > 0m).Select(static pair => new FundUnitHolding(pair.Key, pair.Value)).ToArray();
         return FundDealingStrikeCalculator.Strike(new FundDealingStrikeRequest(_scope.FundProfileId, ShareClassId, _scope.Currency,
             input.DealingDate, input.ValuationDate, Terms.InceptionNavPerUnit, input.Valuation, holdings,
             input.Orders.Select(static order => new FundDealingOrder(order.OrderId, order.InvestorId, order.Kind,
                 order.CashAmount, order.Units, order.CashStatus)).ToArray(),
-            others.SelectMany(item => MovementsOf(item.Dealing!).Select(static movement => movement.MovementId)
+            others.SelectMany(item => DealtOrders(item.Dealing!).Select(static order => order.OrderId)
                 // An order still waiting for cash here may have dealt later; that does not make it a duplicate.
                 .Where(id => item.EffectiveDate < input.DealingDate || !unconfirmed.Contains(id))).ToArray()));
+    }
+
+    private IReadOnlyList<FundUnitMovement> MovementsBefore(DateOnly date, Guid? except, IReadOnlyList<FundUnitActivity> others)
+    {
+        // A correction replaces a dealing on its own date, so the units before it are those of the
+        // register in effect. Only an earlier exclusion, or a register whose later history does not
+        // hold together, needs the movements before the date normalized on their own.
+        if (_movements is { } movements && !Dealings().Any(item => item.ActivityId == except && item.EffectiveDate < date))
+            return movements;
+        return FundUnitMovementRegister.Normalize(others.Where(item => item.EffectiveDate < date)
+            .SelectMany(static item => MovementsOf(item.Dealing!)).ToArray(), _scope.Currency);
     }
 
     public FundUnitDistributionResult Allocate(FundUnitRegisterDistributionInput input)

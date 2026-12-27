@@ -24,6 +24,9 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
     private const int MinimumOutboxPollIntervalSeconds = 1;
     private const int MaximumOutboxPollIntervalSeconds = 3600;
 
+    /// <summary>Attempts after which a delivery is reported as needing attention. It is still retried, hourly.</summary>
+    internal const int StuckDeliveryAttempts = 10;
+
     private readonly IDirectLendingOperationsStore _operationsStore;
     private readonly IDirectLendingCommandService _commandService;
     private readonly IDirectLendingQueryService _queryService;
@@ -86,7 +89,12 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogWarning(ex, "Direct lending outbox processing failed for {MessageId} ({Topic}).", message.OutboxMessageId, message.Topic);
+                        var attempts = message.ErrorCount + 1;
+                        _logger.Log(
+                            attempts >= StuckDeliveryAttempts ? LogLevel.Error : LogLevel.Warning,
+                            ex,
+                            "Direct lending outbox processing failed for {MessageId} ({Topic}) on attempt {Attempts}.",
+                            message.OutboxMessageId, message.Topic, attempts);
                         await _operationsStore.MarkOutboxFailedAsync(message.OutboxMessageId, ex.Message, stoppingToken).ConfigureAwait(false);
                     }
                 }
@@ -210,6 +218,7 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
         using var payload = JsonDocument.Parse(sourceEvent.PayloadJson);
+        var draftId = BuildJournalDraftId(envelope.LoanId, envelope.SourceEventId, lineNumber: null);
         var lines = new List<JournalLineDto>();
         var description = sourceEvent.EventType switch
         {
@@ -231,7 +240,9 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         foreach (var line in DirectLendingJournalLines.ForEvent(
             sourceEvent.EventType,
             payload.RootElement,
-            envelope.LoanId.ToString("D")))
+            envelope.LoanId,
+            draftId,
+            envelope.SourceEventId))
         {
             // ForEvent retains the role and resolves its historical name/type in the one registry.
             DirectLendingJournalLines.RequiredRole(line);
@@ -269,7 +280,7 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
         // Identity and recorded time derive from the source event, so a redelivered or concurrent
         // request writes the same draft row rather than a second journal for one event.
         var entry = new JournalEntryDto(
-            BuildJournalDraftId(envelope.LoanId, envelope.SourceEventId, lineNumber: null),
+            draftId,
             envelope.LoanId,
             accountingDate,
             accountingDate,

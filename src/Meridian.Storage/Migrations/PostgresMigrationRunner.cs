@@ -30,7 +30,7 @@ public sealed class PostgresMigrationRunner
     {
         var scripts = GetMigrationScripts();
 
-        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(ct, forScripts: true).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         await using (var migrationLock = connection.CreateCommand())
@@ -42,11 +42,22 @@ public sealed class PostgresMigrationRunner
                 "migration_scope",
                 $"meridian.{_options.LockScopeName}.migrations.{_options.Schema}");
             await migrationLock.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+            // Only after the advisory lock: waiting for another starter's long migration is expected,
+            // while a script waiting for a table lock makes every later reader of that table wait too.
+            migrationLock.CommandText =
+                "select set_config('lock_timeout', @lock_timeout, true) where current_setting('lock_timeout') = '0';";
+            migrationLock.Parameters.Clear();
+            migrationLock.Parameters.AddWithValue("lock_timeout",
+                $"{(long)_options.LockTimeout.TotalMilliseconds}ms");
+            await migrationLock.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         await EnsureMigrationLedgerAsync(connection, transaction, ct).ConfigureAwait(false);
-        var isUpgrade = _options.BeforeScriptAsync is not null
-                        && await HasAppliedMigrationsAsync(connection, transaction, ct).ConfigureAwait(false);
+        // One read for the whole run. The advisory lock above keeps other starters out, and this run
+        // records each script only once, so the rows cannot change under it.
+        var appliedChecksums = await GetAppliedChecksumsAsync(connection, transaction, ct).ConfigureAwait(false);
+        var isUpgrade = _options.BeforeScriptAsync is not null && appliedChecksums.Count > 0;
 
         if (_options.TrackOrdinals)
         {
@@ -66,16 +77,14 @@ public sealed class PostgresMigrationRunner
             var sql = await File.ReadAllTextAsync(script.Path, ct).ConfigureAwait(false);
             var checksum = Sha256Digest.ComputeUtf8(sql);
 
-            var applied = await GetAppliedChecksumAsync(connection, transaction, script.FileName, ct)
-                .ConfigureAwait(false);
-
-            if (applied.IsApplied)
+            if (appliedChecksums.TryGetValue(script.FileName, out var appliedChecksum))
             {
                 var action = ResolveAppliedMigrationAction(
-                    applied.Checksum,
+                    MatchLineEndings(appliedChecksum, checksum, sql),
                     checksum,
                     _options.DriftPolicy,
-                    _options.RepeatableMigrationFileNames.Contains(script.FileName));
+                    _options.RepeatableMigrationFileNames.Contains(script.FileName),
+                    IsEarlierVersion(script.FileName, appliedChecksum));
                 switch (action)
                 {
                     case AppliedMigrationAction.Skip:
@@ -88,12 +97,14 @@ public sealed class PostgresMigrationRunner
                         continue;
                     case AppliedMigrationAction.Throw:
                         throw new InvalidOperationException(
-                            $"{_options.DisplayName} migration '{script.FileName}' has changed since it was applied.");
+                            $"{_options.DisplayName} migration '{script.FileName}' has changed since it was applied. " +
+                            "Applied migrations are never edited: restore the original file and put the change in a new migration.");
                     case AppliedMigrationAction.ExecuteAndUpdateChecksum:
-                        // Explicitly repeatable migrations run on every startup; changed scripts in
-                        // Reapply mode also run so their revised idempotent behavior takes effect.
+                        // Explicitly repeatable migrations run on every startup. Recognized earlier
+                        // content, and any changed script in Reapply mode, also runs so the revised
+                        // idempotent behavior takes effect.
                         await BeforeScriptAsync(script.FileName, connection, transaction, isUpgrade, ct).ConfigureAwait(false);
-                        await ExecuteScriptAsync(connection, transaction, sql, ct).ConfigureAwait(false);
+                        await ExecuteScriptAsync(connection, transaction, script.FileName, sql, ct).ConfigureAwait(false);
                         await UpdateChecksumAsync(connection, transaction, script.FileName, checksum, ct)
                             .ConfigureAwait(false);
                         continue;
@@ -103,7 +114,7 @@ public sealed class PostgresMigrationRunner
             }
 
             await BeforeScriptAsync(script.FileName, connection, transaction, isUpgrade, ct).ConfigureAwait(false);
-            await ExecuteScriptAsync(connection, transaction, sql, ct).ConfigureAwait(false);
+            await ExecuteScriptAsync(connection, transaction, script.FileName, sql, ct).ConfigureAwait(false);
             await RecordMigrationAsync(connection, transaction, script, checksum, ct).ConfigureAwait(false);
         }
 
@@ -129,11 +140,10 @@ public sealed class PostgresMigrationRunner
     public async Task<PostgresMigrationInspection> InspectAsync(CancellationToken ct = default)
     {
         var scripts = GetMigrationScripts();
-        var bundled = new List<(string FileName, string Checksum, int Ordinal)>(scripts.Count);
+        var scriptSql = new List<(string FileName, string Sql, int Ordinal)>(scripts.Count);
         foreach (var script in scripts)
         {
-            var sql = await File.ReadAllTextAsync(script.Path, ct).ConfigureAwait(false);
-            bundled.Add((script.FileName, Sha256Digest.ComputeUtf8(sql), script.Ordinal));
+            scriptSql.Add((script.FileName, await File.ReadAllTextAsync(script.Path, ct).ConfigureAwait(false), script.Ordinal));
         }
 
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -177,6 +187,16 @@ public sealed class PostgresMigrationRunner
                 }
             }
 
+            var bundled = scriptSql.Select(script =>
+            {
+                var checksum = Sha256Digest.ComputeUtf8(script.Sql);
+                // Report the recorded checksum when only line endings differ, as a start would skip it.
+                return (script.FileName,
+                    MatchLineEndings(applied.GetValueOrDefault(script.FileName), checksum, script.Sql) == checksum
+                        ? applied.GetValueOrDefault(script.FileName) ?? checksum
+                        : checksum,
+                    script.Ordinal);
+            }).ToList();
             return CompareWithLedger(bundled, applied, ledgerExists);
         }
         finally
@@ -188,8 +208,9 @@ public sealed class PostgresMigrationRunner
     /// <summary>
     /// Pure comparison behind <see cref="InspectAsync"/>, using the same rules as
     /// <see cref="EnsureMigratedAsync"/>: a null recorded checksum is adopted rather than treated as
-    /// drift, repeatable scripts under <see cref="MigrationDriftPolicy.Reapply"/> are expected to
-    /// change, and ordinal-tracked sets refuse an unapplied script below the highest applied one.
+    /// drift, repeatable scripts are expected to change, recognized earlier content is upgraded
+    /// rather than refused, and ordinal-tracked sets refuse an unapplied script below the highest
+    /// applied one.
     /// </summary>
     internal PostgresMigrationInspection CompareWithLedger(
         IReadOnlyList<(string FileName, string Checksum, int Ordinal)> bundled,
@@ -206,8 +227,7 @@ public sealed class PostgresMigrationRunner
                 continue;
             }
 
-            var repeatable = _options.DriftPolicy == MigrationDriftPolicy.Reapply
-                && _options.RepeatableMigrationFileNames.Contains(script.FileName);
+            var repeatable = _options.RepeatableMigrationFileNames.Contains(script.FileName);
             if (!repeatable && recorded is not null && !string.Equals(recorded, script.Checksum, StringComparison.Ordinal))
             {
                 changed.Add(script.FileName);
@@ -248,7 +268,8 @@ public sealed class PostgresMigrationRunner
             applied.Count,
             pending,
             changed,
-            ChangedScriptsBlockStartup: changed.Count > 0 && _options.DriftPolicy == MigrationDriftPolicy.Throw,
+            ChangedScriptsBlockStartup: _options.DriftPolicy == MigrationDriftPolicy.Throw
+                && changed.Any(name => !IsEarlierVersion(name, applied[name])),
             unknown,
             ordinalRefusal);
     }
@@ -262,15 +283,6 @@ public sealed class PostgresMigrationRunner
         NpgsqlTransaction transaction, bool isUpgrade, CancellationToken ct)
         => _options.BeforeScriptAsync?.Invoke(fileName, connection, transaction, isUpgrade, ct)
            ?? Task.CompletedTask;
-
-    private async Task<bool> HasAppliedMigrationsAsync(NpgsqlConnection connection,
-        NpgsqlTransaction transaction, CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = $"select exists(select 1 from {LedgerTable});";
-        return (bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
-    }
 
     private async Task<IReadOnlyDictionary<string, int>> GetAppliedOrdinalsAsync(
         NpgsqlConnection connection,
@@ -333,7 +345,7 @@ public sealed class PostgresMigrationRunner
                "ordinal (see database/migration-reservations.json).";
     }
 
-    private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct)
+    private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct, bool forScripts = false)
     {
         if (string.IsNullOrWhiteSpace(_options.ConnectionString))
         {
@@ -341,9 +353,23 @@ public sealed class PostgresMigrationRunner
                 $"{_options.ConnectionStringSettingName} is not configured.");
         }
 
-        var connection = new NpgsqlConnection(_options.ConnectionString);
+        var connection = new NpgsqlConnection(
+            forScripts ? ScriptConnectionString(_options.ConnectionString, _options.ScriptTimeout) : _options.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
         return connection;
+    }
+
+    /// <summary>
+    /// Command Timeout is chosen for the feature's queries. A script that moves a whole table needs
+    /// longer, and one that times out rolls back and fails again at every start. A longer or unlimited
+    /// setting is kept. The connection is not pooled, because no query would ever reuse it.
+    /// </summary>
+    internal static string ScriptConnectionString(string connectionString, TimeSpan scriptTimeout)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
+        if (builder.CommandTimeout != 0)
+            builder.CommandTimeout = Math.Max(builder.CommandTimeout, (int)Math.Ceiling(scriptTimeout.TotalSeconds));
+        return builder.ConnectionString;
     }
 
     private async Task EnsureMigrationLedgerAsync(
@@ -370,30 +396,30 @@ public sealed class PostgresMigrationRunner
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<(bool IsApplied, string? Checksum)> GetAppliedChecksumAsync(
+    /// <summary>The recorded checksum of every applied script; null where none was recorded.</summary>
+    private async Task<IReadOnlyDictionary<string, string?>> GetAppliedChecksumsAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
-        string fileName,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText =
-            $"select checksum from {LedgerTable} where {_options.LedgerKeyColumn} = @key;";
-        command.Parameters.AddWithValue("key", fileName);
+        command.CommandText = $"select {_options.LedgerKeyColumn}, checksum from {LedgerTable};";
 
+        var applied = new Dictionary<string, string?>(StringComparer.Ordinal);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            return (false, null);
+            applied[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
         }
 
-        return (true, reader.IsDBNull(0) ? null : reader.GetString(0));
+        return applied;
     }
 
     private async Task ExecuteScriptAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
+        string fileName,
         string sql,
         CancellationToken ct)
     {
@@ -402,16 +428,58 @@ public sealed class PostgresMigrationRunner
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = rendered;
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            throw new InvalidOperationException(
+                $"{_options.DisplayName} migration '{fileName}' could not lock a table that another session is using. " +
+                "Nothing was changed. Stop the other writers and long-running readers, then start again.", exception);
+        }
+        catch (NpgsqlException exception) when (exception.InnerException is TimeoutException)
+        {
+            throw new InvalidOperationException(
+                $"{_options.DisplayName} migration '{fileName}' did not finish within {command.CommandTimeout} seconds. " +
+                $"Nothing was changed. Raise Command Timeout in {_options.ConnectionStringSettingName} (0 means unlimited), then start again.",
+                exception);
+        }
+    }
+
+    private bool IsEarlierVersion(string fileName, string? appliedChecksum)
+        => appliedChecksum is not null
+           && _options.EarlierScriptChecksums.TryGetValue(fileName, out var earlier)
+           && earlier.Contains(appliedChecksum);
+
+    /// <summary>
+    /// Returns <paramref name="currentChecksum"/> when the recorded checksum is the same script with
+    /// other line endings, otherwise the recorded checksum. A Windows checkout can bundle CRLF copies
+    /// of scripts another build applied with LF; the SQL is the same, so it is not drift.
+    /// </summary>
+    internal static string? MatchLineEndings(string? appliedChecksum, string currentChecksum, string sql)
+    {
+        if (appliedChecksum is null || string.Equals(appliedChecksum, currentChecksum, StringComparison.Ordinal))
+        {
+            return appliedChecksum;
+        }
+
+        var lf = sql.Replace("\r\n", "\n", StringComparison.Ordinal);
+        return string.Equals(appliedChecksum, Sha256Digest.ComputeUtf8(lf), StringComparison.Ordinal)
+               || string.Equals(appliedChecksum,
+                   Sha256Digest.ComputeUtf8(lf.Replace("\n", "\r\n", StringComparison.Ordinal)), StringComparison.Ordinal)
+            ? currentChecksum
+            : appliedChecksum;
     }
 
     internal static AppliedMigrationAction ResolveAppliedMigrationAction(
         string? appliedChecksum,
         string currentChecksum,
         MigrationDriftPolicy driftPolicy,
-        bool isRepeatableMigration = false)
+        bool isRepeatableMigration = false,
+        bool isEarlierVersion = false)
     {
-        if (driftPolicy == MigrationDriftPolicy.Reapply && isRepeatableMigration)
+        if (isRepeatableMigration)
         {
             return AppliedMigrationAction.ExecuteAndUpdateChecksum;
         }
@@ -426,7 +494,7 @@ public sealed class PostgresMigrationRunner
             return AppliedMigrationAction.Skip;
         }
 
-        return driftPolicy == MigrationDriftPolicy.Reapply
+        return driftPolicy == MigrationDriftPolicy.Reapply || isEarlierVersion
             ? AppliedMigrationAction.ExecuteAndUpdateChecksum
             : AppliedMigrationAction.Throw;
     }

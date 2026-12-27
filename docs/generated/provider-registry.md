@@ -27,6 +27,7 @@
 | `src/Meridian.Application/Integrations/ProviderIntegrationHttpClientTransport.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationHttpCompleteness.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationIdentityResolutionPreviewService.cs` |
+| `src/Meridian.Application/Integrations/ProviderIntegrationJsonMapping.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationManifestPromotion.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationMappedRecordIdentity.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationMappedRecordValidation.cs` |
@@ -37,6 +38,7 @@
 | `src/Meridian.Application/Integrations/ProviderIntegrationQuarantineReplayService.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationQuarantineReplayService.SourceFormat.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationQuarantineReviewService.cs` |
+| `src/Meridian.Application/Integrations/ProviderIntegrationRecentRunLimit.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationReconciliationHandoffService.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationRestDryRunService.cs` |
 | `src/Meridian.Application/Integrations/ProviderIntegrationRunCompleteness.cs` |
@@ -60,6 +62,8 @@
 | `src/Meridian.Application/ProviderRouting/ProviderConnectionCapabilitySupport.cs` |
 | `src/Meridian.Application/ProviderRouting/ProviderConnectionEntitlementReportBuilder.cs` |
 | `src/Meridian.Application/ProviderRouting/ProviderConnectionHistoryResolver.cs` |
+| `src/Meridian.Application/ProviderRouting/ProviderConnectionOutcomeStore.cs` |
+| `src/Meridian.Application/ProviderRouting/ProviderConnectionRuntimeService.cs` |
 | `src/Meridian.Application/ProviderRouting/ProviderConnectionService.cs` |
 | `src/Meridian.Application/ProviderRouting/ProviderConnectionTemplateCatalog.cs` |
 | `src/Meridian.Application/ProviderRouting/ProviderConnectionTemplateService.cs` |
@@ -101,7 +105,6 @@
 | `src/Meridian.Contracts/Api/ProviderSetupApiModels.cs` |
 | `src/Meridian.Contracts/Configuration/ProviderActivationResponse.cs` |
 | `src/Meridian.Contracts/Configuration/ProviderConnectionDtos.cs` |
-| `src/Meridian.Contracts/Configuration/ProviderConnectionsConfigDto.cs` |
 | `src/Meridian.Contracts/Configuration/ProviderVerificationHistoryDtos.cs` |
 | `src/Meridian.Contracts/Credentials/ISecretProvider.cs` |
 | `src/Meridian.Contracts/Domain/ProviderId.cs` |
@@ -117,6 +120,7 @@
 | `src/Meridian.Contracts/SecurityMaster/ProviderAssetClassCodeCatalog.cs` |
 | `src/Meridian.Core/Config/BackfillProviderCatalog.cs` |
 | `src/Meridian.Core/Config/CrossProviderTolerancePolicy.cs` |
+| `src/Meridian.Core/Config/ProviderConnectionAccounts.cs` |
 | `src/Meridian.Core/Config/ProviderConnectionsConfig.cs` |
 | `src/Meridian.Core/Config/ProviderModulesConfig.cs` |
 | `src/Meridian.Core/Config/ProviderQuotaCatalog.cs` |
@@ -125,7 +129,6 @@
 | `src/Meridian.Core/Contracts/IProviderCredentialStore.cs` |
 | `src/Meridian.Core/Exceptions/DataProviderException.cs` |
 | `src/Meridian.Core/Exceptions/ProviderSearchException.cs` |
-| `src/Meridian.Core/Monitoring/Core/IHealthCheckProvider.cs` |
 | `src/Meridian.DataIntegration/AccountingSystem/AccountingProviderJson.cs` |
 | `src/Meridian.DataIntegration/AccountingSystem/CredentialedAccountingProvider.cs` |
 | `src/Meridian.DataIntegration/AccountingSystem/Fixtures/FixtureAccountingProviders.cs` |
@@ -150,6 +153,7 @@
 | `src/Meridian.DataIntegration/Monitoring/DataQuality/CrossProviderComparisonService.cs` |
 | `src/Meridian.DataIntegration/Monitoring/DataQuality/CrossProviderToleranceResolver.cs` |
 | `src/Meridian.DataIntegration/Monitoring/DataQuality/LiquidityProfileProvider.cs` |
+| `src/Meridian.DataIntegration/Monitoring/DataQuality/ProviderDiscrepancyHistory.cs` |
 | `src/Meridian.DataIntegration/Monitoring/ProviderDegradationCalibration.cs` |
 | `src/Meridian.DataIntegration/Monitoring/ProviderDegradationConfig.cs` |
 | `src/Meridian.DataIntegration/Monitoring/ProviderDegradationScorer.cs` |
@@ -212,6 +216,7 @@
 | `src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeCorporateActionProvider.cs` |
 | `src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeHistoricalDataProvider.CorporateActions.cs` |
 | `src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeHistoricalDataProvider.cs` |
+| `src/Meridian.Infrastructure/Adapters/Declarative/DeclarativeHistoricalDataProvider.FxFixings.cs` |
 | `src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs` |
 | `src/Meridian.Infrastructure/Adapters/Edgar/EdgarSecurityMasterIngestProvider.cs` |
 | `src/Meridian.Infrastructure/Adapters/Edgar/EdgarSymbolSearchProvider.cs` |
@@ -236,6 +241,9 @@
 | `src/Meridian.Infrastructure/Adapters/NYSE/NyseHistoricalDataProvider.cs` |
 | `src/Meridian.Infrastructure/Adapters/Polygon/PolygonHistoricalDataProvider.Aggregates.cs` |
 | `src/Meridian.Infrastructure/Adapters/Polygon/PolygonHistoricalDataProvider.cs` |
+| `src/Meridian.Infrastructure/Adapters/Polygon/PolygonHistoricalDataProvider.MarketStatus.cs` |
+| `src/Meridian.Infrastructure/Adapters/Polygon/PolygonHistoricalDataProvider.Trades.cs` |
+| `src/Meridian.Infrastructure/Adapters/Polygon/PolygonOptionsChainProvider.BinaryResearch.cs` |
 | `src/Meridian.Infrastructure/Adapters/Polygon/PolygonOptionsChainProvider.cs` |
 | `src/Meridian.Infrastructure/Adapters/Polygon/PolygonOptionsChainProvider.Mapping.cs` |
 | `src/Meridian.Infrastructure/Adapters/Polygon/PolygonOptionsChainProvider.Pagination.cs` |
@@ -298,7 +306,6 @@
 | `src/Meridian.Ui.Services/Services/ProviderDiagnostics/ProviderConfigurationApiClient.cs` |
 | `src/Meridian.Ui.Services/Services/ProviderDiagnostics/ProviderDiagnosticsApiClient.cs` |
 | `src/Meridian.Ui.Services/Services/ProviderDiagnostics/ProviderQuotaApiClient.cs` |
-| `src/Meridian.Ui.Services/Services/ProviderHealthService.cs` |
 | `src/Meridian.Ui.Services/Services/ProviderManagementService.cs` |
 | `src/Meridian.Ui.Services/Services/ProviderOperationsResults.cs` |
 | `src/Meridian.Ui.Services/Services/SettingsConfigurationService.ProviderTemplates.cs` |
@@ -334,6 +341,7 @@
 | `src/Meridian.Ui.Shared/Services/IBackfillProviderConfigAuditReader.cs` |
 | `src/Meridian.Ui.Shared/Services/IProviderModuleSetupService.cs` |
 | `src/Meridian.Ui.Shared/Services/PortfolioLedgerCashBalanceProvider.cs` |
+| `src/Meridian.Ui.Shared/Services/ProviderConnectionLifecycleService.AccountLookup.cs` |
 | `src/Meridian.Ui.Shared/Services/ProviderConnectionLifecycleService.AlpacaFeed.cs` |
 | `src/Meridian.Ui.Shared/Services/ProviderConnectionLifecycleService.Certification.cs` |
 | `src/Meridian.Ui.Shared/Services/ProviderConnectionLifecycleService.cs` |
@@ -349,6 +357,7 @@
 | `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.CorporateActions.cs` |
 | `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.cs` |
 | `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.CurrencyGuard.cs` |
+| `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.EvidenceIndependence.cs` |
 | `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.Outcomes.cs` |
 | `src/Meridian.Ui.Shared/Services/ProviderLedgerReconciliationService.SecurityCoverage.cs` |
 | `src/Meridian.Ui.Shared/Services/ProviderMetricsLookup.cs` |
@@ -369,6 +378,7 @@
 | `src/Meridian.Wpf/Services/WorkstationProviderOwnershipApiClient.cs` |
 | `src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs` |
 | `src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.OwnedConnections.cs` |
+| `src/Meridian.Wpf/ViewModels/BackfillViewModel.Providers.cs` |
 | `src/Meridian.Wpf/ViewModels/FundAccountProviderPanelModels.cs` |
 | `src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs` |
 | `src/Meridian.Wpf/ViewModels/ProviderAccountingViewModel.cs` |
@@ -386,4 +396,6 @@
 | `src/Meridian.Wpf/Views/ProviderHealthPage.xaml.cs` |
 | `src/Meridian.Wpf/Views/ProviderPage.xaml.cs` |
 | `src/Meridian.Wpf/Workstation/Controls/ProviderQuotaEditorControl.xaml.cs` |
+| `src/Meridian/CrossProviderDecisionAgreementSource.cs` |
+| `src/Meridian/HostedProviderRuntimeBindingSource.cs` |
 | `src/Meridian/Integrations/Lean/MeridianDataProvider.cs` |

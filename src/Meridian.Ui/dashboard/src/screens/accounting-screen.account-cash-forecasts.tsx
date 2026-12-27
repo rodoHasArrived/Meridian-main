@@ -1,3 +1,4 @@
+import { ArrangementOverlay } from "./accounting-screen.arrangement-overlay";
 import { NativeFunding } from "./accounting-screen.native-funding";
 
 import { ForecastImpact } from "./accounting-screen.forecast-impact";
@@ -264,6 +265,7 @@ function ForecastSnapshot({ snapshot, scope }: { snapshot: AccountCashForecastSn
     {snapshot.inputs.previousSnapshotId ? <p className="text-sm">Linked correction of {snapshot.inputs.previousSnapshotId}: {snapshot.inputs.correctionRationale}</p> : null}
     <CashInputs request={snapshot.inputs} />
     {snapshot.currencyLadders && <NativeFunding snapshot={snapshot} scope={scope} />}
+    {snapshot.engineVersion === "account-cash-forecast-v4" && <ArrangementOverlay snapshot={snapshot} scope={scope} />}
     <section aria-label="Expected cash ladder" className="space-y-2">
       <h3 className="text-sm font-semibold">Dated expected cash</h3>
       <p className="text-xs text-muted-foreground">Server-selected expectations and actual receipts, converted with the retained dated declarations. Expected cash does not establish an observed closing balance.</p>

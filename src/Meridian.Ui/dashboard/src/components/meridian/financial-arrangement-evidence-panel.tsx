@@ -6,7 +6,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText } from "@/lib/bond-decimal-format";
 import { exportFinancialArrangementEvidence, replayFinancialArrangementEvidence } from "@/lib/api/financial-arrangement-evidence.api";
-import type { FinancialArrangementPreviewRequest } from "@/types/financial-arrangement.types";
+import type { FinancialArrangementDefinition, FinancialArrangementPreviewRequest } from "@/types/financial-arrangement.types";
 import type {
   FinancialArrangementEvidenceReplay,
   FinancialArrangementEvidenceScenarios,
@@ -42,6 +42,8 @@ interface Props {
   request: FinancialArrangementPreviewRequest | null;
   /** Calculated hypothetical scenarios for the same request that the download may retain. */
   scenarios?: FinancialArrangementEvidenceScenarioSelection | null;
+  /** Offers the reproduced terms to the editable form. The evidence itself stays unchanged. */
+  onEditTerms?: (definition: FinancialArrangementDefinition) => void;
 }
 
 function scenarioSummary(selection: FinancialArrangementEvidenceScenarioSelection) {
@@ -94,7 +96,7 @@ function RetainedScenarios({ scenarios, currency }: { scenarios: FinancialArrang
 }
 
 /** Keeps complete imported definitions separate from the builder's bounded form. */
-export function FinancialArrangementEvidencePanel({ request, scenarios = null }: Props) {
+export function FinancialArrangementEvidencePanel({ request, scenarios = null, onEditTerms }: Props) {
   const [busy, setBusy] = useState<EvidenceOperation["kind"] | null>(null);
   const [opened, setOpened] = useState<OpenedEvidence | null>(null);
   const [refusal, setRefusal] = useState<FinancialArrangementEvidenceReplay | null>(null);
@@ -289,6 +291,9 @@ export function FinancialArrangementEvidencePanel({ request, scenarios = null }:
             <summary>Complete saved terms and calculation evidence</summary>
             <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all p-2" aria-label="Complete arrangement evidence JSON">{opened.raw}</pre>
           </details>
+          {onEditTerms ? (
+            <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => onEditTerms(reproduced.definition)}>Edit a copy of these terms</Button>
+          ) : null}
           <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => downloadEvidence(new Blob([opened.raw], { type: "application/json" }))}>Download original evidence file</Button>
         </div>
       ) : null}

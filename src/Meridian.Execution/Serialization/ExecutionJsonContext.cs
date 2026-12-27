@@ -20,6 +20,8 @@ namespace Meridian.Execution.Serialization;
     PropertyNameCaseInsensitive = true,
     UseStringEnumConverter = true)]
 [JsonSerializable(typeof(BrokerActivityImportRecord))]
+[JsonSerializable(typeof(ReconciliationReport))]
+[JsonSerializable(typeof(ReconciliationReportHistory))]
 [JsonSerializable(typeof(BrokerActivityImportCheckpoint))]
 [JsonSerializable(typeof(PersistedSessionRecord))]
 [JsonSerializable(typeof(ExecutionReport))]
@@ -31,6 +33,8 @@ namespace Meridian.Execution.Serialization;
 [JsonSerializable(typeof(PaperSessionJournalReceipt))]
 [JsonSerializable(typeof(OrderState))]
 [JsonSerializable(typeof(BrokerageOrderRecoverySnapshot))]
+[JsonSerializable(typeof(BrokerageOrderRecoveryJournalHeader))]
+[JsonSerializable(typeof(BrokerageOrderRecoveryJournalEntry))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(Meridian.Ledger.JournalEntryMetadata))]
 [JsonSerializable(typeof(PersistedJournalEntryDto))]

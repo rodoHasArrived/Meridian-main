@@ -4,9 +4,10 @@ import type { ContractualCashFlowResult, RateScenario } from "./contractual-cash
 /** Mirrors Meridian.Contracts.CashFlows.Arrangements; every arrangement is hypothetical. */
 export type ArrangementRateUnit = "Fraction" | "Percent" | "BasisPoints";
 export type ArrangementRepaymentKind = "Bullet" | "EqualPrincipal" | "LevelPayment" | "InterestOnlyThenEqualPrincipal" | "ExplicitSchedule";
-export type ArrangementFeeKind = "Upfront" | "PeriodicFixed" | "Exit" | "Commitment" | "AnnualOpeningBalance";
+export type ArrangementFeeKind = "Upfront" | "PeriodicFixed" | "Exit" | "Commitment" | "AnnualOpeningBalance"
+  | "PerDraw" | "PerCancellation";
 export type ArrangementFeeBasis = "FixedAmount" | "PercentOfOriginalPrincipal" | "AnnualRateOnLoanAccrualPeriods"
-  | "AnnualRateOnUndrawnCommitment" | "PercentOfCommitment";
+  | "AnnualRateOnUndrawnCommitment" | "PercentOfCommitment" | "PercentOfEventAmount";
 export type ArrangementPerspective = "Lender" | "Borrower";
 export type ArrangementDiagnosticSeverity = "Info" | "Warning" | "Unsupported" | "Error";
 export type ArrangementSupportLevel = "Supported" | "Partial" | "Unsupported" | "NotApplicable";
@@ -36,7 +37,7 @@ export interface FinancialArrangementTemplate {
 export interface ArrangementCallProvision { firstCallDate: string; cleanPricePercentOfPar: string | number }
 /** Bermudan holder put from the first put date at a clean price in percent of par; never assumed exercised. */
 export interface ArrangementPutProvision { firstPutDate: string; cleanPricePercentOfPar: string | number }
-export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number }
+export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number; /** Dated replacements of the amount; omitted when none is stated. */ steps?: { effectiveDate: string; amount: string | number; reason: string }[] }
 /** Voluntary prepayment right on scheduled payment dates; feeRate is on prepaid principal in the definition's rate unit. Never assumed exercised. */
 export interface ArrangementPrepaymentTerms { feeRate?: string | number | null; feeId?: string | null }
 export interface ArrangementCapitalizedInterestTerms { capitalizedSharePercent: string | number }
@@ -54,10 +55,15 @@ export interface ArrangementFloatingRateTerms {
   fixings?: ArrangementRateFixing[] | null;
   /** Omitted when no step is stated, so earlier definitions keep their JSON and hash. */
   spreadSteps?: ArrangementSpreadStep[];
+  /** Dated replacements of both bounds; omitted when none is stated. */
+  boundSteps?: { effectiveDate: string; floor: string | number | null; cap: string | number | null; reason: string }[];
 }
 
 /** One explicit scheduled principal repayment; the amount stays an exact decimal string. */
 export interface ArrangementPrincipalRepayment { paymentDate: string; amount: string | number }
+
+/** A contractual change of the fixed rate from its effective date, in the definition's rate unit. */
+export interface ArrangementRateRevision { effectiveDate: string; rate: string | number; reason: string }
 
 /** An assumed advance; interest accrues from its date. Drawing is the borrower's election, never an obligation. */
 export interface ArrangementDraw { date: string; amount: string | number }
@@ -97,11 +103,15 @@ export interface FinancialArrangementDefinition {
   dayCount: string;
   rateUnit: ArrangementRateUnit | null;
   /** `schedule` lists explicit principal repayments (ExplicitSchedule only); any unscheduled principal is a balloon at maturity. */
-  repayment: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null; schedule?: ArrangementPrincipalRepayment[] | null };
+  repayment: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null; schedule?: ArrangementPrincipalRepayment[] | null;
+    /** Set by an amendment so the schedule can be recast again; it never changes cash. */
+    recastFormula?: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null } | null };
   fixedRate?: string | number | null;
   floating?: ArrangementFloatingRateTerms | null;
   fees?: ArrangementFee[] | null;
   calls?: ArrangementCallProvision[] | null;
+  /** Fixed-rate templates only. Omitted when the rate never changes, so earlier definitions keep their hashes. */
+  rateRevisions?: ArrangementRateRevision[] | null;
   /** Omitted when no prepayment right is stated, so earlier definitions keep their hashes. */
   prepayment?: ArrangementPrepaymentTerms | null;
   /** Payment-in-kind: percent (above 0, at most 100) of each period's interest added to principal. Omitted when absent. */

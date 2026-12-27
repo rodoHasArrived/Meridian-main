@@ -1,5 +1,5 @@
 /**
- * Accounting → Trial balance file: reconcile any external general ledger from a CSV trial balance.
+ * Accounting → Trial balance file: reconcile any external general ledger from a CSV or Excel trial balance.
  *
  *   1. Choose the ledger book, the file and how to read it. Previewing changes nothing.
  *   2. Accept exactly what was previewed. It is kept as evidence; nothing is posted.
@@ -27,6 +27,7 @@ import { StatusBadge } from "@/design-system/status";
 import {
   acceptTrialBalanceFile,
   exportMeridianTrialBalance,
+  inspectTrialBalanceFile,
   listTrialBalanceFileReceipts,
   listTrialBalanceMappings,
   previewTrialBalanceFile,
@@ -41,6 +42,7 @@ import {
   type TrialBalanceFileRow,
   type TrialBalanceSignConvention
 } from "@/lib/api/trial-balance-file.api";
+import { isApiError } from "@/lib/api-errors";
 import { formatCurrencyAmount, formatTimestamp, pluralizeCount } from "@/lib/format";
 import { getLedgerBooks, getLedgerPeriods } from "@/lib/ledger-reports-api";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
@@ -274,7 +276,7 @@ function ImportSection({ scope, form, reused, periods, onChange, onAccepted }: {
   onChange: (patch: Partial<TrialBalanceForm>) => void;
   onAccepted: () => void;
 }) {
-  const [file, setFile] = useState<{ name: string; content: string } | null>(null);
+  const [file, setFile] = useState<{ name: string; content: string; workbookBase64?: string; headers: string[] } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ request: TrialBalanceFileRequest; result: TrialBalanceFilePreview } | null>(null);
   const [accepted, setAccepted] = useState<{ receipt: TrialBalanceFileReceipt; alreadyAccepted: boolean } | null>(null);
@@ -282,7 +284,7 @@ function ImportSection({ scope, form, reused, periods, onChange, onAccepted }: {
   const [busy, setBusy] = useState<"preview" | "accept" | null>(null);
   const reading = useRef(0);
 
-  const headers = file ? suggestHeaders(file.content, ",") : null;
+  const headers = file?.headers ?? null;
   const blocker = previewBlocker(form, headers);
   const yearWarning = fiscalYearWarning(form);
   // A preview speaks only for the reading it was made with, so any change withdraws it.
@@ -298,9 +300,23 @@ function ImportSection({ scope, form, reused, periods, onChange, onAccepted }: {
     try {
       const result = await readTrialBalanceFile(next);
       if (reading.current !== attempt) return;
-      if ("error" in result) setFileError(result.error);
-      else setFile({ name: next.name, content: result.content });
-    } catch {
+      if ("error" in result) {
+        setFileError(result.error);
+        return;
+      }
+      if (!result.workbookBase64) {
+        setFile({ name: next.name, content: result.content, headers: suggestHeaders(result.content, ",") });
+        return;
+      }
+      const layout = await inspectTrialBalanceFile(result.workbookBase64);
+      if (reading.current !== attempt) return;
+      if (layout.problem) setFileError(layout.problem);
+      else setFile({ name: next.name, ...result, headers: layout.columns.filter(Boolean) });
+    } catch (failure) {
+      if (reading.current === attempt && isApiError(failure)) {
+        setError(describeTrialBalanceError(failure, "preview"));
+        return;
+      }
       if (reading.current === attempt) setFileError("The file could not be read. Choose it again.");
     }
   };
@@ -346,14 +362,14 @@ function ImportSection({ scope, form, reused, periods, onChange, onAccepted }: {
       <CardHeader>
         <CardTitle>Add a trial-balance file</CardTitle>
         <CardDescription>
-          A CSV file with one row per account, one as-of date and stated account types. Preview it first; previewing changes nothing.
+          A CSV file or Excel workbook with one row per account, one as-of date and stated account types. Preview it first; previewing changes nothing.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {reused ? <p className="text-xs text-muted-foreground">The choices below start from the last accepted file. Check them, and enter the new period.</p> : null}
         <fieldset disabled={locked} className="flex min-w-0 flex-col gap-4">
           <legend className="sr-only">File and how to read it</legend>
-          <FileUpload label="Trial-balance file" multiple={false} accept=".csv,.txt" disabled={locked} onFilesSelected={(files) => void chooseFile(files[0])} />
+          <FileUpload label="Trial-balance file" multiple={false} accept=".csv,.txt,.xlsx" disabled={locked} onFilesSelected={(files) => void chooseFile(files[0])} />
           {fileError ? <p role="alert" className="text-sm text-danger">{fileError}</p> : null}
           <div className="grid gap-3 sm:grid-cols-3">
             {periods.length > 0 ? (
@@ -605,14 +621,16 @@ function ExportSection({ scope, form }: { scope: { fundProfileId: string; ledger
     fiscalYearStart: fiscalYearInputs(form).fiscalYearStart, retainedEarningsAccountCode: form.balanceScope === "CumulativeBalances" ? account.trim() || null : null };
   const key = JSON.stringify(request);
 
-  const run = async () => {
+  const run = async (parquet: boolean) => {
     setBusy(true);
     setError(null);
     setExported(null);
     try {
-      const result = await exportMeridianTrialBalance(request);
+      const result = await exportMeridianTrialBalance(parquet ? { ...request, includeParquet: true } : request);
       setExported({ key, result });
-      if (result.rowCount > 0) saveBlob(new Blob([result.content], { type: "text/csv;charset=utf-8" }), result.fileName);
+      if (result.rowCount > 0 && result.parquet) {
+        saveBlob(new Blob([Uint8Array.from(atob(result.parquet.contentBase64), (char) => char.charCodeAt(0))], { type: "application/vnd.apache.parquet" }), result.parquet.fileName);
+      } else if (result.rowCount > 0) saveBlob(new Blob([result.content], { type: "text/csv;charset=utf-8" }), result.fileName);
     } catch (failure) {
       setError(describeTrialBalanceError(failure, "export"));
     } finally {
@@ -627,7 +645,7 @@ function ExportSection({ scope, form }: { scope: { fundProfileId: string; ledger
       <CardHeader>
         <CardTitle>Export Meridian&apos;s trial balance</CardTitle>
         <CardDescription>
-          Writes posted balances as a CSV in the same format, for the period and measure chosen above. Use it to send balances out, or to see the account names to pair with.
+          Writes posted balances in the same format, as CSV or Parquet, for the period and measure chosen above. Use it to send balances out, or to see the account names to pair with.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -639,7 +657,8 @@ function ExportSection({ scope, form }: { scope: { fundProfileId: string; ledger
           </div>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => void run()} busy={busy} busyLabel="Exporting…" disabled={busy || blocker !== null} disabledReason={blocker ?? "The export is running."}>Export CSV</Button>
+          <Button size="sm" variant="outline" onClick={() => void run(false)} busy={busy} busyLabel="Exporting…" disabled={busy || blocker !== null} disabledReason={blocker ?? "The export is running."}>Export CSV</Button>
+          <Button size="sm" variant="outline" onClick={() => void run(true)} disabled={busy || blocker !== null} disabledReason={blocker ?? "The export is running."}>Export Parquet</Button>
           {blocker ? <p className="text-xs text-muted-foreground">{blocker}</p> : null}
         </div>
         {error ? <Failure error={error} /> : null}
@@ -648,7 +667,7 @@ function ExportSection({ scope, form }: { scope: { fundProfileId: string; ledger
         ) : null}
         {shown && shown.rowCount > 0 ? (
           <section aria-label="Export result" className="flex flex-col gap-3">
-            <StatusBanner role="status" tone="success" title={<span className="break-all">{`Exported ${pluralizeCount(shown.rowCount, "account")} to ${shown.fileName}`}</span>} />
+            <StatusBanner role="status" tone="success" title={<span className="break-all">{`Exported ${pluralizeCount(shown.rowCount, "account")} to ${shown.parquet?.fileName ?? shown.fileName}`}</span>} />
             <DenseDataTable ariaLabel="Export totals" rows={shown.currencyTotals} getRowId={(total) => total.currency} emptyText="No totals." columns={totalColumns} />
             <ul className="list-disc pl-5 text-xs text-muted-foreground">{shown.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul>
           </section>

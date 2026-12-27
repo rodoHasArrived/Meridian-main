@@ -221,9 +221,9 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   question-to-tool table is under "Operations tool routing" in `src/Meridian.Mcp/README.md`.
 - Capability reads over MCP: before proposing an order or a data, pricing or accounting action, use
   `get_execution_order_terms`, `get_execution_gateway_health`, `get_provider_capability_matrix`,
-  `get_instrument_capability_availability` or `get_multi_asset_coverage` to check what the routed
+  `get_instrument_capability_availability`, `get_backtest_support` or `get_multi_asset_coverage` to check what the routed
   gateway accepts, whether it is connected, which provider implements a capability for an instrument
-  type, whether that capability is usable here now, and which workflows an asset class is ready for. Declared support is not configuration, entitlement, connection or authority; use
+  type, whether that capability is usable here now, whether a symbol can be backtested, and which workflows an asset class is ready for. Declared support is not configuration, entitlement, connection or authority; use
   `get_setup_readiness` for prerequisites. The table is under "Capability tool routing" in
   `src/Meridian.Mcp/README.md`.
 - Portfolio reads over MCP: to answer what the operator's accounts hold, how exposed they are, whether
@@ -237,7 +237,8 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   `get_strategy_revision_assessment`, `get_strategy_version_diff`, `get_strategy_run_attribution` or
   `get_strategy_run_review_packet`. To read the reviews retained for a run or ask which deployed runs
   need a reviewer, use `get_strategy_run_reviews` or `get_strategy_run_review_queue`; neither can
-  record a review. To read the deployment draft a run was approved under, or whether a draft can
+  record a review. To read what a run has done so far, while it runs, use
+  `get_strategy_run_monitoring`; it cannot pause or stop a run. To read the deployment draft a run was approved under, or whether a draft can
   be cited by a promotion, use `get_strategy_run_deployment_drafts` or
   `get_strategy_deployment_draft`; neither can write a draft. They are GET-only through the operator's session; none starts,
   stops, promotes or approves a run. Comparison readings are observations, not a statistical test or

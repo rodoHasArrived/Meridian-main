@@ -70,7 +70,10 @@ public static class OrderManagementSystemFactory
             gateway,
             logger,
             riskValidator: riskValidator,
-            securityMasterGate: services.GetService<ISecurityMasterGate>(),
+            // Required by the hosted workstation: an unregistered gate used to be silently absent.
+            securityMasterGate: hosted
+                ? services.GetRequiredService<ISecurityMasterGate>()
+                : services.GetService<ISecurityMasterGate>(),
             operatorControls: services.GetService<ExecutionOperatorControlService>(),
             auditTrail: services.GetService<ExecutionAuditTrailService>(),
             portfolioState: portfolioState,
@@ -94,7 +97,8 @@ public static class OrderManagementSystemFactory
             authorityOptions: services.GetService<OrderAuthorityOptions>(),
             orderIntentHistory: services.GetService<IOperationalCaseHistoryStore>(),
             liveStrategyAuthorization: services.GetService<ILiveStrategyOrderAuthorization>(),
-            accountPermissions: services.GetService<IOrderAccountPermissionSource>())
+            accountPermissions: services.GetService<IOrderAccountPermissionSource>(),
+            orderConnections: services.GetService<IOrderConnectionAuthority>())
         {
             BindNativePaperSessions = hosted && gateway is PaperTradingGateway
                 && portfolioState is PaperTradingPortfolio { UsesCanonicalAccounting: false }

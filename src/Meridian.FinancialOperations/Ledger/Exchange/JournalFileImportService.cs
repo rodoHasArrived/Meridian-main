@@ -7,6 +7,18 @@ using static Meridian.Contracts.Text.TextPrimitives;
 namespace Meridian.FinancialOperations.Ledger.Exchange;
 
 /// <summary>
+/// Facts about one source journal that a delimited file cannot carry: the resolved Security Master
+/// identity of its instrument, and links to the evidence the journal was derived from. They are
+/// written on the draft and never take part in the journal's content hash, so a security merged or
+/// re-resolved later is not mistaken for a correction by the source.
+/// </summary>
+public sealed record JournalFileDraftContext(
+    IReadOnlyList<string> EvidenceLinks,
+    Guid? SecurityId = null,
+    string? SecurityDisplayName = null,
+    IReadOnlySet<string>? SecurityAccounts = null);
+
+/// <summary>
 /// Brings journals from an external (or another Meridian installation's) general ledger into the
 /// manual journal workbench. Three separated steps:
 /// <list type="number">
@@ -18,11 +30,13 @@ namespace Meridian.FinancialOperations.Ledger.Exchange;
 /// </list>
 /// A changed source journal under an already-imported identity is reported as a correction and is
 /// never applied; the retained draft and its original source evidence stay as they were.
+/// With a registry, every acceptance leaves a receipt, written before the first draft is created.
 /// </summary>
 public sealed class JournalFileImportService(
     IManualJournalEntryWorkbenchService workbench,
     IManualJournalEntryDraftStore drafts,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    JournalFileImportRegistry? registry = null)
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -32,17 +46,19 @@ public sealed class JournalFileImportService(
         IReadOnlyDictionary<string, StagedJournalFileJournal> Staged,
         int UnattributedRejectedRows);
 
-    public async Task<JournalFileImportPreviewDto> PreviewAsync(PreviewJournalFileImportRequestDto request, CancellationToken ct = default)
-        => (await BuildPreviewAsync(request, ct).ConfigureAwait(false)).Preview;
+    public async Task<JournalFileImportPreviewDto> PreviewAsync(PreviewJournalFileImportRequestDto request, CancellationToken ct = default,
+        IReadOnlyDictionary<string, JournalFileDraftContext>? contexts = null)
+        => (await BuildPreviewAsync(request, contexts, ct).ConfigureAwait(false)).Preview;
 
     public async Task<JournalFileImportReceiptDto> AcceptAsync(AcceptJournalFileImportRequestDto request, CancellationToken ct = default,
-        IReadOnlyList<string>? reportGroupPrincipalIds = null)
+        IReadOnlyList<string>? reportGroupPrincipalIds = null,
+        IReadOnlyDictionary<string, JournalFileDraftContext>? contexts = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Preview);
         if (string.IsNullOrWhiteSpace(request.ExpectedPreviewFingerprint))
             throw new ArgumentException("Acceptance requires the fingerprint of the preview that was reviewed.");
-        var state = await BuildPreviewAsync(request.Preview, ct).ConfigureAwait(false);
+        var state = await BuildPreviewAsync(request.Preview, contexts, ct).ConfigureAwait(false);
         var preview = state.Preview;
         if (!string.Equals(preview.PreviewFingerprint, request.ExpectedPreviewFingerprint.Trim(), StringComparison.Ordinal))
             throw new InvalidOperationException(
@@ -51,7 +67,7 @@ public sealed class JournalFileImportService(
             throw new InvalidOperationException(
                 $"{state.UnattributedRejectedRows} rejected row(s) could not be attributed to a journal, so any journal could be missing lines. Correct the file and preview again.");
 
-        var selected = request.ExternalJournalIds?.Select(id => id.Trim()).ToHashSet(StringComparer.Ordinal);
+        var selected = request.ExternalJournalIds?.Select(id => id?.Trim() ?? "").ToHashSet(StringComparer.Ordinal);
         if (selected is not null)
         {
             var unknown = selected.Where(id => preview.Journals.All(journal => journal.ExternalJournalId != id)).ToArray();
@@ -61,35 +77,73 @@ public sealed class JournalFileImportService(
 
         var source = state.Request;
         var created = new List<JournalFileImportCreatedDraftDto>();
-        var notSelected = new List<string>();
-        foreach (var journal in preview.Journals.Where(journal => journal.Disposition == JournalFileJournalDispositionDto.New))
+        var candidates = preview.Journals.Where(journal => journal.Disposition == JournalFileJournalDispositionDto.New).ToArray();
+        var planned = candidates.Where(journal => selected is null || selected.Contains(journal.ExternalJournalId)).ToArray();
+        var startedAt = _clock.GetUtcNow();
+        var record = new JournalFileImportReceiptRecordDto(
+            ReceiptId: Sha256Digest.ComputeUtf8(string.Join('|', preview.PreviewFingerprint, source.Actor,
+                startedAt.ToString("O", CultureInfo.InvariantCulture)))[..32],
+            State: JournalFileImportReceiptStateDto.Started,
+            FundProfileId: source.FundProfileId,
+            LedgerBookId: source.LedgerBookId,
+            EntityId: source.EntityId,
+            AccountingBasis: source.AccountingBasis,
+            FileName: source.FileName?.Trim() ?? "",
+            FileSha256: preview.FileSha256,
+            PreviewFingerprint: preview.PreviewFingerprint,
+            Profile: source.Profile,
+            ProfileFingerprint: preview.ProfileFingerprint,
+            Actor: source.Actor,
+            StartedAtUtc: startedAt,
+            FinishedAtUtc: null,
+            PlannedJournals: planned.Select(journal => journal.ExternalJournalId).ToArray(),
+            CreatedDrafts: [],
+            SkippedDuplicates: Ids(preview, JournalFileJournalDispositionDto.Duplicate),
+            UnappliedCorrections: Ids(preview, JournalFileJournalDispositionDto.Correction),
+            RejectedJournals: Ids(preview, JournalFileJournalDispositionDto.Invalid),
+            NotSelected: candidates.Except(planned).Select(journal => journal.ExternalJournalId).ToArray(),
+            CurrencyTotals: preview.CurrencyTotals);
+        var scope = Scope(source);
+        // Evidence first: if this cannot be written, no draft is created.
+        if (registry is not null)
+            await registry.RetainReceiptAsync(scope, record, ct).ConfigureAwait(false);
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            if (selected is not null && !selected.Contains(journal.ExternalJournalId))
+            foreach (var journal in planned)
             {
-                notSelected.Add(journal.ExternalJournalId);
-                continue;
+                ct.ThrowIfCancellationRequested();
+                var draft = BuildDraft(source, state.Staged[journal.ExternalJournalId], journal.ProposedJournalEntryId,
+                    preview.FileSha256, preview.ProfileFingerprint, contexts?.GetValueOrDefault(journal.ExternalJournalId));
+                // Ordinary (untrusted) workbench save: the same validation, scope, audit and version
+                // rules as an operator-entered draft. Drafts are created one journal at a time, each
+                // with a deterministic identity, so an interruption leaves whole journals and a resumed
+                // preview classifies the already-created ones as duplicates.
+                var saved = await workbench.SaveDraftAsync(new SaveManualJournalEntryDraftRequest(
+                    draft, source.Actor,
+                    CorrelationId: preview.PreviewFingerprint,
+                    LedgerBookId: source.LedgerBookId,
+                    TenantId: source.TenantId,
+                    CompanyId: source.CompanyId,
+                    ReportGroupPrincipalIds: reportGroupPrincipalIds), ct).ConfigureAwait(false);
+                created.Add(new(journal.ExternalJournalId, saved.JournalEntryId, saved.Version));
             }
-            var draft = BuildDraft(source, state.Staged[journal.ExternalJournalId], journal.ProposedJournalEntryId,
-                preview.FileSha256, preview.ProfileFingerprint);
-            // Ordinary (untrusted) workbench save: the same validation, scope, audit and version
-            // rules as an operator-entered draft. Drafts are created one journal at a time, each
-            // with a deterministic identity, so an interruption leaves whole journals and a resumed
-            // preview classifies the already-created ones as duplicates.
-            var saved = await workbench.SaveDraftAsync(new SaveManualJournalEntryDraftRequest(
-                draft, source.Actor,
-                CorrelationId: preview.PreviewFingerprint,
-                LedgerBookId: source.LedgerBookId,
-                TenantId: source.TenantId,
-                CompanyId: source.CompanyId,
-                ReportGroupPrincipalIds: reportGroupPrincipalIds), ct).ConfigureAwait(false);
-            created.Add(new(journal.ExternalJournalId, saved.JournalEntryId, saved.Version));
+        }
+        catch
+        {
+            // The save that failed may have stored its draft first, so the store is asked. The cancelled
+            // request must not also cancel the record of what it left behind.
+            if (planned.ElementAtOrDefault(created.Count) is { } unfinished
+                && await FindDraftAsync(source, unfinished.ProposedJournalEntryId).ConfigureAwait(false) is { } stored
+                // Another operator may have created the same journal at the same moment.
+                && stored.PreparedBy == source.Actor && stored.EvidenceLinks.Any(link => link.Contains(preview.FileSha256, StringComparison.Ordinal)))
+                created.Add(new(unfinished.ExternalJournalId, stored.JournalEntryId, stored.Version));
+            await TryFinishAsync(scope, record, JournalFileImportReceiptStateDto.Interrupted, created).ConfigureAwait(false);
+            throw;
         }
 
         var acceptedAt = _clock.GetUtcNow();
         return new JournalFileImportReceiptDto(
-            ReceiptId: Sha256Digest.ComputeUtf8(string.Join('|', preview.PreviewFingerprint, source.Actor,
-                acceptedAt.ToString("O", CultureInfo.InvariantCulture)))[..32],
+            ReceiptId: record.ReceiptId,
             PreviewFingerprint: preview.PreviewFingerprint,
             FileSha256: preview.FileSha256,
             ProfileFingerprint: preview.ProfileFingerprint,
@@ -99,14 +153,55 @@ public sealed class JournalFileImportService(
             Actor: source.Actor,
             AcceptedAtUtc: acceptedAt,
             CreatedDrafts: created,
-            SkippedDuplicates: Ids(preview, JournalFileJournalDispositionDto.Duplicate),
-            UnappliedCorrections: Ids(preview, JournalFileJournalDispositionDto.Correction),
-            RejectedJournals: Ids(preview, JournalFileJournalDispositionDto.Invalid),
-            NotSelected: notSelected,
-            CurrencyTotals: preview.CurrencyTotals);
+            SkippedDuplicates: record.SkippedDuplicates,
+            UnappliedCorrections: record.UnappliedCorrections,
+            RejectedJournals: record.RejectedJournals,
+            NotSelected: record.NotSelected,
+            CurrencyTotals: preview.CurrencyTotals)
+        {
+            Retained = await TryFinishAsync(scope, record, JournalFileImportReceiptStateDto.Completed, created).ConfigureAwait(false)
+        };
     }
 
-    private async Task<PreviewState> BuildPreviewAsync(PreviewJournalFileImportRequestDto request, CancellationToken ct)
+    /// <summary>
+    /// Records the outcome. The drafts already exist by now, so a failure here is reported to the caller
+    /// instead of making a finished import look failed; the receipt then stays <c>Started</c>.
+    /// </summary>
+    private async Task<bool> TryFinishAsync(JournalFileImportScope scope, JournalFileImportReceiptRecordDto record,
+        JournalFileImportReceiptStateDto state, IReadOnlyList<JournalFileImportCreatedDraftDto> created)
+    {
+        if (registry is null)
+            return false;
+        try
+        {
+            await registry.RetainReceiptAsync(scope, record with { State = state, CreatedDrafts = created, FinishedAtUtc = _clock.GetUtcNow() },
+                CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Null when the draft does not exist or the store cannot answer; the original failure is what the caller must see.</summary>
+    private async Task<ManualJournalEntryDraftDto?> FindDraftAsync(PreviewJournalFileImportRequestDto source, Guid journalEntryId)
+    {
+        try
+        {
+            return await drafts.GetAsync(source.FundProfileId, journalEntryId, CancellationToken.None, source.TenantId, source.CompanyId).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static JournalFileImportScope Scope(PreviewJournalFileImportRequestDto request)
+        => new(request.TenantId, request.CompanyId, request.FundProfileId);
+
+    private async Task<PreviewState> BuildPreviewAsync(PreviewJournalFileImportRequestDto request,
+        IReadOnlyDictionary<string, JournalFileDraftContext>? contexts, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Profile);
@@ -118,19 +213,7 @@ public sealed class JournalFileImportService(
             throw new ArgumentException("Select the legal entity the journals belong to; it is never inferred from the file.");
         if (string.IsNullOrWhiteSpace(request.Actor))
             throw new ArgumentException("An actor is required.");
-        if (string.IsNullOrWhiteSpace(request.ContentBase64))
-            throw new ArgumentException("Attach the journal file.");
-        if (request.ContentBase64.Length > (JournalFileStaging.MaxFileBytes / 3 + 1) * 4)
-            throw new ArgumentException($"The journal file exceeds {JournalFileStaging.MaxFileBytes} bytes.");
-        byte[] content;
-        try
-        {
-            content = Convert.FromBase64String(request.ContentBase64);
-        }
-        catch (FormatException)
-        {
-            throw new ArgumentException("The journal file content is not valid base64.");
-        }
+        var content = LedgerFileContentDecoder.Decode(request.ContentBase64, JournalFileStaging.MaxFileBytes);
 
         var profile = JournalFileStaging.Normalize(request.Profile);
         request = request with
@@ -143,6 +226,11 @@ public sealed class JournalFileImportService(
         };
         var stagingResult = JournalFileStaging.Stage(profile, content, ct);
         var profileFingerprint = JournalFileStaging.ProfileFingerprint(profile);
+        var retainedProfile = registry is null ? null
+            : await registry.GetProfileAsync(Scope(request), profile.ProfileId, profile.Revision, ct).ConfigureAwait(false);
+        if (retainedProfile is not null && retainedProfile.ProfileFingerprint != profileFingerprint)
+            throw new InvalidOperationException(
+                $"Profile '{profile.ProfileId}' revision {profile.Revision} is saved with different content. Save this change as a new revision, or use the saved one, so the drafts' evidence names the profile that was used.");
         var mappings = profile.AccountMappings
             .GroupBy(mapping => mapping.ExternalAccount.Trim(), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First().AccountPath.Trim(), StringComparer.Ordinal);
@@ -208,7 +296,8 @@ public sealed class JournalFileImportService(
                 disposition = JournalFileJournalDispositionDto.Invalid;
             else
             {
-                var draft = BuildDraft(request, staged, proposedId, stagingResult.FileSha256, profileFingerprint);
+                var draft = BuildDraft(request, staged, proposedId, stagingResult.FileSha256, profileFingerprint,
+                    contexts?.GetValueOrDefault(staged.ExternalJournalId));
                 var validated = await workbench.ValidateDraftAsync(new ValidateManualJournalEntryDraftRequest(
                     draft, request.Actor, LedgerBookId: request.LedgerBookId, TenantId: request.TenantId, CompanyId: request.CompanyId), ct).ConfigureAwait(false);
                 foreach (var issue in validated.ValidationIssues.Where(issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Critical))
@@ -225,18 +314,54 @@ public sealed class JournalFileImportService(
 
         var stagedById = stagingResult.Journals.ToDictionary(journal => journal.ExternalJournalId, StringComparer.Ordinal);
         var rejectedCsv = JournalFileStaging.BuildRejectedRowsCsv(stagingResult.Headers,
-            journals.Where(journal => journal.Disposition == JournalFileJournalDispositionDto.Invalid)
+            // A row without a journal number can belong to any journal, so the whole file goes back:
+            // correcting such rows alone would import part of a journal.
+            journals.Where(journal => journal.Disposition == JournalFileJournalDispositionDto.Invalid || stagingResult.UnattributedRejectedRows.Count > 0)
                 .Select(journal => (stagedById[journal.ExternalJournalId].SourceRows, journal.Issues)),
             stagingResult.FileIssues, stagingResult.UnattributedRejectedRows, profile.Delimiter);
+        var possibleDuplicates = PossibleDuplicates(profile.SourceNamespace, journals, retained);
         var touched = journals.Select(journal => journal.RetainedJournalEntryId).OfType<Guid>().ToHashSet();
         var fingerprint = PreviewFingerprint(request, stagingResult.FileSha256, profileFingerprint, journals,
-            retained.Where(draft => touched.Contains(draft.JournalEntryId)).ToArray());
+            retained.Where(draft => touched.Contains(draft.JournalEntryId)).ToArray(), possibleDuplicates);
         var preview = new JournalFileImportPreviewDto(
             fingerprint, stagingResult.FileSha256, profileFingerprint, profile.ProfileId, profile.Revision,
             profile.SourceNamespace, stagingResult.SchemaCompatible, stagingResult.DataRowCount, journals,
             stagingResult.FileIssues, CurrencyTotals(journals), stagingResult.UnmappedAccounts, stagingResult.NotCarriedColumns,
-            rejectedCsv, _clock.GetUtcNow(), journals.Count(journal => journal.Currency is null));
+            rejectedCsv, _clock.GetUtcNow(), journals.Count(journal => journal.Currency is null))
+        {
+            ProfileRetained = retainedProfile is not null,
+            SourceNotes = stagingResult.SourceNotes,
+            PossibleDuplicates = possibleDuplicates
+        };
         return new(preview, request, stagedById, stagingResult.UnattributedRejectedRows.Count);
+    }
+
+    /// <summary>
+    /// New journals whose number and content hash equal those of a draft imported under another source
+    /// namespace. The hash covers the journal number, date, currency, accounts, amounts and memos, so
+    /// equal amounts alone never match. They stay New: two ledgers can use the same numbers, and only
+    /// an operator can say whether these are one journal.
+    /// </summary>
+    private static IReadOnlyList<JournalFileImportPossibleDuplicateDto> PossibleDuplicates(string sourceNamespace,
+        IReadOnlyList<JournalFileImportJournalDto> journals, IReadOnlyList<ManualJournalEntryDraftDto> retained)
+    {
+        var byContent = new Dictionary<(string JournalId, string ContentSha256), (Guid DraftId, string SourceNamespace)>();
+        foreach (var draft in retained.Where(draft => JournalFileStaging.IsImportIdentity(draft.TreasuryContext?.IdempotencyKey)
+                     && draft.ReversalOfJournalEntryId is null && draft.RebookedFromJournalEntryId is null
+                     && draft.Status != ManualJournalEntryStatusDto.Rejected).OrderBy(draft => draft.CreatedAtUtc))
+        {
+            var identity = draft.TreasuryContext!.IdempotencyKey![JournalFileStaging.IdentityPrefix.Length..];
+            // A namespace never holds a colon, so the first one ends it.
+            var separator = identity.IndexOf(':', StringComparison.Ordinal);
+            if (separator <= 0 || identity[..separator] == sourceNamespace)
+                continue;
+            if (JournalFileStaging.RetainedContentSha256(draft.EvidenceLinks, identity[..separator], identity[(separator + 1)..]) is { } hash)
+                byContent.TryAdd((identity[(separator + 1)..], hash), (draft.JournalEntryId, identity[..separator]));
+        }
+        return journals.Where(journal => journal.Disposition == JournalFileJournalDispositionDto.New)
+            .Select(journal => byContent.TryGetValue((journal.ExternalJournalId, journal.ContentSha256), out var match)
+                ? new JournalFileImportPossibleDuplicateDto(journal.ExternalJournalId, match.DraftId, match.SourceNamespace) : null)
+            .OfType<JournalFileImportPossibleDuplicateDto>().ToArray();
     }
 
     private static bool SameEconomics(ManualJournalEntryDraftDto retained, StagedJournalFileJournal staged,
@@ -257,13 +382,15 @@ public sealed class JournalFileImportService(
     }
 
     private static ManualJournalEntryDraftDto BuildDraft(PreviewJournalFileImportRequestDto request,
-        StagedJournalFileJournal staged, Guid journalEntryId, string fileSha256, string profileFingerprint)
+        StagedJournalFileJournal staged, Guid journalEntryId, string fileSha256, string profileFingerprint,
+        JournalFileDraftContext? context)
     {
         var profile = request.Profile;
         var identity = JournalFileStaging.SourceIdentity(profile.SourceNamespace, staged.ExternalJournalId);
         var currency = staged.Currency ?? throw new InvalidOperationException("A staged journal without one currency cannot become a draft.");
         var date = staged.AccountingDate ?? throw new InvalidOperationException("A staged journal without an accounting date cannot become a draft.");
         var memo = staged.Memo ?? $"Imported journal {staged.ExternalJournalId} ({profile.SourceNamespace})";
+        bool OnSecurity(string account) => context?.SecurityId is not null && context.SecurityAccounts?.Contains(account) == true;
         var lines = staged.Lines.Select((line, index) => new ManualJournalEntryLineDto(
             LineId: $"{index + 1:D4}-row{line.RowNumber.ToString(CultureInfo.InvariantCulture)}",
             Side: line.Side,
@@ -271,6 +398,8 @@ public sealed class JournalFileImportService(
             Currency: currency,
             AccountPath: line.AccountPath ?? throw new InvalidOperationException("An unmapped line cannot become a draft line."),
             EntityId: request.EntityId,
+            SecurityId: OnSecurity(line.ExternalAccount) ? context!.SecurityId : null,
+            SecurityDisplayName: OnSecurity(line.ExternalAccount) ? context!.SecurityDisplayName : null,
             Description: line.Memo)).ToArray();
         var epoch = DateTimeOffset.UnixEpoch;
         return new ManualJournalEntryDraftDto(
@@ -291,7 +420,7 @@ public sealed class JournalFileImportService(
             Version: 0,
             Lines: lines,
             EvidenceLinks: [JournalFileStaging.EvidenceLink(profile.SourceNamespace, staged.ExternalJournalId,
-                staged.ContentSha256, fileSha256, profile, profileFingerprint)],
+                staged.ContentSha256, fileSha256, profile, profileFingerprint), .. context?.EvidenceLinks ?? []],
             ValidationIssues: [],
             TreasuryContext: new TreasuryLedgerContextDto(EffectiveDate: date, IdempotencyKey: identity),
             TenantId: request.TenantId,
@@ -327,7 +456,7 @@ public sealed class JournalFileImportService(
     /// </summary>
     private static string PreviewFingerprint(PreviewJournalFileImportRequestDto request,
         string fileSha256, string profileFingerprint, IReadOnlyList<JournalFileImportJournalDto> journals,
-        IReadOnlyList<ManualJournalEntryDraftDto> retained)
+        IReadOnlyList<ManualJournalEntryDraftDto> retained, IReadOnlyList<JournalFileImportPossibleDuplicateDto> possibleDuplicates)
     {
         var builder = new StringBuilder()
             .Append(JournalFileImportPreviewDto.ContractVersion).Append('|')
@@ -341,6 +470,9 @@ public sealed class JournalFileImportService(
         foreach (var draft in retained.OrderBy(draft => draft.JournalEntryId))
             builder.Append(draft.JournalEntryId.ToString("D")).Append('@').Append(draft.Version.ToString(CultureInfo.InvariantCulture))
                 .Append(':').Append(draft.Status).Append('\n');
+        foreach (var duplicate in possibleDuplicates.OrderBy(duplicate => duplicate.ExternalJournalId, StringComparer.Ordinal))
+            builder.Append("possible-duplicate|").Append(duplicate.ExternalJournalId).Append('|')
+                .Append(duplicate.RetainedJournalEntryId.ToString("D")).Append('\n');
         return Sha256Digest.ComputeUtf8(builder.ToString());
     }
 

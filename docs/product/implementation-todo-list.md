@@ -9,7 +9,7 @@ The single list of work between current `main` and a certified Meridian release.
 | Signal | Value |
 | --- | --- |
 | Production certification | **blocked** |
-| Open P0 release requirements | **21** of 21 |
+| Open P0 release requirements | **22** of 22 |
 | Last reviewed | 2026-12-15 |
 | Release commit | not frozen |
 | Historical certification baseline | `e0ecd952d24b1e8d09a8de282ed90c98cffe1bb3` |
@@ -18,10 +18,10 @@ Rows by implementation state:
 
 | Priority | `in_progress` | `open` | `evidence_gated` | `implementation_complete` | Total |
 | --- | --- | --- | --- | --- | --- |
-| [P0](#p0--release-blockers) | 1 | 3 | 6 | 11 | 21 |
+| [P0](#p0--release-blockers) | 1 | 4 | 6 | 11 | 22 |
 | [P1](#p1--required-hardening-and-acceptance) | 2 | 12 | 0 | 2 | 16 |
 | [P2](#p2--cleanup-after-critical-migrations) | 1 | 5 | 0 | 0 | 6 |
-| **Total** | 4 | 20 | 6 | 13 | 43 |
+| **Total** | 4 | 21 | 6 | 13 | 44 |
 
 ## How to Read This Page
 
@@ -32,7 +32,7 @@ Rows by implementation state:
 
 ## P0 — Release Blockers
 
-### Needs implementation (4)
+### Needs implementation (5)
 
 Source work is still required before release evidence can be gathered.
 
@@ -42,6 +42,7 @@ Source work is still required before release evidence can be gathered.
 | `PRD-018` | Make the demo/quickstart serve one verified workstation asset tree. | Release Engineering + Documentation + Browser | `open` | Prove clean-clone demo behavior regardless of launch directory and asset freshness against the same dashboard source commit. | - |
 | `PRD-019` | Certify sanitized readiness and monitoring deployment | SRE/Operations + Runtime Host | `open` | Retain ADR-019 acceptance and same-commit hosted compose/running-host proof of sanitized readiness, authenticated health and loopback-only scraping. | - |
 | `PRD-020` | Close the designer-strategy activation gap and retire fabricated strategy lifecycles. | Strategy + Execution + Product | `open` | Complete the promoted Designer-to-paper path with actual fills or explicit fail-closed reasons, visible catalog-resolution failure and genuine lifecycle state/results. | - |
+| `PRD-021` | Archive the production PostgreSQL write-ahead log continuously and prove point-in-time recovery. | Storage + SRE/Operations | `open` | Before go-live, archive WAL off-host with archive_timeout at most 300 seconds, pass the nightly restore check with -RequireContinuousArchiving on the production host, and retain one point-in-time recovery drill into a clean target. | `DEC-PRD021-CONTINUOUS-ARCHIVING-001`, [E1](../../docs/operators/failover-and-recovery.md#continuous-archiving-before-go-live) |
 
 ### Needs release-commit evidence only (17)
 
@@ -60,10 +61,10 @@ Implementation is graded complete or evidence-gated; the remaining work is same-
 | `PRD-004` | Make hard-close final and race-safe. | Ledger + Accounting Close | `implementation_complete` | Retain same-release-commit production certification for hard-close and late-write rejection. | - |
 | `PRD-005` | Remove non-authoritative financial outputs. | Reporting + Portfolio + Security Master + WPF | `implementation_complete` | Retain browser/WPF acceptance of authoritative financial outputs on the release candidate. | - |
 | `PRD-006` | Unify order truth and enforce pre-trade risk. | Execution + Risk + Storage | `implementation_complete` | Retain release-host integration and reconnect/execution-report evidence on the release commit. | [#4032](https://github.com/rodoHasArrived/Meridian-main/pull/4032) |
-| `PRD-007` | Make production evidence durable and authoritative. | Audit + Compliance + Strategy + Workflow + Storage | `implementation_complete` | Retain retention/access-revocation exercises and same-commit hosted durability evidence. | - |
+| `PRD-007` | Make production evidence durable and authoritative. | Audit + Compliance + Strategy + Workflow + Storage | `implementation_complete` | Retain the retention, access-revocation and paging test results with same-commit hosted durability evidence. | - |
 | `PRD-008` | Enforce single ETL ownership and safe commit ordering. | Data Integration + Storage | `implementation_complete` | Retain concurrent service-backed ETL ownership and safe-commit proof in release certification. | - |
 | `PRD-009` | Honor durability promises under concurrency and low volume. | Storage + Audit | `implementation_complete` | Retain process-termination and multi-process storage artifacts from release certification. | - |
-| `PRD-010` | Harden provider and statement ingress. | Provider Platform + Security + Reconciliation | `implementation_complete` | Preserve the recorded bounded implementation grade and Alpaca pre-scan qualifications; bounded converters remain open. Retain ingress certification for the release commit. | - |
+| `PRD-010` | Harden provider and statement ingress. | Provider Platform + Security + Reconciliation | `implementation_complete` | Retain ingress certification for the release commit. | - |
 | `PRD-011` | Close mutation abuse and post-commit ambiguity. | Direct Lending + Shared API + Security | `implementation_complete` | Retain PostgreSQL crash/retry integration evidence for rate-limited mutation and outbox effects. | - |
 | `PRD-012` | Keep QuantLab disabled in production until scripts run in a real isolation boundary. | Strategy Analytics + Runtime Security | `implementation_complete` | Retain production-host rejection evidence on the release commit; development worker controls do not authorize production script execution. | - |
 

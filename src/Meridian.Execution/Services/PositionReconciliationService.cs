@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -31,6 +32,9 @@ public sealed record ReconciliationReport(
 
     public bool HasCompleteAccountingCoverage => CoverageIssues.Count == 0;
 
+    /// <summary>The registered portfolio the local side came from; two portfolios can hold the same account.</summary>
+    public string? PortfolioRunId { get; init; }
+
     /// <summary>Broker evidence timestamp; absent for position-only providers.</summary>
     public DateTimeOffset? BrokerAsOf { get; init; }
 
@@ -57,11 +61,11 @@ public sealed class PositionReconciliationService
     private readonly PositionSyncOptions _options;
     private readonly ILogger<PositionReconciliationService> _logger;
 
-    private ReconciliationReport? _lastReport;
+    private readonly ConcurrentDictionary<string, ReconciliationReport> _lastReports = new(StringComparer.OrdinalIgnoreCase);
     private int _consecutiveFailures;
 
-    /// <summary>Exposes the report from the most recent reconciliation pass.</summary>
-    public ReconciliationReport? GetLastReconciliationReport() => _lastReport;
+    /// <summary>The most recent report this process produced for one account.</summary>
+    public ReconciliationReport? GetLastReconciliationReport(string accountId) => _lastReports.GetValueOrDefault(accountId);
 
     public PositionReconciliationService(
         IEnumerable<(string Name, IBrokeragePortfolioSync Sync)> providers,
@@ -98,15 +102,16 @@ public sealed class PositionReconciliationService
 
         var reports = new List<ReconciliationReport>();
 
-        foreach (var portfolio in _registry.GetAll().Values)
+        foreach (var (portfolioRunId, portfolio) in _registry.GetAll())
         {
             foreach (var account in portfolio.Accounts)
             {
-                var report = await ReconcileAccountAsync(account.AccountId, portfolio, ct).ConfigureAwait(false);
-                if (report is not null)
+                var result = await ReconcileAccountAsync(account.AccountId, portfolio, ct).ConfigureAwait(false);
+                if (result is not null)
                 {
+                    var report = result with { PortfolioRunId = portfolioRunId };
                     reports.Add(report);
-                    _lastReport = report;
+                    _lastReports[report.AccountId] = report;
 
                     if (!report.IsClean)
                     {

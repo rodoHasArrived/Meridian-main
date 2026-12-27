@@ -49,17 +49,6 @@ public sealed record JournalEntryMetadata(
     /// </summary>
     public JournalEntryMetadata Normalize()
     {
-        IReadOnlyDictionary<string, string>? tags = null;
-        if (Tags is not null && Tags.Count > 0)
-        {
-            tags = new Dictionary<string, string>(
-                Tags.ToDictionary(
-                    pair => pair.Key.Trim(),
-                    pair => pair.Value.Trim(),
-                    StringComparer.OrdinalIgnoreCase),
-                StringComparer.OrdinalIgnoreCase);
-        }
-
         return this with
         {
             ActivityType = string.IsNullOrWhiteSpace(ActivityType) ? null : ActivityType.Trim(),
@@ -78,9 +67,7 @@ public sealed record JournalEntryMetadata(
             InvestorId = string.IsNullOrWhiteSpace(InvestorId) ? null : InvestorId.Trim(),
             PaymentIntentId = string.IsNullOrWhiteSpace(PaymentIntentId) ? null : PaymentIntentId.Trim(),
             SettlementReference = string.IsNullOrWhiteSpace(SettlementReference) ? null : SettlementReference.Trim(),
-            Tags = tags is null
-                ? null
-                : ReadOnlyCollectionHelpers.FreezeDictionary(tags, StringComparer.OrdinalIgnoreCase),
+            Tags = Tags is { Count: > 0 } ? JournalTags.Normalize(Tags) : null,
             EvidenceReferences = ReadOnlyCollectionHelpers.FreezeList(
                 EvidenceReferences.Select(static item => item.Normalize())),
         };

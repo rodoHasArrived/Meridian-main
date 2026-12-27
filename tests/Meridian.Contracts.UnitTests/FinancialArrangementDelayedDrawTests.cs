@@ -432,8 +432,8 @@ public sealed class FinancialArrangementDelayedDrawTests
         ArrangementSupportLevel Level(string capability) => preview.Capabilities.Single(c => c.Capability == capability).Level;
         Level("DelayedDraw").Should().Be(ArrangementSupportLevel.Partial);
         Level("HypotheticalOverride").Should().Be(ArrangementSupportLevel.Partial);
-        Level("FairValue").Should().Be(ArrangementSupportLevel.Unsupported);
-        Level("Accounting").Should().Be(ArrangementSupportLevel.Unsupported);
+        Level("FairValue").Should().Be(ArrangementSupportLevel.Partial);
+        Level("Accounting").Should().Be(ArrangementSupportLevel.Partial);
     }
 
     private static CashFlowCurveSnapshot Curve(decimal rate)

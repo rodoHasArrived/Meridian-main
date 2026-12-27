@@ -20,6 +20,7 @@ import {
   sentence,
   toErrorMessage
 } from "@/screens/operator-readiness-console.presentation";
+import { describeInactiveControls } from "./operator-readiness-console.inactive-controls";
 import type {
   DataProviderRecord,
   DataWorkspaceResponse,
@@ -1017,7 +1018,7 @@ function buildCockpitGateRows({
       fallbackDetail: controls
         ? controls.circuitBreakerOpen
           ? controls.circuitBreakerReason ?? "Execution circuit breaker is open."
-          : `${pluralizeCount(controls.manualOverrideCount, "manual override")}, ${pluralizeCount(controls.symbolLimitCount, "symbol limit")}, and ${controls.defaultMaxPositionSize ?? "no"} default max-position limit are visible.`
+          : `${pluralizeCount(controls.manualOverrideCount, "manual override")}, ${pluralizeCount(controls.symbolLimitCount, "symbol limit")}, and ${controls.defaultMaxPositionSize ?? "no"} default max-position limit are visible.${describeInactiveControls(controls.inactiveControls)}`
         : "Execution-control evidence has not loaded.",
       fallbackMeta: controls?.circuitBreakerChangedBy ?? controls?.circuitBreakerChangedAt ?? "Execution controls",
       fallbackLevel: controls?.circuitBreakerOpen ? "blocked" : controls ? "ready" : "review",

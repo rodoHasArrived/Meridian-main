@@ -55,6 +55,38 @@ public sealed class MarginStressRunStoreConcurrencyTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// One round rarely lines the two writers up, so a check-then-rename publication passed most runs.
+    /// Repeating it makes that defect fail nearly every time.
+    /// </summary>
+    [Fact]
+    public async Task SaveAsync_ManyConcurrentRounds_NeverAcceptsTwoWriters()
+    {
+        for (var round = 0; round < 200; round++)
+        {
+            var root = Path.Combine(_root, round.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            using var gate = new Barrier(2);
+            var accepted = await Task.WhenAll(AttemptAsync("first"), AttemptAsync("second"));
+
+            accepted.Count(value => value).Should().Be(1, "round {0} has one winner", round);
+            (await new MarginStressRunStore(root).GetAsync(RunId))!.Run.Note.Should().Be(accepted[0] ? "first" : "second");
+
+            Task<bool> AttemptAsync(string note) => Task.Factory.StartNew(() =>
+            {
+                gate.SignalAndWait(TimeSpan.FromSeconds(10));
+                try
+                {
+                    new MarginStressRunStore(root).SaveAsync(Record(note)).GetAwaiter().GetResult();
+                    return true;
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            }, TaskCreationOptions.LongRunning);
+        }
+    }
+
     [Fact]
     public async Task SaveAsync_ExistingRunIdentity_RefusesReplacementAndPreservesExactBytes()
     {

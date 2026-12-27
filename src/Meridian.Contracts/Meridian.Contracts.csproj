@@ -14,12 +14,22 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- One panel registry for both clients: the browser imports this file and the desktop reads it from this assembly. -->
+    <EmbeddedResource Include="Workstation\PanelWorkspaces\panel-workspace-catalog.json" LogicalName="Meridian.Contracts.PanelWorkspaceCatalog.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- ScheduleTermsWriteRules.IsCheckedMemberType (the walk's fail-closed member-type gate) is pinned by the test project. -->
     <InternalsVisibleTo Include="Meridian.Tests" />
     <!-- Prepayment arithmetic v1 replay (ContractualCashFlowEngine.Calculate with an explicit version) is pinned by the contracts unit tests. -->
     <InternalsVisibleTo Include="Meridian.Contracts.UnitTests" />
     <!-- Only the accounting storage assembly owns the live legal-entity fence that can mint its internal proof. -->
     <InternalsVisibleTo Include="Meridian.Storage.Accounting" />
+  </ItemGroup>
+
+  <Import Project="WorkflowContractSources.props" />
+  <ItemGroup>
+    <Compile Remove="@(WorkflowContractSource)" />
   </ItemGroup>
 
 </Project>

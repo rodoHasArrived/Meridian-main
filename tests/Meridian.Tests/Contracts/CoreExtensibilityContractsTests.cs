@@ -2,17 +2,170 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Extensibility;
+using Meridian.Contracts.Workstation;
 using Meridian.Reporting;
+using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Extensibility;
 using Meridian.Ui.Shared.Workflows;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Contracts;
 
 public sealed class CoreExtensibilityContractsTests
 {
     private const string TenantId = "tenant-alpha";
+
+    [Theory]
+    [Trait("Category", "ModularityBaseline")]
+    [InlineData(WorkflowActionIds.EvidenceOpenPacket)]
+    [InlineData(WorkflowActionIds.EvidenceValidate)]
+    [InlineData(WorkflowActionIds.EvidenceExportManifest)]
+    public void EvidenceActions_InEitherProviderOrder_PreserveMembershipsAndAgreeWithLibrary(string id)
+    {
+        var workflows = WorkflowRegistry.CreateDefault().GetWorkflowDefinitions()
+            .Where(workflow => workflow.Actions.Any(action => action.ActionId == id))
+            .ToArray();
+        workflows.Select(workflow => workflow.WorkflowId).Should().Equal(
+            "accounting-reconciliation-review", "portfolio-reporting-output",
+            "strategy-to-paper-review", "paper-trading-readiness");
+        var providers = workflows.Select(workflow => new WorkflowFixture(workflow)).ToArray();
+        var registry = new WorkflowRegistry(providers);
+        var library = new WorkflowLibraryService(registry).GetLibrary();
+        var catalog = new WorkflowExtensibilityCatalogProvider(providers).GetRegistrations();
+        var reversed = providers.Reverse().ToArray();
+        var other = new WorkflowRegistry(reversed);
+        other.GetWorkflowDefinitions().Should().BeEquivalentTo(library.Workflows, options => options.WithStrictOrdering());
+        other.GetActions().Should().BeEquivalentTo(library.Actions, options => options.WithStrictOrdering());
+        new WorkflowExtensibilityCatalogProvider(reversed).GetRegistrations()
+            .Should().BeEquivalentTo(catalog, options => options.WithStrictOrdering());
+
+        var resolved = registry.ResolveAction(id)!;
+        library.Actions.Should().ContainSingle(item => item.ActionId == id).Which.Should().BeSameAs(resolved);
+        resolved.TargetPageTag.Should().Be("EvidenceWorkbench");
+        registry.ResolveRoute(resolved.RoutePrefixes.Single()).Should().BeSameAs(resolved);
+        var metadata = catalog.Single(item => item.RegistrationId == $"workflow-action:{id}");
+        metadata.DisplayName.Should().Be(resolved.Label);
+        metadata.TemplateIds.Should().Equal(workflows.Select(workflow => workflow.WorkflowId).Append(id));
+        metadata.EvidenceTags.Should().BeEquivalentTo(workflows.SelectMany(item => item.EvidenceTags).Distinct());
+        foreach (var workflow in workflows)
+        {
+            catalog.Single(item => item.RegistrationId == $"workflow:{workflow.WorkflowId}").EvidenceTags
+                .Should().Contain(workflow.EvidenceTags);
+        }
+    }
+
+    [Theory]
+    [InlineData("label")]
+    [InlineData("route")]
+    [InlineData("alias")]
+    [InlineData("canonical")]
+    [InlineData("workflow")]
+    public void WorkflowConflicts_IdentifyBothSourcesInEitherOrder(string conflict)
+    {
+        var workflow = WorkflowRegistry.CreateDefault().GetWorkflowDefinitions().First();
+        var action = workflow.Actions.First() with { ActionId = "first", Aliases = ["legacy"] };
+        var change = conflict switch
+        {
+            "label" => action with { Label = "Changed" },
+            "route" => action with { RoutePrefixes = ["/different"] },
+            "alias" => action with { ActionId = "second", Aliases = ["LEGACY"] },
+            "canonical" => action with { ActionId = "LEGACY", Aliases = [] },
+            _ => action
+        };
+        var left = new WorkflowFixture(workflow with { WorkflowId = "alpha", Actions = [action] });
+        var right = new OtherWorkflowFixture(workflow with
+        {
+            WorkflowId = conflict == "workflow" ? "ALPHA" : "beta",
+            Actions = [change]
+        });
+
+        Action resolve = () => _ = new WorkflowRegistry([left, right]);
+        Action metadata = () => _ = new WorkflowExtensibilityCatalogProvider([right, left]).GetRegistrations();
+        var error = resolve.Should().Throw<InvalidOperationException>().Which.Message;
+        error.Should().Contain(nameof(WorkflowFixture)).And.Contain(nameof(OtherWorkflowFixture)).And.Contain("alpha");
+        if (conflict != "workflow")
+            error.Should().Contain("beta");
+        metadata.Should().Throw<InvalidOperationException>().Which.Message.Should().Be(error);
+    }
+
+    [Fact]
+    public void RuntimeAndCatalog_ShareOneValidatedRegistry()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(Substitute.For<IWorkflowActionCatalog>());
+        services.AddExtensibilityCatalog();
+        services.AddWorkflowLibrary();
+        var fixture = Substitute.For<IWorkflowDefinitionProvider>();
+        fixture.GetWorkflowDefinitions().Returns([]);
+        services.AddSingleton(fixture);
+
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IWorkflowActionCatalog>().Should().BeSameAs(provider.GetRequiredService<WorkflowRegistry>());
+        provider.GetRequiredService<WorkflowLibraryService>().GetLibrary();
+        provider.GetRequiredService<ExtensibilityCatalogService>().GetCatalog(DateTimeOffset.UnixEpoch);
+        fixture.Received(1).GetWorkflowDefinitions();
+    }
+
+    private class WorkflowFixture(WorkflowDefinitionDto workflow) : IWorkflowDefinitionProvider
+    {
+        public IReadOnlyList<WorkflowDefinitionDto> GetWorkflowDefinitions() => [workflow];
+    }
+
+    private sealed class OtherWorkflowFixture(WorkflowDefinitionDto workflow) : WorkflowFixture(workflow);
+
+    [Fact]
+    public void CapabilityDiagnostics_DistinguishDisabledFromMissingAndRegistered()
+    {
+        var services = new ServiceCollection();
+        services.AddExtensibilityCatalog();
+        services.AddSingleton<StrategyEngineValidationService>();
+        using var provider = services.BuildServiceProvider();
+        var catalog = provider.GetRequiredService<ExtensibilityCatalogService>().GetCatalog(DateTimeOffset.UnixEpoch);
+        var disabled = catalog.Capabilities.Single(item => item.CapabilityId == "workflow-library");
+        disabled.State.Should().Be(ExtensionCapabilityState.Disabled);
+        disabled.ReasonCode.Should().Be("capability-disabled");
+        var blocked = catalog.Capabilities.Single(item => item.CapabilityId == "strategy-validation");
+        blocked.State.Should().Be(ExtensionCapabilityState.Blocked);
+        blocked.ReasonCode.Should().Be("missing-prerequisite");
+        blocked.MissingPrerequisites.Should().Equal("strategy-design", "strategy-registry");
+
+        services.AddWorkflowLibrary();
+        services.AddSingleton<StrategyDesignService>();
+        services.AddSingleton<StrategyEngineRegistry>();
+        using var complete = services.BuildServiceProvider();
+        var result = complete.GetRequiredService<ExtensibilityCatalogService>().GetCatalog(DateTimeOffset.UnixEpoch);
+        result.Capabilities.Should().OnlyContain(item => item.State == ExtensionCapabilityState.Available);
+        var json = JsonSerializer.Serialize(result, CoreExtensibilityContractsJsonContext.Default.ExtensibilityCatalogDto);
+        JsonSerializer.Deserialize(json, CoreExtensibilityContractsJsonContext.Default.ExtensibilityCatalogDto)!
+            .Capabilities.Should().BeEquivalentTo(result.Capabilities, options => options.WithStrictOrdering());
+    }
+
+    [Fact]
+    public void Catalog_RejectsContradictoryCapabilitiesFromDifferentModules()
+    {
+        var left = Substitute.For<IExtensionCapabilityProvider>();
+        var right = Substitute.For<IExtensionCapabilityProvider>();
+        left.GetCapabilities().Returns([new ExtensionCapabilityDto("validation", "Risk", ExtensionCapabilityState.Blocked, "missing-prerequisite", ["data"])]);
+        right.GetCapabilities().Returns([new ExtensionCapabilityDto("VALIDATION", "Reporting", ExtensionCapabilityState.Available, "registered", [])]);
+        Action forward = () => new ExtensibilityCatalogService([], [left, right]).GetCatalog(DateTimeOffset.UnixEpoch);
+        Action reverse = () => new ExtensibilityCatalogService([], [right, left]).GetCatalog(DateTimeOffset.UnixEpoch);
+        var error = forward.Should().Throw<InvalidOperationException>().Which.Message;
+        error.Should().Contain("Reporting").And.Contain("Risk");
+        reverse.Should().Throw<InvalidOperationException>().Which.Message.Should().Be(error);
+    }
+
+    [Fact]
+    public void Catalog_RejectsCompetingRegistrationOwners()
+    {
+        var provider = new WorkflowExtensibilityCatalogProvider([]);
+        var duplicate = Substitute.For<IExtensibilityCatalogProvider>();
+        duplicate.GetRegistrations().Returns([provider.GetRegistrations()[0]]);
+        Action resolve = () => new ExtensibilityCatalogService([provider, duplicate]).GetCatalog(DateTimeOffset.UnixEpoch);
+        resolve.Should().Throw<InvalidOperationException>().Which.Message
+            .Should().Contain("catalog registration").And.Contain(nameof(WorkflowExtensibilityCatalogProvider));
+    }
 
     [Fact]
     public void StaticCatalog_ShouldCoverEveryStableCoreObject()

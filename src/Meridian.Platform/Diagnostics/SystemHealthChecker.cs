@@ -15,6 +15,11 @@ public sealed class SystemHealthChecker : IDisposable
     private readonly SystemHealthConfig _config;
     private readonly Timer _checkTimer;
     private readonly List<string> _monitoredPaths = new();
+    private readonly Func<string, DriveInfo> _driveFor;
+    // Serializes sampling with publication. Timer callbacks can overlap (the resample that
+    // AddMonitoredPath requests runs while an earlier tick may still be sampling), and an earlier
+    // tick that read the path list before the add must not publish after the fresh sample.
+    private readonly object _sampleGate = new();
     private SystemHealthSnapshot _lastSnapshot;
     private volatile bool _isDisposed;
 
@@ -29,10 +34,19 @@ public sealed class SystemHealthChecker : IDisposable
     public event Action<SystemHealthWarning>? OnCriticalIssue;
 
     public SystemHealthChecker(SystemHealthConfig? config = null)
+        : this(config, static path => new DriveInfo(Path.GetPathRoot(path) ?? path))
+    {
+    }
+
+    /// <summary>
+    /// Test seam: <paramref name="driveFor"/> resolves the drive for a monitored path.
+    /// </summary>
+    internal SystemHealthChecker(SystemHealthConfig? config, Func<string, DriveInfo> driveFor)
     {
         _config = config ?? SystemHealthConfig.Default;
-        _checkTimer = new Timer(CheckHealth, null, TimeSpan.Zero, TimeSpan.FromSeconds(_config.CheckIntervalSeconds));
+        _driveFor = driveFor;
         _lastSnapshot = new SystemHealthSnapshot();
+        _checkTimer = new Timer(CheckHealth, null, TimeSpan.Zero, TimeSpan.FromSeconds(_config.CheckIntervalSeconds));
 
         _log.Information("SystemHealthChecker initialized with check interval {Interval}s", _config.CheckIntervalSeconds);
     }
@@ -97,7 +111,7 @@ public sealed class SystemHealthChecker : IDisposable
         {
             try
             {
-                var driveInfo = new DriveInfo(Path.GetPathRoot(path) ?? path);
+                var driveInfo = _driveFor(path);
                 if (driveInfo.IsReady)
                 {
                     var totalGb = driveInfo.TotalSize / (1024.0 * 1024.0 * 1024.0);
@@ -254,18 +268,25 @@ public sealed class SystemHealthChecker : IDisposable
 
         try
         {
-            var diskInfo = GetDiskSpaceInfo();
-            var memoryInfo = GetMemoryInfo();
-            var warnings = GetCurrentWarnings();
-
-            _lastSnapshot = new SystemHealthSnapshot
+            IReadOnlyList<SystemHealthWarning> warnings;
+            lock (_sampleGate)
             {
-                Timestamp = DateTimeOffset.UtcNow,
-                DiskInfo = diskInfo.ToList(),
-                MemoryInfo = memoryInfo,
-                Warnings = warnings.ToList(),
-                OverallStatus = GetOverallStatus()
-            };
+                if (_isDisposed)
+                    return;
+
+                var diskInfo = GetDiskSpaceInfo();
+                var memoryInfo = GetMemoryInfo();
+                warnings = GetCurrentWarnings();
+
+                _lastSnapshot = new SystemHealthSnapshot
+                {
+                    Timestamp = DateTimeOffset.UtcNow,
+                    DiskInfo = diskInfo.ToList(),
+                    MemoryInfo = memoryInfo,
+                    Warnings = warnings.ToList(),
+                    OverallStatus = GetOverallStatus()
+                };
+            }
 
             // Raise events for new warnings
             foreach (var warning in warnings)

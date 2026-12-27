@@ -100,7 +100,7 @@ items:
   title: Make production evidence durable and authoritative.
   status: implementation_complete
   release_status: open
-  remaining_gate: Retain retention/access-revocation exercises and same-commit hosted durability evidence.
+  remaining_gate: Retain the retention, access-revocation and paging test results with same-commit hosted durability evidence.
   decision_ids: []
   evidence_links: []
   pr_references: []
@@ -133,7 +133,7 @@ items:
   title: Harden provider and statement ingress.
   status: implementation_complete
   release_status: open
-  remaining_gate: Preserve the recorded bounded implementation grade and Alpaca pre-scan qualifications; bounded converters remain open. Retain ingress certification for the release commit.
+  remaining_gate: Retain ingress certification for the release commit.
   decision_ids: []
   evidence_links: []
   pr_references: []
@@ -250,6 +250,19 @@ items:
   remaining_gate: Complete the promoted Designer-to-paper path with actual fills or explicit fail-closed reasons, visible catalog-resolution failure and genuine lifecycle state/results.
   decision_ids: []
   evidence_links: []
+  pr_references: []
+  detail_anchor: p0--release-blockers
+- id: PRD-021
+  priority: P0
+  owner: Storage + SRE/Operations
+  title: Archive the production PostgreSQL write-ahead log continuously and prove point-in-time recovery.
+  status: open
+  release_status: open
+  remaining_gate: Before go-live, archive WAL off-host with archive_timeout at most 300 seconds, pass the nightly restore check with -RequireContinuousArchiving on the production host, and retain one point-in-time recovery drill into a clean target.
+  decision_ids:
+  - DEC-PRD021-CONTINUOUS-ARCHIVING-001
+  evidence_links:
+  - docs/operators/failover-and-recovery.md#continuous-archiving-before-go-live
   pr_references: []
   detail_anchor: p0--release-blockers
 - id: PRD-100

@@ -11,6 +11,20 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+[Opening principal and price-source limits](../../docs/architecture/modularity-economics.md)
+are documented with their replay and compatibility rules.
+
+Security Master price evaluation is shared between indicative previews and explicit retained selections. Only the selection operation issues a receipt. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
+The [domain guide](../../docs/architecture/modularity-domain.md) covers conditional conflict resolution, corporate action refresh and bond composition.
+
+The [registration guide](../../docs/architecture/modularity-registration.md) documents the
+ordered host plan and database setting precedence. The composition adapters in
+`Composition/Features/SecurityMasterServiceRegistration.cs` and
+`InstrumentServiceRegistration.cs` bind optional stores and register their services.
+An explicitly supplied host configuration owns even missing keys. Invalid settings on an
+enabled store fail startup with the setting name and a redacted error.
+
 Security Master file imports return the IDs opened or reopened by each confirmed write on its existing row receipt. An empty list confirms zero. A legacy writer, missing committed readback, newer revision or recording failure leaves attribution unknown (null). The import counts distinct IDs only when every confirmed row has known attribution. Conflict refresh availability is independent of that count. Completed status retains only aggregates.
 
 `BackfillCoordinator.DescribeRequestProviders` projects the tenant's selectable
@@ -354,8 +368,19 @@ account roles resolve through the shared `IChartOfAccounts` registry while prese
 account names, instrument symbols and loan account scope. The outbox produces the same economic
 lines as authoritative posting, including reversal, principal receipt, amortization and restructuring.
 Unknown roles, unbalanced projections, missing required amounts and negative source amounts fail
-before posting or draft creation. Public compatibility line helpers use registry definitions without
+before posting or draft creation, and the error names the journal entry, loan and source event. A new
+loan event type must be mapped to accounts or listed as non-accounting in `ForEvent`; any other type is
+refused instead of being recorded without a journal. Public compatibility line helpers use registry definitions without
 inventing a posting scope; zero-line filtering cannot discard a malformed monetary component.
+
+Loan discount and premium follow the lender's side. A `loan.drawdown-booked` event carrying
+`discountAmount` or `premiumAmount` debits `LoanPrincipal` at par, credits `Cash` for par less discount
+plus premium, and puts the difference in `LoanDiscount` (credit) or `UnamortizedLoanPremium` (debit).
+Amortization debits `LoanDiscount` against `DiscountAccretionIncome` and credits `UnamortizedLoanPremium`
+against `PremiumAmortizationExpense`, so both run down to zero. No command writes those drawdown members
+yet; see the [discount and premium blueprint](../../docs/engineering/blueprints/direct-lending-discount-premium-accounting.md).
+`LoanAccountingProjector` derives journal and line ids from the loan, event type and source event id, so
+replaying an event reproduces the same journal. Proof: `DirectLendingLedgerProperties`.
 
 Loan restructuring uses shared haircut validation against outstanding principal in both the in-memory
 and PostgreSQL command paths. Null means zero; a negative amount or one above outstanding principal
@@ -487,7 +512,7 @@ ingest amendments cannot change this field, even where other direct edits are pe
 
 `DeadLetterSink` and `DroppedEventAuditTrail` append each record in place instead of rewriting the whole file, and records that queue behind a write share the next one. One background writer does the appends and completes each caller as soon as its own record is on disk, so a caller never waits for a later batch. At most 10,000 records wait for the disk at once, so sustained backpressure cannot pile up pending audit writes; drops over that cap are still counted and are reported as `AuditRecordsNotWritten`. A dead-letter write that fails keeps its record in memory and is retried by a later record (after a one-second back-off), by `FlushAsync`, and on disposal; `TotalPersisted`, `PendingRetryCount` and `TotalLost` report the outcome.
 
-`PersistentDedupLedger` compacts its own file once it holds twice the lines the last rewrite kept (never below 100,000 lines), so the file no longer grows for the life of the deployment. Only an instance that loaded the whole file compacts, and a legacy admission whose own line is not yet appended is left out of the rewrite.
+`PersistentDedupLedger` compacts its own file once it holds twice the lines the last rewrite kept (never below 100,000 lines), so the file no longer grows for the life of the deployment. Only an instance that loaded the whole file compacts. The rewrite runs in the background and copies the lines whose identity and time the ledger still holds; commits wait for it only while the last appended lines are copied and the file is renamed. In memory an identity is 128 bits of its key's SHA-256, so the readable key exists only in the file, whose format is unchanged.
 
 Historical backfill enforces its adaptive concurrency: after a provider rate limit, workers beyond the reduced limit wait for a slot instead of continuing at the original parallelism.
 
@@ -819,7 +844,10 @@ Unspecified (`Other`) and undefined currency values leave monetary totals unavai
 
 
 Direct-lending outbox deliveries with unsupported topics or missing journal source evidence
-remain failed and retryable; they are never silently acknowledged as processed.
+remain failed and retryable; they are never silently acknowledged as processed. Each failure doubles
+the wait before the next attempt, from 30 seconds up to one hour. Due messages are claimed in due
+order, so deliveries that can never succeed do not hold up newer ones. From the tenth failed attempt
+the dispatcher logs each failure as an error, because the delivery then needs a person.
 
 Direct-lending storage falls back to the Security Master connection string, so it can compose
 without a ledger database. `LoanAccountingProjector` therefore resolves the ledger journal store
@@ -847,7 +875,7 @@ before mutation when it is missing or invalid. Internal calls without an identit
 legacy new-run behavior and must not be treated as safe automatic retries.
 
 
-`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. Previewing returns affected position and valuation counts without retaining a draft.
+`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. A zero-quantity position releases the carrying value of a sold holding; if it has no admissible price it is reported as rejected without blocking held positions. Previewing returns affected position and valuation counts without retaining a draft.
 The valuation request carries the posting entity into the carrying-value read and projection.
 Retained mark evidence and draft identity preserve that entity through governed intake and posting.
 
@@ -946,14 +974,12 @@ the ConfigStore-bound resolver to propagate the explicitly selected retained sco
 mutation route is restricted to unowned provider families. An owned family without a valid host
 binding blocks; supplying the scoped constructor alone does not create ownership or authorize a caller.
 
-`OAuthTokenRefreshService` also accepts trusted `ownershipScope`. Scoped instances load and persist
-only that owner's OAuth tokens, including refresh responses and cache recovery after audit failure.
-Both ownership modes leave legacy plaintext token and interrupted `.migrated` contents alone (they
-are no longer imported) while restricting their Unix permissions to the owner. Initialization refuses
-a failed or unverified permission change rather than continuing with exposed credentials. Initialization is asynchronous in both ownership modes;
-completed remote rotations commit independently of lifecycle cancellation while preserving scope.
-Default host registration still needs connection ownership propagation before scoped services replace
-the provider-wide OAuth runtime.
+No host service refreshes vault-held OAuth tokens in the background. The WPF credential service, the
+QuickBooks accounting provider and the brokerage connection handoff each refresh their own tokens.
+The unused provider-wide `OAuthTokenRefreshService` was removed on 2026-12-23: no host resolved or
+started it, and no provider was ever registered with it. ADR-023 requires a refresh-propagation
+contract before a bound connection can use a refreshable token, so a replacement starts from that.
+
 ## Provider setup attribution
 
 `ConfigureForConnectionAsync` configures credentials for an already-owned connection. It validates
@@ -1270,6 +1296,11 @@ Core workstation host. Do not introduce a second listener or independent monitor
   Explicit flush waits for completed consumption, which already includes rejected events.
   Rejected batches cannot be counted twice to acknowledge a later valid event before its
   storage append finishes; gated regression cases cover that ordering across separate batches.
+  Book snapshot keys (`book:v2:`) hash the instant, sequence, stream, venue, market state and every
+  level, because the depth collector numbers an unsequenced feed itself and starts again at 1 after
+  a restart or book reset. Integrity keys (`integrity:v2:`) also hash what the event says, so a
+  resync request is not taken for the failure that caused it. Snapshot and integrity records left
+  uncommitted in a WAL by an older build have no matching key and are stored again on recovery.
   Trade and quote dedup keys retain their existing SHA-256 identity and 128-bit lowercase
   digest suffix. Hashing uses the canonical `Sha256Digest` span overload with a reusable provider
   per thread, primed on each constructor thread. Key construction uses the runtime span-based hex
@@ -1629,11 +1660,8 @@ Core workstation host. Do not introduce a second listener or independent monitor
   Application-local display primitives. Runtime colocation profile activation is provided by
   `Meridian.Platform.Performance.CoLocationProfileActivator`. Application startup composition owns
   the host-side lifecycle state machine, readiness checks, shutdown stage coordination, supervisor
-  named-pipe bridge, and participant ordering. The participants consume Core-owned
-  `Meridian.Core.Services.IFlushable` and `IFlushableQueueDiagnostics` contracts, while shared DTOs
-  remain in Contracts and the installed process/database owner remains the Lifecycle Supervisor.
-  The former Platform Runtime graceful-shutdown services are compatibility-only and are not newly
-  registered. Diagnostic bundle generation lives in
+  named-pipe bridge, and participant ordering. Shared DTOs remain in Contracts and the installed
+  process/database owner remains the Lifecycle Supervisor. Diagnostic bundle generation lives in
   `Meridian.Platform.Diagnostics`; Application composition and endpoints consume it with Core-owned
   redaction/masking helpers, Platform-owned error tracking, and friendly error formatting rather
   than Application-local utility services. Sample market-event
@@ -1656,7 +1684,9 @@ Core workstation host. Do not introduce a second listener or independent monitor
   every 30 seconds and publishes alerts for `/api/health/events` and `/api/health/objectives`.
   `QualityMonitoringPublisher` also feeds the composition's `ProviderLatencyService`
   from one in sixteen timed trade/quote samples, on its consumer task rather than the publish
-  path. Without streaming failover, `CollectorModeRunner` feeds a `ConnectionHealthMonitor` from
+  path. The same samples fill `mdc_provider_receive_lag_seconds`, and samples it had to skip count in
+  `mdc_quality_samples_dropped_total`. `CompositeDataQualityReadService` refreshes the stored-file
+  report in the background and serves the previous one meanwhile; only the first caller waits. Without streaming failover, `CollectorModeRunner` feeds a `ConnectionHealthMonitor` from
   the client's transport diagnostics through `ConnectionDiagnosticsHealthFeed` (only for clients
   that report a real lifecycle) and, with or without failover, publishes the monitor through
   `ConnectionHealthRegistry`. Shared pipeline
@@ -1673,8 +1703,8 @@ Core workstation host. Do not introduce a second listener or independent monitor
   accounting, connection-health monitoring, connection-status notification, provider latency
   histograms, provider metrics status snapshots, provider degradation scoring/config/calibration records, market-data validators, and
   data-quality analyzers live in `Meridian.DataIntegration.Monitoring`. Runtime circuit-breaker
-  status dashboards, pipeline backpressure alerting, alert dispatch, health aggregation, SLO
-  definitions, and alert-runbook registries live in `Meridian.Platform.Monitoring`; shared alert and health-check contracts live
+  status dashboards, pipeline backpressure alerting, alert dispatch, SLO
+  definitions, and alert-runbook registries live in `Meridian.Platform.Monitoring`; shared alert and connection-health contracts live
   in `Meridian.Core.Monitoring`; runtime error ring-buffer diagnostics and system-health snapshots
   live in `Meridian.Platform.Diagnostics`.
   Named HTTP circuit breakers resolve their transition callback and policy from the owning
@@ -1980,6 +2010,8 @@ version dated on or before the projection date and carries the curve key, versio
 into `RateSource`; several definitions for one index are logged and leave the leg flat forward.
 `GetProjectionAsOfAsync` projects as of a requested date and reads curves as of that date;
 `GetProjectionAsync` is that method at `UtcNow`, so existing callers are unchanged.
+A stored leg or reset schedule that cannot be read returns a blocked projection with code
+`InvalidEconomicSchedule` and the failing path, including when only an earlier term period is malformed.
 With an explicit knowledge cutoff, the security valuation dispatcher selects the governing
 ADR-034 revision at the economic instant and includes its stream version and recording time
 in the result. Multiple governing periods block historical DCF because its projection uses one
@@ -2095,7 +2127,6 @@ direct-lending and amortization gates are ungated when no verifier is registered
 
 - **Backfill cancellation.** `HistoricalBackfillService` and `CrossSourceBackfillReconciliationService` rethrow `OperationCanceledException` only for caller cancellation. A provider timeout is recorded as a per-symbol or per-provider failure.
 - **Help text.** `HelpCommand` cites only repository paths that exist, which `HelpCommandTests.HelpText_CitedRepositoryPaths_AllExist` enforces.
-- **OAuth refresh start-up.** If `OAuthTokenRefreshService`'s first initialization fails (vault unavailable, transient I/O), the background loop retries with capped exponential backoff (30 s, doubling to 15 min) instead of exiting. Before, tokens stopped refreshing until the process restarted.
 - **Daily accruals (in-memory service).** Interest and commitment fee are rounded to cents, half away from zero, and the fee runs on the undrawn commitment, exactly as the F# servicing aggregate (Postgres path) posts them. Previously the in-memory lane kept unrounded amounts. `DirectLendingAccrualParityTests` pins both lanes together across day counts and a leap-year boundary.
   A retry with the same command identity and accrual date returns the retained accrual entry; a
   different request using that identity is rejected without another accrual.

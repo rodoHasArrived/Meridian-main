@@ -64,7 +64,12 @@ public sealed record BackfillBatchReceiptSummary(
 /// <summary>Sources of expected exchange sessions for historical coverage, when available.</summary>
 public static class HistoricalSessionEvidence
 {
-    public const string UsEquities = "us-equity-sessions-v1";
+    /// <summary>
+    /// The US equity session calendar and its version. v2 closes the exchange on the one-off closures
+    /// v1 counted as sessions and opens it on Martin Luther King Jr. Day before 1998. A receipt keeps
+    /// the version and the sessions it was measured against.
+    /// </summary>
+    public const string UsEquities = "us-equity-sessions-v2";
 
     public static bool IsUsEquityListing(string? mic) => mic is "XNYS" or "XNAS" or "ARCX" or "XASE" or "BATS" or "IEXG";
 }

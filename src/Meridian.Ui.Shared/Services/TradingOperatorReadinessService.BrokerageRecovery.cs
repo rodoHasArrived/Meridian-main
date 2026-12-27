@@ -100,7 +100,7 @@ public sealed partial class TradingOperatorReadinessService
                 state.Side.ToString(),
                 state.Quantity,
                 state.FilledQuantity,
-                Math.Max(0m, state.Quantity - state.FilledQuantity),
+                OrderQuantities.Unfilled(state.Quantity, state.FilledQuantity),
                 state.Status.ToString(),
                 uncertainty,
                 detail,

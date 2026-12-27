@@ -53,6 +53,10 @@ const outcomes: Record<BrokerageDiscovery["providers"][number]["status"], string
   NotRegistered: "No account discovery adapter registered."
 };
 
+function providerLabel(provider: BrokerageDiscovery["providers"][number]) {
+  return provider.connectionId ? `${provider.providerId} · ${provider.connectionId}` : provider.providerId;
+}
+
 export function BrokerDiscovery() {
   return (
     <Review action="Check broker access" summary="Request account lists from linked brokers across all authorized funds." load={discoverBrokerAccess}>
@@ -63,8 +67,8 @@ export function BrokerDiscovery() {
             {result.unverifiedLinks > 0 ? ` Unable to verify ${pluralizeCount(result.unverifiedLinks, "link")}.` : ""}
           </p>
           {result.providers.map(provider => (
-            <DetailFields key={provider.providerId} label={provider.providerId} columns="auto" fields={[
-              { label: provider.providerId, value: outcomes[provider.status] ?? "Unknown result" },
+            <DetailFields key={`${provider.providerId}:${provider.connectionId ?? ""}`} label={providerLabel(provider)} columns="auto" fields={[
+              { label: providerLabel(provider), value: outcomes[provider.status] ?? "Unknown result" },
               { label: "Matched accounts", value: ["Success", "Partial", "NoVisibleAccounts"].includes(provider.status)
                 ? String(provider.accountCount) : VALUE_STATE_LABELS.unavailable },
               { label: "Portfolio adapter", value: provider.portfolioSupported ? "Registered" : "Not registered" },

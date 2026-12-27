@@ -1,4 +1,4 @@
-import type { FamilyOwnershipGraph, FamilyAssetSummary, PrivateAssetSummary, CapitalCommitment, CapitalActivity } from "@/types/family-office.types";
+import type { FamilyCurrencyBalance, FamilyOwnershipGraph, FamilyAssetSummary, PrivateAssetSummary, CapitalCommitment, CapitalActivity } from "@/types/family-office.types";
 import { formatCurrencyAmount, formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 
@@ -87,6 +87,8 @@ export interface FamilyOfficeEntityStructure {
   sourceWarnings?: string[];
   /** The retained household balance and its own denomination, never a child roll-up. */
   consolidatedNetWorth?: { amount: number; currency: string };
+  /** Balances the household totals leave out because they are held in another currency. */
+  otherCurrencyBalances?: FamilyCurrencyBalance[];
 }
 
 export interface FamilyOfficeOwnershipNode {
@@ -391,6 +393,10 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
   const breakCount = root?.reconciliationBreakCount ?? sum(entityStructure.entities.map((entity) => entity.reconciliationBreakCount));
   const staleWarningCount = root?.staleValuationWarningCount
     ?? entityStructure.privateAssets.filter((asset) => asset.valuationStatus !== "current").length;
+  const otherCurrencyNote = describeOtherCurrencies(entityStructure, (balance) =>
+    formatOtherCurrency(balance.cashAndEquivalents + balance.marketableSecurities + balance.accruedIncome - balance.liabilities, balance));
+  const otherCashNote = describeOtherCurrencies(entityStructure, (balance) =>
+    `${formatOtherCurrency(balance.cashAndEquivalents, balance)} cash and ${formatOtherCurrency(balance.liabilities, balance)} liabilities`);
   const entityKinds = uniqueCount(entityStructure.entities.map((entity) => entity.entityType));
 
   const panels: Omit<FamilyOfficePanelViewModel, "ariaLabel">[] = [
@@ -398,8 +404,8 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
       id: "total-family-net-worth",
       label: "Total family net worth",
       value: formatCurrencyAmount(totalNetWorth, entityStructure.baseCurrency, { compact: true }),
-      detail: `Consolidated ${entityStructure.displayName} NAV after liabilities and unfunded commitments as of ${entityStructure.asOfDate}.`,
-      tone: "success",
+      detail: `Consolidated ${entityStructure.displayName} NAV after liabilities and unfunded commitments as of ${entityStructure.asOfDate}.${otherCurrencyNote}`,
+      tone: otherCurrencyNote ? "warning" : "success",
       emptyState: "No household NAV feed has been connected."
     },
     {
@@ -422,8 +428,8 @@ function buildFamilyOfficePanels(entityStructure: FamilyOfficeEntityStructure): 
       id: "cash-and-liabilities",
       label: "Cash and liabilities",
       value: `${formatCurrencyAmount(totalCash, entityStructure.baseCurrency, { compact: true })} / ${formatCurrencyAmount(totalLiabilities, entityStructure.baseCurrency, { compact: true })}`,
-      detail: "Available cash and short-term liabilities across custody, treasury, and operating accounts.",
-      tone: totalLiabilities > 0 ? "warning" : "success",
+      detail: `Available cash and short-term liabilities across custody, treasury, and operating accounts.${otherCashNote}`,
+      tone: totalLiabilities > 0 || otherCashNote ? "warning" : "success",
       emptyState: "Cash and liability ledgers have not been reconciled."
     },
     {
@@ -518,6 +524,23 @@ function buildOwnershipEdges(entityStructure: FamilyOfficeEntityStructure): Fami
     label: `${asset.displayName} is associated with ${entityDisplayName(entityStructure, asset.entityId)}; legal title unconfirmed`
   }));
   return [...retained, ...associations];
+}
+
+/** Names balances the base-currency totals leave out, in their own currency; empty when there are none. */
+function describeOtherCurrencies(
+  entityStructure: FamilyOfficeEntityStructure,
+  describe: (balance: FamilyCurrencyBalance) => string
+): string {
+  const balances = entityStructure.otherCurrencyBalances ?? [];
+  if (balances.length === 0) {
+    return "";
+  }
+
+  return ` Covers ${entityStructure.baseCurrency} only; not converted or included: ${balances.map(describe).join(", ")}.`;
+}
+
+function formatOtherCurrency(amount: number, balance: FamilyCurrencyBalance): string {
+  return `${formatNumber(amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${balance.currency}`;
 }
 
 function recordedHouseholdValue(balance: FamilyOfficeEntityStructure["consolidatedNetWorth"]): string {

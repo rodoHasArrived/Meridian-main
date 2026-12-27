@@ -134,11 +134,11 @@ public static partial class PrometheusMetrics
     // Latency metrics (using Histogram for percentile calculations)
     private static readonly Histogram ProcessingLatency = Prometheus.Metrics.CreateHistogram(
         "mdc_processing_latency_microseconds",
-        "Time from an event's acceptance into the live pipeline channel to the end of its batch's processing (WAL, sink append and flush), in microseconds",
+        "Time from an event's acceptance into the live pipeline channel until its batch is on disk in the WAL and handed to storage, in microseconds",
         new HistogramConfiguration
         {
-            // 1µs to 1s: the measurement includes queue wait and the sink flush, so the SLO-ING-001
-            // target (1ms) and critical (5ms) sit mid-range and slow flushes still land in a bucket.
+            // 1µs to 60s: the measurement includes queue wait, so the SLO-ING-001 target (1ms) and
+            // critical (5ms) sit mid-range and a backlog of several seconds still lands in a bucket.
             Buckets = ProcessingLatencyBuckets.Bounds
         });
 
@@ -480,6 +480,10 @@ public static partial class PrometheusMetrics
         "mdc_pipeline_consumer_failures_total", "Pipeline consumer loop iterations that failed and were retried",
         new CounterConfiguration { LabelNames = PipelineLabel });
 
+    private static readonly Counter PipelineEventsConsumed = Prometheus.Metrics.CreateCounter(
+        "mdc_pipeline_events_consumed_total", "Events the pipeline finished processing: handed to storage, or rejected",
+        new CounterConfiguration { LabelNames = PipelineLabel });
+
     /// <summary>The <c>pipeline</c> label value for the host's live market-data pipeline.</summary>
     public const string LivePipelineLabel = "live";
 
@@ -511,28 +515,45 @@ public static partial class PrometheusMetrics
 
     // Backfill runs. A backfill runs its own pipeline with run-scoped counters, so these are the
     // only process-wide record of whether backfills succeed and how long they take.
-    private static readonly Counter BackfillRunsTotal = Prometheus.Metrics.CreateCounter(
-        "mdc_backfill_runs_total", "Backfill runs by outcome (succeeded, failed, error, cancelled, rejected)",
-        new CounterConfiguration { LabelNames = ["outcome"] });
+    private static readonly Counter BackfillRunsTotal = CreateBackfillRunsCounter();
+
+    private static Counter CreateBackfillRunsCounter()
+    {
+        var counter = Prometheus.Metrics.CreateCounter(
+            "mdc_backfill_runs_total",
+            "Backfill runs by source (on_demand, scheduled) and outcome (succeeded, failed, error, cancelled, rejected)",
+            new CounterConfiguration { LabelNames = ["source", "outcome"] });
+
+        // Export the failure series at zero from the start. A series whose first sample is already 1
+        // has no increase, so MeridianBackfillFailing would miss the first failure after a restart.
+        foreach (var source in new[] { BackfillSource.OnDemand, BackfillSource.Scheduled })
+        {
+            counter.WithLabels(source, BackfillOutcome.Failed);
+            counter.WithLabels(source, BackfillOutcome.Error);
+        }
+        return counter;
+    }
 
     private static readonly Histogram BackfillDurationSeconds = Prometheus.Metrics.CreateHistogram(
         "mdc_backfill_duration_seconds", "Wall-clock duration of backfill runs",
         new HistogramConfiguration
         {
-            LabelNames = ["outcome"],
+            LabelNames = ["source", "outcome"],
             Buckets = [1, 5, 15, 60, 300, 900, 1800, 3600, 7200, 14400]
         });
 
     /// <summary>
     /// Records one backfill run's outcome and duration.
     /// </summary>
+    /// <param name="source">One of the <see cref="BackfillSource"/> values.</param>
     /// <param name="outcome">One of the <see cref="BackfillOutcome"/> values.</param>
     /// <param name="duration">Time from admission to completion.</param>
-    public static void RecordBackfillRun(string outcome, TimeSpan duration)
+    public static void RecordBackfillRun(string source, string outcome, TimeSpan duration)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(outcome);
-        BackfillRunsTotal.WithLabels(outcome).Inc();
-        BackfillDurationSeconds.WithLabels(outcome).Observe(Math.Max(0d, duration.TotalSeconds));
+        BackfillRunsTotal.WithLabels(source, outcome).Inc();
+        BackfillDurationSeconds.WithLabels(source, outcome).Observe(Math.Max(0d, duration.TotalSeconds));
     }
 
     private static readonly Counter ReferenceImportRowsTotal = Prometheus.Metrics.CreateCounter(
@@ -563,8 +584,18 @@ public static partial class PrometheusMetrics
     /// <summary>Current value of <c>mdc_reference_import_last_success_timestamp_seconds</c>.</summary>
     public static double ReferenceImportLastSuccessValue(string source) => ReferenceImportLastSuccess.WithLabels(source).Value;
 
-    /// <summary>Current value of <c>mdc_backfill_runs_total</c> for <paramref name="outcome"/>.</summary>
-    public static double BackfillRunsValue(string outcome) => BackfillRunsTotal.WithLabels(outcome).Value;
+    /// <summary>Current value of <c>mdc_backfill_runs_total</c>.</summary>
+    public static double BackfillRunsValue(string source, string outcome) => BackfillRunsTotal.WithLabels(source, outcome).Value;
+
+    /// <summary>The <c>source</c> label values of <c>mdc_backfill_runs_total</c>.</summary>
+    public static class BackfillSource
+    {
+        /// <summary>A person, an API call or gap remediation asked for the run.</summary>
+        public const string OnDemand = "on_demand";
+
+        /// <summary>A schedule started the run, on time or as catch-up.</summary>
+        public const string Scheduled = "scheduled";
+    }
 
     /// <summary>The <c>outcome</c> label values of <c>mdc_backfill_runs_total</c>.</summary>
     public static class BackfillOutcome
@@ -696,6 +727,8 @@ public static partial class PrometheusMetrics
         MigrationStreamingFactoryHits.IncTo(migrationSnapshot.StreamingFactoryHits);
         MigrationBackfillFactoryHits.IncTo(migrationSnapshot.BackfillFactoryHits);
         MigrationReconnectAttempts.IncTo(migrationSnapshot.ReconnectAttempts);
+        foreach (var (provider, succeeded, count) in MigrationDiagnostics.GetReconnectOutcomes())
+            ProviderReconnectionAttemptsTotal.WithLabels(provider, succeeded ? "success" : "failure").IncTo(count);
         MigrationReconnectSuccesses.IncTo(migrationSnapshot.ReconnectSuccesses);
         MigrationReconnectFailures.IncTo(migrationSnapshot.ReconnectFailures);
         MigrationProvidersRegistered.Set(migrationSnapshot.ProvidersRegistered);
@@ -740,6 +773,8 @@ public static partial class PrometheusMetrics
         {
             PipelineConsumerFailures.WithLabels(pipeline).IncTo(
                 MirrorResettableTotal("consumer_failures:" + pipeline, statistics.ConsumerIterationFailures));
+            PipelineEventsConsumed.WithLabels(pipeline).IncTo(
+                MirrorResettableTotal("events_consumed:" + pipeline, statistics.ConsumedCount));
         }
     }
 
@@ -875,17 +910,6 @@ public static partial class PrometheusMetrics
                 SlaFreshnessMs.WithLabels(safeSymbol).Observe(status.FreshnessMs);
             }
         }
-    }
-
-    /// <summary>
-    /// Records a provider reconnection attempt with outcome.
-    /// </summary>
-    /// <param name="provider">Provider name (e.g., "Alpaca", "Polygon").</param>
-    /// <param name="success">Whether the reconnection attempt succeeded.</param>
-    public static void RecordReconnectionAttempt(string provider, bool success)
-    {
-        var outcome = success ? "success" : "failure";
-        ProviderReconnectionAttemptsTotal.WithLabels(provider, outcome).Inc();
     }
 
     /// <summary>
@@ -1025,17 +1049,6 @@ public static partial class PrometheusMetrics
     /// Use this with Prometheus.MetricServer or ASP.NET Core middleware.
     /// </summary>
     public static CollectorRegistry Registry => Prometheus.Metrics.DefaultRegistry;
-}
-
-/// <summary>
-/// <see cref="IReconnectionMetrics"/> implementation that delegates to
-/// <see cref="PrometheusMetrics.RecordReconnectionAttempt"/>.
-/// Registered as a singleton in DI by the composition root.
-/// </summary>
-public sealed class PrometheusReconnectionMetrics : IReconnectionMetrics
-{
-    public void RecordAttempt(string provider, bool success)
-        => PrometheusMetrics.RecordReconnectionAttempt(provider, success);
 }
 
 /// <summary>

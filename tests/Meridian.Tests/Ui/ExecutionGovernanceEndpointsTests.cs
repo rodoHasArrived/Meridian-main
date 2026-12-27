@@ -52,6 +52,7 @@ public sealed class ExecutionGovernanceEndpointsTests
 
     [Theory]
     [InlineData("/api/execution/journal/orders")]
+    [InlineData("/api/execution/journal/orders/ord-1/timeline")]
     [InlineData("/api/execution/journal/summary")]
     [InlineData("/api/execution/journal/execution-quality")]
     [InlineData("/api/execution/notifications")]
@@ -61,6 +62,56 @@ public sealed class ExecutionGovernanceEndpointsTests
         var response = await app.GetTestClient().GetAsync($"{path}?accountId={Guid.NewGuid():D}");
         response.IsSuccessStatusCode.Should().BeFalse();
         response.StatusCode.Should().NotBe(HttpStatusCode.InternalServerError);
+    }
+
+    [Fact]
+    public async Task OrderTimeline_ReadsTheRetainedJournalWithoutClaimingABrokerOutcome()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            await using var journal = new ExecutionJournal(root);
+            var at = new DateTimeOffset(2026, 4, 6, 14, 30, 0, TimeSpan.Zero);
+            const string scope = "local-paper:fixture";
+            await journal.AppendAsync(new(1, "dispatch:timeline", scope, LiveFundAccountId, "timeline", "Dispatch", at, Request: new()
+            {
+                ClientOrderId = "timeline",
+                FundAccountId = LiveFundAccountId,
+                Symbol = "SPY",
+                Type = OrderType.Market,
+                Side = OrderSide.Buy,
+                Quantity = 10m
+            }));
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterFundAccountScope(services, LiveFundAccountId);
+                var gateway = Substitute.For<IExecutionGateway>();
+                gateway.GatewayId.Returns("fixture");
+                services.AddSingleton(journal);
+                services.AddSingleton<ExecutionWorkflowWorker>(_ => new(journal, new ExecutionAlertService(journal),
+                    new LiveBrokeragePortfolioSyncService(() => null, () => null,
+                        new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance)),
+                    Substitute.For<IHttpClientFactory>(), NullLogger<ExecutionWorkflowWorker>.Instance, TimeProvider.System, gateway));
+            }, UserPermission.ViewTrades);
+            using var client = app.GetTestClient();
+
+            using var response = JsonDocument.Parse(await client.GetStringAsync(
+                $"/api/execution/journal/orders/timeline/timeline?accountId={LiveFundAccountId:D}"));
+            var timeline = response.RootElement;
+            timeline.GetProperty("orderId").GetString().Should().Be("timeline");
+            timeline.GetProperty("steps").EnumerateArray().Select(step => step.GetProperty("stage").GetString())
+                .Should().Equal("Intent", "Controls", "Approval", "Submission", "BrokerAcknowledgement", "Fills", "Booking");
+            var acknowledgement = timeline.GetProperty("steps").EnumerateArray()
+                .Single(step => step.GetProperty("stage").GetString() == "BrokerAcknowledgement");
+            acknowledgement.GetProperty("status").GetString().Should().Be("InProgress");
+
+            using var missing = await client.GetAsync($"/api/execution/journal/orders/absent/timeline?accountId={LiveFundAccountId:D}");
+            missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrations;
 using Meridian.Core.Config;
 using Meridian.ProviderSdk;
 using static Meridian.Contracts.Text.TextPrimitives;
@@ -8,8 +9,9 @@ namespace Meridian.Application.ProviderRouting;
 /// <summary>
 /// Groups the connections a tenant owns by the institution each one states, and reports what the
 /// group is configured to do: which accounts are reached, which capability comes from which
-/// connection, and which listed backups the routing policy would actually use. It reads retained
-/// configuration and the adapter catalog only. It contacts no institution and reports no balance,
+/// connection, which listed backups the routing policy would actually use, and whether the running
+/// host uses each connection. It reads retained configuration, the adapter catalog and the adapters
+/// already running. It contacts no institution and reports no balance,
 /// holding, entitlement or health.
 /// </summary>
 public sealed class ProviderInstitutionRelationshipService
@@ -22,25 +24,34 @@ public sealed class ProviderInstitutionRelationshipService
     internal const string NotStatedNote =
         "These connections state no institution. They are listed together for convenience only: nothing treats them as one counterparty, and none can be a same-institution backup.";
 
+    internal const string ManifestNote =
+        "Connections marked as set up through an integration manifest import records on their own path. Provider routing never selects them, and they cannot be backups.";
+
     internal const string BackupNote =
         "A backup that the policy allows is still used only when it is enabled, offers the capability and matches the request's own scope.";
 
     private readonly UI.ConfigStore _store;
     private readonly IProviderFamilyCatalogService _catalog;
     private readonly TimeProvider _time;
+    private readonly ProviderConnectionRuntimeService? _runtime;
+    private readonly IProviderIntegrationManifestStore? _manifests;
 
     public ProviderInstitutionRelationshipService(
         UI.ConfigStore store,
         IProviderFamilyCatalogService catalog,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ProviderConnectionRuntimeService? runtime = null,
+        IProviderIntegrationManifestStore? manifests = null)
     {
         _store = store;
         _catalog = catalog;
         _time = timeProvider ?? TimeProvider.System;
+        _runtime = runtime;
+        _manifests = manifests;
     }
 
     /// <summary>Reports every institution relationship retained for the authorized tenant.</summary>
-    public Task<IReadOnlyList<ProviderInstitutionRelationshipDto>> GetRelationshipsForTenantAsync(
+    public async Task<IReadOnlyList<ProviderInstitutionRelationshipDto>> GetRelationshipsForTenantAsync(
         string tenantId,
         CancellationToken ct = default)
     {
@@ -50,15 +61,10 @@ public sealed class ProviderInstitutionRelationshipService
 
         var cfg = _store.Load();
         var section = ProviderRoutingConfigExtensions.GetSection(cfg);
-        // As in the connection list: an identifier configured more than once has no single owner.
-        var connections = (section.Connections ?? [])
-            .GroupBy(connection => connection.ConnectionId, StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Count() == 1)
-            .Select(group => group.Single())
-            .Where(connection => string.Equals(connection.TenantId, tenant, StringComparison.Ordinal))
-            .ToArray();
-        if (connections.Length == 0)
-            return Task.FromResult<IReadOnlyList<ProviderInstitutionRelationshipDto>>([]);
+        var connections = ManifestConnectionLinkService.OwnedBy(cfg, tenant);
+        var manifests = await ManifestConnectionReports.ReadAsync(_manifests, tenant, connections.Length > 0, ct).ConfigureAwait(false);
+        if (connections.Length == 0 && manifests is not { Count: > 0 })
+            return [];
 
         var byId = connections.ToDictionary(connection => connection.ConnectionId, StringComparer.OrdinalIgnoreCase);
         var bindings = ProviderRoutingConfigExtensions.GetEffectiveBindings(cfg)
@@ -85,31 +91,53 @@ public sealed class ProviderInstitutionRelationshipService
             return adapter;
         }
 
-        var relationships = connections
+        var manifestReports = (manifests ?? [])
+            .Select(connection => ManifestConnectionReports.Build(connection, byId, policies, configuredPolicies))
+            .OrderBy(report => report.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(report => report.ConnectionId, StringComparer.Ordinal)
+            .ToArray();
+        var groups = connections
             .GroupBy(connection => ProviderInstitutionIdentity.NormalizeKey(connection.InstitutionId), StringComparer.Ordinal)
+            .Select(group => (group.Key, Members: group.ToArray()))
+            .ToList();
+        // A manifest names a provider, not an institution. A linked connection takes the institution of
+        // the routed connection it is linked to; the others join the group that states none.
+        var manifestGroups = manifestReports.ToLookup(report => report.RoutingConnectionId is { } linked
+            ? ProviderInstitutionIdentity.NormalizeKey(byId[linked].InstitutionId)
+            : null);
+        if (manifestGroups[null].Any() && groups.All(group => group.Key is not null))
+            groups.Add((null, []));
+
+        var relationships = groups
             .Select(group =>
             {
                 ct.ThrowIfCancellationRequested();
-                return Build(group.Key, group.ToArray(), byId, bindings, policies, configuredPolicies, retired, GetAdapter, now);
+                var relationship = Build(group.Key, group.Members, manifestGroups[group.Key].ToArray(), byId, bindings, policies, configuredPolicies, retired, GetAdapter, now,
+                    connection => _runtime?.Describe(cfg, connection));
+                return manifests is null
+                    ? relationship with { Notes = [.. relationship.Notes, ManifestConnectionReports.UnreadableNote] }
+                    : relationship;
             })
             // Stated institutions by name; the group that states none goes last.
             .OrderBy(relationship => relationship.InstitutionStated ? 0 : 1)
             .ThenBy(relationship => relationship.InstitutionLabel, StringComparer.OrdinalIgnoreCase)
             .ThenBy(relationship => relationship.InstitutionKey, StringComparer.Ordinal)
             .ToArray();
-        return Task.FromResult<IReadOnlyList<ProviderInstitutionRelationshipDto>>(relationships);
+        return relationships;
     }
 
     private static ProviderInstitutionRelationshipDto Build(
         string? key,
         ProviderConnectionConfig[] members,
+        IReadOnlyList<ProviderConnectionCapabilityReportDto> manifestReports,
         IReadOnlyDictionary<string, ProviderConnectionConfig> ownedById,
         IReadOnlyList<ProviderBindingConfig> enabledBindings,
         IReadOnlyDictionary<ProviderCapabilityKind, ProviderSafetyPolicy> policies,
         IReadOnlySet<ProviderCapabilityKind> configuredPolicies,
         IReadOnlyList<ProviderConnectionConfig> retired,
         Func<string, IProviderFamilyAdapter?> getAdapter,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Func<ProviderConnectionConfig, IReadOnlyList<ProviderConnectionRuntimePathDto>?> describeRuntime)
     {
         var stated = key is not null;
         members = members
@@ -135,17 +163,24 @@ public sealed class ProviderInstitutionRelationshipService
                 connection.ProductionReady,
                 NormalizeOptional(connection.ExternalAccountId),
                 NormalizeOptional(connection.CredentialEnvironment),
-                ProviderInstitutionIdentity.NormalizeLabel(connection.InstitutionId)))
+                ProviderInstitutionIdentity.NormalizeLabel(connection.InstitutionId),
+                describeRuntime(connection)))
+            .Concat(manifestReports.Select(report => new ProviderInstitutionConnectionDto(
+                report.ConnectionId, report.DisplayName, report.ProviderFamilyId, report.ConnectionType, report.ConnectionMode,
+                report.Enabled, report.ProductionReady, ExternalAccountId: null, CredentialEnvironment: null)
+            { Source = report.Source, RoutingConnectionId = report.RoutingConnectionId }))
             .ToArray();
 
         // Without a stated institution two equal account numbers are not known to be one account.
         var accounts = !stated
             ? []
             : members
-                .Where(connection => NormalizeOptional(connection.ExternalAccountId) is not null)
-                .GroupBy(connection => (Account: connection.ExternalAccountId!.Trim(),
-                    Environment: NormalizeOptional(connection.CredentialEnvironment)?.ToLowerInvariant()
-                        ?? (connection.ConnectionMode is ProviderConnectionMode.Paper ? "paper" : null)))
+                .SelectMany(connection => ProviderConnectionAccounts.Of(connection)
+                    .Select(account => (Account: account.ExternalAccountId.Trim(), Connection: connection)))
+                .GroupBy(row => (row.Account,
+                    Environment: NormalizeOptional(row.Connection.CredentialEnvironment)?.ToLowerInvariant()
+                        ?? (row.Connection.ConnectionMode is ProviderConnectionMode.Paper ? "paper" : null)),
+                    row => row.Connection)
                 // An explicit shared label cannot reconcile contradictory paper and live modes.
                 .SelectMany(group =>
                 {
@@ -164,17 +199,24 @@ public sealed class ProviderInstitutionRelationshipService
                 .ToArray();
 
         var capabilitySources = new SortedDictionary<ProviderCapabilityKind, List<ProviderInstitutionCapabilitySourceDto>>();
-        foreach (var connection in members)
+        var reports = members
+            .Select(connection => ProviderConnectionCapabilityService.BuildReport(
+                connection, getAdapter(connection.ProviderFamilyId), enabledBindings, policies, configuredPolicies, certification: null, now))
+            .Concat(manifestReports);
+        foreach (var report in reports)
         {
-            var report = ProviderConnectionCapabilityService.BuildReport(
-                connection, getAdapter(connection.ProviderFamilyId), enabledBindings, policies, configuredPolicies, certification: null, now);
             foreach (var row in report.Capabilities)
             {
+                // A connection that does not offer a capability is not a source of it.
+                if (row.State == ProviderConnectionCapabilityService.NotOfferedState)
+                    continue;
+
                 var capability = Enum.Parse<ProviderCapabilityKind>(row.Capability);
                 if (!capabilitySources.TryGetValue(capability, out var sources))
                     capabilitySources[capability] = sources = [];
                 sources.Add(new ProviderInstitutionCapabilitySourceDto(
-                    connection.ConnectionId, NormalizeOptional(connection.ExternalAccountId), row.Support, row.State));
+                    report.ConnectionId, NormalizeOptional(report.ExternalAccountId), row.Support, row.State)
+                { Source = report.Source });
             }
         }
 
@@ -227,6 +269,8 @@ public sealed class ProviderInstitutionRelationshipService
         var notes = new List<string> { ScopeNote };
         if (!stated)
             notes.Add(NotStatedNote);
+        if (manifestReports.Count > 0)
+            notes.Add(ManifestNote);
         if (backups.Length > 0)
             notes.Add(BackupNote);
 
@@ -283,6 +327,10 @@ public sealed class ProviderInstitutionRelationshipService
             {
                 (outcome, reason, used) = ("PrimaryDisabled",
                     $"Connection '{primary.ConnectionId}' is disabled, so its binding and backups are not used.", false);
+            }
+            else if (used && ProviderBindingAccounts.RefusalFor(binding, primary) is { } accountRefusal)
+            {
+                (outcome, reason, used) = ("PrimaryAccountUnavailable", accountRefusal, false);
             }
             else if (used && !primarySupport.IsSupported)
             {

@@ -455,6 +455,7 @@ internal static class FundReportArtifactRenderer
             .OrderBy(static row => row.AccountType, StringComparer.Ordinal)
             .ThenBy(static row => row.AccountName, StringComparer.Ordinal)
             .ThenBy(static row => row.Symbol, StringComparer.Ordinal)
+            .ThenBy(static row => row.SecurityId)
             .ToArray();
 
     internal static IReadOnlyList<AssetClassSection> OrderAssetClassSections(IEnumerable<AssetClassSection> sections)

@@ -458,6 +458,316 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Failed browser assertions show their diff — December 26, 2026 (cicd-optimization-028)
+
+**Measured problem.** `main` has been red since run 51958363637 (December 26, 14:03Z), and six
+pull request runs failed the same way that afternoon. Every one failed the design-system ratchet
+test, and every annotation said only `expected [ …(2) ] to deeply equal []`. The two findings,
+`isoTimestampsInJsx` and `rawScreenTextareas` in `src/screens/strategy-designer-screen.tsx`, were
+in the raw log, in the diff Vitest prints under the assertion. Vitest's JSON report keeps the
+error's stack, not its diff, so the per-test annotation (cicd-optimization-010) cannot show it,
+and the failed-step annotation (-021) showed the `FAIL` line alone. From December 19 to 26, 21
+failed `verify-browser` jobs named a failed test; in 11 of them (10 of those the ratchet) the
+message elided what had to be fixed as `[ …(N) ]` or `[ Array(N) ]`.
+
+**Change.** `build/scripts/ci/report-failed-step.py` follows each Vitest `FAIL` line with the
+changed lines of that test's `- Expected / + Received` diff. Lines that hold only brackets or
+punctuation are dropped, and a diff is never taken from past the next `FAIL` line. Every failed
+test is still named first; diff lines use only the room left in the same eight-line limit. The
+reporter still always exits 0, and no workflow, check, test or verdict changed.
+
+**Validated locally.** Replaying the old and new reporter over the logs of those 21 jobs: all 11
+elided failures now name their files or values (for example the four `margin-control-center`
+screens behind one ratchet failure, and the `prepayments` field a panel test expected). Two
+string comparisons gain the received value, which their message already held. Eight are
+unchanged, including the one with more failed tests than lines, which still lists only names. Four new
+cases in `tests/scripts/test_report_failed_step.py` cover a ratchet diff, an object diff with
+unchanged lines, many failures and adjacent failures.
+
+**Measure** the next 20 failed `verify-browser` jobs whose message elides its value: the
+failed-step annotation should name the finding. **Rollback:** revert the commit.
+
+### Browser static checks before the tests — December 24, 2026 (cicd-optimization-026)
+
+**Measured problem.** From December 24 05:40Z the hosted 20-job ceiling was full for most of the
+day. Fully green pull request runs (n=106) waited a median of 37 to 40 minutes for each lane, and
+35% of Meridian CI runner time (about 4,500 of 12,700 minutes) went to runs that a newer push
+cancelled. Many of those had already failed, so a late failure costs a second full run.
+
+`verify-browser` ran the dashboard governance scan, the `tsc` in `npm run build` and Vite after
+about eleven minutes of tests. In that day, 14 of its 17 failed jobs stopped there, a median of 14
+minutes into the lane, all on governance findings the scan itself reports in about five seconds.
+The .NET lane used to report them within two minutes, until -023 removed its duplicate copy.
+
+**Change.** The bundle build, lint and strict typecheck run before the tests. On the hosted lane
+they also run at the same time: between `begin_overlap` and `finish_overlap`, `run_step` in
+`scripts/ci.sh` starts each command in the background, then replays its output in order and records
+its own duration and exit code. All three finish and report before the lane fails, and a step that
+dies without recording a result counts as failed. Locally the same steps run one at a time, which
+keeps local memory use as it was. The three contract generators, which each of these npm scripts
+runs first, no longer rewrite a file that is already current, so one step cannot read a file
+another is writing. `buildctl ci-failures` reads each overlapped step's own exit code. No check,
+test, step name or verdict was removed. When a static check fails, that run no longer reports test
+results; lint and the strict typecheck already behaved this way.
+
+**Measured locally** (four vCPUs, slower than the hosted runner). Lint, strict typecheck and build
+took 42, 92 and 95 s one after another and 105 s together, with memory peaking at 6.8 GB of the
+16 GB a hosted runner has.
+
+**Measured hosted, one run** (51736852436). The three took 90 s together. Across 29 earlier green
+runs they took a median of 163 s one after another (fastest 117 s).
+
+**Expected effect (estimate).** A governance failure is reported about twelve minutes sooner and
+frees the runner for that time. A green browser job is about 70 s shorter. The lane is not usually
+the last to finish, so the merge gate itself gains little except through shorter queues.
+**Measure** 30 successful runs: a median under 110 s from the start of the three checks to "Run
+dashboard tests", and no out-of-memory failure. **Rollback:** remove `MERIDIAN_CI_OVERLAP_STATIC`
+to run the checks one at a time.
+
+**Tried and dropped (-027).** `test_production_recovery` is the longest script-test module, a median
+of 332 s in a 340 s step (44 runs). Running it as two processes saved 26 s and 0 s in two paired
+local runs of the whole suite, because it is CPU-bound and shares the four cores with the other
+workers. Cut the work in that module instead: each recovery-script start compiles C#.
+
+### Disposable PostgreSQL durability off, and the nightly secret-scan false positive — December 25, 2026
+
+**Problem: the shared PostgreSQL server stalls.** Service-backed tests give each test a clone of a
+migrated template database and drop it with `DROP DATABASE ... WITH (FORCE)`, about 550 times per
+`integration-gate` job. Each forced drop requests an immediate checkpoint. In one retained server
+log, a checkpoint spent 33.051 s syncing 3,973 files. While it ran, a clone teardown hit Npgsql's
+30 s command timeout (run 47750862671), and the reporting deployment probe's 2 s deadline expired on
+whatever statement was running. That probe failure (`REPORTING_POSTGRES_UNREACHABLE` in
+`ReportingDistributionStoreTests.DeploymentProbe_IsNotBlockedByLockedSameNamedTablesInAnotherSchema`)
+happened four times from December 18 to 24, once on `main` (51368511945).
+
+**Change.** Before any suite runs, the shared `service-backed-integrations` action turns off
+`fsync`, `synchronous_commit` and `full_page_writes` on the service with `ALTER SYSTEM` and a
+reload. It then fails unless `SHOW` reports each setting as `off`. The container is disposable and
+no test restarts or crashes it, so these settings protect nothing there. Production Certification
+runs the same action and gets the same settings. The probe deadline, the teardown timeout and the
+test contracts are unchanged.
+
+**Validated locally.** The step's script ran against a PostgreSQL 16 cluster (with a `docker exec`
+shim) and left all three settings `off`. On that machine, 15 clone-and-forced-drop cycles of a
+400-table template took 2.9 s with durability on and 2.1 s with it off. That disk syncs fast; the
+hosted runner's 33 s sync is where the larger saving is expected. **Measure:** the
+`checkpoint complete` sync times in the integration-gate PostgreSQL log, and seven days without
+`REPORTING_POSTGRES_UNREACHABLE` or a teardown `TimeoutException`. **Rollback:** remove the step.
+
+**Problem: the nightly secret scan reports a false positive.** The complete Secret Scan was red on
+December 23 and 24 with `leaks found: 18`. All 18 are one prose line: row DATA-23 of
+`docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.csv` says "no credential
+logs." beside its `LGPL-3.0-or-later` license column, and `generic-api-key` reads "credential" as a
+key name. `.gitleaksignore` already lists this finding for the commit that added it, 68c3d46f5. The
+complete scan's merge pass reports the line again for each of 18 merge commits, each under its
+own fingerprint.
+
+**Change.** `.gitleaks.toml` adds one exception to `generic-api-key`, bound to that file's path and
+to the stopword `LGPL-3.0-or-later`. Gitleaks 8.25.1 reported the line before the change and
+nothing after it. A synthetic key appended to the same file is still reported.
+
+### Duplicate type-check, integration split and browser batches — December 24, 2026 (cicd-optimization-008, -023, -024, -025)
+
+Hosted jobs ran against a ceiling of 20 at once for most of December 24. In fully green pull
+request runs since December 22 (n=289), each lane waited a median of seven to eight minutes for a
+runner. While that holds, runner time saved anywhere shortens every queue.
+
+**Duplicate type-check (-023).** `ensure-workstation-assets.py` prepares the bundle that .NET
+embeds. It ran the dashboard's full `npm run build`, whose governance scan and `tsc` took 46 to 81
+of its 51 to 91 seconds in six hosted runs; Vite took about two. It now runs `build:bundle`, which
+is the same preparation and the same `vite build` without those two checks. Both builds produced
+224 byte-identical files. The checks themselves stay in `npm run build`, which `verify-browser`
+runs for every change and `quality-gate` requires, beside the strict typecheck. A contract test
+holds the two scripts together. Demo Smoke, the nightly coverage run and Targeted Test use the
+same script. Installers and publishing call `npm run build` and are unchanged.
+
+**Integration split reverted (-024).** The December 24 experiment gave `Meridian.Tests.Storage` its
+own process, to be reverted unless hosted runs were at least 20 s faster with no process slower than
+the old remainder. From `integration-gate` logs of successful runs, December 23 to 24:
+
+| Median seconds | Before (69 runs) | With the split (70 runs) |
+| --- | --- | --- |
+| Test step | 517 | 567 |
+| remainder | 516 | 515 |
+| tax-lot-journal | 404 | 533 |
+| storage | — | 515 |
+
+The step was slower at every decile, and 6.5% slower relative to the same runs' .NET lane. The
+runner has four vCPUs; a fourth process slowed the others and the remainder gained nothing. The
+suite again runs as `tax-lot-journal` and `remainder`, whose filters are exact complements. Do not
+add processes here again without first cutting per-process start-up.
+
+**Overlapping browser batches (-025), measured but not adopted.** The dashboard's test files run in
+batches of eight, one Vitest process at a time with two workers. `DASHBOARD_VITEST_PARALLEL_BATCHES`
+lets that many batches run at once; the default is 1 everywhere, including hosted CI. On a four-vCPU
+container, one sixteenth of the roster (645 tests) left about 40% of the CPU idle at the default.
+
+| Setting | Wall seconds | CPU busy |
+| --- | --- | --- |
+| Default | 46.5, 50.6, 47.1 | 61% |
+| Four workers in one batch | 40.2, 39.3 | 78% |
+| Two batches at once | 30.2, 32.5 | 91% |
+
+Every figure is one run over the same files with the same 645 tests passing. The last row ran them
+as two concurrent shards. **Next step for the owner:** dispatch **CI Concurrency Benchmark** with
+`subject=vitest-overlap`. If it meets the [promotion criteria](#benchmark-promotion-criteria), set
+the variable to `2` on the browser lane in a separate reviewed change.
+
+**Missing lane results (-008).** `quality-gate` read an empty docs or workflow result as the shared
+job's result, so a renamed step id could have passed unnoticed. An empty result is now `missing` and
+fails. No hosted false pass was found.
+
+**Expected effect (estimate).** About 65 s less in each .NET lane and Demo Smoke run, and 30 to 50 s
+less in each integration job. **Measure** 30 successful runs of each: the lane's "Prepare
+workstation assets" step (target under 15 s) and the integration test step (target the earlier
+517 s or less). **Rollback:** each change is its own commit.
+### Failed lane steps named on the checks page — December 24, 2026 (cicd-optimization-021)
+
+**Measured problem.** cicd-optimization-008 and -010 name failed tests, but a lane that stops
+before or outside its test step still left one annotation, "Process completed with exit code 1".
+Of 191 failed lane jobs in 142 failed Meridian CI runs from 2026-12-18 to 2026-12-24, 123 (64%)
+had no other failure annotation: all 58 failed `verify-docs-workflows` jobs, 43 of 55
+`verify-browser`, 19 of 53 `verify-dotnet` and 3 of 25 `integration-gate`. Twenty-eight of the
+142 runs were `main` pushes. The cause was in the log only, for example `main` run 51605717683,
+where two new `bareMoneyFormatter` uses failed dashboard governance and the annotations were the
+exit code and the verdict step's 30 "roster entry … did not run" lines, or run 51374089934, where a
+2,001-line file failed the god-file ratchet on line 948 of 1,094.
+
+**Change.** In GitHub Actions only, `run_step` in `scripts/ci.sh` also writes the running step's
+combined output to `$RUNNER_TEMP` (not an uploaded artifact) and deletes it when the step ends.
+When the step fails, `build/scripts/ci/report-failed-step.py` emits one `::error` annotation
+titled `<lane>: <step> failed (exit N)` and writes `failed-step.md`, which the lane summary shows
+under "What the failed step reported". It picks Vitest `FAIL <file> > <test>` lines first, then
+`ci_triage.diagnose`, the rule set `buildctl ci-failures` already applies to downloaded logs
+(compiler errors, else the check's first finding block, else its last lines), and adds the
+file-naming lines directly above a one-line verdict. A test's own `stdout |`/`stderr |` console
+output is ignored, at most eight lines are shown, workflow commands in the output are dropped and
+the message is escaped, and credential-shaped text is redacted with `ci_failures.redact`. The
+reporter always exits 0; the step's exit code comes from `PIPESTATUS[0]` and is recorded and
+returned unchanged. Local runs neither capture nor annotate. No workflow, check name, permission,
+lane step, test or verdict changed.
+
+**Validated locally.** Replaying the reporter over the logs of the 123 generic-only jobs, 119
+stopped in a `scripts/ci.sh` step and all 119 got a specific finding: 50 stale generated files,
+35 named Vitest failures, 13 dashboard-governance violations with their files, 7 failed script
+tests, 6 god-file ratchet findings, 3 restore errors (`NU1109`), 2 .NET test-build failures, 2
+`npm ERESOLVE` errors and 1 contract-parity mismatch. The other 4
+failed in a workflow step outside `scripts/ci.sh`, which this does not cover. `bash scripts/ci.sh
+--lane verify-workflows` with `GITHUB_ACTIONS=true` and an `actionlint` stub that writes to stderr
+and exits 3 annotated the stub's finding, kept exit code 3 and removed the captured output.
+Piping `dotnet build` through `tee` returned as soon as the build finished although the compiler
+server stayed alive, and the lane's existing `dotnet build … | tee` step shows no delay in
+hosted logs, so a build server does not hold the capture open.
+
+**Expected effect.** The failing check's finding appears on the PR checks page and in the run
+summary instead of only in the raw log. No runner-minute change; one extra Python start per
+failed lane. **Measure** the share of failed lane jobs whose only failure annotation is the exit
+code over the next 50 failed runs.
+
+**Rollback.** Revert the commit; nothing else depends on the annotation or `failed-step.md`.
+
+### Complete pull request secret scans on a blobless checkout — December 24, 2026 (cicd-optimization-017, -019, -020)
+
+**Defect (-020).** `Secret Scan` could pass without reading the commits it reported on. For a pull
+request the gitleaks action asks the API for the commit list, takes one page (30 commits), and
+scans `first^..last` with `--no-merges --first-parent`. Commits after the thirtieth and commits
+that arrived through a merged-in branch are outside that range. For a push it applies the same
+options to the push payload, so an ordinary pull request merge contributes no commits.
+
+- PR #4215 merged with a green `Secret Scan` (run 49136476740) whose log says `0 commits scanned`.
+  It added 43 non-merge commits.
+- Recomputing the action's range for the final head of all 594 pull requests merged December 10 to
+  24, 44 had unread commits: 578 of 2,230 non-merge commits (26%). 28 of those 44 had 30 commits or
+  fewer. Some were read on another pull request or an earlier head; that was not traced.
+- Of 24 sampled green `main` push scans, 15 logged `0 commits scanned`.
+
+The nightly complete scan covers all of `main`, but only after the merge, and it was red on
+December 23 and 24 for false positives, which would hide a real finding.
+
+**Change.** Pull requests and `main` pushes run `scan-commit-secrets.py --base --head`: one
+gitleaks pass over every non-merge commit reachable from the head and not from the base
+(`--full-history --no-merges --no-renames --text`), using the scanner version, checksum,
+configuration and ignore file the complete scan already uses. It refuses shallow history, missing
+or all-zero boundaries, a base that does not exist, a head outside the checkout, and a missing
+SARIF report. `--text` also reads files that a NUL byte or a `.gitattributes` `-diff` entry makes
+git print as "Binary files differ", which gitleaks skips. Findings stay redacted and are named by
+fingerprint in the log and job summary. The check name, events, draft rule, permissions and
+10-minute timeout are unchanged. The complete scan and the manual all-refs scan are unchanged.
+
+Gitleaks ignores the exit code of the git it starts, so a log cut short partway would pass. The
+scan therefore fails unless `git log` exited 0 and gitleaks read exactly the commits in the range
+that add or change a file. That count matched gitleaks for all 594 replayed pull requests, and
+killing git during a real scan now fails the check.
+
+**Checkout (-017).** The scan reads only its own commits, but the job downloaded 2.2 GB of history:
+median 75 s of an 83 s pull request job and 72 s of a 79 s push job (60 sampled runs each). The
+range scan now uses `filter: blob:none`. The complete scan must stay unfiltered, because its
+re-merge pass writes missing-object errors. Gitleaks treats any git stderr output as a failure, so
+the script also turns off git's automatic maintenance. A contract test evaluates the step
+conditions for ten event cases and requires exactly one scanner for each, with the filter only on
+range scans.
+
+**IB API smoke cache (-019).** Pull request runs saved a NuGet cache of about 1 GB that no other
+branch can read: 44 of 77 measured runs, 79 runner-minutes in 14 days. They now restore only, as
+Windows Desktop Build does. Main pushes still save.
+
+**Validated locally.** The new range was replayed with Gitleaks 8.25.1 over all 594 merged pull
+requests: no findings and no scanner errors, so the wider coverage would not have blocked any of
+them (with today's ignore file). For five of them, `git log -p --full-index` was byte-identical on
+blobless and full clones. On a checkout fetched like `actions/checkout` (16 s), 32 commits took 11
+s and a merge push 1 s before `--text`. With it, #4215's 43 commits took 21 s and the largest range
+in the window, 71 commits, 33 s. A key planted on a merged-in branch, where the action's range is
+empty, was reported and redacted.
+
+**Expected effect (estimate).** About 55 s less per pull request or push scan with a few new
+commits, roughly 22 runner-hours per 14 days at the December volume (about 1,460 successful runs).
+There is no change to the Meridian CI critical path. **Measure** 30 pull request and 30 push scans:
+checkout and job medians, and that the summary's commit count is above zero for merge pushes.
+
+**Remaining limits.** Hand edits inside a merge commit are still first read by the nightly. The
+complete scan does not pass `--text` or check git's exit code, so it still skips binary-marked
+files and trusts a truncated log; changing it needs a timing and false-positive measurement over
+all history first. Pushes superseded while pending are not scanned on `main`, but their pull
+requests now are. About 0.5 s per commit means a range near 1,200 commits would reach the 10-minute
+timeout, which fails the check. Reading file contents without a token needs the repository to stay
+public, or the checkout to keep its credentials; otherwise the scan fails rather than passing.
+
+**Rollback.** Each change reverts independently. Revert the filter alone if a run reports git
+errors on valid history; keep the range scan.
+
+### Single-copy lane evidence, provider evidence ownership and lazy repair history — December 23, 2026 (cicd-optimization-011, -012, -013)
+
+**Duplicate lane results (-011).** Since the lanes became one job each, `verify-dotnet` and
+`verify-browser` copied their whole result directory into `artifacts/*-shards/shard-1/` for the
+merge step, and the upload included both. In run 51503806742, 15.5 MB of the 33.7 MB .NET artifact
+and 0.6 MB of the 5.1 MB browser artifact were byte-identical copies. The merge scripts read only
+the lane summary, so the step now copies only `ci-dotnet-test-summary.*` or `summary.*`. Those were
+the only files that existed solely in the copy, because the merged summary replaces the original.
+Roster checks, artifact names, retention and the failure on a missing summary are unchanged.
+
+**Provider Validation claims (-012).** The weekly workflow failed on every recorded run. Two steps
+passed their process exit but claimed evidence that never ran: the Parquet suites moved to
+`tests/Meridian.Storage.Tests` while the filter still ran `tests/Meridian.Tests` (0 tests), and two
+TradeStation scenarios were named under `PaperSessionPersistenceServiceTests` but belong to
+`PaperSessionReplayTests` in the same file. The runner now builds and runs the owning project and
+names the right class. `ClaimedEvidenceOwnershipTests` checks every claimed suite against the
+project that compiles it, using `first_ring.compile_ownership`, so the next move fails on its own
+pull request. No claim was removed and the fail-closed receipt rules are unchanged.
+
+**Generated Repair history (-013).** Both skip decisions ("is this run about stale
+generated files?") need only the API, yet each job first downloaded the full 2.2 GB history: median
+68 s in Generated Repair and 70 s in the publisher (40 sampled runs each), while 4 of 40 repair runs
+went on to generate. The jobs now check out one commit. `complete_history` in `generated_repair.py`
+fetches the full history before any revision is read, refuses to continue if it stays incomplete,
+and keeps the result under a ref so that the next fetch does not download it again. A run
+that does generate still downloads the history once; outside Actions that took 135 s against 113 s for
+an ordinary full fetch, so those runs may get slightly slower.
+
+**Expected effect.** About 16 MB less storage per full Meridian CI run, and roughly 8 runner-hours
+less per 14 days at the December volume (estimate from step medians). Neither changes the merge-gate
+critical path. **Measure** artifact sizes and Generated Repair checkout time over 30 runs, and the
+next two Provider Validation runs. **Rollback:** each change reverts independently.
+
 ### Failed browser tests named in annotations and job summaries — December 21, 2026 (cicd-optimization-010)
 
 **Measured problem.** cicd-optimization-008 named failed .NET and integration tests; the browser
@@ -1052,8 +1362,8 @@ resolution, and one written only in an octopus merge, and checks that the passes
 and that `remerge` alone would miss the octopus one. Gitleaks exits 1 when Git writes to stderr,
 so a Git without `--diff-merges=remerge` (before 2.36) fails the scan instead of passing it.
 
-The job timeout stays 10 minutes for the gitleaks action's own-commit scans (pull requests, main
-pushes, `workflow_dispatch`) and is 60 minutes for the events that run the full-history scanner,
+The job timeout stays 10 minutes for the scans of an event's own commits (pull requests, main
+pushes; `workflow_dispatch` runs the gitleaks action) and is 60 minutes for the events that run the full-history scanner,
 using the scanner step's own condition. A contract test keeps the two conditions identical.
 
 **What the complete scan now reports (owner decision needed).** The full-history scan has never
@@ -1159,8 +1469,9 @@ test durations and hang/OOM evidence. Evaluate with `--paired-benchmark`; adopti
 at least 15% median paired improvement and no coverage or reliability regression. Promotion
 is a separate reviewed change, never an automatic reaction to timing noise.
 
-Dispatch **CI Concurrency Benchmark** at a fixed commit with `subject=dotnet`, `browser`, or
-`both`. Five pairs alternate execution order on the same hosted runner within each pair.
+Dispatch **CI Concurrency Benchmark** at a fixed commit with `subject=dotnet`, `browser`,
+`vitest-overlap` (one or two browser batches at once) or `both` (`dotnet` and `browser`). Five
+pairs alternate execution order on the same hosted runner within each pair.
 Decision artifacts include discovered-test digests, counts and test-only wall time. Failed or
 incomplete samples reject promotion. Vitest retains two workers and process recycling.
 

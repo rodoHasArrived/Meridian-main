@@ -168,11 +168,12 @@ public sealed class EvidenceSubjectResolver
         var manualJournalService = _services.GetService<IManualJournalEntryWorkbenchService>();
         if (manualJournalService is not null)
         {
+            var scope = EvidenceCallerScope.Resolve(_services);
             var fundProfileIds = await manualJournalService.ListFundProfileIdsAsync(ct).ConfigureAwait(false);
             var privateCapitalActivities = fundProfileIds.Count == 0
-                ? [await manualJournalService.GetPrivateCapitalActivityAsync(ct: ct).ConfigureAwait(false)]
+                ? [await manualJournalService.GetPrivateCapitalActivityAsync(ct: ct, tenantId: scope.TenantId, companyId: scope.CompanyId).ConfigureAwait(false)]
                 : await Task.WhenAll(fundProfileIds.Select(fundProfileId =>
-                    manualJournalService.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId: null, ct))).ConfigureAwait(false);
+                    manualJournalService.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId: null, ct, scope.TenantId, scope.CompanyId))).ConfigureAwait(false);
             subjects.AddRange(privateCapitalActivities
                 .SelectMany(static activity => activity.FundEventRecords.Select(record => (activity, record)))
                 .OrderByDescending(static item => item.record.EffectiveDate)
@@ -381,10 +382,11 @@ public sealed class EvidenceSubjectResolver
             return null;
         }
 
+        var scope = EvidenceCallerScope.Resolve(_services);
         var canonicalSubjectId = StripQueryScope(subjectId);
         var fundProfileId = EvidenceContributionHelpers.TryResolveFundProfileIdFromFundEventId(canonicalSubjectId);
         ledgerBookId ??= TryResolveLedgerBookId(subjectId);
-        var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct).ConfigureAwait(false);
+        var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct, scope.TenantId, scope.CompanyId).ConfigureAwait(false);
         var record = activity.FundEventRecords.FirstOrDefault(item =>
             string.Equals(item.FundEventId, canonicalSubjectId, StringComparison.OrdinalIgnoreCase));
         if (record is null)
@@ -410,12 +412,13 @@ public sealed class EvidenceSubjectResolver
             return null;
         }
 
+        var scope = EvidenceCallerScope.Resolve(_services);
         var canonicalSubjectId = StripQueryScope(subjectId);
         ledgerBookId ??= TryResolveLedgerBookId(subjectId);
         if (ledgerBookId.HasValue)
         {
             var fundProfileId = TryResolveFundProfileIdFromPaymentIntentId(canonicalSubjectId);
-            var scopedActivity = await service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct).ConfigureAwait(false);
+            var scopedActivity = await service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct, scope.TenantId, scope.CompanyId).ConfigureAwait(false);
             var scopedWorkflow = scopedActivity.PaymentIntents
                 .FirstOrDefault(item => string.Equals(item.PaymentIntentId, canonicalSubjectId, StringComparison.OrdinalIgnoreCase));
             if (scopedWorkflow is not null)
@@ -433,9 +436,9 @@ public sealed class EvidenceSubjectResolver
 
         var fundProfileIds = await service.ListFundProfileIdsAsync(ct).ConfigureAwait(false);
         var activities = fundProfileIds.Count == 0
-            ? [await service.GetPrivateCapitalActivityAsync(ct: ct).ConfigureAwait(false)]
+            ? [await service.GetPrivateCapitalActivityAsync(ct: ct, tenantId: scope.TenantId, companyId: scope.CompanyId).ConfigureAwait(false)]
             : await Task.WhenAll(fundProfileIds.Select(fundProfileId =>
-                service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId: null, ct))).ConfigureAwait(false);
+                service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId: null, ct, scope.TenantId, scope.CompanyId))).ConfigureAwait(false);
         var workflow = activities
             .SelectMany(static activity => activity.PaymentIntents)
             .FirstOrDefault(item => string.Equals(item.PaymentIntentId, canonicalSubjectId, StringComparison.OrdinalIgnoreCase));
@@ -469,7 +472,8 @@ public sealed class EvidenceSubjectResolver
             return null;
         }
 
-        var draft = await FindManualJournalEntryDraftAsync(service, journalEntryId, ledgerBookId, ct).ConfigureAwait(false);
+        var draft = await FindManualJournalEntryDraftAsync(
+            service, EvidenceCallerScope.Resolve(_services), journalEntryId, ledgerBookId, ct).ConfigureAwait(false);
         if (draft is null)
         {
             return null;
@@ -492,15 +496,16 @@ public sealed class EvidenceSubjectResolver
 
     internal static async Task<ManualJournalEntryDraftDto?> FindManualJournalEntryDraftAsync(
         IManualJournalEntryWorkbenchService service,
+        WorkstationTenantContext scope,
         Guid journalEntryId,
         Guid? ledgerBookId,
         CancellationToken ct)
     {
         var fundProfileIds = await service.ListFundProfileIdsAsync(ct).ConfigureAwait(false);
         var workbenches = fundProfileIds.Count == 0
-            ? [await service.GetWorkbenchAsync(fundProfileId: null, ledgerBookId: ledgerBookId, ct: ct).ConfigureAwait(false)]
+            ? [await service.GetWorkbenchAsync(fundProfileId: null, ledgerBookId: ledgerBookId, ct: ct, tenantId: scope.TenantId, companyId: scope.CompanyId).ConfigureAwait(false)]
             : await Task.WhenAll(fundProfileIds.Select(fundProfileId =>
-                service.GetWorkbenchAsync(fundProfileId, ledgerBookId: ledgerBookId, ct: ct))).ConfigureAwait(false);
+                service.GetWorkbenchAsync(fundProfileId, ledgerBookId: ledgerBookId, ct: ct, tenantId: scope.TenantId, companyId: scope.CompanyId))).ConfigureAwait(false);
         return workbenches
             .SelectMany(static workbench => workbench.Drafts)
             .FirstOrDefault(draft => draft.JournalEntryId == journalEntryId);

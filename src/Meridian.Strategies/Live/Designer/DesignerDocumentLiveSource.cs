@@ -452,7 +452,7 @@ public sealed class DesignerDocumentLiveSource : IBacktestStrategyLiveSource
     private async Task<StrategyDesignDocument?> LoadScopedRevisionAsync(
         LiveStrategyCreationContext context, string documentId, CancellationToken ct)
     {
-        var scope = new StrategyRunRepositoryScope(
+        var scope = new StrategyRunReadScope(
             context.Parameters.GetValueOrDefault(DesignerStrategyVersion.TenantKey),
             context.Parameters.GetValueOrDefault(DesignerStrategyVersion.CompanyKey));
         if (!string.Equals(context.StrategyId, DesignerStrategyVersion.ComputeStrategyId(scope, documentId), StringComparison.Ordinal))

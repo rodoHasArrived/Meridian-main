@@ -87,69 +87,6 @@ public static class CorporateActionCaseStates
 }
 
 /// <summary>
-/// State-machine policy for operator-owned preparation. Downstream-authority states are published
-/// in the lifecycle vocabulary but deliberately absent from generic transition targets.
-/// </summary>
-public static class CorporateActionCaseTransitionPolicy
-{
-    private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> Allowed =
-        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
-        {
-            [CorporateActionCaseStates.Detected] =
-                [CorporateActionCaseStates.NeedsTerms, CorporateActionCaseStates.Disputed, CorporateActionCaseStates.TermsConfirmed, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.NeedsTerms] =
-                [CorporateActionCaseStates.TermsConfirmed, CorporateActionCaseStates.Disputed, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.Disputed] =
-                [CorporateActionCaseStates.NeedsTerms, CorporateActionCaseStates.TermsConfirmed, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.TermsConfirmed] =
-                [CorporateActionCaseStates.ElectionPending, CorporateActionCaseStates.AllocationPending, CorporateActionCaseStates.AccountingReview, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.ElectionPending] =
-                [CorporateActionCaseStates.ElectionSubmitted, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.ElectionSubmitted] =
-                [CorporateActionCaseStates.AllocationPending, CorporateActionCaseStates.AccountingReview, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.AllocationPending] =
-                [CorporateActionCaseStates.AccountingReview, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.AccountingReview] =
-                [CorporateActionCaseStates.ReadyForApproval, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.RestatementRequired, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.ReadyForApproval] =
-                [CorporateActionCaseStates.AccountingReview, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.RestatementRequired, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            // A governed return from Approved to AccountingReview withdraws the approval candidate
-            // for rework; the durable store voids the maker-checker approval on this transition.
-            // It never grants a downstream outcome and re-entering ReadyForApproval requires a
-            // freshly attached exact-version projection.
-            [CorporateActionCaseStates.Approved] =
-                [CorporateActionCaseStates.AccountingReview],
-            [CorporateActionCaseStates.PreparerAttested] =
-                [CorporateActionCaseStates.AccountingReview],
-            // A posted case's journals stay immutable; the only governed continuation the generic
-            // command offers is opening a restatement decision, mirroring Closed.
-            [CorporateActionCaseStates.Posted] =
-                [CorporateActionCaseStates.RestatementRequired],
-            [CorporateActionCaseStates.Blocked] =
-                [CorporateActionCaseStates.NeedsTerms, CorporateActionCaseStates.Disputed, CorporateActionCaseStates.AccountingReview, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.RestatementRequired] =
-                [CorporateActionCaseStates.AccountingReview, CorporateActionCaseStates.Blocked, CorporateActionCaseStates.Cancelled, CorporateActionCaseStates.Superseded],
-            [CorporateActionCaseStates.Closed] =
-                [CorporateActionCaseStates.RestatementRequired],
-        };
-
-    public static IReadOnlyList<string> GetAllowedTargets(string state) =>
-        Allowed.GetValueOrDefault(state) ?? [];
-
-    public static bool CanTransition(string fromState, string toState) =>
-        GetAllowedTargets(fromState).Contains(toState, StringComparer.Ordinal);
-
-    /// <summary>
-    /// A transition into a state that relies on confirmed terms must re-check the durable
-    /// conflict set at the same versioned write boundary. This includes governed returns from
-    /// Blocked and RestatementRequired into AccountingReview.
-    /// </summary>
-    public static bool RequiresConflictFreeTerms(string fromState, string toState) =>
-        CanTransition(fromState, toState)
-        && CorporateActionCaseStates.PresupposesConfirmedTerms(toState);
-}
-
-/// <summary>
 /// Server-stamped business authority for one generic case transition. These capabilities remain
 /// separate so holding any one of them never grants another lane's lifecycle assertion.
 /// </summary>

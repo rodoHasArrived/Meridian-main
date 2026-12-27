@@ -61,8 +61,8 @@ public sealed class FormValidationService
 
         statusBlock.Text = result.IsWarning ? $"Warning: {result.Message}" : $"Error: {result.Message}";
         statusBlock.Foreground = result.IsWarning
-            ? new SolidColorBrush(Color.FromArgb(255, 210, 153, 34))
-            : new SolidColorBrush(Color.FromArgb(255, 248, 81, 73));
+            ? BrushRegistry.Warning
+            : BrushRegistry.Error;
         statusBlock.Visibility = Visibility.Visible;
     }
 
@@ -76,9 +76,9 @@ public sealed class FormValidationService
     private void ApplyValidationStyle(TextBox textBox, ValidationResult result, TextBlock? errorTextBlock)
     {
         if (!result.IsValid && !result.IsWarning)
-            textBox.BorderBrush = new SolidColorBrush(Color.FromArgb(255, 248, 81, 73));
+            textBox.BorderBrush = BrushRegistry.Error;
         else if (result.IsWarning)
-            textBox.BorderBrush = new SolidColorBrush(Color.FromArgb(255, 210, 153, 34));
+            textBox.BorderBrush = BrushRegistry.Warning;
         else
             textBox.ClearValue(TextBox.BorderBrushProperty);
 
@@ -92,8 +92,8 @@ public sealed class FormValidationService
         {
             errorTextBlock.Text = result.Message;
             errorTextBlock.Foreground = result.IsWarning
-                ? new SolidColorBrush(Color.FromArgb(255, 210, 153, 34))
-                : new SolidColorBrush(Color.FromArgb(255, 248, 81, 73));
+                ? BrushRegistry.Warning
+                : BrushRegistry.Error;
             errorTextBlock.Visibility = Visibility.Visible;
         }
         else

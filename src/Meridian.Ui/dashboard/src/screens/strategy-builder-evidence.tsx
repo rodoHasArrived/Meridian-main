@@ -277,6 +277,7 @@ function EvidenceTable({ evidence, entries }: { evidence: StrategyBuilderEvidenc
               <>
                 <p className="text-sm">
                   {walk.anchoredTraining ? "Anchored" : "Rolling"} training · {walk.trainingDays} days of initial training · {walk.testDays} test days · {walk.stepDays || walk.testDays} days per step
+                  {walk.embargoDays ? ` · ${walk.embargoDays} days left unused between training and test` : ""}
                 </p>
                 {entry.record.warnings.length > 0 && (
                   <ul aria-label="Recorded study warnings" className="list-disc space-y-1 pl-5 text-sm">

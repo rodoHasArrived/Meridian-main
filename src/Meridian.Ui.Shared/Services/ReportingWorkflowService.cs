@@ -9,6 +9,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Storage.Archival;
 using Microsoft.Extensions.Logging;
 using static Meridian.Contracts.Text.TextPrimitives;
+using ReportPackWorkflowTransitions = Meridian.FSharp.Ledger.ReportPackWorkflowTransitions;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -288,20 +289,6 @@ public sealed partial class ReportPackWorkflowService
     private const string PortfolioFinancialRecordExplorerId = "portfolio";
     private const string SecurityInstrumentFinancialRecordExplorerId = "security-instrument";
 
-    private static readonly IReadOnlyDictionary<ReportPackWorkflowStateDto, ReportPackWorkflowStateDto[]> AllowedTransitions =
-        new Dictionary<ReportPackWorkflowStateDto, ReportPackWorkflowStateDto[]>
-        {
-            [ReportPackWorkflowStateDto.Draft] = [ReportPackWorkflowStateDto.InReview, ReportPackWorkflowStateDto.Validated],
-            [ReportPackWorkflowStateDto.Validated] = [ReportPackWorkflowStateDto.InReview, ReportPackWorkflowStateDto.PendingApproval, ReportPackWorkflowStateDto.Draft],
-            [ReportPackWorkflowStateDto.InReview] = [ReportPackWorkflowStateDto.Approved, ReportPackWorkflowStateDto.PendingApproval, ReportPackWorkflowStateDto.Rejected, ReportPackWorkflowStateDto.Draft],
-            [ReportPackWorkflowStateDto.PendingApproval] = [ReportPackWorkflowStateDto.Approved, ReportPackWorkflowStateDto.Draft],
-            [ReportPackWorkflowStateDto.Rejected] = [ReportPackWorkflowStateDto.Draft],
-            [ReportPackWorkflowStateDto.Approved] = [ReportPackWorkflowStateDto.Published],
-            [ReportPackWorkflowStateDto.Published] = [ReportPackWorkflowStateDto.Restated, ReportPackWorkflowStateDto.Archived],
-            [ReportPackWorkflowStateDto.Restated] = [ReportPackWorkflowStateDto.Archived],
-            [ReportPackWorkflowStateDto.Archived] = []
-        };
-
     private readonly ConcurrentDictionary<Guid, ReportPackWorkflowRecordDto> _records = new();
     private readonly IReportPackWorkflowRecordStore? _store;
     private readonly IReportPackSecurityLineIndex? _securityLineIndex;
@@ -402,7 +389,7 @@ public sealed partial class ReportPackWorkflowService
         if (!_records.TryGetValue(reportId, out var record))
             throw new KeyNotFoundException("report pack not found");
         EnsureRole(target, role);
-        if (!AllowedTransitions[record.State].Contains(target))
+        if (!ReportPackWorkflowTransitions.CanTransition(record.State.ToString(), target.ToString()))
             throw new InvalidOperationException($"invalid transition {record.State} -> {target}");
         var now = DateTimeOffset.UtcNow;
         var next = record with

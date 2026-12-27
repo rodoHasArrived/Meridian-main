@@ -50,6 +50,7 @@ namespace Meridian.Contracts.Integrations;
 [JsonSerializable(typeof(IReadOnlyList<ProviderIntegrationManifestDto>))]
 [JsonSerializable(typeof(ProviderConnectionDto))]
 [JsonSerializable(typeof(IReadOnlyList<ProviderConnectionDto>))]
+[JsonSerializable(typeof(ManifestConnectionLinkDto))]
 [JsonSerializable(typeof(RawIngestionPayloadDto))]
 [JsonSerializable(typeof(ValidationIssueDto))]
 [JsonSerializable(typeof(IReadOnlyList<ValidationIssueDto>))]

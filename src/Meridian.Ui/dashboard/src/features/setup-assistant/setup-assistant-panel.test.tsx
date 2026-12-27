@@ -124,6 +124,25 @@ describe("SetupAssistantPanel", () => {
     expect(within(capabilities).getByRole("link", { name: "Open the workstation" })).toBeInTheDocument();
   });
 
+  it("reads the generated price setting only when opened, and refreshes the plan after a change", async () => {
+    const user = userEvent.setup();
+    const state = { savedEnabled: true, runningEnabled: true, setOutsideFile: false, summary: "Generated prices are on.", realSources: [], enableConsequences: [] };
+    const generatedPrices = {
+      load: vi.fn().mockResolvedValue(state),
+      update: vi.fn().mockResolvedValue({ applied: true, message: "Generated prices are off.", state: { ...state, savedEnabled: false, runningEnabled: false } })
+    };
+    const api = { ...fakeApi(plan()), generatedPrices };
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    const summary = await screen.findByText("Generated prices for offline work");
+    expect(generatedPrices.load).not.toHaveBeenCalled();
+    await user.click(summary);
+    await user.click(await screen.findByRole("button", { name: "Turn off generated prices" }));
+
+    await waitFor(() => expect(api.load).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Generated prices are off.")).toBeInTheDocument();
+  });
+
   it("defers a step through personal progress, keeping existing deferrals", async () => {
     const api = fakeApi(plan());
     const user = userEvent.setup();
@@ -252,6 +271,24 @@ describe("SetupAssistantPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing is shown as ready");
     expect(screen.queryByText(/synthetic-secret|Prior evidence|^Ready$/)).not.toBeInTheDocument();
     expect(api.assessUpgrade).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes a capability the operator added, and offers no removal for the goal's own", async () => {
+    const added = plan({
+      additionalCapabilityIds: ["live-execution", "investment-accounting"],
+      capabilities: plan().capabilities.map((item) => ({ ...item, isSelected: true }))
+    });
+    const api = fakeApi(added);
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Remove Live trading from my setup" }));
+
+    expect(api.update).toHaveBeenCalledWith({
+      profileId: null, additionalCapabilityIds: ["investment-accounting"], deferredPrerequisiteIds: null
+    });
+    // The goal includes investment accounting, so dropping the extra entry would change nothing.
+    expect(screen.queryByRole("button", { name: "Remove Investment accounting from my setup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove Local workstation from my setup" })).not.toBeInTheDocument();
   });
 
   it("keeps the previous plan when a progress update fails", async () => {

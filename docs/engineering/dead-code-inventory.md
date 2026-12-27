@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-21
+**Reviewed:** 2026-12-26
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -152,7 +152,7 @@ registration, no reflection or XAML use, and no use on an open pull request bran
 | `StrategyRunStoreOptions` | No configuration binding or constructor use. | Removed. |
 | `AccountOversightJsonContext`, `BondPerformanceJsonContext` | No `.Default` or resolver use. | Retain under the serialization-context rule; owner decision. |
 | Unreferenced public `Meridian.Contracts` DTOs (options, provider-routing, quality, export, reconciliation rollout, direct-lending replay, report-pack request and OAuth start/callback records, about 45 types) | No C#, F#, XAML or TypeScript consumer; listed only in the generated contract manifest. | Candidates only. Public contracts need a separate reviewed change and a manifest regeneration. |
-| Types referenced only by their own test file (`CredentialValidator`, `PositionLotSelector`, `MiddleOfficeOperationsService`, `ReconciliationCaseService`, `StatementRunMatchingService`, `PreferredReturnCalculator`, `CarriedInterestClawbackCalculator`, `BrokerCustodianMatchingPipeline`, `OperationalScheduler`, `DurableAutomatedJournalPoster`, and several `Meridian.Ui.Services` services) | Tested but not wired into any host. Several are documented as planned seams or calculation engines. | Owner decision: wire or retire. Not cleanup. |
+| Types referenced only by their own test file (`CredentialValidator`, `PositionLotSelector`, `MiddleOfficeOperationsService`, `ReconciliationCaseService`, `PreferredReturnCalculator`, `CarriedInterestClawbackCalculator`, `BrokerCustodianMatchingPipeline`, `OperationalScheduler`, `DurableAutomatedJournalPoster`, and several `Meridian.Ui.Services` services) | Tested but not wired into any host. Several are documented as planned seams or calculation engines. | Owner decision: wire or retire. Not cleanup. |
 | WPF types with no code or XAML reference (`WorkspaceCompositionDefinition`, `WorkspaceCompositionSlot`, `WorkstationFilterModel`, `DataQualitySummaryModel`, `SearchFilterBarControl`, `KeyboardShortcut`, `TickerUpdateMessage`) | Candidates. | Removed 2026-12-14 (fourth pass). |
 | `FileShadowProjectionWriter`, `IShadowProjectionWriter`; `IReconciliationFeedAdapter`, `IBrokerCustodianReconciliationFeedAdapter`; `DocumentedContractAttribute`; unused enums `BrokerType`, `HistoricalBarSessionDisposition`, `ConflictStrategy` | Unregistered seam, interfaces with no implementation, an attribute never applied, and enums no member is typed as. | Candidates. Confirm no persisted data or planned lane depends on them before removal. The two reconciliation feed interfaces and the `BrokerType` and `HistoricalBarSessionDisposition` enums were confirmed and removed in the dead-event pass below. |
 
@@ -189,7 +189,7 @@ diff. The solution builds without them.
 
 | Removed | Evidence | Notes |
 | --- | --- | --- |
-| `CredentialTestingService.OnTokenRefreshed` | Its pragma said it would be raised "when OAuth refresh is implemented". Refresh is implemented in `OAuthTokenRefreshService`, whose own `OnTokenRefreshed` is raised and subscribed to by three test classes. | Superseded marker. The working event is untouched. |
+| `CredentialTestingService.OnTokenRefreshed` | Its pragma said it would be raised "when OAuth refresh is implemented". Refresh is implemented in `OAuthTokenRefreshService`, whose own `OnTokenRefreshed` is raised and subscribed to by three test classes. | Superseded marker. The service itself was removed on 2026-12-23. |
 | `BackfillScheduleManager.ScheduleDue` | Its pragma said "when schedule timer is implemented". Scheduling polls instead: `ScheduledBackfillService` calls `GetDueSchedules()`. | Superseded marker. |
 | `BackfillRequestQueue.OnRequestReady` | "Reserved for future extensibility" on a sealed class; no subscriber. | Removed. `StateChanged` and the completion events stay. |
 | `EventReplayService.EventReplayed` and `.ProgressChanged`, with `ReplayEventArgs` and `ReplayProgressEventArgs` | Never raised, no subscriber. The three tests that only checked the args classes' property defaults went with them. | `StateChanged` and `ReplayStateChangedEventArgs` (raised and tested) stay. |
@@ -212,10 +212,12 @@ Checked and kept:
 | `IBBrokerageGateway`, `EnhancedIBConnectionManager` CS0067 blocks | Events required by the `IIBBrokerageClient` contract in non-IBAPI builds. | Retain; already justified inline. |
 | `DirectLendingDatabaseFactAttribute` skip-register entry with reason `"reason"` | Looks like a placeholder, but `check-test-skip-register.py` keys non-literal skips on the expression text (`Skip = reason;`). | Retain. Not stale. |
 | `ConflictStrategy` | Unused enum, but `docs/architecture/storage-design.md` shows it in a design snippet. | Candidate with that doc edit. |
-| `ReportingApprovalDecision`, `ReportingApprovalAction` | Unused, but the dated reporting operating-model review names them as the approval model. | Owner decision. |
+| `ReportingApprovalDecision`, `ReportingApprovalAction` | Unused, but the dated reporting operating-model review named them as the approval model. Approvals actually run on `GovernedReportingState` and the governance coordinator. | Removed 2026-12-23: they described a second approval model that nothing enforced. The review now names the live types. |
+| `LedgerReportSchedule`, `LedgerReportSchedulePlanner.Project`, `LedgerScheduledReportExportPackageBuilder`, `LedgerClientReportExportService.BuildClientDeliverables` | Only tests build a schedule. The hosted scheduler shares the planner's period boundaries, `docs/architecture/ledger-architecture.md` documents the contract, and accepted roadmap item `W9-REPORT-005` cites the builder as evidence. | Retain (decided 2026-12-23). It is a library contract, not a second scheduler. |
 | `CreateManualOverrideCommandRequest`, `ClearManualOverrideCommandRequest` | Unused public aliases documented as "preserved for older callers". | Retain under the route-alias rule. |
 | `IConfigurationProvider.cs` (`Meridian.Core.Config`) and `ServiceRegistryExtensions` | No implementation or caller, but carry `[ImplementsAdr("ADR-001", ...)]`. | Decide together with `ServiceRegistry`. |
 | WPF `ContextMenuService`, `FloatingPageService` + `FloatingPageWindow`, `StringToBoolConverter`; `Meridian.Ui.Services` `ErrorMessages` | Still unreferenced. | The WPF types were removed in the fourth pass below. `ErrorMessages` stays a candidate. |
+| `ReportPackDeliveryService.DeliverLatestForTemplate` | No caller or test. It chose the newest published pack for a template across every tenant, so wiring it up could have delivered another tenant's report. | Removed 2026-12-23. Scheduled delivery uses the release handoffs in `ReportingScheduleService`. |
 
 ### 2026-12-14 second pass: duplicate implementations and forwarding wrappers
 
@@ -354,7 +356,7 @@ Checked and kept:
 | `ICarryForecastOverlay`, `CarryTradeBacktestStrategy` | Received a 2026-12-12 correction (strategy-source risk G3), so the strategy is maintained rather than abandoned. | Retain; owner decision whether to expose it. |
 | `FileShadowProjectionWriter`, `IShadowProjectionWriter` | `DomainCutoverModeConfig.ShadowWritesEnabled` is a configuration switch for the cutover seam. | Retain as the documented cutover seam. |
 | `scripts/dev/screenshot_diff_report.py`, `scripts/dev/screenshot_workflow_plan.py` | Referenced only by their own tests. | Candidates; owner decision with the screenshot-capture workflows. |
-| `Meridian.Ui.Shared.Services.BackfillCoordinator` | All 20 members forward to the Application coordinator; about ten endpoint consumers. | Candidate for its own refactor PR. |
+| `Meridian.Ui.Shared.Services.BackfillCoordinator` | All 20 members forward to the Application coordinator; about ten endpoint consumers. | Removed 2026-12-23; see the pass below. |
 
 ### 2026-12-20 second pass: one owner for three duplicated safety and mapping rules
 
@@ -492,6 +494,241 @@ Checked and kept:
 | `PositionSyncOptions.MaxConsecutiveFailures`, `BackOffInterval` | Describe a back-off that no code applies. | Candidate; public options. |
 | `IExternalStatementSource`, `NullExternalStatementSource`, `ExternalStatementReconciliationSourceAdapter` | A forwarding adapter over a seam whose only implementation returns nothing. | Candidate; it is the plug-in point for a statement provider. |
 | `RiskEscalationQueueService.JoinTokens` | Public forwarder to `RiskEscalationMetadata.JoinTokens` with two source callers and six test callers. | Candidate. |
+
+### 2026-12-22 pass: one strategy-run scope, one visible-run lookup and three shared rules
+
+Baseline `a10961a2`. A second architectural-subtraction review of strategy, backtest, portfolio,
+order and execution code. Candidates came from a rerun of the identical-method-body scan, a read of
+every performance and order-quantity calculation, and a whole-word reference index over C#, F#,
+XAML, TypeScript, JSON and docs. None of the 14 open pull requests changes `src/Meridian.Strategies`
+or adds a use of a removed name. No booked amount, order decision, visibility decision, serialized
+contract or persisted value changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `StrategyRunRepositoryScope` and `StrategyRunReadScope` | Two public records in `Meridian.Strategies` with the same two fields (`TenantId`, `CompanyId`) and the same fail-closed meaning. Eleven sites copied one into the other (`new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId)`, two private `ToRepositoryScope` helpers, and `ResolveDesignerScope` in the workstation endpoints, which 40 routes called). Neither was serialized or stored. | Merged into `StrategyRunReadScope`, now in its own file with the fail-closed rule in its remarks. The copies and both helpers are gone; the 40 routes call `ResolveStrategyRunReadScope`. Conversions from a retained scope key or a tenant context stay: those change type. See the 2026-12-22 note in `docs/reference/contract-compatibility-matrix.md`. |
+| `GetVisibleRunAsync` | Five private copies (`StrategyRunReviewService`, `StrategyDeploymentDraftService`, `InvestmentThesisService`, `StrategyVersionDiffService`, `StrategyRunResearchComparisonService`) of "read the run, return it only if this scope may see it", plus the same two lines inline in `StrategyRunReadService`, `StrategyRunReviewQueueService` and `StrategyRevisionAssessmentService`. A tenant-isolation rule with eight spellings. | One internal extension, `StrategyRunRepositoryVisibility.GetVisibleRunAsync`, beside `IsVisible`. `StrategyRunReadService.IsVisibleWithoutScope` / `IsVisibleToScope` and the queue service's `IsVisible` wrapper are removed; callers name the owner. `StrategyRunVisibleLookupTests` pins 28 scope and run combinations by hand, including that a foreign run reads the same as a missing one. |
+| Unfilled order quantity, `Math.Max(0m, quantity - filled)` | Six identical sites: the intervention preview, the amendment book, the amendment risk probe, covered-sale availability, brokerage recovery and the live portfolio sync. | `OrderQuantities.Unfilled` in `Meridian.Execution.Sdk`. `SharedOrderRulesTests` holds hand-written cases, including an over-fill and the spelling of zero. |
+| Compound annual growth of a run | `BacktestMetricsEngine` and `LiveRunMetricsTracker` each raised `1 + totalReturn` to `1 / years`, reported a total loss as -100% and capped at `1e12`; a comment on `ReportedReturn` said the cap "matches the live-run tracker". | `PerformanceStatistics.AnnualizedReturn` and `MaxReportedReturn` in `Meridian.FSharp.Trading`. Each caller still measures `years` its own way (snapshot dates, session time). The two differed only on a not-a-number result (0 against the cap), which a positive base and a positive exponent cannot produce. `AnnualizedReturnRuleTests` holds hand-worked values. |
+| `OrderAuthorityMetadata.Submitter` | A private copy of `OrderAuthorityResolver.Root`: the walk from an escalation release back to the authority the order was parked with. | Removed; the metadata writer calls `Root`. A test covers a release of a re-parked release. |
+
+`SharedRuleOwnershipRatchetTests` has an entry for each of the five.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| Unfilled quantity in `ExecutionJournal.ExecutionQuality` and four sites in `IBBrokerageGateway` | Written `Math.Max(quantity - filled, 0m)`. `Math.Max` returns its first argument on a tie, so a fully filled `100.00` order yields `0.00` here and `0` from the shared rule. The journal retains the value and the adapter reports it as leaves quantity. | Retain. Equal in value, not in spelling. |
+| `AggregatePortfolioExposureProvider` working quantity, `RiskRules.workingQuantity`, `CancelIncidents`, `Backtesting.Sdk.Order.RemainingQuantity` | Absolute values without a floor, a nullable "unknown", and a signed `long`. | Retain; each answers a different question. |
+| `ExecutionJournal.OriginalAuthority` | The same walk as `OrderAuthorityResolver.Root`, over `OrderSubmissionAuthorityRecord`, the retained form of an authority. | Retain. A different type; sharing the walk needs an interface over the live and the retained authority. |
+| `StrategyRunRepositoryScopeKey` | A third tenant and company pair, but both parts are required and trimmed: it is the comparison key, not the request. | Retain. |
+| `PromotionService.IsVisibleToPromotionScope` | Stricter than `IsVisible`: a scoped caller may not promote a legacy unscoped run. | Retain as a separate rule. |
+| Order side, type, time-in-force and status enums in `Execution.Sdk`, `Backtesting.Sdk` and `Backtesting.Interop` | Only the two `TimeInForce` enums have the same members. The live order type has nine values against four, and the status enums describe different lifecycles. | Retain. Simulation, live execution and the engine-neutral scenario are separate vocabularies. |
+| Sharpe, Sortino and volatility in `QuantScript.StatisticsEngine`, `OptionsOverwriteMetricsCalculator`, `WalkForward.fs` | Different annualisation (252 against 365), sample against population deviation, and different answers with no downside. | Retain. |
+| Maximum drawdown in `StrategyBuilderDiscoveryMetrics`, `StatisticsEngine`, `RiskRuleRuntimeService` | Negative results, compounded returns or a moving baseline; not `PerformanceStatistics.MaxDrawdown`. | Retain. |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| Median of a sorted list | Six `double` copies (both TCA reporters, discovery liquidity, the composed-strategy vocabulary and reports) and two `decimal` copies in the preferred-stock strategies. They disagree on an empty input (0, null, throw), and `Meridian.Backtesting.Sdk` cannot see `Meridian.FSharp.Trading`. |
+| Commission rate in basis points | The same expression four times in each TCA reporter; the inputs differ (see the 2026-12-21 third pass). |
+| Symbol concentration percent | `RiskRules.concentrationPercent` (private, enforced) and `RiskRuleRuntimeService` (displayed) each compute `exposure / portfolioValue * 100`. |
+| Weighted average cost | `AggregatePortfolioService` and `WorkstationEndpoints.PortfolioAggregation`; the endpoint's comment says it repeats the service's arithmetic. |
+| `OptionsOverwriteMetricsCalculator.Drawdown`, `DecisionStudy` path drawdown | Same amounts as `PerformanceStatistics.MaxDrawdown`; the first needs a project reference the SDK does not have. |
+| `RegTMarginOptions` | Bound from `Execution:Margin:RegT` by the host, read only by a constructor that only a test calls; the paper book builds `RegTMarginModel` with defaults. Remove the binding or wire it: an owner decision, and the README says the rates are configurable. |
+| `IReconciliationCaseWorkflowService`, `IShadowBookValuationService`, `IWalkForwardService` | One implementation each, no test double; the first is constructed directly by its only consumer and the last needs a Windows build to remove its registration. |
+| KillSwitch reducing-order sum | Still counts an over-filled order's excess as remaining (2026-12-21 third pass). No test pins it. |
+
+### 2026-12-22 second pass: the four high-confidence candidates of the first
+
+Same baseline and pull request (#4610) as the pass above. Each item was a candidate there. No open
+pull request adds a use of a removed name. No order decision, stored record or lock behaviour
+changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `CancelAtGatewayAsync` | The same private method in `OrderManagementSystem.Cancellation` and `BrokerOrderSweep`: cancel through `IExplicitOrderCancellationGateway` when the gateway has it, otherwise pass the bare identifier value. | One internal extension, `ExecutionGatewayCancellation.CancelByIdentifierAsync`. `ExecutionGatewayCancellationTests` covers both gateway kinds and both identifier kinds. |
+| Reconciliation mutation lease | Three identical loops in `FileReconciliationBreakQueueStateStore`, `FileReconciliationRunRepository` and `ReconciliationGovernanceService`: open the lock file exclusively, retry every 25 ms, no time limit. | `ReconciliationMutationLease.AcquireAsync(lockPath, ct)`. The state store keeps its `IReconciliationBreakQueueStateStore.AcquireMutationLeaseAsync` member and calls it. `StrategyFileSeamTests` covers exclusion, release and cancellation. |
+| `OpenHistory` / `HistoryIsAbsent` | Identical in `JsonlStrategyRunReviewStore` and `JsonlStrategyDeploymentDraftStore`: only a missing file or directory is an empty store. | `JsonlHistoryFile.OpenOrNull` and `IsAbsent`. `StrategyFileSeamTests` covers a missing file, a missing directory, a readable history and one that exists but cannot be opened. The two stores keep their own load and append code, which differ in record type and validity checks. |
+| `StrategyRunReadService.GetActiveRunsAsync`, `GetRunsByModeAsync` | Public, with no caller in C#, F#, XAML, TypeScript, tests or docs (the ignored generated API reference aside). Both read runs without a tenant scope. | Removed. A scoped caller uses `GetRunsAsync(query, scope, ct)` with `Modes` or a status filter. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `JsonlPromotionRecordStore.AcquireAuthorityLockAsync`, `ArchiveAppendLock`, the `Meridian.Storage` `AcquireMutationLeaseAsync` helpers | Locks that time out, and the first also creates its directory. | Retain; not the untimed reconciliation lease. |
+| 25 ms retry loops in `BrokerActivityImportService`, `FileEntityLifecycleStore` and `PaperSessionDailyReconciliationStore` | Similar shape in three other projects; not compared line by line. | Candidate. |
+
+### 2026-12-23 pass: superseded runtime infrastructure
+
+Baseline `2d7a101e`. Earlier passes looked for unreferenced declarations and identical bodies, so they
+missed files that reference only each other or their own tests. This pass walked type and
+extension-method references outward from the host entry points, XAML and attribute-discovered types:
+at `d48a2f10`, 152 of 5,843 C# source files were not reached. The walk is textual. It cannot see `using static`
+(for example `FundStructureCommandRules` and `RecurringJournalDocumentRules` are live), so each
+candidate needs its own check. No order decision, booked amount or stored record changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `GracefulShutdownHandler`, `GracefulShutdownService`, `GracefulShutdownConfig` and `ShutdownContext` / `ShutdownResult` / `ShutdownProgress` / `ShutdownReason` | A second shutdown implementation that no host constructs or registers. ADR-020 allowed it to stay "for one release" as a compatibility adapter. Three agent guides and the observability guide still named it as the shutdown owner. | Removed. `ApplicationLifecycleCoordinator` and `RuntimeShutdownSequence` own shutdown; the guides now say so. |
+| `ShutdownDiagnosticsService` | Registered by the host and read by `GET /api/diagnostics/metrics` and diagnostic bundles, but written only by the handler above, so both always reported `Unavailable`. | Replaced by `ShutdownSequenceDiagnosticSnapshot.FromLifecycle`, a projection of the control plane's operation and receipt. Four fields only the handler could fill are gone: `disposableComponentCount`, `callbackCount`, `duplicateRequestCount`, `lastDuplicateRequestAtUtc`. |
+| `HealthCheckAggregator`, `IHealthCheckAggregator`, `IHealthCheckProvider`, `HealthCheckResult`, `AggregatedHealthReport`, `HealthSeverity` | A pluggable health model with no provider and no registration. | Removed. `RuntimeReadinessService` answers readiness and `DetailedHealthCheck` answers `/health/detailed`. |
+| `HotPathBatchSerializer` | Never constructed. `DualPathEventPipeline` rebuilds each `MarketEvent` and the storage sinks serialize it. An architecture prompt drew it as a live stage. | Removed. |
+| `CompositePublisher` | Never constructed. | Removed. Sink fan-out belongs to `CompositeSink`. |
+| `IFlushableQueueDiagnostics`, `EventPipeline.PendingFlushItemCount` | Read only by the removed handler. | Removed. `EventPipeline.CurrentQueueSize` gives the same number. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `DataLineageService` | Tests only. | Retain: `storage-design.md` and PRD-102 hold it for wiring. |
+| `OperationalScheduler`, `MiddleOfficeOperationsService`, `CredentialValidator` and the other test-only types listed under 2026-12-14 | Unchanged. | Owner decision, as recorded there. |
+| `BadTickFilter`, `SpreadMonitor`, `ClockSkewEstimator`, `PriceContinuityChecker`, `TickSizeValidator`, `TimestampMonotonicityChecker` (about 2,900 lines) | Tests only. | Retain: held for the data-quality activation lane (2026-12-08 entry). |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| `QuotaEnforcementService` | Tests only. Decided 2026-12-24: not connected, because it can refuse new market data or call for deleting stored data. `storage-design.md` now says quotas are not active. Removing the service and `StorageOptions.Quotas` is a later candidate. |
+| `CatalogSyncSink`, `ExportVerifier` | Tests only; `Meridian.Storage` README describes the sink's behaviour as current. |
+| `DataSamplingService`, `OrderBookVisualizationService`, `SymbolGroupService`, `ErrorMessages`, `ReportingStatusProjectionService` in `Meridian.Ui.Services`; WPF `TooltipService` with `TooltipContent`, `FormValidationService`, `ModelRoutingPolicyValidator` | No screen uses them. About 2,400 lines; needs a Windows build. The `Meridian.Ui.Services` types were decided in the 2026-12-25 pass; the WPF ones are still open. |
+| `Microsoft.Extensions.Logging.Abstractions` in `Meridian.Domain` | No source there uses it once `CompositePublisher` is gone. Dropping it rewrites about 190 lock files, so it belongs in a dependency change. |
+
+### 2026-12-23 second pass: shadow types beside a live implementation
+
+Baseline `2b6855f5a`. About 140 C# type names are declared in more than one namespace. This pass
+takes the ones where a second type looked like the owner of a job that another type does. Evidence:
+a whole-word search over C#, F#, XAML, TypeScript, JSON, YAML, scripts and docs; a read of every DI
+registration and resolution; and a check of the open pull requests for new uses. No route,
+payload, stored record or ledger amount changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `Meridian.Ui.Shared.Services.BackfillCoordinator` | All members forwarded to the Application coordinator. Four endpoint files needed an alias to say which one they meant. | Removed. Endpoints resolve `Meridian.Application.Backfill.BackfillCoordinator`. Hosts composed without backfill services still get one, from the same inputs, registered after the check that decides whether `WorkstationBackfillQueue` is hosted. |
+| `PriorityBackfillQueue` and its request, result, statistics and event types | Built only by its own tests. `BackfillWorkerService` runs `BackfillRequestQueue`. The provider architecture page said the worker dequeued from it. | Removed with its tests. `BackfillPriority` moved unchanged to its own file: saved backfill schedules hold it. |
+| `WorkstationOperationsContracts.cs` in `Meridian.Workstation.Abstractions` (13 types) | A parallel set of operations-continuity contracts. Only 13 type forwards named it. | Removed with the forwards. `Meridian.Contracts.Workstation` owns the contracts. |
+| In-memory `ImmutableAuditLogService` and `ImmutableAuditEvent` in `Meridian.Ui.Shared` | Same name as the durable audit log. Registered outside Production; nothing resolved it. The compliance endpoints use `Meridian.Audit.Compliance`. | Removed. |
+| WPF `Workstation/Tables` controls, the `DataWorkspaceShellViewModel` and `SettingsWorkspaceShellViewModel` stubs, and the Trading, Data and Settings definitions in `ShellNavigationCatalog.Workspaces.cs` | The first had one test and no screen; the live controls have the same names in `Workstation/Controls`. Only the unreferenced Data definition bound a stub; nothing bound the Settings one. The feature modules own the three live definitions. | Removed. |
+
+`SharedRuleOwnershipRatchetTests` has an entry for each of the three names that crossed projects, and
+the `Meridian.Ui.Shared/Services` ceiling in `UiSharedServiceGrowthRatchetTests` falls by two.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `Meridian.Ui.Shared.Services.ConfigStore` | Looks like a wrapper over the Application store, but adds the credential-ownership write policy and a save guard. | Retain. |
+| `SensitiveActionPolicyEngine` | Registered, and only a test calls it. It states who may release a payment or override an approval. | Retain; the owner decides whether to enforce it or retire it. |
+| `BackfillJob.DependsOnJobIds` | A public Provider SDK member. The removed queue was the only code that dealt with job dependencies. | Retain; its comment now says the queue does not order by it. |
+| `Meridian.Wpf` `WorkspaceViewModelBase` pair, `IProviderCredentialStore` pair, `RateUnitNormalizer` pair, internal `ProductionSafeImplementationAttribute` copy | Both sides are in use and they differ in behaviour, in domain or because of project layering. | Retain. |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| `Meridian.Core.Currency.CurrencyMinorUnits` | It wraps the Contracts type of the same name and adds `OneMinorUnit`. The private tables listed here with it, in `AccountCashForecastEngine` and `Bai2StatementConnector`, were removed in December 2026. |
+| `BatchOperationsService`, `SchedulingService`, `SymbolImportExportService`, `IndexSubscriptionService`, `TemplateService` in `Meridian.Application/Subscriptions` | Registered and never resolved. Schedules and templates have no other implementation, so removing them drops a capability: an owner decision. |
+| Structured reporting export helpers in the fund-structure and workstation endpoints | Two identical renderers and two copies of `BuildReportAccessQueryContext`. The read-service payload helpers beside them format decimals differently, which changes exported amounts and row hashes, so only the identical parts can merge. |
+| `CredentialTestingService` | Registered and never resolved. Possibly missing wiring rather than dead code. `OAuthTokenRefreshService`, listed here with it, was removed in the third pass below. |
+
+### 2026-12-23 third pass: dormant OAuth refresh and unused provider-routing contracts
+
+Baseline `2b6855f5`. Each name was searched as a whole word in C#, F#, XAML, TypeScript, JSON and docs.
+Only the generated contract manifest and the tests listed here used them.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `OAuthTokenRefreshService` (`Meridian.Application`) | Registered, but never resolved or started, and `RegisterProvider` had no caller, so it could not refresh anything. It was provider-wide, which production ownership rules refuse, and ADR-023 needs a refresh-propagation contract first. The WPF, QuickBooks and brokerage paths refresh their own tokens. | Removed, not wired, with its registration, the `oauth-token-refresh` HTTP client, `OAuthProviderConfig` and `OAuthRefreshResult` in `Meridian.DataIntegration`, and the two `CredentialExpirationConfig.AutoRefresh*` members only it read. |
+| Tests of that service | Many proved vault durability, ownership isolation and recovery through the service. | Those now test `FileProviderCredentialStore` directly. Tests of the refresh loop, its HTTP handling and its cache are removed with it. |
+| `ProviderConnectionsConfigDto` and its six member types, `RunCertificationRequest`, `ApplyProviderPresetRequest`, `Meridian.Contracts.Credentials.OAuthProviderConfig` | No route accepted or returned them. One test deserialized the first; it now reads the retained configuration. Hosts use `ProviderConnectionsConfig`. | Removed. See the 2026-12-23 note in `docs/reference/contract-compatibility-matrix.md`. |
+| `StatementRunMatchingService`, `StatementRunMatchingResult`, `InternalReconciliationBook`, `IInternalReconciliationBookSource`, `EmptyInternalReconciliationBookSource` (`Meridian.FinancialOperations`) | The service's own summary called it the live statement-run matcher, but only its test file called it; the workflow uses `StatementRunMatcher`. Its `ToleranceBreached` compared the largest variance with the largest tolerance, mixing share and currency units. The book source was registered but never resolved. | Removed with its tests (reconciliation-012). `StatementRunMatcher` tests cover the live projection. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `OAuthRefreshService` (`Meridian.Ui.Services`), `OAuthTokenResponse` | The WPF host starts the first and deserializes the second. | Live. |
+| `IOAuthTokenVault`, `IScopedOAuthTokenVault` | No production caller now, but the vault format, ownership transfer and rollback retain the token records. | Retain; ADR-023 owns them. |
+
+### 2026-12-25 pass: desktop services that only their own tests used
+
+Baseline `9f501e3d`. The 2026-12-23 walk worked file by file, so a service stayed "reached" when a data
+type declared beside it shared a name with a live type elsewhere (`ExportProfile`, `ValidationResult`,
+`IntegrityEvent`). This pass repeated it type by type for `Meridian.Ui.Services`. Evidence for each
+removal: no whole-word use in C#, F#, XAML, project files or scripts outside the file and its test; no
+reflection scan or registration covers the library; none of the open pull requests adds a use. No
+route, payload, saved setting, ledger amount or screen changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `ProviderHealthService` | Scored provider health in the client, beside `ProviderDegradationScorer` on the host. The WPF provider health page reads `StatusService` and `ConnectionService`. | Removed. |
+| `AnalysisExportWizardService` | A second export writer that built CSV and SQL files in the client. The wizard page says export is unavailable until it is connected to `AnalysisExportService` in `Meridian.Storage`. | Removed. |
+| `ScheduledMaintenanceService` | An in-memory schedule beside the host's `ScheduledArchiveMaintenanceService`. `W1-DATA-DEDUP-001` cited it; the item now cites the server model. | Removed. |
+| `DiagnosticsService` | Repeated the four calls `AdminMaintenanceServiceBase` makes, and `DiagnosticBundleApiClient`. | Removed. The quick-check, self-test, error-code and configuration models the admin page uses moved unchanged to `AdminMaintenanceModels.cs`, with their tests. |
+| `IntegrityEventsService` | Nothing recorded an event in it. | Removed. The `IntegritySeverity` enum that `ColorPalette` and the WPF `BrushRegistry` use moved to its own file. |
+| `OrderBookVisualizationService`, `ArchiveBrowserService`, `SmartRecommendationsService`, `ErrorHandlingService`, `ErrorMessages`, `ReportingStatusProjectionService` | No screen, registration or caller. The order book page has its own view model. | Removed. |
+| `SymbolGroupService` | No screen or caller. | Removed. `SymbolGroupsConfigDto` stays, so groups saved in a configuration file are kept when settings are saved. |
+| `CircularBuffer`, `CircularBufferExtensions` | Tests only. | Removed. |
+| Eight result envelopes in `ProviderOperationsResults.cs`; `FileSearchApiResponse` and `FileSearchResult` in `RetentionAssuranceModels.cs` | No use anywhere, tests included. | Removed. |
+
+`UnreferencedServiceRatchetTests` in `Meridian.Ui.Tests` fails when a service in the library is named by
+no other source file. Its short list holds the three exceptions and their reasons.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `DataSamplingService`, `EventReplayService` | Tests only, but each is the only desktop client for a live route family, and a WPF page for it exists and is not connected yet. | Retain for WPF parity (`W8-WPF-PARITY-001`); listed in the ratchet. |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| `Meridian.Reporting` reference in `Meridian.Ui.Services` | Its last direct user was `ReportingStatusProjectionService`. The project still arrives through `Meridian.Ui.Shared`. Dropping it rewrites lock files, so it belongs in a dependency change. |
+| `MaintenanceScheduler`, `IMaintenanceScheduler` in `Meridian.Storage` (1,704-line file) | Tests only; the host runs `ScheduledArchiveMaintenanceService`. ADR-002 (historical) names both. Compare their task coverage before choosing. |
+| `MetadataTagService` in `Meridian.Storage` | Tests only; `storage-design.md` and the module README describe it as current. |
+| `StatementValidationService`, `FundAdministrationControlService`, `FxTranslationService` in `Meridian.FinancialOperations` | Tests only. Accounting owner decision, with `MiddleOfficeOperationsService`. |
+| WPF `InfoBarService` | Tests only. Take with the other WPF candidates of 2026-12-23. |
+
+### 2026-12-26 pass: one owner for four ledger facts
+
+Baseline `14c4318a`. An architectural-subtraction review of strategy, portfolio, order, execution and
+accounting code. Candidates came from a rerun of the identical-method-body scan, an unreferenced-type
+scan and a search for inline spellings. Of the 32 open pull requests only #4733 changes a source file below (two, on other lines). No
+booked amount, posting decision, serialized contract or persisted value changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| "Is this ledger account cash?" (an asset whose name starts with `Cash`) | Written nine times: the cash-flow statement, loan cash settlement, two checks in `AccountingPostingCommandValidator`, the posting-candidate cash flow, two three-way reconciliation readers, revaluation sources in the statement controls and the unit-register preview, with one forwarder. Three more sites tested only the name (`BookFxSettlementProjection`, `LoanAccountingProjector`, `ThreeWayAdjustmentDraftService`). A draft could pass one copy and fail the copy at posting. | `LedgerCashAccounts.IsCash` and `HasCashName` in `Meridian.Ledger`. `LoanCashSettlements.IsCash` (public) and the other copies are removed. |
+| Posting-chart cash (`Cash` or `Cash (EUR)`, exact case) | The same private `IsCashLine` in `LedgerJournalInternalTransactionSource` and `BookReceiptEvidenceSource`. | `LedgerCashAccounts.IsPostingChartCash`. Kept apart from `IsCash`: they differ for `Cash Clearing`. |
+| Book net assets, `TotalAssets - TotalLiabilities` | Seven sites; four of them also rebuilt the statements first. `PortfolioValuation.NetAssets` in `Meridian.FSharp.Ledger` already owned the rule and only `ShadowNavValidator` called it. | `LedgerFinancialStatements.NetAssets` (not serialized) calls the F# owner; `LedgerFinancialStatementBuilder.NetAssetsAsOf` replaces the four rebuilds. |
+| Financial-account scope of a report line | Two private `MatchesFinancialAccount` copies and three inline ones, beside two private forwarders for dimensions. The copy in `LedgerStatementControlPack` read a blank account id as "no account" where the statements in the same pack read it as "every account". | `LedgerDimensionScope.MatchesFinancialAccount` and `MatchesLine`. A blank id now means every account in the control pack too. No production caller passes an account id to the pack. |
+| Eastern time zone of the US equity session | The same `ResolveExchangeZone` in `ExchangeTradeDate` and `DesignerSessionClock`, although `Meridian.Strategies` already references `Meridian.Execution`. | `DesignerSessionClock.SessionDate` calls `ExchangeTradeDate.CalendarDate`, now public. The trade-date rule with its 20:00 cutoff stays separate. |
+
+`SharedRuleOwnershipRatchetTests` has an entry for each. `LedgerSharedFactRulesTests` holds the
+hand-written expectations.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `PortfolioLedgerCashBalanceProvider.IsCashAccount`, `CanonicalDisposalHistoryProjector` cash test | Like posting-chart cash, but the first accepts `Cash (EUR) reserve` and the second also ignores the account type. | Retain; merging changes a displayed balance or which retained disposals are certified. |
+| `PrivateCapitalUnitRegisterPreview.IsSettlementCash`, `BankJournalProposalPolicy` cash nodes | Cash in one named currency. | Retain; a narrower question. |
+| `AmountReconciliationCheckContributor`, `InternalCashReconciliationCheckContributor` | Compare only the account named `Cash`, so a per-currency balance is not in the check. | Retain; needs a reviewed behaviour change. |
+| `PostedLedgerAccountReconciliationSource`, `AnalysisExportServiceLedgerExtensions` | Match the exact name `Cash`, so per-currency cash is not in the figure. | Retain; the first compares with a broker balance in the book currency, so widening it changes a reconciliation result. |
+| `ReportGenerationService.CalculateNetAssets` | Net assets summed from a trial balance, without statements. | Retain; no statements exist at that point. |
+| `AggregatePortfolioService` and `WorkstationEndpoints.PortfolioAggregation` average cost (2026-12-22 candidate) | Not equivalent to the last digit. The service adds each position's own profit and cost; the endpoint adds per-fund shares that were divided first. | Retain. A shared function would change displayed totals. |
+| `IAggregatePortfolioService.GetCrossStrategyExposure`, `GetNetPositionForSymbol` | Test callers only, and the first multiplies by a netted average cost that can be negative. Deprecated 2026-12-04. | Retain. The window in `contract-compatibility-matrix.md` is two minor releases or 60 days, whichever is longer, so not before 2027-02-02. |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| End of a UTC day, `new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero)` | About 60 sites, eight of them private `EndOfDay` helpers. |
+| `MapSecurityValidationSeverity` | Identical in `ReconciliationRunService` and `ProviderLedgerReconciliationService`. |
+| `IsUnresolvedStatus` | Identical in `ReconciliationRunService` and `ReconciliationRunContinuity`. |
+| `StoredSymbolsAsync` | Identical in the Strategy Builder discovery and scan services. Open pull requests change that folder. |
 
 ## Removal Rules
 

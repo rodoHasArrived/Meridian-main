@@ -64,7 +64,7 @@ export function activityStage(overrides: Partial<AccountActivityStage> = {}): Ac
 
 export function retentionReceipt(overrides: Partial<AccountActivityRetentionReceipt> = {}): AccountActivityRetentionReceipt {
   return {
-    stageId: STAGE_ID, stageHash: "5ea1", sourceSystem: "custodian", accountId: "ACCT-001", alreadyRetained: false, newTransactions: 2, revisions: 0, acknowledgedRevisions: 0,
+    stageId: STAGE_ID, stageHash: "5ea1", sourceSystem: "custodian", accountId: "ACCT-001", alreadyRetained: false, newTransactions: 2, revisions: 0, acknowledgedRevisions: 0, cancelled: 0,
     unchanged: 0, excluded: 1, headHash: "head", registerEntries: 2, retainedBy: "ops@example.test", retainedAtUtc: "2026-12-05T11:00:00Z", ...overrides
   };
 }
@@ -85,6 +85,6 @@ export function rollForwardReport(overrides: Partial<AccountActivityRollForwardR
       { currency: "USD", opening: 10000, activityNet: 895, activityRows: 2, expectedClosing: 10895, actualClosing: 10795, difference: -100, status: "Break", note: "USD cash differs by -100." },
       { currency: "EUR", opening: null, activityNet: 0, activityRows: 0, expectedClosing: null, actualClosing: 5, difference: null, status: "NotComparable", note: "A missing balance is not treated as zero." }
     ],
-    notes: ["Differences are reported, never adjusted."], historyClaim: "ActivityBetweenSnapshots", ...overrides
+    notes: ["Differences are reported, never adjusted."], historyClaim: "ActivityBetweenSnapshots", identities: [], corporateActions: [], ...overrides
   };
 }

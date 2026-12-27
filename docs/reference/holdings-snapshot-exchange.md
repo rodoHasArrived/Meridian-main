@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-23
 
 This contract moves one external account's holdings, as of one date, into or out of Meridian as a
 plain CSV file or an Excel workbook ([Exchange Workbooks](exchange-workbooks.md)). Use it to migrate an account from a legacy portfolio system, a spreadsheet or a
@@ -63,7 +63,7 @@ canonical columns directly.
 | List stages | `GET …/stages?limit=…` (1 to 100, default 25) | Headers of the most recently staged files, newest first, so a stage can be reopened without its id. The content hash is checked when a stage is opened. |
 | Rejected rows | `GET …/stages/{stageId}/rejections.csv` | Rejected and duplicate rows with codes, messages and original values, formula-neutralized, for correction and restaging. |
 | Accept | `POST …/stages/{stageId}/accept` (JSON body: `runId`, `expectedStageHash`, `financialAccountId`, `ledgerBookId`, `periodId`; optional `prepareOpeningBalances`, `subscribeTrades`, `subscribeDepth`, `createWatchlist`) | Requires a human-operator origin and a fund-scoped write tenant. Requires the previewed `expectedStageHash`, a `Ready` stage, an unchanged profile revision, the account bound to the file's `account_id`, and the file's as-of date. Runs the governed account import with `broker: "file"`; with `prepareOpeningBalances`, queues an opening-balance **draft** that still needs human approval before posting. Retrying with the same `runId` repeats nothing. |
-| Reconcile | `GET …/reconciliations?sourceStageId=…&destinationStageId=…` or `&destinationRunId=…` | Read-only comparison against another stage or an account-import run (broker or file). |
+| Reconcile | `GET …/reconciliations?sourceStageId=…&destinationStageId=…` or `&destinationRunId=…`, with optional `&identityBasis=…` | Read-only comparison against another stage or an account-import run (broker or file). |
 | Export | `GET …/stages/{stageId}/holdings.csv`, `GET …/runs/{runId}/holdings.csv`, or `holdings.xlsx` on either route | Canonical v1 CSV. Headers `X-Meridian-Exchange-Schema`, `X-Meridian-Exchange-Content-Hash` and `X-Meridian-Exchange-Omitted-Fields` state what the file cannot carry (for example broker buying power or unrealized P&L). |
 
 ## Rules that hold
@@ -85,13 +85,20 @@ A missing balance is reported as one-sided, not as zero. Cost basis is compared 
 state every position's cost; otherwise it is reported as unverified and the status is `NotComparable`.
 Different as-of dates are `NotComparable`. Matching record counts never imply a match: a run with the
 same counts but different values reports `Breaks`. Breaks are reported, never adjusted. Market values
-are observations and do not affect the status. No cross-identifier crosswalk (ticker ↔ ISIN) is applied.
+are observations and do not affect the status.
+
+Identifiers are compared as written unless `identityBasis` asks for the Security Master. The choices and
+their limits are the same as in the
+[activity roll-forward](account-activity-exchange.md#matching-instruments).
 
 ## Not covered
 
-Lot-level holdings, multi-account files, FX conversion, non-equity openings and
+Multi-account files, FX conversion, non-equity openings and
 non-ticker instrument resolution.
 
 Transaction history after an opening snapshot travels in the
 [account activity exchange](account-activity-exchange.md), whose roll-forward checks that an opening
 stage plus the supplied activity explains a closing stage.
+
+The lots behind these positions, with their acquisition dates and costs, travel in the
+[open lot exchange](open-lot-exchange.md), which ties them to a snapshot of the same date.

@@ -38,7 +38,7 @@ internal static class CommandServiceRegistration
 
         var configStore = new ConfigStore(cfgPath);
         var dataRoot = configStore.GetDataRoot(cfg);
-        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress ?? false)
+        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress)
             ?? new StorageOptions { RootPath = dataRoot };
 
         services.TryAddSingleton(cfg);
@@ -59,7 +59,10 @@ internal static class CommandServiceRegistration
             sp.GetRequiredService<CommandServicePaths>().DataRoot,
             sp.GetRequiredService<ILogger>()));
         services.TryAddSingleton(sp => new StorageSearchService(sp.GetRequiredService<StorageOptions>()));
-        services.TryAddSingleton(sp => new HistoricalDataQueryService(sp.GetRequiredService<CommandServicePaths>().DataRoot));
+        services.TryAddSingleton(sp => new HistoricalDataQueryService(
+            sp.GetRequiredService<CommandServicePaths>().DataRoot,
+            new Microsoft.Extensions.Logging.Logger<HistoricalDataQueryService>(
+                new Serilog.Extensions.Logging.SerilogLoggerFactory(sp.GetRequiredService<ILogger>()))));
         services.TryAddSingleton<AutoConfigurationService>();
         services.TryAddSingleton(sp => new Meridian.Workflow.Runbooks.JsonRunbookStore(sp.GetRequiredService<CommandServicePaths>().DataRoot));
         services.TryAddSingleton<IOperationalCaseHistoryStore>(sp =>

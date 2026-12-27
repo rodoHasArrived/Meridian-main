@@ -77,7 +77,10 @@ module internal SecurityTermsWriteVersion =
                   terms.CouponTerms.PaymentFrequency.IsSome, fieldSince (SecurityKind.assetClass kind) "paymentFrequency" ]
             | SecurityKind.StructuredCredit terms ->
                 [ declares terms.ScheduleConventions, blockSince kind
-                  holdsSchedules terms.CallPutSchedules, schedulesSince kind ]
+                  holdsSchedules terms.CallPutSchedules, schedulesSince kind
+                  terms.Dates.IssueDate.IsSome, fieldSince (SecurityKind.assetClass kind) "issueDate"
+                  terms.CouponTerms.PaymentFrequency.IsSome, fieldSince (SecurityKind.assetClass kind) "paymentFrequency"
+                  terms.CouponTerms.DayCount.IsSome, fieldSince (SecurityKind.assetClass kind) "dayCount" ]
             | SecurityKind.Swap terms ->
                 [ terms.Legs |> List.exists (fun leg -> declares leg.ScheduleConventions), blockSince kind ]
             | _ -> []

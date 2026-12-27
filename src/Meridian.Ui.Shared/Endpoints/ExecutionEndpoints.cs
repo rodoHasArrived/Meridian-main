@@ -821,6 +821,8 @@ public static partial class ExecutionEndpoints
         .Produces(404)
         .Produces(503);
 
+        MapReconciliationReportEndpoints(group, jsonOptions);
+
         group.MapGet("/portfolio/aggregate", (HttpContext context) =>
         {
             var portfolio = context.RequestServices.GetService<IPortfolioState>();

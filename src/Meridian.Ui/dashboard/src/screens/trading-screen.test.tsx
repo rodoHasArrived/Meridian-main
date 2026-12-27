@@ -190,6 +190,8 @@ vi.mock("@/lib/api", async () => {
     rejectPromotion: vi.fn().mockResolvedValue({ success: true, promotionId: "promo-reject-1", newRunId: null, reason: "Promotion rejected: Run breached risk gate.", auditReference: "audit-reject-1", approvedBy: "operator-7" }),
     revokeLiveAuthorization: vi.fn(),
     recordWalkForwardEvidence: vi.fn(),
+    getWalkForwardReports: vi.fn().mockResolvedValue({ reports: [], candidates: [] }),
+    createWalkForwardReport: vi.fn(),
     getPromotionHistory: vi.fn().mockResolvedValue([{
       promotionId: "promo-1",
       strategyId: "strat-1",
@@ -1163,7 +1165,7 @@ describe("TradingScreen", () => {
     await waitFor(() => expect(api.getExecutionControls).toHaveBeenCalledTimes(2));
   });
 
-  it("records walk-forward evidence from the live promotion gate and shows the re-evaluated verdict", async () => {
+  it("derives walk-forward evidence from retained backtests and shows the re-evaluated verdict", async () => {
     const user = userEvent.setup();
     const blocked = {
       runId: "paper-7", strategyId: "strat-1", strategyName: "S1", sourceMode: "Paper", targetMode: "Live",
@@ -1174,14 +1176,30 @@ describe("TradingScreen", () => {
     };
     const recorded = {
       outOfSampleSharpeRatio: 0.92, outOfSampleMaxDrawdownPercent: 0.125, degradationRatio: 0.71,
-      windowCount: 6, recordedAt: "2026-12-20T10:00:00Z", sourceReference: "reports/wf/paper-7.json"
+      windowCount: 6, recordedAt: "2026-12-20T10:00:00Z", sourceReference: "wf1-paper-7", reportId: "wf1-paper-7"
     };
+    const report = {
+      reportId: "wf1-paper-7", runId: "paper-7", windows: [{
+        trainingRunId: "bt-1", trainFrom: "2025-01-01", trainTo: "2025-06-30", trainSharpeRatio: 1.3,
+        testRunId: "bt-2", testFrom: "2025-07-01", testTo: "2025-09-30", testSharpeRatio: 0.92
+      }],
+      outOfSampleSharpeRatio: 0.92, outOfSampleMaxDrawdownPercent: 0.125, degradationRatio: 0.71, outOfSampleDays: 63,
+      disclosures: ["Every window ran one fixed strategy revision."], recordedBy: "ops", recordedAt: "2026-12-20T10:00:00Z"
+    };
+    vi.mocked(api.getWalkForwardReports).mockResolvedValue({
+      reports: [],
+      candidates: [
+        { runId: "bt-1", from: "2025-01-01", to: "2025-06-30", sharpeRatio: 1.3 },
+        { runId: "bt-2", from: "2025-07-01", to: "2025-09-30", sharpeRatio: 0.92 }
+      ]
+    });
     vi.mocked(api.evaluatePromotion)
       .mockResolvedValueOnce(blocked)
       .mockResolvedValueOnce({ ...blocked, blockingReasons: ["A manual override is required."], walkForwardEvidence: recorded });
-    vi.mocked(api.recordWalkForwardEvidence)
-      .mockRejectedValueOnce(new Error("Run 'paper-7' was not found."))
-      .mockResolvedValueOnce(recorded);
+    vi.mocked(api.createWalkForwardReport)
+      .mockRejectedValueOnce(new Error("The windows cannot be stitched."))
+      .mockResolvedValueOnce(report);
+    vi.mocked(api.recordWalkForwardEvidence).mockResolvedValueOnce(recorded);
 
     await renderTradingScreen();
     const gate = within(await openPromotionGate(user));
@@ -1191,38 +1209,33 @@ describe("TradingScreen", () => {
     const panel = within(await gate.findByRole("region", { name: "Walk-forward evidence" }));
     expect(panel.getByText(/No walk-forward evidence is recorded on this run/)).toBeVisible();
 
-    await user.click(panel.getByRole("button", { name: "Record evidence and re-evaluate" }));
-    expect(await panel.findByRole("alert")).toHaveTextContent("Enter the out-of-sample Sharpe ratio");
+    await panel.findAllByRole("option", { name: /bt-1/ });
+    await user.click(panel.getByRole("button", { name: "Derive report and re-evaluate" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("Choose a training and a test backtest for window 1.");
+    expect(api.createWalkForwardReport).not.toHaveBeenCalled();
+
+    await user.selectOptions(panel.getByLabelText("Window 1 training backtest"), "bt-1");
+    await user.selectOptions(panel.getByLabelText("Window 1 test backtest"), "bt-2");
+
+    // A server refusal keeps the chosen windows for correction and records nothing.
+    await user.click(panel.getByRole("button", { name: "Derive report and re-evaluate" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("The windows cannot be stitched.");
+    expect(panel.getByLabelText("Window 1 training backtest")).toHaveValue("bt-1");
     expect(api.recordWalkForwardEvidence).not.toHaveBeenCalled();
-
-    fireEvent.change(panel.getByLabelText("Out-of-sample Sharpe"), { target: { value: "0.92" } });
-    fireEvent.change(panel.getByLabelText("Out-of-sample max drawdown (%)"), { target: { value: "12.5" } });
-    fireEvent.change(panel.getByLabelText("Degradation ratio (OOS / in-sample)"), { target: { value: "0.71" } });
-    fireEvent.change(panel.getByLabelText("Windows evaluated"), { target: { value: "6" } });
-    fireEvent.change(panel.getByLabelText("Retained walk-forward report"), { target: { value: " reports/wf/paper-7.json " } });
-
-    // A server refusal keeps the typed figures for correction.
-    await user.click(panel.getByRole("button", { name: "Record evidence and re-evaluate" }));
-    expect(await panel.findByRole("alert")).toHaveTextContent("Run 'paper-7' was not found.");
-    expect(panel.getByLabelText("Out-of-sample Sharpe")).toHaveValue("0.92");
     expect(api.evaluatePromotion).toHaveBeenCalledTimes(1);
 
-    await user.click(panel.getByRole("button", { name: "Record evidence and re-evaluate" }));
-    expect(api.recordWalkForwardEvidence).toHaveBeenLastCalledWith("paper-7", {
-      outOfSampleSharpeRatio: 0.92,
-      outOfSampleMaxDrawdownPercent: 0.125,
-      degradationRatio: 0.71,
-      windowCount: 6,
-      sourceReference: "reports/wf/paper-7.json"
-    });
+    await user.click(panel.getByRole("button", { name: "Derive report and re-evaluate" }));
+    expect(api.createWalkForwardReport).toHaveBeenLastCalledWith("paper-7", { windows: [{ trainingRunId: "bt-1", testRunId: "bt-2" }] });
+    await waitFor(() => expect(api.recordWalkForwardEvidence).toHaveBeenCalledExactlyOnceWith("paper-7", { reportId: "wf1-paper-7" }));
     await waitFor(() => expect(api.evaluatePromotion).toHaveBeenCalledTimes(2));
     const refreshed = within(await gate.findByRole("region", { name: "Walk-forward evidence" }));
     const evidence = within(await refreshed.findByLabelText("Recorded walk-forward evidence"));
-    expect(evidence.getByText("reports/wf/paper-7.json")).toBeVisible();
+    expect(evidence.getByText("wf1-paper-7")).toBeVisible();
     expect(evidence.getByText("12.5%")).toBeVisible();
     expect(refreshed.getByText("Recorded walk-forward evidence meets the out-of-sample thresholds.")).toBeVisible();
     expect(refreshed.getByRole("status")).toHaveTextContent("Recorded 6-window walk-forward evidence on paper-7");
-    expect(refreshed.getByRole("button", { name: "Replace evidence and re-evaluate" })).toBeVisible();
+    expect(refreshed.getByRole("button", { name: "Derive a new report and re-evaluate" })).toBeVisible();
+    expect(refreshed.getByText("Attached to this run")).toBeVisible();
   });
 
   it("requires a reason to revoke a live grant and displays its retained outcome", async () => {

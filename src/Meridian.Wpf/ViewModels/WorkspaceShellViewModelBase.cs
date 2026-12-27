@@ -598,25 +598,3 @@ public sealed class ReportingWorkspaceShellViewModel : WorkspaceShellViewModelBa
     private void OnShellSignalsChanged(object? sender, EventArgs e)
         => RefreshRequested?.Invoke(this, EventArgs.Empty);
 }
-
-/// <summary>
-/// Provides the data shell specialization of the shared workspace view-model base.
-/// </summary>
-public sealed class DataWorkspaceShellViewModel : WorkspaceShellViewModelBase
-{
-    public DataWorkspaceShellViewModel()
-        : base(ShellNavigationCatalog.GetWorkspaceShell("data")!)
-    {
-    }
-}
-
-/// <summary>
-/// Provides the settings shell specialization of the shared workspace view-model base.
-/// </summary>
-public sealed class SettingsWorkspaceShellViewModel : WorkspaceShellViewModelBase
-{
-    public SettingsWorkspaceShellViewModel()
-        : base(ShellNavigationCatalog.GetWorkspaceShell("settings")!)
-    {
-    }
-}

@@ -255,7 +255,7 @@ public static class ReplayEndpoints
 
             try
             {
-                var replayer = new JsonlReplayer(resolvedFilePath);
+                var replayer = new JsonlReplayer(resolvedFilePath) { IncludeNonDailyBars = true };
                 var count = 0;
 
                 await foreach (var evt in replayer.ReadEventsAsync(ct))
@@ -425,7 +425,7 @@ public static class ReplayEndpoints
             var finalStatus = "completed";
             try
             {
-                var replayer = new JsonlReplayer(FilePath);
+                var replayer = new JsonlReplayer(FilePath) { IncludeNonDailyBars = true };
                 long count = 0;
                 await foreach (var _ in replayer.ReadEventsAsync(linked.Token))
                 {

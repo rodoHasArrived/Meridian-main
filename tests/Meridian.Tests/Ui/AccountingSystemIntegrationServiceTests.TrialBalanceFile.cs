@@ -8,6 +8,7 @@ using Meridian.FinancialOperations.AccountingSystem;
 using Meridian.Identity.Auth;
 using Meridian.Ledger;
 using Meridian.ProviderSdk.AccountingSystem;
+using Meridian.Storage.Columnar;
 using Meridian.Storage.Ledger;
 using Microsoft.AspNetCore.TestHost;
 using Xunit;
@@ -192,6 +193,7 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             + "1,100,100,Asset,USD,100.25,0,2026-01-31,100,\n"
             + "1,300,300,Equity,USD,0,100.25,2026-01-31,300,\n");
         export.RowCount.Should().Be(2);
+        export.Parquet.Should().BeNull("the CSV is the contract; Parquet is written only on request");
         export.Limitations.Should().Contain(limitation => limitation.Contains("functional currency (USD)"));
 
         var file = TrialBalanceFile(export.Content) with { FileName = export.FileName, SourceSystem = "meridian" };
@@ -204,6 +206,26 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         reconciliation.MatchedCount.Should().Be(2);
         reconciliation.BreakCount.Should().Be(0);
         reconciliation.Rows.Should().OnlyContain(row => row.Variance == 0m);
+    }
+
+    [Fact]
+    public async Task TrialBalanceFile_ParquetExportHoldsTheSameRowsWithExactAmounts()
+    {
+        var export = await CreateTrialBalanceService().ExportTrialBalanceFileAsync(new(
+            "default-fund", ExternalGlLedgerBookId, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31),
+            TrialBalanceFileBalanceScopeDto.PeriodActivity, IncludeParquet: true));
+
+        export.Parquet!.FileName.Should().Be(Path.ChangeExtension(export.FileName, ".parquet"));
+        var bytes = Convert.FromBase64String(export.Parquet.ContentBase64);
+        export.Parquet.ContentSha256.Should().Be(Meridian.Contracts.Integrity.Sha256Digest.Compute(bytes));
+        await using var reader = await Parquet.ParquetReader.CreateAsync(new MemoryStream(bytes));
+        reader.Schema.GetDataFields().Select(field => field.Name).Should().Equal(TrialBalanceFileSchema.CanonicalColumns);
+        using var group = reader.OpenRowGroupReader(0);
+        async Task<object?[]> Column(string name)
+            => (await group.ReadColumnAsync(reader.Schema.GetDataFields().Single(field => field.Name == name))).Data.Cast<object?>().ToArray();
+        (await Column("account_code")).Should().Equal("100", "300");
+        (await Column("debit")).Should().Equal(100.25m, 0m);
+        (await Column("credit")).Should().Equal(0m, 100.25m);
     }
 
     [Fact]

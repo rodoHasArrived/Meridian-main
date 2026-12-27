@@ -312,3 +312,9 @@ export function utcToday(now: Date = new Date()): string {
   }
   return day;
 }
+
+/** True when an ISO calendar date (yyyy-mm-dd) is the last day of its month. */
+export function isMonthEnd(date: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return match !== null && Number(match[3]) === new Date(Date.UTC(Number(match[1]), Number(match[2]), 0)).getUTCDate();
+}

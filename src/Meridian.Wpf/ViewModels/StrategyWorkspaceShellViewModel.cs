@@ -66,27 +66,32 @@ public sealed class StrategyWorkspaceShellViewModel : WorkspaceShellViewModelBas
     private string _heroSecondaryActionId = StrategyWorkspaceShellPresentationDefaults.DeskHero.SecondaryActionId;
 
     public StrategyWorkspaceShellViewModel()
-        : this(null, usePresentationService: false)
+        : this(null, null)
     {
     }
 
-    public StrategyWorkspaceShellViewModel(StrategyWorkspaceShellPresentationService presentationService)
-        : this(presentationService, usePresentationService: true)
-    {
-    }
-
-    private StrategyWorkspaceShellViewModel(
+    public StrategyWorkspaceShellViewModel(
         StrategyWorkspaceShellPresentationService? presentationService,
-        bool usePresentationService)
+        StrategyPromotionReviewViewModel? promotionReview)
         : base(ShellNavigationCatalog.GetWorkspaceShell(WorkstationNavigationDefaults.StrategyWorkspaceId)!)
     {
-        _presentationService = usePresentationService ? presentationService : null;
+        _presentationService = presentationService;
+        PromotionReview = promotionReview;
+        if (promotionReview is not null)
+        {
+            promotionReview.Approved += OnPromotionApproved;
+            promotionReview.EvidenceRequested += OnPromotionEvidenceRequested;
+        }
+
         CommandGroup = StrategyWorkspaceShellPresentationService.BuildCommandGroup();
     }
 
     public event EventHandler? RefreshRequested;
 
     internal event EventHandler<StrategyWorkspaceShellActionRequest>? ActionRequested;
+
+    /// <summary>The paper promotion review shown in this shell; null when the page has no promotion client.</summary>
+    public StrategyPromotionReviewViewModel? PromotionReview { get; }
 
     public bool IsLoading
     {
@@ -531,16 +536,39 @@ public sealed class StrategyWorkspaceShellViewModel : WorkspaceShellViewModelBas
             return;
         }
 
-        if (_presentationService is null)
+        if (PromotionReview is null)
         {
             RaiseActionRequest(StrategyWorkspaceShellPresentationService.CreateActionRequest("RunDetail", _activeRunContext));
             return;
         }
 
-        var request = await _presentationService.PromoteActiveRunAsync(_activeRunContext).ConfigureAwait(true);
+        await PromotionReview.OpenAsync(_activeRunContext.RunId, _activeRunContext.StrategyName).ConfigureAwait(true);
+    }
+
+    private void OnPromotionApproved(object? sender, string paperRunId)
+        => _ = CompletePromotionAsync(paperRunId);
+
+    private async Task CompletePromotionAsync(string paperRunId)
+    {
+        var request = StrategyWorkspaceShellPresentationService.CreatePromotedRunActionRequest(paperRunId);
+        try
+        {
+            if (_presentationService is not null)
+                await _presentationService.SetActiveRunContextAsync(paperRunId).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            // The approval is already recorded, so the run is still opened by its id.
+            WpfLoggingService.Instance.LogError("[StrategyWorkspaceShell] Failed to select promoted run: {Error}", ex,
+                ("Error", ex.Message));
+        }
+
         RaiseActionRequest(request);
         await RefreshAsync().ConfigureAwait(true);
     }
+
+    private void OnPromotionEvidenceRequested(object? sender, string runId)
+        => RaiseActionRequest(StrategyWorkspaceShellPresentationService.CreateRunEvidenceActionRequest(runId));
 
     private void ApplyState(StrategyWorkspaceShellPresentationState state)
     {

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Threading;
 using WpfServices = Meridian.Wpf.Services;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -14,16 +15,9 @@ namespace Meridian.Wpf.ViewModels;
 public sealed class QuoteFloatViewModel : BindableBase, IDisposable
 {
     // Static readonly brushes — never call FindResource() per tick
-    private static readonly SolidColorBrush UptickBrush = CreateFrozen(Color.FromRgb(63, 185, 80));
-    private static readonly SolidColorBrush DowntickBrush = CreateFrozen(Color.FromRgb(244, 67, 54));
-    private static readonly SolidColorBrush NeutralBrush = CreateFrozen(Color.FromRgb(200, 200, 210));
-
-    private static SolidColorBrush CreateFrozen(Color c)
-    {
-        var b = new SolidColorBrush(c);
-        b.Freeze();
-        return b;
-    }
+    private static readonly SolidColorBrush UptickBrush = BrushRegistry.DarkSurfacePositive;
+    private static readonly SolidColorBrush DowntickBrush = BrushRegistry.DarkSurfaceNegative;
+    private static readonly SolidColorBrush NeutralBrush = BrushRegistry.LightText;
 
     private readonly HttpClient _httpClient = new();
     private readonly DispatcherTimer _pollTimer;

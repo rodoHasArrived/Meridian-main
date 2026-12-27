@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.Contracts.Api.Quality;
 using Meridian.Core.Config;
 
@@ -25,11 +26,13 @@ public static class SourceAgreementProjector
     /// <param name="config">Comparison window and retention settings of the monitor.</param>
     /// <param name="currentResolution">Tolerances that apply to the symbol now.</param>
     /// <param name="utcHour">Optional detail filter applied before ranking and truncation.</param>
+    /// <param name="saved">Differences saved to disk for the day, or null when this host saves none.</param>
     public static SourceAgreementResponse Project(
         CrossProviderComparison comparison,
         CrossProviderConfig config,
         CrossProviderToleranceResolution currentResolution,
-        int? utcHour = null)
+        int? utcHour = null,
+        SourceAgreementSavedHistory? saved = null)
     {
         ArgumentNullException.ThrowIfNull(comparison);
         ArgumentNullException.ThrowIfNull(config);
@@ -78,7 +81,8 @@ public static class SourceAgreementProjector
             VolumeMode: tolerances.VolumeMode.ToString(),
             AssetClass: currentResolution.AssetClass,
             Retention: $"Held in memory by this host for up to {config.RetentionDays} days and cleared when the host restarts. " +
-                "Only streamed observations that named their provider are compared.");
+                "Only streamed observations that named their provider are compared." +
+                (saved is null ? string.Empty : " Differences are also saved about once a minute; the saved rows survive a restart."));
 
         return new SourceAgreementResponse(
             Symbol: comparison.Symbol,
@@ -96,7 +100,8 @@ public static class SourceAgreementProjector
             ComparedAt: comparison.ComparedAt)
         {
             Hours = hours,
-            UtcHour = utcHour
+            UtcHour = utcHour,
+            Saved = saved
         };
     }
 
@@ -163,10 +168,27 @@ public static class SourceAgreementProjector
             TolerancePercent: resolution is { } r ? ToleranceFor(discrepancy.Field, r.Tolerances) : null,
             AssetClass: resolution?.AssetClass,
             Severity: discrepancy.Severity.ToString(),
-            Informational: discrepancy.IsInformational);
+            Informational: discrepancy.IsInformational)
+        {
+            Inputs = discrepancy.Inputs is { } pair ? ProjectInputs(pair) : null
+        };
     }
 
-    private static double? ToleranceFor(string field, CrossProviderTolerances tolerances) => field switch
+    private static SourceAgreementInputs ProjectInputs(ComparisonInputs pair)
+    {
+        var interval = (pair.FirstAt - pair.SecondAt).Duration();
+        var milliseconds = interval.Ticks / (decimal)TimeSpan.TicksPerMillisecond;
+        return new SourceAgreementInputs(
+            pair.TriggerProvider,
+            pair.FirstAt.ToUniversalTime(),
+            pair.SecondAt.ToUniversalTime(),
+            pair.FirstValue.ToString(CultureInfo.InvariantCulture),
+            pair.SecondValue.ToString(CultureInfo.InvariantCulture),
+            Math.Abs(pair.FirstValue - pair.SecondValue).ToString(CultureInfo.InvariantCulture),
+            milliseconds.ToString(CultureInfo.InvariantCulture));
+    }
+
+    internal static double? ToleranceFor(string field, CrossProviderTolerances tolerances) => field switch
     {
         "Price" => tolerances.PriceTolerancePercent,
         "BidPrice" or "AskPrice" => tolerances.QuoteTolerancePercent,

@@ -139,6 +139,32 @@ can be less than the group's `priceShortfall`. Orders dispatched before this fie
 no decision price and read as `no-decision-price`. Unfilled quantity is not priced from the
 decision either: there is no opportunity-cost figure.
 
+#### Which strategy decision placed an order
+
+A strategy run also records, on each order, the call of the strategy that placed it
+(`OrderRequest.StrategyDecision`, set in `LiveStrategyExecutionContext.Decisions.cs`). Every
+order placed in one call carries the same `decisionId`, so both legs of a pair can be found from
+either. It is separate from the decision price: an order in another symbol than the event has no
+decision price but does have a decision.
+
+- `trigger` says what the run was calling the strategy for: `start`, `trade`, `quote`, `bar`,
+  `order-book`, `order-fill`, `order-terminated` or `day-end`.
+- `decisionId` is derived from the run ID, `activationId` and `sequence`. A restarted run keeps
+  its run ID and counts from one again; the activation keeps the two apart.
+- `data` is present for a market event: the provider, its sequence number (absent when the provider
+  sent none), and a SHA-256 of the exact observation the strategy was handed. The hash leaves out the
+  canonical trade conditions that storage may add later. If the stored copy of that observation hashes to
+  another value, what is stored now is not what the strategy saw. Meridian records the hash; it
+  does not yet compare it with stored data.
+
+The execution journal keeps it with the order, order reads return it as `strategyDecision`, the
+scoped paper intent claim keeps `decisionId` and `decisionDataSha256`, and the Orders inspector
+shows it. An order without one reads as unattributed. That covers operator tickets, orders
+retained before this record existed, and orders the strategy placed outside a call the run made
+(including while a run restored as paused is being resumed). Preview and submission refuse a
+ticket that supplies one. Like the decision price it is evidence only: it does not price, size,
+route or admit an order, and approval of a parked order does not compare it.
+
 #### Compare a run with a cost assumption
 
 In **Trading → Orders → Execution quality**, optionally filter by an exact, case-sensitive
@@ -183,22 +209,33 @@ The strategy warms up over the slow window, consumes one ordered observation per
 
 `GET /api/execution/strategy-parity?accountId=...&runId=...` compares an authorized run with its authorized retained parent. It requires matching strategy/version/parameters, bar input, data provenance, execution realism, initial capital, universe and full ended-run evidence. It compares normalized fill sequences and net P&L within one cent. Missing evidence is `not-comparable`; mismatches are `observed-differences`. Agreement grants no promotion or live authority. Actual paper fills may differ from a replay even when the decision implementation is shared.
 
+`fills` compares filled orders with the parent backtest when both used the same strategy and parameters:
+orders are paired by symbol and side, within a day, over the dates both runs cover. It reports matched
+and unmatched orders, fill delay, price effect and commission difference. A run that retained only a
+summary has no fills to compare and is reported as `unassessed`, never as agreement. The comparison does
+not change the parity verdict. A paper-to-live evaluation repeats differences as a warning to acknowledge.
+
 The same report carries a `cost` block when execution assumptions are retained for the parent
-run, or for the run itself when it has no parent with them. It sets the flat slippage the
-research assumed (`ExecutionRealismDescriptor.SlippageBasisPoints`) beside what the run's
+run, or for the run itself when it has no parent with them. It sets the slippage the
+research stated (`ExecutionRealismDescriptor.SlippageBasisPoints`) beside what the run's
 retained orders cost against their decision prices (`fromDecisionBasisPoints`, from the
 execution-quality report above filtered to the run). Slippage charged to those orders as
 separate cash is added when every one of them reports it (`explicitSlippageIncluded`), so a
 paper run cannot read as inside the assumption on fill prices alone; otherwise none is added
-and the check says so. A backtest applies its slippage to each
-fill off the bar price the strategy saw, so the decision price is the like-for-like baseline;
+and the check says so. Bar fills scale the stated slippage by each bar's range
+(`slippageVolatilityMultiplier`, 50 by default), so 5 bp stated is 10 bp on a bar with a 2% range.
+`benchmark` names what the observed cost is compared with, in this order: the parent backtest's own
+cost from its decision prices (`backtest-decision-cost`, from its fills or its retained cost
+report), the average slippage it charged (`effective-slippage`, `effectiveSlippageBasisPoints`), or
+the stated figure (`flat-slippage`), which the check says is understated when it was scaled. The
+decision price is the like-for-like baseline;
 the dispatch-quote figure leaves out the move from decision to dispatch and is shown as context
 only. Both sides are slippage in basis points of traded value and exclude commissions and
 fees. `status` is `within-assumption`, `above-assumption`, or `no-observed-cost` when no order
 of the run is measured from a decision price. The counts say how many filled orders the observed
 figure covers; a figure from one order of twenty is not a verdict on the run. A non-zero
 `assumedMarketImpactCoefficient` means the research also modelled size-dependent impact, which
-the flat figure leaves out. A `COST_ASSUMPTION` check states the same in words; if the journal
+a slippage figure leaves out. A `COST_ASSUMPTION` check states the same in words; if the journal
 cannot be read it is `unassessed` and the rest of the report is returned. It never
 changes the report's parity `status`, and nothing here alters an assumption, a limit, a
 promotion decision or an order.

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -13,11 +14,23 @@ public sealed record StrategyBuilderValidation(
     bool SecurityMasterAvailable = false,
     IReadOnlyList<StrategyBuilderInstrumentCard>? Instruments = null)
 {
+    /// <summary>
+    /// For a definition that uses groups or components, every series as the engine evaluates it,
+    /// so an author can inspect what the shorthand stands for. Null otherwise.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ExpandedSeries>? ExpandedSeries { get; init; }
+
+    private static IReadOnlyList<ExpandedSeries>? Expansion(StrategyDefinition definition) =>
+        definition.Groups is { Count: > 0 } || definition.Components is { Count: > 0 }
+            ? StrategyDefinitionValidator.ExpandedSeries(definition) is { Count: > 0 } series ? series : null
+            : null;
+
     /// <summary>Validates <paramref name="definition"/> on its own, without consulting the Security Master.</summary>
     public static StrategyBuilderValidation Of(StrategyDefinition definition)
     {
         var diagnostics = StrategyDefinitionValidator.Validate(definition);
-        return new StrategyBuilderValidation(StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics);
+        return new StrategyBuilderValidation(StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics) { ExpandedSeries = Expansion(definition) };
     }
 
     /// <summary>
@@ -34,7 +47,10 @@ public sealed record StrategyBuilderValidation(
             .. reference.Diagnostics
         ];
         return new StrategyBuilderValidation(
-            StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics, reference.SecurityMasterAvailable, reference.Instruments);
+            StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics, reference.SecurityMasterAvailable, reference.Instruments)
+        {
+            ExpandedSeries = Expansion(definition)
+        };
     }
 }
 
@@ -146,7 +162,24 @@ public sealed record StrategyBuilderBacktestRequest(
     bool IncludeDailySeries = false,
     string? RegimeSeries = null,
     IReadOnlyList<string>? BarSources = null,
-    string? WorkingSetId = null);
+    string? WorkingSetId = null)
+{
+    /// <summary>
+    /// Optional first day of history replayed to the rules before <see cref="From"/> so rolling
+    /// series are formed when the window opens; nothing trades before <see cref="From"/>. Set by
+    /// walk-forward studies (backtesting-010). Null starts the rules cold.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? WarmupFrom { get; init; }
+
+    /// <summary>
+    /// When given, only stored data received at or before this instant is read. Pass the
+    /// <see cref="StrategyBuilderBacktestResponse.DataReceivedThroughUtc"/> of an earlier run to repeat
+    /// it on the same bars after some were downloaded again. Null reads everything stored.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? DataReceivedThroughUtc { get; init; }
+}
 
 /// <summary>Headline results of a backtest.</summary>
 public sealed record StrategyBuilderBacktestSummary(
@@ -241,6 +274,19 @@ public sealed record StrategyBuilderBacktestResponse(
     IReadOnlyList<StrategyBuilderEconomicInputEvidence>? EconomicInputs = null)
 {
     internal IReadOnlyList<StrategyBuilderSecurityTermInput>? SecurityTermInputs { get; init; }
+
+    /// <summary>
+    /// The engine's warnings and cautions about this run that could flatter its result (heavy
+    /// volume participation, positions held after their data ended, discarded warm-up orders, and
+    /// similar). Null when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<BiasDisclosureItem>? BiasWarnings { get; init; }
+
+    /// <summary>The run read stored data received up to this instant. Null when the run did not happen.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? DataReceivedThroughUtc { get; init; }
+
     // The replay can see more bars than the journal has sessions. Never infer this from warning text.
     internal bool RepeatedSessions { get; init; }
 }

@@ -474,7 +474,19 @@ public sealed class DirectLendingEndpointsTests
 
         var operations = await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>("/api/loans/operations");
         operations.Should().NotBeNull();
-        operations!.CollateralCoverage.Should().ContainSingle(row => row.LoanId == loanId && row.CollateralValue == 700_000m);
+        var coverage = operations!.CollateralCoverage.Should().ContainSingle(row => row.LoanId == loanId).Subject;
+        coverage.CollateralValue.Should().Be(700_000m);
+
+        // JPY 100,000,000 is worth well under a million dollars. Counted at face it would lift coverage
+        // of this USD loan more than a hundredfold.
+        (await client.PostAsJsonAsync($"/api/loans/{loanId}/collateral",
+            new AddCollateralRequest(CollateralType.RealEstate, "Tokyo property", 100_000_000m, CurrencyCode.JPY, new DateOnly(2026, 5, 6))))
+            .EnsureSuccessStatusCode();
+        var mixed = (await client.GetFromJsonAsync<DirectLendingOperationsReadModelDto>("/api/loans/operations"))!
+            .CollateralCoverage.Single(row => row.LoanId == loanId);
+        mixed.CollateralValue.Should().Be(700_000m);
+        mixed.CoverageRatio.Should().Be(coverage.CoverageRatio);
+        mixed.Detail.Should().Contain("JPY 100,000,000.00").And.Contain("not counted");
         operations.CovenantStatusPosture.Should().ContainSingle(row => row.LoanId == loanId && row.PikEnabled);
     }
 

@@ -250,7 +250,11 @@ public static class SecurityCashFlowReceiptDiffCalculator
         // through the owning reader before denominating a leg schedule in the instrument currency.
         if (projection.TermsUsed?.HasLegs == true || projection.LegSchedules is { Count: > 0 })
         {
-            var legs = StructuredCashFlowTermsResolver.Resolve(security).Legs;
+            IReadOnlyList<StructuredCashFlowLeg>? legs;
+            try
+            { legs = StructuredCashFlowTermsResolver.Resolve(security).Legs; }
+            catch (SecurityScheduleValidationException exception)
+            { return $"The {side} retained schedule is invalid. {exception.Message}"; }
             if (legs is not { Count: 1 } || (!string.IsNullOrWhiteSpace(legs[0].Currency) && !Same(legs[0].Currency, security.Currency)))
                 return $"The {side} leg currency cannot be established as the instrument currency.";
         }

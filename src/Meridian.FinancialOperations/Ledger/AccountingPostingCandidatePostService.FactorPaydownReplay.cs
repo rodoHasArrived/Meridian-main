@@ -49,7 +49,10 @@ public sealed partial class AccountingPostingCandidatePostService
             // PostgreSQL stores lower precision; restore the original command shape only after
             // proving the durable values, so its immutable full fingerprint can be checked again.
             return new LedgerEntry(line.EntryId, line.JournalEntryId, originalAt, line.Account, debit, credit,
-                line.Description, line.Dimensions, line.Currency);
+                line.Description, line.Dimensions, line.Currency)
+            {
+                ChartAccount = line.ChartAccount
+            };
         }).ToArray();
         // The exact journal/receipt/evidence checks above prove the retained posting. Its
         // append-only eligibility receipt was stamped after the original atomic command was

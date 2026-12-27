@@ -62,6 +62,9 @@ MANUAL_FILES = {
 }
 
 
+CHECKOUT_REF = "refs/remotes/origin/generated-repair-checkout"
+
+
 class RepairError(ValueError):
     """A closed trust boundary or a reviewable repair failure."""
 
@@ -400,7 +403,24 @@ def stale_result(pr: dict, request: dict, repository: str, default_branch: str) 
                             attempt=request["attempt"] + 1)}
 
 
+def complete_history(root: Path) -> None:
+    """Turn the workflows' one-commit checkout into full history before any history is read.
+
+    Merge bases and recreated merges are wrong or missing in a shallow repository, so every
+    path that reads revisions comes through here first. A failed fetch raises. The result is
+    kept under a ref: a later fetch only offers the server commits that a ref reaches, and
+    without one it would download the whole history a second time.
+    """
+    if git(root, "rev-parse", "--is-shallow-repository").strip() == b"false":
+        return
+    head = git(root, "rev-parse", "HEAD").decode().strip()
+    git(root, "fetch", "--no-tags", "--unshallow", "origin", f"+{head}:{CHECKOUT_REF}")
+    if git(root, "rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise RepairError("Repository history is still incomplete after fetching it")
+
+
 def fetch_pr(root: Path, number: int, head: str, base: str) -> None:
+    complete_history(root)
     git(root, "fetch", "--no-tags", "origin", f"refs/pull/{number}/head", base)
     git(root, "cat-file", "-e", f"{head}^{{commit}}")
     git(root, "cat-file", "-e", f"{base}^{{commit}}")
@@ -446,6 +466,7 @@ def inspect(root: Path, api: GitHub, run_id: int, run_attempt: int, default_bran
     verify_source_run(run, run_id, run_attempt, api.repository, default_branch)
     metadata = parse_run_metadata(run["display_title"])
     execution = metadata["workflow_execution_sha"]
+    complete_history(root)
     git(root, "fetch", "--no-tags", "origin", execution)
     if git(root, "show", f"{execution}:{WORKFLOW}") != (root / WORKFLOW).read_bytes():
         raise RepairError("Source workflow differs from the trusted publisher revision")

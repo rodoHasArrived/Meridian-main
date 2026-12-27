@@ -223,6 +223,46 @@ only to StructuredCredit. Profile metadata, including nested fields, cannot cont
 profile's canonical class. Custom profile documents still require explicit typed-term integration to
 produce contractual schedules; a readiness row alone does not supply that integration.
 
+## Structured-credit conventions and strips
+
+A StructuredCredit cash flow or accrual is calculated only from stated terms. Issue date, payment
+frequency and day count are stored from terms version 7. When one is absent, projection and accrual refuse
+with `StructuredCreditConventionsMissing` and name it. Nothing falls back to annual periods or actual/365.
+Record the missing value through the governed field edit, with evidence. The quality scan lists the affected
+active records as `SC001` and names each missing term; it never fills one in.
+
+An interest-only strip projects the coupon on the pool's outstanding notional and no principal. A
+principal-only strip projects the principal and no interest in any scenario. `structuredCreditKind` decides;
+without it, an `IO` or `PO` tranche label does. The projection carries `StripKind`, and a retained receipt
+replays the leg it captured. Projection is refused with `StructuredCreditStripUnsupported` for an inverse
+interest-only strip, a strip whose leg is not stated, an interest-only strip without a positive coupon, and
+a principal-only strip that states one (`SC002` in the quality scan).
+
+Strip projections are analytical. Accruals, accounting events (`SM_STRUCTURED_CREDIT_STRIP_UNSUPPORTED`)
+and ledger posting stay refused until the accounting owner decides how a strip's income is recognized.
+
+A flat StructuredCredit create naming a term the class does not store is refused instead of dropping it.
+Retained calculation receipts replay as they were computed. The arithmetic for a record with complete
+conventions is unchanged, so the model version is too.
+
+## Ledger accounts are read by SecurityId
+
+NAV attribution, report packs and the fund trial balance read a SecurityId-keyed ledger account by that
+identity. A renamed or reused ticker cannot change its classification, two securities that shared a ticker
+keep separate rows and evidence, and an identity that cannot be read is reported missing instead of being
+replaced by the ticker's current holder. Accounts posted before SecurityId keys still resolve by ticker.
+
+The passport reads the open conflicts already recorded for its security, for either claimant of a shared
+identifier. It does not rerun detection; the conflict list, exception sync and imports do.
+
+## Corporate actions are read in their effective state
+
+`GetEffectiveCorporateActionsAsync` applies amendments and cancellations and is the read for every
+calculation. `CorporateActionRawReadRatchetTests` lists the few callers that need the recorded history. A
+dividend accrued before its action was amended or cancelled is not settled at the old amount: settlement
+skips it and reports that a correction is needed. Whether to reverse the accrual or post the difference is
+the accounting owner's decision; neither is posted automatically.
+
 ## Structured-note valuation accounting
 
 StructuredNote uses fair value through profit or loss, as decided on 2026-11-11. Its catalog

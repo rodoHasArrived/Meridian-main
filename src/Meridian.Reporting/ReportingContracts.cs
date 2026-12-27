@@ -57,13 +57,6 @@ public enum ReportingTemplateFamily
     CustomReport
 }
 
-public enum ReportingApprovalAction
-{
-    SubmitForReview,
-    Approve,
-    Release
-}
-
 public sealed record ReportingTemplateMetadata(
     string TemplateId,
     ReportingTemplateFamily Family,
@@ -210,6 +203,9 @@ public sealed record ReportingJobContract(
     /// <summary>Server-resolved durable operation identity; never supplied by the generic reporting HTTP contract.</summary>
     public string? DurableOperationId { get; init; }
     public string? OperationRequestHash { get; init; }
+
+    /// <summary>Why <see cref="DatasetRows"/> is partial, or null; retained as a warning on every rendered grid.</summary>
+    public string? DatasetWarning { get; init; }
 }
 
 public sealed record ReportingRunAuditEntry(
@@ -664,10 +660,3 @@ public sealed class ReportingRunConcurrencyException : InvalidOperationException
             actualRevision: null,
             $"Reporting run '{tenantId}/{runId}' no longer exists at expected revision '{expectedRevision}'. Reload and retry.");
 }
-
-public sealed record ReportingApprovalDecision(
-    ReportingApprovalAction Action,
-    string Actor,
-    string Role,
-    string Notes,
-    DateTimeOffset DecidedAtUtc);

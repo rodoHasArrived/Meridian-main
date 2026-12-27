@@ -91,11 +91,88 @@ public sealed class GeneralLedgerSymbolPnlTests
         first.SnapshotSha256.Should().NotBe(changed.SnapshotSha256);
     }
 
-    internal static (LedgerBookRecord Book, LedgerReportingSnapshot Snapshot, GeneralLedgerUnrealizedInputs Marks) CreateGoldenCase()
+    [Fact]
+    public void EachSymbolKeepsItsOwnLotsDisposalsAndMarkWhenOneExportHoldsMany()
     {
-        var (baseBook, baseSnapshot) = GeneralLedgerExportTestData.Create();
+        var (book, snapshot, marks) = CreateBook(3);
+        // Lots can spell a symbol differently from the journal line; case is ignored.
+        snapshot = snapshot with
+        {
+            OpenPositions = snapshot.OpenPositions! with
+            {
+                Lots = [.. snapshot.OpenPositions.Lots.Select(lot => lot with { Account = lot.Account with { Symbol = lot.Account.Symbol!.ToLowerInvariant() } })]
+            }
+        };
+
+        var rows = GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, marks);
+
+        rows.Select(row => row.Symbol).Should().Equal("SYM0", "SYM1", "SYM2");
+        rows.Should().OnlyContain(row => row.RealizedAvailability == "AvailableForRetainedDisposals" && row.UnrealizedAvailability == "Available");
+        rows.Select(row => decimal.Parse(row.BookRealizedGainLoss!)).Should().OnlyContain(gain => gain == 50m);
+        rows.SelectMany(row => row.DisposalJournalIds).Should().Equal(snapshot.Journals.Select(record => record.Entry.JournalEntryId));
+        // 7.5 units left on a basis of 900, marked at 121, 122 and 123.
+        rows.Select(row => decimal.Parse(row.UnrealizedGainLoss!)).Should().Equal(7.5m, 15m, 22.5m);
+    }
+
+    [Fact]
+    public void OneSymbolHeldInSeveralAccountsKeepsEachAccountSeparate()
+    {
+        var (book, snapshot, marks) = CreateBook(3, index => ("SAME", new[] { null, "acct-a", "acct-b" }[index]));
+
+        var rows = GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, marks);
+
+        rows.Select(row => (row.Symbol, row.FinancialAccountId)).Should().Equal(("SAME", null), ("SAME", "ACCT-A"), ("SAME", "ACCT-B"));
+        rows.Select(row => decimal.Parse(row.UnrealizedGainLoss!)).Should().Equal(7.5m, 15m, 22.5m);
+        rows.Select(row => row.DisposalJournalIds.Single()).Should().Equal(snapshot.TaxLotDisposalHistory.Select(item => item.JournalEntryId));
+    }
+
+    [Fact]
+    public void OneInvalidApprovalWithholdsUnrealizedForEverySymbol()
+    {
+        var (book, snapshot, marks) = CreateBook(3);
+        var close = marks.ClosePrices;
+        // The digest covers every line, so a changed price for one symbol leaves none approved.
+        var tampered = marks with
+        {
+            ClosePrices = close with { Approval = close.Approval! with { SnapshotSha256 = new string('0', 64) } }
+        };
+
+        var rows = GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, tampered);
+
+        rows.Should().HaveCount(3).And.OnlyContain(row => row.UnrealizedAvailability == "Unavailable" && row.UnrealizedGainLoss == null
+            && row.UnrealizedReason.Contains("independent approval evidence is invalid"));
+        // The next export with a valid approval is checked again, not answered from this one.
+        GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, marks).Should().OnlyContain(row => row.UnrealizedAvailability == "Available");
+    }
+
+    [Fact]
+    public void RepeatedSecurityIdentityIsStillRefused()
+    {
+        var (book, snapshot, marks) = CreateBook(2);
+        var act = () => GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, marks with { Securities = [.. marks.Securities, marks.Securities[0]] });
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void AllocationPerSymbolDoesNotGrowWithTheNumberOfSymbols()
+    {
+        static long PerSymbol(int symbols)
+        {
+            var (book, snapshot, marks) = CreateBook(symbols);
+            GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, marks);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, marks);
+            return (GC.GetAllocatedBytesForCurrentThread() - before) / symbols;
+        }
+
+        // Checking the price approval once per symbol made this grow about eightfold.
+        PerSymbol(160).Should().BeLessThan(PerSymbol(20) * 2);
+    }
+
+    private static LedgerTaxLotRecord UsdLot()
+    {
         var lot = CanonicalOpenLotConsumerTests.DurableLot(1);
-        lot = lot with
+        return lot with
         {
             Acquisition = lot.Acquisition! with
             {
@@ -104,6 +181,38 @@ public sealed class GeneralLedgerSymbolPnlTests
                 TransactionCostBasis = lot.Acquisition.FunctionalCostBasis
             }
         };
+    }
+
+    /// <summary>The golden case repeated for several symbols, marked at 121, 122 and so on.</summary>
+    private static (LedgerBookRecord Book, LedgerReportingSnapshot Snapshot, GeneralLedgerUnrealizedInputs Marks) CreateBook(int symbols,
+        Func<int, (string Symbol, string? Account)>? account = null)
+    {
+        var (book, snapshot, _) = CreateGoldenCase();
+        var lots = new List<LedgerTaxLotRecord>();
+        var journals = new List<LedgerJournalEntryRecord>();
+        var disposals = new List<LedgerTaxLotDisposalHistoryRecord>();
+        var marks = new List<GeneralLedgerUnrealizedInputs>();
+        for (var index = 0; index < symbols; index++)
+        {
+            var (symbol, financialAccount) = account?.Invoke(index) ?? ($"SYM{index}", null);
+            var lot = UsdLot();
+            lot = lot with { SecurityId = Guid.NewGuid(), Account = lot.Account with { Symbol = symbol, FinancialAccountId = financialAccount } };
+            var journal = CanonicalOpenLotConsumerTests.DisposalJournal(lot);
+            journals.Add(snapshot.Journals[0] with { Entry = journal, GlobalSequence = index + 2 });
+            disposals.Add(CanonicalOpenLotConsumerTests.History(lot, journal, lot.ToOpenLot()));
+            lots.Add(lot with { OpenQuantity = 7.5m });
+            marks.Add(CreateApprovedMarks(book, lot, snapshot.Period!.EndDate, 121m + index));
+        }
+        var close = marks[0].ClosePrices.Snapshot with { Lines = [.. marks.SelectMany(mark => mark.ClosePrices.Snapshot.Lines)] };
+        var approval = marks[0].ClosePrices.Approval! with { SnapshotSha256 = SecurityClosePriceEvidence.Digest(close) };
+        return (book, new(journals, disposals, snapshot.Period) { OpenPositions = new(snapshot.Period!.EndDate, lots, []) },
+            new(new(close, approval), [.. marks.SelectMany(mark => mark.Securities)]));
+    }
+
+    internal static (LedgerBookRecord Book, LedgerReportingSnapshot Snapshot, GeneralLedgerUnrealizedInputs Marks) CreateGoldenCase()
+    {
+        var (baseBook, baseSnapshot) = GeneralLedgerExportTestData.Create();
+        var lot = UsdLot();
         var book = baseBook with { LedgerBookId = lot.LedgerBookId };
         var period = baseSnapshot.Period! with
         {

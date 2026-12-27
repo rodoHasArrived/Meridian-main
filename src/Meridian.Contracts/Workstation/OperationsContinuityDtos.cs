@@ -1092,6 +1092,10 @@ public sealed record OperationsContinuityWorkflowDto(
     /// </summary>
     OperationsApproverSeparationDto? ApproverSeparation = null)
 {
+    /// <summary>Account and period selection verified for the current operator on detail reads.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperationsCloseSubjectDto? CloseSubject { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OperationsWorkflowPurposeDto Purpose { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -1559,3 +1563,8 @@ public interface IPrivateCapitalCloseCockpitService
         string? tenantId = null,
         string? companyId = null);
 }
+
+/// <summary>The verified close subject and distinct ledger and report states for a selected workflow.</summary>
+public sealed record OperationsCloseSubjectDto(CloseReadinessScopeDto Scope, string AccountName, string BookName,
+    string PeriodLabel, DateOnly AsOfDate, LedgerPeriodStatusDto LedgerStatus, AccountingCertificationStateDto? Certification,
+    Guid CanonicalPeriodId);

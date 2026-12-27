@@ -1,9 +1,11 @@
 namespace Meridian.Contracts.Workstation;
 
 /// <summary>Latest active-account evidence, independent of any published report period.</summary>
+/// <param name="Notes">Which accounts the totals leave out, and why. Empty when they add every account.</param>
 public sealed record TreasuryEvidenceDto(
     string FundProfileId,
-    IReadOnlyList<TreasuryCurrencyEvidenceDto> Currencies);
+    IReadOnlyList<TreasuryCurrencyEvidenceDto> Currencies,
+    IReadOnlyList<string>? Notes = null);
 
 /// <summary>Amounts are invariant decimal text to preserve source precision in browser clients.</summary>
 public sealed record TreasuryCurrencyEvidenceDto(
@@ -19,6 +21,7 @@ public sealed record TreasuryCurrencyEvidenceDto(
     IReadOnlyList<TreasuryAccountEvidenceDto> Accounts);
 
 /// <summary>One latest observation or an explicit absence. No external identifiers or bank details.</summary>
+/// <param name="LeftOutReason">Why the currency totals do not add this account, or null when they do.</param>
 public sealed record TreasuryAccountEvidenceDto(
     string AccountCode,
     string Structure,
@@ -27,4 +30,5 @@ public sealed record TreasuryAccountEvidenceDto(
     DateOnly? AsOfDate,
     Guid? SnapshotId,
     DateTimeOffset? RecordedAt,
-    string? Source);
+    string? Source,
+    string? LeftOutReason = null);

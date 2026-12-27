@@ -9,10 +9,10 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class LifecycleControlViewModel : BindableBase
 {
-    private static readonly Brush InfoBrush = CreateBrush(0x2F, 0x6F, 0x8F);
-    private static readonly Brush SuccessBrush = CreateBrush(0x16, 0x88, 0x5F);
-    private static readonly Brush WarningBrush = CreateBrush(0xC2, 0x75, 0x20);
-    private static readonly Brush ErrorBrush = CreateBrush(0xBA, 0x3F, 0x55);
+    private static readonly Brush InfoBrush = BrushRegistry.Info;
+    private static readonly Brush SuccessBrush = BrushRegistry.Success;
+    private static readonly Brush WarningBrush = BrushRegistry.Warning;
+    private static readonly Brush ErrorBrush = BrushRegistry.Error;
     private readonly ILifecycleControlClient _client;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private RuntimeLifecycleSnapshotDto? _snapshot;
@@ -366,13 +366,6 @@ public sealed class LifecycleControlViewModel : BindableBase
             : value.Length > 12
                 ? $"{value[..12]}…"
                 : value;
-
-    private static Brush CreateBrush(byte red, byte green, byte blue)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
-        brush.Freeze();
-        return brush;
-    }
 }
 
 public sealed record LifecycleCheckRowViewModel(

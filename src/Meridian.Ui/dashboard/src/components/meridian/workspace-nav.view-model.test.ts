@@ -110,6 +110,7 @@ describe("workspace nav view model", () => {
       "/portfolio/family-office",
       "/portfolio/holdings-migration",
       "/portfolio/account-activity",
+      "/portfolio/tax-lots",
       "/portfolio/loan-book",
       "/portfolio/obligations",
       "/portfolio/nav"
@@ -151,6 +152,7 @@ describe("workspace nav view model", () => {
       "/accounting/ledger",
       "/accounting/factor-paydown",
       "/accounting/consolidation",
+      "/accounting/fund-fees",
       "/accounting/fixed-assets",
       "/accounting/journal-entries",
       "/accounting/capital-accounts",
@@ -161,6 +163,7 @@ describe("workspace nav view model", () => {
       "/accounting/reconciliation/external-gl",
       "/accounting/reconciliation/trial-balance-file",
       "/accounting/exceptions",
+      "/accounting/price-changes",
       "/accounting/approvals",
       "/accounting/entity-setup",
       "/accounting/configure"
@@ -170,9 +173,9 @@ describe("workspace nav view model", () => {
       group.items.map((item) => item.label)
     ])).toEqual([
       ["Close", ["Close cockpit", "Close", "Close calendar"]],
-      ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Fixed assets", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
+      ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Fund fees", "Fixed assets", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
       ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file"]],
-      ["Review", ["Exceptions", "Approvals"]],
+      ["Review", ["Exceptions", "Price changes", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);
     expect(accounting?.subItems[0]).toMatchObject({
@@ -334,6 +337,7 @@ describe("workspace nav view model", () => {
 
     expect(strategy?.subItems.map((item) => item.route)).toEqual([
       "/strategy",
+      "/strategy/workspaces",
       "/strategy/designer",
       "/strategy/builder",
       "/strategy/covered-call",

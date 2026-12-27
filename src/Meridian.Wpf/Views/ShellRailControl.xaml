@@ -177,7 +177,8 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button Width="94"
+                                <!-- 195 pixels are available: two tiles and their 4-pixel margins must fit. -->
+                                <Button Width="93"
                                         MinHeight="68"
                                         Command="{Binding DataContext.NavigateToPageCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                         CommandParameter="{Binding HomePageTag}"
@@ -300,18 +301,21 @@
 
                     <Rectangle Style="{StaticResource HorizontalDividerStyle}" Margin="16,10,16,10" />
 
-                    <DockPanel Margin="16,0,16,6" LastChildFill="False">
+                    <StackPanel Margin="16,0,16,6">
                         <TextBlock Text="Recent"
                                    Style="{StaticResource SidebarShellSectionLabelStyle}" />
-                        <Border DockPanel.Dock="Right"
+                        <!-- Below the label: beside it, the summary is wider than the rail. -->
+                        <Border Margin="0,4,0,0"
+                                HorizontalAlignment="Left"
                                 Style="{StaticResource NeutralBadgeStyle}">
                             <TextBlock x:Name="RecentPagesSummaryText"
                                        Text="{Binding RecentPagesSummaryText}"
+                                       TextWrapping="Wrap"
                                        FontSize="11"
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                        AutomationProperties.AutomationId="RecentPagesSummaryText" />
                         </Border>
-                    </DockPanel>
+                    </StackPanel>
                     <ItemsControl ItemsSource="{Binding RecentPages}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -353,15 +357,16 @@
                                     Command="{Binding ShowCommandPaletteCommand}"
                                     AutomationProperties.AutomationId="RecentPagesEmptyActionButton"
                                     AutomationProperties.Name="Open Command Palette From Recent Empty State">
-                                <StackPanel Orientation="Horizontal">
+                                <DockPanel>
                                     <TextBlock Text="{StaticResource IconSearch}"
                                                FontFamily="{StaticResource SymbolThemeFontFamily}"
                                                FontSize="12"
                                                VerticalAlignment="Center" />
                                     <TextBlock Text="Open Command Palette"
+                                               TextWrapping="Wrap"
                                                Margin="8,0,0,0"
                                                VerticalAlignment="Center" />
-                                </StackPanel>
+                                </DockPanel>
                             </Button>
                         </StackPanel>
                     </Border>

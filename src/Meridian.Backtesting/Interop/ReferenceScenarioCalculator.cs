@@ -182,6 +182,20 @@ public static class ReferenceScenarioCalculator
 
     private static string? CheckLiquidity(EngineScenario scenario, string fillConvention, string? liquidity, decimal? participationRate)
     {
+        // The native engine fills nothing on a bar that traded nothing, even uncapped
+        // (backtesting-009); the unlimited reference would fill it in full, so it is not characterised.
+        if (liquidity is null || liquidity == BarLiquidityConventions.Unlimited)
+        {
+            for (var index = 0; index < scenario.Bars.Count; index++)
+            {
+                if (scenario.Bars[index].Volume <= 0)
+                {
+                    return $"Bar {index} has no traded volume. Meridian's native engine fills nothing on such a bar, "
+                        + $"so the {BarLiquidityConventions.Unlimited} convention is not characterised for it.";
+                }
+            }
+        }
+
         if (liquidity is null)
             return participationRate is null ? null : "A participation rate needs the participation-cap liquidity convention.";
         if (!BarLiquidityConventions.IsKnown(liquidity))

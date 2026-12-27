@@ -127,8 +127,8 @@ public sealed class BacktestStudioRunOrchestratorTests
         var engine = new StubBacktestStudioEngine();
         await using var orchestrator = new BacktestStudioRunOrchestrator(
             store, [engine], NullLogger<BacktestStudioRunOrchestrator>.Instance);
-        // Keep the v2 preimage's original financing assumption explicit as defaults evolve.
-        var nativeRequest = BuildRequest() with { AnnualShortRebateRate = 0.02 };
+        // Keep the v2 preimage's original financing and volume-cap assumptions explicit as defaults evolve.
+        var nativeRequest = BuildRequest() with { AnnualShortRebateRate = 0.02, MaxParticipationRate = 0m };
         if (explicitActions)
         {
             nativeRequest = nativeRequest with

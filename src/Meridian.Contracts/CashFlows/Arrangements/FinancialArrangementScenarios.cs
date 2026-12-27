@@ -353,15 +353,16 @@ public static partial class FinancialArrangementScenarios
                 if (status == ArrangementFixingStatus.Observed && FinancialArrangementBuilder.ToFraction(fixing!.Rate, unit) is { } reference)
                 {
                     // Same order as the engine: reference bounds, then the spread in force, then all-in bounds.
-                    var boundedReference = ContractualCashFlowEngine.BoundReference(stream, reference);
+                    var boundedReference = ContractualCashFlowEngine.BoundReference(stream, reference, reset);
                     if (boundedReference > reference)
                         bound = "ReferenceFloor";
                     else if (boundedReference < reference)
                         bound = "ReferenceCap";
                     allIn = boundedReference + ContractualCashFlowEngine.SpreadBpsOn(stream, reset) / 10000m;
-                    if (stream.Floor is { } f && allIn < f)
+                    var inForce = ContractualCashFlowEngine.BoundsOn(stream, reset);
+                    if (inForce.Floor is { } f && allIn < f)
                     { allIn = f; bound = "AllInFloor"; }
-                    if (stream.Cap is { } c && allIn > c)
+                    if (inForce.Cap is { } c && allIn > c)
                     { allIn = c; bound = "AllInCap"; }
                 }
                 requirements.Add(new(period.PeriodId, period.AccrualStart, period.AccrualEnd, period.PaymentDate, reset, status,

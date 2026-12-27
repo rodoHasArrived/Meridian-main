@@ -13,6 +13,12 @@ public static class OfxDocumentParser
     /// <summary>Pseudo-column carrying the aggregate name (STMTTRN, INVBUY, POSSTOCK, ...).</summary>
     public const string AggregateColumn = "AGGREGATE";
 
+    /// <summary>
+    /// The account of the containing statement. Added only when the caller names additional entries, because
+    /// a transfer also names the other account, which leaves <c>ACCTID</c> empty as contradictory evidence.
+    /// </summary>
+    public const string StatementAccountColumn = "STATEMENTACCTID";
+
     private static readonly HashSet<string> WrapperAggregates = new(StringComparer.OrdinalIgnoreCase)
     {
         "STMTTRN",
@@ -75,7 +81,8 @@ public static class OfxDocumentParser
         int maxEntries,
         int maxDepth,
         int maxNodes,
-        out OfxParseBound bound)
+        out OfxParseBound bound,
+        IReadOnlySet<string>? additionalEntries = null)
     {
         bound = OfxParseBound.None;
         var nodes = 0;
@@ -199,7 +206,7 @@ public static class OfxDocumentParser
                 // both the byte cap and the node budget and still built every node object, and then every
                 // flattened dictionary, before the record bound could fire. IsEntryNode only needs the
                 // name and the parent, both of which are known here.
-                if (IsEntryNode(aggregate) && ++entryCount > maxEntries)
+                if (IsEntryNode(aggregate, additionalEntries) && ++entryCount > maxEntries)
                 {
                     bound = OfxParseBound.TooManyEntries;
                     break;
@@ -211,7 +218,7 @@ public static class OfxDocumentParser
         }
 
         var entries = new List<IReadOnlyDictionary<string, string>>();
-        if (bound == OfxParseBound.None && !CollectEntries(root, null, entries, maxEntries))
+        if (bound == OfxParseBound.None && !CollectEntries(root, null, entries, maxEntries, additionalEntries))
         {
             bound = OfxParseBound.TooManyEntries;
         }
@@ -221,9 +228,9 @@ public static class OfxDocumentParser
         return new OfxDocument(accountId, entries) { StatementCount = statementCount };
     }
 
-    private static bool IsEntryNode(OfxNode node)
+    private static bool IsEntryNode(OfxNode node, IReadOnlySet<string>? additionalEntries)
     {
-        if (WrapperAggregates.Contains(node.Name))
+        if (WrapperAggregates.Contains(node.Name) || additionalEntries?.Contains(node.Name) == true)
         {
             return true;
         }
@@ -239,18 +246,19 @@ public static class OfxDocumentParser
         OfxNode node,
         string? accountId,
         List<IReadOnlyDictionary<string, string>> entries,
-        int maxEntries)
+        int maxEntries,
+        IReadOnlySet<string>? additionalEntries)
     {
         if (node.Name is "STMTRS" or "CCSTMTRS" or "INVSTMTRS")
             accountId = StatementAccount(node);
 
-        if (IsEntryNode(node))
+        if (IsEntryNode(node, additionalEntries))
         {
             var entry = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 [AggregateColumn] = node.Name.ToUpperInvariant()
             };
-            FlattenLeaves(node, entry);
+            FlattenLeaves(node, entry, additionalEntries);
             // A row may repeat its containing header, but cannot replace missing/ambiguous
             // header authority or authorize itself under a contradictory account.
             if (entry.TryGetValue("ACCTID", out var rowAccount)
@@ -273,6 +281,8 @@ public static class OfxDocumentParser
                 }
             }
             NormalizeEntry(entry, accountId);
+            if (additionalEntries is not null)
+                entry[StatementAccountColumn] = accountId ?? string.Empty;
             entries.Add(entry);
             if (entries.Count > maxEntries)
             {
@@ -285,7 +295,7 @@ public static class OfxDocumentParser
         // every entry instead of silently merging them.
         foreach (var child in node.Children)
         {
-            if (!CollectEntries(child, accountId, entries, maxEntries))
+            if (!CollectEntries(child, accountId, entries, maxEntries, additionalEntries))
             {
                 return false;
             }
@@ -294,7 +304,7 @@ public static class OfxDocumentParser
         return true;
     }
 
-    private static void FlattenLeaves(OfxNode node, IDictionary<string, string> entry)
+    private static void FlattenLeaves(OfxNode node, IDictionary<string, string> entry, IReadOnlySet<string>? additionalEntries)
     {
         foreach (var (tag, value) in node.Leaves)
         {
@@ -304,9 +314,9 @@ public static class OfxDocumentParser
         foreach (var child in node.Children)
         {
             // Children that are entries in their own right keep their tags to themselves.
-            if (!IsEntryNode(child))
+            if (!IsEntryNode(child, additionalEntries))
             {
-                FlattenLeaves(child, entry);
+                FlattenLeaves(child, entry, additionalEntries);
             }
         }
     }

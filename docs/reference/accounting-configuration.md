@@ -3,7 +3,7 @@
 **Owner:** Accounting / Fund Operations
 **Scope:** Local workstation API, configuration DTOs, rule dry-run behavior, manual journal lifecycle actions, and audit evidence
 **Status:** Shared browser/WPF accounting configuration and lifecycle foundation
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-22
 
 ---
 
@@ -79,6 +79,7 @@ Routes follow the existing local API shape:
 | `GET` | `/api/ledger/accounting-configuration/revisions` | Lists retained activated configuration revisions for the scope, oldest activation first, without their content. Ledger read permission only. |
 | `GET` | `/api/ledger/accounting-configuration/revisions/{configurationVersion}` | Returns the retained chart, templates, posting rules, rule test cases and per-rule definition digests that were active under that configuration version; `404` when no revision was retained, `409` when the retained content no longer matches its digest. |
 | `POST` | `/api/ledger/accounting-configuration/impact` | Read-only rule-change impact assessment: evaluates the saved rule test cases (and any supplied synthetic events) under a retained revision (default: the latest) and under the current workspace, and reports rule-definition changes, chart-account changes and, per scenario, whether the journal is unchanged, changed, newly blocked, newly postable or blocked in both. Posts, activates, audits and retains nothing. |
+| `GET` | `/api/ledger/periods/{periodId}/journal-entries/{journalEntryId}/posting-rule` | Returns the posting rule behind one posted journal from its recorded evidence and retained activated configurations, with its standing at posting and whether the rule has changed since. Ledger read permission only. See [The rule behind a journal](#the-rule-behind-a-journal). |
 | `GET` | `/api/ledger/accounting-policies` | Lists accounting policies (basis, version, effective window, scope, rule pack) visible to a required `fundProfileId`: global policies and that fund's policies only. Optional `accountingBasis`. Ledger read permission only; creates nothing. |
 | `GET` | `/api/ledger/accounting-policies/comparison` | Read-only comparison of two retained policy versions visible to a required `fundProfileId`: `baselinePolicyId`, `baselineVersion`, `candidateVersion`, optional `candidatePolicyId` (defaults to the baseline id), `accountingBasis`, `candidateAccountingBasis` and comma-separated `sourceEventTypes`. Returns policy and rule changes, governance relaxations, per-source-event routing under each version (including automatic-posting authority) and coded findings. A version scoped to another fund returns 404. Activates nothing and never re-evaluates posted journals. See [policy and rule selection](../architecture/event-accounting-architecture.md#accounting-policy-and-rule-selection). |
 | `GET` | `/api/ledger/accounting-policies/resolution` | Read-only decision trace for the policy, and optionally the rule-pack rule, that posting would select for `fundProfileId`, `accountingBasis`, `effectiveDate` and optional `policyId`, `policyVersion`, `fundStructureNodeId`, `instrumentId`, `sourceEventId`, `ruleId`, `treatmentKind`, `sourceEventType`. Each candidate is reported as selected, tied, out-ranked or excluded, with reasons. Ambiguous and missing selections are reported, never guessed. Policies scoped to other funds are omitted. Confers no posting authority. See [policy and rule selection](../architecture/event-accounting-architecture.md#accounting-policy-and-rule-selection). |
@@ -154,10 +155,49 @@ configuration:
   evaluator, so the assessment describes what a change does to journal outcomes; the independent
   expectations on rule test cases remain the verification of either configuration.
 
-Not covered: posting candidates still evaluate against the current workspace whether it is active or
-draft, as before. Requiring an active configuration (or the latest retained revision) for posting is a
-governance decision left to the owner; the impact assessment reports `CandidateStatus` so a reviewer
-can see when a draft is in force.
+## The Rule Behind a Journal
+
+Saving a rule edit makes it usable for posting at once, and the configuration keeps its last activated
+version label until the next activation. A label alone therefore cannot show whether a journal came from an
+activated rule or from a later edit. `PostingRuleEvidenceDto` can. It holds the rule id, version and
+definition digest, when the evaluated configuration was saved, and a standing:
+
+| Standing | Meaning |
+| --- | --- |
+| `Activated` | The evaluated configuration was active. |
+| `MatchesActivated` | The configuration has unactivated edits, but the last activated configuration selects the same rule definition and gives the same journal for this event. Saving a test case or editing another rule lands here. |
+| `DiffersFromActivated` | The journal depends on unactivated edits. The evidence lists each difference: the rule, its version or definition, posting lines, or an account's class or binding. |
+| `NoActivatedRevision` | No readable activated configuration is retained to compare with. |
+
+The standing comes from evaluating the same event under both configurations, so it also catches an edit
+outside the rule, such as a reclassified account. Only the latest activation counts as in force.
+
+- **Preview.** A generic candidate returns `ruleEvidence`; the browser and WPF Rules Studio show it.
+  Asset-event candidates leave it out because their retained drafts are fingerprinted over that record.
+- **Approval.** A caller may send the reviewed rule as `expectedPostingRule`. Posting is then refused if the
+  rule's id, version or definition has changed, even when the accounts and amounts are equal.
+- **Journal.** First posting stores the evidence in the journal's `posting.ruleEvidence.v1` metadata tag, for
+  generic, asset-event and attested cash-dividend postings. When no activated configuration holds the rule,
+  the evidence includes a copy of it. A retry never adds or replaces evidence.
+- **Reading it back.** `GET /api/ledger/periods/{periodId}/journal-entries/{journalEntryId}/posting-rule`
+  returns the definition behind a journal and says whether the rule has changed since. The browser shows it on
+  the journal entry page. A journal posted before this evidence existed is reported as `LabelOnly`: a
+  definition activated under the same version label is shown as a lead, never as proof. If the evidence or its
+  configuration cannot be confirmed, the state is `DefinitionUnavailable`; today's rule is never substituted.
+
+### Requiring activated rules
+
+`Accounting:PostingRules:RequireActivatedRules` (default `false`) refuses to post a rule-generated journal
+unless its standing is `Activated` or `MatchesActivated`. The preview shows
+`posting-candidate.rule-not-activated`, and the posting service makes the check again before it appends.
+Retries of journals already posted are unaffected. A value other than `true` or `false` is an error.
+Turning it on is the ledger owner's decision. It does not cover manual journals, automated drafts or trade
+fills, which do not use these rules.
+
+### Reviewing a change before activating it
+
+"Effect of unactivated changes" in the browser Rules Studio runs the saved test cases under an activated and
+the saved configuration through the impact endpoint, and lists what each journal would become.
 
 ---
 

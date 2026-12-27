@@ -83,6 +83,7 @@ public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
             .Should().BeEquivalentTo(new[]
             {
                 JsonlWriterLock.PathFor(dayFile),
+                ArchiveAppendLock.PathFor(dayFile),
                 Path.Combine(TestDataRoot, "_lifecycle", "research-partitions.lock")
             }, "append-stream mode must not create copy-on-write temp files");
     }

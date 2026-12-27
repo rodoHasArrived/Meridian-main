@@ -57,10 +57,15 @@ public sealed record AlmExerciseEvidenceDto(Guid SecurityId, AlmExerciseKind Kin
 /// </summary>
 public sealed record AlmAlternativeMeasuresDto(decimal? SettledCash, decimal? SurplusIncludingCash, decimal? FundingRatioIncludingCash,
     decimal? NetDv01, decimal? LargestNetKeyRateDv01, decimal? DurationGap, decimal? ClosingLiquidity,
-    DateOnly? FirstShortfallDate, decimal? LargestShortfall);
+    DateOnly? FirstShortfallDate, decimal? LargestShortfall)
+{
+    /// <summary>Lowest end-of-day liquidity above the reserve; negative when short. Absent before alm-alternatives-v2.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? FundingHeadroom { get; init; }
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<AlmAlternativeMeasure>))]
-public enum AlmAlternativeMeasure { FundingShortfall, SurplusIncludingCash, ParallelRateExposure, KeyRateExposure }
+public enum AlmAlternativeMeasure { FundingShortfall, SurplusIncludingCash, ParallelRateExposure, KeyRateExposure, FundingHeadroom }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AlmEffectDirection>))]
 public enum AlmEffectDirection { Improved, Unchanged, Worsened, Unavailable }

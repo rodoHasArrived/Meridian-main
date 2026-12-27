@@ -42,7 +42,7 @@ public sealed partial class StatementRunWorkflowService
             (import.ExpectedBankStatementReceiptId is { } expected && expected != receipt))
             throw new InvalidDataException("The bank statement, retained comparison and authorized accounting scope disagree.");
         VerifyStageArtifact(checkpoint.ImportArtifact, HashImportArtifact(original), original.Rows.Count, "import");
-        var verified = await LoadVerifiedMatchArtifactAsync(checkpoint, ct).ConfigureAwait(false);
+        var verified = await LoadVerifiedMatchArtifactAsync(checkpoint, import, ct).ConfigureAwait(false);
         if (verified.BankStatementReceiptId is { } previous && previous != receipt)
             throw new InvalidDataException("The prior comparison is bound to a different bank receipt.");
 
@@ -75,7 +75,8 @@ public sealed partial class StatementRunWorkflowService
                     Sha256Digest.FixedEquals(verified.BankEvidenceDigest, StatementRunComparisonEvidence.BankDigest(populations)))
                     return null;
             }
-            var policy = await ResolveToleranceProfileAsync(import.ToleranceProfileId, ct).ConfigureAwait(false);
+            var policy = await ResolveToleranceProfileAsync(import.ToleranceProfileId,
+                PeriodEnd(import.StatementPeriodEnd, import.StatementDate), ct).ConfigureAwait(false);
             var comparison = bound with
             {
                 ImportId = runId,

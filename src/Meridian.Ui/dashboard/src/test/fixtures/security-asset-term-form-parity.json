@@ -2545,7 +2545,7 @@
     },
     {
       "assetClass": "StructuredCredit",
-      "termsVersion": 6,
+      "termsVersion": 7,
       "lotUnit": "FaceValue",
       "cashFlowBehavior": "FactorAmortizing",
       "fields": [
@@ -2860,6 +2860,66 @@
           "choices": [],
           "aliases": [],
           "role": "Economic"
+        },
+        {
+          "key": "issueDate",
+          "fieldPath": "assetSpecificTerms.issueDate",
+          "label": "Issue date",
+          "type": "Date",
+          "editor": "Date",
+          "group": "Dates",
+          "order": 22,
+          "required": false,
+          "scalarEditable": true,
+          "choices": [],
+          "aliases": [],
+          "role": "Economic"
+        },
+        {
+          "key": "paymentFrequency",
+          "fieldPath": "assetSpecificTerms.paymentFrequency",
+          "label": "Payment frequency",
+          "type": "String",
+          "editor": "Convention",
+          "group": "Rates and accrual",
+          "order": 23,
+          "required": false,
+          "scalarEditable": true,
+          "choices": [
+            "Monthly",
+            "BiMonthly",
+            "Quarterly",
+            "SemiAnnual",
+            "Annual",
+            "AtMaturity"
+          ],
+          "aliases": [],
+          "role": "Economic"
+        },
+        {
+          "key": "dayCount",
+          "fieldPath": "assetSpecificTerms.dayCount",
+          "label": "Day count",
+          "type": "String",
+          "editor": "Convention",
+          "group": "Rates and accrual",
+          "order": 24,
+          "required": false,
+          "scalarEditable": true,
+          "choices": [
+            "Actual360",
+            "Actual365",
+            "Thirty360",
+            "Business252",
+            "ActualActualIsda",
+            "ThirtyE360",
+            "ThirtyE360Isda",
+            "ActualActualIcma",
+            "Nl365",
+            "Actual36525"
+          ],
+          "aliases": [],
+          "role": "Economic"
         }
       ],
       "pickableFieldKeys": [
@@ -2880,7 +2940,10 @@
         "weightedAverageMaturityMonths",
         "weightedAverageLoanAgeMonths",
         "reinvestmentPeriodEnd",
-        "nonCallPeriodEnd"
+        "nonCallPeriodEnd",
+        "issueDate",
+        "paymentFrequency",
+        "dayCount"
       ],
       "valueChoicesByKey": {
         "rateUnit": [
@@ -2904,7 +2967,28 @@
         "weightedAverageMaturityMonths": [],
         "weightedAverageLoanAgeMonths": [],
         "reinvestmentPeriodEnd": [],
-        "nonCallPeriodEnd": []
+        "nonCallPeriodEnd": [],
+        "issueDate": [],
+        "paymentFrequency": [
+          "Monthly",
+          "BiMonthly",
+          "Quarterly",
+          "SemiAnnual",
+          "Annual",
+          "AtMaturity"
+        ],
+        "dayCount": [
+          "Actual360",
+          "Actual365",
+          "Thirty360",
+          "Business252",
+          "ActualActualIsda",
+          "ThirtyE360",
+          "ThirtyE360Isda",
+          "ActualActualIcma",
+          "Nl365",
+          "Actual36525"
+        ]
       }
     },
     {

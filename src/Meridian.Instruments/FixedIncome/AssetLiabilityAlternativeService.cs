@@ -16,7 +16,7 @@ namespace Meridian.Instruments.FixedIncome;
 public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds, ISecurityCurveStore? curves = null,
     TimeProvider? clock = null) : IAssetLiabilityAlternativeService
 {
-    public const string MethodologyVersion = "alm-alternatives-v1";
+    public const string MethodologyVersion = "alm-alternatives-v2";
     public const int MaxAlternatives = 10;
     public const int MaxTrades = 50;
 
@@ -72,6 +72,8 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
         // Discount issues are already part of the retained issues; a changed or missing curve fails the reproduction check.
         var discount = await AssetLiabilityAnalysisService.ResolveDiscountAsync(curves, request.LiabilityDiscount, result.AnalysisStart,
             request.Context.KnownAt!.Value, [], ct).ConfigureAwait(false);
+        var additional = await AssetLiabilityAnalysisService.ResolveAdditionalDiscountsAsync(curves, request, discount, result.AnalysisStart,
+            request.Context.KnownAt.Value, [], ct).ConfigureAwait(false);
         return new(result.RunId, result.Scope, request.Context, result.AnalysisStart, result.HorizonEnd, result.HoldingsBatchId,
             result.HoldingsContentHash, profile, discount, result.Assets, request.OpeningLiquidity, request.Buckets, request.ParallelShiftBps,
             request.SteepeningPillars ?? BondPortfolioRiskService.DefaultSteepeningPillars(DateOnly.FromDateTime(request.Context.AsOf.UtcDateTime)),
@@ -80,7 +82,8 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
             HoldingsPopulationIncomplete = result.HoldingsPopulationIncomplete,
             KeyRates = AlmEconomics.KeyRates(result.AnalysisStart, request.KeyRateTenorsYears ?? AlmKeyRateDefaults.TenorsYears),
             Reinvestment = request.Reinvestment ?? [],
-            AssetSpreadWideningBps = request.AssetSpreadWideningBps
+            AssetSpreadWideningBps = request.AssetSpreadWideningBps,
+            AdditionalDiscounts = additional
         };
     }
 
@@ -88,7 +91,7 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
     private static bool Reproduces(AssetLiabilityAnalysisResult retained, AssetLiabilityAnalysisResult rebuilt)
     {
         static string Measures(AssetLiabilityAnalysisResult r) => JsonSerializer.Serialize(
-            new { r.MethodologyVersion, r.LiabilityProfileContentSha256, r.LiabilityDiscount, r.Liabilities, r.Ladders, r.EconomicPositions, r.Immunization });
+            new { r.MethodologyVersion, r.LiabilityProfileContentSha256, r.LiabilityDiscount, r.AdditionalLiabilityDiscounts, r.Liabilities, r.Ladders, r.EconomicPositions, r.Immunization });
         return string.Equals(Measures(retained), Measures(rebuilt), StringComparison.Ordinal);
     }
 
@@ -303,12 +306,15 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
         var keyRates = position?.KeyRates;
         return new(position?.SettledCash, position?.SurplusIncludingCash, position?.FundingRatioIncludingCash, position?.NetDv01,
             keyRates is { Count: > 0 } && keyRates.All(k => k.NetDv01 is not null) ? keyRates.Max(k => Math.Abs(k.NetDv01!.Value)) : null,
-            position?.DurationGap, ladder?.ClosingLiquidity, ladder?.FirstShortfallDate, ladder is { IsComplete: true } ? ladder.LargestShortfall ?? 0m : null);
+            position?.DurationGap, ladder?.ClosingLiquidity, ladder?.FirstShortfallDate, ladder is { IsComplete: true } ? ladder.LargestShortfall ?? 0m : null)
+        { FundingHeadroom = result.FundingResilience?.FirstOrDefault(f => f.Currency == currency)?.Headroom };
     }
 
     private static AlmAlternativeEffectDto[] Effects(AlmAlternativeMeasuresDto before, AlmAlternativeMeasuresDto after) =>
     [
         Effect(AlmAlternativeMeasure.FundingShortfall, before.LargestShortfall, after.LargestShortfall, higherIsBetter: false),
+        // Two portfolios without a shortfall can differ widely in how close they come to one.
+        Effect(AlmAlternativeMeasure.FundingHeadroom, before.FundingHeadroom, after.FundingHeadroom, higherIsBetter: true),
         Effect(AlmAlternativeMeasure.SurplusIncludingCash, before.SurplusIncludingCash, after.SurplusIncludingCash, higherIsBetter: true),
         Effect(AlmAlternativeMeasure.ParallelRateExposure, Size(before.NetDv01), Size(after.NetDv01), higherIsBetter: false),
         Effect(AlmAlternativeMeasure.KeyRateExposure, before.LargestNetKeyRateDv01, after.LargestNetKeyRateDv01, higherIsBetter: false)

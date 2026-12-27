@@ -74,11 +74,11 @@ public sealed partial class LiveTradingEngineTests
                 new BacktestRequest(new DateOnly(2025, 1, 6), new DateOnly(2025, 1, 7), Symbols: ["AAPL"])));
             var runs = new StrategyRunStore(new FileOperationalCaseHistoryStore(root));
             var history = new JsonlPromotionRecordStore(Path.Combine(root, "promotions"), NullLogger<JsonlPromotionRecordStore>.Instance);
-            var paper = StrategyRunEntry.StartForFundAccount(strategy.StrategyId, strategy.Name, RunType.Paper,
+            var paper = (StrategyRunEntry.StartForFundAccount(strategy.StrategyId, strategy.Name, RunType.Paper,
                 account, parameterSet: parameters).WithStrategyArtifact(artifactId).Complete(BuildPassingResult()) with
             {
                 WalkForwardEvidence = new(1.1d, 0.08m, 0.85d, 6, now, "synthetic")
-            };
+            }).AsTestedRevision();
             await runs.RecordRunAsync(paper);
             await using var broker = new RehearsalBroker();
             var controls = new ExecutionOperatorControlService(new(Path.Combine(root, "controls")),
@@ -90,7 +90,8 @@ public sealed partial class LiveTradingEngineTests
             var gate = NewGate();
             var promotions = new PromotionService(runs, new(), history, NullLogger<PromotionService>.Instance,
                 controls, brokerageConfiguration: CreateLiveBrokerageConfiguration(),
-                trustEvidenceProvider: new PromotionTrustEvidenceStub(), liveAuthorizations: gate);
+                trustEvidenceProvider: new PromotionTrustEvidenceStub(), liveAuthorizations: gate,
+                walkForwardReports: TestWalkForwardReportStore.Shared);
             var expiry = now.AddHours(1);
             var request = RehearsalApproval(paper.RunId, RunType.Live, allow.OverrideId)
                 with

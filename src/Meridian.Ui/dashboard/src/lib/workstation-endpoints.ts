@@ -66,6 +66,7 @@ export const WORKSTATION_API_ENDPOINTS = {
   accountingConfigurationActivate: UI_API_ROUTES.LedgerAccountingConfigurationActivate,
   accountingConfigurationAudit: UI_API_ROUTES.LedgerAccountingConfigurationAudit,
   ledgerAuditIntegrity: UI_API_ROUTES.LedgerAuditIntegrity,
+  ledgerAuditChecks: UI_API_ROUTES.LedgerAuditChecks,
   closeManagementPeriodPlan: UI_API_ROUTES.LedgerCloseManagementPeriodPlan,
   closeManagementPeriodPlanConfiguration: UI_API_ROUTES.LedgerCloseManagementPeriodPlanConfiguration,
   closeManagementLateAdjustments: UI_API_ROUTES.LedgerCloseManagementLateAdjustments,
@@ -323,7 +324,8 @@ export const SECURITY_MASTER_API_ENDPOINTS = {
   workstationSecurities: UI_API_ROUTES.WorkstationSecurityMasterSearch,
   workstationConflictsBulkResolve: UI_API_ROUTES.WorkstationSecurityMasterBulkResolveConflicts,
   corporateActionInbox: UI_API_ROUTES.SecurityMasterCorporateActionsInbox,
-  qualityReportLatest: UI_API_ROUTES.SecurityMasterQualityReportLatest
+  qualityReportLatest: UI_API_ROUTES.SecurityMasterQualityReportLatest,
+  qualityReportRun: UI_API_ROUTES.SecurityMasterQualityReportRun
 } as const;
 
 /** Coverage draft route carries a `{symbol}` path segment substituted client-side. */
@@ -371,6 +373,7 @@ export * from "./workstation-endpoints.strategy-builder";
 export * from "./workstation-endpoints.quality-watch";
 export * from "./workstation-endpoints.obligation-agenda";
 export * from "./workstation-endpoints.activity-exchange";
+export * from "./workstation-endpoints.lot-exchange";
 
 export const REFERENCE_DATA_API_ENDPOINTS = {
   edgarFiler: UI_API_ROUTES.ReferenceDataEdgarFiler,
@@ -1290,6 +1293,10 @@ export function promotionEvaluateEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PromotionEvaluate, "runId", runId);
 }
 
+export function promotionWalkForwardReportsEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.PromotionWalkForwardReports, "runId", runId);
+}
+
 export function promotionWalkForwardEvidenceEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PromotionWalkForwardEvidence, "runId", runId);
 }
@@ -1538,12 +1545,14 @@ export function workstationSecurityMasterEconomicDefinitionEndpoint(securityId: 
   return routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterEconomicDefinition, "securityId", securityId);
 }
 
-export function workstationSecurityMasterTrustSnapshotEndpoint(securityId: string): string {
-  return routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterTrustSnapshot, "securityId", securityId);
+export function workstationSecurityMasterTrustSnapshotEndpoint(securityId: string, fundProfileId?: string | null): string {
+  const path = routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterTrustSnapshot, "securityId", securityId);
+  return withReferenceQuery(path, { fundProfileId: fundProfileId?.trim() || undefined });
 }
 
-export function workstationSecurityMasterInstrumentPassportEndpoint(securityId: string): string {
-  return routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterInstrumentPassport, "securityId", securityId);
+export function workstationSecurityMasterInstrumentPassportEndpoint(securityId: string, fundProfileId?: string | null): string {
+  const path = routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterInstrumentPassport, "securityId", securityId);
+  return withReferenceQuery(path, { fundProfileId: fundProfileId?.trim() || undefined });
 }
 
 export function securityMasterEntryEndpoint(): string {
@@ -2032,19 +2041,6 @@ export function holdingsMigrationStageHoldingsExportEndpoint(stageId: string, fo
 
 export function holdingsMigrationStageAcceptEndpoint(stageId: string): string {
   return routeWithParam(UI_API_ROUTES.PortfolioHoldingsMigrationStageAccept, "stageId", stageId);
-}
-
-export function holdingsMigrationReconciliationEndpoint(query: {
-  sourceStageId: string;
-  destinationStageId?: string | null;
-  destinationRunId?: string | null;
-}): string {
-  pathSegment(query.sourceStageId, "sourceStageId");
-  return `${UI_API_ROUTES.PortfolioHoldingsMigrationReconciliations}${queryString({
-    sourceStageId: query.sourceStageId,
-    destinationStageId: query.destinationStageId,
-    destinationRunId: query.destinationRunId
-  })}`;
 }
 
 export function holdingsMigrationRunHoldingsExportEndpoint(runId: string, format: "csv" | "xlsx"): string {

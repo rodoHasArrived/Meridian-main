@@ -339,7 +339,13 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
                     : !string.IsNullOrWhiteSpace(SelectedRun.FeedReference)
                         ? SelectedRun.FeedReference
                         : "Unassigned scope";
-            return $"Run {SelectedRun.RunId} · {scope} · Updated {SelectedRun.LastUpdatedAt:g}";
+            var marketData = SelectedRun.Reproducibility switch
+            {
+                StrategyRunReproducibility.Sealed => " · Sealed market data",
+                StrategyRunReproducibility.Mutable => " · Mutable market data (not reproducible by construction)",
+                _ => string.Empty
+            };
+            return $"Run {SelectedRun.RunId} · {scope}{marketData} · Updated {SelectedRun.LastUpdatedAt:g}";
         }
     }
 

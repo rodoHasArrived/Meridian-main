@@ -18,67 +18,27 @@ namespace Meridian.Wpf.ViewModels.Accounting;
 
 public sealed partial class AccountingConfigureViewModel
 {
-    public async Task SaveChartAccountAsync(CancellationToken ct = default)
+    internal AccountingChartAccountViewModel ChartEditor { get; }
+    public IAsyncRelayCommand SaveChartAccountCommand => ChartEditor.SaveChartAccountCommand;
+    public string ChartAccountSetupStatusText => ChartEditor.ChartAccountSetupStatusText;
+    public bool CanSaveChartAccount => ChartEditor.CanSaveChartAccount;
+    public bool IsChartAccountCodeReadOnly => ChartEditor.IsChartAccountCodeReadOnly;
+    public string ChartAccountNodeId { get => ChartEditor.ChartAccountNodeId; set => ChartEditor.ChartAccountNodeId = value; }
+    public string ChartAccountPath { get => ChartEditor.ChartAccountPath; set => ChartEditor.ChartAccountPath = value; }
+    public string ChartAccountName { get => ChartEditor.ChartAccountName; set => ChartEditor.ChartAccountName = value; }
+    public string ChartAccountType { get => ChartEditor.ChartAccountType; set => ChartEditor.ChartAccountType = value; }
+    public string ChartAccountCode { get => ChartEditor.ChartAccountCode; set => ChartEditor.ChartAccountCode = value; }
+    public string ChartAccountParentPath { get => ChartEditor.ChartAccountParentPath; set => ChartEditor.ChartAccountParentPath = value; }
+    public string ChartAccountFinancialAccountId { get => ChartEditor.ChartAccountFinancialAccountId; set => ChartEditor.ChartAccountFinancialAccountId = value; }
+    public string ChartAccountEvidenceText { get => ChartEditor.ChartAccountEvidenceText; set => ChartEditor.ChartAccountEvidenceText = value; }
+
+    public Task SaveChartAccountAsync(CancellationToken ct = default) => ChartEditor.SaveChartAccountAsync(ct);
+
+    private Task OnChartSavedAsync(AccountingConfigurationWorkspaceDto saved, CancellationToken ct)
     {
-        if (_activeFundProfile is null)
-        {
-            ChartAccountSetupStatusText = "Select a fund-linked context before saving chart accounts.";
-            StatusText = ChartAccountSetupStatusText;
-            return;
-        }
-
-        var nodeId = ChartAccountNodeId.Trim();
-        var path = ChartAccountPath.Trim();
-        var accountName = ChartAccountName.Trim();
-        var accountType = ChartAccountType.Trim();
-        var evidence = NormalizeTenantAdministrationEvidence(ChartAccountEvidenceText);
-        if (string.IsNullOrWhiteSpace(nodeId) ||
-            string.IsNullOrWhiteSpace(path) ||
-            string.IsNullOrWhiteSpace(accountName) ||
-            string.IsNullOrWhiteSpace(accountType) ||
-            evidence.Count == 0)
-        {
-            ChartAccountSetupStatusText = "Node id, account path, account name, account type, and retained evidence are required before saving chart accounts.";
-            StatusText = ChartAccountSetupStatusText;
-            NotifyChartAccountSaveStateChanged();
-            return;
-        }
-
-        try
-        {
-            _configuration ??= await _configurationService.GetWorkspaceAsync(_activeFundProfile.FundProfileId, ct: ct).ConfigureAwait(false);
-            var ledgerBookId = ResolveActiveLedgerBook(_configuration)?.LedgerBookId ?? _configuration.LedgerBookId;
-            var node = new ChartOfAccountsNodeDto(
-                nodeId,
-                path,
-                accountName,
-                accountType,
-                string.IsNullOrWhiteSpace(ChartAccountParentPath) ? null : ChartAccountParentPath.Trim(),
-                FinancialAccountId: string.IsNullOrWhiteSpace(ChartAccountFinancialAccountId) ? null : ChartAccountFinancialAccountId.Trim())
-            {
-                AccountCode = string.IsNullOrWhiteSpace(ChartAccountCode) ? null : ChartAccountCode.Trim()
-            };
-            _configuration = await _configurationService.UpsertChartNodeAsync(
-                new UpsertChartOfAccountsNodeRequest(
-                    _activeFundProfile.FundProfileId,
-                    node,
-                    ResolveActor(),
-                    CorrelationId: $"wpf-accounting-chart-account-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}",
-                    EvidenceLinks: evidence,
-                    LedgerBookId: ledgerBookId),
-                ct).ConfigureAwait(false);
-
-            ApplyConfiguration(_configuration);
-            ApplyNextChartAccountDraft(_configuration);
-            ChartAccountSetupStatusText = $"Chart account {path} saved through shared Accounting Configure.";
-            StatusText = ChartAccountSetupStatusText;
-            await RefreshProductionReadinessAsync(ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            ChartAccountSetupStatusText = $"Chart account setup failed: {ex.Message}";
-            StatusText = ChartAccountSetupStatusText;
-        }
+        _configuration = saved;
+        ApplyConfiguration(saved);
+        return RefreshProductionReadinessAsync(ct);
     }
 
     public async Task SavePostingRuleDraftAsync(CancellationToken ct = default)
@@ -430,19 +390,6 @@ public sealed partial class AccountingConfigureViewModel
         }
     }
 
-    private void ApplyNextChartAccountDraft(AccountingConfigurationWorkspaceDto workspace)
-    {
-        var nextIndex = workspace.ChartOfAccounts.Count(node => !node.IsArchived) + 1;
-        ChartAccountNodeId = $"wpf-chart-account-{nextIndex.ToString(CultureInfo.InvariantCulture)}";
-        ChartAccountPath = $"Assets:Configured Account {nextIndex.ToString(CultureInfo.InvariantCulture)}";
-        ChartAccountName = $"Configured Account {nextIndex.ToString(CultureInfo.InvariantCulture)}";
-        ChartAccountType = "Asset";
-        ChartAccountCode = string.Empty;
-        ChartAccountParentPath = "Assets";
-        ChartAccountFinancialAccountId = string.Empty;
-        ChartAccountEvidenceText = $"wpf://accounting/configure/chart-account/{nextIndex.ToString(CultureInfo.InvariantCulture)}";
-    }
-
     private void ApplyNextPostingRuleDraft(AccountingConfigurationWorkspaceDto workspace, string previousRuleId)
     {
         var nextIndex = workspace.PostingRules.Count(rule => !rule.IsArchived) + 1;
@@ -493,12 +440,6 @@ public sealed partial class AccountingConfigureViewModel
                 $"{item.DisplayName} | {item.RuleVersion} | requested by {item.RequestedBy}",
                 $"{item.RegressionTestCaseCount} regression test(s); {item.MissingRegressionEvidenceCount} missing evidence; {item.CriticalIssueCount} critical issue(s); {item.SuggestedAction}",
                 item.ApprovalId ?? string.Empty)));
-    }
-
-    private void NotifyChartAccountSaveStateChanged()
-    {
-        RaisePropertyChanged(nameof(CanSaveChartAccount));
-        SaveChartAccountCommand.NotifyCanExecuteChanged();
     }
 
     private void NotifyPostingRuleDraftSaveStateChanged()
@@ -588,6 +529,16 @@ public sealed partial class AccountingConfigureViewModel
                 result.EvidenceLinks.Count > 4 ? $"{result.EvidenceLinks.Count - 4} additional link(s)" : "All links shown",
                 string.Empty)
         };
+
+        if (result.RuleEvidence is { } ruleEvidence)
+        {
+            rows.Add(new AccountingWorkbenchRow(
+                "Rule activation",
+                ruleEvidence.IsBackedByActivation ? "Activated" : "Not activated",
+                ruleEvidence.StandingSummary,
+                string.Join(" ", ruleEvidence.DifferencesFromActivated),
+                ruleEvidence.RuleDefinitionDigest));
+        }
 
         rows.AddRange(result.GeneratedPostingLines.Select(line =>
             new AccountingWorkbenchRow(

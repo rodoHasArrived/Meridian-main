@@ -252,7 +252,7 @@ public sealed class SetupAssistantDataRootTests
             [],
             null,
             "synthetic",
-            new SetupBrokerageEvidence("paper", false));
+            new SetupBrokerageEvidence("paper", false, new(SetupPaperOrderState.Admitted)));
 
         var plan = SetupAssistantPlanner.Build(evidence, SetupAssistantProgress.Empty, DateTimeOffset.UnixEpoch);
 

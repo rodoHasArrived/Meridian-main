@@ -99,6 +99,7 @@ public static partial class LedgerEndpoints
         MapFixedAssetRegisterEndpoints(app, namedEnums);
         MapFixedAssetDepreciationEndpoints(app, namedEnums);
         MapAccrualScheduleEndpoints(app, namedEnums);
+        MapFundFeeEndpoints(app, namedEnums);
         app.MapGet(UiApiRoutes.LedgerJournalAutomationRecurringOccurrences, async (HttpContext context) =>
         {
             if (!HasLedgerReadPermission(context))

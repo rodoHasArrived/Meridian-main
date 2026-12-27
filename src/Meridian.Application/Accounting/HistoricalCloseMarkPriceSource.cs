@@ -65,7 +65,8 @@ public sealed class HistoricalCloseMarkPriceSource : IMarkPriceSource
                 // unobservable tier instead of inheriting Level 1 from the shape of the request.
                 provenance.IsNonReal() ? FairValueLevel.Level3 : FairValueLevel.Level1,
                 close.SessionDate,
-                Provenance: provenance);
+                Provenance: provenance)
+            { Feed = close.Feed };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

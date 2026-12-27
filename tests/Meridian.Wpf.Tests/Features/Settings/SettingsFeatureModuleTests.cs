@@ -18,6 +18,7 @@ public sealed class SettingsFeatureModuleTests
             "SystemHealth",
             "LifecycleControl",
             "Diagnostics",
+            "StatementToleranceProfiles",
             "ServiceManager",
             "AdminMaintenance",
             "EnvironmentDesigner",
@@ -28,6 +29,7 @@ public sealed class SettingsFeatureModuleTests
             "Help",
             "SetupWizard",
             "Workspaces",
+            "Investigations",
             "WorkflowLibrary",
             "Welcome");
     }

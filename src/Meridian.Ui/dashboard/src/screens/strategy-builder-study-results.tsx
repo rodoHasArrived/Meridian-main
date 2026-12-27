@@ -295,6 +295,7 @@ function WindowCoverage({ study }: { study: StrategyBuilderWalkForwardDiagnostic
 export function WalkForwardAnalysis({ result, editor }: { result: StrategyBuilderWalkForwardResponse | StrategyBuilderWalkForwardEvidence; editor?: CandidateEditor }) {
   const diagnostics = result.diagnostics;
   const retained = typeof result.windows === "number";
+  const embargoDays = "embargoDays" in result ? result.embargoDays ?? 0 : 0;
   const closedTrades = diagnostics && result.outOfSampleNetPnl == null ? null : result.outOfSampleClosedTrades;
   const rows = useMemo(() => buildWalkForwardRows({
     windows: Array.isArray(result.windows) ? result.windows : null,
@@ -393,7 +394,7 @@ export function WalkForwardAnalysis({ result, editor }: { result: StrategyBuilde
         {paired.length ? <WalkForwardBars rows={paired.slice(start, start + chartPageSize)} objective={objective} />
           : <p className="text-sm text-muted-foreground">No window has both scores.</p>}
       </section>
-      {diagnostics && <SelectionReview study={diagnostics} editor={retained ? undefined : editor} />}
+      {diagnostics && <SelectionReview study={diagnostics} editor={retained ? undefined : editor} embargoDays={embargoDays} />}
       <DenseDataTable ariaLabel="Walk-forward windows" columns={diagnostics ? [...columns, ...coverageColumns] : columns}
         rows={rows} getRowId={(row) => row.id} maxVisibleRows={25} emptyText="The study returned no windows." />
     </div>

@@ -39,10 +39,11 @@ import {
   stageHoldingsMigrationFile,
   type HoldingsMigrationProfileRecord,
   type HoldingsMigrationStage,
+  type ExchangeIdentityBasis,
   type HoldingsReconciliationReport,
   type PortfolioImportRun
 } from "@/lib/api/holdings-migration.api";
-import { ErrorState, Field, saveBlob } from "@/screens/portfolio-exchange-shared";
+import { ErrorState, Field, IdentityBasisSelect, IdentityTable, saveBlob } from "@/screens/portfolio-exchange-shared";
 import { HoldingsStageListCard } from "@/screens/portfolio-retained-stages";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import {
@@ -105,6 +106,7 @@ export function PortfolioHoldingsMigrationScreen() {
 
   const [destinationKind, setDestinationKind] = useState<ReconciliationDestinationKind>("stage");
   const [destinationId, setDestinationId] = useState("");
+  const [identityBasis, setIdentityBasis] = useState<ExchangeIdentityBasis>("SourceIdentifiers");
   const [destinationError, setDestinationError] = useState<string | null>(null);
   const [reconciliation, setReconciliation] = useState<Load<HoldingsReconciliationReport>>(IDLE);
 
@@ -258,7 +260,8 @@ export function PortfolioHoldingsMigrationScreen() {
       const report = await reconcileHoldingsMigration({
         sourceStageId: currentStage.stageId,
         destinationStageId: destinationKind === "stage" ? destinationId : null,
-        destinationRunId: destinationKind === "run" ? destinationId : null
+        destinationRunId: destinationKind === "run" ? destinationId : null,
+        identityBasis
       }, { signal });
       if (!signal.aborted) setReconciliation({ state: "ready", data: report });
     } catch (error) {
@@ -377,9 +380,11 @@ export function PortfolioHoldingsMigrationScreen() {
           destinationKind={destinationKind}
           destinationId={destinationId}
           destinationError={destinationError}
+          identityBasis={identityBasis}
           reconciliation={reconciliation}
           onKindChange={(kind) => { setDestinationKind(kind); setDestinationError(null); }}
           onIdChange={setDestinationId}
+          onIdentityBasisChange={(basis) => { reconcileRequest.current?.abort(); setIdentityBasis(basis); setReconciliation(IDLE); }}
           onReconcile={() => void onReconcile()}
         />
       ) : null}
@@ -707,7 +712,8 @@ const quantityBreakColumns: DenseDataTableColumn<HoldingsQuantityBreakRow>[] = [
   { id: "instrument", label: "Instrument", rowHeader: true, render: (row) => <span className="font-mono">{row.instrumentKey}</span> },
   { id: "source", label: "Source quantity", numeric: true, render: (row) => row.sourceLabel },
   { id: "destination", label: "Destination quantity", numeric: true, render: (row) => row.destinationLabel },
-  { id: "difference", label: "Difference", numeric: true, render: (row) => row.differenceLabel }
+  { id: "difference", label: "Difference", numeric: true, render: (row) => row.differenceLabel },
+  { id: "note", label: "Note", render: (row) => row.note }
 ];
 
 const monetaryBreakColumns: DenseDataTableColumn<HoldingsMonetaryBreakRow>[] = [
@@ -721,14 +727,16 @@ const monetaryBreakColumns: DenseDataTableColumn<HoldingsMonetaryBreakRow>[] = [
 
 const RECONCILIATION_SEVERITY = { Reconciled: "ready", Breaks: "action", NotComparable: "blocked" } as const;
 
-function ReconciliationSection({ sourceStageId, destinationKind, destinationId, destinationError, reconciliation, onKindChange, onIdChange, onReconcile }: {
+function ReconciliationSection({ sourceStageId, destinationKind, destinationId, destinationError, identityBasis, reconciliation, onKindChange, onIdChange, onIdentityBasisChange, onReconcile }: {
   sourceStageId: string;
   destinationKind: ReconciliationDestinationKind;
   destinationId: string;
   destinationError: string | null;
+  identityBasis: ExchangeIdentityBasis;
   reconciliation: Load<HoldingsReconciliationReport>;
   onKindChange: (kind: ReconciliationDestinationKind) => void;
   onIdChange: (value: string) => void;
+  onIdentityBasisChange: (basis: ExchangeIdentityBasis) => void;
   onReconcile: () => void;
 }) {
   const view = reconciliation.state === "ready" ? buildReconciliationView(reconciliation.data) : null;
@@ -760,6 +768,7 @@ function ReconciliationSection({ sourceStageId, destinationKind, destinationId, 
               aria-invalid={destinationError ? true : undefined}
             />
           </div>
+          <IdentityBasisSelect id="holdings-reconcile-identity" value={identityBasis} onChange={onIdentityBasisChange} />
           <Button size="sm" variant="outline" type="submit" busy={reconciliation.state === "loading"} busyLabel="Reconciling…">Reconcile</Button>
         </form>
         {destinationError ? <p role="alert" className="text-sm text-danger">{destinationError}</p> : null}
@@ -778,6 +787,7 @@ function ReconciliationSection({ sourceStageId, destinationKind, destinationId, 
               emptyText="No quantity breaks." columns={quantityBreakColumns} />
             <DenseDataTable ariaLabel="Monetary breaks" caption="Cash and cost-basis breaks" rows={view.monetaryBreaks} getRowId={(row) => row.id}
               emptyText="No cash or cost-basis breaks." columns={monetaryBreakColumns} />
+            <IdentityTable rows={view.identities} />
             {view.notes.length > 0 ? (
               <ul className="list-disc pl-5 text-xs text-muted-foreground">
                 {view.notes.map((note) => <li key={note}>{note}</li>)}

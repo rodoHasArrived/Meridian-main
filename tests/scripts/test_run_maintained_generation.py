@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import tracemalloc
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 from unittest.mock import patch
@@ -498,8 +500,8 @@ class MaintainedGenerationTests(unittest.TestCase):
         retained = []
         real_snapshot = generation.snapshot
 
-        def capture(root, policy=None, *, reuse=None):
-            state = real_snapshot(root, policy, reuse=reuse)
+        def capture(root, policy=None, *, reuse=None, names=None):
+            state = real_snapshot(root, policy, reuse=reuse, names=names)
             retained.append(state)
             return state
 
@@ -622,6 +624,70 @@ class MaintainedGenerationTests(unittest.TestCase):
             failure["name"] == "uml" and failure["optional"]
             and failure["return_code"] == 9 for failure in report["failed_steps"]
         ), report)
+
+    def test_missing_npm_packages_stop_generation_before_any_producer_runs(self) -> None:
+        dashboard = "src/Meridian.Ui/dashboard"
+        self.write("package.json", '{"devDependencies": {"@synthetic/viz": "1.0.0", "present": "1.0.0"}}')
+        self.write("node_modules/present/package.json", "{}")
+        self.write(f"{dashboard}/package.json", '{"dependencies": {"react": "1.0.0"}, "optionalDependencies": {"native": "1"}}')
+        steps = [generation.Step("Build UI", ("npm", "--prefix", dashboard, "run", "build")),
+                 generation.Step("Diagrams", ("npm", "run", "generate-diagrams")),
+                 generation.Step("Advisory", ("npm", "--prefix", "missing", "run", "x"), True)]
+        problems = generation.missing_packages(self.repo, steps)
+        self.assertEqual(problems, [
+            f"Build UI needs react, not installed here. Run: npm --prefix {dashboard} ci --include=optional",
+            "Diagrams needs @synthetic/viz, not installed here. Run: npm ci"])
+        stamp = self.repo / generation.STAMP
+        stamp.parent.mkdir(parents=True)
+        stamp.write_text('{"tree": "kept"}', encoding="utf-8")
+        with patch.object(sys, "argv", ["regen", "--repo", str(self.repo)]), \
+                patch.object(generation, "discover_steps", return_value=steps), \
+                patch.object(generation, "run_generation") as producers:
+            self.assertEqual(generation.main(), 2)
+        producers.assert_not_called()
+        self.assertTrue(stamp.is_file(), "nothing was generated, so an earlier stamp is still true")
+
+        self.write("node_modules/@synthetic/viz/package.json", "{}")
+        self.write(f"{dashboard}/node_modules/react/package.json", "{}")
+        self.assertEqual(generation.missing_packages(self.repo, steps), [])
+
+    def test_later_pass_skips_only_steps_whose_declared_inputs_are_unchanged(self) -> None:
+        self.write("src/App.cs", "class App {}\n")
+        ran = []
+
+        def runner(root: Path, step) -> int:
+            ran.append(step.name)
+            if step.name == "Docs" and ran.count("Docs") == 1:
+                self.write(STRUCTURE, "structure\n")
+            return 0
+
+        steps = [generation.Step("Build", ("true",), inputs=("src/",)), generation.Step("Undeclared", ("true",)),
+                 generation.Step("Docs", ("true",))]
+        report = generation.run_generation(self.repo, steps, self.policy, runner=runner)
+        self.assertTrue(report["successful"])
+        self.assertEqual(ran, ["Build", "Undeclared", "Docs", "Undeclared", "Docs"])
+        self.assertEqual(report["passes"][1]["steps"][0]["status"], "skipped")
+
+    def test_changed_inputs_rerun_a_step_with_declared_inputs(self) -> None:
+        ran = []
+
+        def runner(root: Path, step) -> int:
+            ran.append(step.name)
+            if step.name == "Late" and ran.count("Late") == 1:
+                self.write(STRUCTURE, "new input\n")
+            return 0
+
+        steps = [generation.Step("Reader", ("true",), inputs=("docs/generated/",)), generation.Step("Late", ("true",))]
+        self.assertTrue(generation.run_generation(self.repo, steps, self.policy, runner=runner)["successful"])
+        self.assertEqual(ran, ["Reader", "Late", "Reader", "Late"])
+
+    def test_declared_inputs_match_real_paths(self) -> None:
+        root = SCRIPT.parents[2]
+        tops = {path.name for path in root.iterdir()}
+        for step in generation.discover_steps(root):
+            for prefix in step.inputs:
+                first = prefix.split("/")[0]
+                self.assertTrue(any(top == first or "/" not in prefix and top.startswith(first) for top in tops), prefix)
 
     def test_missing_executable_becomes_a_reported_failure(self) -> None:
         def runner(root: Path, step) -> int:
@@ -888,8 +954,8 @@ class MaintainedGenerationTests(unittest.TestCase):
         retained = []
         real_snapshot = generation.snapshot
 
-        def capture(root, policy=None, *, reuse=None):
-            state = real_snapshot(root, policy, reuse=reuse)
+        def capture(root, policy=None, *, reuse=None, names=None):
+            state = real_snapshot(root, policy, reuse=reuse, names=names)
             retained.append(state)
             return state
 
@@ -946,6 +1012,94 @@ class MaintainedGenerationTests(unittest.TestCase):
         self.assertEqual(before[HELP], (self.repo / HELP).read_bytes())
         self.assertEqual(before[BASELINE], (self.repo / BASELINE).read_bytes())
         self.assertEqual(b"authorized generated output\n", (self.repo / STRUCTURE).read_bytes())
+
+    def test_edits_made_during_a_local_run_are_kept(self) -> None:
+        """The post-merge hook runs for minutes in a checkout someone keeps working in."""
+        self.write("src/Edited.cs", "// before\n")
+        self.write("src/Deleted.cs", "// removed by the developer\n")
+        self.write(STRUCTURE, "old\n")
+        self.git("add", "--all")
+        called = []
+
+        def runner(root: Path, step) -> int:
+            called.append(step.name)
+            self.write(STRUCTURE, "regenerated\n")
+            self.write("src/Edited.cs", "// my edit\n")
+            self.write("src/New.cs", "// my new file\n")
+            (root / "src/Deleted.cs").unlink()
+            return 0
+
+        report = generation.run_generation(self.repo, [self.step("first"), self.step("second")], self.policy,
+                                           runner=runner, keep_unexpected=True)
+
+        self.assertEqual(["first"], called, "it stops instead of generating from half-finished edits")
+        self.assertFalse(report["successful"], report)
+        self.assertEqual(["src/Deleted.cs", "src/Edited.cs", "src/New.cs"], report["protection_violations"])
+        self.assertEqual("// my edit\n", (self.repo / "src/Edited.cs").read_text(encoding="utf-8"))
+        self.assertEqual("// my new file\n", (self.repo / "src/New.cs").read_text(encoding="utf-8"))
+        self.assertFalse((self.repo / "src/Deleted.cs").exists())
+        self.assertEqual("regenerated\n", (self.repo / STRUCTURE).read_text(encoding="utf-8"))
+        originals = self.repo / report["originals"]
+        self.assertEqual("// before\n", (originals / "src/Edited.cs").read_text(encoding="utf-8"))
+        self.assertEqual("// removed by the developer\n", (originals / "src/Deleted.cs").read_text(encoding="utf-8"))
+        self.assertFalse((originals / "src/New.cs").exists())
+
+    def test_symlink_and_mode_change_made_during_a_local_run_are_kept(self) -> None:
+        if os.name == "nt":
+            self.skipTest("needs POSIX modes and symlinks")
+        self.write("tool.sh", "echo hi\n")
+        self.git("add", "--all")
+        tool = self.repo / "tool.sh"
+        for change, expected in ((lambda root: tool.chmod(0o755), "tool.sh"),
+                                 (lambda root: (root / "link.md").symlink_to(root / HELP), "link.md")):
+            with self.subTest(expected):
+                tool.chmod(0o644)
+                report = generation.run_generation(
+                    self.repo, [self.step("one")], self.policy, keep_unexpected=True,
+                    runner=lambda root, step: change(root) or 0)
+                self.assertEqual([expected], report["protection_violations"])
+                self.assertFalse(report["successful"])
+        self.assertTrue((self.repo / "link.md").is_symlink())
+
+    def test_local_command_explains_a_kept_edit_and_leaves_no_stamp(self) -> None:
+        self.write("notes.txt", "before\n")
+        self.git("add", "--all")
+        (self.repo / generation.STAMP).parent.mkdir(parents=True)
+        (self.repo / generation.STAMP).write_text("{}")
+
+        def execute(root: Path, step) -> int:
+            self.write("notes.txt", "my edit\n")
+            return 0
+
+        output = io.StringIO()
+        real = generation.run_generation
+        with patch.object(sys, "argv", ["regen", "--repo", str(self.repo), "--keep-unexpected"]), \
+                patch.object(generation, "discover_steps", return_value=[self.step("Render docs")]), \
+                patch.object(generation, "load_policy", return_value=self.policy), \
+                patch.object(generation, "run_generation", lambda *a, **k: real(*a, runner=execute, **k)), \
+                redirect_stdout(output), redirect_stderr(output):
+            self.assertEqual(1, generation.main())
+        for expected in ("changed: notes.txt", 'after the step "Render docs"', "run regen again", generation.ORIGINALS):
+            self.assertIn(expected, output.getvalue())
+        self.assertEqual("my edit\n", (self.repo / "notes.txt").read_text(encoding="utf-8"))
+        self.assertFalse((self.repo / generation.STAMP).exists())
+
+    def test_source_only_generators_run_without_git_npm_or_docker(self) -> None:
+        """`push-readiness --merge-preview` runs these in an exported tree that has none of them."""
+        steps = [step for step in generation.discover_steps(self.repo) if step.source_only]
+        self.assertGreater(len(steps), 5)
+        for step in steps:
+            with self.subTest(step=step.name):
+                self.assertEqual("python3", step.command[0])
+                source = (SCRIPT.parents[2] / step.command[1]).read_text(encoding="utf-8")
+                self.assertNotIn("subprocess.", source)
+
+    def test_partial_generation_is_a_listing_and_never_leaves_a_stamp(self) -> None:
+        run = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(self.repo), "--source-only"],
+                             capture_output=True, text=True, check=False)
+        self.assertEqual(2, run.returncode, run.stderr)
+        self.assertIn("needs --dry-run", run.stderr)
+        self.assertFalse((self.repo / generation.STAMP).exists())
 
 
 if __name__ == "__main__":

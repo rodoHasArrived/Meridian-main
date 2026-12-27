@@ -99,8 +99,11 @@ public sealed class LedgerMarkToMarketCarryingValueSourceTests
         ValuationMarkEvidenceGuard.Validate(draft.Metadata.Tags[ValuationMarkEvidenceGuard.EvidenceTag], "fund-a",
             DateOnly.FromDateTime(AsOf.UtcDateTime), SecurityId, "broker-a", "AAPL",
             draft.Metadata.Tags[ValuationMarkEvidenceGuard.DigestTag], "another-entity").Should().NotBeNull();
-        await store.Received(1).QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == BookId &&
+        // A dimension prefilter can be case-sensitive in SQL, so no read may use one.
+        await store.Received().QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == BookId &&
             query.OccurredTo == AsOf && query.LineDimensions == null), Arg.Any<CancellationToken>());
+        await store.DidNotReceive().QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LineDimensions != null),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

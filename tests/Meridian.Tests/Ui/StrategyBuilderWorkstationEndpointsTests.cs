@@ -10,6 +10,7 @@ using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.Tests;
+using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Identity.Auth;
@@ -52,6 +53,30 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task BacktestSupport_AnswersPerSymbol_AndBoundsTheRequest()
+    {
+        var master = new FakeSecurityMaster();
+        master.Add("AAPL");
+        master.Add("ESZ6", assetClass: "Future");
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies, securityMaster: master);
+        var client = app.GetTestClient();
+        const string route = "/api/workstation/strategy/backtest-support";
+
+        var report = await client.GetFromJsonAsync<BacktestInstrumentSupportReportDto>($"{route}?symbols=aapl,ESZ6", Json);
+        var classesOnly = await client.GetFromJsonAsync<BacktestInstrumentSupportReportDto>(route, Json);
+        var tooMany = await client.GetAsync($"{route}?symbols={string.Join(',', Enumerable.Range(0, 51).Select(i => $"S{i}"))}");
+
+        report!.Symbols.Select(row => (row.Symbol, row.Paths.For(BacktestPaths.NativeReplay).State)).Should().Equal(
+            ("AAPL", BacktestSupportState.Supported), ("ESZ6", BacktestSupportState.Unsupported));
+        classesOnly!.Symbols.Should().BeEmpty();
+        classesOnly.AssetClasses.Should().NotBeEmpty();
+        tooMany.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        await using var restricted = await CreateAppAsync(UserPermission.ViewTrades, securityMaster: master);
+        (await restricted.GetTestClient().GetAsync(route)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task Catalog_ListsTheVocabulary_AndEveryExampleIsRunnable()
     {
         await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
@@ -63,7 +88,7 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         catalog!.Functions.Select(function => function.Name).Should().Contain(["zscore", "ema", "half_life", "if"]);
         catalog.Fields.Should().Contain(field => field.Name == "dollar_volume");
         examples!.Select(example => example.ExampleId).Should().Equal(
-            "preferred-pair-rotation", "preferred-pair-rotation-recorded-dividends", "mean-reversion-dip", "trend-allocation");
+            "preferred-pair-rotation", "preferred-pair-rotation-recorded-dividends", "mean-reversion-dip", "trend-allocation", "sector-momentum-rotation", "staged-breakout", "financed-income-selection");
         catalog.ReferenceFields.Should().Contain(field => field.Name == "days_to_call");
         examples.Should().OnlyContain(example => StrategyBuilderValidation.Of(example.Definition).IsRunnable);
     }
@@ -265,6 +290,30 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         result.DataQuality!.TradingDays.Should().Be(70);
         result.DataQuality.Instruments.Select(instrument => instrument.PrintedDays).Should().Equal(70, 70);
         result.DataQuality.Warnings.Should().BeEmpty("the test data is complete and priced in whole cents");
+    }
+
+    [Fact]
+    public async Task Composition_IsSavedValidatedAndRunThroughTheApi()
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 45);
+        await ImportAsync("AAA", sessions, _ => 20m);
+        await ImportAsync("BBB", sessions, _ => 25m);
+        await ImportAsync("CCC", sessions, _ => 30m);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var definition = StrategyDefinitionExamples.FinancedIncomeSelection(("AAA", 1.5), ("BBB", 1.5), ("CCC", 1.5));
+
+        var saved = (await (await SaveAsync(client, new StrategyBuilderSaveRequest(definition))).Content.ReadFromJsonAsync<StrategyBuilderSaveResponse>(Json))!;
+        var response = await client.PostAsJsonAsync(
+            $"{Base}/run-backtest", new StrategyBuilderBacktestRequest(saved.Saved.Definition, sessions[0], sessions[^1]), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json))!;
+
+        saved.Validation.IsRunnable.Should().BeTrue();
+        saved.Validation.ExpandedSeries!.Select(series => series.Name).Should().Equal("P1__carry", "P2__carry", "P3__carry", "best_carry");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, result.Error);
+        var decision = result.Journal!.SelectMany(day => day.Events).First(e => e.Action == ComposedStrategyAction.Select);
+        decision.Members!.Select(member => (member.Instrument, member.Rank)).Should().Equal(("P1", 1), ("P2", 2));
+        result.Fills!.Select(fill => fill.Symbol).Distinct().Should().BeEquivalentTo("AAA", "BBB");
     }
 
     [Fact]
@@ -532,7 +581,8 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         result.OutOfSampleRuleContribution.Should().Be(result.Windows.Sum(window => window.Test!.RuleContribution!.Value));
         result.OutOfSampleClosedTrades.Should().Be(result.Windows.Sum(window => window.Test!.TradeStatistics!.ClosedTrades));
         result.MeanTestObjective.Should().BeApproximately(result.Windows.Average(window => window.Test!.Objective!.Value), 1e-9);
-        result.Warnings.Should().Contain(warning => warning.Contains("starts cold"));
+        // Each period warms up over the training length by default (backtesting-010).
+        result.Warnings.Should().Contain(warning => warning.Contains("replays 100 calendar days of earlier history"));
     }
 
     [Theory]
@@ -985,6 +1035,25 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         quiet.Run.Objective.Should().Be(0d);
         result.Rows.Take(2).Select(row => row.Run.Objective).Should().BeInDescendingOrder();
         result.Warnings.Should().Contain(warning => warning.Contains("by chance")).And.Contain(warning => warning.Contains("1 of 3"));
+    }
+
+    [Fact]
+    public async Task BarVersions_ReadsStoredBars_AndRefusesABadRequest()
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+        var client = app.GetTestClient();
+        var window = $"from={sessions[0]:yyyy-MM-dd}&to={sessions[^1]:yyyy-MM-dd}";
+
+        var unchanged = await client.GetFromJsonAsync<StrategyBuilderBarVersionsResponse>(
+            $"{Base}/bar-versions?symbols=ANCHOR,WILD&{window}&receivedThrough=2026-12-25T10:00:00Z", Json);
+        var noSymbols = await client.GetAsync($"{Base}/bar-versions?symbols=,&{window}");
+        var badSymbol = await client.GetAsync($"{Base}/bar-versions?symbols=../etc&{window}");
+
+        unchanged!.Error.Should().BeNull();
+        unchanged.ChangedSessions.Should().Be(0);
+        noSymbols.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        badSymbol.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -1520,6 +1589,7 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(new StrategyDefinitionStore(_dataRoot));
+        builder.Services.AddSingleton(new BacktestInstrumentSupportService(securityMaster: securityMaster));
         builder.Services.AddSingleton(new StrategyBuilderBacktestService(
             _ => securityMaster is null
                 ? new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions()))
@@ -1533,6 +1603,7 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
             new StrategyBuilderReferenceService(securityMaster),
             new StrategyBuilderDividendStore(_dataRoot)));
         builder.Services.AddSingleton(new StrategyBuilderDividendStore(_dataRoot));
+        builder.Services.AddSingleton(new StrategyBuilderBarVersionService(_dataRoot));
         builder.Services.AddSingleton(sp => new StrategyBuilderResearchService(sp.GetRequiredService<StrategyBuilderBacktestService>()));
         builder.Services.AddSingleton(new StrategyBuilderSavedScanStore(_dataRoot));
         builder.Services.AddSingleton(sp => new StrategyBuilderScanService(sp.GetRequiredService<StrategyBuilderBacktestService>(), _dataRoot));

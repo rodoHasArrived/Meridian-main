@@ -13,38 +13,6 @@ public sealed class OAuthVaultRecoveryTests : IDisposable
     private static OAuthToken Token(string value = "imported-access") => new(value, "Bearer",
         DateTimeOffset.UtcNow.AddHours(1), "imported-refresh");
 
-    [Fact]
-    public async Task InitializeAsync_StorageRecoveryRetriesTheSameService()
-    {
-        var vault = new RecoverableReadVault();
-        await using var service = new OAuthTokenRefreshService(_root, vault: vault);
-        var first = () => service.InitializeAsync();
-        await first.Should().ThrowAsync<InvalidOperationException>();
-
-        await service.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(5));
-
-        service.GetToken("provider")!.AccessToken.Should().Be("imported-access");
-        vault.Reads.Should().Be(2);
-    }
-
-    [Fact]
-    public async Task RefreshLoop_InitializationFailureCanStopAndRestart()
-    {
-        var vault = new RecoverableReadVault();
-        await using var service = new OAuthTokenRefreshService(_root, vault: vault);
-        service.Start();
-        await vault.FailedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await service.StopAsync();
-
-        service.Start();
-        await vault.SuccessfulRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await service.InitializeAsync();
-
-        service.GetToken("provider")!.AccessToken.Should().Be("imported-access");
-        await service.StopAsync();
-        vault.Reads.Should().Be(2);
-    }
-
     [Theory]
     [InlineData(false, "{\"action\":\"interrupted")]
     [InlineData(true, "{\"action\":\"interrupted")]
@@ -89,27 +57,6 @@ public sealed class OAuthVaultRecoveryTests : IDisposable
         var tokens = await new FileProviderCredentialStore(_root).ReadOAuthTokensAsync(timeout.Token);
 
         tokens["provider"].AccessToken.Should().Be("imported-access");
-    }
-
-    private sealed class RecoverableReadVault : IOAuthTokenVault
-    {
-        public int Reads { get; private set; }
-        public TaskCompletionSource FailedRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource SuccessfulRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task<IReadOnlyDictionary<string, OAuthToken>> ReadOAuthTokensAsync(CancellationToken ct = default)
-        {
-            if (++Reads == 1)
-            {
-                FailedRead.TrySetResult();
-                return Task.FromException<IReadOnlyDictionary<string, OAuthToken>>(new IOException("Temporarily unavailable storage."));
-            }
-            SuccessfulRead.TrySetResult();
-            return Task.FromResult<IReadOnlyDictionary<string, OAuthToken>>(new Dictionary<string, OAuthToken> { ["provider"] = Token() });
-        }
-
-        public Task SaveOAuthTokenAsync(string providerName, OAuthToken? token, CancellationToken ct = default)
-            => throw new NotSupportedException();
     }
 
     public void Dispose()

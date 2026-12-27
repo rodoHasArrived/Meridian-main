@@ -147,6 +147,23 @@ public sealed class LotLevelTrackingTests
         closed[0].RealizedPnl.Should().Be(500m); // (350-300)*10
     }
 
+    [Theory]
+    [InlineData(LotSelectionMethod.Fifo, 100)]
+    [InlineData(LotSelectionMethod.Lifo, 300)]
+    public void Relief_FollowsOpeningTime_WhenLotsArriveOutOfOrder(LotSelectionMethod method, int expectedEntryPrice)
+    {
+        // A ticker merge appends the older position's lots after newer ones; book order is not age.
+        var portfolio = MakePortfolio(lotMethod: method);
+        var start = new DateTimeOffset(2026, 2, 3, 14, 0, 0, TimeSpan.Zero);
+        portfolio.ProcessFill(Buy("AAPL", 10, 200m, start.AddDays(1)));
+        portfolio.ProcessFill(Buy("AAPL", 10, 300m, start.AddDays(2)));
+        portfolio.ProcessFill(Buy("AAPL", 10, 100m, start));
+
+        portfolio.ProcessFill(Sell("AAPL", 10, 350m, start.AddDays(3)));
+
+        portfolio.GetClosedLots("AAPL").Should().ContainSingle().Which.EntryPrice.Should().Be(expectedEntryPrice);
+    }
+
     // ── SpecificId selection ──────────────────────────────────────────────────
 
     [Fact]

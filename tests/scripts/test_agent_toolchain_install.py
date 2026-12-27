@@ -135,7 +135,8 @@ class AgentToolchainInstallTests(unittest.TestCase):
             # Avoid inheriting any ambient actionlint when testing a missing binary.
             # The actual bootstrap only needs these ordinary POSIX utilities.
             for name in ("awk", "bash", "cat", "chmod", "cp", "cut", "head", "mkdir", "mktemp", "rm", "sed", "tr"):
-                executable = shutil.which(name)
+                # An `rm` wrapper on PATH cannot find the real tool from this directory; link the system one.
+                executable = (name == "rm" and shutil.which(name, path=os.defpath)) or shutil.which(name)
                 self.assertIsNotNone(executable, name)
                 (tools / name).symlink_to(executable)
 

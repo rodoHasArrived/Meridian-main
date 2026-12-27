@@ -12,6 +12,7 @@ test("contracts are generated from the repository root with an explicit interpre
   assert.deepEqual(calls.map(([command, args]) => [command, ...args]), [
     ["/a Python executable", "build/scripts/generate-ui-api-routes-ts.py"],
     ["/a Python executable", "build/scripts/generate-workspace-catalog-ts.py"],
+    ["/a Python executable", "build/scripts/generate-panel-workspace-catalog-ts.py"],
   ]);
   assert.ok(calls.every(([, , options]) => options.cwd === "/a project"));
 });
@@ -26,7 +27,7 @@ test("a missing default interpreter falls back once and retains the working inte
       return command === "python3" ? { error: { code: "ENOENT" } } : { status: 0 };
     },
   });
-  assert.deepEqual(commands, ["python3", "python", "python"]);
+  assert.deepEqual(commands, ["python3", "python", "python", "python"]);
 });
 
 test("a generator failure stops before the other contract is generated", () => {

@@ -6,10 +6,24 @@ module_id: SRC-STRATEGIES
 path: src/Meridian.Strategies
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-24
 ---
 
 # src/Meridian.Strategies
+
+Use `IReconciliationCheckContributor` for a normalized check. The [domain guide](../../docs/architecture/modularity-domain.md) lists the required checks and retained identity rules.
+
+Register a singleton `IStrategyEngineDefinitionProvider` for a new Strategy Engine
+description. Supply a stable ID, opaque version and owner. The registry rejects conflicting
+revisions and captures supported modes and validation inputs. `Browse` follows display
+order. A retained run always uses `GetExact`. See the
+[registration guide](../../docs/architecture/modularity-registration.md).
+
+Designer rules use the composed SDK's price and ratio units. The same closed plan
+evaluates session and position fields in visual and formula cells. SDK replay commits
+orders to subsequent observations. The paper rehearsal keeps its single-equity,
+fixed-share boundary. See
+[Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
 
 The workstation checks `StrategyRunStore.UsesHistory` before attesting complete backtest
 coverage. A different journal instance or data root cannot authorize automatic disposition.
@@ -90,9 +104,69 @@ strategy trades against the same book: `Cash`, `PortfolioValue`, `Positions`, `A
 sizing uses the run's capital and a holding that is not the run's is not visible to it. The run
 book's buying power is its cash; it has no margin model. A run that has been active before (an
 open run recovered after a host restart, or a paused run restored) keeps the shared-portfolio view:
-its earlier fills are not retained, so a new book would show it holding nothing it bought and it
-could buy again. Its metrics book starts at that activation. Order routing, pre-trade risk and the
-OMS still use the shared portfolio.
+its journal (below) may lack fills made while the host was down, so it does not rebuild the book,
+and a new book would show the run holding nothing it bought and it could buy again. Its metrics book
+starts at that activation. Order routing, pre-trade risk and the OMS still use the shared portfolio.
+
+Whether a run has been active before comes from `IStrategyRepository.GetActivationHistoryAsync`, not
+from its latest lifecycle event: a deferred or interrupted restart replaces that event.
+`StrategyRunStore` reads every event it retained for the run, so this also covers live runs and runs
+deferred before deferrals kept any evidence. `LastActivationId` is not used for this: a host that stops
+during warmup sets it before the run was ever active.
+
+| Retained history | Next activation |
+|---|---|
+| Never active, deferred any number of times | Starts normally with its own book |
+| Active at least once | Recovers with the shared-portfolio view and records `Recovered` |
+| Cannot tell (for example, the history starts at a deferral or start request) | Treated as if it may hold positions: shared-portfolio view, recorded as `Recovered`; a journal that opens empty is marked as starting at a recovery |
+
+The in-process paper portfolio starts empty with each host unless canonical trade-fill accounting
+restores it. So before a paper run that may have been active continues there, deferred or not, the
+engine compares the journal's open holdings with what the strategy would see. If a holding is
+missing or smaller, or the journal is absent, unreadable or starts after the run was already active,
+it defers the run with the reason instead of letting it buy the holding again. The run stays open
+and is tried again at the next host start. Runs that share the portfolio are netted in it, so an
+opposite holding of another run can also cause a deferral. A host without a journal store compares
+nothing, and a Designer paper run restores its own session.
+
+A broker's portfolio is not compared. It reads as empty until the broker is first observed, which
+can be after the run starts, so comparing would defer every live run with a holding at every host
+start. Readiness checks block orders until then, but an order the strategy decided on the empty view
+can still be routed if the first observation arrives before its first market event. Focused proof:
+`LiveTradingEngineTests.DeferredRecovery`.
+
+Every live or paper run also keeps a double-entry `LiveRunJournal`: its opening capital, then one
+entry per fill, posted by the same `SecurityTradePostingProjector` rules and FIFO lot relief as
+backtests and the paper book. When `ILedgerJournalLogFactory` is registered, each entry is stored in
+the run's hash-chained log (scope: the run id) before the next report is handled.
+
+- **Retry safety.** An entry's id comes from the run, the fill and the posting purpose. A fill
+  delivered again posts nothing, before or after a restart; the same fill id with different
+  economics fails the run. So does a journal write that fails.
+- **Restart.** Reopening verifies the chain and rebuilds the ledger and open lots. Capital is posted
+  once per run, not once per activation.
+- **Scope.** A fill for one of the run's own orders that the current activation is not tracking is
+  journaled, but the strategy and metrics do not see it. A Designer paper run uses its paper
+  session's journal instead. Like the run book, the journal charges the reported commission only,
+  not separate fees or slippage. `BacktestEngineMetadata.CoverageWarnings` names each such gap.
+- **Completion.** A completed run's journal is archived with its metrics (see
+  `JsonlStrategyRunLedgerArchive` below). A failed run keeps only the hash-chained log, so journal
+  size cannot stop its outcome being saved.
+
+While it runs, a live or paper session also retains an observation in `IStrategyRunObservationStore` when
+an activation begins, at each day close and when it ends: cumulative fills, traded amounts, equity,
+largest fall and refused orders. `StrategyRunMonitoringService` reads them beside the parent backtest and
+the loss tolerance of the cited deployment draft, and `StrategyRunReviewQueueService` lists the open runs
+whose findings no later review has answered. An observation is monitoring evidence: a failed write is
+logged and never fails the run, and no order check, promotion or ledger reads one. When the cited draft
+asks for it (`lossToleranceAction: pause`; the default is `warn`), `StrategyLossTolerancePauseWorker`
+pauses a run that passed its tolerance through `StrategyLifecycleManager`, leaves its orders and positions
+alone, and never resumes it. Details and limits:
+[strategy lifecycle assessment](../../docs/engineering/strategy-lifecycle-assessment.md#monitoring-a-run-while-it-runs).
+
+The journal is evidence about the run. It grants no authority over a governed accounting book.
+Focused proof: `LiveRunJournalTests`, `LiveStrategyRunSessionJournalTests` and
+`LiveTradingEngineTests.RunJournal`.
 
 Live/paper finalization records financing as `Unavailable` until an explicit complete allocation
 ties account charges to the run. The context's private ledger and an account's expense balance do
@@ -247,6 +321,17 @@ append-only, so the promotion file is not re-read for every order. The active li
 binds the exact executable artifact, account, expiry, and exposure limits. Dispatch checks the
 grant and its withdrawal state. Scoped Designer paper review retains the saved version and
 backtest input hashes with a dedicated paper session.
+
+An approval may also set a `StrategyRunBudget` for the new paper or live run. It is retained on the
+promotion and on the run, and is part of the run's input hash, so a changed budget is refused at launch.
+`LiveRunJournal` feeds the run's fills to its `StrategyRunBudgetTracker`, on restart as well, and
+`StrategyRunBudgetRegistry` lets the risk gate read the usage. A host without the registry defers a budgeted
+run instead of trading it without the limit. Designer paper runs cannot have a budget. The limits are
+described under [strategy run budgets](../Meridian.Risk/README.md#strategy-run-budgets).
+
+A decision made on a trade or quote also keeps whether other providers agreed with that price: disputed
+(with the largest difference), within tolerance, or not compared. The price itself is judged against each
+other provider's latest one, because the live comparison may not have reached it yet. It never blocks an order.
 
 Reviewed Designer paper runs observe that prepared session's defensive native portfolio, not
 the host's aggregate paper book. Each metrics observation retains one atomic account receipt;
@@ -429,6 +514,14 @@ decision write leaves no target for the startup resume sweep to activate.
 Completed runs may receive a subsequent append-only walk-forward evidence snapshot when the
 snapshot changes only that evidence; durable replay preserves the completed lifecycle state while
 allowing paper-to-live promotion to evaluate the newly retained out-of-sample evidence.
+`WalkForwardReportService` derives that evidence. The caller names retained backtests of the run's
+exact artifact as training and test windows; the service computes the stitched out-of-sample Sharpe,
+drawdown and degradation ratio, then retains an append-only `RetainedWalkForwardReport` in
+`strategies/walk-forward-reports/reports.jsonl` with a content-derived id. A live promotion resolves
+the report again and reads the figures from it. A missing, altered or mismatched report, and evidence
+typed before reports existed, are refused. The report measures one fixed revision, not a parameter
+search repeated per window, and discloses that along with gaps and unused sibling backtests.
+Every promotion also needs the run's retained strategy artifact. Runs recorded without one must be run again.
 `LedgerReadService` projects strategy-run trial balance and journal rows with canonical
 `LedgerDimensionSetDto` scope for fund, strategy, portfolio, book, account, entity, sleeve,
 organization, customer, vendor, project, and `externalGl.*` run-parameter filters so workstation
@@ -449,6 +542,27 @@ month; what the lines do not explain (dividends, corporate-action cash, rounding
 Promotion requires an explicitly successful completed lifecycle; an end timestamp and qualifying
 metrics on a failed or cancelled attempt never establish eligibility. `PromotionReadiness.isTerminal`
 continues to classify terminal lifecycle states independently of eligibility.
+Evaluation also reports what a reviewer should weigh, without changing eligibility
+(`PromotionService.Disclosures.cs`): fills that used questionable market data, day-end differences
+between a backtest's ledger and its portfolio, how many recorded variants the run was chosen from with
+its probabilistic and deflated Sharpe, whether the backtest used same-bar fills or charged no costs,
+and, for a paper run, fill timing and price differences from its backtest. A paper run also says how its
+fills were priced. It records this as `PaperFillPricing` when it activates. An in-process match with no
+`PaperTrading:Gateway:MaxObservationAgeSeconds` window needs acknowledging, because its fills can use
+quotes of any age, and so does one with `PaperTrading:Gateway:AllowScaffoldMarketFills` on, because a
+market order could fill at a placeholder price. Later activations keep the weakest pricing. A run that
+was active before without a record stays unrecorded, which also needs acknowledging; a deferral keeps
+whether the run was ever active. A paper run also carries its
+source backtest's ledger differences, assumptions and variant count into the live decision. Runs with
+equal settings count once unless different saved strategy artifacts gave different results. The count
+is a minimum, though a rebuild over revised data can add one. Each disclosure's id changes with its
+text. `ApprovalBlockers` names
+what would refuse the approval whatever the reviewer enters, such as a backtest that recorded no
+Evidence Vault reference. References are part of a run's input hash, so the document must be cited when
+the run starts; retaining it afterwards does not unblock that run.
+An approval that sends `ChecklistReviews` must cover every required item, and one that sends
+`AcknowledgedDisclosures` must cover every disclosure that requires it. Both are kept on the promotion
+record. A caller that omits either is still accepted, and the record then shows none was given.
 Paper-to-live promotion requires the live approval checklist, explicit evidence references for
 each live checklist item, and an active `AllowLivePromotion` manual override. The live checklist
 includes paper-validation, reconciliation, accounting-record, governed-reporting, governance
@@ -458,7 +572,7 @@ references must use `TOKEN:retained-evidence` rather than bare checklist tokens,
 `LIVE_OVERRIDE_REVIEWED` reference must name the active manual override id. Required trust freshness
 and completeness gates independently block promotion. The trust provider reads the DK1 packet
 referenced by the source run's retained evidence and binds the assessment to its run ID and input
-hash. The packet must be complete, observed in the past, and unexpired; its default maximum age is
+hash. The packet's own `promotionSubject` must name that run and hash. The packet must be complete, observed in the past, and unexpired; its default maximum age is
 24 hours (`Dk1TrustGateReadinessOptions.PromotionEvidenceMaximumAge`). Missing or mismatched trust
 evidence fails closed; an operator-controls snapshot cannot substitute for it. Approved,
 checklist-blocked, missing-evidence, invalid-evidence, and execution-control-blocked live promotion

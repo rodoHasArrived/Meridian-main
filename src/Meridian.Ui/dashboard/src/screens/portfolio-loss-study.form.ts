@@ -2,6 +2,7 @@
 // can read the same account, or opened from an order ticket. The host validates and calculates.
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { parseTrades, tradeTextForOrder } from "@/screens/portfolio-symbol-list";
+import { RISK_STUDY_QUERY_KEY } from "@/screens/portfolio-risk-study-key";
 import type { ParsedStudy } from "@/hooks/use-addressed-study";
 import type { HoldingsLossPriceBasis, HoldingsLossStudyRequest } from "@/types/holdings-loss-study";
 
@@ -58,6 +59,7 @@ export function readLossStudyForm(params: URLSearchParams): LossStudyForm | null
 /** The address with this study in it; everything else is kept. */
 export function writeLossStudyForm(params: URLSearchParams, form: LossStudyForm): URLSearchParams {
   const next = new URLSearchParams(params);
+  next.set(RISK_STUDY_QUERY_KEY, PORTFOLIO_LOSS_STUDY_SECTION_ID);
   next.set(KEYS.sessions, form.sessions);
   next.set(KEYS.confidence, form.confidence);
   next.set(KEYS.priceBasis, form.priceBasis);

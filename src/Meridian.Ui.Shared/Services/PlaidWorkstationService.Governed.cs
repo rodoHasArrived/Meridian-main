@@ -110,9 +110,7 @@ public sealed partial class PlaidWorkstationService
             var prepared = await ReadBalances(ct).ConfigureAwait(false);
             using var authority = await Reauthorize(ct).ConfigureAwait(false);
             foreach (var balance in prepared)
-                await _fundAccountService.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
-                    balance.AccountId, balance.AsOfDate, balance.Currency, balance.CashBalance, balance.Source,
-                    access.Actor, ExternalReference: balance.ExternalReference), ct).ConfigureAwait(false);
+                await RecordUnlessStoredAsync(_fundAccountService, balance, access.Actor, ct).ConfigureAwait(false);
         }
 
         if (request.SyncInvestments && _options.EnableInvestments)

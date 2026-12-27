@@ -11,6 +11,7 @@ import {
   type SecurityMasterHeldAmendment,
   type SecurityMasterHeldAmendmentStatus
 } from "@/lib/api/security-master-review-queues.api";
+import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
 
 /**
  * Held amendments (Security Master review A2): a lower-ranked source tried to overwrite a value a
@@ -18,7 +19,7 @@ import {
  * through the conflict's governed resolution (open the security, resolve the named conflict, which stages
  * a draft) or discards the row. The browser decides nothing about ranking; rows are shown as served.
  */
-export interface SecurityMasterHeldAmendmentsPanelProps {
+export interface SecurityMasterHeldAmendmentsPanelProps extends SecurityMasterQueueOutstandingProps {
   load?: (status: SecurityMasterHeldAmendmentStatus) => Promise<SecurityMasterHeldAmendment[]>;
   discard?: (row: SecurityMasterHeldAmendment) => Promise<unknown>;
   onOpenSecurity?: (securityId: string) => void;
@@ -39,7 +40,7 @@ export function formatHeldAt(value: string): string {
   return Number.isNaN(date.getTime()) ? value : `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
-export function SecurityMasterHeldAmendmentsPanel({ load, discard, onOpenSecurity }: SecurityMasterHeldAmendmentsPanelProps) {
+export function SecurityMasterHeldAmendmentsPanel({ load, discard, onOpenSecurity, onOutstandingChange }: SecurityMasterHeldAmendmentsPanelProps) {
   const [filter, setFilter] = useState<SecurityMasterHeldAmendmentStatus>("Held");
   const [state, setState] = useState<PanelState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
@@ -52,15 +53,21 @@ export function SecurityMasterHeldAmendmentsPanel({ load, discard, onOpenSecurit
     setState({ status: "loading" });
     (load ?? defaultLoad)(filter)
       .then((rows) => {
-        if (!cancelled) setState({ status: "ready", rows });
+        if (cancelled) return;
+        setState({ status: "ready", rows });
+        if (filter === "Held") {
+          onOutstandingChange?.({ status: "ready", count: rows.length, detail: rows.length === 0 ? "No amendments are held." : "From lower-ranked sources." });
+        }
       })
       .catch((error: unknown) => {
-        if (!cancelled) setState({ status: "error", message: describeReviewQueueFailure(error, "view held Security Master amendments") });
+        if (cancelled) return;
+        setState({ status: "error", message: describeReviewQueueFailure(error, "view held Security Master amendments") });
+        if (filter === "Held") onOutstandingChange?.({ status: "unavailable" });
       });
     return () => {
       cancelled = true;
     };
-  }, [load, filter, reloadCount]);
+  }, [load, filter, onOutstandingChange, reloadCount]);
 
   const onDiscard = useCallback(
     async (row: SecurityMasterHeldAmendment) => {

@@ -79,6 +79,48 @@ public sealed class ImmutableAuditLogServiceTests
     }
 
     [Fact]
+    public void GetPage_FollowedAcrossAnAppend_ReturnsEveryEventOnceInChainOrder()
+    {
+        var audit = new ImmutableAuditLogService();
+        for (var index = 0; index < 5; index++)
+            audit.Append(CreateActor(), CreateRequest($"payment-{index}"));
+
+        var first = audit.GetPage(after: 0, limit: 2);
+        audit.Append(CreateActor(), CreateRequest("payment-5"));
+        var second = audit.GetPage(first.NextAfter!.Value, limit: 2);
+        var last = audit.GetPage(second.NextAfter!.Value, limit: 2);
+
+        first.TotalCount.Should().Be(5);
+        last.TotalCount.Should().Be(6);
+        last.NextAfter.Should().BeNull("the page reached the end of the chain");
+        first.Events.Concat(second.Events).Concat(last.Events).Should().Equal(audit.GetAll());
+        second.Events[0].PreviousHash.Should().Be(first.Events[^1].Hash, "pages must join on the hash chain");
+    }
+
+    [Fact]
+    public void GetPage_PastTheEnd_IsEmptyAndTerminal()
+    {
+        var audit = new ImmutableAuditLogService();
+        audit.Append(CreateActor(), CreateRequest("payment-1"));
+
+        var page = audit.GetPage(after: 9, limit: 2);
+
+        page.Events.Should().BeEmpty();
+        page.TotalCount.Should().Be(1);
+        page.NextAfter.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(0, 0)]
+    public void GetPage_InvalidBounds_AreRejected(int after, int limit)
+    {
+        Action read = () => new ImmutableAuditLogService().GetPage(after, limit);
+
+        read.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
     public void AuditHash_TamperedPayload_ProducesDifferentHash()
     {
         var audit = new ImmutableAuditLogService();

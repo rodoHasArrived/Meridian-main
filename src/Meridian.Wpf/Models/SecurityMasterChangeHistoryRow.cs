@@ -20,6 +20,9 @@ public sealed record SecurityMasterChangeHistoryRow(
     /// <summary>Shown when the event still governs from its valid-from onwards.</summary>
     public const string OpenText = "open";
 
+    /// <summary>Shown when the event changed only identifiers or display data, so it governs no period.</summary>
+    public const string IdentityOnlyText = "identity only";
+
     public DateTimeOffset ChangedAtUtc => Item.ChangedAtUtc;
     public string EventType => Item.EventType;
     public long StreamVersion => Item.StreamVersion;
@@ -64,6 +67,11 @@ public sealed record SecurityMasterChangeHistoryRow(
         if (item.SupersededByStreamVersion is { } supersededBy)
         {
             return string.Create(CultureInfo.InvariantCulture, $"superseded by v{supersededBy}");
+        }
+
+        if (item.AssertsTerms is false)
+        {
+            return IdentityOnlyText;
         }
 
         if (item.ValidToUtc is { } validTo)

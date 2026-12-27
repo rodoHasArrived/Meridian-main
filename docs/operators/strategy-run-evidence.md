@@ -15,7 +15,9 @@ A simulated loss can be correct even when there is no accounting entry to find.
 1. Use an authorized session in the intended company. In Strategy, select a retained run.
    Record its exact run ID, engine, mode, dates and available strategy and input hashes. A strategy
    name can cover many runs. An unsaved [Builder result](../start/common-workflows.md#4-run-a-backtest)
-   has no run ID to investigate.
+   has no run ID to investigate. Check the **Market data** column too: a **Mutable** backtest can
+   give a different result when rerun because its stored data changed. See
+   [how a retained run records its dataset](research-working-sets.md#how-a-retained-run-records-its-dataset).
 2. In Portfolio, select the same run. Check attribution, equity curve, cash flow and fills
    separately. A failed request or a response carrying another run ID leaves that source
    unavailable. Other matching results may still display. Keep the warning with your comparison.

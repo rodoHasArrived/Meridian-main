@@ -98,7 +98,7 @@ public sealed class SecurityVersionedTermsTests
         SecurityVersionedTerms.Decoding("Bond", Json("{" + BondBody + "}"), writeMode: false).Through.Should().Be(1);
         SecurityVersionedTerms.Decoding("Bond", Terms(3, BondBody), writeMode: false).Through.Should().Be(3);
         SecurityVersionedTerms.Decoding("Bond", Terms(3, BondBody), writeMode: true).Through.Should().Be(5);
-        SecurityVersionedTerms.Decoding("StructuredCredit", Terms(1, "\"tranche\":\"A-1\""), writeMode: true).Through.Should().Be(6);
+        SecurityVersionedTerms.Decoding("StructuredCredit", Terms(1, "\"tranche\":\"A-1\""), writeMode: true).Through.Should().Be(7);
 
         SecurityVersionedTerms.Decoding("StructuredCredit", Json("""{"customProfileId":"structured-credit-v1","profileFields":{}}"""), writeMode: false)
             .ProfileGoverned.Should().BeTrue();
@@ -354,7 +354,7 @@ public sealed class SecurityVersionedTermsTests
                 "Terms payload for asset class 'Bond' declares termsFormat 'economic', which is not an asset-specific-terms format; " +
                 "route it through SecurityAssetSpecificTermsUpcasterChain before reading."),
             ("Bond", Terms(6, BondBody), "Unsupported assetClassTermsVersion '6' for asset class 'Bond'; this node reads versions 1 through 5."),
-            ("StructuredCredit", Terms(0, "\"tranche\":\"A-1\""), "Unsupported assetClassTermsVersion '0' for asset class 'StructuredCredit'; this node reads versions 1 through 6."),
+            ("StructuredCredit", Terms(0, "\"tranche\":\"A-1\""), "Unsupported assetClassTermsVersion '0' for asset class 'StructuredCredit'; this node reads versions 1 through 7."),
             ("Swap", Terms(5, "\"legs\":[]"), "Unsupported assetClassTermsVersion '5' for asset class 'Swap'; this node reads versions 1 through 4."),
         };
 

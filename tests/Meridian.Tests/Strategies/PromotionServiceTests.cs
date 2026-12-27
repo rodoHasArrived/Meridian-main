@@ -48,12 +48,12 @@ public sealed partial class PromotionServiceTests
     public async Task EvaluateAsync_WhenRunIsLive_ReturnsNotReady()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Live) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Live) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.EvaluateAsync(run.RunId);
@@ -66,12 +66,12 @@ public sealed partial class PromotionServiceTests
     public async Task EvaluateAsync_WhenRunHasNoMetrics_ReturnsNotReady()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = null
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.EvaluateAsync(run.RunId);
@@ -83,12 +83,12 @@ public sealed partial class PromotionServiceTests
     public async Task EvaluateAsync_WhenPassingMetrics_ReturnsEligible()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.EvaluateAsync(run.RunId);
@@ -146,11 +146,11 @@ public sealed partial class PromotionServiceTests
     public async Task EvaluateAsync_WhenOnlyEndTimestampImpliesCompletion_RequiresSuccessfulLifecycleOutcome()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("ambiguous-source", "Ambiguous Strategy", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("ambiguous-source", "Ambiguous Strategy", RunType.Backtest) with
         {
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.EvaluateAsync(run.RunId);
@@ -199,13 +199,13 @@ public sealed partial class PromotionServiceTests
     public async Task ApproveAsync_WhenRunExists_CreatesNewRunAndRecordsHistory()
     {
         var service = BuildService(out var store, CreateTempRoot());
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await store.RecordRunAsync(run);
 
@@ -238,14 +238,14 @@ public sealed partial class PromotionServiceTests
         // W9-TRUTH-001: figures derived from simulated or seeded data carry a blocking
         // simulation provenance mark and can never enter promotion evidence.
         var service = BuildService(out var store, CreateTempRoot());
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper),
             DataProvenanceToken = "seeded"
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await store.RecordRunAsync(run);
 
@@ -278,13 +278,13 @@ public sealed partial class PromotionServiceTests
             promotionStore,
             NullLogger<PromotionService>.Instance,
             runLauncher: firstLauncher);
-        var run = StrategyRunEntry.Start("retry-strategy", "Retry Strategy", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("retry-strategy", "Retry Strategy", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await runStore.RecordRunAsync(run);
         var request = new PromotionApprovalRequest(
@@ -348,13 +348,13 @@ public sealed partial class PromotionServiceTests
             NullLogger<PromotionService>.Instance,
             auditTrail: auditTrail,
             runLauncher: launcher);
-        var run = StrategyRunEntry.Start("concurrent-strategy", "Concurrent Strategy", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("concurrent-strategy", "Concurrent Strategy", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await runStore.RecordRunAsync(run);
         var request = new PromotionApprovalRequest(
@@ -405,13 +405,13 @@ public sealed partial class PromotionServiceTests
             auditTrail: auditTrail,
             runLauncher: launcher);
         var run = WithCanonicalInputHash(
-            StrategyRunEntry.Start("reservation-failure", "Reservation Failure", RunType.Backtest) with
+            (StrategyRunEntry.Start("reservation-failure", "Reservation Failure", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingResult(),
                 RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-            });
+            }).AsTestedRevision());
         await runStore.RecordRunAsync(run);
 
         var result = await service.ApproveAsync(new PromotionApprovalRequest(
@@ -441,13 +441,13 @@ public sealed partial class PromotionServiceTests
             Path.Combine(tempRoot, "audit"),
             NullLogger<ExecutionAuditTrailService>.Instance);
         var run = WithCanonicalInputHash(
-            StrategyRunEntry.Start("repair-strategy", "Repair Strategy", RunType.Backtest) with
+            (StrategyRunEntry.Start("repair-strategy", "Repair Strategy", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingResult(),
                 RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-            });
+            }).AsTestedRevision());
         await repository.RecordRunAsync(run);
         var request = new PromotionApprovalRequest(
             run.RunId,
@@ -513,13 +513,13 @@ public sealed partial class PromotionServiceTests
             promotionStore,
             NullLogger<PromotionService>.Instance,
             runLauncher: launcher);
-        var run = StrategyRunEntry.Start("rejected-strategy", "Rejected Strategy", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("rejected-strategy", "Rejected Strategy", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await runStore.RecordRunAsync(run);
 
@@ -566,13 +566,13 @@ public sealed partial class PromotionServiceTests
             promotionStore,
             NullLogger<PromotionService>.Instance,
             runLauncher: launcher);
-        var run = StrategyRunEntry.Start("approved-strategy", "Approved Strategy", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("approved-strategy", "Approved Strategy", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await runStore.RecordRunAsync(run);
         var approved = await service.ApproveAsync(new PromotionApprovalRequest(
@@ -618,12 +618,12 @@ public sealed partial class PromotionServiceTests
     public async Task ApproveAsync_WhenOperatorContextMissing_ReturnsFailureWithoutCreatingRun()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.ApproveAsync(new PromotionApprovalRequest(run.RunId));
@@ -638,12 +638,12 @@ public sealed partial class PromotionServiceTests
     public async Task ApproveAsync_WhenApprovalChecklistMissing_ReturnsFailureWithoutCreatingRun()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.ApproveAsync(new PromotionApprovalRequest(
@@ -661,12 +661,12 @@ public sealed partial class PromotionServiceTests
     public async Task ApproveAsync_WhenApprovalChecklistPartial_ReturnsMissingItemsWithoutCreatingRun()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.ApproveAsync(new PromotionApprovalRequest(
@@ -691,12 +691,12 @@ public sealed partial class PromotionServiceTests
     public async Task ApproveAsync_WhenRunIsLive_ReturnsFailureWithoutCreatingRun()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Live) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Live) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.ApproveAsync(new PromotionApprovalRequest(
@@ -717,12 +717,12 @@ public sealed partial class PromotionServiceTests
     public async Task RejectAsync_WhenOperatorContextProvided_RecordsRejectedTrace()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.RejectAsync(new PromotionRejectionRequest(
@@ -751,12 +751,12 @@ public sealed partial class PromotionServiceTests
     public async Task RejectAsync_WhenOperatorContextMissing_ReturnsFailureWithoutHistory()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var result = await service.RejectAsync(new PromotionRejectionRequest(run.RunId, "Not ready"));
@@ -773,13 +773,13 @@ public sealed partial class PromotionServiceTests
     public async Task GetPromotionHistory_AfterApproval_ContainsRecord()
     {
         var service = BuildService(out var store, CreateTempRoot());
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await store.RecordRunAsync(run);
         await service.ApproveAsync(new PromotionApprovalRequest(
@@ -810,13 +810,13 @@ public sealed partial class PromotionServiceTests
             NullLogger<JsonlPromotionRecordStore>.Instance);
 
         var service = BuildService(out var store, durableStore);
-        var run = StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("s1", "Strategy One", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await store.RecordRunAsync(run);
         await service.ApproveAsync(new PromotionApprovalRequest(
@@ -883,13 +883,13 @@ public sealed partial class PromotionServiceTests
         var service = BuildService(out var store);
         var scope = new StrategyRunReadScope("tenant-a", "company-a");
         var run = WithScope(
-            StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
+            (StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingCoveredCallResult(),
                 RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-            },
+            }).AsTestedRevision(),
             "tenant-a",
             "company-a");
         await store.RecordRunAsync(run);
@@ -926,12 +926,12 @@ public sealed partial class PromotionServiceTests
         var ownerScope = new StrategyRunReadScope("tenant-a", "company-a");
         var foreignScope = new StrategyRunReadScope("tenant-b", "company-b");
         var run = WithScope(
-            StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
+            (StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingResult()
-            },
+            }).AsTestedRevision(),
             "tenant-a",
             "company-a");
         await store.RecordRunAsync(run);
@@ -950,13 +950,13 @@ public sealed partial class PromotionServiceTests
             foreignScope);
         var evidence = await service.RecordWalkForwardEvidenceAsync(
             run.RunId,
-            new StrategyRunWalkForwardEvidence(1.1d, 0.05m, 0.8d, 4, DateTimeOffset.UtcNow),
+            "wf1-foreign",
             foreignScope);
 
         evaluation.Found.Should().BeFalse();
         approval.Success.Should().BeFalse();
         rejection.Success.Should().BeFalse();
-        evidence.Should().BeNull();
+        evidence.Should().Be(new WalkForwardEvidenceResult(null, null));
         (await service.GetPromotionHistoryAsync(ownerScope)).Should().BeEmpty();
         (await service.GetPromotionHistoryAsync(foreignScope)).Should().BeEmpty();
         (await store.GetRunByIdAsync(run.RunId))!.WalkForwardEvidence.Should().BeNull();
@@ -969,27 +969,27 @@ public sealed partial class PromotionServiceTests
         var requestedScope = new StrategyRunReadScope("tenant-a", "company-a");
         var partialRuns = new[]
         {
-            StrategyRunEntry.Start("partial-tenant", "Partial Tenant", RunType.Backtest) with
+            (StrategyRunEntry.Start("partial-tenant", "Partial Tenant", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingResult(),
                 ParameterSet = new Dictionary<string, string> { ["workstationTenantId"] = "tenant-a" }
-            },
-            StrategyRunEntry.Start("partial-company", "Partial Company", RunType.Backtest) with
+            }).AsTestedRevision(),
+            (StrategyRunEntry.Start("partial-company", "Partial Company", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingResult(),
                 ParameterSet = new Dictionary<string, string> { ["workstationCompanyId"] = "company-a" }
-            },
+            }).AsTestedRevision(),
             WithScope(
-                StrategyRunEntry.Start("blank-scope", "Blank Scope", RunType.Backtest) with
+                (StrategyRunEntry.Start("blank-scope", "Blank Scope", RunType.Backtest) with
                 {
                     LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                     EndedAt = DateTimeOffset.UtcNow,
                     Metrics = BuildPassingResult()
-                },
+                }).AsTestedRevision(),
                 " ",
                 "company-a")
         };
@@ -1010,19 +1010,19 @@ public sealed partial class PromotionServiceTests
     {
         var service = BuildService(out var store);
         var scope = new StrategyRunReadScope("tenant-a", "company-a");
-        var legacyRun = StrategyRunEntry.Start("legacy-strategy", "Legacy Strategy", RunType.Backtest) with
+        var legacyRun = (StrategyRunEntry.Start("legacy-strategy", "Legacy Strategy", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult()
-        };
+        }).AsTestedRevision();
         var scopedCoveredCall = WithScope(
-            StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
+            (StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingResult()
-            },
+            }).AsTestedRevision(),
             "tenant-a",
             "company-a");
         await store.RecordRunAsync(legacyRun);
@@ -1038,13 +1038,13 @@ public sealed partial class PromotionServiceTests
     public async Task ApproveAsync_BacktestToPaper_MissingOrInvalidKeyedEvidenceFailsWithoutMutation()
     {
         var service = BuildService(out var store);
-        var run = StrategyRunEntry.Start("paper-evidence", "Paper Evidence", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("paper-evidence", "Paper Evidence", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await store.RecordRunAsync(run);
         var checklist = PromotionApprovalChecklist.CreateRequiredFor(RunType.Paper);
@@ -1081,7 +1081,7 @@ public sealed partial class PromotionServiceTests
             .Select(static item => $"{item}:report://governed/{item.ToLowerInvariant()}")
             .ToArray();
         var run = WithScope(
-            StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
+            (StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
@@ -1089,7 +1089,7 @@ public sealed partial class PromotionServiceTests
                 RetainedEvidenceReferences = categorizedEvidence
                     .Select(static reference => reference[(reference.IndexOf(':') + 1)..])
                     .ToArray()
-            },
+            }).AsTestedRevision(),
             "tenant-a",
             "company-a");
         await store.RecordRunAsync(run);
@@ -1127,13 +1127,13 @@ public sealed partial class PromotionServiceTests
         var scope = new StrategyRunReadScope("tenant-a", "company-a");
         var checklist = PromotionApprovalChecklist.CreateRequiredFor(RunType.Paper);
         var run = WithScope(
-            StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
+            (StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingCoveredCallResult(),
                 RetainedEvidenceReferences = [malformedReference]
-            },
+            }).AsTestedRevision(),
             scope.TenantId,
             scope.CompanyId);
         await store.RecordRunAsync(run);
@@ -1162,7 +1162,7 @@ public sealed partial class PromotionServiceTests
         var categorizedEvidence = checklist
             .Select(static item => $"{item}:report://governed/{item.ToLowerInvariant()}")
             .ToArray();
-        var run = StrategyRunEntry.Start("legacy-paper", "Legacy Paper", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("legacy-paper", "Legacy Paper", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
@@ -1170,7 +1170,7 @@ public sealed partial class PromotionServiceTests
             RetainedEvidenceReferences = categorizedEvidence
                 .Select(static reference => reference[(reference.IndexOf(':') + 1)..])
                 .ToArray()
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await store.RecordRunAsync(run);
 
@@ -1195,21 +1195,21 @@ public sealed partial class PromotionServiceTests
         var scopeA = new StrategyRunReadScope("tenant-a", "company-a");
         var scopeB = new StrategyRunReadScope("tenant-b", "company-b");
         var runA = WithScope(
-            StrategyRunEntry.Start("strategy-a", "Strategy A", RunType.Backtest) with
+            (StrategyRunEntry.Start("strategy-a", "Strategy A", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingResult()
-            },
+            }).AsTestedRevision(),
             "tenant-a",
             "company-a");
         var runB = WithScope(
-            StrategyRunEntry.Start("strategy-b", "Strategy B", RunType.Backtest) with
+            (StrategyRunEntry.Start("strategy-b", "Strategy B", RunType.Backtest) with
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
                 Metrics = BuildPassingResult()
-            },
+            }).AsTestedRevision(),
             "tenant-b",
             "company-b");
         await runStore.RecordRunAsync(runA);
@@ -1423,11 +1423,11 @@ public sealed partial class PromotionServiceTests
             "unavailable-risk" => result with { CoveredCallPerformance = performance with { HasAnnualizedRisk = false } },
             _ => throw new ArgumentOutOfRangeException(nameof(coverageGap))
         };
-        var run = WithScope(
+        var run = (WithScope(
             StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest)
                 .Complete(result) with
             { RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper) },
-            scope.TenantId, scope.CompanyId);
+            scope.TenantId, scope.CompanyId)).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         var evaluation = await service.EvaluateAsync(run.RunId, scope);
@@ -1524,13 +1524,13 @@ public sealed partial class PromotionServiceTests
         // with both execution and promotion evidence visible in returned contracts
 
         var service = BuildService(out var store, CreateTempRoot());
-        var run = StrategyRunEntry.Start("strat-test", "Session Test Strategy", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("strat-test", "Session Test Strategy", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = BuildPassingResult(),
             RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
-        };
+        }).AsTestedRevision();
         run = WithCanonicalInputHash(run);
         await store.RecordRunAsync(run);
 
@@ -1584,12 +1584,12 @@ public sealed partial class PromotionServiceTests
             }
         };
 
-        var run = StrategyRunEntry.Start("strat-high-risk", "High Risk Strategy", RunType.Backtest) with
+        var run = (StrategyRunEntry.Start("strat-high-risk", "High Risk Strategy", RunType.Backtest) with
         {
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             EndedAt = DateTimeOffset.UtcNow,
             Metrics = highRiskMetrics
-        };
+        }).AsTestedRevision();
         await store.RecordRunAsync(run);
 
         // Evaluate promotion (should detect risk blocking)

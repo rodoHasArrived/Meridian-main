@@ -20,11 +20,23 @@ public interface ISecurityMasterConflictService
     /// <summary>Refreshes conflict detection and returns all open conflicts.</summary>
     Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Returns the open conflicts already recorded for one security, newest first, without the
+    /// full detection refresh (the durable store scans, writes and locks nothing). An identifier claimed by two securities is
+    /// returned for both of them. Writes record their own conflicts; only a change that no write
+    /// announced waits for the next <see cref="GetOpenConflictsAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct);
+
     /// <summary>Returns a specific conflict by ID, or null if not found.</summary>
     Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct);
 
     /// <summary>Resolves or dismisses a conflict. Returns the updated record, or null if not found.</summary>
     Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct);
+
+    /// <summary>Conditionally closes exactly the assessed record. Writers without this capability decline bulk updates.</summary>
+    Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
+        => Task.FromResult<SecurityMasterConflict?>(null);
 
     /// <summary>
     /// Checks a freshly written projection for identifier conflicts with existing securities
@@ -151,6 +163,19 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
         }
     }
 
+    // This store starts empty in every process, so it must detect before it can answer.
+    public async Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+        => (await GetOpenConflictsAsync(ct).ConfigureAwait(false))
+            .Where(conflict => Involves(conflict, securityId))
+            .OrderByDescending(static conflict => conflict.DetectedAt)
+            .ToArray();
+
+    /// <summary>Whether the conflict concerns the security, as its subject or as the other claimant of an identifier.</summary>
+    internal static bool Involves(SecurityMasterConflict conflict, Guid securityId)
+        => conflict.SecurityId == securityId
+            || (conflict.ConflictKind == SecurityMasterConflictKinds.IdentifierAmbiguity
+                && string.Equals(conflict.ValueB, securityId.ToString(), StringComparison.OrdinalIgnoreCase));
+
     public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct)
     {
         _conflicts.TryGetValue(conflictId, out var conflict);
@@ -158,8 +183,15 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
     }
 
     public Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, null, ct);
+
+    public Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, expected ?? throw new ArgumentNullException(nameof(expected)), ct);
+
+    private Task<SecurityMasterConflict?> ResolveCoreAsync(ResolveConflictRequest request, SecurityMasterConflict? expected, CancellationToken ct)
     {
-        if (!_conflicts.TryGetValue(request.ConflictId, out var existing))
+        ct.ThrowIfCancellationRequested();
+        if (!_conflicts.TryGetValue(request.ConflictId, out var existing) || (expected is not null && existing != expected))
             return Task.FromResult<SecurityMasterConflict?>(null);
 
         // Only an Open conflict can be resolved. Returning null when the conflict was already

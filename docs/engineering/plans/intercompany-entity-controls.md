@@ -297,6 +297,29 @@ ADR-036 and `DEC-IC-AMEND-001` (accepted 2026-12-01) connect obligation findings
 Not in this slice: a WPF accounting-profile editor, automatic re-pinning on legal approval, and renewals that change
 parties.
 
+## Settlement and netting (2026-12-24)
+
+ADR-039 settles confirmed due-to/due-from balances and nets them across a group. Roadmap row: `W12-ICSETTLE-001`.
+
+| Step | What it does | Where |
+|---|---|---|
+| Propose | Settles part or all of a confirmed balance; pins the confirmation version, balance digest and each side's confirmed balance; same-currency only; active instructions never exceed the confirmed amount | `IntercompanySettlementService`, `POST /api/ledger/intercompany/settlements` |
+| Approve | Each side through its own book, never the proposer; the final approval re-reads the confirmed balances | `POST …/settlements/{instructionId}/actions` |
+| Draft | One balanced ordinary draft per side, clearing the mapped receivable or payable against the side's offset account; nothing submits or posts | `IntercompanySettlementDraftService`, `POST …/settlements/{instructionId}/drafts` |
+| Netting permission | Reviewed per-profile opt-in, maker-checker | `…/settlements/netting-permissions` |
+| Netting run | Confirmed, unmoved, unsettled pairs only, or the whole run is refused; zero-sum net positions and deterministic net transfers; one proposed instruction per pair against each book's clearing account | `…/settlements/netting-runs` (and `/preview`) |
+| Close | `SettledAwaitingConfirmation` is reported until the settled balances are confirmed again; a confirmation close policy may block on `settled-awaiting-confirmation` | `IntercompanyBalanceConfirmationService.SummaryAsync` |
+
+Instructions, permissions and runs are retained append-only in ledger migration 094
+(`intercompany_settlement_records`), with a file store for local hosts.
+
+Both workstations propose, approve, reject and draft settlements beside reciprocal confirmation
+(`accounting-screen.entity-settlements.tsx`; desktop `IntercompanyBalanceConfirmationControl`). Netting permissions and
+runs are API-only in this slice.
+
+Not in this slice: cross-currency settlement, bank or treasury integration, netting screens, and netting terms on the
+legal agreement.
+
 ## Verification record (2026-11-14)
 
 This records development verification for `W12-ICAGREE-001`, `W12-ENTITY-001`, `W12-ICPAIR-001`

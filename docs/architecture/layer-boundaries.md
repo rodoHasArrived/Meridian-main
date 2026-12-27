@@ -12,6 +12,7 @@ foundation is complete, and the upper layers name only the edges that matter for
 
 ```
 Meridian.Contracts          (no project dependencies)
+Meridian.Contracts.Workflows  →  Contracts (accounting, reporting, application and UI only)
        ↑
 Meridian.ProviderSdk   →  Contracts
        ↑
@@ -59,7 +60,7 @@ Meridian.Mcp (Exe)     →  Core only (reads the host over HTTP)
 | **Core**            | Application, Infrastructure, Storage       | Shared utilities only                 |
 | **Infrastructure**  | Application, Storage                       | No upward deps, no peer deps         |
 | **Storage**         | Application, Infrastructure, Ledger, Reporting | Durable primitives; business adapters compose them in Storage.Accounting |
-| **Application**     | (none forbidden)                           | Top-level orchestrator                |
+| **Application**     | Meridian host, Ui.Shared, Ui.Services, Wpf | Hosts call application services       |
 | **Ui.Services**     | Wpf host types                             | Must stay platform-neutral            |
 | **Ui.Shared**       | WPF-only APIs, Ui.Services                 | Must stay web-host-agnostic           |
 | **Ui / Wpf hosts**  | Each other                                 | No host-to-host references            |
@@ -102,6 +103,10 @@ Meridian.Mcp (Exe)     →  Core only (reads the host over HTTP)
    This bounded PRD-108 check covers Infrastructure's Storage dependency. The remaining
    module classifications and forbidden-edge coverage are still open in the
    [implementation backlog](../product/implementation-todo-list.md).
+
+The [modularity baseline](modularity-baseline.md#f3--architecture-checks) documents the
+Debug and Release cycle and UI checks, the application features protected from vendor
+imports, the exact remaining exceptions and how to run the negative fixtures.
 
 ## PRD-108 Infrastructure-to-Storage correction
 

@@ -28,6 +28,7 @@ type Change = { alternative: string } & (
 
 const measureLabels: Record<AlmAlternativeMeasure, string> = {
   FundingShortfall: "Largest funding shortfall",
+  FundingHeadroom: "Funding headroom above the reserve",
   SurplusIncludingCash: "Surplus including cash",
   ParallelRateExposure: "Net DV01 (smaller is better matched)",
   KeyRateExposure: "Largest net key-rate DV01"
@@ -37,6 +38,7 @@ const decimalText = (value: Parameters<typeof bondDecimalText>[0]) => bondDecima
 
 function measureRows(row: AlmAlternativeCurrency) {
   const values = (measure: AlmAlternativeMeasure) => measure === "FundingShortfall" ? [row.base.largestShortfall, row.alternative.largestShortfall]
+    : measure === "FundingHeadroom" ? [row.base.fundingHeadroom, row.alternative.fundingHeadroom]
     : measure === "SurplusIncludingCash" ? [row.base.surplusIncludingCash, row.alternative.surplusIncludingCash]
       : measure === "ParallelRateExposure" ? [row.base.netDv01, row.alternative.netDv01] : [row.base.largestNetKeyRateDv01, row.alternative.largestNetKeyRateDv01];
   return [

@@ -3839,6 +3839,9 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
                     .ToArray());
         }
 
+        public async Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+            => (await GetOpenConflictsAsync(ct)).Where(conflict => conflict.SecurityId == securityId).ToArray();
+
         public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();

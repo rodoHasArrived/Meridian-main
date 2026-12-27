@@ -1,9 +1,12 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Meridian.Application.Backfill;
 using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Contracts.Lifecycle;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Storage;
@@ -333,6 +336,8 @@ public sealed class SetupAssistantService
             brokerage = null;
         }
 
+        var priceHistory = await ReadPriceHistoryAsync(ct).ConfigureAwait(false);
+        var instrumentIdentity = await ReadInstrumentIdentityAsync(priceHistory, persistence, ct).ConfigureAwait(false);
         var providers = await ReadProviderEvidenceAsync(ct).ConfigureAwait(false);
         var marketDataProvider = marketDataSource is null || marketDataSource.Equals("synthetic", StringComparison.OrdinalIgnoreCase)
             ? null
@@ -354,8 +359,99 @@ public sealed class SetupAssistantService
             brokerage,
             marketDataProvider,
             brokerageProvider,
-            _evaluatedBy);
+            _evaluatedBy,
+            priceHistory,
+            IsMarketDataSourceChangePending(),
+            instrumentIdentity);
     }
+
+    /// <summary>
+    /// Asks the gate a backtest asks, for the example instruments only. Nothing is recorded. A
+    /// missing gate, failure or timeout yields no evidence, never acceptance.
+    /// </summary>
+    private async Task<SetupInstrumentIdentityEvidence?> ReadInstrumentIdentityAsync(
+        SetupPriceHistoryEvidence history, PersistenceStatusSnapshot persistence, CancellationToken ct)
+    {
+        if (history.ExampleSymbols.Count == 0
+            || !persistence.ConfiguredDomains.Contains("security-master", StringComparer.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_readinessTimeout);
+        try
+        {
+            if (_services.GetService<ISecurityValidationGateService>() is not { } gate)
+                return null;
+
+            var accepted = new List<string>();
+            var refused = new List<string>();
+            foreach (var symbol in history.ExampleSymbols)
+            {
+                var result = await gate
+                    .ValidateSymbolAsync(symbol, SecurityValidationWorkflowDto.StrategyRunPreflight, persistSnapshot: false, ct: timeout.Token)
+                    .WaitAsync(timeout.Token).ConfigureAwait(false);
+                (result.IsBlocked ? refused : accepted).Add(symbol);
+            }
+
+            return new SetupInstrumentIdentityEvidence(accepted, refused);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Looks for stored bars where a backtest started now would read them. A timeout yields
+    /// unknown, never "none stored".
+    /// </summary>
+    private async Task<SetupPriceHistoryEvidence> ReadPriceHistoryAsync(CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_readinessTimeout);
+        SetupPriceHistoryEvidence history;
+        try
+        {
+            var root = EffectiveDataRoot(_services) ?? Path.GetFullPath(_configStore.GetDataRoot());
+            history = await Task.Run(() => SetupPriceHistoryInspector.Inspect(root, timeout.Token), timeout.Token)
+                .WaitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            history = SetupPriceHistoryEvidence.Unknown;
+        }
+
+        return history with { HistoricalSources = ReadHistoricalSources() };
+    }
+
+    /// <summary>
+    /// The sources a newly started backfill can use, from the routing the running host applied.
+    /// Null when no host is running, or its routing has not started.
+    /// </summary>
+    private IReadOnlyList<SetupHistoricalSourceEvidence>? ReadHistoricalSources()
+    {
+        try
+        {
+            return _services.GetService<BackfillRoutingRuntime>()?.Current?.Providers
+                .Select(entry => new SetupHistoricalSourceEvidence(
+                    entry.ProviderId, entry.Provider.DisplayName, entry.Provider.IsSimulated))
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// True when this host saved a different market data source than the one it started with.
+    /// The change record holds setting names only, never values.
+    /// </summary>
+    private bool IsMarketDataSourceChangePending() =>
+        _configStore.GetChangeStatus().PendingChanges
+            .Any(change => change.Path.Equals("dataSource", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Reads the host's provider readiness rows. Any failure or timeout yields no evidence,

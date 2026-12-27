@@ -50,7 +50,8 @@ public sealed class StrategyRunWorkspaceService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         IOperationalCaseHistoryStore history = new FileOperationalCaseHistoryStore(dataRoot);
-        return new StrategyRunStore(history);
+        return new StrategyRunStore(history,
+            new JsonlStrategyRunLedgerArchive(dataRoot, new Meridian.Storage.Archival.AtomicFileWriterAdapter()));
     }
 
     private static string ResolveConfiguredDataRoot()
@@ -360,7 +361,10 @@ public sealed class StrategyRunWorkspaceService
             AuditReference: publication.AuditReference ?? $"audit-{strategyId}-{completedAt:yyyyMMddHHmmss}",
             Engine: publication.Engine ?? "MeridianNative",
             ParameterSet: BuildParameterSet(request, result, publication.AdditionalParameters),
-            ParentRunId: publication.ParentRunId);
+            ParentRunId: publication.ParentRunId)
+        {
+            DatasetIdentity = result.ResearchWorkingSet?.DatasetIdentity
+        };
 
         await _store.RecordRunAsync(entry, ct).ConfigureAwait(false);
 

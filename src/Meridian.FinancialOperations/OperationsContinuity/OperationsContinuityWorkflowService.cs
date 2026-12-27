@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
@@ -156,7 +157,9 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
         IOperationsContinuityTransactionalCommitStore? transactionalCommitStore = null,
         ISecurityMasterQueryService? securityMasterQueryService = null,
         IClosePublicationReadinessGuard? closeReadinessGuard = null,
-        ISecurityMasterRevisionWorkflowAuthority? revisionWorkflowAuthority = null)
+        ISecurityMasterRevisionWorkflowAuthority? revisionWorkflowAuthority = null,
+        IAccountingConfigurationService? configurationService = null,
+        IFundProfileTenancyRegistry? tenancyRegistry = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _auditStore = auditStore ?? throw new ArgumentNullException(nameof(auditStore));
@@ -174,7 +177,8 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             (repository is InMemoryOperationsContinuityRepository inMemoryRepository
                 ? new InMemoryOperationsContinuityTransitionCommitStore(inMemoryRepository, auditStore)
                 : null);
-        _ledgerPosting = new OperationsLedgerPostingService(ledgerJournalStore, transactionalCommitStore, securityMasterQueryService);
+        _ledgerPosting = new OperationsLedgerPostingService(ledgerJournalStore, transactionalCommitStore, securityMasterQueryService,
+            configurationService, tenancyRegistry);
         _closeReadinessGuard = closeReadinessGuard;
         _revisionWorkflowAuthority = revisionWorkflowAuthority;
     }
@@ -522,7 +526,7 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
 
             if (requestBlockers.Count == 0)
             {
-                journalWrite = builtJournalWrite;
+                journalWrite = await _ledgerPosting.AttachChartReferencesAsync(workflow, builtJournalWrite, ct).ConfigureAwait(false);
             }
         }
 
@@ -847,6 +851,7 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             }
         }
 
+        IReadOnlyList<string> coverage = [];
         var result = await ApplyCommandAsync(
             workflowId,
             request.ExpectedVersion,
@@ -859,12 +864,29 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             precondition: workflow => workflow.GetCloseTransitionBlocker(request),
             command: (workflow, evidence, now) =>
             {
-                workflow.MarkClosed(request, evidence, now);
+                var links = evidence.Where(link => !link.EvidenceId.StartsWith("coverage:", StringComparison.OrdinalIgnoreCase)
+                    && !link.EvidenceId.StartsWith("coverage-disposition:", StringComparison.OrdinalIgnoreCase)
+                    && !link.EvidenceId.StartsWith("close-controls:", StringComparison.OrdinalIgnoreCase))
+                    .Concat(coverage.Select(id => id.StartsWith("close-controls:", StringComparison.Ordinal)
+                        ? new OperationsEvidenceLinkDto(id, "Financial close controls", null, "Accounting", now)
+                        : new OperationsEvidenceLinkDto(id, "Source coverage", null, "Reconciliation", now)));
+                var pinned = evidence.Where(link => link.EvidenceId.StartsWith("coverage:", StringComparison.OrdinalIgnoreCase))
+                    .Select(link => link.EvidenceId).ToArray();
+                if (pinned.Length > 0 && (pinned.Length != 1 || !coverage.Contains(pinned[0])))
+                    return new OperationsWorkflowBlockerDto("SOURCE_COVERAGE_CHANGED",
+                        "Coverage changed after the period lock review. Refresh close evidence.", null, "Critical", []);
+                var financialEvidence = evidence.Where(link => link.EvidenceId.StartsWith("close-controls:", StringComparison.OrdinalIgnoreCase))
+                    .Select(link => link.EvidenceId).ToArray();
+                if ((pinned.Length > 0 || financialEvidence.Length > 0) && !financialEvidence.SequenceEqual(
+                        coverage.Where(id => id.StartsWith("close-controls:", StringComparison.Ordinal)), StringComparer.Ordinal))
+                    return new OperationsWorkflowBlockerDto("FINANCIAL_CONTROLS_CHANGED",
+                        "Financial evidence changed after lock review. Refresh the selected period.", null, "Critical", []);
+                workflow.MarkClosed(request, links.ToArray(), now);
                 return null;
             },
             requireIntactAuditChain: true,
             boundaryPrecondition: (workflow, cancellationToken) =>
-                ValidatePublicationReadinessAsync(workflow.WorkflowId, request, cancellationToken),
+                ValidatePublicationReadinessAsync(workflow.WorkflowId, request, ids => coverage = ids, cancellationToken),
             auditPrecondition: (workflow, timeline) => ValidateRetainedChecklistControls(workflow, timeline, request.ChecklistControlApprovals),
             ct: ct).ConfigureAwait(false);
 

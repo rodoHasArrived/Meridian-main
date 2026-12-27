@@ -132,10 +132,88 @@ gate outcome in the selected fund, book and period.
   reload the case. Verify the debit, credit and projected residual before resolving.
   Resolution alone posts nothing. Ask another operator to sign off.
 
+## Reconcile a period from multiple deliveries
+
+Open **Accounting → Import statement → Period batches**. Choose the authorized account, broker
+or custodian, and the exact start and end of the primary book's accounting period. Select
+**Load period** to see prior versions, including cancelled and superseded batches. The server
+checks company ownership, the active account, its entity and its primary book. To amend an
+accepted period, select that batch and choose **Start replacement**. Only one pending delivery
+can exist for the same account, institution, external account and period. After close, authorized
+operators can inspect retained batches and source rows. To import replacement evidence, first
+reopen the period through the accounting close controls.
+
+1. **Create batch** starts a pending import. For each statement, enter its inclusive coverage
+   dates, choose a connector and mapping if needed, then **Stage file**. Use the CAMT selector
+   for a specific statement in an envelope. Files may arrive out of order. Exact repeated
+   deliveries are idempotent. Place files with invalid rows back in the mapping or repair
+   workflow. Bank CSV profiles still require their dedicated row approval under **File upload**.
+2. **Find imported provider deliveries** reuses a verified, already imported document from the
+   selected period. Match the schedule's account, source kind, ledger and tolerance profile.
+   A full delivery passing controls without exclusions reuses its existing workflow receipt.
+3. **Check period** identifies coverage gaps, mapping changes, duplicate candidates and required
+   balances. Use **Inspect source rows** to see the original row number and outcome. The inspector
+   pages through the active segments. Historical digests remain under **Review history and
+   evidence references**. When replacing an incorrect file, select it under **Delivery action**.
+   Replacing or adding a segment clears the working review and retains the earlier assessment.
+4. Verify each independent report line. Leave symbol empty for cash. For positions, enter the
+   instrument symbol and quantities. Keep each currency separate. The expected close equals
+   opening plus gross increases less gross decreases. Enter decreases as positive magnitudes.
+   Cash uses signed net cash, including any commission already in the amount. Position market
+   values do not enter cash. Enter gross or count controls when independently available. A
+   zero-activity period needs a dated closing observation, equal opening and closing, and an
+   explicit count of zero. A missing balance or blank file cannot establish zero activity.
+5. **Save decisions and recheck** applies controls and reviewer decisions. The screen shows
+   up to 100 findings at a time. Resolve them and recheck. When a current batch follows a
+   verified prior period, opening balances must agree with that close. If a subsequent revision
+   breaks continuity, replace the affected batch and check its opening balances again.
+6. **Review publication** shows the account, dates and selected row counts. Confirm **Publish to
+   reconciliation** to send the single reviewed population through the statement report workflow.
+   An **Accepted** batch identifies a retained run and Operations workflow. Follow its link to
+   review reconciliation and close readiness. Journal posting and period lock remain separate
+   actions. **Complete** only describes the batch checks. Pending work still blocks close.
+
+### Resolve identity and delivery exceptions
+
+| Observation | Action |
+|---|---|
+| Same provider ID and same economics | Check the repeat in the source inspector. One row contributes to the selection. |
+| Same ID with different economics | Compare both rows before keeping the earlier row or accepting the incoming one. An amendment to an accepted ID requires a reason. |
+| Same economics with distinct or weak IDs | Confirm whether both occurred or exclude the incoming duplicate. Keep the source evidence for both. |
+| Missing previously accepted event | Include the original plus any reversal. Verify the reversal's reference, currency, quantity, instrument and opposite cash. |
+| Missing date range or changed mapping | Obtain the missing segment, or review the changed profile and replace the affected delivery. |
+| Another operator saved a newer version | Refresh history and inspect that version before applying further changes. Refreshing discards unsaved form edits. |
+| Interrupted publication or lost response | Refresh history. Resume publication against the same retained manifest. The accepted version remains current until its replacement succeeds. |
+| Unwanted draft | Cancel it before publication. The audit keeps the source and cancellation. An accepted import requires a replacement. |
+
+### Recover scheduled retrieval
+
+**Scheduled fetch** shows the attempt, retrieval and import separately. Schedule success does
+not establish independent balance verification. Use **Period batches** for that check.
+
+- If a provider fails before returning all pages, **Run now** requests the whole bounded window
+  again. The supported connectors expose complete documents. A partial cursor cannot establish
+  complete coverage. Check provider connectivity and credentials before retrying.
+- If retrieval completed but import failed, **Run now** reauthorizes the account and replays
+  the verified original document and mapping. If the provider issued a replacement or the
+  mapping changed, review the original run, expand **Request a new delivery instead**, enter
+  the reason and choose **Release failed delivery**. The next attempt fetches fresh bytes.
+  Previously imported deliveries cannot be released.
+- A second worker cannot claim the same schedule window while its reservation remains valid.
+  After a process crash the reservation expires after 30 minutes. Retry the existing schedule
+  with its original configuration. Coverage backfill keeps independent progress.
+
+The batch journal and provider checkpoints use the reconciliation storage setting
+`MERIDIAN_RECONCILIATION_CONNECTION_STRING` with `MERIDIAN_RECONCILIATION_SCHEMA`. Without that
+setting they use `reconciliation/financial-imports` beneath the workstation data directory.
+PostgreSQL installs the additive `002_financial_import_batches.sql` migration. Preserve the
+journal, its evidence and the statement workflow store together. Switching persistence
+settings does not transfer existing file evidence.
+
 ## Import Broker Or Custodian Statements
 
 1. Open `Accounting` -> `Import statement`.
-2. Choose the source path:
+2. For multiple deliveries or independent control totals, use [Period batches](#reconcile-a-period-from-multiple-deliveries). For a single delivery choose the source path.
    - `File upload` for CSV, OFX/QFX, IB Flex XML, ISO 20022 camt.053, BAI2, or connector JSON; or
    - `Scheduled fetch` for a fetch-capable provider connection such as Alpaca or the IB Flex Web
      Service.
@@ -143,6 +221,31 @@ gate outcome in the selected fund, book and period.
    dividend record counts, sample rows, mapping-profile suggestion, and format-drift warnings. For
    brokerage sources, also review the provider account margin snapshot, activity subtype summary,
    paging-completeness posture, and retained option, tax-lot, and borrow counts.
+   A saved fetch schedule covers one ledger period and fetches that period again at each cadence. Set
+   **Move to the next period automatically** (`rollForward`) to follow the ledger: once the schedule
+   has fetched its period successfully at least three days after the period ended, the next due run
+   moves to the period that starts the following day. If the period is closed before that settled fetch,
+   the schedule also moves on. It passes over any following periods that are already closed, one after
+   another, to the first open one, but never across a gap in the calendar. It also stops when more than
+   one period starts on the next day, open or closed, for example a month and a quarter. Its last result
+   then says **Waiting** and gives that day; correct the ledger periods, or edit the schedule's period.
+   Its last result keeps naming every period that closed without a settled fetch, also after later moves.
+   Review their statement coverage; the schedule does not fetch them again. A period's warning ends when a
+   coverage backfill of it succeeds at least three days after it ended. Saving the schedule ends all of
+   them. At most the latest 12 periods are named and earlier ones are counted.
+   Importing a statement file by hand does not end a warning, even when the period's coverage is then
+   complete. To clear it, first review the coverage of every period the result names, because saving clears
+   them all. Then choose **Edit** on the schedule and **Save fetch schedule**; you do not need to change
+   anything. The save is refused while the schedule's own period is closed. If the result says **Waiting**
+   on a closed period, save after the schedule has moved to an open one.
+   While no open period follows, a schedule on an open period stays there and keeps
+   fetching it. A schedule on a closed period fetches nothing: its last result says **Waiting** and names
+   the closed periods, and it looks again at each cadence.
+   A source declared with a rolling schedule stays bound to it for the periods it has left, so their
+   coverage and accepted exceptions do not change when it moves or when you later turn the automatic move
+   off. A coverage backfill fetches the coverage period and does not count as a fetch of the schedule's
+   current period. A refused backfill says why, for example that the period is closed and must be reopened
+   first.
 4. For a new CSV or OFX layout, clone or create a declarative mapping profile, edit its field aliases
    and activity codes, save it, and confirm that live preview is ready before commit. This does not
    require a Meridian release.
@@ -152,6 +255,21 @@ gate outcome in the selected fund, book and period.
    existing schedule. Legacy schedules without this field remain classified as broker imports.
 6. Open the returned Evidence Vault route to inspect retained source/canonical proof and open the
    returned reconciliation route for break or case review.
+
+BAI2 statements in BYR, the retired Belarusian ruble, used to import at one hundredth of their value.
+They now import in whole rubles. Statements imported before the correction keep their saved amounts,
+so treat their breaks and cases as based on amounts that are 100 times too small. Importing one of
+those files again does not replace the earlier import:
+
+- For a bank account whose statement was published to bank records, the import is refused with "This
+  statement revision conflicts with retained evidence. Verify the bank revision." The bank's file is
+  not at fault. The published lines stay at the old amounts, and BAI2 has no way to supply a revision.
+- Otherwise, importing from the browser creates a second run, because duplicate detection includes the
+  converted amounts. Check for the earlier run first.
+- An API import sent without a `reviewId` can return the earlier run, with the old amounts.
+
+Do not retry a BYR delivery that was still unpublished when the correction was installed. Retry uses
+the saved amounts, not the file. Preview and import the file again instead.
 
 When a file is scoped to an external account, use the same account for preview, validation and
 import. Meridian checks the account on canonical rows and account snapshots, and checks any explicit
@@ -279,7 +397,8 @@ mapping profile, or uploaded file.
    the original certifier, time and note are kept. Margin Control treats evidence older than 72
    hours, or materially future-dated evidence, as stale and requires a fresh fetch before
    certification. The summary shows **EOD certification candidates** (snapshots awaiting
-   certification) beside **Ready to certify** (those the server would accept now).
+   certification) beside **Ready to certify** (those the server would accept now). A count reads
+   **Not available** until the snapshots have been read; **0** means none were found.
 6. The Windows desktop workstation has the same review and certification under
    `Accounting` -> `Fund Ops` -> `Margin control`, over the same routes and readiness. Its account
    detail shows the provider-reported securities borrow; the **Financing costs** tab reads the same
@@ -1034,8 +1153,42 @@ broker linkage. Request bodies cannot supply source balances or snapshots. Retri
 completed result using `GET /api/fund-accounts/{accountId}/brokerage-sync/three-way-reconciliation/latest`
 with both `ledgerBookId` and `accountingPeriodId` query parameters.
 
+### Accounts that trade at a broker
+
+An account declared under [Post broker fills](./execution-evidence-review.md#post-broker-fills) has no
+separate trading book, because its orders fill at the broker. For that account and ledger book the
+comparison is ledger against broker only, and the OMS source says why it was left out. Every other
+account still needs all three sources.
+
+| Compared | How |
+|---|---|
+| Cash | Posted cash against the broker's cash. |
+| Shares | The lots Meridian keeps for the account against the broker's positions. The ledger must carry the same cost as those lots, to USD 0.01; otherwise the run is `Blocked`. |
+| Cost | `NotCompared` unless `BrokerCostBasisConvention` declares the broker's cost comparable. Meridian relieves the oldest lots first; a broker's average cost usually differs after a partial sale. |
+| Fills and corporate actions | As below, but only those after the declaration's `AsOf`. Corporate actions start the next day. |
+
+To set up an Alpaca account:
+
+1. Turn on broker fill posting with `Store` set to `Postgres`, and declare the account's opening lots.
+   This comparison cannot read the file ledger.
+2. Post the opening cash and the cost of the opening securities to the ledger as of the same time,
+   through the journal workbench. Without them the run stays `Blocked`. Lines need USD currency detail.
+3. Link the fund account to the broker account and run one sync.
+4. Add the account under `Reconciliation:ThreeWay:Schedules`, and set `BrokerRefreshInterval` so the
+   schedule also syncs the broker.
+5. Set `CashAccountPath` and `FeeExpenseAccountPath` so that missing fees can be drafted.
+
+Only long USD equities without a margin debit are supported. A run is also `Blocked` while a fill
+that has its lots but has not posted leaves the lots and the ledger at different costs, or when a split, merger or ticker leaves a holding uncertain; the ledger source
+gives the reason. A buy and a sale of the same shares that are both unposted cancel out in that check, so
+they appear as fills missing from the ledger instead.
+
+### Runs and tolerances
+
 Every run retains independent operands, their source times, evidence references, comparison results
-and a recovery receipt. Quantity tolerance is zero; cash and cost-basis tolerance are USD 0.01.
+and a recovery receipt. Quantity tolerance is zero and cash and cost-basis tolerance are USD 0.01 by
+default; set `QuantityTolerance`, `CashTolerance` and `CostBasisTolerance` under
+`Reconciliation:ThreeWay` to change them.
 The default source-age limit is 30 minutes and pairwise timestamp drift is five minutes. Missing
 opening cash, canonical lot history, independent OMS scope, source identity, freshness or cost
 comparability produces `Blocked`, never a fabricated zero or a matched result. Decimal amounts are
@@ -1080,8 +1233,9 @@ When both the ledger and broker captures carry complete fill evidence for the pe
 also pairs each broker fill with a posted trade-fill journal. Pairing never crosses symbol or side:
 an exact broker activity id wins, then the client order id (partial fills pair by quantity, then
 time), then an economic match (same quantity, price within tolerance, execution within the drift
-window). Each fill check carries a classification and the exact `broker-activity:` and
-`journal-entry:` evidence ids it compared:
+window). Each fill check carries a classification and trace ids for what it compared: `broker-activity:`,
+`broker-order:`, `order:` (client order id), `fill:` (Meridian fill id) and `journal-entry:`. The queued
+case keeps the same ids:
 
 | Classification | Meaning | Status |
 |---|---|---|
@@ -1098,22 +1252,65 @@ For `MissingFillInLedger`, replay the retained fill handoff; do not hand-post th
 
 Set `Reconciliation:ThreeWay:BrokerRefreshInterval` (for example `00:15:00`) to have the schedule
 worker run the same broker sync as the operator endpoint before each capture. Unset, nothing is
-refreshed automatically. A failed refresh logs its failure type only; the retained broker observation
+refreshed automatically. Each account is read as the tenant and company that own its accounting book,
+so a connection that has an owner is refreshed only for that owner. A refresh that is refused, fails or
+returns incomplete evidence logs a warning with the outcome; one stopped by an unexpected error logs the
+type of error. Neither names the account: find it by its sync status. The retained broker observation
 stays old and the source-age check then blocks the daily run instead of comparing stale evidence.
 
 Prometheus at `/metrics` exposes `mdc_reconciliation_runs_total{status}`,
 `mdc_reconciliation_checks_total{classification,status}`, `mdc_reconciliation_last_run_breaks{account}`,
 `mdc_reconciliation_last_completed_cutoff_timestamp_seconds{account}` and
 `mdc_reconciliation_health{account}` (0 healthy, 1 degraded: blocked or no run within 36 hours,
-2 unhealthy: open `MissingFillInLedger` breaks in the latest run). Alert on health above 0.
+2 unhealthy: open `MissingFillInLedger` breaks in the latest run). After a restart the latest retained
+run is republished, so an open break does not read healthy until the next run. The shipped rules in
+`deploy/monitoring/alert-rules.yml` raise `MeridianReconciliationUnbookedFills`,
+`MeridianReconciliationDegraded` and `MeridianReconciliationBreaksOpen`; the
+[operator runbook](./operator-runbook.md#reconciliation-unbooked-fills) has a section for each. Without Prometheus, unbooked fills still raise an in-app alert through objective
+[SLO-RC-001](./service-level-objectives.md#slo-rc-001).
+
+### Unbooked corporate actions
+
+Broker sync retains the splits, mergers, spin-offs, symbol changes, stock dividends, cash dividends and
+withholding the broker reports. Each one effective in the period is checked against the ledger:
+
+| Leg | Booked when | Otherwise |
+|---|---|---|
+| Cash | A posted journal names the broker activity id, or has the same symbol, an amount within `CashTolerance` and a date within `CorporateActionDateToleranceDays` (default 5). A dividend and its withholding may be booked as one net journal. | `UnbookedCorporateAction` break |
+| Shares | Ledger and broker share counts agree, or a lot restatement for the symbol is posted within the same days. | `UnbookedCorporateAction` break |
+
+A reversed journal never counts as booked. A journal without a symbol is not matched on amount alone,
+so a dividend posted that way is reported; record the broker activity id on it as `externalTransactionId`
+or repost it with its symbol. If one source has no corporate-action evidence, or the cash is not USD,
+the check is `NotCompared` and is not queued. Existing accounts gain this evidence at their next
+successful broker sync.
+
+An unbooked cash leg also adds a `ManualReview` suggestion with the amount, direction and evidence ids.
+It cannot be drafted or posted from the comparison; book it through its corporate-action case.
+
+### Intraday comparison
+
+Set `Reconciliation:ThreeWay:IntradayRunInterval` (for example `00:15:00`) to also compare each scheduled
+account during the day under `intraday:yyyy-MM-ddTHH:mm`. Each run syncs the broker first. While a fill
+newer than `MaximumSourceDrift` is on one side only, the run waits for the next minute rather than
+raising false cash and share breaks; once that fill is older than the window it is reported. A run that
+fails is logged and tried again in the next interval. The daily comparison is unaffected. Unset, only
+the daily comparison runs.
 
 ### Evidence-backed missing-fee draft
 
-The initial correction treatment supports one negative USD `FEE` activity with a stable broker
-transaction ID. Its independently retained amount must exactly explain the ledger-versus-broker
-cash difference, and all fee-like posted cash activity must have transaction identity coverage.
-Duplicate IDs, unknown coverage, multiple possible fees, unsupported currency or an unexplained
-residual produce `InsufficientEvidence`; the system does not invent a balancing entry.
+The correction supports negative USD `FEE` activities with stable broker transaction IDs. Together, the
+retained fees that are not yet posted must exactly explain the ledger-versus-broker cash difference, and
+all fee-like posted cash activity must have transaction identity coverage. When there are several, the
+oldest is offered first. Post its draft and compare again for the next one. For an account that trades at
+a broker, fees from every retained sync since the declaration are considered, not only the latest. A fee the broker
+dated without a time, on the day of the declaration, may already be in the opening cash. It is suggested
+only when the exact difference needs it, and the suggestion asks you to confirm.
+
+A fee charged in an earlier period is drafted into the selected period, dated its first day. The draft
+states the original charge date, and approval works as for any other draft.
+
+Duplicate IDs, unknown coverage, unsupported currency or an unexplained residual produce `InsufficientEvidence`; the system does not invent a balancing entry.
 
 Configure `Reconciliation:ThreeWay:CashAccountPath` and `FeeExpenseAccountPath` with active chart
 paths in the selected tenant/company/book. Cash and expense mappings must have the correct types,

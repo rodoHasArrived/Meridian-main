@@ -243,7 +243,7 @@ public sealed class StorageUsageReporter
             }
 
             if (string.Equals(top, "_wal", StringComparison.OrdinalIgnoreCase) || string.Equals(top, "wal", StringComparison.OrdinalIgnoreCase))
-                return (StoredInformationClass.WriteAheadLog, top);
+                return (StoredInformationClass.WriteAheadLog, WriteAheadLogPart(top, relative));
             if (top[0] is '_' or '.')
                 return (StoredInformationClass.SystemState, top);
             if (MarketDataRetentionScope.ProtectedTopLevelDirectories.Contains(top))
@@ -254,6 +254,16 @@ public sealed class StorageUsageReporter
             return (StoredInformationClass.MarketData, top ?? "(root)");
 
         return (StoredInformationClass.Unclassified, ExtensionOf(path));
+    }
+
+    // Archived segments and events still owed to a sink have different owners' actions than live
+    // segments: the first is bounded by a setting, the second needs a sink repaired.
+    private static string WriteAheadLogPart(string top, string relative)
+    {
+        var directories = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[..^1];
+        if (directories.Contains("undelivered", StringComparer.OrdinalIgnoreCase))
+            return $"{top} undelivered to a sink";
+        return directories.Contains("archive", StringComparer.OrdinalIgnoreCase) ? $"{top} archive" : top;
     }
 
     private static bool IsMarketDataFile(string path) =>
@@ -272,7 +282,7 @@ public sealed class StorageUsageReporter
         StoredInformationClass.MarketData => "Market-data partitions. Market-data retention governs these, subject to holds and retained dependents.",
         StoredInformationClass.FinancialAndOperationalRecords => "Ledgers, execution, reconciliation, portfolios and other records. Market-data retention never deletes these.",
         StoredInformationClass.LifecycleEvidence => "Preservation holds, disposition, tier-transition and retrieval receipts, and research working-set manifests.",
-        StoredInformationClass.WriteAheadLog => "Write-ahead logs protecting writes not yet committed to their partitions.",
+        StoredInformationClass.WriteAheadLog => "Write-ahead logs protecting writes not yet committed to their partitions, and archived segments kept under WAL archive retention.",
         StoredInformationClass.SystemState => "Catalogs, dedup state, temporary files and other system directories.",
         _ => "Files in the market-data area that are not partitions (checksum sidecars, staging, locks, other formats)."
     };

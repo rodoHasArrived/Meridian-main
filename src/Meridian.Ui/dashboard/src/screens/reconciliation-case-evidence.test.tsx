@@ -38,6 +38,28 @@ const retainedMatch: RetainedStatementCaseEvidence = {
 };
 
 describe("retained reconciliation case evidence", () => {
+  it("shows the original amount and the rate behind a converted allocation only", () => {
+    const [source] = retainedMatch.match.sourceAllocations;
+    const statementEvidence = { ...retainedMatch, match: { ...retainedMatch.match, sourceAllocations: [{ ...source, amount: "1085",
+      fxConversion: { fromCurrency: "EUR", toCurrency: "USD", sourceAmount: "1000", rate: "1.085", rateDate: "2026-11-19", method: "direct", source: "fx-rates.json sha256:abc" } }] } };
+    render(<MemoryRouter><ReconciliationCaseEvidence item={{ ...item, statementEvidence }} /></MemoryRouter>);
+    const records = within(screen.getByRole("region", { name: "Statement records" }));
+    expect(records.getByText(/^1,000(\.0+)? EUR$/)).toBeVisible();
+    expect(records.getByText(/1\.085 EUR→USD · direct · quoted/)).toBeVisible();
+    expect(records.getByText("fx-rates.json sha256:abc")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Ledger records" })).queryByText("FX rate")).toBeNull();
+  });
+
+  it("shows the rate and says its source is not available when the provider stated none", () => {
+    const [source] = retainedMatch.match.sourceAllocations;
+    const statementEvidence = { ...retainedMatch, match: { ...retainedMatch.match, sourceAllocations: [{ ...source, amount: "1100",
+      fxConversion: { fromCurrency: "EUR", toCurrency: "USD", sourceAmount: "1000", rate: "1.1", rateDate: null, method: null, source: null } }] } };
+    render(<MemoryRouter><ReconciliationCaseEvidence item={{ ...item, statementEvidence }} /></MemoryRouter>);
+    const records = within(screen.getByRole("region", { name: "Statement records" }));
+    expect(records.getByText("1.1 EUR→USD · quote date not recorded")).toBeVisible();
+    expect(records.getByText("Rate source").nextElementSibling).toHaveTextContent("Not available");
+  });
+
   it("keeps the signed bank difference separate from the journal residual and exposes line and receipt IDs", async () => {
     const bankActivity = {
       rule: "bank-transaction-id-v1", status: "AmountConflict", candidateCount: 1, accountId: "operating",

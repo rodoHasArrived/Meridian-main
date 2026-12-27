@@ -121,6 +121,34 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         return results;
     }
 
+    public async Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct)
+    {
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        // value_b of an identifier ambiguity is the other claimant's SecurityId.
+        command.CommandText =
+            $"""
+            select {ConflictColumns}
+            from {Qualified(ConflictsTable)}
+            where status = 'Open'
+              and (security_id = @security_id
+                   or (conflict_kind = @ambiguity_kind and lower(value_b) = @security_text))
+            order by detected_at desc;
+            """;
+        command.Parameters.AddWithValue("security_id", securityId);
+        command.Parameters.AddWithValue("ambiguity_kind", SecurityMasterConflictKinds.IdentifierAmbiguity);
+        command.Parameters.AddWithValue("security_text", securityId.ToString());
+
+        var results = new List<SecurityMasterConflict>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            results.Add(MapConflict(reader));
+        }
+
+        return results;
+    }
+
     public async Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -137,8 +165,15 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? MapConflict(reader) : null;
     }
 
-    public async Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct)
+    public Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, null, ct);
+
+    public Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, expected ?? throw new ArgumentNullException(nameof(expected)), ct);
+
+    private async Task<SecurityMasterConflict?> ResolveCoreAsync(ResolveConflictRequest request, SecurityMasterConflict? expected, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var newStatus = "Dismiss".Equals(request.Resolution, StringComparison.OrdinalIgnoreCase)
             ? "Dismissed"
             : "Resolved";
@@ -164,7 +199,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             openConflict = await reader.ReadAsync(ct).ConfigureAwait(false) ? MapConflict(reader) : null;
         }
 
-        if (openConflict is null)
+        if (openConflict is null || (expected is not null && openConflict != expected))
         {
             return null;
         }

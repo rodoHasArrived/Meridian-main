@@ -16,10 +16,10 @@ internal static class BankActivityEvidenceMatcher
         IReadOnlyList<NormalizedStatementTransaction> transactions,
         IReadOnlyDictionary<string, CanonicalStatementRow> rows,
         IReadOnlyList<InternalLedgerTransaction> ledger, StatementBankActivity bank,
-        StatementToleranceProfile profile, StatementMatchingResult matched)
+        StatementToleranceProfile profile, StatementMatchingResult matched, IAccountingCalendar? calendar)
     {
         var movements = Bind(import, transactions, rows, bank);
-        var decisions = new BankActivityAssignment(bank, profile, import.StatementPeriodStart, import.StatementPeriodEnd);
+        var decisions = new BankActivityAssignment(bank, profile, import.StatementPeriodStart, import.StatementPeriodEnd, calendar);
         var native = ledger.ToDictionary(t => t.TransactionId, StringComparer.Ordinal);
         var output = new List<StatementMatchResult>();
         var digest = bank.Digest;

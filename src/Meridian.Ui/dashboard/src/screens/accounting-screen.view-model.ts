@@ -259,7 +259,7 @@ export interface AccountingConfigurationServices {
   upsertTenantAdministrationProfile: (request: AccountingTenantAdministrationProfileUpsertRequest) => Promise<AccountingTenantAdministrationProfile>;
   createLedgerBook: (request: CreateLedgerBookRequest) => Promise<LedgerBook>;
   previewTemplate: (request: PreviewJournalTemplateRequest) => Promise<AccountingJournalTemplatePreview>;
-  upsertChartNode: (request: UpsertChartOfAccountsNodeRequest) => Promise<AccountingConfigurationWorkspace>;
+  upsertChartNode: (request: UpsertChartOfAccountsNodeRequest, options?: { signal: AbortSignal }) => Promise<AccountingConfigurationWorkspace>;
   upsertRule: (request: UpsertPostingRuleRequest) => Promise<AccountingConfigurationWorkspace>;
   dryRunRule: (request: RuleDryRunRequest) => Promise<RuleDryRunResult>;
   buildJournalCandidate: (request: PostingRuleJournalCandidateRequest) => Promise<PostingRuleJournalCandidateResult>;
@@ -332,6 +332,7 @@ export interface AccountingRulesStudioDryRunViewModel {
 
 export interface AccountingRulesStudioJournalCandidateViewModel {
   resolvedAccountRows: string[];
+  ruleEvidence: import("@/types").PostingRuleEvidence | null;
   title: string;
   selectedRuleLabel: string;
   balanceLabel: string;
@@ -366,7 +367,7 @@ export interface AccountingConfigurationIssueViewModel {
   message: string;
   detail: string;
   tone: "default" | "warning" | "danger";
-  targetId?: string | null; severity?: "Critical" | "Warning" | "Info";
+  targetId?: string | null; targetLabel?: string; severity?: "Critical" | "Warning" | "Info";
 }
 
 export interface AccountingConfigurationAuditViewModel {
@@ -705,6 +706,7 @@ export interface AccountingLedgerBookAdminRowViewModel {
 }
 
 export interface AccountingChartAccountEditorViewModel {
+  draftScopeKey: string;
   nodeIdValue: string;
   pathValue: string;
   accountNameValue: string;
@@ -724,6 +726,8 @@ export interface AccountingChartAccountEditorViewModel {
 }
 
 export interface AccountingConfigurationViewModel {
+  /** Saved configuration on screen; null until it loads. */
+  scope: { fundProfileId: string; ledgerBookId: string | null; updatedAtUtc: string } | null;
   title: string;
   description: string;
   statusLabel: string;
@@ -2116,6 +2120,7 @@ export interface AccountingCloseCalendarMilestoneViewModel {
 }
 
 export interface AccountingLateAdjustmentRowViewModel {
+  name: string;
   requestId: string;
   journalEntryId: string;
   amountLabel: string;
@@ -2311,6 +2316,7 @@ export interface AccountingCloseSetupDraftViewModel {
 }
 
 export interface AccountingReportPackageRowViewModel {
+  name: string;
   packageId: string;
   periodLabel: string;
   certificationLabel: string;

@@ -163,6 +163,7 @@ public sealed class PaperGatewayLiveFeedPricingTests
             Quantity = 3m
         });
 
+        gateway.AllowsScaffoldMarketFills.Should().BeTrue("a promotion review discloses that such fills were possible");
         report.OrderStatus.Should().Be(OrderStatus.Filled);
         report.FillPrice.Should().Be(42m);
     }

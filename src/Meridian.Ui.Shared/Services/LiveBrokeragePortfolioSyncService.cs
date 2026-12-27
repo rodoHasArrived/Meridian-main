@@ -199,7 +199,7 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
             // Read reservations before validating the holdings fingerprint. A fill during
             // these reads must never free units against the pre-fill broker position.
             if (sells.All(o => o.RoutedNotional is null) && EvaluateStatus(fundAccountId, entry, scope.Gateway).IsReady)
-                available = Math.Max(0m, held - sells.Sum(o => Math.Max(0m, o.Quantity - o.FilledQuantity)));
+                available = Math.Max(0m, held - sells.Sum(o => OrderQuantities.Unfilled(o.Quantity, o.FilledQuantity)));
         }
 
         return new(account.AsOf, IsFresh(snapshot), account.TradingBlocked, account.ShortingEnabled,

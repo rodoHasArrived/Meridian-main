@@ -6,6 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Serialization;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Strategies.Storage;
 
@@ -28,6 +29,8 @@ public sealed class StrategyRunStore : IStrategyRepository
     private const string ExpectedPreviousCaseRecordHashDataKey = "expectedPreviousCaseRecordHashSha256";
 
     private readonly Dictionary<string, StrategyRunEntry> _runsById = new(StringComparer.Ordinal);
+    // Projected from every retained event, not only the latest one, so a deferral cannot erase it.
+    private readonly Dictionary<string, StrategyRunActivationHistory> _activationHistoryByRunId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<StrategyRunEntry>> _runsByStrategy = new(StringComparer.Ordinal);
     private readonly List<StrategyRunEntry> _runsByLastUpdated = [];
     // These visibility-specific indexes let scoped queries merge only exact-scope and compatible
@@ -304,6 +307,17 @@ public sealed class StrategyRunStore : IStrategyRepository
         };
     }
 
+    /// <inheritdoc/>
+    public async Task<StrategyRunActivationHistory> GetActivationHistoryAsync(StrategyRunEntry run, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        await RefreshFromHistoryAsync(ct).ConfigureAwait(false);
+        lock (_lock)
+        {
+            return _activationHistoryByRunId.TryGetValue(run.RunId, out var history) ? history : run.ReadActivationHistory();
+        }
+    }
+
     private async Task<StrategyRunEntry> ArchiveLedgerAsync(StrategyRunEntry entry, CancellationToken ct)
     {
         if (_ledgerArchive is null || entry.EndedAt is null || entry.Metrics?.Ledger is not { JournalEntryCount: > 0 } ledger)
@@ -408,7 +422,7 @@ public sealed class StrategyRunStore : IStrategyRepository
     /// <inheritdoc/>
     public async Task<IReadOnlyList<StrategyRunEntry>> QueryVisibleRunsAsync(
         StrategyRunRepositoryQuery query,
-        StrategyRunRepositoryScope? scope,
+        StrategyRunReadScope? scope,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -568,11 +582,11 @@ public sealed class StrategyRunStore : IStrategyRepository
         var v2InputHash = ComputeV2InputHash(entry);
         var legacyInputHash = ComputeLegacyInputHash(entry);
         var realismBoundInputHash = StrategyRunEntry.ComputeRealismBoundInputHash(entry);
-        if (entry.FundAccountId == Guid.Empty || ((entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null) &&
+        if (entry.FundAccountId == Guid.Empty || (RequiresCanonicalInputHash(entry) &&
             !string.Equals(entry.InputHashSha256, canonicalInputHash, StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidDataException(
-                $"Strategy run history sequence {record.Sequence} retained an input hash that does not bind its account or strategy artifact.");
+                $"Strategy run history sequence {record.Sequence} retained an input hash that does not bind its account, strategy artifact or sealed dataset.");
         }
         if (!string.Equals(
                 entry.InputHashSha256,
@@ -936,11 +950,11 @@ public sealed class StrategyRunStore : IStrategyRepository
         {
             throw new ArgumentException("Strategy run fund account must not be empty.", nameof(entry));
         }
-        if ((entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null) &&
+        if (RequiresCanonicalInputHash(entry) &&
             !string.IsNullOrWhiteSpace(entry.InputHashSha256) &&
             !string.Equals(entry.InputHashSha256, inputHash, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException("Strategy run input hash does not bind its account or strategy artifact.", nameof(entry));
+            throw new ArgumentException("Strategy run input hash does not bind its account, strategy artifact or sealed dataset.", nameof(entry));
         }
         var matchesRealismBound =
             string.Equals(entry.InputHashSha256, realismBoundInputHash, StringComparison.OrdinalIgnoreCase);
@@ -1215,6 +1229,7 @@ public sealed class StrategyRunStore : IStrategyRepository
             !string.Equals(previous.FundProfileId, current.FundProfileId, StringComparison.Ordinal) ||
             previous.FundAccountId != current.FundAccountId ||
             !string.Equals(previous.StrategyArtifactId, current.StrategyArtifactId, StringComparison.Ordinal) ||
+            !string.Equals(previous.DatasetIdentity, current.DatasetIdentity, StringComparison.Ordinal) ||
             !EvidenceLoopEquals(previous, current);
         var inputHashChanged = !string.Equals(
             previous.InputHashSha256,
@@ -1363,15 +1378,15 @@ public sealed class StrategyRunStore : IStrategyRepository
         return string.Equals(previousWithoutEvidence, currentWithoutEvidence, StringComparison.Ordinal);
     }
 
+    // These bindings must be covered by the retained digest itself, so an older digest that omits
+    // them is refused rather than accepted as a compatible form.
+    private static bool RequiresCanonicalInputHash(StrategyRunEntry entry) =>
+        entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null || entry.DatasetIdentity is not null || entry.Budget is not null;
+
     private static string ComputeCanonicalInputHash(StrategyRunEntry entry)
     {
-        if (entry.StrategyArtifactId is not null)
-            return StrategyRunEntry.ComputeArtifactBoundInputHash(entry);
-
-        if (entry.FundAccountId.HasValue)
-        {
-            return StrategyRunEntry.ComputeAccountBoundInputHash(entry);
-        }
+        if (RequiresCanonicalInputHash(entry))
+            return StrategyRunEntry.ComputeBoundInputHash(entry);
 
         return StrategyRunEntry.HasNonBlankEvidenceDeclarations(
             entry.OperatorAcceptanceCriteria,
@@ -1659,6 +1674,9 @@ public sealed class StrategyRunStore : IStrategyRepository
             RemoveIndexedEntry(existing);
         }
 
+        _activationHistoryByRunId[entry.RunId] = existing is null
+            ? entry.ReadActivationHistory()
+            : entry.AdvanceActivationHistory(existing, _activationHistoryByRunId[entry.RunId]);
         _runsById[entry.RunId] = entry;
         InsertIndexedEntry(entry);
     }

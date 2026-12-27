@@ -74,6 +74,28 @@ public sealed class MarketDataInputEvidenceHistoryTests
         copy.ToTags().Should().Equal(MarketDataInputEvidenceTags.Create(copy.Items));
     }
 
+    [Fact]
+    public void Snapshots_KeepTheirPointInTime_WhileTheHistoryGrows()
+    {
+        var random = new Random(20261223);
+        var history = new MarketDataInputEvidenceHistory([]);
+        var retained = new List<(MarketDataInputEvidenceSnapshot Snapshot, string Expected)>
+        {
+            (history.Snapshot(), InputsTag(MarketDataInputEvidenceTags.Create([])))
+        };
+
+        for (var step = 0; step < 200; step++)
+        {
+            history.Append(RandomBatch(random));
+            retained.Add((history.Snapshot(), InputsTag(MarketDataInputEvidenceTags.Create(history.Items))));
+        }
+
+        foreach (var (snapshot, expected) in retained)
+            snapshot.ToJson().Should().Be(expected);
+    }
+
+    private static string InputsTag(IReadOnlyDictionary<string, string> tags) => tags[MarketDataInputEvidenceTags.InputsTag];
+
     private static MarketDataInputEvidence[] RandomBatch(Random random)
     {
         var count = random.Next(0, 5);

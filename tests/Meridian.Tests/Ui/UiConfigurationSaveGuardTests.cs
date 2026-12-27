@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Core.Config;
+using Meridian.Ui.Shared;
 using Meridian.Ui.Shared.Services;
 using AppConfigStore = Meridian.Application.UI.ConfigStore;
 
@@ -35,6 +36,26 @@ public sealed class UiConfigurationSaveGuardTests : IDisposable
             await Assert.ThrowsAsync<UiConfigurationValidationException>(mutate);
             (await File.ReadAllTextAsync(store.ConfigPath)).Should().Be(baseline);
         }
+    }
+
+    [Fact]
+    public async Task IbClientIds_ArePersistedFromTheEditorAndRefusedWhenShared()
+    {
+        var store = await CreateStore();
+        var edited = new Meridian.Contracts.Configuration.IBOptionsDto
+        {
+            ClientId = 5,
+            ClientIds = new() { Data = 11, Backfill = 12 }
+        };
+
+        await store.UpdateAsync(config => config with { IB = edited.ToDomain() });
+        store.Load().IB!.ResolveClientIds().Should().Be(new IBClientIdAssignments(5, 11, 12, 8));
+
+        var baseline = await File.ReadAllTextAsync(store.ConfigPath);
+        edited.ClientIds.Data = 5;
+        await Assert.ThrowsAsync<UiConfigurationValidationException>(() =>
+            store.UpdateAsync(config => config with { IB = edited.ToDomain() }));
+        (await File.ReadAllTextAsync(store.ConfigPath)).Should().Be(baseline);
     }
 
     [Fact]

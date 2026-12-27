@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrity;
-using Meridian.Reporting;
 using Meridian.Contracts.Workstation;
+using Meridian.Reporting;
+using Meridian.Reporting.ReadModels;
 using Meridian.Storage.Export;
 using static Meridian.Contracts.Text.TextPrimitives;
 
@@ -95,7 +95,7 @@ public sealed partial class ReportPackRunReadService
         new("label", "string", "Human-readable consolidation label."),
         new("scope", "string", "Consolidation scope: Company, Fund, or Entity."),
         new("currency", "string", "Reporting currency."),
-        new("isReady", "boolean", "Whether the row has source-backed records."),
+        new("isReady", "boolean", "Whether the account figures are source-backed. False for a row with strategy runs only."),
         new("fundCount", "integer", "Distinct fund count represented by the row."),
         new("entityCount", "integer", "Distinct legal/entity count represented by the row."),
         new("accountCount", "integer", "Contributing account source count."),
@@ -109,7 +109,8 @@ public sealed partial class ReportPackRunReadService
         new("shadowNavVariance", "decimal", "Shadow NAV variance against aggregate net exposure."),
         new("sourceCount", "integer", "Contributing account plus run source count."),
         new("readinessSummary", "string", "Source-backed readiness description."),
-        new("versionStamp", "string", "Deterministic export/consolidation version marker.")
+        new("versionStamp", "string", "Deterministic export/consolidation version marker."),
+        .. CrossFundStrategyRunColumns.All
     ];
 
     private readonly IReportingTemplateCatalog _templateCatalog;
@@ -199,11 +200,14 @@ public sealed partial class ReportPackRunReadService
         // Production composition supplies the canonical delivery authority. In that mode the
         // legacy workflow and GUID-based delivery records are compatibility-only and must not be
         // presented as reporting truth, even when their services remain registered for local reads.
-        var allWorkflowRecords = includeCompatibilitySources
-            ? _workflowService?.ListRecords(200) ?? []
-            : [];
+        // Capped after the access filter: capping first let other tenants' newer packs crowd out
+        // the caller's own.
+        var workflowRecordPage = includeCompatibilitySources
+            ? _workflowService?.ListAccessibleRecordPage(200, accessContext) ?? AccessibleReportPackRecordPage.Empty
+            : AccessibleReportPackRecordPage.Empty;
+        var workflowRecords = workflowRecordPage.Records;
         var allDeliveryAttempts = includeCompatibilitySources
-            ? _deliveryService?.ListAttempts(500) ?? []
+            ? _deliveryService?.ListAllAttempts() ?? []
             : [];
         var allSchedules = _scheduleService?.ListSchedules(accessContext, 100) ?? [];
         var runSnapshots = ListRunSnapshots(accessContext, 200);
@@ -221,7 +225,6 @@ public sealed partial class ReportPackRunReadService
         var templatesById = templates
             .GroupBy(static template => template.TemplateId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.OrdinalIgnoreCase);
-        var workflowRecords = FilterWorkflowRecords(allWorkflowRecords, accessContext);
         var runs = BuildRecentRuns(
             Math.Clamp(recentRunLimit, 1, 200),
             familyByTemplate,
@@ -231,7 +234,7 @@ public sealed partial class ReportPackRunReadService
         var deliveryAttempts = ReportingDeliveryReadModelSecurity.FilterVisibleAttempts(
             allDeliveryAttempts,
             accessContext,
-            allWorkflowRecords,
+            workflowRecords,
             runSnapshots);
         var schedules = FilterSchedules(
             allSchedules,
@@ -268,7 +271,7 @@ public sealed partial class ReportPackRunReadService
         var scopedDeliveryAttemptCount = deliveryAttempts.Count;
         var scopedWorkflowRecordCount = accessContext?.RequireBoundScope == true
             ? workflowRecords.Count
-            : allWorkflowRecords.Count;
+            : workflowRecords.Count + workflowRecordPage.InaccessibleCount;
         var hiddenStructuredExportCount = 0;
         var accessAudit = BuildAccessAuditSummary(
             accessContext,
@@ -315,7 +318,8 @@ public sealed partial class ReportPackRunReadService
             DailyWork: dailyWork,
             StarterKits: starterKits,
             StarterKitState: starterKitState,
-            CanonicalDeliveries: includeCompatibilitySources ? null : []);
+            CanonicalDeliveries: includeCompatibilitySources ? null : [],
+            RecordLimitWarning: workflowRecordPage.LimitWarning);
     }
 
     public static WorkstationReportingPayload BuildFallbackPayload() =>
@@ -1054,7 +1058,7 @@ public sealed partial class ReportPackRunReadService
             ("tags", string.Join("|", row.Tags)));
 
     internal static IReadOnlyDictionary<string, string> BuildReportWriterCrossFundRow(CrossFundReportingConsolidationDto row) =>
-        BuildReportWriterRow(
+        BuildReportWriterRow([
             ("dataset", "cross-fund-consolidation"),
             ("consolidationId", row.ConsolidationId),
             ("label", row.Label),
@@ -1078,7 +1082,8 @@ public sealed partial class ReportPackRunReadService
             ("shadowNavVariance", FormatStructuredDecimal(row.ShadowNavVariance)),
             ("sourceCount", row.SourceCount.ToString(CultureInfo.InvariantCulture)),
             ("readinessSummary", row.ReadinessSummary),
-            ("versionStamp", row.VersionStamp));
+            ("versionStamp", row.VersionStamp),
+            .. CrossFundStrategyRunColumns.ValuesOf(row)]);
 
     private static IReadOnlyDictionary<string, string> BuildReportWriterRow(params (string Key, string? Value)[] values)
     {
@@ -1179,7 +1184,7 @@ public sealed partial class ReportPackRunReadService
         (reporting.CrossFundConsolidations ?? [])
             .OrderBy(static row => row.Scope)
             .ThenBy(static row => row.Label, StringComparer.OrdinalIgnoreCase)
-            .Select(static row => BuildStructuredRow(
+            .Select(static row => BuildStructuredRow([
                 ("consolidationId", row.ConsolidationId),
                 ("label", row.Label),
                 ("scope", row.Scope.ToString()),
@@ -1198,7 +1203,8 @@ public sealed partial class ReportPackRunReadService
                 ("shadowNavVariance", FormatStructuredDecimal(row.ShadowNavVariance)),
                 ("sourceCount", row.SourceCount.ToString(CultureInfo.InvariantCulture)),
                 ("readinessSummary", row.ReadinessSummary),
-                ("versionStamp", row.VersionStamp)))
+                ("versionStamp", row.VersionStamp),
+                .. CrossFundStrategyRunColumns.ValuesOf(row)]))
             .ToArray();
 
     private static IReadOnlyDictionary<string, string?> BuildStructuredRow(params (string Key, string? Value)[] values)

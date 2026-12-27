@@ -10,6 +10,7 @@ using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Serialization;
+using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Xunit;
 
@@ -221,7 +222,7 @@ public sealed class StrategyRunStoreTests
             var changed = retained.ActivationDeferred("Retry scoped launch.") with { FundAccountId = Guid.NewGuid() };
             var changeWithOldHash = () => restarted.RecordRunAsync(changed);
             await changeWithOldHash.Should().ThrowAsync<ArgumentException>()
-                .WithMessage("*input hash does not bind its account or strategy artifact*");
+                .WithMessage("*input hash does not bind its account, strategy artifact or sealed dataset*");
 
             var changeWithNewHash = () => restarted.RecordRunAsync(changed with
             {
@@ -258,7 +259,7 @@ public sealed class StrategyRunStoreTests
             var record = () => store.RecordRunAsync(entry);
 
             await record.Should().ThrowAsync<ArgumentException>()
-                .WithMessage("*input hash does not bind its account or strategy artifact*");
+                .WithMessage("*input hash does not bind its account, strategy artifact or sealed dataset*");
             (await store.GetRunByIdAsync(entry.RunId)).Should().BeNull();
         }
         finally
@@ -394,10 +395,10 @@ public sealed class StrategyRunStoreTests
 
         var scoped = await store.QueryVisibleRunsAsync(
             new StrategyRunRepositoryQuery(Limit: 3),
-            new StrategyRunRepositoryScope("tenant-a", "company-a"));
+            new StrategyRunReadScope("tenant-a", "company-a"));
         var foreignScope = await store.QueryVisibleRunsAsync(
             new StrategyRunRepositoryQuery(Limit: 3),
-            new StrategyRunRepositoryScope("tenant-a", "company-other"));
+            new StrategyRunReadScope("tenant-a", "company-other"));
         var unscoped = await store.QueryVisibleRunsAsync(
             new StrategyRunRepositoryQuery(Limit: 10),
             scope: null);

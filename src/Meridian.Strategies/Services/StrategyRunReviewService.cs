@@ -49,7 +49,7 @@ public sealed class StrategyRunReviewService(
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(scope);
 
-        var run = await GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
             return null;
 
@@ -145,7 +145,7 @@ public sealed class StrategyRunReviewService(
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         ArgumentNullException.ThrowIfNull(scope);
 
-        var run = await GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
             return null;
 
@@ -402,15 +402,6 @@ public sealed class StrategyRunReviewService(
         var followed = await _comparisons.GetAsync(run.RunId, null, scope, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Run {run.RunId} could not be read for comparison.");
         return (followed, !string.IsNullOrWhiteSpace(researchRunId));
-    }
-
-    private async Task<StrategyRunEntry?> GetVisibleRunAsync(string runId, StrategyRunReadScope scope, CancellationToken ct)
-    {
-        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        return run is not null &&
-            StrategyRunRepositoryVisibility.IsVisible(run, new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId))
-            ? run
-            : null;
     }
 
     private static IReadOnlyList<StrategyRunBehaviourMeasureDto> MeasuresToAcknowledge(

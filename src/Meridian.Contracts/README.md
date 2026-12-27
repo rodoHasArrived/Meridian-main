@@ -11,6 +11,16 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+[Bond calculation inputs and scoped decision evidence](../../docs/architecture/modularity-economics.md)
+are documented with their replay and compatibility rules.
+
+The pricing contract adds a read-only preview. An adapter without preview support returns no price. The reconciliation summary can now explain why optional queue data is unavailable. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
+The extensibility catalog can include a `capabilities` list. Each record describes a
+host registration, its owning module, state, reason code and missing prerequisites.
+Older payloads read as an empty list. Discovery grants no permission or live readiness.
+See the [registration guide](../../docs/architecture/modularity-registration.md).
+
 `Workstation/MarginStressDtos.cs` optionally carries `SourceRunId` on run requests, retained runs
 and summaries; null is omitted so legacy JSON stays compatible. A source ID selects complete
 server-retained observations, never caller-supplied balances. `MarginStressComparisonDtos.cs`
@@ -84,6 +94,11 @@ instrument classification; absent legacy fields remain omitted.
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
+`UiApiRoutes.ReportingGovernedRunReview` reads the current version-bound comparison for a governed
+report run; `ReportingGovernedRetainedRunReview` reads the exact approval-bound comparison by its
+review identity. Workstation clients must not substitute a current comparison for retained approval
+evidence.
+
 Workstation consumers use `WorkstationFinancialValueDto` to distinguish exact monetary amounts,
 units, coverage and observation times from legacy labels. Complete coverage alone does not
 establish valuation freshness. Missing positions or unavailable balances cannot establish zero.
@@ -97,6 +112,9 @@ repair and range-bound quality facts through fills and journal tags. Versioned t
 source-generated JSON; missing or invalid assertions remain unassessed. Run warnings count logical
 fills, including acquisition inputs, without inventing a monetary P&L attribution. Optional
 `BackfillBatchReceipt.InputEvidence` travels with the existing sealed receipt and content hash.
+A backtest close retains every input its position has used as a `MarketDataInputEvidenceSnapshot`,
+which builds the tag text each time the tag is read. Read that tag once and keep the result; to
+look for other tags, filter on `Tags.Keys` before reading values.
 
 Strategy position reconciliation carries signed native quantity, unit/multiplier, retained monetary
 basis, functional currency and canonical security identity separately. Incompatible comparisons
@@ -680,7 +698,9 @@ certificate, the promotion decision and a hash-chained shadow audit entry. `IBoo
 answers whether a ledger book may act as the book of record; a shadow or withdrawn-trial book may
 not. `InitiatePaymentRequest.LedgerBookId` binds a payment intent to a book (the server-bound tenant and
 company are JSON-ignored), and `PendingPaymentDto` carries `TenantId`, `CompanyId` and `LedgerBookId` so
-approval can consult the guard. `StatementRunCreateDto.ResolvedAccountingScope` is likewise server-only. New fields on `OnboardingDtos.cs` are omitted from JSON when unset so retained hashes still verify.
+approval can consult the guard. `InitiatePaymentRequest.Direction` and `ExternalBankAccountId` are
+supplied together or not at all and are retained unchanged on `PendingPaymentDto`; a bank transfer
+is refused for an approved payment that lacks them or differs from them. `StatementRunCreateDto.ResolvedAccountingScope` is likewise server-only. New fields on `OnboardingDtos.cs` are omitted from JSON when unset so retained hashes still verify.
 `OnboardingComparisonDto.OpeningKinds` scopes an opening import to the kinds it supplies, and the opening
 report carries per-source summaries (`OnboardingOpeningSourceSummaryDto`), each line's source, and the
 required kinds still uncovered.
@@ -832,7 +852,9 @@ governed disposition, sign-off and close readiness.
 Three-way reconciliation snapshots optionally retain `Fills` (`ThreeWayFillDto`, exact-string
 decimals, with broker activity/order, client order and journal entry ids) and `FillCoverageComplete`.
 Checks optionally retain a `Classification` and `EvidenceIds`. Absent values deserialize as empty or
-null, so receipts retained before fill matching keep their meaning.
+null, so receipts retained before fill matching keep their meaning. `CorporateActions`
+(`ThreeWayCorporateActionDto`) is omitted when null, so earlier source files keep their content hash;
+null means no evidence was captured, not that there were no corporate actions.
 
 Ledger commands add optional `AccountingPostingCommandDto.Actor` and
 `CreateLedgerPeriodRequest.CreatedBy`. Public command boundaries stamp authenticated identities;
@@ -2520,6 +2542,10 @@ investor portal or cap-table surface. The activity endpoint accepts optional `fu
 and `investorId` filters, retains posted fund events through matching child subledger, GL-impact,
 or report-output rows, and recomputes account totals and net activity from the retained subledger
 rows so multi-account posted events still drill into the selected capital account.
+Report outputs are matched against every report pack the fund retains, limited to the tenant and
+company when the caller supplies them.
+The fund-event command center and the evidence subjects for fund events, payment intents, and journal
+entries pass the signed-in tenant and company to these reads.
 `UiApiRoutes.LedgerPrivateCapitalFundEventRecord` exposes one shared event-level record by
 `fundEventId`, and
 `UiApiRoutes.LedgerPrivateCapitalCapitalAccountSubledger` exposes one capital-account subledger by
@@ -2823,7 +2849,11 @@ canonical content hash), the `ISecurityCurveStore` contract (including `GetVersi
 pinned version), and `SecurityCurveRules`, the pure
 rules and arithmetic every store and model shares (normalization, `ContentSha256`, `ValueAt`,
 `DiscountFactorAt`, and `ToForwardCurve`, which adapts a Forward version to `SecurityForwardCurve`
-with the key, version and hash prefix in its source). `SecurityValuation.cs` is the valuation seam:
+with the key, version and hash prefix in its source). `ValueAt` finds the same interpolation
+neighbours in one scan of stable array/list inputs, without sorting or allocating per payment.
+It preserves decimal operation order and raw duplicate-date behavior; it does not cache or mutate
+curve versions. See the [valuation measurements and regression evidence](../../docs/engineering/runtime-curve-performance-2026-12-25.md).
+`SecurityValuation.cs` is the valuation seam:
 `SecurityValuationRequest` (security, economic as-of, knowledge cutoff, account, quantity, pinned
 curves, model override), `SecurityValuationResult` (price with unit, present value, market value,
 observed as-of as the oldest market input, observability, inputs, diagnostics, blockers; blocked

@@ -82,8 +82,11 @@ function BalanceSide({ row, value, currency, side, conditionContextId }: { row: 
   const source = row.balanceExact ?? row.balance;
   const active = parseExactDecimal(value)?.coefficient !== 0n || parseExactDecimal(source)?.coefficient === 0n;
   const passport = active ? trialBalanceAmountPassport(row) : null;
+  // The server's Number Passport handle opens by default; the population proof drawer remains for
+  // hosts that bind the row without issuing one.
+  const amountPassport = active && passport ? row.balanceAmountPassport ?? null : null;
   return <FinancialValue value={passport ? source : value} absolute currency={currency}
-    passport={passport} condition="unavailable" reason={conditionReason} conditionContextId={conditionContextId}
+    passport={passport} amountPassport={amountPassport} condition="unavailable" reason={conditionReason} conditionContextId={conditionContextId}
     basis={`Net account balance shown on the ${side} side; the passport retains its original sign.`} />;
 }
 

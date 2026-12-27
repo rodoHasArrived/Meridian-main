@@ -134,15 +134,23 @@ public sealed partial class SecurityMasterQueryService :
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // A JSON body can omit the query, and stored classes use canonical names only.
+        request = request with
+        {
+            Query = request.Query?.Trim() ?? string.Empty,
+            AssetClass = string.IsNullOrWhiteSpace(request.AssetClass)
+                ? null
+                : SecurityAssetClassCatalog.Canonicalize(request.AssetClass.Trim())
+        };
+
         if (!HasProfileSearchCriteria(request))
         {
             return await _store.SearchAsync(request, ct).ConfigureAwait(false);
         }
 
-        var query = request.Query?.Trim() ?? string.Empty;
         var rows = await _store.LoadAllAsync(ct).ConfigureAwait(false);
         return rows
-            .Where(record => MatchesSearchRequest(record, request, query))
+            .Where(record => MatchesSearchRequest(record, request, request.Query))
             .OrderBy(static record => record.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static record => record.SecurityId)
             .Skip(Math.Max(0, request.Skip))
@@ -154,7 +162,11 @@ public sealed partial class SecurityMasterQueryService :
     public async Task<IReadOnlyList<SecurityMasterEventEnvelope>> GetHistoryAsync(SecurityHistoryRequest request, CancellationToken ct = default)
     {
         var history = await _eventStore.LoadAsync(request.SecurityId, ct).ConfigureAwait(false);
-        return history.Count <= request.Take ? history : history.Take(request.Take).ToArray();
+        // Newest first, so a bounded read of a long history drops the oldest events and not the latest ones.
+        return history
+            .OrderByDescending(static item => item.StreamVersion)
+            .Take(Math.Max(0, request.Take))
+            .ToArray();
     }
 
     public async Task<SecurityEconomicDefinitionRecord?> GetEconomicDefinitionByIdAsync(Guid securityId, CancellationToken ct = default)
@@ -177,15 +189,33 @@ public sealed partial class SecurityMasterQueryService :
                 ct,
                 asOfUtc)
             .ConfigureAwait(false);
-        if (detail is null)
-        {
-            return null;
-        }
+        return detail is null
+            ? null
+            : await BuildReportingReferenceAsync(detail.SecurityId, detail, asOfUtc, ct).ConfigureAwait(false);
+    }
 
-        var events = await _eventStore.LoadAsync(detail.SecurityId, ct).ConfigureAwait(false);
+    public Task<SecurityMasterReportingReference?> GetReportingReferenceByIdAsOfAsync(
+        Guid securityId,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct = default)
+        => BuildReportingReferenceAsync(securityId, resolved: null, asOfUtc, ct);
+
+    private async Task<SecurityMasterReportingReference?> BuildReportingReferenceAsync(
+        Guid securityId,
+        SecurityDetailDto? resolved,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct)
+    {
+        var events = await _eventStore.LoadAsync(securityId, ct).ConfigureAwait(false);
         if (events.Count == 0)
         {
-            var currentEconomicDefinition = await GetEconomicDefinitionByIdAsync(detail.SecurityId, ct)
+            var detail = resolved ?? await GetByIdAsync(securityId, ct).ConfigureAwait(false);
+            if (detail is null)
+            {
+                return null;
+            }
+
+            var currentEconomicDefinition = await GetEconomicDefinitionByIdAsync(securityId, ct)
                 .ConfigureAwait(false);
             return new SecurityMasterReportingReference(
                 detail,
@@ -200,9 +230,9 @@ public sealed partial class SecurityMasterQueryService :
             return null;
         }
 
-        var currentProjection = await _store.GetProjectionAsync(detail.SecurityId, ct).ConfigureAwait(false);
+        var currentProjection = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
         var historicalProjection = await _rebuilder
-            .RebuildAsOfAsync(detail.SecurityId, asOfUtc, currentProjection, ct)
+            .RebuildAsOfAsync(securityId, asOfUtc, currentProjection, ct)
             .ConfigureAwait(false);
         if (historicalProjection is null)
         {
@@ -648,6 +678,12 @@ public sealed partial class SecurityMasterQueryService :
     private static bool MatchesSearchRequest(SecurityProjectionRecord record, SecuritySearchRequest request, string query)
     {
         if (request.ActiveOnly && record.Status != SecurityStatusDto.Active)
+        {
+            return false;
+        }
+
+        if (request.AssetClass is not null
+            && !string.Equals(record.AssetClass, request.AssetClass, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

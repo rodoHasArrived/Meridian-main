@@ -200,6 +200,32 @@ public sealed partial class DirectLendingEventRebuilder
         }
     }
 
+    /// <summary>
+    /// Adds the discount or premium retained on a drawdown funded away from par. A drawdown without
+    /// either member leaves the balances, and the evidence that they are known, unchanged.
+    /// </summary>
+    private static LoanServicingStateDto AddOriginationBasis(
+        LoanServicingStateDto servicing,
+        JsonElement root,
+        decimal parAmount,
+        LifecycleReplayContext context)
+    {
+        var fields = ReadLifecycleFields(root);
+        var discount = ReadOptionalLifecycleAmount(fields, "discountAmount") ?? 0m;
+        var premium = ReadOptionalLifecycleAmount(fields, "premiumAmount") ?? 0m;
+        if (discount < 0m || premium < 0m || discount > parAmount || (discount > 0m && premium > 0m))
+            throw new InvalidDataException("Retained drawdown discount and premium are invalid for its par amount.");
+        if (discount == 0m && premium == 0m)
+            return servicing;
+
+        context.HasAmortizationBasis = true;
+        return servicing with
+        {
+            UnamortizedDiscount = servicing.UnamortizedDiscount + discount,
+            UnamortizedPremium = servicing.UnamortizedPremium + premium
+        };
+    }
+
     private static LoanServicingStateDto RebuildAmortization(
         LoanServicingStateDto servicing,
         IReadOnlyDictionary<string, JsonElement> fields,

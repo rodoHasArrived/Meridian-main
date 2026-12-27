@@ -6,6 +6,7 @@ import { axe } from "jest-axe";
 import { vi } from "vitest";
 import * as api from "@/lib/api";
 import * as authApi from "@/lib/api/auth.api";
+import * as ownershipApi from "@/lib/api/provider-ownership.api";
 import * as templateApi from "@/lib/api/provider-connection-templates.api";
 import * as dataOpsApi from "@/lib/api/data-operations-assurance.api";
 import * as plaidLink from "@/lib/plaid-link";
@@ -733,10 +734,10 @@ describe("DataScreen", () => {
     };
     const catalogue = vi.spyOn(templateApi, "listConnectionTemplates").mockResolvedValue([
       {
-        template: { name: "Historical equities", connectionMode: "ReadOnly" }, revision: "example-revision",
+        template: { name: "Historical equities", providerKind: "tiingo", environment: "production", connectionMode: "ReadOnly" }, revision: "example-revision",
         isBuiltIn: true, requiresExternalAccount: false,
         reviewRows: [{ field: "Required capabilities", value: "Historical Bars" }],
-        verificationChecks: ["Check sample price adjustments."]
+        verificationChecks: ["Check sample price adjustments."], credentialFields: draft.credentialFields
       }
     ]);
     const begin = vi.spyOn(templateApi, "beginTemplateSetup").mockResolvedValue(draft);
@@ -772,6 +773,39 @@ describe("DataScreen", () => {
       expect(await within(dialog).findByRole("heading", { name: "Historical equities saved" })).toBeVisible();
     } finally {
       for (const mock of [catalogue, begin, vault, test, saved]) mock.mockRestore();
+    }
+  });
+
+  it("finds the account from credentials during template setup and asks for them only once", async () => {
+    const user = userEvent.setup();
+    const field = { name: "KeyId", label: "Key ID", required: true, inputKind: "Password" as const };
+    const draft = { setupId: "synthetic-draft", providerKind: "alpaca", environment: "paper", credentialFields: [field] };
+    const mocks = [
+      vi.spyOn(templateApi, "listConnectionTemplates").mockResolvedValue([{
+        template: { name: "Paper brokerage", providerKind: "alpaca", environment: "paper", connectionMode: "Paper" }, revision: "example-revision",
+        isBuiltIn: true, requiresExternalAccount: true, reviewRows: [], verificationChecks: [], credentialFields: [field]
+      }]),
+      vi.spyOn(ownershipApi, "lookUpProviderAccount").mockResolvedValue({
+        providerId: "alpaca", status: "Verified", message: "Belongs to PA-9.", environment: "paper", externalAccountId: "PA-9" })
+    ];
+    const begin = vi.spyOn(templateApi, "beginTemplateSetup").mockResolvedValue(draft);
+
+    try {
+      renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/providers"] });
+      await user.click(screen.getByRole("button", { name: "Add a provider connection" }));
+      const dialog = screen.getByRole("dialog", { name: "Add provider connection" });
+      await waitFor(() => expect(within(dialog).getByRole("button", { name: "Use template" })).toBeEnabled());
+      await user.click(within(dialog).getByRole("button", { name: "Use template" }));
+      expect(within(dialog).getByRole("button", { name: "Continue to vault" })).toBeDisabled();
+      await user.click(within(dialog).getByText("Find the account number from its credentials"));
+      await user.type(within(dialog).getByLabelText("Account lookup Key ID"), "synthetic-key");
+      await user.click(within(dialog).getByRole("button", { name: "Find account" }));
+      await waitFor(() => expect(within(dialog).getByLabelText(/Provider account ID/)).toHaveValue("PA-9"));
+      await user.click(within(dialog).getByRole("button", { name: "Continue to vault" }));
+      expect(await within(dialog).findByLabelText("Key ID (required)")).toHaveValue("synthetic-key");
+      expect(begin).toHaveBeenCalledWith(expect.objectContaining({ externalAccountId: "PA-9" }), expect.any(AbortSignal));
+    } finally {
+      for (const mock of [...mocks, begin]) mock.mockRestore();
     }
   });
 
@@ -1306,6 +1340,25 @@ describe("DataScreen", () => {
     expect(screen.getByText(/Polygon is configured for Streaming equities/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close backfill dialog" })).toBeInTheDocument();
     expect(screen.getByText("Enter at least one symbol before previewing a backfill.")).toBeInTheDocument();
+  });
+
+  it("opens the form filled in from a setup link, submits nothing, and does not reopen once closed", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/backfills?load=history&provider=polygon&symbols=SPY"] });
+
+    expect(await screen.findByRole("dialog", { name: "Trigger backfill" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Backfill symbols" })).toHaveValue("SPY");
+    expect(screen.getByRole("combobox", { name: "Backfill provider" })).toHaveValue("polygon");
+
+    await user.click(screen.getByRole("button", { name: "Close backfill dialog" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("leaves the provider unselected when a setup link names one this host does not offer", async () => {
+    renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/backfills?load=history&provider=synthetic&symbols=SPY"] });
+
+    expect(await screen.findByRole("dialog", { name: "Trigger backfill" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Backfill provider" })).toHaveValue("");
   });
 
   it("keeps preview disabled until the backfill symbols are valid", async () => {

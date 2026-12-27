@@ -20,7 +20,8 @@ public sealed class SecurityMasterImpactPreviewService(
     ILedgerJournalStore? ledger = null,
     Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? profiles = null,
     ISecurityMasterReleasedReportImpactQuery? reports = null,
-    TimeProvider? clock = null) : ISecurityMasterImpactPreviewService
+    TimeProvider? clock = null,
+    ISecurityTermsValidTimeReader? validTime = null) : ISecurityMasterImpactPreviewService
 {
     public async Task<SecurityMasterImpactPreviewReceipt> CreateAsync(Guid securityId, Guid revisionId,
         SecurityMasterImpactScope scope, DateTimeOffset asOf, CancellationToken ct = default)
@@ -48,13 +49,20 @@ public sealed class SecurityMasterImpactPreviewService(
         {
             AssetSpecificTerms = new SecurityMasterProposedTermsBuilder(profiles).Build(projection, revision)
         };
-        if (TermsHash(previous) != TermsHash(proposed))
+        if (TermsHash(previous) != TermsHash(proposed) || await RestatesAnEarlierDateAsync().ConfigureAwait(false))
             proposed = proposed with { EffectiveFrom = revision.FieldEffectiveFrom ?? previous.EffectiveFrom };
         var now = (clock ?? TimeProvider.System).GetUtcNow();
         var receipt = await EvaluateAsync(revision, scope, previous, proposed, asOf, now, ct).ConfigureAwait(false);
         receipt = receipt with { ContentSha256 = ReceiptHash(receipt) };
         await store.RetainAsync(receipt, ct).ConfigureAwait(false);
         return receipt;
+
+        // The latest terms hold the value but those on the effective date do not, so publishing amends.
+        async Task<bool> RestatesAnEarlierDateAsync()
+            => validTime is not null && revision.FieldEffectiveFrom is { } effectiveFrom && SecurityCorrectionWindow.Applies(revision)
+                && !SecurityCorrectionWindow.Holds(
+                    await validTime.GetValidAtAsync(securityId, effectiveFrom, ct: ct).ConfigureAwait(false),
+                    projection.AssetClass, proposed.AssetSpecificTerms, revision.FieldPath!);
     }
 
     public async Task<SecurityMasterImpactPreviewReceipt?> GetAsync(SecurityMasterImpactScope scope, string receiptId, CancellationToken ct = default)

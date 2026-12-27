@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Application.DirectLending;
 using Meridian.Contracts.DirectLending;
 using Meridian.Storage.DirectLending;
 using Npgsql;
@@ -346,6 +347,64 @@ public sealed class DirectLendingPostgresIntegrationTests
         rebuilt!.AggregateVersion.Should().Be(3);
         rebuilt.Servicing.Balances.PrincipalOutstanding.Should().Be(150_000m);
         rebuilt.Servicing.DrawdownLots.Should().ContainSingle();
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task Rebuild_WhenACommandCommitsAfterTheHistoryRead_KeepsTheNewerBalance()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+        {
+            return;
+        }
+
+        var start = new DateOnly(2026, 3, 22);
+        var loanId = (await db.Service.CreateLoanAsync(BuildCreateRequest())).LoanId;
+        await db.Service.ActivateLoanAsync(loanId, new ActivateLoanRequest(start));
+        await db.Service.BookDrawdownAsync(loanId, new BookDrawdownRequest(150_000m, start, start, "wire-race-1"));
+        var earlier = await db.Store.GetHistoryAsync(loanId);
+        await db.Service.BookDrawdownAsync(loanId, new BookDrawdownRequest(50_000m, start, start, "wire-race-2"));
+
+        // The state store itself refuses the older state.
+        var stale = db.Rebuilder.Rebuild(loanId, earlier)!;
+        var save = () => db.Store.SaveStateAsync(loanId, stale.AggregateVersion, stale.Contract, stale.Servicing);
+        (await save.Should().ThrowAsync<DirectLendingCommandException>()).Which.Error.Code
+            .Should().Be(DirectLendingErrorCode.ConcurrencyConflict);
+
+        // A rebuild that read the history just before that second drawdown starts over.
+        var store = FirstHistoryReadStore.Create(db.Store, earlier);
+        var query = new PostgresDirectLendingQueryService(store, db.Store, db.Rebuilder);
+        var rebuilt = await query.RebuildStateFromHistoryAsync(loanId);
+
+        rebuilt!.AggregateVersion.Should().Be(4);
+        rebuilt.Servicing.Balances.PrincipalOutstanding.Should().Be(200_000m);
+        var served = (await db.Store.LoadAsync(loanId))!;
+        served.AggregateVersion.Should().Be(4);
+        served.Servicing.Balances.PrincipalOutstanding.Should().Be(200_000m);
+        (await db.Store.LoadServicingProjectionAsync(loanId))!.Balances.PrincipalOutstanding.Should().Be(200_000m);
+    }
+
+    /// <summary>Forwards to the real store, except that the first history read is an earlier one.</summary>
+    public class FirstHistoryReadStore : System.Reflection.DispatchProxy
+    {
+        private IDirectLendingStateStore _inner = null!;
+        private IReadOnlyList<LoanEventLineageDto>? _first;
+
+        internal static IDirectLendingStateStore Create(IDirectLendingStateStore inner, IReadOnlyList<LoanEventLineageDto> first)
+        {
+            var proxy = Create<IDirectLendingStateStore, FirstHistoryReadStore>();
+            ((FirstHistoryReadStore)(object)proxy)._inner = inner;
+            ((FirstHistoryReadStore)(object)proxy)._first = first;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(IDirectLendingStateStore.GetHistoryAsync)
+                && Interlocked.Exchange(ref _first, null) is { } first)
+                return Task.FromResult(first);
+            return targetMethod.Invoke(_inner, args);
+        }
     }
 
     [DirectLendingDatabaseFact]

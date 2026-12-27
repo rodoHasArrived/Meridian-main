@@ -140,6 +140,11 @@ Lifecycle evidence is written atomically below
 outcomes. Supervisor session receipts combine the host receipt with database outcome and explicit
 host/database forced-termination flags. Runtime identity JSON contains no shutdown secret.
 
+A session receipt also records `hostExitCode` and, when the code encodes a cause,
+`hostExitDescription`: a signal name on Unix, or a known NTSTATUS or exception code on Windows. When
+the host ends without a requested shutdown, the receipt `message` and one supervisor-log line give
+the exit code, uptime and last reported readiness.
+
 Verified startup outcomes are written atomically under
 `%LOCALAPPDATA%\Meridian\service\receipts`. A readiness-gate receipt is flushed before any browser
 attempt, and the terminal receipt classifies the complete startup as `Succeeded`,
@@ -166,6 +171,25 @@ credential is stored at
 current Windows user. The temporary `initdb` password file is deleted immediately after cluster
 initialization. Never include either secret in logs, support bundles, runtime JSON, screenshots, or
 issue text.
+
+## Supervisor metrics
+
+The supervisor has no HTTP listener and exits when the host crashes, so it publishes counters as a
+Prometheus textfile at `<data-root>\runtime\lifecycle\metrics\meridian_supervisor.prom`:
+
+| Series | Counts |
+| --- | --- |
+| `mdc_supervisor_session_starts_total` | Host sessions the supervisor began starting. |
+| `mdc_supervisor_host_unexpected_exits_total` | Host exits without a requested shutdown or restart, including during startup. |
+| `mdc_supervisor_host_forced_kills_total` | Hosts killed after missing the shutdown deadline. |
+| `mdc_supervisor_database_forced_stops_total` | Dedicated PostgreSQL processes killed after `pg_ctl stop` failed. |
+
+The file is also the durable state: each supervisor process continues from the totals in it.
+Deleting it resets the counters. To collect it, run
+[windows_exporter](https://github.com/prometheus-community/windows_exporter) with the `textfile`
+collector enabled and `--collector.textfile.directories` set to that `metrics` directory, then
+enable the `meridian-supervisor` job in `deploy/monitoring/prometheus.yml`. Without this,
+`MeridianHostCrashLoop` has no data and cannot fire.
 
 ## Client behavior
 

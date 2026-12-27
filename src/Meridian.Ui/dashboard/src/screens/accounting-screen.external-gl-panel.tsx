@@ -1,7 +1,7 @@
 // External GL / accounting-system reconciliation panel, extracted from accounting-screen.tsx.
 import { BookCheck, RefreshCcw } from "lucide-react";
 import { Link } from "react-router-dom";
-import { formatCurrency as formatCurrencyAmount, formatUnknownCurrencyAmount, formatUtcDate, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCurrency as formatCurrencyAmount, formatUnknownCurrencyAmount, formatNumber, formatUtcDate, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { DesignSystemStatus } from "@/design-system/status";
 import { Badge } from "@/components/ui/badge";
@@ -234,7 +234,8 @@ export function AccountingSystemReconciliationPanel({
       </CardHeader>
       <CardContent className="space-y-3 p-3">
         {error ? (
-          <StatusBanner tone="danger" role="alert" title={error} />
+          <StatusBanner tone="danger" role="alert" title={error}
+            detail={importDetail || reconciliation ? "The figures below are from the last successful load. This refresh failed." : undefined} />
         ) : null}
         {showsSampleData ? (
           <StatusBanner tone="warning" title="These are sample figures, not your accounting records"
@@ -242,9 +243,9 @@ export function AccountingSystemReconciliationPanel({
         ) : null}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <AccountingValue label="Import state" value={presentExternalGlState(importDetail?.summary.state, loading ? "Loading" : "Not loaded")} />
-          <AccountingValue label="Trial balance lines" value={String(importDetail?.summary.trialBalanceLineCount ?? 0)} />
-          <AccountingValue label="Matched rows" value={String(reconciliation?.matchedCount ?? 0)} />
-          <AccountingValue label="Break rows" value={String(reconciliation?.breakCount ?? 0)} />
+          <AccountingValue label="Trial balance lines" value={formatNumber(importDetail?.summary.trialBalanceLineCount)} />
+          <AccountingValue label="Matched rows" value={formatNumber(reconciliation?.matchedCount)} />
+          <AccountingValue label="Break rows" value={formatNumber(reconciliation?.breakCount)} />
         </div>
         {providers.length > 0 ? (
           <div className="overflow-x-auto rounded-md border border-border/70 bg-background/70 shadow-xs">
@@ -457,7 +458,7 @@ export function AccountingSystemReconciliationPanel({
                     <AccountingValue label="Certification" value={presentExternalGlState(exportPackage.certification?.state, "Not certified")} />
                     <AccountingValue label="Evidence" value={String(exportPackage.evidenceLinks.length)} />
                     <AccountingValue label="Validation issues" value={String(exportPackage.validationIssues.length)} />
-                    <AccountingValue label="Manifest lines" value={String(exportManifest?.generatedLines.length ?? exportPackage.generatedLines?.length ?? 0)} />
+                    <AccountingValue label="Manifest lines" value={formatNumber(exportManifest?.generatedLines.length ?? exportPackage.generatedLines?.length)} />
                     <AccountingValue label="External posting" value={exportManifest?.externalPostingAllowed === false ? "Disabled" : "Not allowed"} />
                   </div>
                   <ExternalGlExportPackageTechnicalDetails exportPackage={exportPackage} exportManifest={exportManifest} />

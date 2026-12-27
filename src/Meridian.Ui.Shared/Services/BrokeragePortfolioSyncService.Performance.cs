@@ -344,7 +344,8 @@ public sealed partial class BrokeragePortfolioSyncService
         var cashAdjustedReturn = beginningEquity.HasValue && endingEquity.HasValue
             ? endingEquity.Value - beginningEquity.Value - netCashFlow
             : (decimal?)null;
-        var cashAdjustedReturnPercent = cashAdjustedReturn.HasValue && beginningEquity.GetValueOrDefault() != 0m
+        // A percentage of negative opening equity has the opposite sign of the gain it describes.
+        var cashAdjustedReturnPercent = cashAdjustedReturn.HasValue && beginningEquity.GetValueOrDefault() > 0m
             ? cashAdjustedReturn.Value / beginningEquity!.Value
             : (decimal?)null;
 

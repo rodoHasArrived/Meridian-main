@@ -165,7 +165,7 @@ expecting an adapter to modify.
 - `BackfillJobManager.cs` - Job lifecycle management
 - `BackfillRequestQueue.cs` - Request queue implementation
 - `BackfillWorkerService.cs` - Background worker service
-- `PriorityBackfillQueue.cs` - Priority-based queue
+- `BackfillPriority.cs` - Priority levels of scheduled backfills
 
 **Symbol Resolution files:**
 - `ISymbolResolver.cs` - Symbol resolution interface

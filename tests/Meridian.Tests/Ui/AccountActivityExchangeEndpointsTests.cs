@@ -8,6 +8,7 @@ using Meridian.Application.Subscriptions.HoldingsMigration;
 using Meridian.Application.Subscriptions.Services;
 using Meridian.Application.UI;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using Meridian.Identity.Auth;
 using Meridian.Tests.Application.Subscriptions;
@@ -16,6 +17,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -69,7 +71,7 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
             var client = app.GetTestClient();
             var profiles = await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioActivityExchangeProfiles);
             profiles["profiles"]!.AsArray().Select(p => (string)p!["profile"]!["profileId"]!)
-                .Should().Equal(AccountActivitySchema.CanonicalProfileId, "legacy-broker");
+                .Should().Equal(AccountActivitySchema.CanonicalProfileId, AccountActivitySchema.OfxProfileId, "legacy-broker");
             var listed = (await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioActivityExchangeStages))["stages"]!.AsArray().Single()!;
             ((string)listed["stageId"]!).Should().Be(stageId);
             ((string)listed["accountId"]!).Should().Be("ACCT-001");
@@ -121,8 +123,8 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
             var client = other.GetTestClient();
             foreach (var route in new[] { UiApiRoutes.PortfolioActivityExchangeStages, UiApiRoutes.PortfolioHoldingsMigrationStages })
                 (await SendAsync(client, HttpMethod.Get, route))["stages"]!.AsArray().Should().BeEmpty();
-            (await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioActivityExchangeProfiles))["profiles"]!.AsArray()
-                .Should().ContainSingle("only the built-in profile is shared between companies");
+            (await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioActivityExchangeProfiles))["profiles"]!.AsArray().Select(p => (string)p!["profile"]!["profileId"]!)
+                .Should().Equal([AccountActivitySchema.CanonicalProfileId, AccountActivitySchema.OfxProfileId], "only the built-in profiles are shared between companies");
             using var foreign = await client.GetAsync(Stage(UiApiRoutes.PortfolioActivityExchangeStageRetention, stageId));
             foreign.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
@@ -140,6 +142,110 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
                 response.StatusCode.Should().Be(HttpStatusCode.Forbidden, route);
             }
         }
+    }
+
+    [Fact]
+    public async Task CancellationAndIdentityBasis_WorkOverHttpWithTheHostsOwnSecurityMaster()
+    {
+        const string head = "Kind,Acct,Date,Symbol,Units,Gross,Fee,Net,Ccy,Ref\n";
+        const string kept = "BOT,ACCT-001,2026-12-02,AAPL,10,100.00,5.00,-105.00,USD,R-1\n";
+        const string dropped = "BOT,ACCT-001,2026-12-03,AAPL,2,20.00,0,-20.00,USD,R-2\n";
+        const string last = "DEP,ACCT-001,2026-12-04,,,,,1000.00,USD,R-3\n";
+        var security = Guid.Parse("11111111-1111-4111-8111-111111111111");
+        var resolver = Substitute.For<ISecurityResolver>();
+        resolver.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(SecurityCanonicalResolution.Resolve(security));
+        await using var app = await CreateAppAsync(resolver: resolver);
+        var client = app.GetTestClient();
+        await SendAsync(client, HttpMethod.Put, UiApiRoutes.PortfolioActivityExchangeProfile.Replace("{profileId}", "legacy-broker"), LegacyProfile);
+        var stages = UiApiRoutes.PortfolioActivityExchangeStages + "?profileId=legacy-broker&fileName=dec.csv";
+        async Task<(string Id, string Hash, JsonNode Body)> StageAsync(string rows)
+        {
+            var stage = await SendAsync(client, HttpMethod.Post, stages, head + rows);
+            return ((string)stage["stageId"]!, (string)stage["stageHash"]!, stage);
+        }
+
+        var first = await StageAsync(kept + dropped + last);
+        first.Body["notInFile"].Should().BeNull();
+        await SendAsync(client, HttpMethod.Post, Stage(UiApiRoutes.PortfolioActivityExchangeStageRetain, first.Id), $$"""{"expectedStageHash":"{{first.Hash}}"}""");
+        var later = await StageAsync(kept + last);
+        ((string)later.Body["notInFile"]!.AsArray().Single()!["sourceTransactionId"]!).Should().Be("R-2");
+        var retain = Stage(UiApiRoutes.PortfolioActivityExchangeStageRetain, later.Id);
+        using (var refused = await client.PostAsync(retain, Json($$"""{"expectedStageHash":"{{later.Hash}}","cancelTransactionIds":["R-2"]}""")))
+            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, "a cancellation states its reason");
+        await SendAsync(client, HttpMethod.Post, retain,
+            $$"""{"expectedStageHash":"{{later.Hash}}","cancelTransactionIds":["R-2"],"cancellationReason":"Bust notice"}""");
+        (await RetentionAsync(client, later.Id))["receipt"]!["cancelled"]!.GetValue<int>().Should().Be(1);
+
+        // 100 + 10 = 110 units and 10,000 - 105 + 1,000 = 10,895 USD once R-2 is cancelled. The closing file names the ISIN.
+        await StageHoldingsAsync(client, "2026-11-30", "100", "10000.00");
+        await SendAsync(client, HttpMethod.Post, UiApiRoutes.PortfolioHoldingsMigrationStages
+                + $"?profileId={HoldingsSnapshotSchema.CanonicalProfileId}&fileName=h.csv",
+            HoldingsHeader + "1,position,ACCT-001,2026-12-09,ISIN,US0378331005,equity,110,USD,,,,\n1,cash,ACCT-001,2026-12-09,,,,,USD,,,10895.00,\n");
+        var holdings = (await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioHoldingsMigrationStages))["stages"]!.AsArray();
+        string HoldingsStage(string asOf) => (string)holdings.Single(s => (string)s!["asOfDate"]! == asOf)!["stageId"]!;
+        var roll = UiApiRoutes.PortfolioActivityExchangeRollForwards
+            + $"?openingStageId={HoldingsStage("2026-11-30")}&closingStageId={HoldingsStage("2026-12-09")}&cashDateBasis=TradeDate&activitySourceSystem=legacy-broker";
+        ((string)(await SendAsync(client, HttpMethod.Get, roll))["status"]!).Should().Be("Breaks", "a ticker never matches an ISIN unless the caller asks for it");
+        var report = await SendAsync(client, HttpMethod.Get, roll + "&identityBasis=SecurityMasterAsOf");
+        ((string)report["status"]!).Should().Be("Reconciled");
+        ((string)report["instruments"]!.AsArray().Single()!["instrumentKey"]!).Should().Be($"SECURITY:{security:D}:USD");
+        using var unknown = await client.GetAsync(roll + "&identityBasis=Guess");
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task LotWorkflow_StagesTiesOutAndExportsOverHttpAndIsClosedToOthers()
+    {
+        const string lots = "schema_version,account_id,as_of_date,instrument_id_type,instrument_id,lot_id,acquisition_date,holding_period_start,quantity,cost_per_unit,cost_total,currency\n"
+            + "1,ACCT-001,2026-12-09,TICKER,AAPL,L-1,2024-01-05,,100,,1000.00,USD\n1,ACCT-001,2026-12-09,TICKER,AAPL,L-2,2026-12-02,,10,,105.00,USD\n";
+        var stages = UiApiRoutes.PortfolioLotExchangeStages + $"?profileId={LotExchangeSchema.CanonicalProfileId}&fileName=lots.csv";
+        string stageId;
+        await using (var app = await CreateAppAsync())
+        {
+            var client = app.GetTestClient();
+            await StageHoldingsAsync(client, "2026-12-09", "110", "0");
+            stageId = (string)(await SendAsync(client, HttpMethod.Post, stages, lots))["stageId"]!;
+        }
+
+        await using (var app = await CreateAppAsync())
+        {
+            var client = app.GetTestClient();
+            var listed = (await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioLotExchangeStages))["stages"]!.AsArray().Single()!;
+            ((string)listed["stageId"]!).Should().Be(stageId);
+            var holdings = (string)(await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioHoldingsMigrationStages))["stages"]!.AsArray().Single()!["stageId"]!;
+            // 100 + 10 = 110 units; the snapshot states no cost, so cost cannot be tied out.
+            var report = await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioLotExchangeTieOuts + $"?lotStageId={stageId}&holdingsStageId={holdings}");
+            ((string)report["status"]!).Should().Be("NotComparable");
+            ((string)report["lines"]!.AsArray().Single()!["quantityStatus"]!).Should().Be("Matched");
+
+            using var csv = await client.GetAsync(Stage(UiApiRoutes.PortfolioLotExchangeStageLotsCsv, stageId));
+            csv.Headers.GetValues("X-Meridian-Exchange-Schema").Should().Equal("meridian.open-lots/1");
+            (await csv.Content.ReadAsStringAsync()).Should().Be(lots);
+            using var workbook = await client.GetAsync(Stage(UiApiRoutes.PortfolioLotExchangeStageLotsXlsx, stageId));
+            workbook.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var unstated = await client.GetAsync(UiApiRoutes.PortfolioLotExchangeComparisons + $"?sourceStageId={stageId}&destinationStageId={stageId}");
+            unstated.StatusCode.Should().Be(HttpStatusCode.BadRequest, "how lots are paired is always stated");
+
+            // Kestrel refuses a header with other characters, which made such a file impossible to export.
+            var umlaut = (string)(await SendAsync(client, HttpMethod.Post, stages, lots.Replace("currency\n", "currency,W\u00e4hrung\n").Replace("USD\n", "USD,EUR\n")))["stageId"]!;
+            using var named = await client.GetAsync(Stage(UiApiRoutes.PortfolioLotExchangeStageLotsCsv, umlaut));
+            named.Headers.GetValues("X-Meridian-Exchange-Omitted-Fields").Should().Equal("unmapped source columns: W\\u00E4hrung");
+
+            // One unit more than a decimal can hold: refused with a reason, not a server error.
+            var largest = (string)(await StageHoldingsAsync(client, "2026-12-09", "79228162514264337593543950335", "1"))["stageId"]!;
+            var shorted = (string)(await SendAsync(client, HttpMethod.Post, stages, lots.Replace(",100,,1000.00", ",-100,,1000.00")))["stageId"]!;
+            using var overflow = await client.GetAsync(UiApiRoutes.PortfolioLotExchangeTieOuts + $"?lotStageId={shorted}&holdingsStageId={largest}");
+            overflow.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        }
+
+        await using (var other = await CreateAppAsync(company: "company-b"))
+        {
+            using var foreign = await other.GetTestClient().GetAsync(Stage(UiApiRoutes.PortfolioLotExchangeStage, stageId));
+            foreign.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+        await using var denied = await CreateAppAsync(UserPermission.ViewStrategies);
+        using var refused = await denied.GetTestClient().GetAsync(UiApiRoutes.PortfolioLotExchangeStages);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     private static string Stage(string route, string stageId) => route.Replace("{stageId}", stageId, StringComparison.Ordinal);
@@ -164,7 +270,7 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
     }
 
     private async Task<WebApplication> CreateAppAsync(
-        UserPermission permissions = UserPermission.ManageFundStructure, string? company = Company)
+        UserPermission permissions = UserPermission.ManageFundStructure, string? company = Company, ISecurityResolver? resolver = null)
     {
         Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, "appsettings.json");
@@ -174,12 +280,17 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
         var watchlists = new WatchlistService(config);
         var runs = new PortfolioImportRunService(config, new PortfolioImportService(config, watchlists, new HttpClient(new OfflineHandler())),
             watchlists, new HoldingsMigrationTests.Queue { Id = Guid.NewGuid() });
-        var holdings = new HoldingsMigrationService(config, runs);
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(holdings);
-        builder.Services.AddSingleton(new AccountActivityExchangeService(config, holdings));
+        // Registered by type, as the workstation host does, so the optional resolver comes from the container.
+        builder.Services.AddSingleton(config);
+        builder.Services.AddSingleton(runs);
+        if (resolver is not null)
+            builder.Services.AddSingleton(resolver);
+        builder.Services.AddSingleton<HoldingsMigrationService>();
+        builder.Services.AddSingleton<AccountActivityExchangeService>();
+        builder.Services.AddSingleton<LotExchangeService>();
         builder.Services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
             _ => RateLimitPartition.GetNoLimiter("test")));
         var app = builder.Build();
@@ -195,6 +306,7 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
         app.UseRateLimiter();
         app.MapHoldingsMigrationEndpoints();
         app.MapAccountActivityExchangeEndpoints();
+        app.MapLotExchangeEndpoints();
         await app.StartAsync();
         return app;
     }

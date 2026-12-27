@@ -30,13 +30,13 @@ class BenchmarkCiTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'use --local'):
                 benchmark.provenance(False)
 
-    def run_pair(self, directory, pair, launch):
+    def run_pair(self, directory, pair, launch, subject='browser'):
         output = Path(directory) / 'pair.json'
         identity = dict(commitSha='a' * 40, runId='local-test', runAttempt=1,
                         runnerLabel='local-Linux-x86_64', executionEnvironment='local')
         with patch.object(benchmark, 'provenance', return_value=identity), patch.object(
                 benchmark.subprocess, 'run', side_effect=launch):
-            code = benchmark.main(['--subject', 'browser', '--pair', str(pair),
+            code = benchmark.main(['--subject', subject, '--pair', str(pair),
                                    '--output', str(output), '--local'])
         return code, json.loads(output.read_text())
 
@@ -62,6 +62,34 @@ class BenchmarkCiTests(unittest.TestCase):
             self.assertEqual(['candidate', 'baseline'], even['executionOrder'])
             self.assertNotEqual(odd['baseline']['evidenceDirectory'], even['baseline']['evidenceDirectory'])
             self.assertEqual(12.5, even['candidate']['testSeconds'])
+
+    def test_vitest_overlap_compares_one_and_two_batches_at_the_default_batch_size(self):
+        calls = []
+
+        def launch(command, **kwargs):
+            calls.append(kwargs['env']['DASHBOARD_VITEST_PARALLEL_BATCHES'])
+            self.assertNotIn('DASHBOARD_VITEST_BATCH_SIZE', kwargs['env'])
+            (Path(kwargs['env']['MERIDIAN_BROWSER_RESULTS_DIR']) / 'summary.json').write_text(json.dumps(dict(
+                counts=dict(passed=10, failed=0, skipped=0, other=0), testIdentityDigest='digest', testSeconds=12.5)))
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            code, _ = self.run_pair(directory, 1, launch, subject='vitest-overlap')
+        self.assertEqual(0, code)
+        self.assertEqual(['1', '2'], calls)
+
+    def test_workflow_offers_every_subject_and_installs_browser_dependencies_for_each_browser_one(self):
+        import yaml
+        root = Path(__file__).resolve().parents[2]
+        workflow = yaml.load((root / '.github/workflows/ci-concurrency-benchmark.yml').read_text(encoding='utf-8'),
+                             Loader=yaml.BaseLoader)
+        options = workflow['on']['workflow_dispatch']['inputs']['subject']['options']
+        self.assertEqual({*benchmark.SETTINGS, 'both'}, set(options))
+        install = next(step for step in workflow['jobs']['pairs']['steps'] if step.get('name') == 'Restore browser dependencies')
+        self.assertEqual("matrix.subject != 'dotnet'", install['if'])
+        # The hosted lane keeps the default until a hosted benchmark is reviewed.
+        lane = (root / '.github/workflows/meridian-ci.yml').read_text(encoding='utf-8')
+        self.assertNotIn('DASHBOARD_VITEST_PARALLEL_BATCHES', lane)
 
     def test_failed_launch_still_attempts_both_variants_and_does_not_use_stale_summary(self):
         calls = []
