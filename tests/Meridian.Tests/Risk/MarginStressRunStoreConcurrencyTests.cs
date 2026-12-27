@@ -15,6 +15,62 @@ public sealed class MarginStressRunStoreConcurrencyTests : IDisposable
     private const string RunId = "7af40000000000000000000000000001";
 
     [Fact]
+    public async Task Listings_SelectFilesBeforeStableExecutionOrderingAndAuthorizeBeforeTakingThePage()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_root, "risk", "margin-stress-runs"));
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var template = Record("synthetic");
+        for (var i = 0; i <= 5000; i++)
+        {
+            var id = i.ToString("x32");
+            // Oldest file has newest execution. The next two tie, falling back to file order.
+            var run = template.Run with
+            {
+                RunId = id,
+                ExecutedAtUtc = DateTimeOffset.UnixEpoch.AddSeconds(i == 0 ? 10000 : i <= 2 ? 9000 : i),
+                Scenarios = i == 3 ? null! : []
+            };
+            var record = new MarginStressRunRecord(run, i > 4500 ? [] : template.Owners);
+            var path = Path.Combine(directory.FullName, id + ".json");
+            File.WriteAllBytes(path, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(record, options));
+            File.SetLastWriteTimeUtc(path, template.Run.ExecutedAtUtc.UtcDateTime.AddSeconds(i));
+        }
+
+        var service = new MarginStressScenarioService(null!, new MarginStressRunStore(_root));
+        var listed = await service.ListAsync(_ => true);
+        listed.Should().HaveCount(500);
+        listed.Select(x => x.RunId).Should().Equal(
+            new[] { 2, 1 }.Concat(Enumerable.Range(4003, 498).Reverse()).Select(n => n.ToString("x32")));
+    }
+
+    [Fact]
+    public async Task Listings_PreserveScopeUnreadableCountAndVisibleProjectionFailures()
+    {
+        var store = new MarginStressRunStore(_root);
+        var service = new MarginStressScenarioService(null!, store);
+        var ok = Record("visible");
+        await store.SaveAsync(ok);
+        var denied = new MarginStressRunOwner("other", "provider", "two");
+        var malformed = ok.Run with { RunId = new string('a', 32), Scenarios = null! };
+        await store.SaveAsync(new(malformed, [ok.Owners.Single(), denied]));
+        await store.SaveAsync(new(ok.Run with { RunId = new string('b', 32) }, []));
+        var directory = Path.Combine(_root, "risk", "margin-stress-runs");
+        await File.WriteAllTextAsync(Path.Combine(directory, "bad.json"), "{");
+        await File.WriteAllTextAsync(Path.Combine(directory, "missing.json"), "{}");
+        await File.WriteAllTextAsync(Path.Combine(directory, "invalid.json"),
+            """{"owners":[],"run":{"baselines":[{"positions":[{"quantity":"bad"}]}],"scenarios":[]}}""");
+
+        var lists = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
+            service.ListAsync(owner => owner.FundAccountId == "synthetic-fund")));
+        foreach (var list in lists)
+            list.Should().ContainSingle().Which.RunId.Should().Be(RunId);
+        (await store.ListSummariesAsync(default)).UnreadableCount.Should().Be(3);
+        (await store.ListAsync()).UnreadableCount.Should().Be(3);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => service.ListAsync());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ListAsync(ct: new CancellationToken(true)));
+    }
+
+    [Fact]
     public async Task SaveAsync_ConcurrentWritersWithTheSameRunIdentity_PublishesExactlyOneCompleteArtifact()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

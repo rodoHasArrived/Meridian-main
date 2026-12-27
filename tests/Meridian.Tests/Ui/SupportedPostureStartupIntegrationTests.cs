@@ -5,6 +5,9 @@ using FluentAssertions;
 using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Contracts.Lifecycle;
+using Meridian.Reporting;
+using Meridian.Storage.Reconciliation;
+using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -14,6 +17,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using EnvironmentVariableScope = Meridian.Tests.Identity.EnvironmentVariableScope;
 
 namespace Meridian.Tests.Ui;
 
@@ -29,6 +33,9 @@ public sealed class SupportedPostureStartupIntegrationTests
     [Fact]
     public async Task UiServer_LocalWorkstationPosture_StartsServesAndFormatsEmptyApiFailures()
     {
+        using var ambient = new EnvironmentVariableScope()
+            .Set("MERIDIAN_REPORTING_CONNECTION_STRING", "postgres://[invalid")
+            .Set(ReconciliationBreakQueueServiceCollectionExtensions.ConnectionStringSetting, "postgres://[invalid");
         using var environment = UiServerDevelopmentEnvironmentScope.Enable();
         var root = CreateTempRoot();
         var configPath = WriteMinimalConfig(root);
@@ -39,6 +46,10 @@ public sealed class SupportedPostureStartupIntegrationTests
             using var startTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 
             var app = GetServerApp(server);
+            app.Services.GetRequiredService<IReportingRunStore>().Should().BeOfType<FileReportingRunStore>();
+            app.Services.GetRequiredService<IReportingScheduleStore>().Should().BeOfType<FileReportingScheduleStore>();
+            app.Services.GetRequiredService<IReconciliationBreakQueueRepository>().Should().BeOfType<FileReconciliationBreakQueueRepository>();
+            app.Services.GetRequiredService<IFinancialImportStore>().Should().BeOfType<FileFinancialImportStore>();
             var endpoints = ((IEndpointRouteBuilder)app).DataSources
                 .SelectMany(source => source.Endpoints).ToArray();
             endpoints.Should().NotBeEmpty("the real host must compose its complete workstation endpoint graph");
@@ -563,33 +574,6 @@ public sealed class SupportedPostureStartupIntegrationTests
         var configPath = Path.Combine(root, "appsettings.json");
         File.WriteAllText(configPath, JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
         return configPath;
-    }
-
-    private sealed class UiServerDevelopmentEnvironmentScope : IDisposable
-    {
-        private readonly string? _originalUseInMemoryGovernance;
-        private readonly string? _originalAspNetCoreEnvironment;
-        private readonly string? _originalDotnetEnvironment;
-
-        private UiServerDevelopmentEnvironmentScope()
-        {
-            _originalUseInMemoryGovernance = Environment.GetEnvironmentVariable("MERIDIAN_USE_INMEMORY_GOVERNANCE");
-            _originalAspNetCoreEnvironment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
-            _originalDotnetEnvironment = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
-
-            Environment.SetEnvironmentVariable("MERIDIAN_USE_INMEMORY_GOVERNANCE", "true");
-            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", Environments.Development);
-            Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", Environments.Development);
-        }
-
-        public static UiServerDevelopmentEnvironmentScope Enable() => new();
-
-        public void Dispose()
-        {
-            Environment.SetEnvironmentVariable("MERIDIAN_USE_INMEMORY_GOVERNANCE", _originalUseInMemoryGovernance);
-            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", _originalAspNetCoreEnvironment);
-            Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", _originalDotnetEnvironment);
-        }
     }
 
     private sealed class RecordingLifecycleCoordinator : IApplicationLifecycleCoordinator

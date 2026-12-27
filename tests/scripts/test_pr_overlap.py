@@ -206,6 +206,21 @@ class PrOverlapRepositoryTests(unittest.TestCase):
     def test_generated_outputs_do_not_count_as_overlap(self) -> None:
         self.assertNotIn(105, [item["number"] for item in self.report()["overlaps"]])
 
+    def test_a_migration_number_claimed_by_an_open_pull_request_is_reported(self) -> None:
+        directory = "src/Meridian.Storage/Ledger/Migrations"
+        for path in ("database/schema-control.json", "database/migration-reservations.json"):
+            self.write(path, (REPO / path).read_text(encoding="utf-8"))
+        self.write(f"{directory}/V_ledger_902__mine.sql", "select 1;\n")
+        pulls = [pull(301, "claude/same-number", changed(f"{directory}/V_ledger_902__theirs.sql", status="added")),
+                 pull(302, "claude/other-number", changed(f"{directory}/V_ledger_903__theirs.sql", status="added")),
+                 pull(303, "claude/edits-only", changed(f"{directory}/V_ledger_902__edited.sql"))]
+        report = overlap.build_report(self.repo, "origin/main", pulls, source="fixture", repo=None)
+        self.assertEqual([{"V_ledger_902__mine.sql": ["this branch"], "V_ledger_902__theirs.sql": ["#301"]}],
+                         [row["files"] for row in report["migrationNumbers"]["collisions"]])
+        self.assertIn("ledger 902 is claimed more than once", overlap.render(report))
+        alone = overlap.build_report(self.repo, "origin/main", pulls[1:], source="fixture", repo=None)
+        self.assertEqual([], alone["migrationNumbers"]["lines"])
+
     def test_uncommitted_work_is_included_and_left_untouched(self) -> None:
         self.write("docs/guide.md", "unrelated local edit\n")
         self.write("notes/scratch.txt", "untracked user file\n")

@@ -25,14 +25,13 @@ public sealed class InMemoryReconciliationRunRepository : IReconciliationRunRepo
         await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var normalized = ReconciliationRunContinuity.UpsertAndNormalize(_runs, detail);
+            var normalized = ReconciliationRunContinuity.UpsertAndNormalize(_runs, ReconciliationRunSnapshotCodec.Copy(detail));
+            var committed = ReconciliationRunSnapshotCodec.Copy(normalized.Single(run =>
+                run.Summary.ReconciliationRunId == detail.Summary.ReconciliationRunId));
+            ct.ThrowIfCancellationRequested();
             _runs.Clear();
             _runs.AddRange(normalized);
-            return _runs.Single(run =>
-                string.Equals(
-                    run.Summary.ReconciliationRunId,
-                    detail.Summary.ReconciliationRunId,
-                    StringComparison.Ordinal));
+            return committed;
         }
         finally
         {
@@ -79,11 +78,8 @@ public sealed class InMemoryReconciliationRunRepository : IReconciliationRunRepo
         await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return _runs.FirstOrDefault(run =>
-                string.Equals(
-                    run.Summary.ReconciliationRunId,
-                    reconciliationRunId,
-                    StringComparison.Ordinal));
+            var found = _runs.FirstOrDefault(run => run.Summary.ReconciliationRunId == reconciliationRunId);
+            return found is null ? null : ReconciliationRunSnapshotCodec.Copy(found);
         }
         finally
         {
@@ -135,6 +131,7 @@ public sealed class InMemoryReconciliationRunRepository : IReconciliationRunRepo
         _runs
             .Where(run => string.Equals(run.Summary.RunId, runId, StringComparison.Ordinal))
             .OrderByDescending(static run => run.Summary.CreatedAt)
+            .Select(ReconciliationRunSnapshotCodec.Copy)
             .FirstOrDefault();
 
     private void ThrowIfLeaseCallbackReentry()

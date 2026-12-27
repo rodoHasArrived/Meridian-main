@@ -635,7 +635,6 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "e11e644053eec8def7510e2405dc18fa6c40c2e656f7355520490fb4d86f527b",
   "foreign_tables": [],
   "functions": [
     {

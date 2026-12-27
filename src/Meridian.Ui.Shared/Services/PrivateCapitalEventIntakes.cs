@@ -428,7 +428,8 @@ internal static class DistributionDeclarationDraftProducer
                     priorReturnOfCapital: priors.Sum(static prior => prior.ReturnOfCapital),
                     priorPreferredPaid: priors.Sum(static prior => prior.PreferredReturn),
                     priorGpCatchUp: priors.Sum(static prior => prior.GpCatchUp),
-                    priorCatchUpPool: priors.Sum(static prior => prior.GpCatchUp + prior.LpCatchUp)))
+                    priorCatchUpPool: priors.Sum(static prior => prior.GpCatchUp + prior.LpCatchUp))
+                { Currency = currency })
                 : new EuropeanWaterfallResult(original.ReturnOfCapital, original.PreferredReturn, original.GpCatchUp,
                     original.LpCatchUp, original.LpCarry, original.GpCarry, []);
             var record = original ?? new DistributionDeclarationRecord(request.TenantId!.Trim(), request.CompanyId!.Trim(), fund,

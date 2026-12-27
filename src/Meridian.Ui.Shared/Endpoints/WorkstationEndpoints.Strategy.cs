@@ -5,12 +5,13 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.StrategyEngine;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.PaperMatching;
+using Meridian.Execution.Sdk;
 using Meridian.Identity.Auth;
 using Meridian.QuantScript.Compilation;
 using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
-using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Services;
@@ -29,6 +30,20 @@ public static partial class WorkstationEndpoints
 {
     private static void MapStrategyDesignerEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationPaperReplay),
+            (string scenario, int latencyMs, int participationPercent) =>
+            {
+                if (scenario is not ("depth" or "spread" or "outage") || latencyMs is < 0 or > 1000 ||
+                    participationPercent is < 1 or > 100)
+                    return Results.BadRequest("Invalid synthetic replay inputs.");
+
+                return Results.Json(PaperReplayLab.Synthetic(scenario, latencyMs, participationPercent), jsonOptions);
+            })
+            .WithName("CompareSyntheticPaperReplay")
+            .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+            .Produces<PaperReplayComparison>(200)
+            .Produces(400);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerTemplates), (HttpContext context) =>
         {
             var service = context.RequestServices.GetService<StrategyDesignService>();
@@ -263,6 +278,9 @@ public static partial class WorkstationEndpoints
                     statusCode: StatusCodes.Status400BadRequest);
             }
 
+            if (document.Version == StrategyDesignService.RulesVersion)
+                return Results.BadRequest(new { error = "Rules replay requires the scoped Designer and a saved revision." });
+
             var runner = context.RequestServices.GetService<IScriptRunner>();
             var repository = context.RequestServices.GetService<IStrategyRepository>();
             if (runner is null)
@@ -461,7 +479,7 @@ public static partial class WorkstationEndpoints
         try
         {
             var run = await service.RunAsync(document, scope, actor, accountId, from, to, evidenceLoop, ct,
-                request.CostPresetId).ConfigureAwait(false);
+                request.CostPresetId, request.Parameters).ConfigureAwait(false);
             var runMetrics = run.Metrics!.Metrics;
             var metrics = new Dictionary<string, string>
             {
@@ -469,6 +487,13 @@ public static partial class WorkstationEndpoints
                 ["Net P&L"] = runMetrics.NetPnl.ToString(CultureInfo.InvariantCulture),
                 ["Final equity"] = runMetrics.FinalEquity.ToString(CultureInfo.InvariantCulture)
             };
+            if (run.OutputMetadata.TryGetValue("designerRecentOrders", out var orders))
+            {
+                metrics["Complete selections"] = run.OutputMetadata["designerSelections"];
+                metrics["Unresolved orders"] = run.OutputMetadata["designerUnresolvedOrders"];
+                var submissions = JsonSerializer.Deserialize<StrategyDesignRunTraceEntry[]>(orders) ?? [];
+                preview = preview with { Trace = [.. preview.Trace, .. submissions] };
+            }
             var response = CreateBacktestResponse(document, preview, run.RunId, metrics, null,
                 StrategyRunReadService.MapBiasDisclosure(run.Metrics.BiasDisclosure)) with
             {
@@ -560,9 +585,8 @@ public static partial class WorkstationEndpoints
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.RunsPortfolioStudy), async (StrategyRunPortfolioStudyRequest? request, HttpContext context) =>
         {
-            var repository = context.RequestServices.GetService<IStrategyRepository>();
             var readService = context.RequestServices.GetService<StrategyRunReadService>();
-            if (repository is null || readService is null)
+            if (readService is null)
             {
                 return Results.Problem("Strategy run service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
             }
@@ -574,7 +598,7 @@ public static partial class WorkstationEndpoints
 
             try
             {
-                var study = await new StrategyRunPortfolioStudyService(repository, readService)
+                var study = await new StrategyRunPortfolioStudyService(readService)
                     .StudyAsync(request, ResolveStrategyRunReadScope(context), context.RequestAborted)
                     .ConfigureAwait(false);
                 return study is null
@@ -586,7 +610,7 @@ public static partial class WorkstationEndpoints
                 return Results.BadRequest(new { error = ex.Message.Split(" (Parameter", 2)[0] });
             }
         })
-        .WithName("StudyRunsAsPortfolio").DeclareNonMutating("Adds the daily values several retained strategy runs already hold and returns the result; StrategyRunPortfolioStudyService reads through IStrategyRepository.GetRunByIdAsync and StrategyRunReadService.IsRunAccessibleAsync and writes nothing.")
+        .WithName("StudyRunsAsPortfolio").DeclareNonMutating("Adds the daily values several retained strategy runs already hold and returns the result; StrategyRunPortfolioStudyService reads through StrategyRunReadService.GetAuthorizedRunAsync and writes nothing.")
         .Produces<StrategyRunPortfolioStudyDto>(200)
         .Produces(400)
         .Produces(404)
@@ -752,7 +776,7 @@ public static partial class WorkstationEndpoints
         return new StrategyRunReadScope(tenantContext.TenantId, tenantContext.CompanyId);
     }
 
-    private static async ValueTask<object?> RequireStrategyRunReadAccessAsync(
+    internal static async ValueTask<object?> RequireStrategyRunReadAccessAsync(
         EndpointFilterInvocationContext invocationContext,
         EndpointFilterDelegate next)
     {

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Ledger;
 
 /// <summary>
@@ -86,4 +88,11 @@ public sealed record LedgerTaxLotReliefInput
     /// window and matching the sold security; empty when no wash-sale evaluation is required.
     /// </summary>
     public IReadOnlyList<WashSaleReplacementAcquisition> ReplacementAcquisitions { get; }
+
+    /// <summary>
+    /// Decimals of the functional currency that computed amounts round to. Null means 2. Set it with
+    /// <see cref="LedgerTaxLotReliefProjector.ProceedsDecimalsFor"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ProceedsDecimals { get; init; }
 }

@@ -88,7 +88,7 @@ public static class FixedAssetDepreciationPlanner
 
             // An asset stops depreciating the day it is retired.
             var through = entry.RetiredOn is { } retired && retired < effectiveDate ? retired : effectiveDate;
-            var open = Schedules.BuildSchedule(asset)
+            var open = Schedules.BuildSchedule(asset, chargeDecimals: entry.EffectiveChargeDecimals)
                 .Where(period => period.DepreciationAmount > 0m)
                 .Select(period => (period.PeriodEnd, period.DepreciationAmount,
                     Key: RecurringJournalIdentity.FixedAssetDepreciationObligationKey(scope, asset.AssetId, period.PeriodEnd)));
@@ -132,8 +132,8 @@ public static class FixedAssetDepreciationPlanner
     }
 
     /// <summary>The asset's full schedule with each period's obligation key.</summary>
-    public static IReadOnlyList<(DateOnly PeriodEnd, decimal Amount, string Key)> Periods(RecurringJournalScope scope, FixedAssetRecord asset)
-        => asset.Method == DepreciationMethod.UnitsOfProduction ? []
-            : Schedules.BuildSchedule(asset).Select(period => (period.PeriodEnd, period.DepreciationAmount,
-                RecurringJournalIdentity.FixedAssetDepreciationObligationKey(scope, asset.AssetId, period.PeriodEnd))).ToArray();
+    public static IReadOnlyList<(DateOnly PeriodEnd, decimal Amount, string Key)> Periods(RecurringJournalScope scope, FixedAssetRegisterEntry entry)
+        => entry.Asset.Method == DepreciationMethod.UnitsOfProduction ? []
+            : Schedules.BuildSchedule(entry.Asset, chargeDecimals: entry.EffectiveChargeDecimals).Select(period => (period.PeriodEnd, period.DepreciationAmount,
+                RecurringJournalIdentity.FixedAssetDepreciationObligationKey(scope, entry.Asset.AssetId, period.PeriodEnd))).ToArray();
 }

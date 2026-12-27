@@ -281,9 +281,15 @@ itself; no restart is needed.
 Alert: `MeridianPipelineStalled` — severity critical, priority P1, objective
 [SLO-ING-002](./service-level-objectives.md#slo-ing-002).
 
-Events have been queued for five minutes and none has finished. The pipeline is waiting on something
-that neither fails nor returns. If that is a flush to the data files, this alert comes late: the pipeline
-keeps writing events to the write-ahead log until 80,000 wait for the flush.
+Check the instance and pipeline named in the alert. Either the channel has stayed nonempty
+without a completion over the five-minute window, or a consumer batch or checkpoint has been
+outstanding for at least five minutes. The condition must persist for another minute.
+A consumer removes events from the queue before storing them. A background checkpoint can
+also block after the consumer finishes. Both cases can leave the queue empty.
+
+Compare `mdc_pipeline_queue_depth`, `mdc_pipeline_events_consumed_total` and
+`mdc_pipeline_oldest_inflight_seconds` on that target. If completions continue while the age
+rises, check for a single blocked consumer or a pending checkpoint.
 
 **Probable causes:** a disk operation that never returns; a hung storage sink; persistence failing on
 every retry (see [Pipeline consumer failing](#pipeline-consumer-failing)).
@@ -294,7 +300,8 @@ every retry (see [Pipeline consumer failing](#pipeline-consumer-failing)).
 2. Check `mdc_sink_write_failures_total` and the last `EventPipeline` lines in `<data-root>/_logs`.
 3. If the disk is healthy, restart the host. WAL recovery replays unacknowledged events.
 
-**Resolved when:** `mdc_pipeline_events_consumed_total` increases and `mdc_pipeline_queue_depth` drains.
+**Resolved when:** the queue drains and the oldest operation drops below 300 seconds.
+On an idle pipeline both depth and age return to zero.
 
 ## No Events
 
@@ -355,7 +362,9 @@ Alert: `MeridianHighProviderLatency` — severity warning, priority P3, objectiv
 The alert fires when the P99 of `mdc_processing_latency_microseconds` stays above 5000 µs for
 5 minutes, while at least 0.1 samples per second arrive. The histogram measures the pipeline
 itself: from an event's publish to the end of its batch's WAL append, sink append and flush,
-sampled one event in eight. Provider-side delay before publish is not included. The P99 is
+sampled one event in eight. Provider-side delay before publish is not included; see
+`mdc_provider_receive_lag_seconds`, which compares the exchange's clock with this host's, and
+`mdc_provider_receive_lag_negative_total`, which rises when the two disagree. The P99 is
 `histogram_quantile(0.99, sum by (le) (rate(mdc_processing_latency_microseconds_bucket[5m])))`;
 `mdc_average_latency_microseconds` is the mean of the same samples. Treat sustained latency as a
 leading indicator for drops.

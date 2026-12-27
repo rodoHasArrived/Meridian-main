@@ -50,6 +50,9 @@ public sealed partial class StorageCatalogService : IStorageCatalogService
         _options = options;
     }
 
+    /// <summary>Snapshot just the universe, without copying file indexes or metadata.</summary>
+    public IReadOnlySet<string> GetCatalogSymbols() => _catalog.Symbols.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     public StorageCatalog GetCatalog() => CloneCatalogValue(_catalog);
 
     public async Task InitializeAsync(CancellationToken ct = default)
@@ -541,19 +544,19 @@ public sealed partial class StorageCatalogService : IStorageCatalogService
     public IEnumerable<IndexedFileEntry> GetFilesForSymbol(string symbol)
     {
         return _fileIndex.Values.Where(f =>
-            string.Equals(f.Symbol, symbol, StringComparison.OrdinalIgnoreCase)).Select(CloneCatalogValue).ToArray();
+            string.Equals(f.Symbol, symbol, StringComparison.OrdinalIgnoreCase)).Select(static entry => entry.DetachedCopy()).ToArray();
     }
 
     public IEnumerable<IndexedFileEntry> GetFilesForDateRange(DateTime start, DateTime end)
     {
         return _fileIndex.Values.Where(f =>
-            f.Date.HasValue && f.Date.Value >= start && f.Date.Value <= end).Select(CloneCatalogValue).ToArray();
+            f.Date.HasValue && f.Date.Value >= start && f.Date.Value <= end).Select(static entry => entry.DetachedCopy()).ToArray();
     }
 
     public IEnumerable<IndexedFileEntry> GetFilesForEventType(string eventType)
     {
         return _fileIndex.Values.Where(f =>
-            string.Equals(f.EventType, eventType, StringComparison.OrdinalIgnoreCase)).Select(CloneCatalogValue).ToArray();
+            string.Equals(f.EventType, eventType, StringComparison.OrdinalIgnoreCase)).Select(static entry => entry.DetachedCopy()).ToArray();
     }
 
     public IEnumerable<IndexedFileEntry> SearchFiles(CatalogSearchCriteria criteria)
@@ -603,7 +606,7 @@ public sealed partial class StorageCatalogService : IStorageCatalogService
             query = query.Where(f => f.SchemaVersion == criteria.SchemaVersion);
         }
 
-        return query.Select(CloneCatalogValue).ToList();
+        return query.Select(static entry => entry.DetachedCopy()).ToList();
     }
 
     public async Task ExportCatalogAsync(
