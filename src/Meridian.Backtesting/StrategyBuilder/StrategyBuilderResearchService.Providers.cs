@@ -34,9 +34,9 @@ public sealed partial class StrategyBuilderResearchService
         if (request.Sources is not null && (request.Sources.Count == 0 || request.Sources.Any(string.IsNullOrWhiteSpace)))
             return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, Error: "Name at least one source to compare, or leave the list out to compare every stored source.");
 
-        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest!, ct).ConfigureAwait(false);
+        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest! with { BenchmarkSymbol = null }, ct).ConfigureAwait(false);
         // The comparison reports no benchmark figure, so none is measured on any source's run.
-        var backtest = frozen with { BarSources = null, IncludeDailySeries = true, RegimeSeries = null, BenchmarkSymbol = null };
+        var backtest = frozen with { BarSources = null, IncludeDailySeries = true, RegimeSeries = null };
 
         // The unrestricted run is what an ordinary backtest returns, and its source mix is the
         // only record of which sources the stored bars came from.

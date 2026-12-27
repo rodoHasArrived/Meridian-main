@@ -168,6 +168,8 @@ public sealed class StrategyBuilderBenchmarkTests : IDisposable
         var sweep = await research.SweepAsync(new StrategyBuilderSweepRequest(request, null));
         var walkForward = await research.WalkForwardAsync(new StrategyBuilderWalkForwardRequest(request, null, TrainingDays: 10, TestDays: 5));
         var costs = await research.CostSensitivityAsync(new StrategyBuilderCostSensitivityRequest(request, [0m, 5m]));
+        await research.ProviderSensitivityAsync(new StrategyBuilderProviderSensitivityRequest(request));
+        await research.DecisiveDaysAsync(new StrategyBuilderDecisiveDaysRequest(request, "first", "second"));
         var periods = await research.PeriodsAsync(new StrategyBuilderPeriodRequest(request));
         var combination = await research.CombineAsync(new StrategyBuilderCombinationRequest([new("one", request), new("two", request)]));
         await research.PlaceboAsync(new StrategyBuilderPlaceboRequest(request));
@@ -198,6 +200,7 @@ public sealed class StrategyBuilderBenchmarkTests : IDisposable
             (await research.WalkForwardAsync(new StrategyBuilderWalkForwardRequest(request, null, TrainingDays: 10, TestDays: 5))).Error,
             (await research.CostSensitivityAsync(new StrategyBuilderCostSensitivityRequest(request))).Error,
             (await research.ProviderSensitivityAsync(new StrategyBuilderProviderSensitivityRequest(request))).Error,
+            (await research.DecisiveDaysAsync(new StrategyBuilderDecisiveDaysRequest(request, "first", "second"))).Error,
             (await research.PeriodsAsync(new StrategyBuilderPeriodRequest(request))).Error,
             (await research.CombineAsync(new StrategyBuilderCombinationRequest([new("one", Request()), new("two", request)]))).Error,
             (await research.PlaceboAsync(new StrategyBuilderPlaceboRequest(request))).Error,

@@ -287,8 +287,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         if (error is not null)
             return Refuse(error);
 
-        // No walk-forward result reports a benchmark, so no training or test run measures one.
-        var backtest = request.Backtest! with { BenchmarkSymbol = null };
+        var backtest = request.Backtest!;
         var (grid, gridError) = BuildGrid(backtest.Definition!, request.Parameters);
         if (gridError is not null)
             return Refuse(gridError);
@@ -332,7 +331,8 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
             return plan.Refusal;
 
         var (validation, grid, windows, _) = plan;
-        var backtest = request.Backtest!;
+        // The plan validates the benchmark. No training or test run reports it or needs its dividends.
+        var backtest = request.Backtest! with { BenchmarkSymbol = null };
         var backtestsFinished = 0;
         var windowsCompleted = 0;
         void Report() => progress?.Report(new StrategyBuilderStudyProgress(

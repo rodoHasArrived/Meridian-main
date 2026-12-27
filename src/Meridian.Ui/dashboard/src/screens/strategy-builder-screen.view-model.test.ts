@@ -325,7 +325,12 @@ describe("normalizing and JSON", () => {
 
   it("reads an unversioned definition as builder-v1 and keeps an explicit version", () => {
     const legacy = normalizeDefinition({ name: "Saved before versions" });
-    expect(legacy).toMatchObject({ ok: true, ignored: [], definition: { expressionSemantics: "builder-v1" } });
+    expect(legacy).toMatchObject({ ok: true, ignored: [] });
+    if (!legacy.ok) throw new Error(JSON.stringify(legacy.errors));
+    expect(legacy.definition).not.toHaveProperty("expressionSemantics");
+    expect(expressionSemanticsOf(legacy.definition)).toBe("builder-v1");
+    expect(normalizeDefinition({ name: "Explicit", expressionSemantics: "builder-v1" }))
+      .toMatchObject({ ok: true, definition: { expressionSemantics: "builder-v1" } });
     expect(normalizeDefinition({ name: "New", expressionSemantics: "aligned-v2" }))
       .toMatchObject({ ok: true, definition: { expressionSemantics: "aligned-v2" } });
     expect(normalizeDefinition({ name: "Bad", expressionSemantics: "aligned-v3" }))

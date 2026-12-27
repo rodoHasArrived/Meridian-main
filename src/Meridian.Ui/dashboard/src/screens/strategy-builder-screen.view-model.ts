@@ -509,9 +509,9 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     },
     maxOpenTrades: reader.number(root, "maxOpenTrades", "", 1),
     allowShort: reader.flag(root, "allowShort", "", false),
-    // An absent version is builder-v1. Writing it out keeps an upgraded copy or a re-save from
-    // depending on what the server assumes for a definition that does not say.
-    expressionSemantics: readExpressionSemantics(reader, root),
+    // The engine omits the legacy version from canonical JSON. Preserve that shape
+    // across a read and re-save. expressionSemanticsOf still evaluates it as builder-v1.
+    ...(root.expressionSemantics == null ? {} : { expressionSemantics: readExpressionSemantics(reader, root) }),
     ...readComposition(reader, root)
   };
 

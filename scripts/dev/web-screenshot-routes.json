@@ -1375,7 +1375,11 @@
         "/api/workstation/strategy",
         "/api/workstation/strategy/builder/catalog",
         "/api/workstation/strategy/builder/examples",
-        "/api/workstation/strategy/builder/definitions"
+        "/api/workstation/strategy/builder/definitions",
+        "/api/workstation/strategy/builder/study-runs",
+        "/api/workstation/strategy/builder/discovery/saved-screens",
+        "/api/workstation/strategy/builder/discovery/populations",
+        "/api/storage/working-sets"
       ],
       "waitForTexts": [
         "Research only",
