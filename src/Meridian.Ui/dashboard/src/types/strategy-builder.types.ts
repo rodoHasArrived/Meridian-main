@@ -8,7 +8,7 @@ import type {
   StrategyBuilderDiscoveryInput,
   StrategyBuilderDiscoveryReportedEvidence
 } from "@/types/strategy-builder-fundamentals.types";
-import type { StrategyExpressionSemantics } from "@/types/strategy-builder-semantics.types";
+import type { StrategyBuilderJournalAction, StrategyExpressionSemantics } from "@/types/strategy-builder-semantics.types";
 import type {
   StrategyBuilderSelectionMember,
   StrategyComponent,
@@ -443,20 +443,6 @@ export interface StrategyBuilderFill {
   price: number;
   commission: number;
 }
-
-export type StrategyBuilderJournalAction =
-  | "EstablishBase"
-  | "Blocked"
-  | "Enter"
-  | "Exit"
-  | "Rebalance"
-  | "Halt"
-  | "Resume"
-  /** aligned-v2 only: a halt, exit or rebalance gate had no value, so it did not act. */
-  | "Unavailable"
-  | "Select"
-  | "ScaleIn"
-  | "ScaleOut";
 
 export interface StrategyBuilderJournalEvent {
   rule: string | null;
