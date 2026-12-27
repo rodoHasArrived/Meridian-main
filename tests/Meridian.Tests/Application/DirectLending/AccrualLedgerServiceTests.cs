@@ -429,6 +429,22 @@ public sealed class AccrualLedgerServiceTests
         writes.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task ProjectAsync_BlocksPosting_WhenTheLoanAndItsSecurityAreInDifferentCurrencies()
+    {
+        var loanId = Guid.NewGuid();
+        var contract = BuildContract(loanId);
+        contract = contract with { CurrentTerms = contract.CurrentTerms with { BaseCurrency = CurrencyCode.EUR } };
+        using var payload = JsonDocument.Parse("""{"amount":1000.00}""");
+
+        var act = () => CreateProjector(BuildOpenPeriod()).ProjectAsync(loanId, contract, "loan.drawdown-booked",
+            new DateOnly(2026, 3, 24), payload, Guid.NewGuid(), BuildMetadata(), CancellationToken.None);
+
+        await act.Should().ThrowAsync<DirectLendingCommandException>()
+            .Where(ex => ex.Error.Code == DirectLendingErrorCode.SecurityCurrencyMismatch)
+            .WithMessage("*was not posted: the loan is in EUR*'Northwind Senior Term Loan'*is in USD*");
+    }
+
     private static async Task<IReadOnlyList<LedgerJournalEntryWrite>> ProjectAsync(string eventType, string payloadJson)
     {
         var loanId = Guid.NewGuid();

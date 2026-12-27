@@ -47,6 +47,16 @@ public sealed class BankStatementCsvMappingTests : IDisposable
     }
 
     [Fact]
+    public async Task BankProfile_PenceRow_IsRefusedInsteadOfReadAsPounds()
+    {
+        var result = await Parse(Header + "2026-02-02,250,GBp,wire,Transfer,A");
+
+        result.Records.Should().BeEmpty();
+        result.Issues.Should().ContainSingle(issue => issue.Code == "BANK_ROW_INVALID" && issue.Field == "Currency")
+            .Which.Message.Should().Contain("GBp").And.Contain("pence sterling");
+    }
+
+    [Fact]
     public async Task BankPreview_NeverClosesBeforeTheLastBooking()
     {
         const string csv = "transaction_date,amount,currency,transaction_type,description,value_date";

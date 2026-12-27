@@ -179,7 +179,8 @@ public sealed class AccountingClosePriceFeed
         try
         {
             await _pricing.RecordRawPriceAsync(new RecordRawPriceRequest(
-                securityId, sourceId, quote.Price, closedAt, Actor, SecurityPriceUnit.CurrencyPerUnit), ct).ConfigureAwait(false);
+                securityId, sourceId, quote.Price, closedAt, Actor, SecurityPriceUnit.CurrencyPerUnit)
+            { QuoteCurrency = QuoteCurrency }, ct).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)
         {

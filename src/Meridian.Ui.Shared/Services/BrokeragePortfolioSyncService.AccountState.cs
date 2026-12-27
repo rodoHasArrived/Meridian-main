@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Application.ProviderRouting;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
 using Meridian.Execution.Sdk;
@@ -486,7 +487,7 @@ public static class BrokerReportedAccountState
             OptionsApprovedLevel: account.OptionsApprovedLevel,
             OptionsTradingLevel: account.OptionsTradingLevel,
             Restrictions: account.Restrictions ?? [],
-            Currency: account.ReportedCurrency?.Trim().ToUpperInvariant(),
+            Currency: ProviderCurrencyCodes.Canonicalize(account.ReportedCurrency),
             Cash: account.ReportedCash,
             Equity: account.ReportedEquity,
             BuyingPower: account.ReportedBuyingPower,

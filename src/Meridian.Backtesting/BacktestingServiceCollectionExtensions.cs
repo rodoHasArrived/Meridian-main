@@ -48,6 +48,11 @@ public static class BacktestingServiceCollectionExtensions
                 var aggregate = sp.GetService<ISecurityMasterQueryService>();
                 var identity = sp.GetService<ISecurityIdentityQueryService>() ?? aggregate;
                 var actions = sp.GetService<ISecurityCorporateActionsQueryService>() ?? aggregate;
+                // Both population modes read through one source, so they bind the security the engine does.
+                var stored = sp.GetService<IBacktestAssetEventSource>() ??
+                    (identity is not null && actions is not null
+                        ? new SecurityMasterBacktestAssetEventSource(identity, actions, aggregate)
+                        : null);
                 return new BacktestEngine(
                     sp.GetRequiredService<ILogger<BacktestEngine>>(),
                     catalogService,
@@ -56,14 +61,11 @@ public static class BacktestingServiceCollectionExtensions
                     sp.GetService<ICorporateActionAdjustmentService>() ?? CreateSecurityMasterAdjustment(sp),
                     sp.GetService<IBacktestPreflightService>(),
                     identity,
-                    sp.GetService<IBacktestAssetEventSource>() ?? CreateSecurityMasterAssetEventSource(sp))
+                    stored ?? CreateSecurityMasterAssetEventSource(sp))
                 {
                     CanonicalCorporateActionQueries = actions,
                     LedgerJournals = sp.GetService<ILedgerJournalLogFactory>(),
-                    AssetEventSource = sp.GetService<IBacktestAssetEventSource>() ??
-                        (identity is not null && actions is not null
-                            ? new SecurityMasterBacktestAssetEventSource(identity, actions, aggregate)
-                            : null)
+                    AssetEventSource = stored
                 };
             }
 

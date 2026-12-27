@@ -149,6 +149,8 @@ public sealed partial class AssetPositionMarketValuationService
                 || selection.Quotation is not { Basis: SecurityPriceBasis.Clean, Convention: SecurityQuotationConvention.Per100Face } quote
                 || quote.Status == SecurityQuoteStatus.Unspecified || !Enum.IsDefined(quote.Status) || string.IsNullOrWhiteSpace(quote.SettlementBasis))
             { Block("IncompatibleQuotationBasis", "Select an observed clean price per 100 face with explicit quote status and settlement basis; yield, dirty and currency-per-unit quotations are unavailable in this batch."); return Result(); }
+            if (SecurityPriceCurrency.Differs(selection.QuoteCurrency, security.Currency))
+            { Block(SecurityPriceCurrency.MismatchCode, $"The retained price is quoted in {selection.QuoteCurrency}; the bond is in {security.Currency}. No FX conversion is applied."); return Result(); }
             if (quote.SettlementDate != settlement)
             { Block("PriceSettlementMismatch", "Use the retained quote's settlement date or select an eligible quotation with matching settlement facts."); return Result(); }
             var priceHash = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(selection, AssetPositionValuationIdentity.JsonOptions));

@@ -23,13 +23,13 @@ public sealed partial class SecurityMasterService
         // pinned profile now reclassifies (ADR-022 R1): only a write carrying the envelope promotes it.
         var deactivateClassOverride = GetProfileBackedAssetClassOverride(currentProjection);
         var deactivateTermsOverride = GetProfileBackedAssetSpecificTermsOverride(currentProjection, assetSpecificTermsPatch: null);
-        var projection = SecurityEconomicDefinitionAdapter.CarryRetainedEconomicTerms(
+        var projection = KeepAbsentCouponAbsent(currentProjection, SecurityEconomicDefinitionAdapter.CarryRetainedEconomicTerms(
             currentProjection,
             CreateProjectionFromResult(
                 result,
                 currentProjection.Aliases,
                 deactivateClassOverride,
-                deactivateTermsOverride));
+                deactivateTermsOverride)));
         // S2-B3: same rule as create and amend — the typed record is authoritative unless a
         // profile-backed override replaced the projection's class or terms.
         var economic = deactivateClassOverride is null && deactivateTermsOverride is null

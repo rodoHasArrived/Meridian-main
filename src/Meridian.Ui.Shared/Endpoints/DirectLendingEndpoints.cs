@@ -1450,6 +1450,7 @@ public static partial class DirectLendingEndpoints
         .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending)
         .AddEndpointFilter(requireViewDirectLending)
         .Produces<LoanObligationAgendaDto>().Produces(StatusCodes.Status400BadRequest);
+        MapLoanSecurityDriftEndpoint(app, requireViewDirectLending, jsonOptions);
 
         group.MapGet("/{loanId:guid}/reconciliation-runs", async (Guid loanId, HttpContext context) =>
         {
@@ -1619,7 +1620,8 @@ public static partial class DirectLendingEndpoints
         {
             DirectLendingErrorCode.NotFound => StatusCodes.Status404NotFound,
             DirectLendingErrorCode.ConcurrencyConflict or DirectLendingErrorCode.Conflict => StatusCodes.Status409Conflict,
-            DirectLendingErrorCode.FixingMissing or DirectLendingErrorCode.NegativeInterestUnsupported => StatusCodes.Status422UnprocessableEntity,
+            DirectLendingErrorCode.FixingMissing or DirectLendingErrorCode.NegativeInterestUnsupported
+                or DirectLendingErrorCode.SecurityCurrencyMismatch => StatusCodes.Status422UnprocessableEntity,
             _ => StatusCodes.Status400BadRequest
         });
 

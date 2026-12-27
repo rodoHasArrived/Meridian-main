@@ -253,7 +253,7 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
                     [StatementCanonicalField.ExternalTransactionId] = Attribute(trade, "tradeID") ?? Attribute(trade, "transactionID") ?? string.Empty
                 };
                 var recordsBefore = records.Count;
-                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits))
+                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits, document.RetainedReplay))
                 {
                     return EmptyResult(profileId, issues);
                 }
@@ -261,7 +261,7 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
                     && string.Equals(Attribute(trade, "assetCategory"), "BOND", StringComparison.OrdinalIgnoreCase)
                     && string.Equals(Attribute(trade, "buySell"), "BUY", StringComparison.OrdinalIgnoreCase))
                 {
-                    var preview = BondPurchase(trade, records[^1], profile);
+                    var preview = BondPurchase(trade, records[^1], profile, document.RetainedReplay);
                     records[^1] = records[^1] with { JournalPreview = preview };
                     if (preview.ReviewReason is { } reason)
                         issues.Add(StatementParseIssue.Error("COMPONENT_REVIEW", reason, rowNumber, "netCash"));
@@ -297,7 +297,7 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
                     [StatementCanonicalField.ExternalTransactionId] = Attribute(cash, "transactionID") ?? string.Empty
                 };
                 var recordsBefore = records.Count;
-                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits))
+                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits, document.RetainedReplay))
                 {
                     return EmptyResult(profileId, issues);
                 }
@@ -333,7 +333,7 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
                     [StatementCanonicalField.Currency] = Attribute(position, "currency") ?? string.Empty
                 };
                 var recordsBefore = records.Count;
-                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits))
+                if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits, document.RetainedReplay))
                 {
                     return EmptyResult(profileId, issues);
                 }
@@ -664,7 +664,7 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
     }
 
     private static ActivityJournalPreview BondPurchase(
-        XElement trade, StatementCanonicalRecord record, StatementMappingProfileDocument profile)
+        XElement trade, StatementCanonicalRecord record, StatementMappingProfileDocument profile, bool retainedReplay)
     {
         var revision = Attribute(trade, "sourceRevision") is not { } raw ? 1
             : int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
@@ -672,7 +672,7 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
         ActivityComponent Part(string id, string field, string? currency = null)
         {
             var value = DecimalAttribute(trade, profile, field);
-            return new(id, -value, currency?.ToUpperInvariant() ?? record.Currency,
+            return new(id, -value, StatementCurrencyReading.Label(currency, retainedReplay) ?? record.Currency,
                 field, record.ExternalTransactionId, revision);
         }
 
@@ -1356,9 +1356,10 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
         int rowNumber,
         List<StatementParseIssue> issues,
         HashSet<string> reportedUnknownCodes,
-        StatementIngressLimits limits)
+        StatementIngressLimits limits,
+        bool retainedReplay)
     {
-        var record = StatementRecordMapper.MapRecord(values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, requireInvariantNumbers: true);
+        var record = StatementRecordMapper.MapRecord(values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, requireInvariantNumbers: true, retainedReplay);
         if (record is not null)
         {
             records.Add(record);

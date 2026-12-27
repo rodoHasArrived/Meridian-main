@@ -22,7 +22,8 @@ internal sealed class CanonicalAmendHarness
         ISecurityMasterStore projectionStore,
         ISecurityAssetProfileCatalog? assetProfileCatalog = null,
         IGovernedTermAmendmentPolicy? governedTermAmendmentPolicy = null,
-        ISecurityMasterRevisionStore? revisionStore = null)
+        ISecurityMasterRevisionStore? revisionStore = null,
+        ISecurityMasterGovernanceRequirements? governanceRequirements = null)
     {
         var eventStore = Substitute.For<ISecurityMasterEventStore>();
         eventStore.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -45,7 +46,8 @@ internal sealed class CanonicalAmendHarness
             NullLogger<SecurityMasterService>.Instance,
             assetProfileCatalog: assetProfileCatalog,
             governedTermAmendmentPolicy: governedTermAmendmentPolicy,
-            revisionStore: revisionStore);
+            revisionStore: revisionStore,
+            governanceRequirements: governanceRequirements);
     }
 
     public SecurityMasterService Service { get; }

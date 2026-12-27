@@ -5,6 +5,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.FileExchange;
 using static Meridian.Contracts.Text.TextPrimitives;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.Export;
 
 namespace Meridian.FinancialOperations.Ledger.Exchange;
@@ -99,7 +100,7 @@ public static class JournalFileStaging
             CreditColumn = NormalizeOptional(profile.CreditColumn),
             AmountColumn = NormalizeOptional(profile.AmountColumn),
             CurrencyColumn = NormalizeOptional(profile.CurrencyColumn),
-            FixedCurrency = NormalizeOptional(profile.FixedCurrency)?.ToUpperInvariant(),
+            FixedCurrency = ProviderCurrencyCodes.Canonicalize(profile.FixedCurrency),
             JournalMemoColumn = NormalizeOptional(profile.JournalMemoColumn),
             LineMemoColumn = NormalizeOptional(profile.LineMemoColumn),
             SchemaVersionColumn = NormalizeOptional(profile.SchemaVersionColumn),
@@ -188,6 +189,8 @@ public static class JournalFileStaging
         var hasFixed = !string.IsNullOrWhiteSpace(profile.FixedCurrency);
         if (hasColumn == hasFixed)
             throw new ArgumentException("State exactly one of a currency column or a fixed ISO 4217 currency for the file.");
+        if (hasFixed && !ProviderCurrencyCodes.TryNormalizeMajorUnit(profile.FixedCurrency, out _, out var refusal))
+            throw new ArgumentException(refusal);
         if (hasFixed && !CurrencyPattern.IsMatch(profile.FixedCurrency!.Trim()))
             throw new ArgumentException("The fixed currency must be a three-letter ISO 4217 code.");
         if (profile.Delimiter is not (',' or ';' or '\t' or '|'))
@@ -476,8 +479,9 @@ public static class JournalFileStaging
         string? currency = null;
         if (profile.CurrencyColumn is { Length: > 0 } currencyColumn)
         {
-            var raw = cell(currencyColumn).ToUpperInvariant();
-            if (raw.Length == 0)
+            if (!ProviderCurrencyCodes.TryNormalizeMajorUnit(cell(currencyColumn), out var raw, out var refusal))
+                Issue("currency-minor-unit", refusal!, currencyColumn);
+            else if (raw is null)
                 Issue("currency-missing", "The currency is blank; amounts are never assumed to be in any currency.", currencyColumn);
             else if (!CurrencyPattern.IsMatch(raw))
                 Issue("currency-invalid", $"'{raw}' is not a three-letter ISO 4217 code.", currencyColumn);
@@ -485,7 +489,7 @@ public static class JournalFileStaging
                 currency = raw;
         }
         else
-            currency = profile.FixedCurrency!.Trim().ToUpperInvariant();
+            currency = profile.FixedCurrency; // Normalized and checked with the profile.
 
         var external = cell(profile.AccountColumn);
         string? path = null;
@@ -570,14 +574,16 @@ public static class JournalFileStaging
         var parsed = rows.Where(row => row.Line is not null).Select(row => row.Line!).ToArray();
         var dates = rows.Select(row => row.Line?.Date).Where(date => date is not null).Distinct().ToArray();
         var currencies = parsed.Select(line => line.Currency).Where(currency => currency is not null).Distinct(StringComparer.Ordinal).ToArray();
+        // A refused minor-unit line has no accepted currency, so the journal has no single one to total in.
+        var oneCurrency = currencies.Length == 1 && !issues.Any(issue => issue.Code == "currency-minor-unit");
         if (dates.Length > 1)
             issues.Add(new("journal-date-mismatch", "Lines of one journal carry different accounting dates.", null, journalId));
         if (currencies.Length > 1)
             issues.Add(new("journal-mixed-currency", $"One journal carries lines in {string.Join(", ", currencies)}; each currency must balance in its own journal and amounts in different currencies are never combined.", null, journalId));
         var lines = parsed.Select(line => line.Line).ToArray();
         // Amounts in different (or unknown) currencies are never added together.
-        decimal? debits = currencies.Length == 1 ? lines.Where(line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(line => line.Amount) : null;
-        decimal? credits = currencies.Length == 1 ? lines.Where(line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(line => line.Amount) : null;
+        decimal? debits = oneCurrency ? lines.Where(line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(line => line.Amount) : null;
+        decimal? credits = oneCurrency ? lines.Where(line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(line => line.Amount) : null;
         if (issues.Count == 0)
         {
             if (lines.Length < 2)
@@ -586,7 +592,7 @@ public static class JournalFileStaging
                 issues.Add(new("journal-unbalanced", $"Debits {Format(debits!.Value)} do not equal credits {Format(credits!.Value)}; the difference is {Format(debits.Value - credits.Value)}. Unbalanced journals are never accepted or plugged.", null, journalId));
         }
         var date = dates.Length == 1 ? dates[0] : null;
-        var currency = currencies.Length == 1 ? currencies[0] : null;
+        var currency = oneCurrency ? currencies[0] : null;
         var memos = parsed.Select(line => line.JournalMemo).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var memo = memos.Length == 0 ? null : string.Join(" / ", memos);
         return new(journalId, date, currency, memo, lines, issues, debits, credits,

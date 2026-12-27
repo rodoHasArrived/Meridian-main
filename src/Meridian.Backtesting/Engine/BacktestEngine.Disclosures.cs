@@ -65,6 +65,8 @@ public sealed partial class BacktestEngine
         IReadOnlyList<PortfolioSnapshot>? snapshots = null,
         BarParticipationSummary? participation = null,
         WarmupReplay? warmup = null,
+        IReadOnlyList<string>? tickersWithoutOwner = null,
+        IReadOnlyList<string>? symbolChangesNotReplayed = null,
         TcaEffectiveSlippage? slippage = null)
     {
         var items = new List<BiasDisclosureItem>();
@@ -138,6 +140,20 @@ public sealed partial class BacktestEngine
             items.Add(new BiasDisclosureItem(
                 "security-master-missing", BiasSeverity.Caution, $"{missingSecurityMasterSymbols.Count} symbol(s) missing from Security Master",
                 $"No Security Master record for: {string.Join(", ", missingSecurityMasterSymbols.Take(10))}{(missingSecurityMasterSymbols.Count > 10 ? ", …" : string.Empty)}. Corporate-action adjustment and tick-size resolution were unavailable for these symbols."));
+        }
+
+        if (tickersWithoutOwner is { Count: > 0 })
+        {
+            items.Add(new BiasDisclosureItem(
+                "security-owner-unknown", BiasSeverity.Caution, $"{tickersWithoutOwner.Count} ticker(s) without a certain owner",
+                string.Join(" ", tickersWithoutOwner.Take(10)) + (tickersWithoutOwner.Count > 10 ? " …" : string.Empty)));
+        }
+
+        if (symbolChangesNotReplayed is { Count: > 0 })
+        {
+            items.Add(new BiasDisclosureItem(
+                "symbol-change-not-replayed", BiasSeverity.Caution, $"{symbolChangesNotReplayed.Count} stored symbol change(s) needed no event",
+                string.Join(" ", symbolChangesNotReplayed.Take(10)) + (symbolChangesNotReplayed.Count > 10 ? " …" : string.Empty)));
         }
 
         if (inactiveSecurityMasterSymbols.Count > 0)

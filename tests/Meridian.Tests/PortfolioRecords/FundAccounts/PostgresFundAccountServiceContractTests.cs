@@ -249,6 +249,30 @@ public sealed class PostgresFundAccountServiceContractTests : FundAccountService
     public Task IngestCustodianStatementAsync_InvalidLineLineageRejectsEntireBatch() => IngestCustodianStatementAsync_InvalidLineLineageRejectsEntireBatch_Core();
 
     [FundAccountDatabaseFact]
+    public async Task PenceLinesRetainedByAnEarlierVersion_CanBeSentAgainUnchanged()
+    {
+        var service = CreateService();
+        var account = await service.CreateAccountAsync(MakeBankRequest() with { BaseCurrency = "GBP" });
+        var date = new DateOnly(2026, 3, 24);
+        var id = Guid.NewGuid();
+        var line = new BankStatementLineDto(Guid.NewGuid(), id, account.AccountId, date, date, 250m, "GBp", "Credit", "Synthetic",
+            "reference", 250m, 1, 1, date);
+        await new PostgresFundAccountStore(_fixture.Options).InsertBankStatementBatchAsync(
+            new(id, account.AccountId, date, "Bank", 1, DateTimeOffset.UnixEpoch, "tests", 1), [line]);
+        var request = new IngestBankStatementRequest(id, account.AccountId, date, "Bank", null, [line], "tests");
+
+        (await service.IngestBankStatementAsync(request)).BatchId.Should().Be(id);
+        var changed = () => service.IngestBankStatementAsync(request with { Lines = [line with { Amount = 251m }] });
+
+        await changed.Should().ThrowAsync<ArgumentException>();
+        (await service.GetBankStatementLinesAsync(account.AccountId)).Single().Amount.Should().Be(250m);
+    }
+
+    [FundAccountDatabaseFact]
+    public Task PenceStatedAsAnAccountAmount_IsRefusedAndNothingIsRetained() =>
+        PenceStatedAsAnAccountAmount_IsRefusedAndNothingIsRetained_Core();
+
+    [FundAccountDatabaseFact]
     public Task IngestBankStatementAsync_InvalidLineLineageRejectsEntireBatch() => IngestBankStatementAsync_InvalidLineLineageRejectsEntireBatch_Core();
 
     [FundAccountDatabaseFact]

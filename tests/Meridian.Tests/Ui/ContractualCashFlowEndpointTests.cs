@@ -74,6 +74,29 @@ public sealed class ContractualCashFlowEndpointTests
             Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(true, HttpStatusCode.NoContent)]
+    [InlineData(false, HttpStatusCode.Conflict)]
+    public async Task Source_put_stores_the_session_identity_and_reports_a_blocked_update(bool stored, HttpStatusCode expected)
+    {
+        var id = Guid.Parse("73e4272b-fbe1-49cb-9722-8f3174b45f05");
+        var service = Substitute.For<ISecurityMasterCashFlowService>();
+        service.UpsertCashFlowSourceAsync(Arg.Any<UpsertCashFlowSourceRequest>(), Arg.Any<CancellationToken>()).Returns(stored);
+        await using var app = await CreateApp(Substitute.For<IContractualCashFlowPreviewService>(),
+            UserPermission.ModifySecurityMaster | UserPermission.ViewSecurityMaster, cashFlow: service);
+        using var client = app.GetTestClient();
+
+        var response = await client.PutAsJsonAsync($"/api/security-master/{id:D}/cashflow-source",
+            new UpsertCashFlowSourceRequest(id, StructuredCashFlowSourceKind.ClientProvided, true, "Pat at Client Co", "someone.else"), Json);
+
+        response.StatusCode.Should().Be(expected);
+        if (!stored)
+            (await response.Content.ReadAsStringAsync()).Should().Contain("ClientCashFlowSourceInForce").And.Contain("nothing was changed");
+        await service.Received(1).UpsertCashFlowSourceAsync(
+            Arg.Is<UpsertCashFlowSourceRequest>(request => request.Actor == "cashflow.operator" && request.ClientConfirmedBy == "Pat at Client Co"),
+            Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Preview_is_a_permissioned_read_and_invalid_scenarios_are_400()
     {
@@ -221,6 +244,34 @@ public sealed class ContractualCashFlowEndpointTests
         result!.Blockers.Should().ContainSingle().Which.Code.Should().Be("ContractInputsUnavailable");
         result.Events.Should().BeEmpty();
         result.ResolvedContract.Should().BeNull();
+        await runs.DidNotReceive().SaveAsync(Arg.Any<ContractualCashFlowRun>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Retaining_a_calculated_fx_forward_preview_is_a_conflict_with_the_reason()
+    {
+        var id = Guid.NewGuid();
+        var security = new SecurityDetailDto(id, "FxForward", SecurityStatusDto.Active, "EUR/USD forward", "USD",
+            JsonSerializer.SerializeToElement(new { }), JsonSerializer.Deserialize<JsonElement>("""
+                {"baseCurrency":"EUR","quoteCurrency":"USD","forwardRate":1.10,"valueDate":"2026-06-30",
+                 "notional":1000000,"settlementType":"Physical"}
+                """), [], [], 1, Request.KnowledgeCutoff, null);
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(security);
+        query.GetRecordedByIdAsOfAsync(id, Request.KnowledgeCutoff, Arg.Any<CancellationToken>()).Returns(security);
+        var runs = Substitute.For<IContractualCashFlowRunStore>();
+        var service = new ContractualCashFlowPreviewService(query, Substitute.For<ISecurityMasterCashFlowService>());
+        await using var app = await CreateApp(service, UserPermission.ModifySecurityMaster, query, runs);
+        using var client = app.GetTestClient();
+        var route = $"/api/security-master/{id}/cashflow-projections";
+
+        var preview = await (await client.PostAsJsonAsync($"{route}/preview", Request, Json)).Content.ReadFromJsonAsync<ContractualCashFlowResult>(Json);
+        preview!.IsCalculated.Should().BeTrue(string.Join(" ", preview.Blockers.Select(static blocker => blocker.Message)));
+        preview.ResolvedContract.Should().BeNull();
+        var response = await client.PostAsJsonAsync($"{route}/runs", new CreateContractualCashFlowRunRequest(Guid.NewGuid(), Request), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("ContractNotRetainable").And.Contain("two currencies");
         await runs.DidNotReceive().SaveAsync(Arg.Any<ContractualCashFlowRun>(), Arg.Any<CancellationToken>());
     }
 

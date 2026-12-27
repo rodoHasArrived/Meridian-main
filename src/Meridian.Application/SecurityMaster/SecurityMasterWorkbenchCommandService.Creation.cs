@@ -28,19 +28,23 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Actor);
         if (string.IsNullOrWhiteSpace(request.Justification))
         {
-            throw new ArgumentException("Security creation refused: a justification is required.", nameof(request));
+            throw SecurityCreationRefusedException.For(
+                SecurityCreationRefusedException.JustificationRequired, "a justification is required.",
+                ["justification"], "Explain why the security is being created.", nameof(request));
         }
 
         var securityId = request.Security.SecurityId == Guid.Empty ? Guid.NewGuid() : request.Security.SecurityId;
-        var security = request.Security with { SecurityId = securityId, UpdatedBy = request.Actor.Trim() };
+        // The draft states the currency publish will store, so the reviewer sees GBX and not "GBp".
+        var security = SecurityMasterService.WithStatedCurrency(request.Security) with { SecurityId = securityId, UpdatedBy = request.Actor.Trim() };
 
         if (await GetCurrentVersionAsync(securityId, ct).ConfigureAwait(false) != 0
             || (_projectionStore is not null
                 && await _projectionStore.GetProjectionAsync(securityId, ct).ConfigureAwait(false) is not null))
         {
-            throw new ArgumentException(
-                $"Security creation refused: security '{securityId:D}' already exists; edit it through the passport instead.",
-                nameof(request));
+            throw SecurityCreationRefusedException.For(
+                SecurityCreationRefusedException.AlreadyExists,
+                $"security '{securityId:D}' already exists; edit it through the passport instead.",
+                ["securityId"], "Open the existing security.", nameof(request));
         }
 
         var staged = (await _revisions.ListBySecurityAsync(securityId, ct).ConfigureAwait(false))
@@ -48,9 +52,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 or SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved);
         if (staged is not null)
         {
-            throw new ArgumentException(
-                $"Security creation refused: revision '{staged.RevisionId:D}' is already staged for security '{securityId:D}'.",
-                nameof(request));
+            throw SecurityCreationRefusedException.For(
+                SecurityCreationRefusedException.AlreadyStaged,
+                $"revision '{staged.RevisionId:D}' is already staged for security '{securityId:D}'.",
+                ["securityId"], "Review or discard the staged draft.", nameof(request));
         }
 
         await EnsureIdentifiersHaveNoOwnerAsync(security, ct).ConfigureAwait(false);
@@ -64,9 +69,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 .ToArray();
             if (blocking.Length > 0)
             {
-                throw new ArgumentException(
-                    "Security creation refused: " + string.Join("; ", blocking.Select(static issue => $"[{issue.Code}] {issue.Message}")),
-                    nameof(request));
+                throw new SecurityCreationRefusedException(blocking, nameof(request));
             }
         }
 
@@ -116,9 +119,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 
     /// <summary>
     /// Refuses a creation naming an identifier another security, or another open creation draft, already
-    /// carries, so a duplicate is stopped before a reviewer is asked to approve it. Tickers and provider
-    /// symbols are reassigned over time, so only an active holder counts for them; every other kind keeps
-    /// its owner after the security matures.
+    /// carries, so a duplicate is stopped before a reviewer is asked to approve it. See
+    /// <see cref="SecurityIdentifierOwnership"/> for who owns a reassigned ticker.
     /// </summary>
     private async Task EnsureIdentifiersHaveNoOwnerAsync(CreateSecurityRequest security, CancellationToken ct)
     {
@@ -133,21 +135,26 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 
         if (_projectionStore is not null)
         {
+            var now = DateTimeOffset.UtcNow;
             foreach (var identifier in identifiers)
             {
-                var reassignable = identifier.Kind is SecurityIdentifierKind.Ticker
-                    || SecurityIdentifierNormalizer.IsProviderScoped(identifier.Kind);
-                var claims = await _projectionStore.FindIdentityClaimsAsync(
-                    identifier.Kind, identifier.Value, identifier.Provider, DateTimeOffset.UtcNow,
-                    ignoreValidityWindow: !reassignable, ct).ConfigureAwait(false);
-                var owner = claims?.FirstOrDefault(claim => claim.IsActive || !reassignable);
+                var owner = (await SecurityIdentifierOwnership.FindOwnersAsync(_projectionStore, identifier, now, ct).ConfigureAwait(false)).FirstOrDefault();
                 if (owner is not null)
                 {
-                    throw new ArgumentException(
-                        $"Security creation refused: {identifier.Kind} '{identifier.Value}' already belongs to security "
+                    throw SecurityCreationRefusedException.For(
+                        SecurityCreationRefusedException.IdentifierOwned,
+                        $"{identifier.Kind} '{identifier.Value}' already belongs to security "
                         + $"'{owner.SecurityId:D}'; edit that security instead of creating another.",
-                        nameof(security));
+                        ["identifiers", $"identifiers.{identifier.Kind}"], "Open the owning security, or correct the identifier.", nameof(security));
                 }
+            }
+
+            var primary = identifiers.FirstOrDefault(static identifier => identifier.IsPrimary);
+            if (await SecurityIdentifierOwnership.FindFormerPrimaryHolderAsync(_projectionStore, primary, now, ct).ConfigureAwait(false) is { } former)
+            {
+                throw SecurityCreationRefusedException.For(
+                    SecurityCreationRefusedException.IdentifierOwned, former.Describe(primary!),
+                    ["identifiers", $"identifiers.{primary!.Kind}"], "Choose another primary identifier.", nameof(security));
             }
         }
 
@@ -164,10 +171,11 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                         SecurityIdentifierNormalizer.GetIdentityScope(staged), StringComparison.Ordinal)));
             if (clash is not null)
             {
-                throw new ArgumentException(
-                    $"Security creation refused: {clash.Kind} '{clash.Value}' is already proposed by open creation revision "
+                throw SecurityCreationRefusedException.For(
+                    SecurityCreationRefusedException.IdentifierProposed,
+                    $"{clash.Kind} '{clash.Value}' is already proposed by open creation revision "
                     + $"'{revision.RevisionId:D}'; review or discard that draft first.",
-                    nameof(security));
+                    ["identifiers", $"identifiers.{clash.Kind}"], "Review or discard the open draft.", nameof(security));
             }
         }
     }

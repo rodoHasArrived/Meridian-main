@@ -89,6 +89,8 @@ public sealed partial class PlaidWorkstationServiceTests
     [InlineData("depository", null, null, "10", "MissingOrUnsupportedCurrency", null)]
     [InlineData("depository", null, "BTC", "10", "MissingOrUnsupportedCurrency", null)]
     [InlineData("depository", "USD", "BTC", "10", "MissingOrUnsupportedCurrency", null)]
+    [InlineData("depository", "USd", null, "250", "MissingOrUnsupportedCurrency", null)]
+    [InlineData("depository", "GBp", null, "250", "MissingOrUnsupportedCurrency", null)]
     [InlineData("depository", "EUR", null, "10", "CurrencyMismatch", null)]
     [InlineData("credit", "USD", null, "10", "UnsupportedAccountType", null)]
     [InlineData("investment", "USD", null, "10", "UnsupportedAccountType", null)]

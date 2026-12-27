@@ -34,8 +34,8 @@ public sealed partial class AlpacaCorporateActionProvider
         var eventDate = AdditionalRequiredDate(payload, dateBasis);
         var recordDate = AdditionalOptionalDate(payload, "record_date");
         var payableDate = AdditionalOptionalDate(payload, "payable_date");
-        var currency = AdditionalText(payload, "currency")?.ToUpperInvariant();
-        if (currency is not null && (currency.Length != 3 || currency.Any(static c => c is < 'A' or > 'Z')))
+        if (!ProviderCurrencyCodes.TryNormalize(AdditionalText(payload, "currency"), out var currency, out _)
+            || currency is not null && (currency.Length != 3 || currency.Any(static c => c is < 'A' or > 'Z')))
             throw new JsonException("Invalid corporate-action currency.");
 
         var numbers = new Dictionary<string, decimal>(StringComparer.Ordinal);

@@ -65,7 +65,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   statement intake, account readiness, provider-link sync history, reconciliation runs, and margin
   snapshots. Shared account-operation rules normalize sync history and margin snapshots before each
   backend applies its own atomic update mechanics. A different margin snapshot cannot replace an
-  existing snapshot at the same effective time.
+  existing snapshot at the same effective time. A bank statement line, balance snapshot or margin snapshot
+  stated in a minor unit (`GBp`, `GBX`, `ZAr`) is refused, because readers compare currencies without regard
+  to case and would count it as pounds. A line already retained that way can be sent again unchanged.
 - `PrivateCapital/` - holder-side private-fund commitment register and source-reported lifecycle
   observations, including canonical CSV validation, reviewed import previews, correction history,
   and durable command receipts.

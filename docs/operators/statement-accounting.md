@@ -57,7 +57,7 @@ must verify that exact revision. Changed source economics invalidate earlier dec
 | --- | --- |
 | Interest credited | A positive cash interest item debits cash and credits interest income. |
 | Commission or withholding tax paid | A negative cash item credits cash. Identify an outstanding matching accrual to debit the payable. With no earlier charge or outstanding payable, the debit is an expense. |
-| Dividend declaration | Supply the symbol, security ID and verified ex-date position run. The corporate-action calculation must agree with the declaration. The journal recognizes a receivable and income. |
+| Dividend declaration | Supply the symbol, security ID and a position run with a verified snapshot from before the ex-date begins to trade. The corporate-action calculation must agree with the declaration. The journal recognizes a receivable and income. |
 | Dividend receipt | Require the posted declaration and an exact settlement. Cash and any related withholding clear the receivable together. |
 | Internal transfer | Review both sides in the same book, entity and period. Pair opposite signed amounts on the same date and currency using the other account and event IDs. Prepare from the outflow. One journal moves cash and reserves both legs atomically. |
 | Stock borrow fee or payment in lieu | Specify the open short lot, quantity, dates and lender evidence. Fees use the reference price, annual rate and 360 or 365 day basis over the interval excluding the end date. A payment in lieu uses the dividend per unit on the end date. Both debit expense and credit cash. |

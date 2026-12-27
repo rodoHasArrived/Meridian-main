@@ -45,9 +45,11 @@ public sealed partial class PostgresFundAccountStore
         string? code = "PublicationInterrupted";
         if (!failure)
         {
-            var plan = await ReadStatementPlanAsync(db, tx, scope, retained, ct).ConfigureAwait(false);
+            var (plan, minorUnit) = await ReadStatementPlanAsync(db, tx, scope, retained, ct).ConfigureAwait(false);
             RequireStatementBank(current, plan);
-            var conflict = await HasConflictingStatementAsync(db, tx, plan, ct).ConfigureAwait(false);
+            // An earlier version may have retained pence as pounds. That plan never gets a first receipt;
+            // a delivery that already has one was returned above.
+            var conflict = minorUnit || await HasConflictingStatementAsync(db, tx, plan, ct).ConfigureAwait(false);
             if (!conflict)
             {
                 // A legacy batch may predate publication receipts. Adopt it only on exact header, line
@@ -69,7 +71,7 @@ public sealed partial class PostgresFundAccountStore
             if (conflict)
             {
                 outcome = StatementPublicationStatus.Conflict;
-                code = "StatementRevisionConflict";
+                code = minorUnit ? StatementSourceCurrency.MinorUnitFailure : "StatementRevisionConflict";
             }
             else
             {
@@ -92,7 +94,7 @@ public sealed partial class PostgresFundAccountStore
         return run;
     }
 
-    private async Task<StatementPublicationPlan> ReadStatementPlanAsync(NpgsqlConnection db, NpgsqlTransaction tx,
+    private async Task<(StatementPublicationPlan Plan, bool MinorUnit)> ReadStatementPlanAsync(NpgsqlConnection db, NpgsqlTransaction tx,
         StatementAccountScope scope, StatementPublicationRun run, CancellationToken ct)
     {
         await using var cmd = StatementCommand(db, tx, scope, $"""
@@ -103,8 +105,8 @@ public sealed partial class PostgresFundAccountStore
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
             throw new InvalidDataException("Statement evidence is missing.");
         var json = reader.GetString(0);
-        if (Sha256Digest.ComputeUtf8(json) != reader.GetString(1) ||
-            Sha256Digest.Compute(reader.GetFieldValue<byte[]>(2)) != run.SourceDigest)
+        var source = reader.GetFieldValue<byte[]>(2);
+        if (Sha256Digest.ComputeUtf8(json) != reader.GetString(1) || Sha256Digest.Compute(source) != run.SourceDigest)
             throw new InvalidDataException("Retained statement evidence failed its digest check.");
         var plan = Decode<StatementPublicationPlan>(json);
         StatementPublicationValidation.Verify(plan);
@@ -113,7 +115,7 @@ public sealed partial class PostgresFundAccountStore
             plan.Revision != run.Revision || plan.Counts != run.Counts || plan.ProfileId != run.ProfileId ||
             plan.ProfileVersion != run.ProfileVersion || scope.Currency != run.Currency)
             throw new InvalidDataException("Statement identity or control totals changed after retention.");
-        return plan;
+        return (plan, StatementSourceCurrency.StatesMinorUnit(source, scope.Currency));
     }
 
     private async Task<bool> HasConflictingStatementAsync(NpgsqlConnection db, NpgsqlTransaction tx,

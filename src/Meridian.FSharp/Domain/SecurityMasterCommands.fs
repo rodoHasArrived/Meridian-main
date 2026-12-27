@@ -2,6 +2,7 @@ namespace Meridian.FSharp.Domain
 
 open System
 open System.Text.Json
+open Meridian.Contracts.SecurityMaster
 
 type CreateSecurity = {
     SecurityId: SecurityId
@@ -54,6 +55,16 @@ module SecurityMaster =
         @ requireNotBlank "currency_required" "Currency" common.Currency
         @ require (common.RoundLotSize |> Option.forall (fun size -> size > 0))
             (error "round_lot_invalid" "RoundLotSize must be positive.")
+
+    /// Write-only. Normalization upper-cases the currency, which turns GBp (pence) into GBP, and it
+    /// also runs when stored events replay, so it cannot change. A new command that states such a
+    /// code is refused instead. This is never applied to a stored record.
+    let private validateStatedCurrencyUnit (common: CommonTerms) =
+        []
+        @ require (not (ProviderCurrencyCodes.FoldsToMajorUnit common.Currency))
+            (error
+                "currency_minor_unit"
+                $"Currency '{common.Currency}' names a minor unit and would be stored as its major currency. For a security quoted in pence use {ProviderCurrencyCodes.PenceSterling}; otherwise state the major currency.")
 
     let private validateProvenance (provenance: Provenance) =
         []
@@ -753,6 +764,7 @@ module SecurityMaster =
     let private validateCreate (command: CreateSecurity) =
         []
         @ validateCommonTerms command.Common
+        @ validateStatedCurrencyUnit command.Common
         @ validateProvenance command.Provenance
         @ validateKind command.Kind
         @ (command.Identifiers |> List.collect validateIdentifier)
@@ -806,6 +818,7 @@ module SecurityMaster =
                 "primary_identifier_expiry_forbidden"
                 "A primary identifier can be expired through TermsAmended only by rotating it: the same command must add exactly one primary of the same kind valid from EffectiveFrom.")
         @ (command.Common |> Option.map validateCommonTerms |> Option.defaultValue [])
+        @ (command.Common |> Option.map validateStatedCurrencyUnit |> Option.defaultValue [])
         @ validateProvenance command.Provenance
         @ (command.Kind |> Option.map validateKind |> Option.defaultValue [])
         @ (command.IdentifiersToAdd |> List.collect validateIdentifier)

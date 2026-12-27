@@ -26,6 +26,12 @@ describe("security create draft view-model", () => {
     expect(Object.keys(problems).sort()).toEqual(["currency", "displayName", "identifiers", "justification", "term:maturity"]);
   });
 
+  it.each([["GBp", "GBX"], ["GBx", "GBX"], ["usd", "USD"], ["GBP", "GBP"]])("sends a currency typed as %s as %s", (typed, sent) => {
+    const form = { ...emptyCreateDraftForm("2026-11-30"), currency: typed };
+    expect(validateCreateDraftForm(form, null).currency).toBeUndefined();
+    expect(buildCreateDraftRequest(form, null).security.commonTerms).toMatchObject({ currency: sent });
+  });
+
   it("types the term values and makes the first identifier primary", () => {
     const form = {
       ...emptyCreateDraftForm("2026-11-30"),

@@ -276,18 +276,22 @@ public static partial class SecurityAssetPackRegistry
             RequiresOperationalProfileReview: true);
     }
 
+    /// <summary>
+    /// The projectors accepted for a class. The daily mark is named only for classes it values
+    /// (<c>DailyMarkInstrumentSupport</c>); it refuses percent-of-par, contract and commitment lots.
+    /// </summary>
     public static string ReadinessProjectorsFor(string assetClass)
         => assetClass switch
         {
-            "Bond" => "DailyPortfolioPricingProjector, FixedIncomeAmortizationProjector, SecurityMasterAccountingEventService",
+            "Bond" => "FixedIncomeAmortizationProjector, SecurityMasterAccountingEventService",
             "DirectLoan" => "Meridian.FSharp.DirectLending.Aggregates, LoanAccountingProjector, FixedIncomeAmortizationProjector, SecurityMasterAccountingEventService",
-            "StructuredCredit" => "DailyPortfolioPricingProjector, FixedIncomeAmortizationProjector, SecurityMasterAccountingEventService",
-            "PrivateFundInterest" => "DailyPortfolioPricingProjector, Security Master accounting-event services, FundAccountCloseReadinessService",
+            "StructuredCredit" => "FixedIncomeAmortizationProjector, SecurityMasterAccountingEventService",
+            "PrivateFundInterest" => "Security Master accounting-event services, FundAccountCloseReadinessService",
             "PrivateCompanyEquity" => "DailyPortfolioPricingProjector, Security Master accounting-event services",
             "RealEstateHolding" => "DailyPortfolioPricingProjector, Security Master accounting-event services, FundAccountCloseReadinessService",
             "CommitmentGuarantee" => "Security Master accounting-event services, FundAccountCloseReadinessService",
             "FxSpot" => "MultiCurrency remeasurement projectors",
-            "Option" or "Future" => "DailyPortfolioPricingProjector, LedgerTaxLotReliefProjector",
+            "Option" or "Future" => "LedgerTaxLotReliefProjector",
             "CustomAsset" or "OtherSecurity" => "DailyPortfolioPricingProjector, Security Master accounting-event services",
             "Equity" => "DailyPortfolioPricingProjector, LedgerTaxLotReliefProjector",
             _ => "Asset-specific ledger mapping requires operational profile review"

@@ -181,6 +181,10 @@ public sealed class SecurityMasterCommandsEdgarTests
     {
         public EdgarIngestRequest? LastRequest { get; private set; }
 
+        public Task<EdgarIngestResult> IngestAsync(
+            EdgarIngestRequest request, Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft, CancellationToken ct)
+            => IngestAsync(request, ct);
+
         public Task<EdgarIngestResult> IngestAsync(EdgarIngestRequest request, CancellationToken ct = default)
         {
             LastRequest = request;

@@ -2,9 +2,9 @@
 
 # `security_master` schema
 
-- Relations: 150
-- Functions/procedures: 21
-- Triggers: 50
+- Relations: 152
+- Functions/procedures: 22
+- Triggers: 52
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -1344,6 +1344,21 @@ erDiagram
         boolean is_client_override
         text client_confirmed_by
         timestamp_with_time_zone client_confirmed_at
+        text recorded_by
+    }
+    security_master_security_cashflow_source_history {
+        bigint history_id PK
+        uuid security_id
+        text source_kind
+        timestamp_with_time_zone last_updated_utc
+        boolean is_client_override
+        text client_confirmed_by
+        timestamp_with_time_zone client_confirmed_at
+        text recorded_by
+        timestamp_with_time_zone recorded_at
+    }
+    security_master_security_cashflow_source_history_history_id_seq {
+        text catalogued_object
     }
     security_master_security_close_price_approvals {
         uuid snapshot_id PK,FK
@@ -1644,6 +1659,7 @@ erDiagram
         text price_unit
         jsonb quotation_evidence
         numeric price_exact
+        text quote_currency
     }
     security_master_security_snapshots {
         uuid security_id PK
@@ -2189,7 +2205,9 @@ erDiagram
 | `securities` | table | 23 | `security_id` | 0 | 6 | - |
 | `security_alias_revisions` | table | 17 | `alias_id`, `revision` | 1 | 2 | Append-only Security Master alias revisions. Recorded-as-of reads select the latest available revision at or before the cutoff. Pre-migration current-row baselines retain their creation metadata but are available only from history_available_from; earlier alias history is unknown. |
 | `security_aliases` | table | 14 | `alias_id` | 1 | 4 | - |
-| `security_cashflow_source_assignments` | table | 6 | `security_id` | 1 | 2 | - |
+| `security_cashflow_source_assignments` | table | 7 | `security_id` | 1 | 2 | - |
+| `security_cashflow_source_history` | table | 9 | `history_id` | 0 | 2 | Append-only cash-flow source assignments: the claimed client confirmer beside the authenticated recorder. A null recorded_by predates migration 083. |
+| `security_cashflow_source_history_history_id_seq` | sequence | 0 | - | 0 | 0 | - |
 | `security_close_price_approvals` | table | 4 | `snapshot_id` | 1 | 1 | Immutable independent review receipt bound to the exact close price snapshot SHA-256. |
 | `security_close_price_snapshots` | table | 9 | `snapshot_id` | 1 | 4 | Immutable exact account/book/date price-set versions retaining selected receipts, quote units, overrides, source rows and blockers. |
 | `security_curve_versions` | table | 12 | `curve_version_id` | 1 | 5 | Append-only, immutable published versions of a stored curve: economic as-of, knowledge time, actor, dated points and a canonical content hash. |
@@ -2217,7 +2235,7 @@ erDiagram
 | `security_pricing_hierarchy_history` | table | 6 | `security_id`, `account_id`, `as_of` | 1 | 1 | Dated account-specific pricing hierarchy evidence, retaining source priorities, effective timestamp, author, and recording timestamp for historical price selection. |
 | `security_rate_repair_batches` | table | 7 | `batch_id` | 0 | 2 | Immutable rate-unit repair manifest retaining the exact selected roster, base versions, declared interpretation and evidence scope for an authenticated batch. |
 | `security_rate_repair_state` | table | 3 | `batch_id` | 1 | 1 | Versioned compare-and-swap progress for a frozen repair batch, retaining each record draft, workflow, impact receipt and explicit item outcome while manifest authority remains immutable. |
-| `security_raw_prices` | table | 9 | `security_id`, `source_id`, `price_as_of` | 1 | 2 | - |
+| `security_raw_prices` | table | 10 | `security_id`, `source_id`, `price_as_of` | 1 | 2 | - |
 | `security_snapshots` | table | 4 | `security_id` | 0 | 1 | - |
 | `security_underlying_links` | table | 12 | `link_id` | 1 | 3 | The underlying graph: one edge per row from an instrument to the security or named reference it depends on, in a stated role, with its validity window. Derived rows follow the terms; declared rows are governed through the graph API. |
 | `security_workbench_generations` | table | 2 | `security_id` | 0 | 1 | - |

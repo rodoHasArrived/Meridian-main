@@ -7,19 +7,19 @@ namespace Meridian.Tests.Architecture;
 /// <summary>
 /// The effective read (<c>GetEffectiveCorporateActionsAsync</c>) is the default. A raw read returns an
 /// amended or cancelled action beside the row that replaced it, so counting raw rows counts a dividend
-/// twice. Every raw caller is listed here with the reason it needs the rows; a new one fails until it is
+/// twice. <c>GetCorporateActionsIncludingMergedAsync</c> returns raw rows too. Every raw caller is listed here with the reason it needs the rows; a new one fails until it is
 /// switched or listed.
 /// </summary>
 [Trait("Category", "Architecture")]
 public sealed class CorporateActionRawReadRatchetTests
 {
-    private static readonly Regex RawRead = new(@"\.GetCorporateActionsAsync\s*\(", RegexOptions.CultureInvariant);
+    private static readonly Regex RawRead = new(@"\.GetCorporateActions(IncludingMerged)?Async\s*\(", RegexOptions.CultureInvariant);
 
     // Repository-relative path → raw calls. Each folds the amendment chain itself or lists history.
     private static readonly IReadOnlyDictionary<string, int> RawReadSites = new Dictionary<string, int>(StringComparer.Ordinal)
     {
-        // The default read itself.
-        ["src/Meridian.Contracts/SecurityMaster/ISecurityCorporateActionsQueryService.cs"] = 1,
+        // The default read itself, and the read that adds a merged duplicate's rows (its own and the duplicate's).
+        ["src/Meridian.Contracts/SecurityMaster/ISecurityCorporateActionsQueryService.cs"] = 3,
         // Replays need the rows known at each simulated instant, and fold them there.
         ["src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderReferenceService.cs"] = 1,
         ["src/Meridian.Backtesting/CorporateActionAdjustmentService.cs"] = 2,

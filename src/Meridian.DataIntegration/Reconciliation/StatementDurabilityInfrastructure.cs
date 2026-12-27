@@ -62,6 +62,13 @@ public sealed record StatementRunMatchArtifact(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? BankStatementReceiptId { get; init; }
+
+    /// <summary>
+    /// Security Master answers used to compare identifiers. Null when identifiers were compared as
+    /// text: earlier runs, bank runs, and hosts without a Security Master.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StatementSecurityResolution>? SecurityResolutions { get; init; }
 }
 
 /// <summary>

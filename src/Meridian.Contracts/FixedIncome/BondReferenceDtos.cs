@@ -139,4 +139,19 @@ public sealed record BondCouponStructureDto(
     string? RateUnit);
 
 /// <summary>A bounded issuer or maturity page. The cursor is opaque and bound to its query.</summary>
-public sealed record BondReferencePageDto(IReadOnlyList<BondReferenceDto> Items, string? NextCursor);
+public sealed record BondReferencePageDto(IReadOnlyList<BondReferenceDto> Items, string? NextCursor)
+{
+    /// <summary>
+    /// The past date whose terms the items show, as known now. Null when they show the current terms.
+    /// Candidates always come from current terms, so a bond that matched only under earlier terms is absent.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? TermsAppliedOn { get; init; }
+
+    /// <summary>Current candidates on this page whose terms on that date did not match, and why.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<BondReferenceExclusion>? ExcludedByDate { get; init; }
+}
+
+/// <summary>A bond left off a past-dated page. <see cref="HadTerms"/> is false when no terms applied yet.</summary>
+public sealed record BondReferenceExclusion(Guid SecurityId, bool HadTerms, string Reason);

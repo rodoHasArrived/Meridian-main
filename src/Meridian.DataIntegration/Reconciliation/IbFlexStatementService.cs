@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Reconciliation;
 
 namespace Meridian.DataIntegration.Reconciliation;
@@ -469,7 +470,8 @@ public sealed class IbFlexBrokerStatementService(ICanonicalStatementStore store)
 
     private static string FlexCurrency(XElement element)
     {
-        var currency = ((string?)element.Attribute("currency"))?.Trim().ToUpperInvariant();
+        if (!ProviderCurrencyCodes.TryNormalizeMajorUnit((string?)element.Attribute("currency"), out var currency, out var refusal))
+            throw new InvalidDataException($"Flex row currency is not usable. {refusal}");
         if (currency is null || currency.Length != 3 || currency.Any(c => c is < 'A' or > 'Z'))
             throw new InvalidDataException("Flex row requires an explicit three-letter currency code.");
         return currency;

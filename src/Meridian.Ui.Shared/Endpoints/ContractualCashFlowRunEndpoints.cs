@@ -51,8 +51,11 @@ internal static class ContractualCashFlowRunEndpoints
                     : await preview.PreviewLoanAsync(subjectId, request.Projection, context.RequestAborted).ConfigureAwait(false);
                 if (result is null)
                     return Results.NotFound();
-                if (!result.IsCalculated || result.ResolvedContract is null)
+                if (!result.IsCalculated)
                     return Results.Json(result, json);
+                // Returning the unsaved projection would read as a saved run or as a new blocker.
+                if (result.ResolvedContract is null)
+                    return ApiProblemDetails.Conflict(context, "ContractNotRetainable: this projection has no single-currency contract, as when a forward pays two currencies, so it cannot be retained as a run.");
                 var run = new ContractualCashFlowRun(request.RunId, kind, subjectId, DateTimeOffset.UtcNow, result.ResolvedContract, request.Projection, result, actor);
                 if (bindDraft)
                     run = run with

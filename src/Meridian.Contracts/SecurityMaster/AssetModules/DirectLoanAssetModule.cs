@@ -44,7 +44,8 @@ internal static class DirectLoanAssetModule
                     new(SecurityCashFlowTermRole.CouponRate, "currentCouponRate")
                 ],
                 StampFloor = 1,
-                AccountingOutsideSlice = true
+                AccountingOutsideSlice = true,
+                IsTradeable = false
             },
             Fields: [
                 OptOneOf("rateUnit", "Fraction", "Percent", "BasisPoints").WithVerbatimUndeclaredValue().Since(3),

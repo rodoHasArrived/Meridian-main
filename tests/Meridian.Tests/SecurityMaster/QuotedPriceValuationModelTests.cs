@@ -341,7 +341,9 @@ public sealed partial class QuotedPriceValuationModelTests
         result.Price.Should().Be(12.5m);
         result.PriceUnit.Should().Be(SecurityPriceUnit.CurrencyPerUnit);
         result.MarketValue.Should().Be(12_500m, "1,000 shares x 12.5");
-        result.Diagnostics.Should().ContainSingle().Which.Should().StartWith("StaleFallback").And.Contain("POLYGON").And.Contain("9 day");
+        result.Diagnostics.Should().HaveCount(2, "the price also states no quote currency");
+        result.Diagnostics[0].Should().StartWith("StaleFallback").And.Contain("POLYGON").And.Contain("9 day");
+        result.Diagnostics[1].Should().StartWith("QuoteCurrencyUnstated").And.Contain("USD");
     }
 
     [Fact]
@@ -407,7 +409,7 @@ public sealed partial class QuotedPriceValuationModelTests
 
     private static async Task AssertQuoteMatchesLegacyV4ProjectionAsync(SecurityDetailDto bond, decimal expectedOutstanding)
     {
-        // Without observed factors, quoted-price v2 intentionally retains v1 undated
+        // Without observed factors, quoted-price intentionally retains v1 undated
         // factor and clamping rules. Compare it to the matching historical projection model;
         // context v5 separately requires a fully reconciled coupon-balance history.
         var source = new SecurityCashFlowSourceDto(bond.SecurityId, StructuredCashFlowSourceKind.CalculatedBullet, KnownAt, false, null, null);

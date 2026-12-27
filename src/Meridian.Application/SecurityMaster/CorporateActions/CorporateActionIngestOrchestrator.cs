@@ -206,6 +206,12 @@ public sealed class CorporateActionIngestOrchestrator
                             continue;
                         }
 
+                        if (!ProviderCurrencyCodes.TryNormalize(command.Currency, out _, out var currencyRefusal))
+                        {
+                            errors.Add($"{provider.ProviderId}/{ticker}: {currencyRefusal} Observation quarantined.");
+                            continue;
+                        }
+
                         // Release eligibility belongs to the registered adapter, not to upstream
                         // command content that could otherwise attempt to elevate itself.
                         commands.Add(command with { ReleaseStatus = provider.ReleaseStatus });
@@ -752,7 +758,7 @@ public sealed class CorporateActionIngestOrchestrator
         && CorporateActionEvidenceKinds.IsTrustedReference(command.EvidenceReference);
 
     private static string? NormalizeCurrency(string? currency)
-        => string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
+        => ProviderCurrencyCodes.Canonicalize(currency);
 
     private static string? ResolveTicker(SecurityProjectionRecord record)
     {

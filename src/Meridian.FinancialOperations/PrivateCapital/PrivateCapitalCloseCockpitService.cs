@@ -774,7 +774,33 @@ public sealed partial class PrivateCapitalCloseCockpitService : IPrivateCapitalC
             RequiredActions: requiredActions);
     }
 
+    /// <summary>
+    /// Posted marks say nothing about the holdings valued elsewhere, so the lane stays under review until
+    /// each has a confirmed value for the run. The summary names them even then.
+    /// </summary>
     private static PrivateCapitalCloseCockpitLaneDto BuildDailyValuationLane(
+        DailyValuationScheduleStatusDto schedule,
+        IReadOnlyList<ManualJournalEntryDraftDto> drafts)
+    {
+        var lane = BuildMarkedHoldingsLane(schedule, drafts);
+        if (schedule.ExcludedHoldings.Count == 0)
+            return lane;
+        var partial = DailyValuationExcludedHoldingDto.DescribePartialCoverage(schedule.ExcludedHoldings);
+        if (!lane.Summary.Contains(partial, StringComparison.Ordinal))
+            lane = lane with { Summary = $"{lane.Summary} {partial}" };
+        var unconfirmed = schedule.ExcludedHoldings.Count(static holding => holding.Confirmation is null);
+        if (unconfirmed == 0)
+            return lane;
+        return lane with
+        {
+            Status = lane.IsReady ? EvidenceStatusDto.ReviewRequired : lane.Status,
+            IsReady = false,
+            RequiredActions = [.. lane.IsReady ? [] : lane.RequiredActions,
+                $"Confirm the value of the {unconfirmed} holding(s) valued elsewhere with the daily valuation batch approval (holdingConfirmations)"]
+        };
+    }
+
+    private static PrivateCapitalCloseCockpitLaneDto BuildMarkedHoldingsLane(
         DailyValuationScheduleStatusDto schedule,
         IReadOnlyList<ManualJournalEntryDraftDto> drafts)
     {
@@ -1432,16 +1458,20 @@ public sealed partial class PrivateCapitalCloseCockpitService : IPrivateCapitalC
 
         var normalizedPeriodId = NormalizeOptional(periodId);
         var normalizedEntityId = NormalizeOptional(entityId);
+        // A payment in lieu is booked on its pay date, often in a later month and without an entity, so
+        // only the schedule's own journal list, applied by the lane, says which period it settles.
+        static bool IsShortCarry(ManualJournalEntryDraftDto draft)
+            => draft.TreasuryContext?.IdempotencyKey?.StartsWith("short-carry|", StringComparison.OrdinalIgnoreCase) == true;
         return workbench.Drafts
-            .Where(static draft => draft.TreasuryContext?.IdempotencyKey is { } key &&
+            .Where(static draft => IsShortCarry(draft) || draft.TreasuryContext?.IdempotencyKey is { } key &&
                 (key.StartsWith("mgmt-fee|", StringComparison.OrdinalIgnoreCase) ||
                  key.StartsWith("perf-fee|", StringComparison.OrdinalIgnoreCase) ||
                  key.StartsWith("corp-act-dividend|", StringComparison.OrdinalIgnoreCase) ||
                  key.StartsWith("corp-act-dividend-wht|", StringComparison.OrdinalIgnoreCase)))
-            .Where(draft => normalizedPeriodId is null ||
+            .Where(draft => IsShortCarry(draft) || normalizedPeriodId is null ||
                             string.Equals(draft.PeriodId, normalizedPeriodId, StringComparison.OrdinalIgnoreCase) ||
                             MatchesPeriod(draft.AccountingDate, normalizedPeriodId))
-            .Where(draft => normalizedEntityId is null ||
+            .Where(draft => IsShortCarry(draft) || normalizedEntityId is null ||
                             string.Equals(draft.EntityId, normalizedEntityId, StringComparison.OrdinalIgnoreCase))
             .ToArray();
     }

@@ -70,6 +70,20 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         });
 
     [Fact]
+    public Task Scenario_PenceDividend_IsNeverAddedToPounds()
+        => WithCashHistoryAsync([
+            new("pence", "DIV", 250m, "GBp", CashClose),
+            new("pounds", "DIV", 250m, "GBP", CashClose.AddDays(-1)),
+            new("cents", "DIV", 250m, "ZAr", CashClose.AddDays(-1))
+        ], async (service, id, _, ct) =>
+        {
+            var flow = await service.GetCashFlowAsync(id, null, null, ct);
+            flow.CurrencyTotals.Select(total => (total.Currency, total.NetCashFlow)).Should().Equal(("GBP", 250m), ("GBX", 250m));
+            flow.NetCashFlow.Should().BeNull();
+            flow.Warnings.Should().Contain(message => message.Contains("unrecognized currency"), "South African cents have no accepted code");
+        });
+
+    [Fact]
     public Task Scenario_IncrementalSync_RecoversPriorPostingsOnceAndSeparatesIncomeFromCapital()
         => WithCashHistoryAsync([
             new("old", "DEPOSIT", 50_000m, "USD", CashClose.AddDays(-20)),

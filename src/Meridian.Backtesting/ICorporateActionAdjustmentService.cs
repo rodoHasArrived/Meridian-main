@@ -291,6 +291,20 @@ public interface ICorporateActionAdjustmentService
             : throw new NotSupportedException("This adjuster cannot enforce a corporate-action record-time cutoff.");
 
     /// <summary>
+    /// The same plan for the security the caller already bound to <paramref name="ticker"/>. On the last day the
+    /// ticker can name nobody, although one security held it in the window. A null
+    /// <paramref name="securityId"/>, and an implementation without this method, look the ticker up instead.
+    /// </summary>
+    Task<CorporateActionAdjustmentPlan> PrepareForSecurityAsync(
+        IReadOnlyList<HistoricalBar> bars,
+        string ticker,
+        Guid? securityId,
+        DateTimeOffset effectiveThroughUtc,
+        CorporateActionInformation information,
+        CancellationToken ct = default)
+        => PrepareResearchAsync(bars, ticker, effectiveThroughUtc, information, ct);
+
+    /// <summary>
     /// Prepares one immutable adjustment from complete price history and one captured action-query
     /// result at a caller-supplied economic cutoff. Implementations must override this method so
     /// actions outside that boundary cannot enter the prepared plan.

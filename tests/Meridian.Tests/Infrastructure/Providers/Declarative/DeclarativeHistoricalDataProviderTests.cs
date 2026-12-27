@@ -137,6 +137,22 @@ public sealed class DeclarativeHistoricalDataProviderTests
     }
 
     [Fact]
+    public async Task ARowInCents_DoesNotMatchADollarDeclaration()
+    {
+        var page = Page(null,
+            Row("2026-01-06", 10_000m, 10_100m, 9_900m, 10_000m, 10, ccy: "USd"),
+            Row("2026-01-07", 100m, 101m, 99m, 100m, 10, ccy: "usd"));
+        using var handler = StubHandler.Json(page);
+        using var runtime = Runtime(handler, ("acme-api-key", "k"));
+        using var provider = Activate(runtime, Instance("acme-us"));
+
+        var acquisition = await provider.AcquireAsync("AAPL", From, To);
+
+        acquisition.Bars.Should().ContainSingle().Which.SessionDate.Should().Be(new DateOnly(2026, 1, 7));
+        acquisition.Rejections.Should().ContainSingle().Which.Code.Should().Be("currency-mismatch");
+    }
+
+    [Fact]
     public async Task ResponseWithOnlyForeignInstrumentRows_FailsSoAnotherProviderCanBeTried()
     {
         using var handler = StubHandler.Json(Page(null, Row("2026-01-05", 100m, 101m, 99m, 100m, 10, ticker: "MSFT")));

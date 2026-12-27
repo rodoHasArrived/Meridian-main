@@ -1,5 +1,6 @@
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Ui.Shared.Services;
 
@@ -101,6 +102,8 @@ public sealed class StatementReconciliationReportFetchIngestionAuthority(
 
         if (execution.Workflow.Status == StatementReconciliationReportWorkflowStatusDto.Failed)
         {
+            if (execution.Workflow.FailureReason == StatementSecurityMasterUnavailableException.Reason)
+                throw new StatementSecurityMasterUnavailableException();
             throw new InvalidOperationException(
                 execution.Workflow.FailureReason
                 ?? "Statement reconciliation report ingestion failed after retaining the scheduled document.");
