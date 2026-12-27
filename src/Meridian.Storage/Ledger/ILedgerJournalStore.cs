@@ -16,9 +16,16 @@ public interface ILedgerJournalStore
 {
     /// <summary>
     /// True when the store itself stamps <see cref="LedgerJournalEntryRecord.CreatedAt"/> as each journal
-    /// is recorded and never changes it. Reads that ask what was recorded by a past day require this.
+    /// is recorded and never changes it. A transaction may still be uncommitted at that time.
     /// </summary>
     bool StampsRecordingTime => false;
+
+    /// <summary>
+    /// True only when every returned <see cref="LedgerJournalEntryRecord.CreatedAt"/> proves when the
+    /// journal became visible at commit and the fund's books are read in a single consistent snapshot.
+    /// A transaction start or insertion timestamp alone cannot establish historical visibility.
+    /// </summary>
+    bool ProvesCommitVisibility => false;
 
     Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default);
 
