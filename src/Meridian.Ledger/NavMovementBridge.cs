@@ -87,8 +87,8 @@ public static class NavMovementBridge
             }
         }
 
-        var opening = NetAssets(ledger, start);
-        var closing = NetAssets(ledger, end);
+        var opening = LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, start);
+        var closing = LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, end);
         var lines = accounts.Where(static pair => pair.Value != 0m)
             .Select(static pair => new NavMovementAccountLine(pair.Key.Item1, pair.Key.Item2.Name, pair.Key.Item2.AccountType.ToString(),
                 pair.Key.Item2.FinancialAccountId, pair.Value, pair.Key.Item2.Symbol, pair.Key.Item2.SecurityId))
@@ -135,12 +135,6 @@ public static class NavMovementBridge
         if (name.Contains("Realized", StringComparison.OrdinalIgnoreCase))
             return NavMovementCategory.RealizedGainLoss;
         return revenue ? NavMovementCategory.Income : NavMovementCategory.Expenses;
-    }
-
-    private static decimal NetAssets(IReadOnlyLedger ledger, DateTimeOffset asOf)
-    {
-        var statements = LedgerFinancialStatementBuilder.BuildAsOf(ledger, asOf);
-        return statements.TotalAssets - statements.TotalLiabilities;
     }
 
     private static DateTimeOffset EndOfDay(DateOnly date) => new(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);

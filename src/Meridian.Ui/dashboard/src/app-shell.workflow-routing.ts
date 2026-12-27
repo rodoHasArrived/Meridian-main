@@ -75,6 +75,8 @@ export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
       return item.targetRoute === UI_API_ROUTES.ReferenceDataBondOpportunityStudies ? "Review bond study" : "Review discovery screen";
     case "StrategyRunReview":
       return item.runId ? "Open run review" : "Open review queue";
+    case "BackupRecovery":
+      return "Open diagnostics";
   }
 }
 
@@ -117,6 +119,8 @@ function fallbackRouteForOperatorWorkItemKind(kind: OperatorWorkItem["kind"]): s
       return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
     case "StrategyRunReview":
       return `${WORKSTATION_ROUTE_CATALOG.strategyPromotions}#run-review-queue`;
+    case "BackupRecovery":
+      return WORKSTATION_ROUTE_CATALOG.settingsDiagnostics;
   }
 }
 

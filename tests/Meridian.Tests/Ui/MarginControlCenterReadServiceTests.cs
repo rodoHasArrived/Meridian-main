@@ -200,7 +200,7 @@ public sealed class MarginControlCenterReadServiceTests : IDisposable
         {
             [tenantAFundAccount] = new(StringComparer.OrdinalIgnoreCase) { "SHARED", "SHARED-LEGACY" }
         };
-        Func<MarginEvidenceOwner, bool> tenantA = owner => WorkstationEndpoints.IsMarginEvidenceVisible(tenantAOwns, owner);
+        Func<MarginEvidenceOwner, bool> tenantA = owner => ReconciliationWorkstationEndpoints.IsMarginEvidenceVisible(tenantAOwns, owner);
 
         var center = await service.GetAsync(tenantA);
 
@@ -517,12 +517,12 @@ public sealed class MarginControlCenterReadServiceTests : IDisposable
             [other] = new(StringComparer.OrdinalIgnoreCase) { "U2" }
         };
 
-        WorkstationEndpoints.IsMarginEvidenceVisible(ownership, new(owned.ToString("D"), "ib-flex", " u1 ")).Should().BeTrue();
-        WorkstationEndpoints.IsMarginEvidenceVisible(ownership, new(owned.ToString("D"), "ib-flex", "U2")).Should()
+        ReconciliationWorkstationEndpoints.IsMarginEvidenceVisible(ownership, new(owned.ToString("D"), "ib-flex", " u1 ")).Should().BeTrue();
+        ReconciliationWorkstationEndpoints.IsMarginEvidenceVisible(ownership, new(owned.ToString("D"), "ib-flex", "U2")).Should()
             .BeFalse("an id owned by a different fund account does not belong to this import");
-        WorkstationEndpoints.IsMarginEvidenceVisible(ownership, new(Guid.NewGuid().ToString("D"), "ib-flex", "U1")).Should()
+        ReconciliationWorkstationEndpoints.IsMarginEvidenceVisible(ownership, new(Guid.NewGuid().ToString("D"), "ib-flex", "U1")).Should()
             .BeFalse("evidence imported for an unowned fund account is hidden");
-        WorkstationEndpoints.IsMarginEvidenceVisible(ownership, new(null, "ib-flex", "U1")).Should()
+        ReconciliationWorkstationEndpoints.IsMarginEvidenceVisible(ownership, new(null, "ib-flex", "U1")).Should()
             .BeFalse("evidence with no recorded fund account is hidden");
     }
 

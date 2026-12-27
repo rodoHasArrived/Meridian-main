@@ -262,8 +262,21 @@ Every run rewrites `<BackupRoot>/restore-check-status.json` and exits non-zero o
 | `continuousArchiving` | `verified`, `failed`, or `not-required` without `-RequireContinuousArchiving`. |
 | `receiptPath` | The run's full recovery receipt. |
 
-Meridian does not alert on this file yet. Until it does, watch `lastPassedAtUtc` or the task's last
-result yourself. A passing check proves the backup is complete and restorable. It does not prove a
+Meridian warns in the operator inbox, for operators who can open the inbox and may view diagnostics:
+
+| Inbox item | Shown when |
+| --- | --- |
+| The nightly restore check failed | The latest check failed, including when the backup disk is full or missing. It clears when a later one passes. |
+| The nightly restore check has stopped running | No check has reported for 36 hours. Change this with `-OverdueAfterHours`. |
+| The last restore check result could not be read | The result file is damaged or unreadable. |
+
+It reads a short result, without paths or error text, that each run leaves in
+`<DataRoot>/_restore-check/status.json`. Meridian looks in the data root of its configuration and in
+`MDC_DATA_ROOT`. Those can differ, so pass `-DataRoot` with the folder that holds your data. If the check has never run against this data root, or it was
+last run by a script from before this file existed, nothing is shown, so confirm the first scheduled
+run yourself. Meridian must be running for anyone to see the warning; it sends no email or push message.
+
+A passing check proves the backup is complete and restorable. It does not prove a
 recovery objective, which still needs the reconciliation and operator acceptance described next.
 
 ## Continuous Archiving Before Go-Live

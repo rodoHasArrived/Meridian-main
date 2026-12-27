@@ -306,6 +306,10 @@ public sealed partial class WorkstationEndpointsTests
         services.AddSingleton<ISecurityMasterIngestStatusService>(new StubSecurityMasterIngestStatusService());
         RegisterRunReadServices(services);
         services.AddSingleton<ReportGenerationService>();
+        services.AddHttpContextAccessor();
+        services.AddSingleton<SecurityMasterDownstreamImpactReader>();
+        services.AddSingleton<ISecurityMasterImpactReader>(sp => sp.GetRequiredService<SecurityMasterDownstreamImpactReader>());
+        services.AddSingleton<ISecurityMasterBulkConflictCommand, SecurityMasterBulkConflictCommand>();
         services.AddSingleton<ISecurityMasterWorkbenchQueryService, SecurityMasterWorkbenchQueryService>();
     }
 
@@ -473,6 +477,15 @@ public sealed partial class WorkstationEndpointsTests
 
         public Task<ReconciliationRunDetail?> GetByIdAsync(string reconciliationRunId, CancellationToken ct = default)
             => Task.FromResult<ReconciliationRunDetail?>(null);
+
+        public StrategyRunReadScope? LastReadScope { get; private set; }
+
+        public Task<ReconciliationRunDetail?> GetLatestForRunAsync(
+            string runId, StrategyRunReadScope scope, CancellationToken ct = default)
+        {
+            LastReadScope = scope;
+            return GetLatestForRunAsync(runId, ct);
+        }
 
         public Task<ReconciliationRunDetail?> GetLatestForRunAsync(string runId, CancellationToken ct = default)
         {

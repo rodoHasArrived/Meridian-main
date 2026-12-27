@@ -13,6 +13,7 @@ This directory contains code scaffolds and templates used as starting points for
 | [Decision studies](decision-studies/README.md) | Offline research, financing, liquidity and institutional dependency scenarios |
 | [QuantScript](quant-script/README.md) | Synthetic expected-shortfall and whole-unit allocation using the existing optional HiGHS runtime |
 | [`agent-improvement-loop/`](agent-improvement-loop/README.md) | Runnable notebook for tracing an Agents SDK analyst, generating Promptfoo evals, and producing a HALO-backed Codex handoff |
+| [`contractual-income/`](contractual-income/README.md) | Run a funded bond and loan portfolio under selected cash-flow and discount scenarios |
 | [`provider-template/`](provider-template/README.md) | Skeleton files for implementing a new market data provider |
 
 ## Choose a starting point

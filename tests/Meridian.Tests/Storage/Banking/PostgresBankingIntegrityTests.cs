@@ -57,6 +57,37 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task BankTransaction_CanOnlyBeVoided()
+    {
+        var (options, _) = await CreateServiceAsync("banking_guard", CancellationToken.None);
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync();
+        async Task<int> RunAsync(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, connection);
+            return await command.ExecuteNonQueryAsync();
+        }
+        var table = $"{options.Schema}.bank_transactions";
+        await RunAsync($"""
+            INSERT INTO {table} (bank_transaction_id, entity_id, transaction_type, effective_date, transaction_date,
+                settlement_date, amount, recorded_at)
+            VALUES (gen_random_uuid(), gen_random_uuid(), 'Deposit', '2026-02-01', '2026-02-01', '2026-02-01', 10, now());
+            """);
+        async Task RefusedAsync(string sql)
+        {
+            var rewrite = () => RunAsync(sql);
+            await rewrite.Should().ThrowAsync<PostgresException>(sql).WithMessage("*append-only*");
+        }
+
+        await RefusedAsync($"UPDATE {table} SET amount = 11");
+        await RefusedAsync($"UPDATE {table} SET amount = 11, is_voided = TRUE");
+        await RefusedAsync($"DELETE FROM {table}");
+        await RefusedAsync($"TRUNCATE {table} CASCADE");
+        (await RunAsync($"UPDATE {table} SET is_voided = TRUE")).Should().Be(1);
+        await RefusedAsync($"UPDATE {table} SET is_voided = FALSE");
+    }
+
+    [BankingDatabaseFact]
     public async Task PaymentAmounts_MatchSharedServiceContract()
     {
         var (_, service) = await CreateServiceAsync("banking_amounts", CancellationToken.None);

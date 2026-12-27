@@ -5,6 +5,7 @@ only where PostgreSQL server binaries or PowerShell are not installed.
 """
 
 import base64
+from datetime import datetime
 import glob
 import json
 import os
@@ -142,6 +143,9 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
             "-ReceiptPath", str(receipt), *arguments)
         return result, json.loads(receipt.read_text(encoding="utf-8-sig"))
 
+    def published_result(self):
+        return json.loads((self.root / "data/_restore-check/status.json").read_text(encoding="utf-8-sig"))
+
     def nightly(self, *arguments: str):
         result = self.run_script("invoke-nightly-restore-check.ps1", "-WorkRoot", str(self.root / "work"), *arguments)
         status = json.loads((self.root / "backups/restore-check-status.json").read_text(encoding="utf-8-sig"))
@@ -276,6 +280,20 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual((True, False, False), (proven.exists(), earlier.exists(), unproven.exists()))
 
+    def test_nightly_check_tells_meridian_when_the_backup_disk_is_unavailable(self):
+        (self.root / "data/_restore-check").mkdir()
+        (self.root / "data/_restore-check/status.json").write_text(json.dumps({
+            "schemaVersion": 1, "status": "passed", "lastPassedAtUtc": "2026-01-01T00:00:00Z", "consecutiveFailures": 0}), encoding="utf-8")
+        (self.root / "backups").write_text("not a folder", encoding="utf-8")
+        seen = []
+        for _ in range(2):
+            result = self.run_script("invoke-nightly-restore-check.ps1", "-WorkRoot", str(self.root / "work"))
+            self.assertNotEqual(0, result.returncode)
+            seen.append(self.published_result())
+        self.assertEqual([("failed", 1), ("failed", 2)], [(item["status"], item["consecutiveFailures"]) for item in seen])
+        self.assertEqual("2026-01-01T00:00:00Z", seen[1]["lastPassedAtUtc"])
+        self.assertEqual(seen[0]["failingSinceUtc"], seen[1]["failingSinceUtc"])
+
     def test_nightly_check_reports_failures_recovers_and_always_removes_its_copy(self):
         abandoned = "meridian_restore_check_20200101t000000z"
         self.sql("postgres", f"create database {abandoned}")
@@ -296,6 +314,9 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
         self.assertIn("public.partitioned_eu has 0 rows", status["error"])
         self.assertIn("archive_timeout is 60 seconds", status["error"])
         self.assertTrue(Path(status["receiptPath"]).is_file())
+        published = self.published_result()
+        self.assertEqual(("failed", 1, None), (published["status"], published["consecutiveFailures"], published["lastPassedAtUtc"]))
+        self.assertNotIn("partitioned", json.dumps(published), "Meridian's copy carries no error text")
 
         self.assertFalse(staging.exists(), "an interrupted run's unencrypted staging directory is removed")
         self.assertTrue(old.exists(), "a failed check must not expire older backups")
@@ -304,6 +325,11 @@ class DatabaseRestoreVerificationTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(("passed", 0, "verified"), (status["status"], status["consecutiveFailures"], status["continuousArchiving"]))
         self.assertIsNotNone(status["lastPassedAtUtc"])
+        published = self.published_result()
+        self.assertEqual({"schemaVersion", "status", "completedAtUtc", "lastPassedAtUtc", "consecutiveFailures", "failingSinceUtc", "overdueAtUtc"}, set(published))
+        self.assertEqual("passed", published["status"])
+        self.assertAlmostEqual(36, (datetime.fromisoformat(published["overdueAtUtc"])
+                                    - datetime.fromisoformat(status["startedAtUtc"])).total_seconds() / 3600, places=3)
         self.assertFalse(old.exists(), "a passed check applies retention")
         self.assertEqual(("verified", "not-run"), (status["databaseVerification"], status["ledgerAudit"]))
         self.assertEqual(1, len(list((self.root / "backups").glob("backup-*/restore-verified.json"))))

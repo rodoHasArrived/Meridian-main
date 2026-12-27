@@ -160,7 +160,7 @@ public sealed class ProcessWideHostedServiceRegistrationTests
 
         // Resolve registrations to expose factory-backed hosted-service types (Polygon and the
         // coordinator), but deliberately never start an IHost or call any worker's StartAsync.
-        return provider
+        var registered = provider
             .GetServices<IHostedService>()
             .Select(service => service switch
             {
@@ -168,7 +168,10 @@ public sealed class ProcessWideHostedServiceRegistrationTests
                 _ => service.GetType().Name
             })
             .OfType<string>()
-            .ToHashSet(StringComparer.Ordinal);
+            .ToArray();
+        foreach (var name in ProcessWideHostedServiceNames)
+            registered.Count(service => service == name).Should().BeLessThanOrEqualTo(1, $"{name} has one process owner");
+        return registered.ToHashSet(StringComparer.Ordinal);
     }
 
     private static string WriteConfig(string dataRoot)

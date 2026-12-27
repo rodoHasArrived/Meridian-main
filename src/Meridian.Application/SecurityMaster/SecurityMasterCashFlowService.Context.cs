@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
@@ -132,6 +133,8 @@ public sealed partial class SecurityMasterCashFlowService
             refused = Blocked("No retained cash-flow source assignment is eligible at the knowledge cutoff; use a retained receipt to replay a replaced assignment.");
         else if (source.SourceKind is not (StructuredCashFlowSourceKind.CalculatedBullet or StructuredCashFlowSourceKind.CalculatedSinker))
             refused = Blocked("Context capture requires calculated cash flows; an external schedule needs its own retained provider receipt.");
+        else if (refused is null && _instruments.CaptureBlocker(security.AssetClass, source.SourceKind) is { } unsupported)
+            refused = Blocked(unsupported.Reason) with { Blocker = unsupported };
 
         if (refused is null)
         {
@@ -152,13 +155,13 @@ public sealed partial class SecurityMasterCashFlowService
         IReadOnlyList<StructuredFactorScheduleEntry>? factorObservations = null;
         if (refused is null && _factorObservations is not null)
         {
-            var observed = await _factorObservations.ListEffectiveAsync(
+            var observed = await BondPrincipalEvidence.ReadFactorsAsync(_factorObservations,
                 security.SecurityId, context.KnownAt ?? _clock.GetUtcNow(), ct).ConfigureAwait(false);
-            if (observed.Count > 0)
+            if (observed.Blocker is { } invalid)
+                refused = Blocked(invalid);
+            else if (observed.Entries is { } entries)
             {
-                factorObservations = observed
-                    .Select(static observation => new StructuredFactorScheduleEntry(observation.EffectiveDate, observation.Factor))
-                    .ToArray();
+                factorObservations = entries;
                 terms = StructuredCashFlowTermsFactorObservations.Apply(terms, factorObservations);
             }
         }
