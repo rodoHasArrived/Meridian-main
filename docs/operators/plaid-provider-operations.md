@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-25
+**Reviewed:** 2026-12-27
 
 Plaid is Meridian's governed bank and financial-account provider family for cash balances,
 depository transactions, account verification evidence, investment evidence, and sandbox-gated
@@ -35,6 +35,10 @@ workflow approval, reconciliation review, and the normal Books Before Broker con
   an applicable management permission and retain the requesting operator's identity.
 
 ## Setup
+
+On a packaged host, a production host or any host requiring scoped ownership, start with
+[the first governed link](#first-governed-link). Save the client credentials for the selected
+connection in the scoped vault. Provider-wide environment variables cannot authorize that link.
 
 1. Save the sandbox provider credentials in the shared credential surface. For an intended local
    development fallback, load `PLAID_CLIENT_ID` and `PLAID_SECRET` through the secret store into
@@ -97,9 +101,91 @@ metadata from the Link callback. The browser immediately posts that evidence to 
 `/api/plaid/public-token/exchange` endpoint; only the server exchanges the public token for an
 access token, and the resulting access token remains in `IProviderCredentialStore`.
 
+## First governed link
+
+The host administrator authorizes a specific company to start Link on an enabled, tenant-owned
+Plaid connection. Use the external identifier and canonical environment of the **credential
+connection**. This identifier is known at setup. Plaid issues the item ID later.
+
+1. Configure a link target on all workers and restart them. The following values are synthetic.
+
+```json
+{
+  "Plaid": {
+    "FinancialSync": {
+      "LinkTargets": [{
+        "TenantId": "tenant-a",
+        "CompanyId": "company-a",
+        "ConnectionId": "synthetic-plaid",
+        "Environment": "sandbox",
+        "ExternalAccountId": "synthetic-institution"
+      }]
+    }
+  }
+}
+```
+
+2. For browser setup, sign in to that company with `ManageCredentials`. Open **Data** →
+   **Providers** → **Configure a new data provider** → **Configure manually** and select
+   **Plaid**. Choose the saved connection under **Plaid connection for a new bank**,
+   confirm the environment, search for the institution and complete Link. The dialog
+   shows the new item ID. Expand **Plaid account ID** for each selected account.
+   API clients pass the same `connectionId` to the institution search query, Link token request
+   and public token exchange. Leave Meridian account and entity IDs empty. Meridian can infer
+   a single target only when the company has no configured item bindings. With existing
+   bindings, omitting the connection keeps the existing binding selection rules.
+3. Check `GET /api/plaid/items` and `GET /api/plaid/accounts?itemId=...`. The new item has
+   `statusName` equal to `PendingMapping`. The token stays in the connection's encrypted vault.
+   No account is mapped. Manual and scheduled reads, transaction callbacks and transfers cannot
+   use the item. A verified consent failure can still disable it.
+4. Have the host administrator independently verify the item, institution and every selected
+   account. The account names and masks came from the Link callback. Configure the exact
+   [durable binding](#durable-bank-transaction-sync) using the returned IDs and the same
+   owner and credential connection. Use each Meridian bank account only once. Remove the
+   link target if no further enrollment is needed. Restart the workers together.
+5. An operator with `ManageCredentials` or `AdminMaintenance` and management access to
+   every mapped account confirms the host mapping in an authenticated session. The request
+   takes no account data. Meridian checks ownership in PostgreSQL, recorded consent status
+   and the scoped token before saving the complete mapping.
+
+Use the authenticated PowerShell session for this host. Keep the session and CSRF token
+in memory. Set `$itemId` to the exact ID you verified in the pending item list.
+
+```powershell
+$itemPath = [Uri]::EscapeDataString($itemId)
+$approvalUri = [Uri]"$meridianBaseUrl/api/plaid/items/$itemPath/approve-mapping"
+$plaidCsrfToken = $operatorSession.Cookies.GetCookies($approvalUri)['mdc-csrf'].Value
+if ([string]::IsNullOrWhiteSpace($plaidCsrfToken)) {
+    throw 'Sign in to Meridian again before approving the mapping.'
+}
+Invoke-RestMethod -Uri $approvalUri -Method Post -WebSession $operatorSession `
+    -Headers @{ 'X-CSRF-Token' = $plaidCsrfToken } -MaximumRedirection 0 -ErrorAction Stop
+```
+
+Confirm `statusName` is `Linked` and review the mapped accounts before requesting sync.
+Approval makes no provider call and creates no payment authority. Existing linked items keep
+their bindings. Removing a link target alone does not revoke consent or delete a token.
+
+The first-link workflow is **synthetic-verified** with a simulated Plaid client and local
+PostgreSQL. Live Plaid connectivity remains **live-untested**.
+
+### Interrupted exchange
+
+Do not replay a one-use public token. Check the item list first. If the response was lost
+after retention, continue from `PendingMapping`. An `ExchangeIncomplete` item requires
+investigation and cannot be approved. Check the original scoped vault and the Plaid dashboard
+with the host administrator before starting another Link. A revoked item requires new consent.
+
+If no item was returned, the host administrator can inspect `unresolvedLinkAttempts` in
+`plaid/connections.json` under the protected data root. Each entry identifies the tenant,
+company, connection and UTC start time. Allow two minutes for an in-flight request to finish.
+An outstanding entry means Meridian cannot confirm local retention. It does not prove Plaid
+created an item. Reconcile with Plaid and remove any orphan at the provider before linking
+again. Keep the original file intact. Never copy tokens into configuration or support logs.
+
 ## Sync Procedure
 
-After Link exchange, run item sync from the shared Plaid endpoint flow.
+Once an item is linked and mapped, run item sync from the shared Plaid endpoint flow.
 
 - Balance sync records a current deposit balance only when Plaid reports a `depository` account,
   the response Item and account IDs match the link exactly, and the currency is recognized and
@@ -464,8 +550,9 @@ Configure PostgreSQL for fund accounts and a shared persistent ASP.NET Core Data
 ring across workers. Keep old decryption keys when rotating. The file repository still owns
 links and consent. PostgreSQL owns transaction checkpoints after cutover. Use scoped
 [provider credentials](provider-credentials.md) and opt in per item using a server-side binding.
-The identifiers below are synthetic. This is an opt-in cutover for known items. Establish the
-provider link and identify the institution, item and account IDs before enabling the binding.
+The identifiers below are synthetic. For a new bank, use the
+[first governed link](#first-governed-link) to obtain the item and account IDs. Existing
+items can continue to use their configured bindings.
 Use the reviewed owner, tenant, environment and external institution on the provider connection.
 Every internal account must be an active bank account owned by that tenant with an entity and
 a supported base currency. The session must grant access to every mapped account. A binding is

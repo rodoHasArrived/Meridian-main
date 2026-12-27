@@ -473,4 +473,16 @@ public class PolygonMarketDataClientTests : IDisposable
     }
 
     #endregion
+
+    [Theory]
+    [InlineData("auth_failed", true)]
+    [InlineData("not_authorized", true)]
+    [InlineData("max_connections", false)]
+    [InlineData("error", false)]
+    public void OnlyARefusedKey_StopsTheReconnect(string status, bool rejected)
+    {
+        using var message = System.Text.Json.JsonDocument.Parse($$"""{"ev":"status","status":"{{status}}"}""");
+
+        PolygonMarketDataClient.IsCredentialRejection(message.RootElement).Should().Be(rejected);
+    }
 }

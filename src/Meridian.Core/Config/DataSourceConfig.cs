@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Catalog;
 
@@ -302,7 +303,15 @@ public sealed record DataSourcesConfig(
 
     // Server-owned history of relaxed rule thresholds, persisted atomically with the rule.
     FailoverRuleThresholdAudit[]? FailoverRuleAudit = null
-);
+)
+{
+    /// <summary>
+    /// Attempts to restore a lost streaming connection before the provider stops for good. Absent or -1
+    /// means no limit, 0 never reconnects. Applies to every streaming provider; restart required.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxReconnectAttempts { get; init; }
+}
 
 /// <summary>Immutable operator evidence for a failover validation-threshold relaxation.</summary>
 public sealed record FailoverRuleThresholdAudit(
