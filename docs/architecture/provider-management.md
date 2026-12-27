@@ -30,7 +30,7 @@ At runtime, provider registration and routing are handled by `DataSourceRegistry
 
 ```text
 UI / API Layer
-└── ProviderManagementService / ProviderHealthService / Endpoint handlers
+└── ProviderManagementService / Endpoint handlers
     └── Monitoring Layer
         ├── ConnectionHealthMonitor (heartbeat, reconnect, latency)
         ├── ProviderDegradationScorer (composite health scoring)
@@ -726,15 +726,11 @@ Desktop/UI service for managing multi-provider configurations:
 - Failover rule management
 - Rate limit monitoring
 
-### ProviderHealthService
+### Provider health on the desktop
 
-**Location:** `src/Meridian.Ui.Services/Services/ProviderHealthService.cs`
-
-UI-side health monitoring service:
-
-- Periodic health polling (5-second interval)
-- Health history tracking per provider
-- `HealthUpdated` and `HealthAlert` events for UI updates
+The WPF provider health page reads the host's status through `StatusService` and `ConnectionService`.
+`ProviderDegradationScorer` on the host owns health scoring. The `ProviderHealthService` that scored
+providers a second time in the client was never used by a screen and was removed on 2026-12-25.
 
 ---
 
@@ -764,6 +760,8 @@ UI-side health monitoring service:
 | `/api/provider-routing/institutions` | GET | The tenant's connections grouped by the institution each one states: accounts reached, capability by connection, and the router's decision for every backup a binding lists. Each connection carries the same `runtime` answer. No institution is contacted |
 | `/api/provider-routing/connection-entitlements` | GET | For each owned connection and capability: what the adapter declares, what configuration would route, and what the institution last reported for the linked accounts (trading and account blocks, with times and whether each report is past the sync's staleness limit). Needs credential administration and trade viewing. Retained sync evidence only; it authorizes nothing and order admission does not read it |
 | `/api/provider-routing/connections/{connectionId}/institution` | PUT | States, corrects or clears the institution label on one owned connection; nothing else on the connection changes |
+| `/api/provider-routing/connections/{connectionId}/bindings` | POST | Adds one binding per named capability of an owned connection, limited to its scope and ranked after existing bindings, and returns its capability report. The report's `routing` states whether anything is routed; `canBind` and `bindNote` say what this command accepts. Order capabilities, any that would replace the host default source, a reconciliation feed on a connection not limited to one fund account, and account data while the connection syncs more than one account are a 409 |
+| `/api/provider-routing/connections/{connectionId}/bindings/{bindingId}` | DELETE | Removes one retained binding of an owned connection and returns its capability report. The report's `bindings` list each one with `canRemove` and `removeNote`, which says what removing it does. Order bindings, and a binding no longer retained, are a 409 |
 | `/api/provider-routing/connections/{connectionId}/accounts/discover` | POST | Asks the institution, with this connection's own login, which accounts it reaches, and returns them beside the listed ones. Records connection health; saves no account. A login that does not reach the connection's own account returns none of its accounts |
 | `/api/provider-routing/connections/{connectionId}/accounts` | PUT | Saves which accounts the connection lists and which sync; nothing else changes. `expectedAccounts` is the list the operator was shown, and a save over a changed list is a 409 |
 | `/api/provider-routing/account-lookup` | POST | Uses submitted credentials for one read-only request and returns the account they belong to (Alpaca only). Reads no saved credential and saves nothing |
@@ -816,6 +814,11 @@ brokerage sync has none. Only Alpaca is supported: Interactive Brokers is sessio
 Robinhood adapter is configured for the whole host. Account
 discovery uses the same source: it returns one outcome per connection and labels each account with
 the connection that listed it.
+
+This source is the only connection-scoped read path. There is no general factory by capability, because
+nothing else may use one: [ADR-023](../adr/023-host-wide-provider-credential-ownership.md) fixes one
+credential owner per market-data family when providers are built, never per request, so historical bars
+cannot be read with a chosen connection's credentials until a decision changes that.
 
 One login can reach several accounts, as an Interactive Brokers session does.
 `ProviderConnectionConfig.Accounts` lists them, and each can be turned off; a connection without the
@@ -1007,7 +1010,7 @@ export TIINGO__TOKEN=your-token
 - Documented the `IDataSource` / `DataSourceCapabilities` contract system alongside `IProviderMetadata` / `ProviderCapabilities`.
 - Added `IProviderModule` and credential management (`CredentialValidator`, `ProviderCredentialField`).
 - Added configuration examples for failover rules and degradation scoring.
-- Added UI services (`ProviderManagementService`, `ProviderHealthService`) and API endpoint reference.
+- Added UI services (`ProviderManagementService`; `ProviderHealthService`, since removed) and API endpoint reference.
 - Documented gap detection/repair pipeline (`DataGapAnalyzer`, `DataGapRepair`, `DataQualityMonitor`).
 - Documented `PriorityBackfillQueue` and `BackfillWorkerService` for historical backfill job management.
 
@@ -1092,10 +1095,17 @@ export TIINGO__TOKEN=your-token
   types the adapter catalog names; Plaid and Interactive Brokers Flex are listed with the client or
   connector that backs them. A family with a declaration offers exactly what it declares, bounded by
   the connection's type; a family without one keeps the assumption from its connection type.
-- `SettlementStatus`, `MarginAndFinancing` and `SecuritiesBorrow` are declared and reported only
+- `SettlementStatus`, `MarginAndFinancing`, `MarginRequirements`, `FinancingTerms`,
+  `SecuritiesBorrow`, `BorrowAvailability` and `CollateralHoldings` are declared and reported only
   (`ProviderSafetyModes.IsReportedOnly`). They come from the ordinary account read, are never assumed
   from a connection type, cannot be requested by a template, and no caller routes by them. The
   entitlement report is their only consumer.
+  Each reported figure belongs to one kind: `MarginAndFinancing` is the loan amount alone. No adapter
+  declares `FinancingTerms` until one reads a limit, rate or maturity.
+- `ProviderHistoricalAccessLog` keeps the vendor's last answer and last refusal (401, 402, 403, or a refusal
+  in the response body) per connection and kind of historical request, in memory. `BaseHistoricalDataProvider` writes it; the
+  entitlement report reads it. It changes no retry, failover or health status. A provider that can refuse
+  inside a success response overrides `RefusesInResponseBody` and calls `RecordHistoricalAccess` itself.
 - `ProviderConnectionCapabilitySupport` applies the declarations, so the router, the capability
   report, the institution view and connection templates agree.
 - `GET /api/provider-routing/connection-entitlements` sets each capability's configuration beside

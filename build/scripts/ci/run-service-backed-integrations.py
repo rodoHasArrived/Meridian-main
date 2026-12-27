@@ -10,11 +10,14 @@ two processes never share a database at the same time. Each process runs
 directory and connection strings for its own database. A second process of the same project
 gets an isolated copy of the built output, because coverage instruments assemblies in place.
 Every process is attempted, whatever happened to the others; any failure fails the run.
+Once every process has finished, the TRX logger's byte-identical copies of the coverage reports
+are removed (see `remove_trx_coverage_copies`), so each report is hashed and uploaded once.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import os
 import re
@@ -135,6 +138,54 @@ def isolated_output(built: Path, name: str, assembly: str = "Meridian.Tests.dll"
     return target
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def remove_trx_coverage_copies(results_dir: Path) -> int:
+    """Delete the TRX logger's duplicate coverage reports; return how many bytes were freed.
+
+    `--logger trx` copies every data-collector attachment into
+    `<suite>/<user>_<machine>_<timestamp>/In/<machine>/coverage.cobertura[N].xml`, beside the
+    collector's own `<suite>/<guid>/coverage.cobertura.xml`. Each Cobertura report is over
+    100 MB, so the copies doubled the evidence that the receipt hashes and the artifact uploads.
+    Only a copy whose bytes equal a report outside an `In` directory of the same suite is
+    removed; a report with no identical original is kept.
+    """
+    freed = 0
+    if not results_dir.is_dir():
+        return freed
+    for suite in sorted(path for path in results_dir.iterdir() if path.is_dir() and not path.is_symlink()):
+        originals: dict[tuple[int, str], Path] = {}
+        copies: list[Path] = []
+        for path in sorted(suite.rglob("coverage.cobertura*.xml")):
+            if path.is_symlink() or not path.is_file():
+                continue
+            parts = path.relative_to(suite).parts
+            if len(parts) >= 3 and parts[1] == "In":
+                copies.append(path)
+            elif path.name == "coverage.cobertura.xml":
+                originals[(path.stat().st_size, file_sha256(path))] = path
+        for copy in copies:
+            size = copy.stat().st_size
+            if (size, file_sha256(copy)) not in originals:
+                continue
+            copy.unlink()
+            freed += size
+            for parent in copy.parents:
+                if parent == suite:
+                    break
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+    return freed
+
+
 def run(command: list[str], environment: dict[str, str], name: str, lock: threading.Lock) -> int:
     with lock:
         print(f"[{name}] {' '.join(command)}", flush=True)
@@ -204,6 +255,14 @@ def main() -> int:
             thread.start()
         for thread in threads:
             thread.join()
+
+    try:
+        freed = remove_trx_coverage_copies(args.results_dir)
+        if freed:
+            print(f"Removed {freed / 1048576:.0f} MiB of duplicate TRX coverage attachments.")
+    except OSError as error:
+        # Duplicates only cost space; the evidence gate still sees every report.
+        print(f"Could not remove duplicate TRX coverage attachments: {error}", file=sys.stderr)
 
     failed = [process["name"] for process in processes if codes.get(process["name"]) != 0]
     if failed:

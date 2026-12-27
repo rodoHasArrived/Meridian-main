@@ -190,7 +190,7 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
                 Path.Combine(resolvedDataRoot, "workstation"),
                 sp.GetRequiredService<ILogger<FileReconciliationRunRepository>>());
         });
-        services.AddSingleton<ReconciliationProjectionService>();
+        services.AddStrategyReconciliationChecks();
         services.AddSingleton<IReconciliationRunService, ReconciliationRunService>();
         services.AddSingleton<CashFlowProjectionService>();
         services.AddSingleton<StrategyRunContinuityService>();

@@ -7,7 +7,7 @@ import { listIntegrationBooks } from "@/lib/api/accounting-integration.api";
 import type { LedgerBook } from "@/types";
 import { FormRow } from "@/components/ui/form";
 import { PeriodComparisonPanel } from "@/components/meridian/period-comparison-panel";
-import { getFundAccountHeadline, getNavComparison, getNavTrend, type PeriodComparison } from "@/lib/api/period-comparison.api";
+import { getFundAccountHeadline, getNavComparison, getNavKnownOn, getNavTrend, type PeriodComparison } from "@/lib/api/period-comparison.api";
 import { NavTrendChart } from "@/components/meridian/nav-trend-chart";
 import type { ApiRequestOptions } from "@/lib/api";
 import { isIsoDate } from "@/lib/reporting-periods";
@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { DatePicker } from "@/components/ui/date-picker";
 import { FundNavMovement } from "./nav-comparison-screen.movement";
+import { NavKnownOn } from "./nav-comparison-screen.known-on";
 
 type NavComparisonService = (query: { fundProfileId: string; baselineAsOf?: string | null }, options?: ApiRequestOptions) => Promise<PeriodComparison>;
 
@@ -28,11 +29,12 @@ const NAV_MATERIALITY = defaultMaterialityPolicyForClass("Portfolio");
  * comparison response. The fund comes from the link or the reporting selection;
  * the prior date defaults to the end of the previous month.
  */
-export function NavComparisonScreen({ defaultFundProfileId = null, service = getNavComparison, trendService = getNavTrend, booksService = listIntegrationBooks, headlineService = getFundAccountHeadline }: {
+export function NavComparisonScreen({ defaultFundProfileId = null, service = getNavComparison, trendService = getNavTrend, booksService = listIntegrationBooks, headlineService = getFundAccountHeadline, knownOnService = getNavKnownOn }: {
   defaultFundProfileId?: string | null;
   service?: NavComparisonService;
   trendService?: typeof getNavTrend;
   headlineService?: typeof getFundAccountHeadline;
+  knownOnService?: typeof getNavKnownOn;
   /** Ledger books, whose fund profiles fill the picker; tests inject fakes. */
   booksService?: () => Promise<LedgerBook[]>;
 }) {
@@ -91,6 +93,8 @@ export function NavComparisonScreen({ defaultFundProfileId = null, service = get
             <NavTrendChart fundProfileId={fundProfileId} service={trendService}
               baselineDate={baselineDate || comparison.result?.baseline?.end}
               onBaselineChange={(date) => update("baselineAsOf", date)} />
+            <NavKnownOn fundProfileId={fundProfileId} navDate={search.get("navDate") ?? ""} knownOn={search.get("knownOn") ?? ""}
+              onChange={update} service={knownOnService} />
           </> : <p role="status" className="text-sm text-muted-foreground">Choose a fund profile to compare its NAV with a prior date.</p>}
         </CardContent>
       </Card>

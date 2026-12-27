@@ -175,6 +175,10 @@ In particular:
   merely to clear a merge.
 - Retained physical database manifests and diagram images need their owning schema/diagram
   generation lanes. The C# contract manifest is a declared CI output.
+- `docs/reference/api-reference.md` and the three `*-api-authorization.md` references hold a generated
+  block between handwritten sections (strategy `generated-blocks`). The resolver takes the incoming
+  block and merges the handwritten text with Git's three-way merge. If the text itself conflicts, or
+  a marker is missing, the file stays unresolved. Regeneration then adds this branch's own routes.
 - The handwritten suffix in `docs/status/coverage-report.md`, beginning at
   `<!-- auto-sync:coverage -->`, is merged with Git's three-way text merge. Conflicting prose or
   malformed markers remain unresolved; the generated prefix can be seeded only after that

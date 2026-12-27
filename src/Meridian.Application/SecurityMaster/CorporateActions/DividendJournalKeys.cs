@@ -7,7 +7,7 @@ namespace Meridian.Application.SecurityMaster.CorporateActions;
 public static class DividendJournalKeys
 {
     public const string Accrual = "corp-act-dividend|";
-    public const string WithholdingAccrual = "corp-act-dividend-wht|";
+    public const string WithholdingAccrual = Meridian.Ledger.AutomatedJournalEvent.DividendWithholdingAccrualKeyPrefix;
     public const string Paid = "corp-act-dividend-paid|";
     public const string WithholdingSettled = "corp-act-dividend-wht-settled|";
 

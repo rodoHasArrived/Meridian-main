@@ -34,7 +34,12 @@ internal static class OrderFillRules
     internal static TriggerDecision EvaluateBook(Order order, decimal? bestPrice) =>
         FillRules.ResolveTrigger(Kind(order.Type), order.Quantity > 0, order.IsTriggered, order.StopPrice, bestPrice);
 
-    internal static (TriggerDecision Trigger, decimal? Price, PriceConstraint Bound) EvaluateBar(
+    /// <remarks>
+    /// <c>SlippageBasisPoints</c> is the rate charged to an order that executes at the market, before
+    /// tick rounding and market impact. It is null for an order that rests or executes at its limit,
+    /// which is charged none.
+    /// </remarks>
+    internal static (TriggerDecision Trigger, decimal? Price, PriceConstraint Bound, decimal? SlippageBasisPoints) EvaluateBar(
         Order order, HistoricalBar bar, FillConservatism conservatism, decimal slippageBasisPoints,
         decimal volatilityMultiplier = 0m)
     {
@@ -42,16 +47,24 @@ internal static class OrderFillRules
         var conservative = conservatism == FillConservatism.Conservative;
         var (trigger, price) = FillRules.EvaluateBar(Kind(order.Type), isBuy, order.IsTriggered,
             conservative, order.StopPrice, order.LimitPrice, bar.Open, bar.High, bar.Low, bar.Close);
-        if (trigger.Action.IsMarket && price is { } raw && slippageBasisPoints != 0m)
+        decimal? charged = null;
+        if (trigger.Action.IsMarket && price is { } raw)
         {
-            price = FillPricing.ApplySlippage(isBuy, raw, slippageBasisPoints, bar.High, bar.Low,
-                volatilityMultiplier).ExecutablePrice;
+            if (slippageBasisPoints != 0m)
+            {
+                price = FillPricing.ApplySlippage(isBuy, raw, slippageBasisPoints, bar.High, bar.Low,
+                    volatilityMultiplier).ExecutablePrice;
+            }
+
+            // An accepted price means the same rate was already computed without overflow.
+            if (price is not null)
+                charged = FillPricing.SlippageRate(raw, slippageBasisPoints, bar.High, bar.Low, volatilityMultiplier);
         }
 
         var bound = conservative && trigger.NewlyTriggered && order.Type == OrderType.StopMarket
             ? PriceConstraint.NewStop(order.StopPrice.GetValueOrDefault())
             : LimitOrMarket(order, trigger);
-        return (trigger, price, bound);
+        return (trigger, price, bound, charged);
     }
 
     internal static PriceConstraint LimitOrMarket(Order order, TriggerDecision trigger) =>

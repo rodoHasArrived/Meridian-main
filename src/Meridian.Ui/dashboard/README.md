@@ -6,10 +6,24 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-26
 ---
 
 # src/Meridian.Ui/dashboard
+
+The Accounting screen keeps conflict review and chart account setup in their
+existing views. `SecurityMasterBulkReview` shows the server's decisions and
+`AccountingChartEditor` owns the configuration form. See the [scope and recovery
+guide](../../../docs/architecture/modularity-presentation.md).
+
+Strategy Designer uses the shared multiline input for rule source. A submitted order
+shows its recorded time in the selected display time zone, including milliseconds.
+Missing or invalid times are labeled unavailable. Editing the starting cash still
+withdraws proof for the previous request.
+
+The hosted Strategy Designer validates the trend rotation draft before saving.
+Changing starting cash clears the prior run evidence. The order list shows
+submissions from the saved revision. See [execution semantics](../../../docs/architecture/strategy-builder-integration.md#executable-rules).
 
 Portfolio → Run attribution evidence can compare a selected run's historical month with its
 prior month. The date is local to the selected run and resets when the run changes. The service
@@ -33,6 +47,12 @@ create a case from a finding, and reopen earlier investigations. Read-only users
 shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 Trading → Positions offers [decision studies](../../../docs/reference/decision-studies.md#connected-workstations) for the selected account. Changing inputs clears the result and any outstanding confirmation in the browser.
+
+**Import statement → Period batches** supports scoped source inspection, duplicate review,
+exact decimal control inputs and publication into reconciliation. The scheduled fetch view
+shows retained retry progress. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#reconcile-a-period-from-multiple-deliveries).
+Run `node scripts/e2e-financial-batches.mjs` with `MERIDIAN_CHROMIUM_PATH` set to a local
+Chromium executable for the synthetic HTTP-edge browser exercise.
 
 The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
 uses scoped case commands for assignment, review and sign-off. The Match page records settlement
@@ -577,6 +597,10 @@ roles and proposed lines, then creates the source-book draft bound to that previ
 Structured management-fee terms declare **Fixed fee covers** (`fixedFeeBasis`: each schedule period,
 or per annum with a declared day count); without it, and for percentage fees, nothing is calculated.
 Nothing posts; each side reviews its own books and the counterpart is proposed only after posting.
+
+The journal workbench's **Review statement activity** panel provides scoped classification,
+rule simulation, draft preparation and retained decision history. Period close links carry
+the same account and ledger period into [statement accounting](../../../docs/operators/statement-accounting.md).
 
 Accounting's journal workbench exposes **Accrual schedules** with reviewed fixed amounts, cadence,
 dates, accounts, source evidence, authoritative period preview, occurrence generation and the
@@ -1515,6 +1539,9 @@ payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCO
   on both endpoints. The server subtracts all net cash activity, including unclassified cash.
   Late postings can change this figure. It does not certify investment return or settlement.
   See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
+  **Link a broker account** lists every broker and fund account the operator manages, whatever the
+  scope, and sends the link once. **Sync now** syncs the retained link of the selected account.
+  See [link and sync in the browser](../../../docs/operators/brokerage-account-sync.md#link-and-sync-in-the-browser).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
 - Accounting > Period close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close
@@ -4204,9 +4231,14 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 `/api/workstation/strategy/builder/*` routes through `STRATEGY_BUILDER_API_ENDPOINTS` and
 `src/lib/api/strategy-builder.api.ts`; the wire types are in `src/types/strategy-builder.types.ts`.
 
-- **Editor.** One section per part of the model (basics, instruments, parameters, series, base
-  allocations, trade rules, rebalances, halts). Every control is addressed by the path the validator
+- **Editor.** One section per part of the model (basics, instruments, groups, parameters, components,
+  series, base allocations, trade rules, rebalances, selections, halts). Every control is addressed by the path the validator
   reports (`rules[0].exits[1].when`), so edits and findings share one addressing scheme.
+- **Composition.** Groups, components, selections, trade stages and parameter rules
+  (`strategy-builder-composition*`) are optional parts of the definition. They are left out until
+  used and removed with their last row, so opening and saving an older definition does not change its
+  revision. `strategy-builder-composition.test.tsx` reads a definition the engine wrote and fails if
+  the form would lose any of it.
 - **Validation.** Each change is checked after a 400 ms pause; only the newest response is applied.
   A finding renders beside the field its path addresses, or on the nearest enclosing row or list
   when that field does not exist; findings with no location are listed in the summary. A result for
@@ -4252,6 +4284,11 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   Open a pair for shared equity observations, full-run drawdowns, simulated fill coverage and
   the effect of commissions. **Inspect sources** in retained research reopens these findings on
   the recorded revision. See [measurement and compatibility](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
+  A pair with disputed closes also offers **Which days mattered?**
+  (`strategy-builder-decisive-days.tsx`, `/provider-sensitivity/days`): choose the source to start
+  from and test each disputed day, at most 30. The result shows in its own pair, goes out of date
+  with the comparison, and is not recorded. No source is called right. See
+  [which disputed days mattered](../../../docs/engineering/strategy-builder-research-evidence.md#which-disputed-days-mattered).
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
   backtest request the single run would send, so the window, cash, costs and cash events are

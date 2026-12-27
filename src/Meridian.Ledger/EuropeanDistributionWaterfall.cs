@@ -72,6 +72,9 @@ public sealed record EuropeanWaterfallInput
     /// <see cref="PriorGpCatchUp"/>, which can drift by a cent under a sub-100% catch-up rate.
     /// </summary>
     public decimal PriorCatchUpPool { get; }
+
+    /// <summary>Currency of every amount. Computed splits round to its minor unit; null means 2 decimals.</summary>
+    public string? Currency { get; init; }
 }
 
 /// <summary>One tier's split of a distribution between LP and GP.</summary>
@@ -138,18 +141,18 @@ public static class EuropeanDistributionWaterfall
         var lpCatchUp = 0m;
         if (input.CarryRate > 0m && input.CatchUpRate > input.CarryRate && remaining > 0m)
         {
-            var targetPoolTotal = RoundCurrency(
-                input.CarryRate * totalPreferredPaid / (input.CatchUpRate - input.CarryRate));
+            var targetPoolTotal = Round(
+                input.CarryRate * totalPreferredPaid / (input.CatchUpRate - input.CarryRate), input);
             // Prefer the exact prior pool when the caller threads it; otherwise estimate it from the
             // rounded prior GP catch-up, which can drift by a cent at sub-100% catch-up rates.
             var priorPool = input.PriorCatchUpPool > 0m
                 ? input.PriorCatchUpPool
-                : RoundCurrency(input.PriorGpCatchUp / input.CatchUpRate);
+                : Round(input.PriorGpCatchUp / input.CatchUpRate, input);
             var remainingPoolTarget = Math.Max(0m, targetPoolTotal - priorPool);
             var catchUpPool = Math.Min(remaining, remainingPoolTarget);
             if (catchUpPool > 0m)
             {
-                gpCatchUp = RoundCurrency(catchUpPool * input.CatchUpRate);
+                gpCatchUp = Math.Min(catchUpPool, Round(catchUpPool * input.CatchUpRate, input));
                 lpCatchUp = catchUpPool - gpCatchUp;
                 remaining -= catchUpPool;
                 tiers.Add(new EuropeanWaterfallTierAllocation("GpCatchUp", lpCatchUp, gpCatchUp));
@@ -161,7 +164,7 @@ public static class EuropeanDistributionWaterfall
         var gpCarry = 0m;
         if (remaining > 0m)
         {
-            gpCarry = RoundCurrency(remaining * input.CarryRate);
+            gpCarry = Math.Min(remaining, Round(remaining * input.CarryRate, input));
             lpCarry = remaining - gpCarry;
             remaining = 0m;
             tiers.Add(new EuropeanWaterfallTierAllocation("CarriedInterest", lpCarry, gpCarry));
@@ -169,6 +172,9 @@ public static class EuropeanDistributionWaterfall
 
         return new EuropeanWaterfallResult(returnOfCapital, preferredReturn, gpCatchUp, lpCatchUp, lpCarry, gpCarry, tiers);
     }
+
+    private static decimal Round(decimal amount, EuropeanWaterfallInput input)
+        => input.Currency is null ? RoundCurrency(amount) : RoundCurrency(amount, input.Currency);
 
     private static decimal TakeToLp(
         ref decimal remaining,

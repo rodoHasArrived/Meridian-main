@@ -18,6 +18,7 @@ using Meridian.Domain.Reconciliation;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.DataIntegration.Reconciliation;
 using Meridian.Contracts.Reconciliation;
+using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -215,6 +216,9 @@ public sealed class BrokerageConnectionEndpointsTests
     [Fact]
     public async Task UiServer_ResolvesReconciliationServices_FromCompositionRoot()
     {
+        using var ambient = new Meridian.Tests.Identity.EnvironmentVariableScope()
+            .Set("MERIDIAN_REPORTING_CONNECTION_STRING", "postgres://[invalid")
+            .Set(ReconciliationBreakQueueServiceCollectionExtensions.ConnectionStringSetting, "postgres://[invalid");
         using var governance = UiServerDevelopmentEnvironmentScope.Enable();
         var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "ui-server-reconciliation", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -226,6 +230,7 @@ public sealed class BrokerageConnectionEndpointsTests
             await using var server = new UiServer(configPath, port: 0);
             var app = GetServerApp(server);
 
+            app.Services.GetRequiredService<IReconciliationRunRepository>().Should().BeOfType<FileReconciliationRunRepository>();
             app.Services.GetRequiredService<ICanonicalStatementStore>().Should().NotBeNull();
             app.Services.GetRequiredService<IReconciliationCaseStore>().Should().NotBeNull();
             app.Services.GetRequiredService<IReconciliationBreakStore>().Should().NotBeNull();
@@ -488,33 +493,6 @@ public sealed class BrokerageConnectionEndpointsTests
         };
 
         return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
-    }
-
-    private sealed class UiServerDevelopmentEnvironmentScope : IDisposable
-    {
-        private readonly string? _originalUseInMemoryGovernance;
-        private readonly string? _originalAspNetCoreEnvironment;
-        private readonly string? _originalDotnetEnvironment;
-
-        private UiServerDevelopmentEnvironmentScope()
-        {
-            _originalUseInMemoryGovernance = Environment.GetEnvironmentVariable("MERIDIAN_USE_INMEMORY_GOVERNANCE");
-            _originalAspNetCoreEnvironment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
-            _originalDotnetEnvironment = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
-
-            Environment.SetEnvironmentVariable("MERIDIAN_USE_INMEMORY_GOVERNANCE", "true");
-            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", Environments.Development);
-            Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", Environments.Development);
-        }
-
-        public static UiServerDevelopmentEnvironmentScope Enable() => new();
-
-        public void Dispose()
-        {
-            Environment.SetEnvironmentVariable("MERIDIAN_USE_INMEMORY_GOVERNANCE", _originalUseInMemoryGovernance);
-            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", _originalAspNetCoreEnvironment);
-            Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", _originalDotnetEnvironment);
-        }
     }
 
     private static StringContent JsonContent(object payload) =>

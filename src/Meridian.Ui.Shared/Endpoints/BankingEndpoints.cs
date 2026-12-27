@@ -48,19 +48,22 @@ public static class BankingEndpoints
                 return Results.Problem("'entityId' query parameter is required.", statusCode: StatusCodes.Status400BadRequest);
             }
 
-            if (request.LedgerBookId is { } ledgerBookId)
+            // The tenant and company bound to the intent are the server's, never the request's.
+            var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            // The book binding decides which shadow-mode status governs approval, so it is accepted
+            // only for a book the authenticated tenant and company own.
+            if (request.LedgerBookId is { } ledgerBookId
+                && !await OwnsLedgerBookAsync(ledgerBookId, tenant, context).ConfigureAwait(false))
             {
-                // The book binding decides which shadow-mode status governs approval, so it is
-                // accepted only for a book the authenticated tenant and company own; the tenant and
-                // company bound to the intent are the server's, never the request's.
-                var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-                if (!await OwnsLedgerBookAsync(ledgerBookId, tenant, context).ConfigureAwait(false))
-                {
-                    return Results.Problem(
-                        "The requested ledger book is not accessible to the current tenant and company.",
-                        statusCode: StatusCodes.Status403Forbidden);
-                }
+                return Results.Problem(
+                    "The requested ledger book is not accessible to the current tenant and company.",
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
 
+            // Every payment records its owner when the session has one, so other companies cannot
+            // reach it. A session without a tenant and company leaves the owner unrecorded.
+            if (request.LedgerBookId is not null || PaymentCompanyScope.IsResolved(tenant.TenantId, tenant.CompanyId))
+            {
                 request = request with { BoundTenantId = tenant.TenantId, BoundCompanyId = tenant.CompanyId };
             }
 
@@ -84,6 +87,7 @@ public static class BankingEndpoints
         .RequirePermission(UserPermission.ManageDirectLending)
         .Produces<PendingPaymentDto>(StatusCodes.Status201Created)
         .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status403Forbidden);
 
         group.MapGet("/payments/pending", async (HttpContext context) =>
@@ -99,7 +103,8 @@ public static class BankingEndpoints
                 return entityError!;
             }
 
-            var results = await service.GetPendingPaymentsAsync(entityId, context.RequestAborted).ConfigureAwait(false);
+            var retained = await service.GetPendingPaymentsAsync(entityId, context.RequestAborted).ConfigureAwait(false);
+            IReadOnlyList<PendingPaymentDto> results = retained.Where(payment => IsVisibleToCaller(payment, context)).ToArray();
             // Each pending intent carries this caller's separation result, from the rule approval
             // enforces, so the browser can say why Approve is unavailable before the operator acts.
             if (TryGetCurrentUsername(context, out var caller))
@@ -130,7 +135,7 @@ public static class BankingEndpoints
             var payment = await service.GetPaymentAsync(
                 pendingPaymentId,
                 context.RequestAborted).ConfigureAwait(false);
-            if (payment is null || payment.EntityId != entityId)
+            if (payment is null || payment.EntityId != entityId || !IsVisibleToCaller(payment, context))
                 return Results.NotFound();
 
             if (!TryDeserialize<RemediatePaymentCurrencyRequest>(body, jsonOptions, out var request, out var parseError))
@@ -192,7 +197,7 @@ public static class BankingEndpoints
             }
 
             var payment = await service.GetPaymentAsync(pendingPaymentId, context.RequestAborted).ConfigureAwait(false);
-            if (payment is null || payment.EntityId != entityId)
+            if (payment is null || payment.EntityId != entityId || !IsVisibleToCaller(payment, context))
             {
                 return Results.NotFound();
             }
@@ -245,7 +250,7 @@ public static class BankingEndpoints
             }
 
             var payment = await service.GetPaymentAsync(pendingPaymentId, context.RequestAborted).ConfigureAwait(false);
-            if (payment is null || payment.EntityId != entityId)
+            if (payment is null || payment.EntityId != entityId || !IsVisibleToCaller(payment, context))
             {
                 return Results.NotFound();
             }
@@ -302,7 +307,7 @@ public static class BankingEndpoints
             }
 
             var payment = await service.GetPaymentAsync(pendingPaymentId, context.RequestAborted).ConfigureAwait(false);
-            if (payment is null || payment.EntityId != entityId)
+            if (payment is null || payment.EntityId != entityId || !IsVisibleToCaller(payment, context))
             {
                 return Results.NotFound();
             }
@@ -406,6 +411,16 @@ public static class BankingEndpoints
         .Produces(StatusCodes.Status400BadRequest);
     }
 
+
+    /// <summary>
+    /// False for a payment that records another tenant or company, or when the caller has neither.
+    /// Routes answer that as 404, the same as for a payment that does not exist.
+    /// </summary>
+    private static bool IsVisibleToCaller(PendingPaymentDto payment, HttpContext context)
+    {
+        var caller = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        return PaymentCompanyScope.IsVisibleTo(payment, caller.TenantId, caller.CompanyId);
+    }
 
     private static bool TryGetRequiredEntityId(HttpContext context, out Guid entityId, out IResult? error)
     {

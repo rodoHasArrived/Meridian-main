@@ -14,6 +14,12 @@ namespace Meridian.Storage.Ledger;
 /// </summary>
 public interface ILedgerJournalStore
 {
+    /// <summary>
+    /// True when the store itself stamps <see cref="LedgerJournalEntryRecord.CreatedAt"/> as each journal
+    /// is recorded and never changes it. Reads that ask what was recorded by a past day require this.
+    /// </summary>
+    bool StampsRecordingTime => false;
+
     Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default);
 
     // SEC-005 slice 4c-ii: fund-scoped reads are scoped to the caller's tenant via the stamped
@@ -371,6 +377,12 @@ public sealed record LedgerJournalEntryQuery(
     Guid? SourceJournalEntryId = null)
 {
     public string? JournalEntryIdPrefix { get; init; }
+
+    /// <summary>Journals with a line on one of these financial accounts. With an account name, the same line must match both.</summary>
+    public IReadOnlyCollection<string>? FinancialAccountIds { get; init; }
+
+    /// <summary>Journals posted under one of these rules.</summary>
+    public IReadOnlyCollection<string>? RuleIds { get; init; }
 }
 
 public sealed record LedgerJournalEntryRecord(

@@ -7,7 +7,7 @@ import { TimeText } from "@/components/ui/time-text";
 import { usePolledRead } from "@/hooks/use-polled-read";
 import { getRecoveryStatus } from "@/lib/api/operations-visibility.api";
 import { formatNumber, pluralizeCount } from "@/lib/format";
-import type { RecoveryObjective } from "@/types/operations-visibility";
+import type { RecoveryObjective, RecoveryRestoreCheck } from "@/types/operations-visibility";
 
 const POLL_INTERVAL_MS = 300_000;
 const minutes = (seconds: number) => `${formatNumber(seconds / 60, { maximumFractionDigits: 1 })} min`;
@@ -15,6 +15,18 @@ const minutes = (seconds: number) => `${formatNumber(seconds / 60, { maximumFrac
 function objectiveText(objective: RecoveryObjective): string {
   if (objective.state === "Unproven" || objective.measuredSeconds === null || objective.limitSeconds === null) return "Unproven";
   return `${objective.state === "Proven" ? "Met" : "Not met"}: ${minutes(objective.measuredSeconds)}, limit ${minutes(objective.limitSeconds)}`;
+}
+
+function RestoreCheckResult({ check }: { check: RecoveryRestoreCheck | null | undefined }) {
+  if (!check) return <>Never reported</>;
+  if (!check.readable) return <>Could not be read</>;
+  return (
+    <>
+      {check.passed ? "Passed" : "Failed"}, <TimeText value={check.completedAtUtc} fallback="time not recorded" />
+      {check.passed ? null : <>. {check.lastPassedAtUtc ? <>Last passed <TimeText value={check.lastPassedAtUtc} /></> : "It has never passed"}</>}
+      {check.overdue ? ". A newer result is overdue" : null}
+    </>
+  );
 }
 
 export function RecoveryStatusPanel() {
@@ -35,6 +47,7 @@ export function RecoveryStatusPanel() {
                 ? <TimeText value={data.lastBackup.completedAtUtc} fallback="Time not recorded" /> : "Never recorded"}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Last restore drill</dt><dd>{data.lastDrill
                 ? <>{data.lastDrill.passed ? "Passed" : "Failed"}, <TimeText value={data.lastDrill.completedAtUtc ?? data.lastDrill.startedAtUtc} /></> : "Never recorded"}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Nightly restore check</dt><dd><RestoreCheckResult check={data.restoreCheck} /></dd></div>
               <div><dt className="text-xs text-muted-foreground">Recent data that could be lost (RPO)</dt><dd>{objectiveText(data.recoveryPoint)}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Time to recover (RTO)</dt><dd>{objectiveText(data.recoveryTime)}</dd></div>
             </dl>

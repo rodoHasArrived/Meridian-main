@@ -1,6 +1,7 @@
 // Strategy Builder endpoints: vocabulary, validation, saved definitions and research backtests
 // for strategies described as data. Re-exported through @/lib/api.
 import type {
+  StrategyBuilderBarVersions,
   StrategyBuilderBacktestRequest,
   StrategyBuilderBacktestResponse,
   StrategyBuilderCatalog,
@@ -36,6 +37,8 @@ import type {
   StrategyBuilderPeriodResponse,
   StrategyBuilderPlaceboRequest,
   StrategyBuilderPlaceboResponse,
+  StrategyBuilderDecisiveDaysRequest,
+  StrategyBuilderDecisiveDaysResponse,
   StrategyBuilderProviderSensitivityRequest,
   StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderPublication,
@@ -72,6 +75,7 @@ import {
   strategyBuilderPopulationEndpoint,
   strategyBuilderEvidenceEndpoint,
   strategyBuilderResearchEndpoint,
+  strategyBuilderBarVersionsEndpoint,
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint,
@@ -202,6 +206,14 @@ export function runStrategyBuilderProviderSensitivity(
   return postRun<StrategyBuilderProviderSensitivityResponse>(UI_API_ROUTES.WorkstationStrategyBuilderProviderSensitivity, request, options);
 }
 
+/** Reruns one source's backtest once per disputed day, reading that day from another source. */
+export function runStrategyBuilderDecisiveDays(
+  request: StrategyBuilderDecisiveDaysRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderDecisiveDaysResponse> {
+  return postRun<StrategyBuilderDecisiveDaysResponse>(STRATEGY_BUILDER_API_ENDPOINTS.decisiveDays, request, options);
+}
+
 export function runStrategyBuilderCostSensitivity(
   request: StrategyBuilderCostSensitivityRequest,
   options: ApiRequestOptions = {}
@@ -249,6 +261,13 @@ export async function runStrategyBuilderPairStatistics(
 /** Symbols with stored daily bars between two days (yyyy-MM-dd), in order. */
 export function getStrategyBuilderScanSymbols(from: string, to: string, options: ApiRequestOptions = {}) {
   return getJson<string[]>(strategyBuilderScanSymbolsEndpoint(from, to), options);
+}
+
+/** Sessions a source reported again with different values, and the version a run would read. */
+export function getStrategyBuilderBarVersions(
+  symbols: readonly string[], from: string, to: string, receivedThrough?: string, options: ApiRequestOptions = {}
+) {
+  return getJson<StrategyBuilderBarVersions>(strategyBuilderBarVersionsEndpoint(symbols, from, to, receivedThrough), options);
 }
 
 export function getStrategyBuilderSavedScans(options: ApiRequestOptions = {}) {

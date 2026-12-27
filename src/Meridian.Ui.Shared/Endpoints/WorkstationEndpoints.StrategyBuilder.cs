@@ -204,6 +204,13 @@ public static partial class WorkstationEndpoints
             response => response.Runs is not null);
 
         MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderDecisiveDays, "RunStrategyBuilderDecisiveDays",
+            StrategyBuilderJsonContext.Default.StrategyBuilderDecisiveDaysRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderDecisiveDaysResponse,
+            (StrategyBuilderResearchService service, StrategyBuilderDecisiveDaysRequest request, CancellationToken ct) => service.DecisiveDaysAsync(request, ct),
+            response => response.Days is not null);
+
+        MapStrategyBuilderStudy(
             group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderPeriods, "RunStrategyBuilderPeriods",
             StrategyBuilderJsonContext.Default.StrategyBuilderPeriodRequest,
             StrategyBuilderJsonContext.Default.StrategyBuilderPeriodResponse,
@@ -255,6 +262,23 @@ public static partial class WorkstationEndpoints
         })
         .WithName("GetStrategyBuilderScanSymbols").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .Produces<IReadOnlyList<string>>(200)
+        .Produces(400)
+        .Produces(501);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderBarVersions), async (
+            string symbols, DateOnly from, DateOnly to, DateTimeOffset? receivedThrough, HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyBuilderBarVersionService>() is not { } service)
+                return StrategyBuilderUnavailable(jsonOptions);
+            var names = symbols.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (StrategyBuilderBarVersionService.Problem(names, from, to) is { } problem)
+                return StrategyBuilderProblem(StatusCodes.Status400BadRequest, problem);
+            return Results.Json(
+                await service.ListAsync(names, from, to, receivedThrough, context.RequestAborted).ConfigureAwait(false),
+                StrategyBuilderJsonContext.Default.StrategyBuilderBarVersionsResponse);
+        })
+        .WithName("GetStrategyBuilderBarVersions").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<StrategyBuilderBarVersionsResponse>(200)
         .Produces(400)
         .Produces(501);
 

@@ -25,6 +25,21 @@ public sealed class DepreciationScheduleCalculatorTests
         long? totalUnits = null)
         => new(AssetId, "Test Asset", "USD", cost, salvage, InService, months, method, factor, totalUnits);
 
+    [Theory]
+    [InlineData(DepreciationMethod.StraightLine)]
+    [InlineData(DepreciationMethod.DecliningBalance)]
+    [InlineData(DepreciationMethod.UnitsOfProduction)]
+    public void EveryMethod_ChargesTheRequestedPrecision_AndEndsAtSalvage(DepreciationMethod method)
+    {
+        var asset = Asset(100_000m, 1_000m, 7, method) with { TotalUnits = 700 };
+        long[]? units = method == DepreciationMethod.UnitsOfProduction ? [100, 100, 100, 100, 100, 100, 100] : null;
+
+        var schedule = _calculator.BuildSchedule(asset, units, chargeDecimals: 0);
+
+        schedule.Should().OnlyContain(period => period.DepreciationAmount == decimal.Truncate(period.DepreciationAmount));
+        schedule.Sum(static period => period.DepreciationAmount).Should().Be(99_000m);
+    }
+
     [Fact]
     public void StraightLine_FullLife_SumsToCostMinusSalvageAndEndsAtSalvage()
     {

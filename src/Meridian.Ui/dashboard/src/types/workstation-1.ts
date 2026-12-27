@@ -1388,7 +1388,9 @@ export type OperatorWorkItemKind =
   | "RunEvidenceGap"
   | "DiscoveryMembershipChange"
   | "StrategyRunReview"
-  | "RiskEscalationApproval";
+  | "RiskEscalationApproval"
+  | "PaymentApproval"
+  | "BackupRecovery";
 
 export type OperatorWorkItemTone = "Info" | "Success" | "Warning" | "Critical";
 export type TradingAcceptanceGateStatus = "Ready" | "ReviewRequired" | "Blocked" | "Unknown";
@@ -1817,6 +1819,16 @@ export interface OperationsApproverSeparation {
 }
 
 export interface OperationsContinuityWorkflow extends OperationsContinuityWorkflowSummary {
+  closeSubject?: {
+    scope: { fundProfileId: string; ledgerBookId: string; fundAccountId: string; entityId: string; periodId: string };
+    accountName: string;
+    bookName: string;
+    periodLabel: string;
+    canonicalPeriodId?: string;
+    asOfDate: string;
+    ledgerStatus: "Open" | "SoftClosed" | "HardClosed";
+    certification: string | null;
+  } | null;
   /** Eligibility of the current session to decide the pending approval, from the detail read; null when none is pending. */
   approverSeparation?: OperationsApproverSeparation | null;
   brokerIntakeState: OperationsBrokerIntakeState;

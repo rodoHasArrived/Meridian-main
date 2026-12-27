@@ -213,6 +213,7 @@ and typed (`StrategyBuilderJsonContext`), so the desktop work is presentation on
 | `GET /api/workstation/strategy/builder/definitions/{definitionId}/research` (`StrategyBuilderResearchFile`: thesis, evidence list and the readiness review computed by `StrategyBuilderEvidenceService.Review`) | `strategy-builder-evidence.tsx` (`StrategyBuilderEvidencePanel`) below the studies | Not ported. Show the server's requirement lines, statuses and details as given; do not recompute them or derive a score. |
 | `PUT …/research/thesis`, `POST …/research/evidence`, `POST …/research/evidence/{evidenceId}/reproduce` | Thesis form, record buttons and "Run again" in the same panel | Not ported. Send `expectedRevision` and never a definition; surface the 409 message and reload. |
 | `GET`/`POST …/research/evidence/{evidenceId}/strategy-run` (`StrategyBuilderPublication`) | "Strategy history" on a recorded backtest (`strategy-builder-history.tsx`) | Not ported. The run it adds appears in the desktop run browser like any other. Show the server's facts, refusal and promotion note as given. |
+| `POST …/builder/provider-sensitivity/days` (`StrategyBuilderDecisiveDaysResponse`): which disputed days changed the result (2026-12-25) | "Which days mattered?" in the source comparison (`strategy-builder-decisive-days.tsx`) | Not ported; the desktop has no source comparison. Show a null effect as unknown, and never call a source right. |
 
 ## Market-data lifecycle delta — 2026-12-14
 
@@ -471,8 +472,15 @@ routes. Browser adoption is sequenced under this plan and will consume the same 
 Aggregate portfolio hosts the loss study over the shared `POST /api/portfolio/loss-study` route.
 Wording, input parsing and formatting live in `HoldingsLossStudyPresentation` (Meridian.Ui.Services),
 which mirrors the browser's `portfolio-loss-study.form.ts`. Not on desktop: opening a study from an
-order ticket and keeping its inputs. The period replay (`POST /api/portfolio/period-replay`, with its kept `records`) and the
-scenario (`POST /api/portfolio/scenario`, with its kept `records` and `choices`) are browser only so far. The risk limit board (`GET /api/risk/headroom`) has no desktop
+order ticket and keeping its inputs.
+
+The scenario (`POST /api/portfolio/scenario`) and the period replay (`POST /api/portfolio/period-replay`), each
+with its kept `records`, are tabs beside it. `HoldingsStudyClient` and the presentations in
+`Meridian.Ui.Services/Services/HoldingsStudies` own the routes, input parsing and wording, and mirror
+`portfolio-scenario.form.ts`, `portfolio-period-replay.form.ts` and `portfolio-kept-studies.tsx`.
+`HoldingsStudyViewModel` and `KeptHoldingsStudiesViewModel` hold screen state only. Still browser only: comparing
+sets of trades (`choices`), opening a scenario from an order ticket or a replay, replaying a bad day from the loss
+study, and the bar charts and heatmap, whose figures are tables on the desktop. The risk limit board (`GET /api/risk/headroom`) has no desktop
 page yet. Exercise notices (`/api/security-master/{id}/exercise-notices`) are recorded and decided in the
 browser only; the desktop inbox shows an undecided notice and opens Security Master.
 
