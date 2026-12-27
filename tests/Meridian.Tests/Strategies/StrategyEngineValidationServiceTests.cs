@@ -1,13 +1,20 @@
 using FluentAssertions;
 using Meridian.Contracts.StrategyEngine;
 using Meridian.Strategies.Services;
+using Meridian.Tests.Extensibility;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Meridian.Tests.Strategies;
 
-public sealed class StrategyEngineValidationServiceTests
+public sealed class StrategyEngineValidationServiceTests : StrategyDefinitionContractTests
 {
+    protected override void Register(IServiceCollection services) =>
+        services.AddSingleton<IStrategyEngineDefinitionProvider, CoveredCallStrategyDefinitionProvider>();
+
+    protected override StrategyEngineRunRequest ValidRequest() => CreateCoveredCallRequest();
+    protected override IReadOnlyList<StrategyEngineDataAvailability> CompleteInputs() => CreateCoveredCallAvailability();
+
     [Theory]
     [Trait("Category", "ModularityBaseline")]
     [InlineData("1", true, "27bb3c260995e51b8f6f8778543c79d71b96c603a4f32ca636a1ff1c0f8d9ea1")]

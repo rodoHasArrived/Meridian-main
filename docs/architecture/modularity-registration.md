@@ -63,6 +63,10 @@ hosted workers. The instrument project remains independent of host composition.
 
 ### Reproduce the comparison
 
+The table records the Phase 1 comparison. See the
+[host capability measurements](modularity-capabilities.md#registration-changes)
+for the additional registrations through Phase 5.
+
 Run the following after building the test project. The fixture creates local temporary
 data, inspects service descriptors twice and starts no worker. Each snapshot is the
 UTF-8 sequence of service type, tab, lifetime and LF for every descriptor in order.

@@ -211,6 +211,9 @@ internal static class SecurityMasterServiceRegistration
         }
     }
 
+    internal static bool HasCorporateActionFetcher(IServiceProviderIsService services) =>
+        services.IsService(typeof(IPolygonCorporateActionFetcher)) && services.IsService(typeof(IHttpClientFactory));
+
     private static void AddWorkers(IServiceCollection services, CompositionOptions options, SecurityMasterOptions securityMasterOptions)
     {
         services.AddHostedService<SecurityMasterProjectionWarmupService>();
