@@ -115,12 +115,8 @@ public sealed partial class BacktestEngine(
 
         if (backtestPreflightService is not null)
         {
-            var preflight = new BacktestPreflightRequestDto(request.From, request.To, request.DataRoot,
-                request.Symbols, request.DefaultExecutionModel.ToString());
-            var preflightReport = backtestPreflightService is BacktestPreflightService hosted &&
-                                  studyInputs is not null && request.ResearchWorkingSetId is null
-                ? await hosted.RunStudyAsync(preflight, studyInputs, ct).ConfigureAwait(false)
-                : await backtestPreflightService.RunAsync(preflight, ct).ConfigureAwait(false);
+            var preflightReport = await BacktestPreflightService
+                .RunHostedAsync(backtestPreflightService, request, studyInputs, ct).ConfigureAwait(false);
 
             progress?.Report(new BacktestProgressEvent(
                 ProgressFraction: 0d,

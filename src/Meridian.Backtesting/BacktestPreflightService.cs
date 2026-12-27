@@ -1,5 +1,5 @@
-using Meridian.Backtesting.Engine;
 using System.Diagnostics;
+using Meridian.Backtesting.Engine;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
@@ -37,6 +37,16 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
 
     public Task<BacktestPreflightReportV2Dto> RunAsync(BacktestPreflightRequestDto request, CancellationToken ct = default)
         => RunStudyAsync(request, null, ct);
+
+    internal static Task<BacktestPreflightReportV2Dto> RunHostedAsync(
+        IBacktestPreflightService service, BacktestRequest request, StudyReplayInputs? inputs, CancellationToken ct)
+    {
+        var preflight = new BacktestPreflightRequestDto(request.From, request.To, request.DataRoot,
+            request.Symbols, request.DefaultExecutionModel.ToString());
+        return service is BacktestPreflightService hosted && inputs is not null && request.ResearchWorkingSetId is null
+            ? hosted.RunStudyAsync(preflight, inputs, ct)
+            : service.RunAsync(preflight, ct);
+    }
 
     internal async Task<BacktestPreflightReportV2Dto> RunStudyAsync(
         BacktestPreflightRequestDto request, StudyReplayInputs? inputs, CancellationToken ct)
