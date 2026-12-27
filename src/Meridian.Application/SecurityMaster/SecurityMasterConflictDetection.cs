@@ -18,7 +18,7 @@ internal static partial class SecurityMasterConflictDetection
     // A closed pair is evidence about the shared identifier. An absent projection is not
     // evidence of retirement, and after one claim ends two other owners can still overlap.
     internal static async Task RequireIdentityRepairAsync(Meridian.Storage.SecurityMaster.ISecurityMasterStore store,
-        SecurityMasterConflict conflict, CancellationToken ct)
+        SecurityMasterConflict conflict, Func<Guid, bool> wasDecided, CancellationToken ct)
     {
         if (conflict.ConflictKind != IdentifierAmbiguityKind)
             return;
@@ -33,7 +33,7 @@ internal static partial class SecurityMasterConflictDetection
             var key = new IdentifierKey(id.Kind, SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(id),
                 SecurityIdentifierNormalizer.GetIdentityScope(id));
             var pairId = DeterministicConflictId(id.Kind.ToString(), CanonicalConflictIdentity(key), a.SecurityId, b.SecurityId);
-            if (pairId != conflict.ConflictId && FollowUp(conflict with { ConflictId = pairId }).ConflictId != conflict.ConflictId)
+            if (CurrentOccurrence(conflict with { ConflictId = pairId }, wasDecided).ConflictId != conflict.ConflictId)
                 continue;
 
             var others = await store.FindIdentifierCandidatesAsync([id], [a.SecurityId, b.SecurityId], ct).ConfigureAwait(false);
@@ -56,13 +56,28 @@ internal static partial class SecurityMasterConflictDetection
     }
 
     internal static async Task<SecurityMasterConflict?> ReadCurrentClaimAsync(
-        Meridian.Storage.SecurityMaster.ISecurityMasterStore store, SecurityMasterConflict conflict, CancellationToken ct)
+        Meridian.Storage.SecurityMaster.ISecurityMasterStore store, SecurityMasterConflict conflict, Func<Guid, bool> wasDecided, CancellationToken ct)
     {
         if (conflict.ConflictKind != IdentifierAmbiguityKind)
             return null;
         var (a, b) = await ReadClaimantsAsync(store, conflict, ct).ConfigureAwait(false);
         return a is null || b is null ? null : DetectAll([a, b], DateTimeOffset.UtcNow)
-            .FirstOrDefault(candidate => candidate.ConflictId == conflict.ConflictId || FollowUp(candidate).ConflictId == conflict.ConflictId);
+            .FirstOrDefault(candidate => CurrentOccurrence(candidate, wasDecided).ConflictId == conflict.ConflictId);
+    }
+
+    // Each operator decision belongs to one occurrence. The same pair can return
+    // after more than one correction. Follow only retained decisions, never automatic
+    // supersessions, so repeated reads of the current case keep the same ID.
+    internal static SecurityMasterConflict CurrentOccurrence(SecurityMasterConflict candidate, Func<Guid, bool> wasDecided)
+    {
+        HashSet<Guid>? visited = null;
+        while (wasDecided(candidate.ConflictId))
+        {
+            if (!(visited ??= []).Add(candidate.ConflictId))
+                throw new InvalidOperationException("Identifier decision history contains a cycle.");
+            candidate = FollowUp(candidate);
+        }
+        return candidate;
     }
 
     // Older releases could adjudicate an ambiguity without changing either claim. Preserve

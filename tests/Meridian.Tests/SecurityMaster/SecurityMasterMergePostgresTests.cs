@@ -111,12 +111,12 @@ public sealed class SecurityMasterMergePostgresTests : IClassFixture<SecurityMas
         var conflict = (await conflicts.GetOpenConflictsAsync(default)).Single(row =>
             row.ConflictKind == "IdentifierAmbiguity" && (row.SecurityId == duplicate || row.SecurityId == survivor));
 
-        var handler = new ApprovedSecurityLifecycleHandler(revisions, service, store, redirects);
+        var handler = new ApprovedSecurityLifecycleHandler(revisions, service, store, redirects, conflicts: conflicts);
         var proposal = new SecurityLifecycleProposal(duplicate, 2, "EndIdentifier", "retire copied listing",
             IdentifierKind: identifier.Kind, IdentifierValue: shared, Actor: "maker",
             ConflictId: conflict.ConflictId, OtherSecurityId: survivor, OtherVersion: 1);
         conflict.ContestedIdentifier.Should().Be(shared);
-        var wrong = () => (proposal with { IdentifierValue = "UNRELATED" }).ValidateAsync(store, DateTimeOffset.UtcNow, default);
+        var wrong = () => (proposal with { IdentifierValue = "UNRELATED" }).ValidateAsync(store, DateTimeOffset.UtcNow, default, conflicts);
         await wrong.Should().ThrowAsync<ArgumentException>().WithMessage("*conflict*");
         var revisionId = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;

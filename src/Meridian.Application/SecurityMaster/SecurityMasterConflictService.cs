@@ -109,9 +109,11 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
 
     private readonly Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? _assetProfileCatalog;
 
+    private bool WasDecided(Guid id) =>
+        _conflicts.TryGetValue(id, out var existing) && existing.Status is "Resolved" or "Dismissed";
+
     private SecurityMasterConflict KeepDecisionHistory(SecurityMasterConflict candidate) =>
-        _conflicts.TryGetValue(candidate.ConflictId, out var existing) && existing.Status is "Resolved" or "Dismissed"
-            ? SecurityMasterConflictDetection.FollowUp(candidate) : candidate;
+        SecurityMasterConflictDetection.CurrentOccurrence(candidate, WasDecided);
 
     public async Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct)
     {
@@ -205,7 +207,7 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
         if (!string.Equals(existing.Status, "Open", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        await SecurityMasterConflictDetection.RequireIdentityRepairAsync(_store, existing, ct).ConfigureAwait(false);
+        await SecurityMasterConflictDetection.RequireIdentityRepairAsync(_store, existing, WasDecided, ct).ConfigureAwait(false);
         var newStatus = request.Resolution.Equals("Dismiss", StringComparison.OrdinalIgnoreCase)
             ? "Dismissed"
             : "Resolved";

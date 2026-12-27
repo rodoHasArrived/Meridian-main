@@ -93,7 +93,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         if (SecurityLifecycleProposal.IsPath(revision.FieldPath))
         {
             await SecurityLifecycleProposal.Read(revision).ValidateAsync(
-                _projectionStore ?? throw new InvalidOperationException("Security Master unavailable."), DateTimeOffset.UtcNow, ct)
+                _projectionStore ?? throw new InvalidOperationException("Security Master unavailable."), DateTimeOffset.UtcNow, ct, _conflictService)
                 .ConfigureAwait(false);
             return;
         }

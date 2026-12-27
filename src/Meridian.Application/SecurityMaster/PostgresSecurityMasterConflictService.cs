@@ -170,8 +170,9 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             row = await reader.ReadAsync(ct).ConfigureAwait(false) ? MapConflict(reader) : null;
         if (row is not { Status: "Open", ConflictKind: SecurityMasterConflictKinds.IdentifierAmbiguity })
             return row;
+        var decisions = await ReadIdentifierDecisionsAsync(connection, null, [row], ct).ConfigureAwait(false);
         await connection.CloseAsync().ConfigureAwait(false);
-        var claim = await SecurityMasterConflictDetection.ReadCurrentClaimAsync(_store, row, ct).ConfigureAwait(false);
+        var claim = await SecurityMasterConflictDetection.ReadCurrentClaimAsync(_store, row, decisions.Contains, ct).ConfigureAwait(false);
         return row with { ContestedIdentifier = claim?.ContestedIdentifier, ContestedProvider = claim?.ContestedProvider };
     }
 
@@ -217,7 +218,11 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             return null;
         }
 
-        await SecurityMasterConflictDetection.RequireIdentityRepairAsync(_store, openConflict, ct).ConfigureAwait(false);
+        if (openConflict.ConflictKind == SecurityMasterConflictKinds.IdentifierAmbiguity)
+        {
+            var decisions = await ReadIdentifierDecisionsAsync(connection, transaction, [openConflict], ct).ConfigureAwait(false);
+            await SecurityMasterConflictDetection.RequireIdentityRepairAsync(_store, openConflict, decisions.Contains, ct).ConfigureAwait(false);
+        }
         var fieldConflict = IsFieldLevelConflict(openConflict.ConflictKind);
         long? persistedVersion = null;
         var resolvingField = newStatus == "Resolved" && fieldConflict;
@@ -941,10 +946,17 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         // hashed whichever raw spelling it encountered first. Enumerate both spellings so upgrade
         // reconciliation is independent of projection load order; punctuation variants did not
         // conflict in that detector and therefore have no legacy row to migrate.
+        // A pair can share multiple values of this kind. A decision for one must
+        // never be moved onto the next one in the same scan.
+        bool IsContestedClaim(SecurityIdentifierDto identifier) =>
+            identifier.Kind == kind
+            && SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(identifier) == conflict.ContestedIdentifier
+            && SecurityIdentifierNormalizer.GetIdentityScope(identifier) == (conflict.ContestedProvider ?? string.Empty);
+
         var legacyIds = new HashSet<Guid>();
-        foreach (var left in first.Identifiers.Where(identifier => identifier.Kind == kind))
+        foreach (var left in first.Identifiers.Where(IsContestedClaim))
         {
-            foreach (var right in second.Identifiers.Where(identifier => identifier.Kind == kind))
+            foreach (var right in second.Identifiers.Where(IsContestedClaim))
             {
                 if (!string.Equals(left.Value, right.Value, StringComparison.OrdinalIgnoreCase))
                 {
@@ -999,7 +1011,12 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             }
         }
 
-        var legacyRows = rows.Where(row => row.ConflictId != detected.ConflictId).ToArray();
+        // A raw identifier from an older writer did not encode the provider scope.
+        // Require the retained sources to agree with the new scoped claim.
+        var legacyRows = rows.Where(row => row.ConflictId != detected.ConflictId
+            && (detected.ContestedProvider is null
+                || (SecurityIdentifierNormalizer.NormalizeProvider(row.ProviderA) == detected.ContestedProvider
+                    && SecurityIdentifierNormalizer.NormalizeProvider(row.ProviderB) == detected.ContestedProvider))).ToArray();
         if (legacyRows.Length == 0)
         {
             return;
@@ -1161,20 +1178,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         // Reconciliation may have just migrated an older, closed decision to the canonical id.
         // A genuine overlap still needs repair. Read all such decisions once under the scan lock,
         // and include their follow-up ids in the same transaction's supersession sweep.
-        var decided = new HashSet<Guid>();
-        await using (var query = connection.CreateCommand())
-        {
-            query.Transaction = transaction;
-            query.CommandText = $"""
-                select conflict_id from {Qualified(ConflictsTable)}
-                where conflict_id = any(@ids) and status in ('Resolved', 'Dismissed') and conflict_kind = @kind;
-                """;
-            query.Parameters.AddWithValue("ids", detected.Select(static row => row.ConflictId).ToArray());
-            query.Parameters.AddWithValue("kind", SecurityMasterConflictKinds.IdentifierAmbiguity);
-            await using var reader = await query.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-                decided.Add(reader.GetGuid(0));
-        }
+        var decided = await ReadIdentifierDecisionsAsync(connection, transaction, detected, ct).ConfigureAwait(false);
         if (decided.Count == 0)
             return (detected, opened);
 
@@ -1183,7 +1187,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         {
             if (!decided.Contains(active[index].ConflictId))
                 continue;
-            active[index] = SecurityMasterConflictDetection.FollowUp(active[index]);
+            active[index] = SecurityMasterConflictDetection.CurrentOccurrence(active[index], decided.Contains);
             pending.Add(active[index]);
             if (pending.Count == ConflictWriteBatchSize)
                 await FlushAsync().ConfigureAwait(false);
@@ -1201,6 +1205,36 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             opened.UnionWith(await UpsertDetectedIdentifierConflictsAsync(connection, transaction, pending, ct).ConfigureAwait(false));
             pending.Clear();
         }
+    }
+
+    // A targeted scan puts the ingested security first, while a full scan orders the
+    // same pair by ID. A prior decision may be anchored on either owner.
+    private async Task<HashSet<Guid>> ReadIdentifierDecisionsAsync(
+        NpgsqlConnection connection, NpgsqlTransaction? transaction, IReadOnlyList<SecurityMasterConflict> candidates, CancellationToken ct)
+    {
+        var decisions = new HashSet<Guid>();
+        var owners = new HashSet<Guid>();
+        foreach (var candidate in candidates)
+        {
+            if (Guid.TryParse(candidate.ValueA, out var left))
+                owners.Add(left);
+            if (Guid.TryParse(candidate.ValueB, out var right))
+                owners.Add(right);
+        }
+        if (owners.Count == 0)
+            return decisions;
+        await using var query = connection.CreateCommand();
+        query.Transaction = transaction;
+        query.CommandText = $"""
+            select conflict_id from {Qualified(ConflictsTable)}
+            where security_id = any(@ids) and status in ('Resolved', 'Dismissed') and conflict_kind = @kind;
+            """;
+        query.Parameters.AddWithValue("ids", owners.ToArray());
+        query.Parameters.AddWithValue("kind", SecurityMasterConflictKinds.IdentifierAmbiguity);
+        await using var reader = await query.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            decisions.Add(reader.GetGuid(0));
+        return decisions;
     }
 
     private async Task<HashSet<Guid>> FindRetainedConflictIdsAsync(

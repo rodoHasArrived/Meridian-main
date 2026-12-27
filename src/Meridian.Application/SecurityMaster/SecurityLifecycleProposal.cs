@@ -40,7 +40,8 @@ public sealed record SecurityLifecycleProposal(
         return proposal;
     }
 
-    internal async Task<SecurityIdentifierDto?> ValidateAsync(ISecurityMasterStore store, DateTimeOffset now, CancellationToken ct)
+    internal async Task<SecurityIdentifierDto?> ValidateAsync(ISecurityMasterStore store, DateTimeOffset now, CancellationToken ct,
+        ISecurityMasterConflictService? conflicts = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(Actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(Reason);
@@ -62,8 +63,19 @@ public sealed record SecurityLifecycleProposal(
             var other = await store.GetProjectionAsync(otherId, ct).ConfigureAwait(false);
             if (other is null || OtherVersion != other.Version)
                 throw new ArgumentException("The other claimant changed. Refresh the queue.");
-            var match = SecurityMasterConflictDetection.DetectAll([current, other], now)
-                .SingleOrDefault(row => row.ConflictId == ConflictId || SecurityMasterConflictDetection.FollowUp(row).ConflictId == ConflictId);
+            // An open case can be the third or later occurrence of this same pair.
+            // Compare its server-derived claim with the two freshly reviewed securities.
+            if (conflicts is null)
+                throw new InvalidOperationException("The identifier conflict queue is unavailable.");
+            var open = await conflicts.GetConflictAsync(ConflictId.Value, ct).ConfigureAwait(false);
+            var match = open is { Status: "Open", ConflictKind: SecurityMasterConflictKinds.IdentifierAmbiguity }
+                && open.ConflictId == ConflictId
+                && Guid.TryParse(open.ValueA, out var left) && Guid.TryParse(open.ValueB, out var right)
+                && ((left == SecurityId && right == otherId) || (left == otherId && right == SecurityId))
+                ? SecurityMasterConflictDetection.DetectAll([current, other], now)
+                    .SingleOrDefault(row => row.FieldPath == open.FieldPath && row.ContestedIdentifier == open.ContestedIdentifier
+                        && row.ContestedProvider == open.ContestedProvider)
+                : null;
             if (match is null || Action == "EndIdentifier" && (IdentifierKind is not { } kindToEnd
                 || match.FieldPath != $"Identifiers.{kindToEnd}" || IdentifierValue is null
                 || match.ContestedIdentifier != SecurityIdentifierNormalizer.NormalizeValue(kindToEnd, IdentifierValue)
@@ -107,7 +119,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
     {
         ArgumentNullException.ThrowIfNull(request);
         var now = DateTimeOffset.UtcNow;
-        var identifier = await request.ValidateAsync(_projectionStore ?? throw new InvalidOperationException("Security Master is unavailable."), now, ct)
+        var identifier = await request.ValidateAsync(_projectionStore ?? throw new InvalidOperationException("Security Master is unavailable."), now, ct, _conflictService)
             .ConfigureAwait(false);
         if (request.Action == "Restore" && _redirects is not null
             && await _redirects.GetAsync(request.SecurityId, ct).ConfigureAwait(false) is not null)
@@ -131,7 +143,8 @@ public sealed class ApprovedSecurityLifecycleHandler(
     ISecurityMasterService? service = null,
     ISecurityMasterStore? store = null,
     ISecurityMasterRedirectStore? redirects = null,
-    SecurityMasterMergeService? merges = null) : ISecurityMasterRevisionPublishedHandler, ISecurityMasterCanonicalMergeOutcomeReporter
+    SecurityMasterMergeService? merges = null,
+    ISecurityMasterConflictService? conflicts = null) : ISecurityMasterRevisionPublishedHandler, ISecurityMasterCanonicalMergeOutcomeReporter
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SecurityMasterCanonicalMergeOutcomeDto> _outcomes = new();
     public int Order => 8;
@@ -168,7 +181,7 @@ public sealed class ApprovedSecurityLifecycleHandler(
         var now = evt.EffectiveFrom;
         if (now > DateTimeOffset.UtcNow || now < revision.CreatedAt)
             throw new SecurityMasterWriteRefusedException("Lifecycle publication must take effect at or after drafting and cannot be scheduled.");
-        var identifier = await request.ValidateAsync(store, now, ct).ConfigureAwait(false);
+        var identifier = await request.ValidateAsync(store, now, ct, conflicts).ConfigureAwait(false);
         const string source = SecurityMasterWriteAuthority.WorkbenchSourceSystem;
         switch (request.Action)
         {

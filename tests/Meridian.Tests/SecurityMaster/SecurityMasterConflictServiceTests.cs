@@ -749,5 +749,17 @@ public sealed class SecurityMasterConflictServiceTests
         followUp.ConflictId.Should().Be(SecurityMasterConflictDetection.FollowUp(initial[0]).ConflictId);
         (await service.GetConflictAsync(initial[0].ConflictId, default))!.Status.Should().Be("Resolved");
         (await service.GetOpenConflictsAsync(default)).Should().ContainSingle().Which.ConflictId.Should().Be(followUp.ConflictId);
+
+        await RetireSecondClaimantAsync(store);
+        await service.ResolveAsync(new(followUp.ConflictId, "AcceptA", "other"), default);
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(original);
+        store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => original.SingleOrDefault(p => p.SecurityId == call.ArgAt<Guid>(0)));
+        var recurring = (await service.GetOpenConflictsAsync(default)).Should().ContainSingle().Which;
+        recurring.ConflictId.Should().Be(SecurityMasterConflictDetection.FollowUp(followUp).ConflictId);
+        var close = () => service.ResolveAsync(new(recurring.ConflictId, "AcceptA", "other"), default);
+        await close.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*overlapping identifier*");
+        (await service.GetConflictAsync(initial[0].ConflictId, default))!.Status.Should().Be("Resolved");
+        (await service.GetConflictAsync(followUp.ConflictId, default))!.Status.Should().Be("Resolved");
     }
 }
