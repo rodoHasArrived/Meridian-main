@@ -437,6 +437,30 @@ public sealed record FundAccountBrokeragePositionDto(
     public string? ValuationBasis { get; init; }
 }
 
+/// <summary>Evidence only. A difference never changes the contract, risk, or the broker position.</summary>
+public sealed record BrokerageContractDifferenceDto(
+    Guid SecurityId,
+    long SecurityVersion,
+    string Symbol,
+    string AssetClass,
+    string Currency,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal Quantity,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal MarketPrice,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal MarketValue,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal StoredMultiplier,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString)] decimal ImpliedMultiplier);
+
+public sealed record BrokerageContractReviewDto(
+    Guid FundAccountId,
+    Guid? LinkId,
+    string ProviderId,
+    DateTimeOffset SyncedAt,
+    DateTimeOffset RetrievedAt,
+    int PositionsScanned,
+    int ContractsCompared,
+    int ContractsSkipped,
+    IReadOnlyList<BrokerageContractDifferenceDto> Differences);
+
 public sealed record FundAccountBrokerageOrderDto(
     string OrderId,
     string? ClientOrderId,

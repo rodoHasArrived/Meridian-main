@@ -88,3 +88,36 @@ export async function reviewBrokerageAccount(account: BrokerageHouseholdAccount,
     })
   };
 }
+
+interface BrokerageContractReview {
+  fundAccountId: string;
+  linkId?: string | null;
+  providerId: string;
+  retrievedAt: string;
+  syncedAt: string;
+  positionsScanned: number;
+  contractsCompared: number;
+  contractsSkipped: number;
+  differences: {
+    securityId: string;
+    securityVersion: number;
+    symbol: string;
+    assetClass: string;
+    quantity: string;
+    marketPrice: string;
+    currency: string;
+    marketValue: string;
+    storedMultiplier: string;
+    impliedMultiplier: string;
+  }[];
+}
+
+export async function reviewBrokerageContracts(account: BrokerageHouseholdAccount, signal: AbortSignal) {
+  const path = UI_API_ROUTES.FundAccountBrokerageContractMultipliers.replace("{accountId}", encodeURIComponent(account.fundAccountId));
+  const result = await apiGetJson<BrokerageContractReview>(path, { signal, allowDevelopmentFallback: false });
+  if (result.fundAccountId !== account.fundAccountId || result.providerId !== account.providerId
+    || (result.linkId ?? null) !== (account.linkId ?? null) || result.syncedAt !== account.syncedAt) {
+    throw new Error("The account link or broker snapshot changed. Refresh the portfolio and repeat the comparison.");
+  }
+  return result;
+}

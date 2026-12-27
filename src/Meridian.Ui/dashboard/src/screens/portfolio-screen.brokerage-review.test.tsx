@@ -59,6 +59,38 @@ function serve(overrides: Record<string, unknown> = {}) {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("Brokerage access and retained account evidence", () => {
+  it("checks multipliers only on request and keeps the exact reported numbers within the selected link", async () => {
+    const request = serve({
+      [`${base}/brokerage-sync/contract-multipliers`]: {
+        ...identity, positionsScanned: 5, contractsCompared: 2, contractsSkipped: 1, retrievedAt: identity.syncedAt,
+        differences: [{ securityId: "option-id", securityVersion: 7, symbol: "XYZ", assetClass: "Option", quantity: "10",
+          marketPrice: "2.50", marketValue: "2500.00", currency: "USD", storedMultiplier: "10", impliedMultiplier: "100.00000000000000001" }]
+      }
+    });
+    const view = render(<BrokerageAccountReview account={account} />);
+    expect(request).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Check contract multipliers" }));
+    expect(await screen.findByText("100.00000000000000001")).toBeVisible();
+    expect(screen.getByText("2500.00 USD")).toBeVisible();
+    expect(screen.getByText(/2 contracts compared · 1 skipped/)).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(1);
+    view.rerender(<BrokerageAccountReview account={{ ...account, linkId: "relinked" }} />);
+    expect(screen.queryByText("100.00000000000000001")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Check contract multipliers" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/account link or broker snapshot changed/i);
+    expect(screen.queryByText("2500.00 USD")).toBeNull();
+  });
+
+  it("distinguishes missing comparable positions from a clean comparison", async () => {
+    serve({ [`${base}/brokerage-sync/contract-multipliers`]: {
+      ...identity, positionsScanned: 5, contractsCompared: 0, contractsSkipped: 2, retrievedAt: identity.syncedAt, differences: []
+    } });
+    render(<BrokerageAccountReview account={account} />);
+    await userEvent.click(screen.getByRole("button", { name: "Check contract multipliers" }));
+    expect(await screen.findByText(/No contracts had enough comparable evidence/)).toBeVisible();
+    expect(screen.queryByText(/No differences/)).toBeNull();
+  });
+
   it("checks discovery only on request and distinguishes a failed read from zero visible matches", async () => {
     const request = serve({
       "/api/fund-accounts/brokerage-sync/discovery": {
