@@ -258,9 +258,25 @@ describe("retained report amounts", () => {
       expect(screen.getByText("Prior cash comparison withheld")).toBeVisible();
       expect(table).toHaveTextContent("210.00 USD");
       expect(table).not.toHaveTextContent("120.00");
+      if (["currency", "basis", "cutoff"].includes(issue)) {
+        const details = screen.getByRole("table", { name: "Retained report amounts" });
+        expect(details).toHaveTextContent("210.00 USD");
+        expect(details).not.toHaveTextContent("120.00");
+        expect(within(details).getAllByRole("rowheader")).toHaveLength(1);
+      }
       expect(within(table).queryByRole("columnheader", { name: "Prior period" })).not.toBeInTheDocument();
     }
   );
+
+  it("blocks the whole report when a prior amount belongs to another organization", async () => {
+    const prior = cashFigure("ending-cash", "120", { prior: "period-0" });
+    prior.amountPassport!.identity.scope = { ...identity.scope, organizationId: "other" };
+    const current = cashFigure("ending-cash", "210", { link: prior.amountId });
+    vi.mocked(getReportAmountBindings).mockResolvedValue([current, prior]);
+    render(<ReportingRetainedAmountsPanel run={run} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Blocked:");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
 
   it.each(["missing exact", "duplicate", "zero conflict", "value conflict", "unit"])("withholds a cash explanation with %s", async issue => {
     const current = cashFigure("ending-cash", "210");

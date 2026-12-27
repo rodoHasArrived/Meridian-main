@@ -9,13 +9,14 @@ import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { getReportAmountBindings } from "@/lib/report-amount-proof-api";
 import type { ReportLedgerAmountBinding } from "@/types/report-amount-proof";
 import type { GovernedReportingRun } from "@/types/reporting-governance";
-import { isCurrentCashLine, RetainedCashBridge } from "./reporting-retained-amounts.cash-bridge";
+import { isCashMeasure, isCurrentCashLine, RetainedCashBridge } from "./reporting-retained-amounts.cash-bridge";
 import { RetainedAmountValue } from "./reporting-retained-amounts.value";
 
 interface AmountState {
   key: string;
   bindings: ReportLedgerAmountBinding[];
   error: string | null;
+  priorWithheld?: boolean;
 }
 
 /** One report surface over retained amounts; never reconstructs balances from live journals. */
@@ -63,11 +64,9 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
           binding.amountPassport.identity.scope.ledgerBookId === bookId &&
           binding.amountPassport.identity.scope.periodId === periodId &&
           !!organizationId && binding.amountPassport.identity.scope.basis?.trim() &&
-          binding.amountPassport.identity.scope.basis === expectedBasis &&
           !binding.amountPassport.identity.scope.entityId && !binding.amountPassport.identity.scope.accountId &&
           Number.isFinite(Date.parse(binding.amountPassport.identity.asOf)) &&
-          binding.amountPassport.identity.asOf === `${asOf}T23:59:59.9999999+00:00` &&
-          binding.amountPassport.currency === binding.currency && currency === binding.currency &&
+          binding.amountPassport.currency === binding.currency &&
           binding.amountPassport.origin === "calculated" && binding.amountPassport.unit === "currency" &&
           binding.amountPassport.isZero === (binding.amount === 0) &&
           typeof binding.amountPassport.exactValue === "string" &&
@@ -76,7 +75,15 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
         )) &&
         hasRetainedEntryIds(binding.journalEntryIds) && hasRetainedEntryIds(binding.ledgerEntryIds));
       const unique = valid && new Set(bindings.map((binding) => binding.amountId)).size === bindings.length;
-      setResult({ key: scopeKey, bindings: unique ? bindings : [], error: unique ? null :
+      // Never relax identity, checkpoint or exact-value checks. A prior cash measure with
+      // different report parameters cannot be displayed or participate in a comparison.
+      const incompatible = new Set(unique ? bindings.filter(({ amountPassport, currency: unit }) =>
+        amountPassport && (amountPassport.identity.scope.basis !== expectedBasis ||
+          amountPassport.identity.asOf !== `${asOf}T23:59:59.9999999+00:00` || unit !== currency)) : []);
+      const safe = unique && [...incompatible].every(binding => isCashMeasure(binding) &&
+        !!binding.statementRow.comparisonPeriodId?.trim() && binding.statementRow.comparisonPeriodId !== periodId);
+      setResult({ key: scopeKey, bindings: safe ? bindings.filter(binding => !incompatible.has(binding)) : [],
+        priorWithheld: incompatible.size > 0, error: safe ? null :
         "Blocked: retained amount identities, accounting scope or checkpoint do not match this report run." });
     }).catch(() => {
       if (!controller.signal.aborted) setResult({ key: scopeKey, bindings: [], error:
@@ -109,7 +116,7 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
             <StatusBanner role="status" tone="info" title="Amount proof needs ledger report access"
               detail="You can review these retained balances. Opening their supporting evidence requires ledger report access." />
           ) : null}
-          <RetainedCashBridge bindings={current.bindings} />
+          <RetainedCashBridge bindings={current.bindings} priorWithheld={!!current.priorWithheld} />
           {cashLines.length > 0 ? <div className="space-y-2">
             <Button type="button" size="sm" variant="outline" aria-controls={recordsId} aria-pressed={cashLinesOnly}
               onClick={() => setCashLinesOnly(active => !active)}>
@@ -120,7 +127,7 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
             </p> : null}
           </div> : null}
           <div id={recordsId}><DenseDataTable
-            ariaLabel="Retained report account balances"
+            ariaLabel={cashLinesOnly ? "Current cash-flow lines" : hasStatements ? "Retained report amounts" : "Retained report account balances"}
             emptyText="No retained balances"
             maxVisibleRows={null}
             rows={cashLinesOnly ? cashLines : current.bindings}

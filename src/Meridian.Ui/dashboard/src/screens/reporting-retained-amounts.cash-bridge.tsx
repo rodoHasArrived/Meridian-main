@@ -18,7 +18,7 @@ const steps = [
 
 type CashMeasure = ReportLedgerAmountBinding & { statementRow: ReportAmountStatementRow };
 
-function isCashMeasure(binding: ReportLedgerAmountBinding): binding is CashMeasure {
+export function isCashMeasure(binding: ReportLedgerAmountBinding): binding is CashMeasure {
   const row = binding.statementRow;
   if (!row) return false;
   if (row.rowKey === "cash-bridge") return row.statement === "Agreement Controls" && row.measure === "Variance";
@@ -31,7 +31,7 @@ export function isCurrentCashLine({ statementRow: row }: ReportLedgerAmountBindi
 }
 
 /** The parent has already checked run, tenant, organization, fund, book, period and checkpoint. */
-export function RetainedCashBridge({ bindings }: { bindings: ReportLedgerAmountBinding[] }) {
+export function RetainedCashBridge({ bindings, priorWithheld }: { bindings: ReportLedgerAmountBinding[]; priorWithheld?: boolean }) {
   const measures = bindings.filter(isCashMeasure);
   if (!measures.length || measures.every(binding => binding.proofAvailable !== true)) return null;
   const current = measures.filter(binding => binding.statementRow.comparisonPeriodId == null);
@@ -65,7 +65,7 @@ export function RetainedCashBridge({ bindings }: { bindings: ReportLedgerAmountB
     return { ...step, amount, previous };
   });
   const linked = rows.filter(row => row.amount?.comparativeAmountId != null);
-  const compare = linked.length > 0 && typeof priorPeriod === "string" && !!priorPeriod.trim() &&
+  const compare = !priorWithheld && linked.length > 0 && typeof priorPeriod === "string" && !!priorPeriod.trim() &&
     priorPeriod !== anchor.scope.periodId && new Set(prior.map(binding => binding.statementRow.rowKey)).size === prior.length &&
     prior.every(binding => binding.statementRow.comparisonPeriodId === priorPeriod && binding.comparativeAmountId == null && aligned(binding)) &&
     linked.every(row => row.previous?.statementRow.rowKey === row.key);
@@ -90,9 +90,10 @@ export function RetainedCashBridge({ bindings }: { bindings: ReportLedgerAmountB
       {compare ? `${pluralizeCount(linked.length, "prior measure")} linked. Open a paired report amount for its change and prior close evidence.`
         : "No prior comparison is shown."}
     </p>
-    {!compare && (linked.length > 0 || prior.length > 0) ? <StatusBanner role="status" tone="warning"
+    {!compare && (priorWithheld || linked.length > 0 || prior.length > 0) ? <StatusBanner role="status" tone="warning"
       title="Prior cash comparison withheld"
-      detail="The retained links do not identify comparable measures in one earlier period. Review the original records below." /> : null}
+      detail={priorWithheld ? "Prior cash evidence with a different currency, basis or cutoff was excluded from this report."
+        : "The retained links do not identify comparable measures in one earlier period. Review the original records below."} /> : null}
     {unexpected ? <StatusBanner tone="warning" role="alert" title="Unexpected cash control difference"
       detail="A certified report should have a zero residual. Check the retained control and supporting records before relying on these figures." /> : null}
     <DenseDataTable columns={columns} rows={rows} getRowId={row => row.key}

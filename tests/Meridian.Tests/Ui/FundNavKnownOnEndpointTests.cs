@@ -81,12 +81,29 @@ public sealed class FundNavKnownOnEndpointTests
         result.LateJournalsWithheld.Should().Be(!seesJournals);
     }
 
-    private static async Task<WebApplication> CreateAppAsync(UserPermission permissions, FundProfileOwnership? owner = null)
+    [Fact]
+    public async Task AdminCannotObtainHistoricalFiguresFromTransactionStartTimes()
+    {
+        await using var app = await CreateAppAsync(UserPermission.AdminMaintenance, provesCommitVisibility: false);
+        var response = await app.GetTestClient().GetAsync(Query);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().NotContain("late fee");
+        var result = JsonSerializer.Deserialize<FundNavKnownOnDto>(body, JsonOptions)!;
+        result.Comparison.Reason.Should().Contain("committed by the cutoff");
+        result.Comparison.Lines.Should().BeEmpty();
+        result.LateJournalCount.Should().BeNull();
+        result.LateJournals.Should().BeEmpty();
+    }
+
+    private static async Task<WebApplication> CreateAppAsync(UserPermission permissions, FundProfileOwnership? owner = null,
+        bool provesCommitVisibility = true)
     {
         var navDay = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
         var book = new LedgerBookRecord(Guid.NewGuid(), Fund, Guid.NewGuid(), FundStructureNodeKindDto.Fund, "Primary book", "USD", navDay, navDay);
         var store = Substitute.For<ILedgerJournalStore>();
         store.StampsRecordingTime.Returns(true);
+        store.ProvesCommitVisibility.Returns(provesCommitVisibility);
         store.ListLedgerBooksAsync(Fund, ct: Arg.Any<CancellationToken>()).ReturnsForAnyArgs([book]);
         store.QueryAsync(default!, default).ReturnsForAnyArgs(
             [Record("opening", 100m, 1, navDay, navDay), Record("late fee", 5m, 2, navDay, navDay.AddDays(10))]);
