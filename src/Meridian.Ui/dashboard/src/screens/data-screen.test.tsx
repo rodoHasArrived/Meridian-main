@@ -1253,15 +1253,20 @@ describe("DataScreen", () => {
     expect(evidence).toHaveTextContent("Plaid Checking");
     expect(evidence).toHaveTextContent("mask 0000 | depository | checking");
 
-    if (!target) {
-      expect(screen.getByRole("status", { name: "Plaid linked account evidence" })).toHaveTextContent("Unmapped");
-    expect(screen.getByText("Requested products")).toBeInTheDocument();
-    expect(screen.getByText("Link token expiry")).toBeInTheDocument();
-      expect(screen.getByText("Consent expiry")).toBeInTheDocument();
-    }
     expect(screen.queryByText(/1234567890abcdef/)).not.toBeInTheDocument();
-    fireEvent.change(bankSearch, { target: { value: "Chase Bank" } });
-    expect(screen.queryByRole("status", { name: "Plaid linked account evidence" })).not.toBeInTheDocument();
+    if (!target) {
+      expect(evidence).toHaveTextContent("Unmapped");
+      expect(screen.getByText("Requested products")).toBeInTheDocument();
+      expect(screen.getByText("Link token expiry")).toBeInTheDocument();
+      expect(screen.getByText("Consent expiry")).toBeInTheDocument();
+
+      // Link temporarily replaces the setup form. Type into the restored search box.
+      const restoredSearch = screen.getByRole("searchbox", { name: "Search supported financial institutions" });
+      expect(restoredSearch).toBeEnabled();
+      fireEvent.change(restoredSearch, { target: { value: "Chase Bank" } });
+      expect(restoredSearch).toHaveValue("Chase Bank");
+      expect(screen.queryByRole("status", { name: "Plaid linked account evidence" })).not.toBeInTheDocument();
+    }
     expect(screen.queryByRole("table", { name: "Supported financial institutions" })).not.toBeInTheDocument();
 
     searchPlaidInstitutions.mockRestore();
