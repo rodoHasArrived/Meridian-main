@@ -355,7 +355,7 @@ class RouteAuthorizationReferenceTests(unittest.TestCase):
                    if "reconciliation" in (parts := line.split(" | "))[1].lower()}
         # Statement ingestion, margin and operations have separate entry points.
         documented = {(item.method, item.route) for item in routes}
-        self.assertEqual(len(documented), 41)
+        self.assertEqual(len(documented), 42)
         self.assertEqual(len(routes), len(documented))
         self.assertTrue(documented <= runtime, documented - runtime)
 
