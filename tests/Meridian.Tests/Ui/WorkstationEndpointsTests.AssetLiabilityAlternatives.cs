@@ -21,7 +21,7 @@ public sealed partial class WorkstationEndpointsTests
         var analysis = new AssetLiabilityAnalysisRequest(fixture.Context, new AlmLiabilityProfileDto("synthetic-obligations", "Synthetic obligations", "v1",
                 "synthetic fixture", [], [new("y1", fixture.Date.AddYears(1), "USD", 540m, AlmLiabilityBasis.Contractual, "Scheduled payment")]),
             [new("USD", 0m, "synthetic statement")], null, fixture.Date.AddYears(2), AlmBucketFrequency.Annual)
-        { RunId = "alternatives-base" };
+        { RunId = "alternatives-base", FundingStresses = [new("Issuer default", DefaultedSecurityIds: [fixture.Security])] };
         using var analyzed = await client.PostAsJsonAsync(fixture.Route + "/asset-liability", analysis, transport);
         analyzed.StatusCode.Should().Be(HttpStatusCode.OK);
         var baseBefore = await client.GetStringAsync(fixture.Route + "/asset-liability/alternatives-base");
@@ -38,6 +38,10 @@ public sealed partial class WorkstationEndpointsTests
         usd.Effects.Single(e => e.Measure == AlmAlternativeMeasure.FundingShortfall).Direction.Should().Be(AlmEffectDirection.Improved);
         usd.Effects.Single(e => e.Measure == AlmAlternativeMeasure.SurplusIncludingCash).Direction.Should().Be(AlmEffectDirection.Unavailable, "no discount basis was selected");
 
+        var stressed = result.Alternatives.Single().FundingStressComparisons!.Single();
+        stressed.BaseClosing.Should().Be(-540m);
+        stressed.AlternativeClosing.Should().Be(-30m);
+        stressed.IsComplete.Should().BeTrue();
         var original = await client.GetStringAsync(path + "/alternatives-1");
         using var retry = await client.PostAsJsonAsync(path, request, transport);
         (await retry.Content.ReadAsStringAsync()).Should().Be(await evaluated.Content.ReadAsStringAsync());
