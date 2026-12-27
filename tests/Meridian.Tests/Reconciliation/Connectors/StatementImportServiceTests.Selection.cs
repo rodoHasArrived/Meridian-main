@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.DataIntegration.Reconciliation;
+using Meridian.Tests.Extensibility;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Alpaca;
@@ -46,14 +47,16 @@ public sealed partial class StatementImportServiceTests
             count++;
         }
         count.Should().Be(720);
-        var parsed = await parser.ParseAsync(source);
-        parsed.HasErrors.Should().BeFalse();
-        parsed.Records.Should().NotBeEmpty();
-        var replay = await parser.ParseAsync(renamed);
-        replay.Records.Should().BeEquivalentTo(parsed.Records, options => options.WithStrictOrdering());
-        replay.ProfileId.Should().Be(parsed.ProfileId);
-        replay.Fingerprint.Should().BeEquivalentTo(parsed.Fingerprint);
-        replay.ExecutedMappingFingerprint.Should().Be(parsed.ExecutedMappingFingerprint);
+        await StatementConnectorContract.VerifyAsync(parser, source, renamed, all.Where(item => item != parser).ToArray());
+    }
+
+    [Fact]
+    public async Task SyntheticConnector_UsesTheSameContractWithoutRegistryChanges()
+    {
+        var source = FixtureDocument("csv-mixed-kinds.csv");
+        var fallback = new CsvStatementConnector(_catalog);
+        var parser = new TestParser("synthetic-ledger", fallback);
+        await StatementConnectorContract.VerifyAsync(parser, source, source with { FileName = "copy.csv" }, fallback);
     }
 
     [Fact]
