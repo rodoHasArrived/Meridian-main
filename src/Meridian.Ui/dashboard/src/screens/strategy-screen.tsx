@@ -321,7 +321,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
       render: (run) => <div><EntityLink record={{ kind: "run", id: run.id, label: run.strategyName,
         workspaceHref: `/strategy/promotions?runId=${encodeURIComponent(run.id)}`,
         summary: [{ label: "Mode", value: run.modeLabel }, { label: "Status", value: run.statusText },
-          { label: "P&L", value: run.pnlText }, { label: "Return", value: run.returnText }, { label: "Sharpe", value: run.sharpeText }] }} /><p>{run.id} · {investigate(run.id)}</p></div>
+          { label: "P&L", value: run.pnlText }, { label: "Return", value: run.returnText }, { label: "Sharpe", value: run.sharpeText }] }} /><p>{investigate(run.id)}</p></div>
     },
     {
       id: "mode",
@@ -450,7 +450,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
       id: "strategy",
       label: "Strategy",
       render: (row) => (
-        <div><strong>{row.strategyName}</strong><p className="font-mono text-xs">{row.runId}</p>{investigate(row.runId)}</div>
+        <div><strong>{row.strategyName}</strong><p>{investigate(row.runId)}</p></div>
       )
     },
     {
@@ -827,7 +827,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
               workbenchId="strategy-runs"
               columns={[...runColumns].sort((left, right) => Number(right.id === "strategy") - Number(left.id === "strategy"))}
               rows={vm.runTable.rows}
-              getSearchText={run => run.raw.searchText ?? `${run.strategyName} ${run.mode} ${run.engineText} ${run.statusText}`}
+              getSearchText={run => [run.id, run.raw.searchText, run.strategyName, run.mode, run.engineText, run.statusText].join(" ")}
               sourceDescription="Retained run summaries. Export queries the complete authorized run history, including matches beyond the current workspace snapshot."
               sourceKey={search}
               onExportAll={(columns, search, currentSort, signal) => exportTableQuery("strategy-runs", columns, search, currentSort?.columnId, currentSort?.direction, signal)}

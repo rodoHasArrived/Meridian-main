@@ -73,9 +73,11 @@ with sync_playwright() as automation:
         evidence.get_by_role("link", name="Return to runs").click()
         expect(search).to_have_value("result-01")
         page.get_by_role("link", name=re.compile("Compare runs and review promotions")).click()
-        expect(row).to_contain_text("1.20")
         for run in ("result-01", "result-02"):
-            box = page.get_by_role("row").filter(has_text=run).get_by_role("checkbox")
+            library_row = page.get_by_role("row").filter(
+                has=page.get_by_role("link", name="Investigate result " + run, exact=True))
+            expect(library_row).to_contain_text("1.20")
+            box = library_row.get_by_role("checkbox")
             box.click()
             expect(box).to_be_checked()
         page.get_by_role("button", name=re.compile("^Compare 2 runs", re.I)).click()
