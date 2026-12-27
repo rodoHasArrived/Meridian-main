@@ -251,6 +251,28 @@ public sealed class SecurityMasterMergePostgresTests : IClassFixture<SecurityMas
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task AShareCannotBeMergedIntoAFutureEvenInTheSameCurrency()
+    {
+        var (service, store, redirects) = Compose();
+        var root = Ticker("ES");
+        var share = await CreateEquityAsync(service, root);
+        var future = Guid.NewGuid();
+        var contract = root + "Z9";
+        var issued = DateTimeOffset.UtcNow.AddDays(-1);
+        await service.CreateAsync(new(future, "Future",
+            JsonSerializer.SerializeToElement(new { displayName = contract, currency = "USD", countryOfRisk = "US", issuerName = root, exchange = "XCME", lotSize = 1, tickSize = 0.25m }),
+            JsonSerializer.SerializeToElement(new { rootSymbol = root, contractMonth = "2029-12", expiry = "2029-12-21", multiplier = 50m, isRollTarget = false }),
+            [new(SecurityIdentifierKind.Ticker, contract, true, issued)], issued, "test", "feed", null, "create"));
+
+        var merges = new SecurityMasterMergeService(service, store, redirects, NullLogger<SecurityMasterMergeService>.Instance);
+        var attempt = () => merges.MergeAsync(new(share, future, 1, "ops", "duplicate"));
+        await attempt.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*asset class*");
+        (await store.GetProjectionAsync(share))!.Status.Should().Be(SecurityStatusDto.Active);
+        (await store.GetProjectionAsync(future))!.Status.Should().Be(SecurityStatusDto.Active);
+        (await redirects.GetAsync(share)).Should().BeNull();
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task CurrencyMismatchRefusesWithoutRetirement()
     {
         var (service, store, redirects) = Compose();

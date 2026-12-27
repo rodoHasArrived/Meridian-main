@@ -142,7 +142,9 @@ Stage the proposal with a reason and obtain independent approval. The conflict s
 while both records still claim the identifier. Verify resolution after publication. An
 ambiguous lookup remains unsafe to trade. For a provider field disagreement, choosing a
 different value stages a draft. The case remains open through review. A disagreement
-cannot be dismissed as a win for either provider.
+cannot be dismissed as a win for either provider. Detector-created duplicate and governed
+field cases require individual review. Bulk resolution appears only for eligible legacy
+cases. Refresh the queue after repairing several claims to reconcile them together.
 
 If a new owner claims the replacement before approval, review the submitted proposal again.
 If a collision or retirement prevents publication after approval, the approving reviewer can

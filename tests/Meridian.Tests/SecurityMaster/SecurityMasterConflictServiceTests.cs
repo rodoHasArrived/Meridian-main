@@ -17,6 +17,27 @@ namespace Meridian.Tests.SecurityMaster;
 public sealed class SecurityMasterConflictServiceTests
 {
     [Fact]
+    public void ConflictWireFormat_RetainsOptionalReviewEvidenceAndAcceptsTheOriginalShape()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var conflict = new SecurityMasterConflict(Guid.NewGuid(), Guid.NewGuid(), "IdentifierAmbiguity",
+            "Identifiers.ProviderSymbol", "first", Guid.NewGuid().ToString(), "second", Guid.NewGuid().ToString(), DateTimeOffset.UnixEpoch, "Open");
+        var original = JsonSerializer.SerializeToElement(conflict, options);
+        original.TryGetProperty("pendingRevisionId", out _).Should().BeFalse();
+        original.TryGetProperty("contestedIdentifier", out _).Should().BeFalse();
+        original.TryGetProperty("contestedProvider", out _).Should().BeFalse();
+        original.Deserialize<SecurityMasterConflict>(options).Should().Be(conflict);
+
+        var duplicate = conflict with { ContestedIdentifier = "AB", ContestedProvider = "listing" };
+        var proposal = conflict with { ConflictKind = "CommonTermMismatch", FieldPath = "CommonTerms.issuer", PendingRevisionId = Guid.NewGuid() };
+        foreach (var row in new[] { duplicate, proposal })
+        {
+            var response = JsonSerializer.SerializeToElement(row, options);
+            response.Deserialize<SecurityMasterConflict>(options).Should().Be(row);
+        }
+    }
+
+    [Fact]
     public async Task ActiveOverlapCannotBeResolvedByChoosingAProvider()
     {
         var store = Substitute.For<ISecurityMasterStore>();

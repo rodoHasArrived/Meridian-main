@@ -96,13 +96,15 @@ public sealed class SecurityMasterImportServiceTests
         await paused.Task.WaitAsync(ct);
         try
         {
-            // A provider selection is no longer a repair. Retire one claimant, then
-            // create two more unrelated claims while the second import row is paused.
+            // The repair must leave the original ISIN unambiguous across all owners.
+            // Meanwhile, three claims on a separate ISIN open three unrelated pairs.
+            const string concurrentIsin = "US0231351067";
             var retired = Guid.Parse(original.ValueB);
             persisted[retired] = persisted[retired] with { Status = SecurityStatusDto.Inactive, EffectiveTo = DateTimeOffset.UtcNow };
             await Task.WhenAll(
-                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "CCC", unrelatedIsin, "other"), ct),
-                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "DDD", unrelatedIsin, "other"), ct),
+                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "CCC", concurrentIsin, "other"), ct),
+                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "DDD", concurrentIsin, "other"), ct),
+                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "EEE", concurrentIsin, "other"), ct),
                 conflictService.ResolveAsync(new ResolveConflictRequest(original.ConflictId, "AcceptA", "other"), ct));
         }
         finally

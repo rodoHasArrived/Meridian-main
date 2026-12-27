@@ -199,7 +199,7 @@ export interface SecurityMasterConflict {
   providerB: string;
   valueB: string;
   detectedAt: string;
-  status: "Open" | "Resolved" | "Dismissed";
+  status: "Open" | "Resolved" | "Dismissed" | "Superseded";
 }
 
 export interface ResolveConflictRequest {
