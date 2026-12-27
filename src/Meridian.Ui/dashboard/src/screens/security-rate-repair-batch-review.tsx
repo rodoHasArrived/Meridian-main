@@ -28,6 +28,7 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
   const [rationale, setRationale] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [receiptId, setReceiptId] = useState<string | null>(null);
+  const selected = receiptId ? batch.items.find(item => item.impactReceiptId === receiptId) : undefined;
   const [inspectionError, setInspectionError] = useState("");
   const [inspected, setInspected] = useState<string[]>([]);
   const requiredReceipts = batch.items.filter(item => ["submitted", "approved"].includes(item.state.toLowerCase()));
@@ -73,8 +74,10 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
     <DenseDataTable columns={columns} rows={batch.items} getRowId={item => item.securityId} ariaLabel="Frozen rate-repair record outcomes" emptyText="No records were retained in this batch. Commands remain subject to server authority." />
     {receiptId ? <section className="space-y-3 border border-border p-3" aria-label="Selected record impact evidence">
       <Button size="sm" variant="ghost" onClick={() => setReceiptId(null)}>Close impact evidence</Button>
-      <SecurityImpactPreview key={receiptId} receiptId={receiptId} onInspected={receipt => {
-        const item = batch.items.find(row => row.impactReceiptId === receiptId);
+      <SecurityImpactPreview key={receiptId} receiptId={receiptId} expectedFundProfileId={batch.scope.fundProfileId}
+        expectedSecurityId={selected?.securityId} expectedRevisionId={selected?.revisionId ?? undefined}
+        expectedCanonicalVersion={selected?.baseVersion} boundReceiptId={selected?.impactReceiptId} onInspected={receipt => {
+        const item = selected;
         if (!item || receipt.contentSha256 !== receiptId || receipt.securityId.toLowerCase() !== item.securityId.toLowerCase()
           || receipt.revisionId !== item.revisionId || receipt.canonicalVersion !== item.baseVersion) {
           setInspectionError("The impact receipt does not match this frozen security, revision and base version. Refresh retained authority before review."); return;

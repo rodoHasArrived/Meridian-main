@@ -6,13 +6,22 @@ import { TimeText } from "@/components/ui/time-text";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { AsOfText } from "@/components/ui/as-of-text";
 
-export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion }: {
+export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurityId, expectedRevisionId,
+  expectedCanonicalVersion, expectedFundProfileId, boundReceiptId }: {
   receiptId: string;
   onInspected?: (receipt: SecurityImpactPreviewReceipt) => void;
   expectedSecurityId?: string;
   expectedRevisionId?: string;
   expectedCanonicalVersion?: number;
+  expectedFundProfileId?: string | null;
+  /** Immutable digest from the server's approval or frozen batch, independent of a new preview. */
+  boundReceiptId?: string | null;
 }) {
+  // The retained lookup authorizes the revision owner. Older receipts omit a separate fund
+  // field. Only a server-bound receipt with matching revision and security can resume a decision.
+  const review = Boolean(onInspected && (expectedSecurityId || expectedRevisionId || expectedFundProfileId !== undefined));
+  const hasFund = Boolean(expectedFundProfileId?.trim());
+  const bound = Boolean(hasFund && expectedSecurityId && expectedRevisionId && boundReceiptId === receiptId);
   const inspected = useRef(onInspected);
   inspected.current = onInspected;
   const [receipt, setReceipt] = useState<SecurityImpactPreviewReceipt | null>(null);
@@ -22,25 +31,34 @@ export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurity
     setReceipt(null); setError(null);
     getSecurityImpactPreview(receiptId, controller.signal).then(value => {
       if (controller.signal.aborted) return;
-      if ((expectedSecurityId && value.securityId.toLowerCase() !== expectedSecurityId.toLowerCase()) ||
+      if (value.contentSha256 !== receiptId ||
+        (expectedFundProfileId !== undefined && value.fundProfileId != null && value.fundProfileId !== expectedFundProfileId) ||
+        (expectedSecurityId && value.securityId.toLowerCase() !== expectedSecurityId.toLowerCase()) ||
         (expectedRevisionId && value.revisionId.toLowerCase() !== expectedRevisionId.toLowerCase()) ||
         (expectedCanonicalVersion !== undefined && value.canonicalVersion !== expectedCanonicalVersion)) {
         setError("The retained impact evidence does not match this correction.");
         return;
       }
       setReceipt(value);
+      if (review && (!hasFund || (value.fundProfileId == null && !bound))) return;
       inspected.current?.(value);
     }).catch(() => { if (!controller.signal.aborted) setError("Impact evidence could not be loaded. Approval requires current evidence."); });
     return () => controller.abort();
-  }, [receiptId, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion]);
+  }, [receiptId, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion, expectedFundProfileId, review, hasFund, bound]);
   if (error) return <p role="alert">{error}</p>;
   if (!receipt || receipt.contentSha256 !== receiptId) return <p role="status">Loading retained impact evidence…</p>;
-  return <section aria-label="Retained edit impact" className="space-y-3 rounded border p-3 text-sm">
+  return <section key={receipt.contentSha256} aria-label="Retained edit impact" className="space-y-3 rounded border p-3 text-sm">
     <p>Canonical version {receipt.canonicalVersion} · Economic date <AsOfText value={receipt.asOf} /> · Captured <TimeText value={receipt.capturedAt} precision="second" /></p>
     <p>Retained fund profile: {receipt.fundProfileId ?? "Unavailable in this legacy receipt"}.</p>
+    {review && !hasFund && <p role="status">This receipt is read-only. A named fund is required to complete the review.</p>}
+    {review && hasFund && receipt.fundProfileId == null && (
+      <p role="status">{bound
+        ? "This older receipt is linked to the retained revision. The server checks the revision’s fund before applying a decision."
+        : "This older receipt is read-only. Refresh the impact evidence to verify the fund before approving."}</p>
+    )}
     <p className="font-medium">Accounting owns restatement decisions. This preview changes no reports or postings.</p>
     <p>Books: {receipt.books.completeness}. {receipt.books.basis}</p>
-    <p>{receipt.books.bookIds.length} candidate books.</p>
+    <p>{receipt.books.bookIds.length} candidate {receipt.books.bookIds.length === 1 ? "book" : "books"}.</p>
     <div><p>Potentially affected retained periods</p><DenseDataTable
       ariaLabel="Potentially affected retained periods"
       emptyText="No affected retained periods"
@@ -54,14 +72,14 @@ export function SecurityImpactPreview({ receiptId, onInspected, expectedSecurity
         { id: "version", label: "Version", render: period => period.version }
       ]}
     /></div>
-    <ImpactEvidence key={receipt.contentSha256} receipt={receipt} />
+    <ImpactEvidence receipt={receipt} />
     <details><summary>Inspect previous and proposed contractual terms</summary>
       {receipt.previousTerms && receipt.proposedTerms ? <div className="grid grid-cols-2 gap-3">
         <pre aria-label="Previous terms" className="max-h-64 overflow-auto">{JSON.stringify(receipt.previousTerms.assetSpecificTerms, null, 2)}</pre>
         <pre aria-label="Proposed terms" className="max-h-64 overflow-auto">{JSON.stringify(receipt.proposedTerms.assetSpecificTerms, null, 2)}</pre>
       </div> : <p>Full contractual term evidence is unavailable.</p>}
     </details>
-    <SecurityResearchLineage key={receipt.contentSha256} receipt={receipt} />
+    <SecurityResearchLineage receipt={receipt} />
     <SecurityCashFlowDiff receiptId={receipt.contentSha256} />
     <div className="grid grid-cols-2 gap-3"><Projection label="Before" value={receipt.before} /><Projection label="Proposed" value={receipt.after} /></div>
     <p>If publication reports stale evidence after approval, create a fresh governed draft and approval workflow. The existing approval and receipt remain retained.</p>

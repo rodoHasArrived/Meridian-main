@@ -84,7 +84,7 @@ function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevis
   const [reviewer, setReviewer] = useState("");
   const [rationale, setRationale] = useState("");
   const [draftReceiptId, setReceiptId] = useState<string | null>(state === "Approved" ? (revision.impactReceiptId ?? null) : null);
-  const [inspected, setInspected] = useState(false);
+  const [inspectedReceiptId, setInspectedReceiptId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState<{ version: number } | null>(null);
@@ -152,7 +152,8 @@ function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevis
     : draftReceiptId;
   const reportPackId = `security-master-revision:${revisionId}`;
   const windowReady = creation || (correction !== null && (correction.governsUntil === null || windowSeen));
-  const impactReady = creation || (receiptId !== null && inspected);
+  const inspected = receiptId !== null && receiptId === inspectedReceiptId;
+  const impactReady = creation || inspected;
   const acknowledgement = correction?.governsUntil ? { acknowledgedGovernsUntil: correction.governsUntil } : {};
   const impact = !creation && receiptId ? { impactReceiptId: receiptId } : {};
   const separation = workflow?.approverSeparation;
@@ -291,14 +292,19 @@ function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevis
           </p>}
           {state === "Submitted" && !recovering && !creation ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => {
-              setInspected(false);
+              // Retire the old preview before requesting a replacement, including on a failed refresh.
+              setReceiptId(null);
+              setInspectedReceiptId(null);
               const today = new Date().toISOString().slice(0, 10);
               const receipt = await client.createImpact(securityId, revisionId, `${today}T00:00:00Z`, revision.fundProfileId ?? undefined);
               setReceiptId(receipt.contentSha256);
             })}>{receiptId ? "Refresh impact evidence" : "Create impact evidence"}</Button>
           ) : null}
           {receiptId && !creation ? (
-            <SecurityImpactPreview receiptId={receiptId} expectedSecurityId={securityId} expectedRevisionId={revisionId} onInspected={() => setInspected(true)} />
+            <SecurityImpactPreview key={receiptId} receiptId={receiptId} expectedSecurityId={securityId}
+              expectedRevisionId={revisionId} expectedFundProfileId={revision.fundProfileId}
+              boundReceiptId={recovering ? receiptId : state === "Approved" ? revision.impactReceiptId : null}
+              onInspected={receipt => setInspectedReceiptId(receipt.contentSha256)} />
           ) : null}
 
           {state === "Submitted" && !recovering ? (

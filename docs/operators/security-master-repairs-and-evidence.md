@@ -252,6 +252,17 @@ A host without a Treasury database keeps these checkpoints only until restart.
    approval, check the approved evidence again and publish. Verify the resulting
    security version and resolution of any duplicate in the original provider scope.
 
+Refreshing an impact preview clears the prior inspection. In the browser passport,
+changing the economic date also clears it. Wait for the replacement receipt and
+check its fund, security, date and revision before approving. If the refresh fails,
+load the evidence again before continuing.
+
+An older receipt may omit the fund field. The inbox can still show it. To complete
+a recorded decision, the receipt must match the one retained with that revision or
+repair batch. The server checks the fund on the linked revision. An unlinked older
+receipt is read-only. If the revision itself has no named fund, refer it to the
+accounting and reference-data owners.
+
 Use the browser inbox to review and approve these changes. The existing Windows
 passport editor keeps the accounting workflow ID after submission. An approval
 sent with that ID will be refused. If the maker submitted from the Windows client,

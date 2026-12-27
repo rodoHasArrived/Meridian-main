@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
@@ -6,9 +6,11 @@ import type { SecurityCorrectionWindow, SecurityMasterPendingRevision } from "@/
 import { SecurityMasterReviewInboxPanel } from "./security-master-review-inbox";
 import type { SecurityRevisionReviewService } from "./security-revision-review";
 
+const inspection = vi.hoisted(() => vi.fn((deliver: () => void) => deliver()));
+
 vi.mock("./security-impact-preview", () => ({
-  SecurityImpactPreview: ({ receiptId, onInspected }: { receiptId: string; onInspected: () => void }) => (
-    <button type="button" onClick={onInspected}>inspect {receiptId}</button>
+  SecurityImpactPreview: ({ receiptId, onInspected }: { receiptId: string; onInspected: (receipt: { contentSha256: string }) => void }) => (
+    <button type="button" onClick={() => inspection(() => onInspected({ contentSha256: receiptId }))}>inspect {receiptId}</button>
   )
 }));
 
@@ -128,6 +130,46 @@ describe("SecurityRevisionReview", () => {
       expectedVersion: 5, fieldPath: edit.fieldPath, newValue: "4.25", effectiveFrom: bounded.governsUntil, fundProfileId: "fund-1"
     }));
     expect(await screen.findByText(/follow-on draft is in the inbox/)).toBeInTheDocument();
+  });
+
+  it("does not count an earlier inspection that finishes while a replacement receipt is pending", async () => {
+    const { service, mount } = server({ ...edit, state: "Submitted", workflowId: "wf-1" });
+    mount();
+    await open();
+    await userEvent.type(await screen.findByLabelText("Approval rationale"), "Checked.");
+    await userEvent.click(screen.getByRole("button", { name: "Create impact evidence" }));
+    const previous = await screen.findByRole("button", { name: "inspect receipt-1" });
+    let lateInspection!: () => void;
+    inspection.mockImplementationOnce(deliver => { lateInspection = deliver; });
+    await userEvent.click(previous);
+    let finish!: (value: { contentSha256: string }) => void;
+    service.createImpact.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await userEvent.click(screen.getByRole("button", { name: "Refresh impact evidence" }));
+    act(() => lateInspection());
+    finish({ contentSha256: "receipt-2" });
+    const replacement = await screen.findByRole("button", { name: "inspect receipt-2" });
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    await userEvent.click(replacement);
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(service.approve).toHaveBeenCalledWith("sec-1", expect.objectContaining({ impactReceiptId: "receipt-2" }));
+  });
+
+  it("leaves approval blocked when refreshing inspected evidence fails", async () => {
+    const { service, mount } = server({ ...edit, state: "Submitted", workflowId: "wf-1" });
+    mount();
+    await open();
+    await userEvent.type(await screen.findByLabelText("Approval rationale"), "Checked.");
+    await userEvent.click(screen.getByRole("button", { name: "Create impact evidence" }));
+    await userEvent.click(await screen.findByRole("button", { name: "inspect receipt-1" }));
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    service.createImpact.mockRejectedValueOnce(new Error("Unavailable"));
+    await userEvent.click(screen.getByRole("button", { name: "Refresh impact evidence" }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "inspect receipt-1" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Create impact evidence" }));
+    expect(await screen.findByRole("button", { name: "inspect receipt-1" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
   });
 
   it("shows the author why they cannot approve", async () => {
