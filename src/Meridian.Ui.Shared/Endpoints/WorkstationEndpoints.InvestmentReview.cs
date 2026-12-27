@@ -30,7 +30,7 @@ public static partial class WorkstationEndpoints
             try
             {
                 var grants = config.GetSection("InvestmentReview:Grants").Get<ReviewGrant[]>() ?? [];
-                var reader = context.RequestServices.GetService<ReviewReader>() ?? new ReviewReader(grants);
+                var reader = context.RequestServices.GetService<ReviewReader>() ?? new ReviewReader(grants, new MeridianReviewSource(context.RequestServices));
                 var result = await reader.ReadAsync(user.Actor, scope, asOf, cutoff, ct)
                     .ConfigureAwait(false);
                 if (result is null)
@@ -42,8 +42,12 @@ public static partial class WorkstationEndpoints
                     Snapshot = snapshot with { Facts = JsonSerializer.SerializeToElement(snapshot.Facts.GetRawText()) }
                 }, JsonSerializerOptions.Web);
             }
+            catch (ReviewChangedException)
+            {
+                return Results.Conflict();
+            }
             catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException
-                or InvalidOperationException or ArithmeticException or ArgumentException or UnauthorizedAccessException)
+                or NotSupportedException or KeyNotFoundException or InvalidOperationException or FormatException or ArithmeticException or ArgumentException or UnauthorizedAccessException)
             {
                 return Results.UnprocessableEntity();
             }

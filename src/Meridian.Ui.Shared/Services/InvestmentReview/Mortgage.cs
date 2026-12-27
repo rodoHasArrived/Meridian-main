@@ -11,7 +11,9 @@ public sealed record Mortgage(string Property, bool SoleFirstLien, DateOnly Firs
     int ValidDays, decimal MaxLtv, decimal? NormalizedNoi, DateOnly YearEnd, decimal MinimumCoverage,
     decimal? PenaltyRate, decimal Accrued, decimal Fees, decimal? Refund)
 {
-    public void Project(Review r, DateOnly date, CancellationToken ct)
+    public readonly record struct Installment(DateOnly Day, decimal Payment, decimal Interest, decimal Principal, decimal Balloon);
+
+    public IEnumerable<Installment> Schedule(CancellationToken ct)
     {
         Require(SoleFirstLien && Original > 0 && Nominal is >= 0 and <= 1 && InterestOnly >= 0 &&
             Amortization is > 0 and <= 600 && Maturity is > 0 and <= 600 && Maturity <= InterestOnly + Amortization &&
@@ -21,22 +23,31 @@ public sealed record Mortgage(string Property, bool SoleFirstLien, DateOnly Firs
         for (int i = 0; i < Amortization; i++)
             discount /= 1 + rate;
         var payment = rate == 0 ? Original / Amortization : Original * rate / (1 - discount);
-        r.Add("Unrounded payment", payment);
-        decimal balance = Original, regular = 0, balloon = 0, service = 0, inclusive = 0;
-        var due = new List<(DateOnly Day, decimal Total)>();
+        var balance = Original;
         for (int i = 1; i <= Maturity; i++)
         {
             ct.ThrowIfCancellationRequested();
             var day = FirstDue.AddMonths(i - 1);
-            var source = $"{Property} {day:yyyy-MM-dd}";
             var interest = Money(balance * rate);
             var principal = i <= InterestOnly ? 0 : i == InterestOnly + Amortization
                 ? balance : Math.Min(balance, Money(payment) - interest);
             Require(principal >= 0);
-            regular += principal;
             balance -= principal;
-            if (i == Maturity)
-                balloon = balance;
+            yield return new(day, payment, interest, principal, i == Maturity ? balance : 0);
+        }
+    }
+
+    public void Project(Review r, DateOnly date, CancellationToken ct)
+    {
+        decimal regular = 0, balloon = 0, service = 0, inclusive = 0;
+        var due = new List<(DateOnly Day, decimal Total)>();
+        foreach (var (day, payment, interest, principal, residual) in Schedule(ct))
+        {
+            if (day == FirstDue)
+                r.Add("Unrounded payment", payment);
+            var source = $"{Property} {day:yyyy-MM-dd}";
+            regular += principal;
+            balloon = residual;
             r.Add("Scheduled interest", interest, source: source);
             r.Add("Scheduled principal", principal, source: source);
             if (day <= date)

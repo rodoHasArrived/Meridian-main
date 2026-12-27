@@ -59,9 +59,8 @@ public sealed class Review
         return prior ?? throw new InvalidDataException("History unavailable");
     }
 
-    public static Review Calculate(ReviewSnapshot item, CancellationToken ct, DateTimeOffset? cutoff = null)
+    internal static void ValidateFacts(ReviewSnapshot item)
     {
-        ct.ThrowIfCancellationRequested();
         Require(item.Facts.ValueKind == JsonValueKind.Object);
         foreach (var field in item.Facts.EnumerateObject())
         {
@@ -69,6 +68,12 @@ public sealed class Review
                 Require(field.Value.GetArrayLength() <= 10000 &&
                     field.Value.EnumerateArray().All(x => x.ValueKind != JsonValueKind.Null));
         }
+    }
+
+    public static Review Calculate(ReviewSnapshot item, CancellationToken ct, DateTimeOffset? cutoff = null)
+    {
+        ct.ThrowIfCancellationRequested();
+        ValidateFacts(item);
         var report = new Review();
         switch (item.Scope.Family)
         {
