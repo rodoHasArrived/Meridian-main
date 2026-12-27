@@ -684,6 +684,7 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         clock.Advance(TimeSpan.FromMinutes(31));
         (await RefreshAsync()).Should().BeFalse("the report is now older than the target allows");
         feed.Reads.Should().Be(2);
+        (await sync.GetActivityAsync(account))!.Status.IsStale.Should().BeTrue("the failed read kept the old activity");
     }
 
     [Fact]
@@ -883,7 +884,8 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
             Reads++;
             return Fails
                 ? throw new HttpRequestException("Synthetic activity failure.")
-                : Task.FromResult(new BrokerageActivitySnapshotDto(ProviderId, externalAccountId, DateTimeOffset.UtcNow, [], [], []));
+                : Task.FromResult(new BrokerageActivitySnapshotDto(ProviderId, externalAccountId, DateTimeOffset.UtcNow, [], [],
+                    [new BrokerageCashTransactionDto("cash-1", "deposit", 10m, "USD", DateTimeOffset.UtcNow.AddDays(-1))]));
         }
     }
 
