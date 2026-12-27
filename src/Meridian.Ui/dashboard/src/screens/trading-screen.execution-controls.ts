@@ -138,9 +138,15 @@ export function buildCircuitBreakerActionResult(
     );
   }
 
+  if (response.haltPersisted === false) {
+    sentences.push(response.haltPendingTripMarkerWritten
+      ? "The halt could not be saved; it is in force now and a restart will reopen the breaker from its recovery marker."
+      : "The halt could not be saved and is held in memory only: a restart would resume order submission. Re-check execution controls.");
+  }
+
   return {
     actionId,
-    status: sweep.outcome,
+    status: response.haltPersisted === false && response.haltPendingTripMarkerWritten !== true ? "Partial" : sweep.outcome,
     message: sentences.join(" "),
     occurredAt,
     stillWorking: stillWorking.length > 0 ? stillWorking : null,

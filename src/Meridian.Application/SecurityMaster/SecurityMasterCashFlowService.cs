@@ -3,6 +3,7 @@ using Meridian.Contracts.Calendars;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.SecurityMaster.Schedules;
+using Meridian.Instruments;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging;
 
@@ -34,6 +35,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
     private readonly IBusinessDayCalendarSource? _calendars;
     private readonly IBondCalculationPolicy? _bondPolicy;
     private readonly ISecurityCashFlowReceiptStore? _receiptStore;
+    private readonly InstrumentProjectionRegistry _instruments;
     private readonly TimeProvider _clock;
     private readonly ISecurityTermsValidTimeReader? _validTime;
     private readonly ISecurityFactorObservationStore? _factorObservations;
@@ -47,8 +49,9 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         ILogger<SecurityMasterCashFlowService> logger,
         ISecurityForwardCurveProvider? forwardCurves = null,
         IBondCalculationPolicy? bondPolicy = null,
-        ISecurityCashFlowReceiptStore? receiptStore = null)
-        : this(null, store, providers, queryService, logger, forwardCurves, bondPolicy, receiptStore)
+        ISecurityCashFlowReceiptStore? receiptStore = null,
+        InstrumentProjectionRegistry? instruments = null)
+        : this(null, store, providers, queryService, logger, forwardCurves, bondPolicy, receiptStore, instruments: instruments)
     {
     }
 
@@ -64,8 +67,10 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         ISecurityCashFlowReceiptStore? receiptStore = null,
         TimeProvider? clock = null,
         ISecurityTermsValidTimeReader? validTime = null,
-        ISecurityFactorObservationStore? factorObservations = null)
+        ISecurityFactorObservationStore? factorObservations = null,
+        InstrumentProjectionRegistry? instruments = null)
     {
+        _instruments = instruments ?? InstrumentProjectionRegistry.Default;
         _clock = clock ?? TimeProvider.System;
         // ADR-034: with a valid-time reader the calculated schedule is period-correct; without one
         // (hosts without the PostgreSQL event store) it projects from the latest recorded terms.
@@ -188,8 +193,9 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             {
                 try
                 {
-                    return SecurityCashFlowScheduleRowCodec.Current(BuildCalculatedProjectionCore(
-                        terms, assignment.SourceKind, scenario, staleness, assignment.LastUpdatedUtc, asOf, _calendars, forwardCurves, retainLegIntervals: _validTime is not null));
+                    return SecurityCashFlowScheduleRowCodec.Current(_instruments.Project(new InstrumentProjectionInput(
+                        terms, assignment.SourceKind, scenario, staleness, assignment.LastUpdatedUtc, asOf,
+                        _calendars, forwardCurves, RetainLegIntervals: _validTime is not null)));
                 }
                 catch (SecurityScheduleValidationException exception) { return InvalidSchedule(exception); }
             }
@@ -309,6 +315,12 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         => BuildCalculatedProjectionCore(security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
             asOf, calendars, forwardCurves, resolvedTerms, unifiedEconomics: false, rejectNegativeInterest: false,
             factorAwareEconomics: false, requireStatedConventions: false, stripEconomics: false);
+
+    // Historical receipts call their pinned kernel directly. A new registration cannot change replay.
+    internal static StructuredCashFlowProjectionDto ProjectCurrentSchedule(InstrumentProjectionInput input)
+        => BuildCalculatedProjectionCore(input.Security, input.SourceKind, input.Scenario, input.Staleness,
+            input.SourceLastUpdatedUtc, input.AsOf, input.Calendars, input.ForwardCurves,
+            retainLegIntervals: input.RetainLegIntervals);
 
     private static StructuredCashFlowProjectionDto BuildCalculatedProjectionCore(
         SecurityDetailDto security,

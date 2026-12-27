@@ -1,7 +1,10 @@
 using System;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -10,6 +13,8 @@ using Meridian.Application.Composition;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Tenancy;
+using Meridian.Execution.Models;
+using Meridian.Execution.Services;
 using Meridian.Identity.Auth;
 using Meridian.Storage;
 using Meridian.Storage.AssetOperations;
@@ -155,11 +160,16 @@ public sealed class DemoWorkspaceSmokeTests : IAsyncLifetime
         // and still treated as unconfigured by the composition branch.
         Environment.SetEnvironmentVariable("MERIDIAN_REPORTING_CONNECTION_STRING", " ");
         builder.Services.AddUiSharedServices(demoConfigPath);
+        // The demo host's paper book and the service that opens it with the seeded holdings.
+        builder.Services.AddSingleton(new PaperTradingPortfolio(100_000m));
+        builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<PaperTradingPortfolio>());
+        builder.Services.AddHostedService<DemoPaperBookHostedService>();
 
         _app = builder.Build();
         _providerCatalogLease = ProviderCatalogTestLease.Capture(_app.Services);
         await EnsureDatabaseSchemasReadyAsync(_app.Services);
         _app.UseLoginSessionAuthentication();
+        _app.MapAuthEndpoints();
         _app.MapWorkstationEndpoints(ServerJsonOptions);
         _app.MapFirstRunEndpoints();
 
@@ -187,12 +197,89 @@ public sealed class DemoWorkspaceSmokeTests : IAsyncLifetime
     [InlineData("/api/workstation/workflows/presets")]
     [InlineData("/api/workstation/settings/feature-capabilities")]
     [InlineData("/api/workstation/first-run/")]
+    [InlineData(UiApiRoutes.AuthApiRoles)]
+    [InlineData("/api/workstation/operator/triage")]
+    [InlineData(UiApiRoutes.WorkstationOperatorPreferences)]
+    [InlineData(UiApiRoutes.WorkstationOperatorScopePreference)]
+    [InlineData(UiApiRoutes.WorkstationOperatorWorklists)]
     public async Task ReadOnlyDemoBootstrapRoutes_AcceptTheSeededLocalOperator(string route)
     {
         var response = await _client!.GetAsync(route);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task DemoLocalOperator_ReadsButStillCannotSavePersonalOrTriageState()
+    {
+        using var preferences = await _client!.PutAsync(
+            UiApiRoutes.WorkstationOperatorPreferences, JsonBody("""{"preferences":{"density":"compact"}}"""));
+        using var triage = await _client.PostAsync(
+            "/api/workstation/operator/triage/any/actions",
+            JsonBody("""{"commandId":"demo-1","action":"Acknowledge","expectedVersion":0}"""));
+
+        preferences.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        triage.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        using var me = JsonDocument.Parse(await _client.GetStringAsync(UiApiRoutes.AuthApiMe));
+        me.RootElement.GetProperty("isLocalOperator").GetBoolean().Should().BeTrue();
+
+        // The queue must not offer actions that the host would refuse.
+        using var inbox = JsonDocument.Parse(await _client.GetStringAsync("/api/workstation/operator/triage"));
+        inbox.RootElement.GetProperty("persistenceAvailable").GetBoolean().Should().BeFalse();
+        inbox.RootElement.GetProperty("unavailableReason").GetString().Should().StartWith("Sign in to");
+    }
+
+    [Fact]
+    public async Task DemoLocalOperator_IsNotOfferedHostInvestigationsItCouldNeverSave()
+    {
+        // A readable list tells a client to keep investigations on the host, where this operator's
+        // writes are refused. Refusing the read keeps them in the browser, where they work.
+        using var list = await _client!.GetAsync(UiApiRoutes.WorkstationInvestigations);
+        using var create = await _client.PostAsync(UiApiRoutes.WorkstationInvestigations, JsonBody("""{"question":"Why?"}"""));
+
+        list.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        create.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task PortfolioScreen_ShowsTheSeededHoldingsThatSetupShows()
+    {
+        using var portfolio = JsonDocument.Parse(await _client!.GetStringAsync(UiApiRoutes.WorkstationPortfolio));
+        var positions = portfolio.RootElement.GetProperty("positions").EnumerateArray().ToArray();
+
+        positions.Should().HaveCount(DemoTenantBlueprint.Holdings.Count);
+        foreach (var holding in DemoTenantBlueprint.Holdings)
+        {
+            var row = positions.Single(p => p.GetProperty("symbol").GetString() == holding.Symbol);
+            row.GetProperty("currency").GetString().Should().Be(DemoTenantBlueprint.BaseCurrency);
+            decimal.Parse(row.GetProperty("marketValue").GetString()!, CultureInfo.InvariantCulture).Should().Be(holding.MarketValue);
+            decimal.Parse(row.GetProperty("unrealizedPnlExact").GetString()!, CultureInfo.InvariantCulture).Should().Be(holding.UnrealizedPnl);
+
+            // A seeded price is dated, never passed off as today's market.
+            row.GetProperty("markFreshness").GetProperty("observedOn").GetString().Should().StartWith("2026-01-02");
+        }
+
+        var value = portfolio.RootElement.GetProperty("metrics").EnumerateArray()
+            .Single(metric => metric.GetProperty("id").GetString() == "portfolio-value").GetProperty("financialValue");
+        value.GetProperty("currency").GetString().Should().Be(DemoTenantBlueprint.BaseCurrency);
+        decimal.Parse(value.GetProperty("exactValue").GetString()!, CultureInfo.InvariantCulture).Should().Be(DemoTenantBlueprint.PortfolioValue);
+    }
+
+    [Fact]
+    public async Task Setup_SaysThePortfolioDeskHoldsTheSampleHoldings()
+    {
+        using var completed = await _client!.PostAsync(
+            "/api/workstation/first-run/complete",
+            JsonBody("""{"goal":"monitor-investments","starterKitId":"personal-portfolio","dataChoice":"sample","useSampleData":true}"""));
+
+        completed.StatusCode.Should().Be(HttpStatusCode.OK, await completed.Content.ReadAsStringAsync());
+        using var status = JsonDocument.Parse(await completed.Content.ReadAsStringAsync());
+        status.RootElement.GetProperty("sampleWorkspace").GetProperty("highlights").EnumerateArray()
+            .Select(static item => item.GetProperty("route").GetString()).Should().Contain(DemoTenantBlueprint.PortfolioRoute);
+    }
+
+    private static StringContent JsonBody(string json) => new(json, Encoding.UTF8, "application/json");
 
     [Fact]
     public async Task ReconciliationBreakQueueScreen_RendersSeededCaseworkWithProvenance()

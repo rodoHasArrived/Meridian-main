@@ -156,6 +156,7 @@ erDiagram
         jsonb capital_return_instruction
         jsonb factor_paydown_instruction
         jsonb account_rekey_instruction
+        smallint proceeds_decimals
     }
     ledger_automated_posting_grants {
         uuid grant_id PK
@@ -559,6 +560,21 @@ erDiagram
         jsonb chart_account
         uuid account_security_id
     }
+    ledger_ledger_audit_checks {
+        bigint check_id PK
+        text trigger_kind
+        text requested_by
+        timestamp_with_time_zone started_at_utc
+        timestamp_with_time_zone completed_at_utc
+        boolean succeeded
+        bigint chained_events
+        text failure_kind
+        bigint failed_sequence
+        text detail
+    }
+    ledger_ledger_audit_checks_check_id_seq {
+        text catalogued_object
+    }
     ledger_ledger_balance_checkpoint_rows {
         uuid checkpoint_id PK,FK
         integer row_no PK
@@ -874,6 +890,21 @@ erDiagram
         text envelope_json
         timestamp_with_time_zone initialized_at
         timestamp_with_time_zone updated_at
+    }
+    ledger_statement_accounting_decisions {
+        text tenant_id PK
+        text company_id PK
+        text fund_profile_id PK
+        uuid ledger_book_id PK
+        uuid entity_id PK
+        uuid fund_account_id PK
+        integer revision PK
+        uuid command_id
+        text claimed_economic_id
+        uuid journal_entry_id
+        text payload
+        text payload_digest
+        timestamp_with_time_zone recorded_at_utc
     }
     ledger_tax_lot_mutations {
         uuid mutation_record_id PK

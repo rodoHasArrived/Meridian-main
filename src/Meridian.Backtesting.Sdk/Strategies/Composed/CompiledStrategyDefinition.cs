@@ -12,7 +12,7 @@ namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 /// author (or a builder UI) can fix a definition in one pass. A compiled definition owns the
 /// state of its stateful functions, so each strategy instance compiles its own.
 /// </remarks>
-internal sealed class CompiledStrategyDefinition
+internal sealed partial class CompiledStrategyDefinition
 {
     private readonly List<StrategyDefinitionDiagnostic> _diagnostics = [];
     private readonly StrategyDefinition _definition;
@@ -38,7 +38,7 @@ internal sealed class CompiledStrategyDefinition
 
     internal HashSet<string> EvaluatedReferenceConstants { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public bool HasErrors => _diagnostics.Any(diagnostic => diagnostic.Severity == StrategyDiagnosticSeverity.Error);
+    public bool HasErrors => ErrorCount > 0 || _expansion.Diagnostics.Any(diagnostic => diagnostic.Severity == StrategyDiagnosticSeverity.Error);
 
     public StrategyInstrumentSnapshot[] Instruments { get; private set; } = [];
 
@@ -55,7 +55,11 @@ internal sealed class CompiledStrategyDefinition
     public static CompiledStrategyDefinition Compile(
         StrategyDefinition definition, StrategyExtensions extensions, StrategyReferenceData? referenceData = null)
     {
-        var compiled = new CompiledStrategyDefinition(definition, extensions, referenceData ?? StrategyReferenceData.Empty);
+        var expansion = StrategyDefinitionExpansion.Expand(definition, extensions);
+        var compiled = new CompiledStrategyDefinition(expansion.Definition, extensions, referenceData ?? StrategyReferenceData.Empty)
+        {
+            _expansion = expansion
+        };
         compiled.CompileHeader();
         compiled.CompileInstruments();
         compiled.CompileParameters();
@@ -64,7 +68,11 @@ internal sealed class CompiledStrategyDefinition
         compiled.CompileRules();
         compiled.CompileRebalances();
         compiled.CompileHalts();
+        compiled.CompileSelections();
+        compiled.CompileParameterRules();
+        compiled.CheckUnits();
         compiled.AddWarnings();
+        compiled.PlaceDiagnostics();
         return compiled;
     }
 
@@ -270,11 +278,17 @@ internal sealed class CompiledStrategyDefinition
                 }
             }
 
+            var scaleIns = CompileScaleIns(rule, path);
+            var scaleOuts = CompileScaleOuts(rule, path);
             if (ErrorCount == errorsBefore)
             {
                 rules.Add(new CompiledTradeRule(
                     rule.Name, entry!, [.. filters], notional!, [.. legs], [.. exits],
-                    rule.EntryOrderWorkingDays, rule.CooldownDays, rule.EntryOrder, rule.ExitOrder, rule.BalanceLegs));
+                    rule.EntryOrderWorkingDays, rule.CooldownDays, rule.EntryOrder, rule.ExitOrder, rule.BalanceLegs)
+                {
+                    ScaleIns = scaleIns,
+                    ScaleOuts = scaleOuts
+                });
             }
         }
 
@@ -344,15 +358,16 @@ internal sealed class CompiledStrategyDefinition
         foreach (var name in _parameters.Keys.Where(name => !_usedParameters.Contains(name)))
             Warn($"parameters.{name}", $"Parameter '{name}' is never used.");
 
-        if (_definition.Rules.Count == 0 && _definition.Rebalances.Count == 0 && _definition.BaseAllocations.Count == 0)
+        if (_definition.Rules.Count == 0 && _definition.Rebalances.Count == 0 && _definition.BaseAllocations.Count == 0 && Selections.Length == 0)
             Warn("", "The strategy has no base allocation, rules, or rebalances, so it will never trade.");
+        WarnSharedPositions();
 
         if (!_definition.AllowShort)
         {
             for (var r = 0; r < Rules.Length; r++)
             {
                 if (Rules[r].Legs.All(leg => leg.Side == TradeLegSide.Sell)
-                    && _definition.BaseAllocations.Count == 0 && _definition.Rebalances.Count == 0)
+                    && _definition.BaseAllocations.Count == 0 && _definition.Rebalances.Count == 0 && Selections.Length == 0)
                 {
                     Warn($"rules[{r}].legs", $"Rule '{Rules[r].Name}' only sells, but nothing in the strategy buys and short selling is off, so it can never trade.");
                 }
@@ -384,7 +399,7 @@ internal sealed class CompiledStrategyDefinition
     /// <summary>Reserves <paramref name="name"/>, reporting at <paramref name="path"/> why it cannot be used.</summary>
     private bool ClaimName(string name, string path)
     {
-        if (StrategyExtensions.ReservedNames.Contains(name) || _extensions.TryGetVariable(name, out _))
+        if (StrategyExtensions.ReservedNames.Contains(name) || (_extensions.TryGetVariable(name, out var variable) && !variable.YieldsToDeclaredName))
             return Check(false, path, $"The name '{name}' is already a built-in name; choose another.");
         return Check(_names.Add(name), path, $"The name '{name}' is used more than once.");
     }
@@ -435,7 +450,12 @@ internal sealed record CompiledTradeRule(
     int CooldownDays,
     OrderStyle EntryOrder,
     OrderStyle ExitOrder,
-    bool BalanceLegs);
+    bool BalanceLegs)
+{
+    public CompiledStage[] ScaleIns { get; init; } = [];
+
+    public CompiledStage[] ScaleOuts { get; init; } = [];
+}
 
 internal sealed record CompiledRebalance(
     string Name,

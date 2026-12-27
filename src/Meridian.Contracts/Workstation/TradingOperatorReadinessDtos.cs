@@ -19,7 +19,10 @@ public enum OperatorWorkItemKindDto
     /// <summary>A monitored discovery screen's shortlist changed, or its rerun failed, and awaits review.</summary>
     DiscoveryMembershipChange = 11,
     /// <summary>A paper or live run needs a reviewer: a review concludes against it, its review no longer describes it, or it ended unreviewed.</summary>
-    StrategyRunReview = 12
+    StrategyRunReview = 12,
+    // 13 is reserved for RiskEscalationApproval.
+    /// <summary>The nightly restore check failed or stopped running, so backups may not be restorable.</summary>
+    BackupRecovery = 14
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<OperatorWorkItemToneDto>))]

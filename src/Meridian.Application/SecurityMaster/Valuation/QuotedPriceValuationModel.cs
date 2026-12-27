@@ -1,4 +1,6 @@
+using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Storage.SecurityMaster;
 
 namespace Meridian.Application.SecurityMaster.Valuation;
 
@@ -13,13 +15,16 @@ namespace Meridian.Application.SecurityMaster.Valuation;
 public sealed class QuotedPriceValuationModel : ISecurityValuationModel
 {
     public const string Key = "quoted-price";
-    public const string Version = "v1";
+    public const string Version = "v2";
 
     private readonly ISecurityMasterPricingService _pricing;
 
-    public QuotedPriceValuationModel(ISecurityMasterPricingService pricing)
+    private readonly ISecurityFactorObservationStore? _factorObservations;
+
+    public QuotedPriceValuationModel(ISecurityMasterPricingService pricing, ISecurityFactorObservationStore? factorObservations = null)
     {
         _pricing = pricing ?? throw new ArgumentNullException(nameof(pricing));
+        _factorObservations = factorObservations;
     }
 
     public SecurityValuationModelKind Kind => SecurityValuationModelKind.QuotedPrice;
@@ -58,7 +63,50 @@ public sealed class QuotedPriceValuationModel : ISecurityValuationModel
         // The market-value function follows the selected price's quote unit; a percent-of-par quote
         // scales the face by the same opening outstanding balance as the cash-flow projection.
         var asOfDate = DateOnly.FromDateTime(request.AsOf.UtcDateTime.Date);
-        var marketValue = SecurityValuationMarketValues.Compute(security, request.Quantity, selection.GoldenCopyPrice, selection.Unit, asOfDate, diagnostics);
+        var inputs = new List<SecurityValuationInputDto>
+        {
+            new("PriceSelectionReceipt", selection.SelectedSource, selection.SelectionReceiptId,
+                AsOf: selection.PriceAsOf, RecordedAt: selection.KnowledgeAsOf)
+        };
+        decimal? factor = null;
+        if (request.Quantity.HasValue && selection.Unit == SecurityPriceUnit.PercentOfPar
+            && string.Equals(security.AssetClass, SecurityAssetClassNames.Bond, StringComparison.OrdinalIgnoreCase))
+        {
+            SecurityValuationResult Refuse(string reason) => SecurityValuationResult.Blocked(request, security,
+                Kind, Key, Version, selection.KnowledgeAsOf ?? knowledgeAsOf,
+                [new SecurityValuationBlockerDto("MissingOpeningPrincipalInput", reason)], inputs, diagnostics);
+            StructuredCashFlowTerms terms;
+            try
+            {
+                terms = StructuredCashFlowTermsResolver.Resolve(security);
+            }
+            catch (SecurityScheduleValidationException invalid)
+            {
+                return Refuse(invalid.Message);
+            }
+
+            StructuredFactorScheduleEntry[]? observations = null;
+            if (_factorObservations is not null)
+            {
+                if (request.KnownAt.HasValue && selection.KnowledgeAsOf.HasValue && request.KnownAt != selection.KnowledgeAsOf)
+                    return Refuse("The price and principal require the same knowledge cutoff.");
+                var observed = await BondPrincipalEvidence.ReadFactorsAsync(_factorObservations, security.SecurityId,
+                    selection.KnowledgeAsOf ?? knowledgeAsOf, ct).ConfigureAwait(false);
+                if (observed.Blocker is { } invalid)
+                    return Refuse(invalid);
+                observations = observed.Entries;
+                terms = StructuredCashFlowTermsFactorObservations.Apply(terms, observations);
+            }
+            if (BondPrincipalEvidence.MissingInput(security, terms, asOfDate) is { } reason)
+                return Refuse(reason);
+            var opening = BondPrincipalEvidence.Describe(security, terms, asOfDate, observations);
+            factor = opening.OutstandingFace / opening.OriginalFace;
+            var input = opening.Input;
+            inputs.Add(new(input.Kind, input.Key, input.VersionId, input.Version, input.ContentSha256, input.AsOf));
+        }
+
+        var marketValue = SecurityValuationMarketValues.Compute(security, request.Quantity, selection.GoldenCopyPrice,
+            selection.Unit, asOfDate, diagnostics, factor);
         return new SecurityValuationResult(
             security.SecurityId,
             Kind,
@@ -74,14 +122,7 @@ public sealed class QuotedPriceValuationModel : ISecurityValuationModel
             marketValue,
             selection.PriceAsOf,
             SecurityValuationObservability.QuotedPrice,
-            [
-                new SecurityValuationInputDto(
-                    "PriceSelectionReceipt",
-                    selection.SelectedSource,
-                    selection.SelectionReceiptId,
-                    AsOf: selection.PriceAsOf,
-                    RecordedAt: selection.KnowledgeAsOf)
-            ],
+            inputs,
             diagnostics,
             []);
     }

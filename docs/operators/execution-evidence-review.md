@@ -200,6 +200,11 @@ stay pending. Add this to the fill-posting settings and restart the host:
 - `FinancialAccountId` is the Meridian fund account the orders were placed for.
 - List every long equity lot held at `AsOf`. **A symbol you leave out is declared flat.** An empty
   `Lots` list declares an account with no holdings.
+- Use the ticker each holding had at `AsOf`. If it is renamed later, the Security Master's ticker
+  history links its lots to the new ticker.
+- If two companies used a declared ticker around `AsOf`, check that the Security Master records when
+  each held it. When a security was entered after `AsOf` and nothing on record shows an earlier holder,
+  Meridian assumes it already had that ticker, and gives it those lots.
 - `CostBasis` is the total cost of the lot, not the price per share.
 - Fills at or before `AsOf` are treated as already included and are not posted.
 - The declaration supplies cost only. It does not post an opening journal, so book the opening cash and
@@ -212,15 +217,60 @@ pending, with the reason in the handoff status:
 - options, crypto, bonds, futures and non-USD securities;
 - a fill older than a sale that has already posted;
 - a sale after a spin-off, merger, return of capital or similar event;
-- any later fill in the same account and symbol as an unresolved one.
+- any later fill in the same account and security as an unresolved one, also after a ticker change;
+- a fill that a declared ticker might belong to, because the Security Master does not show which one
+  security held that ticker at `AsOf`. While a declared ticker is unknown, this includes fills in every
+  security that has no declared lots;
+- a fill in a security that had a duplicate merged into it after `AsOf`, or whose merged duplicate has
+  its own later split or similar event, or fills that already used the lots;
+- a waiting fill whose ticker has since passed to another company, or whose holder at the time of the
+  fill is not clear from the Security Master. It never posts to the new holder.
 
-To add a holding you left out, add its lots and restart; the waiting fills then post. To correct lots
-that fills have already used, declare the whole account again with an `AsOf` later than its last fill.
-Fills still pending from before that time must then be booked manually.
+To add a holding you left out, add its lots and restart; the waiting fills then post.
+
+To clear any other hold in this list that concerns lots, tickers or merged securities:
+
+1. In the Security Master, make sure every ticker you will declare names exactly one active security.
+   Add missing securities and merge duplicates.
+2. Declare the whole account again, using current tickers. Set `AsOf` later than its last fill, later
+   than every ticker change, merge, retirement, split or similar event involved, and later than the
+   dates the corrections from step 1 take effect. This is also how to correct lots that fills have
+   already used.
+3. Restart. Later fills then post. Book fills still pending from before the new `AsOf` manually.
+
+With the Postgres ledger, each new fill also records its fund, legal entity and USD on every journal
+line. The fund comes from the ledger book and the entity from the fund account. Fills stay pending, with
+the reason in the handoff status, when:
+
+- `FinancialAccountId` is not a fund account, or that account names no legal entity;
+- the account does not belong to the fund, sleeve, vehicle, entity or account that owns the ledger book, or
+  the book has another kind of owner;
+- tenants are enforced (the default) and the ledger book and its fund do not name the same owning tenant;
+- the ledger book is not kept in USD;
+- the security is not active in the Security Master.
+
+Correct the fund account, the security or the settings; the waiting fills then post. The recorded entity does not
+change if the account later moves to another one.
+
+Versions before this one could not post broker fills to the Postgres ledger: they stayed pending with
+"without Security Master provenance". After an upgrade those fills take their fund and entity, keep their
+lots, and post at the next retry. Once one of them has, an older version can no longer read the lot log,
+so going back stops broker posting for that book.
+
+To correct a fill whose period is closed:
+
+1. Prepare a correction in an open period with `POST /api/ledger/period-adjustments/prepare`. It creates
+   a draft that reverses the fill's journal and refers back to it. The closed period does not change.
+2. Have a second person approve the draft, then post it.
+3. Declare the account's lots again as of a later time, as in step 2 of the list above. A correction
+   changes the ledger only; until the lots agree with it, the ledger and broker comparison is blocked.
+
+The file ledger does not record these details and has no period adjustments. Correct its fills manually.
 
 The posting includes commission only when the broker reports it with the fill. Alpaca does not, so its
 regulatory and other fees are missing from the ledger. Trades placed outside Meridian and transfers are
-not seen either. Compare the account with the broker's statement regularly and book the differences.
+not seen either. Schedule the [ledger and broker comparison](./reconciliation-operations.md#accounts-that-trade-at-a-broker)
+to find these differences each day; it can draft the missing fees for review.
 
 ### 5. Use the kill switch and review cancel-all incidents
 
@@ -233,8 +283,29 @@ Opening it:
 3. checks the broker's order book again after cancelling;
 4. records the sweep in the audit trail and returns its outcome.
 
+The open and the sweep finish even if the request is dropped (a closed tab or a proxy timeout).
+If the open state cannot be saved, the breaker stays open in this process and a pending-trip
+marker is written so a restart comes up halted. The sweep still runs. The response then has
+`haltPersisted: false`, and the audit trail has a `CircuitBreakerOpenNotPersisted` entry. Each
+pull reports its own save: pulling the switch again over a store that still cannot be written
+reports the halt as unsaved again and rewrites the marker. The desktop **Stop** receipt shows an
+unsaved halt as not confirmed. If
+`haltPendingTripMarkerWritten` is also false, a restart would resume routing: fix the controls
+store and open the breaker again.
+
 A Critical risk rule runs the same sweep automatically. `GET /api/execution/controls` shows the
-current state. Closing the breaker (`isOpen: false`) does not resubmit anything.
+current state.
+
+Closing the breaker (`isOpen: false`) does not resubmit anything. It needs a `reason`. It is
+refused with `409` when the sweep that followed the open did not establish an empty broker book:
+the outcome was not `Completed`, the broker view was unavailable or uncertified, no sweep
+was recorded (for example after a restart into a pending trip), or the sweep record predates
+this check. It is also refused while a pending-trip marker is on disk, even if the breaker reads
+closed: a demanded halt was never saved, and a reset would delete the marker. Verify the broker
+book, then close again with `acknowledgeUnresolvedSweep: true`. That close is recorded as
+`CircuitBreakerClosedOverUnresolvedSweep`. The browser offers this second confirmation after a
+`409`. A different `409` says the breaker changed while the reset was being checked (a newer halt
+opened); review the current halt before resetting it.
 
 Read the sweep's result before you assume exposure is flat. `Outcome` is `Completed` only when
 every order found was cancelled. `Partial` means some orders are still working and can still
@@ -245,6 +316,11 @@ incidents are at `GET /api/execution/cancel-incidents?fundAccountId=` and
 `GET /api/execution/cancel-incidents/{incidentId}?fundAccountId=`. These are observations at
 the time of the sweep and do not establish current exposure. Follow
 [Cancel-all incident review](operator-runbook.md#cancel-all-incident-review) to resolve them.
+
+A broker that reports more executed on an order than the order authorised has over-filled it.
+Meridian books only the authorised quantity and records a `BrokerOverfillNotBooked` audit entry
+(`AttentionRequired`) with the reported, authorised and excess quantities. The broker position is
+then larger than Meridian's: reconcile it at the broker.
 
 ## In the desktop app
 

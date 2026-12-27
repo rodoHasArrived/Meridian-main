@@ -7,10 +7,15 @@ path: src/Meridian.Wpf
 status: active
 owner_lane: Workstation Shell and UX
 
-last_reviewed: 2026-11-23
+last_reviewed: 2026-12-26
 ---
 
 # src/Meridian.Wpf
+
+`SecurityMasterConflictSectionViewModel` owns the selected security's conflict
+preview. `AccountingChartAccountViewModel` owns the chart draft and save command.
+The parent view models keep the public bindings. See the [scope and recovery
+guide](../../docs/architecture/modularity-presentation.md).
 
 ## Review financial evidence and recover interrupted work
 

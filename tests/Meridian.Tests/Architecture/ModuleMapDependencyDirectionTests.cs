@@ -12,7 +12,7 @@ namespace Meridian.Tests.Architecture;
 /// </summary>
 public sealed class ModuleMapDependencyDirectionTests
 {
-    private static readonly string[] UiProjects = ["Meridian.Ui.Shared", "Meridian.Ui.Services", "Meridian.Wpf"];
+    internal static IReadOnlyList<string> UiProjects { get; } = ["Meridian", "Meridian.Ui.Shared", "Meridian.Ui.Services", "Meridian.Wpf"];
 
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> DeclaredReferences = new(ReadDeclaredReferences);
 
@@ -32,6 +32,33 @@ public sealed class ModuleMapDependencyDirectionTests
     [InlineData("Meridian.Backtesting.Sdk")]
     public void LowerLayerProject_DoesNotReachAUiProject(string project)
         => AssertUnreachable(project, UiProjects);
+
+    [Theory]
+    [InlineData("Debug")]
+    [InlineData("Release")]
+    public async Task EvaluatedProjects_AreAcyclicAndOnlyUiProjectsReachTheUi(string configuration)
+    {
+        var source = ProjectReferenceGraph.SourceDirectory;
+        foreach (var ui in UiProjects)
+            Assert.Contains(ui, DeclaredReferences.Value.Keys);
+
+        await AssertProjectBoundariesAsync(SourceProjects(source), configuration);
+    }
+
+    internal static Task AssertProjectBoundariesAsync(IEnumerable<string> projects, string configuration)
+    {
+        static bool IsUi(string file) =>
+            UiProjects.Contains(Path.GetFileNameWithoutExtension(file), StringComparer.OrdinalIgnoreCase);
+
+        return ProjectReferenceGraph.AssertAcyclicAsync(projects, configuration, path =>
+        {
+            if (path.Count > 1 && IsUi(path[^1]))
+            {
+                Assert.True(IsUi(path[^2]), $"Forbidden workstation dependency ({configuration}): " +
+                    string.Join(" -> ", path.Select(Path.GetFileNameWithoutExtension)));
+            }
+        });
+    }
 
     // "Execution and Backtesting have no Application project reference."
     [Theory]
@@ -104,17 +131,19 @@ public sealed class ModuleMapDependencyDirectionTests
         return null;
     }
 
-    private static IReadOnlyDictionary<string, string[]> ReadDeclaredReferences()
+    private static IEnumerable<string> SourceProjects(string source)
     {
-        var source = Path.Combine(FindRepositoryRoot(), "src");
         // Every source project file sits directly in src/<Project>/; a recursive walk would
         // only add the dashboard's node_modules and build output.
-        var projects = Directory.EnumerateDirectories(source)
+        return Directory.EnumerateDirectories(source)
             .SelectMany(directory => Directory.EnumerateFiles(directory, "*.*proj", SearchOption.TopDirectoryOnly))
             .Where(path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
                            path.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase));
+    }
 
-        return projects.ToDictionary(
+    private static IReadOnlyDictionary<string, string[]> ReadDeclaredReferences()
+    {
+        return SourceProjects(ProjectReferenceGraph.SourceDirectory).ToDictionary(
             path => Path.GetFileNameWithoutExtension(path),
             path => XDocument.Load(path).Descendants()
                 .Where(element => element.Name.LocalName == "ProjectReference")
@@ -125,21 +154,5 @@ public sealed class ModuleMapDependencyDirectionTests
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray(),
             StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "Meridian.sln")))
-            {
-                return directory.FullName;
-            }
-
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Unable to locate Meridian repository root from test output directory.");
     }
 }

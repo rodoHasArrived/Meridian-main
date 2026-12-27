@@ -723,6 +723,7 @@ public static partial class AccountingSystemEndpoints
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         MapTrialBalanceFileEndpoints(group, jsonOptions);
+        MapExternalGlReviewEndpoints(group, jsonOptions);
     }
 
     private static bool HasAccountingAccess(HttpContext context)

@@ -1,11 +1,10 @@
 using FluentAssertions;
-using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Tests.Application;
 
-public sealed class FileReconciliationRunRepositoryTests : IDisposable
+public sealed class FileReconciliationRunRepositoryTests : ReconciliationRunRepositoryContractTests, IDisposable
 {
     private readonly string _dataRoot = Path.Combine(Path.GetTempPath(), $"meridian-recon-runs-{Guid.NewGuid():N}");
 
@@ -23,50 +22,6 @@ public sealed class FileReconciliationRunRepositoryTests : IDisposable
         loaded.Should().NotBeNull();
         loaded!.Summary.RunId.Should().Be("run-1");
         loaded.Summary.ReconciliationRunId.Should().Be("recon-1");
-    }
-
-    [Fact]
-    public async Task GetLatestForRunAsync_ReturnsMostRecentByCreatedAt()
-    {
-        var repository = CreateRepository();
-        var older = BuildDetail("recon-older", "run-1", DateTimeOffset.UtcNow.AddHours(-2));
-        var newer = BuildDetail("recon-newer", "run-1", DateTimeOffset.UtcNow);
-        await repository.SaveAsync(older);
-        await repository.SaveAsync(newer);
-
-        var latest = await repository.GetLatestForRunAsync("run-1");
-
-        latest.Should().NotBeNull();
-        latest!.Summary.ReconciliationRunId.Should().Be("recon-newer");
-    }
-
-    [Fact]
-    public async Task GetHistoryForRunAsync_ReturnsSummariesNewestFirst()
-    {
-        var repository = CreateRepository();
-        await repository.SaveAsync(BuildDetail("recon-a", "run-1", DateTimeOffset.UtcNow.AddHours(-1)));
-        await repository.SaveAsync(BuildDetail("recon-b", "run-1", DateTimeOffset.UtcNow));
-        await repository.SaveAsync(BuildDetail("recon-other", "run-2", DateTimeOffset.UtcNow));
-
-        var history = await repository.GetHistoryForRunAsync("run-1");
-
-        history.Should().HaveCount(2);
-        history[0].ReconciliationRunId.Should().Be("recon-b");
-        history[1].ReconciliationRunId.Should().Be("recon-a");
-    }
-
-    [Fact]
-    public async Task SaveAsync_OverwritesExistingRunWithSameId()
-    {
-        var repository = CreateRepository();
-        await repository.SaveAsync(BuildDetail("recon-1", "run-1", DateTimeOffset.UtcNow, breakCount: 0));
-        await repository.SaveAsync(BuildDetail("recon-1", "run-1", DateTimeOffset.UtcNow, breakCount: 5));
-
-        var reopened = CreateRepository();
-        var loaded = await reopened.GetByIdAsync("recon-1");
-
-        loaded.Should().NotBeNull();
-        loaded!.Summary.BreakCount.Should().Be(5);
     }
 
     [Fact]
@@ -97,51 +52,6 @@ public sealed class FileReconciliationRunRepositoryTests : IDisposable
 
         // The reader must observe the run written by the other instance, not a cached empty view.
         (await reader.GetByIdAsync("recon-x")).Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task SaveWithFirstObservationContinuityAsync_ConcurrentOutOfOrderWritersPreserveEarliestObservation()
-    {
-        var earlierAt = new DateTimeOffset(2026, 8, 4, 8, 0, 0, TimeSpan.Zero);
-        var laterAt = earlierAt.AddHours(3);
-        var earlierWriter = CreateRepository();
-        var laterWriter = CreateRepository();
-
-        await Task.WhenAll(
-            laterWriter.SaveWithFirstObservationContinuityAsync(
-                BuildContinuityDetail("reconciliation-later", "run-concurrent", laterAt)),
-            earlierWriter.SaveWithFirstObservationContinuityAsync(
-                BuildContinuityDetail("reconciliation-earlier", "run-concurrent", earlierAt)));
-
-        var latest = await CreateRepository().GetLatestForRunAsync("run-concurrent");
-
-        latest.Should().NotBeNull();
-        latest!.Summary.ReconciliationRunId.Should().Be("reconciliation-later");
-        latest.Breaks.Should().ContainSingle();
-        latest.Breaks[0].FirstObservedAt.Should().Be(earlierAt);
-        latest.Breaks[0].LogicalBreakIdentity.Should().NotBeNullOrWhiteSpace();
-    }
-
-    [Fact]
-    public async Task SaveWithFirstObservationContinuityAsync_EqualTimestampUsesCommitOrderNotRandomRunId()
-    {
-        var observedAt = new DateTimeOffset(2026, 8, 4, 8, 0, 0, TimeSpan.Zero);
-        var repository = CreateRepository();
-        await repository.SaveWithFirstObservationContinuityAsync(
-            BuildContinuityDetail("reconciliation-zzzz-break", "run-equal-time", observedAt));
-        await repository.SaveWithFirstObservationContinuityAsync(
-            BuildMatchedContinuityDetail("reconciliation-aaaa-match", "run-equal-time", observedAt));
-
-        var latest = await CreateRepository().GetLatestForRunAsync("run-equal-time");
-
-        latest.Should().NotBeNull();
-        latest!.Summary.ReconciliationRunId.Should().Be("reconciliation-aaaa-match");
-        latest.Matches.Should().ContainSingle();
-
-        var reopenedAt = observedAt.AddMinutes(1);
-        var reopened = await repository.SaveWithFirstObservationContinuityAsync(
-            BuildContinuityDetail("reconciliation-reopened", "run-equal-time", reopenedAt));
-        reopened.Breaks[0].FirstObservedAt.Should().Be(reopenedAt);
     }
 
     [Fact]
@@ -181,119 +91,61 @@ public sealed class FileReconciliationRunRepositoryTests : IDisposable
             .Summary.ReconciliationRunId.Should().Be("reconciliation-competing");
     }
 
+    protected override IReconciliationRunRepository OpenPartition(string partition)
+        => new FileReconciliationRunRepository(Path.Combine(_dataRoot, partition), NullLogger<FileReconciliationRunRepository>.Instance);
+
     [Fact]
-    public async Task ExecuteWithLatestForRunLeaseAsync_ReentryFailsFastInsteadOfDeadlocking()
+    public async Task LegacyDuplicates_PreserveNewestCopyWithinTheSameScope()
     {
-        var createdAt = new DateTimeOffset(2026, 8, 4, 8, 0, 0, TimeSpan.Zero);
         var repository = CreateRepository();
-        var reentrantReader = CreateRepository();
-        await repository.SaveAsync(BuildDetail("reconciliation-reentrant", "run-reentrant", createdAt));
+        var path = Path.Combine(_dataRoot, "default", "reconciliation-runs.json");
+        await File.WriteAllTextAsync(path, """
+            {"runs":[
+              {"summary":{"runId":"R","reconciliationRunId":"id","createdAt":"2025-01-02T00:00:00Z"},"matches":[],"breaks":[]},
+              {"summary":{"runId":"R","reconciliationRunId":"id","createdAt":"2025-01-01T00:00:00Z"},"matches":[],"breaks":[]}
+            ]}
+            """);
 
-        var act = () => repository.ExecuteWithLatestForRunLeaseAsync(
-            "run-reentrant",
-            async (_, ct) =>
-            {
-                _ = await reentrantReader.GetLatestForRunAsync("run-reentrant", ct);
-                return true;
-            });
-
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*cannot re-enter*");
+        var history = await repository.GetHistoryForRunAsync("R");
+        history.Should().ContainSingle().Which.CreatedAt.Should().Be(new DateTimeOffset(2025, 1, 2, 0, 0, 0, TimeSpan.Zero));
     }
 
-    private FileReconciliationRunRepository CreateRepository()
-        => new(_dataRoot, NullLogger<FileReconciliationRunRepository>.Instance);
-
-    private static ReconciliationRunDetail BuildDetail(
-        string reconciliationRunId,
-        string runId,
-        DateTimeOffset createdAt,
-        int breakCount = 0)
-        => new(
-            new ReconciliationRunSummary(
-                ReconciliationRunId: reconciliationRunId,
-                RunId: runId,
-                CreatedAt: createdAt,
-                PortfolioAsOf: createdAt,
-                LedgerAsOf: createdAt,
-                MatchCount: 3,
-                BreakCount: breakCount,
-                OpenBreakCount: breakCount,
-                HasTimingDrift: false,
-                AmountTolerance: 0.01m,
-                MaxAsOfDriftMinutes: 10),
-            Matches: [],
-            Breaks: []);
-
-    private static ReconciliationRunDetail BuildContinuityDetail(
-        string reconciliationRunId,
-        string runId,
-        DateTimeOffset createdAt)
-        => new(
-            new ReconciliationRunSummary(
-                ReconciliationRunId: reconciliationRunId,
-                RunId: runId,
-                CreatedAt: createdAt,
-                PortfolioAsOf: createdAt,
-                LedgerAsOf: createdAt,
-                MatchCount: 0,
-                BreakCount: 1,
-                OpenBreakCount: 1,
-                HasTimingDrift: false,
-                AmountTolerance: 0.01m,
-                MaxAsOfDriftMinutes: 10),
-            Matches: [],
-            Breaks:
-            [
-                new ReconciliationBreakDto(
-                    "cash-balance",
-                    "Cash balance",
-                    ReconciliationBreakCategory.AmountMismatch,
-                    ReconciliationBreakStatus.Open,
-                    "ledger",
-                    1m,
-                    2m,
-                    1m,
-                    ReconciliationBreakSeverity.High,
-                    "Cash differs.",
-                    null,
-                    null)
-                {
-                    FirstObservedAt = createdAt
-                }
-            ]);
-
-    private static ReconciliationRunDetail BuildMatchedContinuityDetail(
-        string reconciliationRunId,
-        string runId,
-        DateTimeOffset createdAt)
-        => new(
-            new ReconciliationRunSummary(
-                ReconciliationRunId: reconciliationRunId,
-                RunId: runId,
-                CreatedAt: createdAt,
-                PortfolioAsOf: createdAt,
-                LedgerAsOf: createdAt,
-                MatchCount: 1,
-                BreakCount: 0,
-                OpenBreakCount: 0,
-                HasTimingDrift: false,
-                AmountTolerance: 0.01m,
-                MaxAsOfDriftMinutes: 10),
-            Matches:
-            [
-                new ReconciliationMatchDto(
-                    "cash-balance",
-                    "Cash balance",
-                    "portfolio",
-                    "ledger",
-                    1m,
-                    1m,
-                    0m,
-                    null,
-                    null)
-            ],
-            Breaks: []);
+    [Theory]
+    [InlineData("""
+        {"runs":[
+          {"summary":{"runId":"R","reconciliationRunId":"id"},"matches":[],"breaks":[]},
+          {"summary":{"runId":"OTHER","reconciliationRunId":"id"},"matches":[],"breaks":[]}
+        ]}
+        """)]
+    [InlineData("""
+        {"runs":[
+          {"summary":{"runId":"R","reconciliationRunId":"id"},"matches":[],"breaks":[]},
+          {"summary":{"runId":"R","reconciliationRunId":"id","bankEntityId":"00000000-0000-0000-0000-000000000001"},"matches":[],"breaks":[]}
+        ]}
+        """)]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("{\"runs\":[null]}")]
+    [InlineData("{\"runs\":[{\"summary\":{\"runId\":\"R\"},\"matches\":[],\"breaks\":[]}]}")]
+    [InlineData("{\"runs\":[{\"summary\":{\"runId\":\"R\",\"reconciliationRunId\":\"id\",\"openBreakCount\":1,\"breakCount\":1},\"matches\":[],\"breaks\":[]}]}")]
+    public async Task DamagedHistory_RefusesReadsAndWritesWithoutReplacingEvidence(string damaged)
+    {
+        var repository = CreateRepository();
+        var at = DateTimeOffset.UnixEpoch;
+        await repository.SaveAsync(BuildDetail("original", "R", at));
+        var path = Path.Combine(_dataRoot, "default", "reconciliation-runs.json");
+        var backup = await File.ReadAllBytesAsync(path);
+        await File.WriteAllTextAsync(path, damaged);
+        var badBytes = await File.ReadAllBytesAsync(path);
+        var read = () => CreateRepository().GetByIdAsync("original");
+        var save = () => repository.SaveAsync(BuildDetail("later", "R", at.AddDays(1)));
+        await read.Should().ThrowAsync<InvalidDataException>();
+        await save.Should().ThrowAsync<InvalidDataException>();
+        (await File.ReadAllBytesAsync(path)).Should().Equal(badBytes);
+        await File.WriteAllBytesAsync(path, backup);
+        (await CreateRepository().GetHistoryForRunAsync("R")).Should().ContainSingle().Which.ReconciliationRunId.Should().Be("original");
+    }
 
     public void Dispose()
     {

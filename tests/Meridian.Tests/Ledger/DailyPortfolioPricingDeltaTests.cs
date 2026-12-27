@@ -154,6 +154,49 @@ public sealed class DailyPortfolioPricingDeltaTests
             .Should().OnlyHaveUniqueItems("the financial account is part of the deterministic scope");
     }
 
+    [Theory]
+    [InlineData("USD", 33.335, 333.35)]
+    [InlineData("USD", 33.33333, 333.33)]
+    [InlineData("JPY", 33.35, 334)]
+    [InlineData("KWD", 33.33335, 333.334)]
+    public void Project_RoundsNewValuesToTheBookCurrencysOwnUnit(string currency, decimal price, decimal expected)
+    {
+        var line = ProjectOne(currency, cost: price, price: price, priorCarrying: null).Lines.Single();
+
+        line.MarketValue.Should().Be(expected);
+        line.CostBasis.Should().Be(expected);
+        line.MarkAdjustment.Should().Be(0m, "a position without a recorded value starts from its rounded cost");
+    }
+
+    [Fact]
+    public void Project_ClearsTheFractionOfAYenThatEarlierEntriesLeft_ThenPostsWholeYen()
+    {
+        var first = ProjectOne("JPY", cost: 100m, price: 100.04m, priorCarrying: 1_000.45m);
+
+        first.Lines.Single().MarketValue.Should().Be(1_000m);
+        first.NetMarkAdjustment.Should().Be(-0.45m, "the recorded value must end at the rounded market value");
+        first.IsBalanced.Should().BeTrue();
+
+        var next = ProjectOne("JPY", cost: 100m, price: 101.26m, priorCarrying: 1_000m);
+        next.NetMarkAdjustment.Should().Be(13m);
+        next.JournalLines.Should().OnlyContain(line => line.debit == decimal.Truncate(line.debit) && line.credit == decimal.Truncate(line.credit));
+    }
+
+    [Fact]
+    public void Project_KeepsTheThirdDecimalOfARecordedDinarValue()
+        => ProjectOne("KWD", cost: 1m, price: 1.0005m, priorCarrying: 10.004m).NetMarkAdjustment.Should().Be(0.001m);
+
+    private static DailyPortfolioPricingProjection ProjectOne(string currency, decimal cost, decimal price, decimal? priorCarrying)
+        => DailyPortfolioPricingProjector.Project(new DailyPortfolioPricingInput(Policy, "2026-07", AsOf, currency,
+        [
+            new DailyPortfolioPriceMark("HOLDING", 10m, cost, price, "official-close", "price://holding/close",
+                FinancialAccountId: "broker-1",
+                PriceObservedOn: new DateOnly(2026, 07, 03),
+                SecurityId: Guid.Parse("50000000-0000-0000-0000-000000000005"),
+                PriorCarryingValue: priorCarrying,
+                CarryingValueSource: priorCarrying is null ? "ledger:account-absent" : "ledger:book-1")
+        ]));
+
     private static DailyPortfolioPriceMark Mark(
         string symbol,
         Guid securityId,

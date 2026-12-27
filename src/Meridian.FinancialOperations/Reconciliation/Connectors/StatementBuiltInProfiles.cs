@@ -1,3 +1,5 @@
+using Meridian.DataIntegration.Reconciliation;
+
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
 /// <summary>
@@ -8,6 +10,7 @@ namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 /// </summary>
 public static class StatementBuiltInProfiles
 {
+    public const string ClassifiedCsvV1ProfileId = "activity-classification-csv-v1";
     public const string OfxBankV1ProfileId = "ofx-bank-v1";
     public const string BankCsvV1ProfileId = "bank-csv-v1";
     public const string IbFlexV1ProfileId = "ib-flex-v1";
@@ -20,8 +23,39 @@ public static class StatementBuiltInProfiles
         OfxBankV1(),
         IbFlexV1(),
         AlpacaActivityV1(),
-        BankCsvV1()
+        BankCsvV1(),
+        ClassifiedCsvV1()
     ];
+
+    // The retained workflow records the canonical renderer as MappingProfileId. The executed
+    // fingerprint identifies the source mapping even if the connector sidecar is unavailable.
+    public static string ClassifiedCsvV1Fingerprint { get; } = StatementExecutedMappingEvidence.ForCanonicalSource(
+        StatementMappingProfileRegistry.CanonicalCsvV1ProfileId, StatementMappingExecutionEvidence.ForProfile(
+            CsvStatementConnector.ConnectorId, All.Single(p => p.ProfileId == ClassifiedCsvV1ProfileId)));
+
+    // Keep canonical-v1's execution fingerprint unchanged for replay of retained imports.
+    private static StatementMappingProfileDocument ClassifiedCsvV1()
+    {
+        var canonical = CanonicalCsvV1();
+        return canonical with
+        {
+            ProfileId = ClassifiedCsvV1ProfileId,
+            DisplayName = "Accounting activity CSV v1",
+            Fields = [.. canonical.Fields, new("Description", "description", ["narrative", "memo"], Required: true)],
+            ActivityCodes =
+            [
+                .. canonical.ActivityCodes ?? [],
+                new("commission", "fee"),
+                new("withholding-tax", "fee"),
+                new("borrow-fee", "fee"),
+                new("payment-in-lieu", "dividend"),
+                new("dividend-declaration", "dividend"),
+                new("dividend-receipt", "dividend"),
+                new("transfer", "transfer")
+            ],
+            Notes = "Preserves transaction type and description for governed accounting classification."
+        };
+    }
 
     private static StatementMappingProfileDocument BankCsvV1() => new(
         StatementMappingProfileDocument.CurrentSchemaVersion, BankCsvV1ProfileId,

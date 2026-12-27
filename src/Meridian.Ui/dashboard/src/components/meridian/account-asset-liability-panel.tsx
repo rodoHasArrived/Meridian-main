@@ -1,3 +1,4 @@
+import { StressEvidence } from "./funding-stress-evidence";
 import { useEffect, useId, useRef, useState } from "react";
 import { SurplusAttribution, SurplusResources } from "./asset-liability-surplus-evidence";
 import { FundingBreachEvidence } from "./funding-breach-evidence";
@@ -83,45 +84,6 @@ function gapText(path?: AlmCurrencyLadder | AlmFundingStressCurrency) {
   if (!path) return VALUE_STATE_LABELS.unavailable;
   if (path.largestShortfall == null) return path.isComplete ? "None" : VALUE_STATE_LABELS.unavailable;
   return `${bondDecimalText(path.largestShortfall)}${path.isComplete ? "" : " (known only)"}`;
-}
-
-function StressEvidence({ scenario, row }: { scenario: string; row: AlmFundingStressCurrency }) {
-  const [expanded, setExpanded] = useState(false);
-  const title = `${scenario} · ${row.currency} stress movements`;
-  const breach = row.firstShortfallDate;
-  const movements = row.movements;
-  if (!movements) return <p className="text-xs">{title} · Movement evidence unavailable for this run.</p>;
-  return <details className="text-xs" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-    <summary className="cursor-pointer">{title} ({movements.length}){!row.isComplete && " · Incomplete coverage"}</summary>
-    {expanded && <>
-      {row.issues.map((issue, index) => <p key={index}>{issue}</p>)}
-      {row.reserveBreachEpisodes?.map((episode) => <p key={episode.breachDate}>
-        Breach {episode.breachDate} · Worst known gap {bondDecimalText(episode.worstShortfall)} {row.currency} on {episode.worstShortfallDate}
-        {" · "}{episode.status} {episode.recoveryDate}
-      </p>)}
-      {movements.length === 0 ? <p>No identified flows in this window.</p> :
-        <DenseDataTable
-          ariaLabel={title}
-          emptyText="No identified flows in this window."
-          maxVisibleRows={null}
-          rows={movements.map((movement, index) => ({ movement, index }))}
-          getRowId={(row) => String(row.index)}
-          columns={[
-            { id: "flow", label: "Flow / security", render: ({ movement: m }) => `${m.flowId} ${m.securityId ?? ""} · ${m.basis}` },
-            { id: "scheduled", label: "Scheduled", render: ({ movement: m }) => m.paymentDate },
-            { id: "base", label: "Base date / signed cash", className: "font-mono", render: ({ movement: m }) =>
-              `${m.originalEffectiveDate} · ${bondDecimalText(m.originalAmount, VALUE_STATE_LABELS.unavailable)}` },
-            { id: "stress", label: "Stress date / signed cash", className: "font-mono", render: ({ movement: m }) => m.stressedEffectiveDate
-              ? `${m.stressedEffectiveDate} · ${bondDecimalText(m.stressedAmount, VALUE_STATE_LABELS.unavailable)}` : "Removed" },
-            { id: "reason", label: "Reason", render: ({ movement: m }) => {
-              const displaced = m.securityId && breach && m.originalEffectiveDate <= breach &&
-                (!m.stressedEffectiveDate || m.stressedEffectiveDate > breach);
-              return <>{m.reason}{displaced && <strong> · Missing at first breach on {breach}</strong>}</>;
-            } }
-          ]}
-        />}
-    </>}
-  </details>;
 }
 
 function parseTenors(text: string): number[] | undefined {

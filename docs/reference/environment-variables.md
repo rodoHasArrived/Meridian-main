@@ -14,10 +14,13 @@ files or their owning setup surface.
 
 This page names every `MERIDIAN_*` and `MDC_*` variable that `src/` reads by its literal name.
 `build/scripts/docs/check-config-reference-coverage.py` fails when one is missing or when a listed
-name no longer exists. Three kinds of name are not listed one by one:
+name no longer exists. Four kinds of name are not listed one by one:
 
 - declarative connector secrets, whose names are built from the connector
   (`MERIDIAN_CONNECTOR_SECRET__*`; see [Declarative connectors](../development/declarative-connectors.md));
+- REST integration secrets, with the origin each may be sent to (`..._ORIGIN`) and the one tenant that
+  may use it (`..._TENANT`), both required (`MERIDIAN_INTEGRATION_SECRET__*`; see
+  [Signing in to a custom REST source](../operators/provider-credentials.md#signing-in-to-a-custom-rest-source));
 - alternative spellings of provider credentials, summarized under
   [Historical Data Provider API Keys](#historical-data-provider-api-keys);
 - `Section__Key` overrides of host configuration sections, listed in
@@ -84,7 +87,7 @@ These variables control auth, mutation safety, runtime mode, and diagnostics beh
 | `MDC_API_KEY_ROLE` | Runtime auth middleware | Role a validated API key carries. `ReadOnly` (explicit or defaulted), `Analysis`, and `Executive` hold no `Manage`, `Modify`, `Execute`, or `Admin` permission, so all three are limited to `GET`, `HEAD`, and `OPTIONS`, plus routes declaring `ExportData` and the few `POST` routes carrying an explicit non-mutating declaration (each still enforces its own permission). See the method cap in `docs/reference/api-reference.md`. | Naming a broad role turns a single shared key into that role's full reach; an unknown value fails requests closed. |
 | `MDC_AUTH_MODE` | Runtime auth middleware | `optional`, `required`, or `auto`; any other value stops startup. Unset or `auto`: `required` for packaged/customer builds and outside Development/Test, `optional` in Development/Test. The lifecycle supervisor starts the host with `required`; the seeded demo sets `optional` when unset. | Incorrect mode can disable expected permission checks. |
 | `MERIDIAN_DEMO` | Demo serve mode | Set to `true` by `--seed-demo` and `--demo` so the host pins `Seeded` provenance and the seeded tenant. Not intended to be set by hand. Any truthy value (`DemoWorkspaceLayout.IsDemoModeRequested`) also routes **every** launch, whatever its arguments (including command flags such as `--show-config`), into the demo verb before command dispatch (`Program.Main` → `DemoWorkspaceCli`): the host serves the seeded demo root, or exits with code `3` when no demo has been seeded. | Setting it outside the demo makes a host present itself as the demo, and a left-over value silently replaces ordinary launches and CLI commands with the demo (or exit code `3`). |
-| `MDC_ANONYMOUS_ROLE` | Runtime auth middleware | Role an unauthenticated caller carries when `MDC_AUTH_MODE=optional`; unset means no authorization, so governed routes refuse anonymous callers. `ReadOnly`, `Analysis`, and `Executive` are additionally limited to `GET`, `HEAD`, and `OPTIONS`, plus routes declaring `ExportData` and the few `POST` routes carrying an explicit non-mutating declaration, matching the API-key rule. It does not create a login session: session-owned mutations remain unavailable, while an explicitly scoped local/demo operator can use read-only workstation bootstrap routes. | Setting it grants every anonymous caller that role on permission-gated routes — appropriate for a single-operator local deployment, not for a shared host. |
+| `MDC_ANONYMOUS_ROLE` | Runtime auth middleware | Role an unauthenticated caller carries when `MDC_AUTH_MODE=optional`; unset means no authorization, so governed routes refuse anonymous callers. `ReadOnly`, `Analysis`, and `Executive` are additionally limited to `GET`, `HEAD`, and `OPTIONS`, plus routes declaring `ExportData` and the few `POST` routes carrying an explicit non-mutating declaration, matching the API-key rule. It does not create a login session: session-owned mutations remain unavailable, while an explicitly scoped local/demo operator can use read-only workstation bootstrap routes. Only the seeded demo's operator can also read the inbox, worklists, preferences and the role catalog. | Setting it grants every anonymous caller that role on permission-gated routes — appropriate for a single-operator local deployment, not for a shared host. |
 | `MDC_ANONYMOUS_TENANT` | Runtime auth middleware | Tenant and company authority an anonymous caller carries in optional mode. Without it the `/api/workstation/*` group still refuses a non-demo caller; the seeded demo host supplies its own tenant. | Names which stored records the anonymous caller reads and writes; point it at the deployment's own tenant, not a shared one. |
 | `MDC_USERS` | Runtime auth bootstrap | JSON array of operator accounts using `passwordHash` values. | Missing hashes leave required auth unconfigured; plaintext `password` values are ignored. |
 | `MDC_DEMO_USERS` | Runtime auth bootstrap | Development/Test-only JSON array of demo accounts using `passwordHash` values. | Must not be used as a production credential source. |
@@ -339,6 +342,9 @@ change. Treat each one as an accounting control: record who approved it and why.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `MERIDIAN_LEDGER_CHART_ENFORCEMENT` | What happens when a journal line uses an account that neither the book's configured chart nor the standard posting chart knows. `Report` logs a warning and **accepts** the journal. `Enforce` refuses it. `Off` skips the check. An unknown value means `Report`. | `Report` |
+| `MERIDIAN_LEDGER_POSTING_AUDIT_CHECK` | How much of the ledger audit chain each posting checks. `NewestLink` checks the newest audit event and relies on full checks, so an older row edited directly in the database is found by the next full check. `WholeLedger` checks everything on every posting, which gets slower as the ledger grows. An unknown value means `NewestLink`. | `NewestLink` |
+| `MERIDIAN_LEDGER_AUDIT_CHECK_INTERVAL_HOURS` | The longest time between two full ledger checks, in whole hours. Full checks cannot be turned off: a value below `1` means the default. Period changes always run one as well. | `24` |
+| `MERIDIAN_LEDGER_AUDIT_CHECK_NEW_JOURNALS` | How many new journals start a full ledger check before the interval ends. `0` turns this trigger off. | `1000` |
 | `MERIDIAN_LEDGER_ENABLE_PERIOD_LOCKING` | Whether the store takes a database row lock on the accounting period while it saves. This is not the open, soft-closed or hard-closed state of a period, and `false` does not reopen anything. With `false`, a hard close is refused. Leave it on. | `true` |
 | `MERIDIAN_FUND_SCOPED_WRITE_TENANT_REQUIRED` | `true` refuses a fund-scoped write from a session with no tenant (`403`). It matters only in the `deployment-boundary` compatibility mode, where such a write is otherwise logged and allowed. Under the default `fail-closed` tenant scope it is always enforced. | unset |
 | `MERIDIAN_INTERCOMPANY_REFERENCE_AUTHORING_ENABLED` | `true` lets operators attach intercompany agreement references to journals in the browser, when the posting authority is also registered. References that are supplied are validated either way. See [Intercompany agreements](../domain/intercompany-agreements.md). | unset (off) |
@@ -356,6 +362,7 @@ must be at least 1.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `MERIDIAN_SECURITY_MASTER_PRELOAD_CACHE` | Loads the security projection cache at startup. | `true` |
+| `MERIDIAN_SECURITY_MASTER_CORPORATE_ACTION_REFRESH` | Queues best-effort corporate-action refreshes after creation or ticker changes. Disabling this leaves scheduled backfill unchanged. | `true` |
 | `MERIDIAN_SECURITY_MASTER_PROJECTION_NOTIFICATIONS` | Refreshes this node's cache when another node commits a change. Turn it off only on a single node. | `true` |
 | `MERIDIAN_SECURITY_MASTER_SNAPSHOT_INTERVAL` | Versions between snapshots of one security. | `50` |
 | `MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE` | Events read per batch when projections are rebuilt. | `500` |

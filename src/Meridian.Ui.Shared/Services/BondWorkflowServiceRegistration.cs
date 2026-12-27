@@ -28,6 +28,7 @@ internal static class BondWorkflowServiceRegistration
         services.TryAddSingleton<IBondMarketDataStore>(sp =>
             new FileBondMarketDataStore(sp.GetRequiredService<StorageOptions>().RootPath));
         services.TryAddSingleton<IBondMarketDataService, BondMarketDataService>();
+        services.TryAddSingleton(sp => new BondMarketCsvImportService(sp.GetRequiredService<IBondMarketDataService>(), sp.GetService<TimeProvider>()));
         services.TryAddSingleton<IBondProviderResponseStore>(sp =>
             new FileBondProviderResponseStore(sp.GetRequiredService<StorageOptions>().RootPath));
         services.TryAddSingleton<OpenFigiClient>();
