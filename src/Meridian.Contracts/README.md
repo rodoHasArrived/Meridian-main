@@ -11,6 +11,10 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+`RequiresProductionCapabilityAttribute` lets a service require a stronger contract
+in production. The [run history contract](../../docs/architecture/modularity-persistence.md)
+also describes when to retain `SourceFirstObservedAt` on a reconciliation break.
+
 [Bond calculation inputs and scoped decision evidence](../../docs/architecture/modularity-economics.md)
 are documented with their replay and compatibility rules.
 

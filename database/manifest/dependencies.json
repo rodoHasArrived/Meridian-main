@@ -17650,6 +17650,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.RequiresProductionCapabilityAttribute"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.VerifiedOperationOutcome"
     },
     {
@@ -111836,6 +111842,12 @@
       "id": "contract:Meridian.Contracts.Operations.ProviderProvenanceValidation",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.ProviderProvenanceValidation"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Operations.RequiresProductionCapabilityAttribute",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.RequiresProductionCapabilityAttribute"
     },
     {
       "classification": "record",
