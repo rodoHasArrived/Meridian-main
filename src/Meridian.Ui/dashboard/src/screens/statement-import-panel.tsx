@@ -690,7 +690,7 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
         <StatementImportOutcomes key={result.reviewId ?? result.runId} result={result} />
         <TrustedCloseHandoff result={result} />
         <CommitResultActions result={result} />
-        <MatchingPreview key={"match-" + result.runId} runId={result.runId} />
+        <MatchingPreview key={`matches:${result.runId}`} runId={result.runId} />
       </PanelSurface>
     );
   }
@@ -729,7 +729,7 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
       <CommitCaseLinks result={result} />
       <TrustedCloseHandoff result={result} />
       <CommitResultActions result={result} />
-      <MatchingPreview key={"match-" + result.runId} runId={result.runId} />
+      <MatchingPreview key={`matches:${result.runId}`} runId={result.runId} />
     </PanelSurface>
   );
 }
