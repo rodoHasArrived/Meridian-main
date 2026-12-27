@@ -41,6 +41,12 @@ public sealed class SecurityMasterValidTimeQuery : ISecurityTermsValidTimeReader
     {
         var asKnownAt = knownAt ?? DateTimeOffset.UtcNow;
         var events = await _events.LoadAsync(securityId, ct).ConfigureAwait(false);
+        return SelectAsOf(securityId, events, validAt, asKnownAt);
+    }
+
+    internal static SecurityTermsAsOf? SelectAsOf(Guid securityId, IReadOnlyList<SecurityMasterEventEnvelope> events,
+        DateTimeOffset validAt, DateTimeOffset asKnownAt)
+    {
         var known = DecodeKnown(securityId, events, asKnownAt);
         var governing = SecurityTermsValidTime.Place(known)
             .Where(placement => placement.Assertion is { Governs: true } && placement.Event.ValidFrom <= validAt)
