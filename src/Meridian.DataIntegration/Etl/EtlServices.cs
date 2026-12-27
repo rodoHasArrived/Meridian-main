@@ -144,6 +144,7 @@ public sealed partial class EtlJobOrchestrator
         EtlExportResult? exportResult = null;
         IReadOnlyList<OperationArtifactReference> verifiedArtifacts = [];
         var dedupBefore = 0L;
+        var outsideDateRange = 0L;
 
         try
         {
@@ -165,6 +166,13 @@ public sealed partial class EtlJobOrchestrator
                 throw new EtlOperationBlockedException($"Unsupported ETL source kind '{definition.Source.Kind}'.");
             if (definition.Destination.TransferMode == EtlTransferMode.ScheduledDelivery)
                 throw new EtlOperationBlockedException("Scheduled delivery mode is reserved for a future ETL version.");
+            if (definition.FlowDirection != EtlFlowDirection.Export
+                && (definition.FromDateUtc ?? definition.ToDateUtc) is not null
+                && (definition.Source.DeleteAfterSuccess || definition.Source.PostProcessingAction == EtlSourcePostProcessingAction.Delete))
+            {
+                throw new EtlOperationBlockedException(
+                    "An import limited to a date range cannot delete its source files, because records outside the range are not loaded. Archive the files instead, or remove the date limit.");
+            }
 
             reader = _sourceReaders.FirstOrDefault(x => x.Kind == definition.Source.Kind)
                 ?? throw new EtlOperationBlockedException($"No ETL source reader is registered for kind '{definition.Source.Kind}'.");
@@ -199,6 +207,10 @@ public sealed partial class EtlJobOrchestrator
                     var outcome = await _normalizer.NormalizeAsync(definition, record, ct).ConfigureAwait(false);
                     switch (outcome.Disposition)
                     {
+                        case EtlRecordDisposition.Accepted when outcome.Event is not null
+                            && !IsWithinDateRange(outcome.Event.Timestamp, definition):
+                            outsideDateRange++;
+                            break;
                         case EtlRecordDisposition.Accepted when outcome.Event is not null:
                             await ownership.ExecuteAsync(token => _pipeline.PublishAsync(outcome.Event, token).AsTask(), ct).ConfigureAwait(false);
                             accepted++;
@@ -244,6 +256,12 @@ public sealed partial class EtlJobOrchestrator
                     };
                 }
                 filesReadyForPostProcessing.Add(file);
+            }
+
+            if (outsideDateRange > 0)
+            {
+                await ownership.ExecuteAsync(token => _auditStore.WriteEventAsync(jobId,
+                    new EtlAuditEvent { Stage = "date-range", Message = $"Left out {outsideDateRange} records outside the requested date range." }, token), ct).ConfigureAwait(false);
             }
 
             return await ownership.ExecuteAsync(async commitToken =>
@@ -344,7 +362,8 @@ public sealed partial class EtlJobOrchestrator
                             rejected,
                             _pipeline.DeduplicatedCount - dedupBefore,
                             exportResult,
-                            warnings: [exportError]);
+                            warnings: [exportError],
+                            recordsOutsideDateRange: outsideDateRange);
                     }
 
                     var failureMessage = $"Required ETL export failed: {exportError} Source files were retained for retry.";
@@ -407,7 +426,8 @@ public sealed partial class EtlJobOrchestrator
                         rejected,
                         _pipeline.DeduplicatedCount - dedupBefore,
                         exportResult,
-                        errors: [exportError]);
+                        errors: [exportError],
+                        recordsOutsideDateRange: outsideDateRange);
                 }
 
                 if (checkpoint is not null)
@@ -469,7 +489,8 @@ public sealed partial class EtlJobOrchestrator
                     accepted,
                     rejected,
                     _pipeline.DeduplicatedCount - dedupBefore,
-                    exportResult);
+                    exportResult,
+                    recordsOutsideDateRange: outsideDateRange);
             }, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!admitted)
@@ -626,7 +647,8 @@ public sealed partial class EtlJobOrchestrator
                     rejected,
                     _pipeline.DeduplicatedCount - dedupBefore,
                     exportResult,
-                    errors: errors.ToArray());
+                    errors: errors.ToArray(),
+                    recordsOutsideDateRange: outsideDateRange);
             }
 
             if (ownership is not null)
@@ -657,6 +679,14 @@ public sealed partial class EtlJobOrchestrator
                 }
             }
         }
+    }
+
+    // Bounds are inclusive UTC calendar dates, matching the export extract.
+    private static bool IsWithinDateRange(DateTimeOffset timestamp, EtlJobDefinition definition)
+    {
+        var date = timestamp.UtcDateTime.Date;
+        return (definition.FromDateUtc is not { } from || date >= from.Date)
+            && (definition.ToDateUtc is not { } to || date <= to.Date);
     }
 
     private static EtlRunResult CreateUnretainedOwnershipFailure(
@@ -695,7 +725,8 @@ public sealed partial class EtlJobOrchestrator
         long recordsDeduplicated,
         EtlExportResult? exportResult = null,
         string[]? errors = null,
-        string[]? warnings = null) => new()
+        string[]? warnings = null,
+        long recordsOutsideDateRange = 0) => new()
         {
             Outcome = outcome,
             FilesProcessed = filesProcessed,
@@ -703,6 +734,7 @@ public sealed partial class EtlJobOrchestrator
             RecordsAccepted = recordsAccepted,
             RecordsRejected = recordsRejected,
             RecordsDeduplicated = recordsDeduplicated,
+            RecordsOutsideDateRange = recordsOutsideDateRange,
             Errors = errors ?? [],
             Warnings = warnings ?? [],
             ExportResult = exportResult

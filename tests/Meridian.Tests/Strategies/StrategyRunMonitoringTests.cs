@@ -239,6 +239,23 @@ public sealed class StrategyRunMonitoringTests : IDisposable
     }
 
     [Fact]
+    public async Task PauseThatHasNothingToActOn_IsReportedForReview_AndAReviewAnswersIt()
+    {
+        var run = await DeployAsync(lossTolerance: 80_000m, action: "pause");
+        await ObserveAsync(run, "a1", Day(2), day: Day(20), sequence: 1, fills: 30, fall: 0.40m, wholeAccount: true);
+        _engine.Running(run, lastEvent: At(2026, 11, 20, 20));
+
+        var reading = (await _monitoring.GetAsync(run, Scope))!;
+
+        reading.Tolerance.OnExceeded.Should().Be("pause");
+        Asking(reading).Should().Equal(Tokens.FindingPauseCannotAct);
+        Codes(reading).Should().NotContain(Tokens.FindingToleranceUnmeasured, "the same fact is not stated twice");
+        reading.Findings[0].Detail.Should().Contain("whole financial account");
+        await RecordAsync(run, "Watched by hand.");
+        (await _queue.GetAsync(Scope)).Items.Single(item => item.RunId == run).State.Should().Be(Queue.StateObserving);
+    }
+
+    [Fact]
     public async Task RunWithNoObservation_ReadsAsUnobserved_NotAsHealthyOrAtZero()
     {
         await SeedAsync(Running("paper-1"));
@@ -505,13 +522,13 @@ public sealed class StrategyRunMonitoringTests : IDisposable
         Fixture.Paper(runId: runId).WithStrategyArtifact(Version) with { EndedAt = null, Metrics = null };
 
     /// <summary>Drafts, approves and so creates a paper run through the promotion service; returns its identifier.</summary>
-    private async Task<string> DeployAsync(decimal lossTolerance)
+    private async Task<string> DeployAsync(decimal lossTolerance, string? action = null)
     {
         var source = StrategyDeploymentDraftTests.Promotable(Fixture.Research());
         await _runs.RecordRunAsync(source);
         // 0.08 of the planned 1,000,000 is 80,000, so any tolerance from there on can be cited.
         var draft = await _drafts.CreateAsync(new CreateStrategyDeploymentDraftRequest(
-            source.RunId, "Mean reversion paper sleeve", Capital, "USD", lossTolerance), Scope, "operator-1");
+            source.RunId, "Mean reversion paper sleeve", Capital, "USD", lossTolerance, LossToleranceAction: action), Scope, "operator-1");
         draft.Draft!.EvidenceReference.Should().NotBeNull(string.Join(" ", draft.Errors));
         var promotions = new PromotionService(
             _runs, new BacktestToLivePromoter(), _promotions, NullLogger<PromotionService>.Instance, deploymentDrafts: _drafts);

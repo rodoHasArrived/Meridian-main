@@ -30,3 +30,22 @@ public sealed record BondCalculationInput(
     Guid? VersionId = null,
     DateTimeOffset? AsOf = null,
     DateTimeOffset? RecordedAt = null);
+
+/// <summary>
+/// Opening face at a UTC economic date. Payment cutoffs use unadjusted contractual dates.
+/// The quote uses exact face, schedules use four decimal places and the report displays currency
+/// minor units. Display rounding never feeds a valuation or a posting.
+/// </summary>
+public sealed record BondOpeningPrincipal(
+    BondCalculationInput Input,
+    string Currency,
+    int CurrencyPrecision,
+    string PaymentCalendar,
+    decimal OriginalFace,
+    decimal AppliedFactor,
+    string FactorSource,
+    DateOnly? FactorDate,
+    decimal CompletedPayments,
+    decimal OutstandingFace,
+    decimal ScheduleOpening,
+    decimal DisplayAmount);

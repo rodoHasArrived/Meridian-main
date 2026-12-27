@@ -113,7 +113,7 @@ internal sealed class ConfigPresetCommand : ICliCommand
             Console.WriteLine($"  Backed up existing config to: {backupPath}");
         }
 
-        var json = JsonSerializer.Serialize(config, JsonOptions);
+        var json = JsonSerializer.Serialize(NewInstallationDefaults.ForWrite(config, configPath), JsonOptions);
         // Atomic replace: an interrupted write must not leave a truncated config behind.
         await AtomicFileWriter.WriteAsync(configPath, json, ct);
 

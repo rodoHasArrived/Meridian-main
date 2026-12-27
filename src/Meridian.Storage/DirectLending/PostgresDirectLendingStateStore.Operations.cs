@@ -210,10 +210,10 @@ public sealed partial class PostgresDirectLendingStateStore
             await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
+        await using var batch = new NpgsqlBatch(connection, transaction);
         foreach (var flow in flows)
         {
-            await using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
+            var insert = new NpgsqlBatchCommand();
             insert.CommandText =
                 $"""
                 insert into {Qualified("projected_cash_flow")} (
@@ -260,8 +260,10 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("principal_basis", (object?)flow.PrincipalBasis ?? DBNull.Value);
             insert.Parameters.AddWithValue("annual_rate", (object?)flow.AnnualRate ?? DBNull.Value);
             insert.Parameters.AddWithValue("formula_trace_json", flow.FormulaTraceJson ?? "null");
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            batch.BatchCommands.Add(insert);
         }
+        if (batch.BatchCommands.Count > 0)
+            await batch.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
         await EnqueueAssetPublicationAsync(connection, transaction, run.LoanId, "projection", run.ProjectionRunId, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
@@ -423,10 +425,10 @@ public sealed partial class PostgresDirectLendingStateStore
             await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
+        await using var batch = new NpgsqlBatch(connection, transaction);
         foreach (var line in entry.Lines)
         {
-            await using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
+            var insert = new NpgsqlBatchCommand();
             insert.CommandText =
                 $"""
                 insert into {Qualified("journal_line")} (
@@ -458,8 +460,10 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("credit_amount", line.CreditAmount);
             insert.Parameters.AddWithValue("currency", line.Currency.ToString());
             insert.Parameters.AddWithValue("dimensions_json", line.DimensionsJson ?? "null");
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            batch.BatchCommands.Add(insert);
         }
+        if (batch.BatchCommands.Count > 0)
+            await batch.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return entry;
@@ -1215,7 +1219,8 @@ public sealed partial class PostgresDirectLendingStateStore
                 where processed_at is null
                   and visible_after <= now()
                   and (not @require_tenant or headers ->> 'tenantId' is not null)
-                order by occurred_at
+                -- Due time, not age: messages that keep failing are old, and would fill every batch.
+                order by visible_after, occurred_at, outbox_message_id
                 limit @take
                 for update skip locked
             )
@@ -1275,7 +1280,7 @@ public sealed partial class PostgresDirectLendingStateStore
             update {Qualified("outbox_message")}
             set error_count = error_count + 1,
                 last_error = @last_error,
-                visible_after = now() + interval '30 seconds'
+                visible_after = now() + least(interval '1 hour', interval '30 seconds' * power(2, least(error_count, 7)))
             where outbox_message_id = @outbox_message_id;
             """;
         command.Parameters.AddWithValue("last_error", error);

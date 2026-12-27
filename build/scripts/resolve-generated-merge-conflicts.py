@@ -54,7 +54,7 @@ def load_conflict_policy(policy_path: Path = POLICY) -> dict:
             if not safe_path(path) or not isinstance(record, dict):
                 raise ValueError(f"Invalid conflict policy entry: {path!r}")
             strategy = record.get("strategy")
-            if strategy not in {"manual", "regenerate", "protected-suffix", "reviewed-hashes"}:
+            if strategy not in {"manual", "regenerate", "protected-suffix", "generated-blocks", "reviewed-hashes"}:
                 raise ValueError(f"Unknown conflict strategy: {path}")
             if is_tree and strategy == "reviewed-hashes":
                 if path != REVIEWED_MANIFEST:
@@ -67,9 +67,11 @@ def load_conflict_policy(policy_path: Path = POLICY) -> dict:
                     raise ValueError(f"Whole-file recovery would replace protected content: {path}")
             elif strategy == "protected-suffix" and path not in policy.get("protected_suffixes", {}):
                 raise ValueError(f"No protected suffix declared: {path}")
+            elif strategy == "generated-blocks" and path not in policy.get("hybrid_files", {}):
+                raise ValueError(f"No generated blocks declared: {path}")
             elif strategy == "reviewed-hashes" and not is_tree:
                 raise ValueError(f"Reviewed fingerprints are a per-module tree, not a file: {path}")
-            if strategy in {"regenerate", "protected-suffix"}:
+            if strategy in {"regenerate", "protected-suffix", "generated-blocks"}:
                 generator = record.get("generator", "")
                 source, _, script = generator.partition("#") if isinstance(generator, str) else ("", "", "")
                 if record.get("required") is not True or not safe_path(source) or not (trusted_root / source).is_file():
@@ -122,17 +124,13 @@ def generated(path: str, policy: dict | None = None) -> bool:
     return conflict_strategy(path, policy or load_conflict_policy()) == "regenerate"
 
 
-def merge_protected_suffix(root: Path, path: str, marker: str) -> bytes:
-    """Seed only the generated prefix; merge all handwritten bytes three ways.
-
-    Refuse missing parents, malformed markers, unsafe file modes and prose
-    conflicts without touching either the worktree or index.
-    """
+def conflicted_parents(root: Path, path: str) -> list[bytes]:
+    """The ancestor, branch and incoming content of a conflicted regular file."""
     destination = root / path
     if destination.is_symlink() or any(
         parent.is_symlink() for parent in destination.parents if parent.is_relative_to(root)
     ):
-        raise ValueError("Protected suffix cannot be written through a symbolic link")
+        raise ValueError("Protected content cannot be written through a symbolic link")
     entries = git(root, "ls-files", "--unmerged", "-z", "--", path).split(b"\0")
     modes = {}
     for entry in entries:
@@ -141,21 +139,27 @@ def merge_protected_suffix(root: Path, path: str, marker: str) -> bytes:
             mode, _, stage = metadata.split()
             modes[stage] = mode
     if modes != {b"1": b"100644", b"2": b"100644", b"3": b"100644"}:
-        raise ValueError("Protected suffix requires three existing regular-file parents")
-    contents = [git(root, "show", f":{stage}:{path}") for stage in (1, 2, 3)]
+        raise ValueError("Protected content requires three existing regular-file parents")
+    return [git(root, "show", f":{stage}:{path}") for stage in (1, 2, 3)]
+
+
+def marker_index(content: bytes, marker: str) -> int:
+    """Where a marker that must appear exactly once, on its own line, starts."""
     boundary = marker.encode("utf-8")
-    suffixes = []
-    for content in contents:
-        if content.count(boundary) != 1:
-            raise ValueError("Protected suffix marker is missing or duplicated")
-        index = content.index(boundary)
-        end = index + len(boundary)
-        if (index and content[index - 1:index] != b"\n") or content[end:end + 1] not in {b"\n", b"\r", b""}:
-            raise ValueError("Protected suffix marker must occupy its own line")
-        suffixes.append(content[index:])
+    if content.count(boundary) != 1:
+        raise ValueError("Protected content marker is missing or duplicated")
+    index = content.index(boundary)
+    end = index + len(boundary)
+    if (index and content[index - 1:index] != b"\n") or content[end:end + 1] not in {b"\n", b"\r", b""}:
+        raise ValueError("Protected content marker must occupy its own line")
+    return index
+
+
+def merge_handwritten(contents: list[bytes], label: str) -> bytes:
+    """Three-way merge of ancestor, branch and incoming text; refuse a conflict."""
     with tempfile.TemporaryDirectory(prefix="meridian-protected-merge-") as temporary:
         paths = [Path(temporary) / name for name in ("ancestor", "head", "incoming")]
-        for target, content in zip(paths, suffixes):
+        for target, content in zip(paths, contents):
             target.write_bytes(content)
         result = subprocess.run(
             ["git", "-c", "core.attributesFile=/dev/null", "merge-file", "--stdout",
@@ -163,8 +167,52 @@ def merge_protected_suffix(root: Path, path: str, marker: str) -> bytes:
             capture_output=True,
         )
         if result.returncode:
-            raise ValueError("Handwritten suffix has conflicts; resolve its three-way merge manually")
-    return contents[2][:contents[2].index(boundary)] + result.stdout
+            raise ValueError(f"{label} has conflicts; resolve its three-way merge manually")
+    return result.stdout
+
+
+def merge_protected_suffix(root: Path, path: str, marker: str) -> bytes:
+    """Seed only the generated prefix; merge all handwritten bytes three ways.
+
+    Refuse missing parents, malformed markers, unsafe file modes and prose
+    conflicts without touching either the worktree or index.
+    """
+    return merge_suffix(conflicted_parents(root, path), marker)
+
+
+def merge_suffix(contents: list[bytes], marker: str) -> bytes:
+    starts = [marker_index(content, marker) for content in contents]
+    return contents[2][:starts[2]] + merge_handwritten(
+        [content[start:] for content, start in zip(contents, starts)], "Handwritten suffix")
+
+
+def merge_generated_blocks(root: Path, path: str, blocks: list[list[str]]) -> bytes:
+    """Seed the declared generated blocks from the incoming commit; merge everything else three ways.
+
+    The incoming block replaces the block in all three parents first, so only handwritten text can
+    differ. The same refusals apply as for a protected suffix. The result still needs regeneration.
+    """
+    return merge_blocks(conflicted_parents(root, path), blocks)
+
+
+def merge_blocks(contents: list[bytes], blocks: list[list[str]]) -> bytes:
+    ancestor, head, incoming = contents
+
+    def span(content: bytes, begin: str, end: str) -> tuple[int, int]:
+        start, stop = marker_index(content, begin), marker_index(content, end)
+        if stop < start:
+            raise ValueError("Generated block markers are reversed")
+        return start, stop + len(end.encode("utf-8"))
+
+    for begin, end in blocks:
+        start, stop = span(incoming, begin, end)
+        block = incoming[start:stop]
+        seeded = []
+        for content in (ancestor, head):
+            start, stop = span(content, begin, end)
+            seeded.append(content[:start] + block + content[stop:])
+        ancestor, head = seeded
+    return merge_handwritten([ancestor, head, incoming], "Handwritten text")
 
 
 def unmerged_paths(root: Path) -> list[str]:
@@ -191,10 +239,14 @@ def recover(root: Path, main_ref: str, apply: bool) -> int:
     candidates = [path for path in conflicts if generated(path, policy)]
     manual = [path for path in conflicts if not generated(path, policy)]
     for path in list(manual):
-        if conflict_strategy(path, policy) != "protected-suffix":
+        strategy = conflict_strategy(path, policy)
+        if strategy not in {"protected-suffix", "generated-blocks"}:
             continue
         try:
-            merged = merge_protected_suffix(root, path, policy["protected_suffixes"][path])
+            if strategy == "protected-suffix":
+                merged = merge_protected_suffix(root, path, policy["protected_suffixes"][path])
+            else:
+                merged = merge_generated_blocks(root, path, policy["hybrid_files"][path])
         except ValueError as exc:
             print(f"REVIEW     {path}: {exc}")
             continue
@@ -202,7 +254,7 @@ def recover(root: Path, main_ref: str, apply: bool) -> int:
             (root / path).write_bytes(merged)
             git(root, "add", "--", path)
         manual.remove(path)
-        print(f"PROTECTED  {path}: handwritten suffix merged from all three parents")
+        print(f"PROTECTED  {path}: handwritten content merged from all three parents")
     if manual and all(conflict_strategy(path, policy) == "reviewed-hashes" for path in manual):
         try:
             head_sha = git(root, "rev-parse", "HEAD").decode().strip()

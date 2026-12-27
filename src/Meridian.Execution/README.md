@@ -176,7 +176,7 @@ Paper mode has one paper book: the DI-resolved `IOrderGateway` is `OmsGovernedEx
 The workstation and library registrations compose the same paper gateway with the available
 Security Master, market feed, cost, and bond analytics services. The read-only view takes its
 capabilities and order validation from that gateway. Native paper matches market, limit,
-stop-market, and stop-limit orders in full. The canonical synthetic configuration accepts
+stop-market, and stop-limit orders in full by default. The canonical synthetic configuration accepts
 immediate market orders with explicit simulated prices.
 
 Paper matching reads the live feed cache as it is by default, however old the last quote or print.
@@ -574,6 +574,194 @@ Open owner decisions are in the blueprint's Open Questions:
 
 ## Important workflows
 
+### Partial fills and shared paper liquidity
+
+Set `PaperTrading:Gateway:ShareDisplayedLiquidity=true` for native paper sessions when
+quote sizes use the same units as orders. Leave `RequireDisplayedMarketSize` off.
+The two modes conflict and the gateway rejects that configuration. Set
+`MaxObservationAgeSeconds` to bound quote age. An unset window still admits old quotes.
+The default matcher and the separate canonical synthetic host retain full fills.
+
+The [shared matcher](PaperTradingGateway.SharedLiquidity.cs) needs a positive, two-sided,
+uncrossed quote. Trades may trigger stops but cannot supply size. Missing quote evidence
+rejects market orders even with scaffold pricing enabled. Other orders wait or cancel
+according to time in force. The model consumes offers for buys and bids for sells across
+all accounts using the same gateway, in admission order among eligible tickets. A new
+submission checks older tickets before taking liquidity. A successful amendment changes
+the total quantity, keeps earlier executions and moves the balance to the back of the queue.
+
+For example, two buys for six and five shares compete for four shares at 101.
+The first buys four and the second waits. A new offer of five at 102 completes the
+first order and fills three shares of the second. Cancelling its remaining two shares
+leaves nine purchased. Replaying either quote supplies no further shares.
+
+- Day and good-till-cancelled orders retain their balances for subsequent evaluations.
+  The gateway does not infer session-end expiry. A triggered stop stays triggered.
+- Fill-or-kill needs the entire requested size. Immediate-or-cancel returns a single
+  cancellation with execution economics if only part trades. Known lot sizes round
+  available quantities down. Rejected proposals consume no liquidity.
+- Gateway reports use cumulative `FilledQuantity`, per-execution `LastFillQuantity`
+  and price, distinct execution IDs and one stable gateway order ID. The OMS books
+  increments. Commission bounds and fixed charges apply once per order.
+- A later quote timestamp refreshes both budgets. At equal timestamps only a higher
+  provider sequence on the same stream, feed and venue can refresh them. Local counters
+  alone cannot establish priority. Identical snapshots share the existing balances.
+- This top-of-book assumption may overstate replenishment. It cannot establish hidden
+  liquidity, venue queue position, auctions or the effect of other traders. Working
+  orders and quote budgets live in memory for the gateway lifetime. Restarting clears
+  them. Native durable sessions refuse new orders across a shared-mode change.
+
+New shared sessions and gateway capabilities identify `paper-match/shared-bbo/1`.
+Run the [synthetic tests](../../tests/Meridian.Execution.Tests/SharedPaperLiquidityTests.cs)
+with `dotnet test tests/Meridian.Execution.Tests --filter FullyQualifiedName~SharedPaperLiquidityTests`.
+
+### Comparing decisions with executable results
+
+Set `PaperTrading:Gateway:RequireDisplayedMarketSize=true` only when the feed quotes size
+in the same units as the ticket. Native paper market orders then require positive size
+on both sides, a bid below the ask and sufficient ask size for buys or bid size for sells.
+Validation and submission each inspect the current snapshot. Missing size blocks even
+scaffold fills. Set `MaxObservationAgeSeconds` separately to bound staleness. This
+default-off check applies to individual market tickets. Repeated tickets can reuse a
+quote. Resting orders, stop triggers and the canonical synthetic host keep their prior
+behavior. Record the setting with the experiment since existing promotion records do
+not distinguish this guard.
+
+For offline shared depth, use [ExecutionComparison.Run](PaperMatching/ExecutionComparison.cs)
+in `Meridian.Execution.PaperMatching` with archived or paper-captured `LOBSnapshot` data.
+It is an offline calculation with no gateway or ledger writes. Replay the same decisions
+and frames for each policy. The caller supplies a decision price known at submission and
+a common horizon mark. Profit measures trading gains relative to holding the opening
+inventory to that mark. The ideal benchmark fills all intentions at their references
+without fees, even if limits or funding would prevent them. Negative missed profit
+means an unfilled trade avoided a loss.
+
+```csharp
+var account = new ExecutionScenario("XYZ", 2000m, 0m, 0, start.AddHours(1), 105m, 0.01m, 100);
+ExecutionDecision[] tape = [new(start, 10, 100m)];
+var fast = new ExecutionAssumptions(TimeSpan.Zero, TimeSpan.Zero, 0m, 1m, 2, 0m);
+var stressed = fast with { Latency = TimeSpan.FromSeconds(2), QueueAhead = 0.5m, FeePerShare = 0.25m };
+foreach (var policy in new[] { fast, stressed })
+{
+    var result = ExecutionComparison.Run(account, policy, tape, frames);
+    Console.WriteLine($"{result.IdealProfit} {result.SimulatedProfit} {result.Shortfall}");
+}
+```
+
+Run the [complete synthetic cases](../../tests/Meridian.Execution.Tests/ExecutionComparisonTests.cs)
+with `dotnet test tests/Meridian.Execution.Tests --filter FullyQualifiedName~ExecutionComparisonTests`.
+At one second four shares are offered at 101 and four at 103. At two seconds the offers
+move to 106 and 108. The bid stays at 99. The stressed case loses 8 on four shares and
+pays 1 in fees. Its 59 shortfall comprises 28 in execution price cost, 30 in missed
+profit and 1 in fees. Spread and slippage from the contemporaneous midpoint are
+diagnostics, already reflected in prices. Adding them again would double count costs.
+
+| Synthetic case | Shares bought | VWAP | Trading profit |
+| --- | ---: | ---: | ---: |
+| Ideal at decision | 10 | 100 | 50 |
+| First eligible book | 8 | 102 | 24 |
+| Delayed, half queued, fee | 4 | 107 | -9 |
+
+A second test sells four opening shares at 99 with zero opening cash. With no settlement
+evidence, 396 remains in equity but cannot fund the next purchase. Releasing proceeds
+at the next observation allows three shares at 101, improving trading profit from -24 to -12.
+These are sensitivity cases without probability weights or empirical calibration.
+
+**Replay contract.** Supply one symbol, currency and unit multiplier of one. Frames
+must have increasing book times and nondecreasing observation times. Reconcile duplicate
+feeds first. The first strictly later book meeting latency is the only attempt. Stale,
+future, one-sided, locked, crossed or non-normal observations block execution, including
+halts and auctions. Confirm session state upstream because the snapshot constructor
+defaults to Normal. No book yields no price. Input order breaks submission ties.
+Each snapshot refreshes depth, which may overstate replenishment. Each level loses
+the assumed queue fraction before participation and whole-unit rounding. Limit orders
+cross visible prices only. Residuals cancel. Fill-or-kill and account rejection consume
+no depth on failure. Account checks apply to the entire proposed sweep. A fixed cash
+reserve is unavailable, sales cannot exceed holdings and buys cannot exceed settled
+funds or the position ceiling. Null proceeds availability withholds funds through the
+horizon. The caller supplies the calendar. A sweep status describes the proposal,
+while the outcome and signed fill describe acceptance.
+
+**Engine choice.** The historical [BacktestEngine](../Meridian.Backtesting/Engine/BacktestEngine.cs)
+already supports bar midpoint, square-root impact and book replay. The comparison reuses
+its [SnapshotDepth](../Meridian.FSharp.Trading/OrderBookSimulation.fs) price and liquidity
+rules. Walking levels measures displayed cost only. Hidden size, passive queue advancement,
+auction allocation, persistent impact, outages between observations and broker-specific
+acceptance probabilities remain unknown. The [Nautilus worker](../../tools/interop/nautilus_worker.py)
+can independently cross-check supported bar scenarios. Its current contract uses LAST
+bars and restricts large limit orders. The [LEAN limit rule](../Meridian.Backtesting/Interop/LeanEquityLimitFillRule.cs)
+also works from bars and assumes full quantity. Neither adapter supplies the missing
+depth or settlement evidence. Extending native replay keeps the same tick and book
+validation and avoids introducing a second account of record.
+
+For path-dependent strategies use the full engine and [SimulatedPortfolio](../Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs)
+with account settlement, corporate actions, margin interest and symbol borrow fees.
+A borrow rate alone cannot establish a locate. The fixed tape assumes no loans, short
+inventory, collateral calls, contractual payments, splits or distributions during the
+study. Exclude intervals with those events. The paper portfolio and its financing and
+bond-settlement services remain responsible for actual paper postings. Neither this
+comparison nor a successful paper fill establishes live execution quality.
+
+### Resting orders and interruptions in Strategy Lab
+
+Open **Strategy → Strategy Lab → Paper execution comparison**. The synthetic examples and
+the SDK replay below never connect to a broker, change a portfolio or create promotion evidence.
+Use **SDK report** to open either a USD `PaperReplayComparison` or an existing
+`ExecutionComparison.Run` result serialized with `JsonSerializerOptions.Web` (5 MB maximum).
+The file stays in the browser. The order-book report displays shortfall (ideal minus simulated)
+against the caller's reference prices. The resting-order report displays the change in profit
+(constrained minus ideal) against the next eligible midpoint.
+
+With zero latency, all displayed shares usable and $0.01 commission per share, the three
+synthetic examples produce these marked profits in USD.
+
+| Scenario | Ideal | Constrained | Explanation |
+| --- | ---: | ---: | --- |
+| Limited depth | 500.00 | 199.40 | Buy 40 at 101 and 20 at 103, expire 40, mark at 105. At 200 ms and 50% size only 10 fill, earning 19.90. |
+| Wide spread | 0.00 | −202.00 | Buy and sell 100 shares across a 99 bid and 101 ask, paying 2.00 commission. |
+| Broker outage | 400.00 | −201.00 | Miss the 101 ask, reject the second order, then buy 100 at 107 and mark at 105. |
+
+```csharp
+using Meridian.Execution.PaperMatching;
+using Meridian.Execution.Sdk;
+using Meridian.Contracts.Domain.Models;
+using System.Text.Json;
+
+var start = DateTimeOffset.UnixEpoch;
+var rules = new PaperReplayRules("XYZ", TimeSpan.FromMilliseconds(20), CommissionPerShare: 0.01m);
+var report = PaperReplayLab.Compare("Small offer", 103m, rules, broker =>
+{
+    broker.Submit(start, new OrderRequest
+    {
+        ClientOrderId = "buy", Symbol = "XYZ", Side = OrderSide.Buy,
+        Quantity = 100, Type = OrderType.Limit, LimitPrice = 101m
+    });
+    broker.Observe(BboQuotePayload.FromUpdate(start.AddMilliseconds(30), "XYZ", 99, 80, 101, 40, 1));
+    broker.SetVenue(start.AddHours(1), PaperVenueState.Closed);
+});
+File.WriteAllText("comparison.json", JsonSerializer.Serialize(report, JsonSerializerOptions.Web));
+```
+
+Run the same chronological, single-equity inputs twice with fresh callback state. Use unique
+client IDs. Cancellation and amendment refuse terminal orders and throw for unknown IDs.
+Amendments reset priority. Set venue states explicitly, including close (day expiry) and
+reopening. The baseline ignores interruptions, latency, size and costs. Both passes honor
+order terms and require a quote strictly after submission. Each newer snapshot refreshes
+both sides. At tied timestamps only an increasing provider sequence on the same stream,
+venue and feed counts. Actual replenishment, deeper liquidity and queue positions remain unknown.
+
+The [offline session](PaperMatching/PaperReplaySession.cs) shares the gateway's matching
+and cost policies. Unlike the gateway's cached quote and FIFO path, replay uses the historical
+engine's market/price/time priority, emits partial IOC fills before cancelling the balance,
+and waits for the first eligible observation. Stops trigger on the quote side. Spread is
+already in the execution price. Marked P&L includes remaining shares. The replay assumes
+sufficient capital and borrow. Use the depth comparison above for cash, settlement and
+inventory constraints on immediate decisions. The historical engine already shares bar
+volume through `ParticipationBudget`. Its accounting and [external engine comparisons](../../docs/integrations/external-engine-interop.md)
+are unchanged.
+
+### Live feed cache
+
 `LiveMarketDataCache` replaces both sides of a quote together and guards the latest state by
 source time across handoffs. A complete withdrawal removes the midpoint. Cancelling the last
 print clears the trade and its provenance together. An unadmitted quote or amendment can
@@ -840,7 +1028,7 @@ opening lots declared for each account in `Execution:TradeFillLedgerPosting:Brok
 and belongs to the ledger book, so lots carry across a period rollover. Its write-ahead log retains
 each fill's evidence and the lots left after it before anything posts; a retry reads that answer back
 instead of relieving the lots again. A fill it cannot resolve is recorded as held, and later fills in
-the same account and symbol wait for it. It applies Security Master splits and refuses other corporate
+the same account and security wait for it. It applies Security Master splits and refuses other corporate
 actions that may change quantity or basis, short sales, sales larger than the known lots, and fills
 older than a sale that already took its lots. Amounts are stated at the ledger's ten decimals, which
 fractional-share values can exceed. The accepted event is never rewritten: the evidence and realized

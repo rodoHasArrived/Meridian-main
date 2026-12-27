@@ -321,7 +321,9 @@ public sealed class ProviderConfigurationCredentialGuardTests : IDisposable
         await saving;
         (await File.ReadAllTextAsync(ConfigPath)).Should().NotContain("synthetic-late-secret");
         store.GetChangeStatus().Changes.Should().BeEmpty();
-        store.GetChangeStatus().PendingChanges.Should().BeEmpty();
+        // Creating the file added the new-installation paper-order switch, which waits for a restart.
+        store.GetChangeStatus().PendingChanges.Should().OnlyContain(change =>
+            change.Path == "Execution.Brokerage.BrokerFlows.paper.PaperOrderFlowEnabled");
     }
 
     private string ConfigPath => Path.Combine(_root, "appsettings.json");

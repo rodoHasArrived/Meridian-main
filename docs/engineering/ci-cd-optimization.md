@@ -77,6 +77,13 @@ database (see the December 6 record below). TRX validation
 runs after failures and rejects missing required suite prefixes, failed/skipped/unknown
 outcomes and every file with zero discovered tests. Coverage and schema evidence retain the
 existing certification artifact contract (90 days); CI companion evidence is retained 14 days.
+Each suite keeps one Cobertura report per process, in the collector's `<guid>/` directory. The TRX
+logger also copies every report into `<run>/In/<machine>/`; once every process has finished, the
+runner deletes each copy whose bytes match a kept report, and keeps any copy without one. On run
+51159795649 (December 22) that removed 629 MiB of the 1.3 GB evidence: the artifact fell from
+70.7 MB to 36.0 MB and local receipt hashing from 64 s to 38 s, with identical suite verdicts. The
+TRX files' attachment links to `In/` then point at removed files. To roll back, revert the
+`remove_trx_coverage_copies` call in `build/scripts/ci/run-service-backed-integrations.py`.
 
 Demo Smoke uses the focused `Meridian.Demo.Tests` project for the same 26 demo cases, avoiding
 compilation of the unrelated monolithic test sources. The solution and canonical runner retain
@@ -450,6 +457,77 @@ pending request with a newer request in the same concurrency group. For benchmar
 that includes distinct subjects, refs and commits. This is not a durable FIFO queue. Operators
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
+
+### Failed browser assertions show their diff — December 26, 2026 (cicd-optimization-028)
+
+**Measured problem.** `main` has been red since run 51958363637 (December 26, 14:03Z), and six
+pull request runs failed the same way that afternoon. Every one failed the design-system ratchet
+test, and every annotation said only `expected [ …(2) ] to deeply equal []`. The two findings,
+`isoTimestampsInJsx` and `rawScreenTextareas` in `src/screens/strategy-designer-screen.tsx`, were
+in the raw log, in the diff Vitest prints under the assertion. Vitest's JSON report keeps the
+error's stack, not its diff, so the per-test annotation (cicd-optimization-010) cannot show it,
+and the failed-step annotation (-021) showed the `FAIL` line alone. From December 19 to 26, 21
+failed `verify-browser` jobs named a failed test; in 11 of them (10 of those the ratchet) the
+message elided what had to be fixed as `[ …(N) ]` or `[ Array(N) ]`.
+
+**Change.** `build/scripts/ci/report-failed-step.py` follows each Vitest `FAIL` line with the
+changed lines of that test's `- Expected / + Received` diff. Lines that hold only brackets or
+punctuation are dropped, and a diff is never taken from past the next `FAIL` line. Every failed
+test is still named first; diff lines use only the room left in the same eight-line limit. The
+reporter still always exits 0, and no workflow, check, test or verdict changed.
+
+**Validated locally.** Replaying the old and new reporter over the logs of those 21 jobs: all 11
+elided failures now name their files or values (for example the four `margin-control-center`
+screens behind one ratchet failure, and the `prepayments` field a panel test expected). Two
+string comparisons gain the received value, which their message already held. Eight are
+unchanged, including the one with more failed tests than lines, which still lists only names. Four new
+cases in `tests/scripts/test_report_failed_step.py` cover a ratchet diff, an object diff with
+unchanged lines, many failures and adjacent failures.
+
+**Measure** the next 20 failed `verify-browser` jobs whose message elides its value: the
+failed-step annotation should name the finding. **Rollback:** revert the commit.
+
+### Browser static checks before the tests — December 24, 2026 (cicd-optimization-026)
+
+**Measured problem.** From December 24 05:40Z the hosted 20-job ceiling was full for most of the
+day. Fully green pull request runs (n=106) waited a median of 37 to 40 minutes for each lane, and
+35% of Meridian CI runner time (about 4,500 of 12,700 minutes) went to runs that a newer push
+cancelled. Many of those had already failed, so a late failure costs a second full run.
+
+`verify-browser` ran the dashboard governance scan, the `tsc` in `npm run build` and Vite after
+about eleven minutes of tests. In that day, 14 of its 17 failed jobs stopped there, a median of 14
+minutes into the lane, all on governance findings the scan itself reports in about five seconds.
+The .NET lane used to report them within two minutes, until -023 removed its duplicate copy.
+
+**Change.** The bundle build, lint and strict typecheck run before the tests. On the hosted lane
+they also run at the same time: between `begin_overlap` and `finish_overlap`, `run_step` in
+`scripts/ci.sh` starts each command in the background, then replays its output in order and records
+its own duration and exit code. All three finish and report before the lane fails, and a step that
+dies without recording a result counts as failed. Locally the same steps run one at a time, which
+keeps local memory use as it was. The three contract generators, which each of these npm scripts
+runs first, no longer rewrite a file that is already current, so one step cannot read a file
+another is writing. `buildctl ci-failures` reads each overlapped step's own exit code. No check,
+test, step name or verdict was removed. When a static check fails, that run no longer reports test
+results; lint and the strict typecheck already behaved this way.
+
+**Measured locally** (four vCPUs, slower than the hosted runner). Lint, strict typecheck and build
+took 42, 92 and 95 s one after another and 105 s together, with memory peaking at 6.8 GB of the
+16 GB a hosted runner has.
+
+**Measured hosted, one run** (51736852436). The three took 90 s together. Across 29 earlier green
+runs they took a median of 163 s one after another (fastest 117 s).
+
+**Expected effect (estimate).** A governance failure is reported about twelve minutes sooner and
+frees the runner for that time. A green browser job is about 70 s shorter. The lane is not usually
+the last to finish, so the merge gate itself gains little except through shorter queues.
+**Measure** 30 successful runs: a median under 110 s from the start of the three checks to "Run
+dashboard tests", and no out-of-memory failure. **Rollback:** remove `MERIDIAN_CI_OVERLAP_STATIC`
+to run the checks one at a time.
+
+**Tried and dropped (-027).** `test_production_recovery` is the longest script-test module, a median
+of 332 s in a 340 s step (44 runs). Running it as two processes saved 26 s and 0 s in two paired
+local runs of the whole suite, because it is CPU-bound and shares the four cores with the other
+workers. Cut the work in that module instead: each recovery-script start compiles C#.
 
 ### Disposable PostgreSQL durability off, and the nightly secret-scan false positive — December 25, 2026
 

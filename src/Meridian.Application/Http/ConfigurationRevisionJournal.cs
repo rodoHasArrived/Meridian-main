@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Application.Composition.Startup;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Integrity;
+using Meridian.Core.Config;
 using Meridian.Core.IO;
 using Meridian.Core.Logging;
 using Meridian.Storage.Archival;
@@ -41,7 +42,9 @@ internal sealed class ConfigurationRevisionJournal(string configPath)
             paths,
             CommittedAtUtc: null,
             FileWriteTimeUtc: null,
-            Acknowledgement: null);
+            Acknowledgement: null,
+            // This record overwrites the last one. If the save then fails, it must still show that a file existed.
+            ReplacesEarlierFile: File.Exists(configPath) || NewInstallationDefaults.HasCompletedSave(_journalPath));
         await WriteAsync(proposed, ct).ConfigureAwait(false);
         return proposed;
     }
@@ -197,4 +200,5 @@ internal sealed record ConfigurationRevisionRecord(
     IReadOnlyList<string> CollectorPaths,
     DateTimeOffset? CommittedAtUtc,
     DateTime? FileWriteTimeUtc,
-    ConfigurationRuntimeAcknowledgement? Acknowledgement);
+    ConfigurationRuntimeAcknowledgement? Acknowledgement,
+    bool ReplacesEarlierFile = false);

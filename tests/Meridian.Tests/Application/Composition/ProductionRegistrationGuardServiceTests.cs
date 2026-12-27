@@ -1,8 +1,11 @@
 using OSArchitecture = System.Runtime.InteropServices.Architecture;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using FluentAssertions;
 using Meridian.Application.Composition;
 using Meridian.Contracts.Operations;
+using Meridian.Contracts.Workstation;
+using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -13,6 +16,48 @@ namespace Meridian.Tests.Application.Composition;
 [Collection("Sequential")]
 public sealed class ProductionRegistrationGuardServiceTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProductionRefusesLegacyRunRepositoryBeforeFirstWriteOrLeasedRead(bool useFactory)
+    {
+        using var host = BuildHost(services =>
+        {
+            DeclareProductionApiOnSupportedPlatform(services);
+            services.AddProductionRegistrationGuard();
+            if (useFactory)
+                services.AddSingleton<IReconciliationRunRepository>(_ => new BasicRunRepository());
+            else
+                services.AddSingleton<IReconciliationRunRepository, BasicRunRepository>();
+        });
+
+        Func<Task> start = () => host.StartAsync();
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*BasicRunRepository*");
+    }
+
+    [Fact]
+    public void RunHistoryRequiresTheDurableCapabilityEvenWhenLegacyDefaultsAreAvailable()
+    {
+        var contract = typeof(IReconciliationRunRepository).GetCustomAttribute<RequiresProductionCapabilityAttribute>();
+        contract.Should().NotBeNull();
+        contract!.Capability.Should().Be(typeof(IDurableReconciliationRunRepository));
+        ProductionServiceRegistrationPolicy.IsNonProductionOnlyImplementation(typeof(BasicRunRepository)).Should().BeTrue();
+        ProductionServiceRegistrationPolicy.IsNonProductionOnlyImplementation(typeof(InMemoryReconciliationRunRepository)).Should().BeTrue();
+        ProductionServiceRegistrationPolicy.IsNonProductionOnlyImplementation(typeof(FileReconciliationRunRepository)).Should().BeFalse();
+    }
+
+    // The name would pass a prefix check. Both default methods throw when invoked.
+    private sealed class BasicRunRepository : IReconciliationRunRepository
+    {
+        public Task SaveAsync(ReconciliationRunDetail detail, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<ReconciliationRunDetail?> GetByIdAsync(string reconciliationRunId, CancellationToken ct = default)
+            => Task.FromResult<ReconciliationRunDetail?>(null);
+        public Task<ReconciliationRunDetail?> GetLatestForRunAsync(string runId, CancellationToken ct = default)
+            => Task.FromResult<ReconciliationRunDetail?>(null);
+        public Task<IReadOnlyList<ReconciliationRunSummary>> GetHistoryForRunAsync(string runId, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<ReconciliationRunSummary>>([]);
+    }
+
     [Fact]
     public async Task StartAsync_ProductionPosture_RejectsBindingRegisteredAfterCompositionValidation()
     {

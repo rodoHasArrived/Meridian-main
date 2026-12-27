@@ -68,7 +68,7 @@ explains the other paths.
 
 | Section | What it controls | Defaults worth knowing |
 | --- | --- | --- |
-| `Execution:Brokerage` | Order gateway, live switch, broker flows, validation gates and simple limits | `Gateway` is `paper` and `LiveExecutionEnabled` is `false`. `MaxPositionSize`, `MaxOrderNotional` and `MaxOpenOrders` are `0`, which means **no limit** here; the separate risk rules still apply. `SecurityMasterGateMode` is `ObserveOnly`: an order for an unidentified instrument is logged, not refused, until you choose `Enforce` |
+| `Execution:Brokerage` | Order gateway, live switch, broker flows, validation gates and simple limits | `Gateway` is `paper` and `LiveExecutionEnabled` is `false`. A new installation's file sets `BrokerFlows:paper:PaperOrderFlowEnabled` to `true`; a file without that key refuses every paper order. `MaxPositionSize`, `MaxOrderNotional` and `MaxOpenOrders` are `0`, which means **no limit** here; the separate risk rules still apply. `SecurityMasterGateMode` is `ObserveOnly`: an order for an unidentified instrument is logged, not refused, until you choose `Enforce` |
 | `Execution:LiveTradingEngine` | Whether promoted strategies run | `Enabled` is `true` for paper. `AllowLiveRuns` is `false`; a live run also needs `Execution:Brokerage:LiveExecutionEnabled`. See [Live trading engine](../engineering/live-trading-engine.md) |
 | `Execution:OrderManagement` | Retained orders, queue sizes, cancel-all concurrency and shutdown drain times | 5,000 orders, 8 concurrent cancels, 5 second drains. A zero or negative value uses the default |
 | `Execution:Margin:RegT` | Regulation T rates, as fractions | Long 0.50 initial and 0.25 maintenance; short 1.50 and 1.30. The short rates include the sale proceeds |

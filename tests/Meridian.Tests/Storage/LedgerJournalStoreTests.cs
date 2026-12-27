@@ -792,6 +792,82 @@ public sealed class LedgerJournalStoreTests
 
     [LedgerDatabaseFact]
     [Trait("Category", "Integration")]
+    public async Task JournalBalance_IsCheckedOncePerJournal_ButStillWhenForcedEarly()
+    {
+        // DL-38: every leg added up the whole journal again. The seal check now stands in for the
+        // legs' checks only after this transaction wrote the seal.
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var periodId = Guid.NewGuid();
+        await database.SavePeriodAsync(periodId, "Open");
+        var schema = database.Options.SchemaName;
+        await using var connection = new NpgsqlConnection(database.Options.ConnectionString);
+        await connection.OpenAsync();
+
+        async Task<Guid> InsertAsync(NpgsqlTransaction transaction, decimal credit)
+        {
+            var journalEntryId = Guid.NewGuid();
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                insert into {schema}.journal_entries (journal_entry_id, aggregate_id, period_id, occurred_at, description)
+                values (@id, @id, @period, now(), 'balance check');
+                savepoint legs;
+                insert into {schema}.journal_legs (entry_id, journal_entry_id, line_no, aggregate_id, period_id, occurred_at,
+                    account_name, account_type, debit, credit, description)
+                values (gen_random_uuid(), @id, 1, @id, @period, now(), 'Cash', 'Asset', 100, 0, 'debit'),
+                       (gen_random_uuid(), @id, 2, @id, @period, now(), 'Income', 'Revenue', 0, @credit, 'credit');
+                release savepoint legs;
+                """;
+            command.Parameters.AddWithValue("id", journalEntryId);
+            command.Parameters.AddWithValue("period", periodId);
+            command.Parameters.AddWithValue("credit", credit);
+            await command.ExecuteNonQueryAsync();
+            return journalEntryId;
+        }
+
+        async Task RunAsync(NpgsqlTransaction transaction, string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            await InsertAsync(transaction, 99m);
+            var forced = () => RunAsync(transaction, $"set constraints {schema}.ctrg_journal_legs_entry_balanced immediate");
+            (await forced.Should().ThrowAsync<PostgresException>("no seal exists yet, so the legs' own check must add up"))
+                .Which.SqlState.Should().Be("23514");
+        }
+
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            await InsertAsync(transaction, 99m);
+            var commit = () => transaction.CommitAsync();
+            (await commit.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("23514");
+        }
+
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            var balanced = await InsertAsync(transaction, 100m);
+            await RunAsync(transaction, "set constraints all immediate");
+            var afterSeal = () => RunAsync(transaction, $"""
+                insert into {schema}.journal_legs (entry_id, journal_entry_id, line_no, aggregate_id, period_id, occurred_at,
+                    account_name, account_type, debit, credit, description)
+                values (gen_random_uuid(), '{balanced}', 3, '{balanced}', '{periodId}', now(), 'Cash', 'Asset', 5, 0, 'late');
+                """);
+            (await afterSeal.Should().ThrowAsync<PostgresException>("a sealed journal takes no more legs"))
+                .Which.SqlState.Should().Be("55000");
+        }
+
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            await InsertAsync(transaction, 100m);
+            await transaction.CommitAsync();
+        }
+    }
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
     public async Task RetainedJournal_UnbalancedRawInsert_IsRejectedWhenTheTransactionCommits()
     {
         await using var database = await LedgerPostgresTestDatabase.CreateAsync();

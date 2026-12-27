@@ -23,7 +23,9 @@ public sealed class ProductionRecoveryScriptTests : IDisposable
     [Fact]
     public void GetConnectionParts_UsesClrSetterNotDictionaryEntry()
     {
-        var script = File.ReadAllText(ResolveScriptPath());
+        // The parser lives in the helper file both recovery scripts load.
+        var script = File.ReadAllText(Path.Combine(Path.GetDirectoryName(ResolveScriptPath())!, "postgres-tools.ps1"));
+        File.ReadAllText(ResolveScriptPath()).Should().Contain("postgres-tools.ps1").And.NotContain("$builder.ConnectionString =");
 
         script.Should().Contain(
             "$builder.set_ConnectionString($Value)",
@@ -76,6 +78,8 @@ public sealed class ProductionRecoveryScriptTests : IDisposable
         startInfo.ArgumentList.Add(encryptionKey);
         startInfo.ArgumentList.Add("-PgDumpPath");
         startInfo.ArgumentList.Add(stubPath);
+        startInfo.ArgumentList.Add("-PsqlPath");
+        startInfo.ArgumentList.Add(WritePsqlStub(evidenceDirectory));
         startInfo.ArgumentList.Add("-ReceiptPath");
         startInfo.ArgumentList.Add(receiptPath);
 
@@ -95,6 +99,9 @@ public sealed class ProductionRecoveryScriptTests : IDisposable
         arguments.Should().Contain("--port 6543");
         arguments.Should().Contain("--username svc_meridian");
         arguments.Should().Contain("--dbname meridian_case");
+        arguments.Should().Contain("--snapshot stub-snapshot");
+        string.Join(' ', await File.ReadAllLinesAsync(Path.Combine(evidenceDirectory, "psql-args.txt")))
+            .Should().Contain("--host db.internal.example --port 6543 --username svc_meridian --dbname meridian_case");
         (await File.ReadAllTextAsync(Path.Combine(evidenceDirectory, "pgpassword.txt")))
             .Trim().Should().Be("recovery-secret");
 
@@ -105,6 +112,35 @@ public sealed class ProductionRecoveryScriptTests : IDisposable
         File.Exists(Path.Combine(backupPath!, "manifest.json")).Should().BeTrue();
         File.Exists(Path.Combine(backupPath!, "database.dump.enc")).Should().BeTrue();
         File.Exists(Path.Combine(backupPath!, "data-root.zip.enc")).Should().BeTrue();
+        File.Exists(Path.Combine(backupPath!, "database-fingerprint.jsonl.enc")).Should().BeTrue();
+    }
+
+    // Answers the fingerprint session: a snapshot for pg_dump, then an empty but complete fingerprint.
+    private string WritePsqlStub(string evidenceDirectory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var cmdPath = Path.Combine(_root, "psql-stub.cmd");
+            File.WriteAllText(
+                cmdPath,
+                "@echo off\r\n" +
+                $"echo %*> \"{evidenceDirectory}\\psql-args.txt\"\r\n" +
+                "echo [\"snapshot\",\"stub-snapshot\"]\r\n" +
+                "more > nul\r\n" +
+                "echo [\"complete\",\"\"]\r\n");
+            return cmdPath;
+        }
+
+        var stubPath = Path.Combine(_root, "psql-stub.sh");
+        File.WriteAllText(
+            stubPath,
+            "#!/usr/bin/env bash\n" +
+            $"printf '%s\\n' \"$@\" > '{evidenceDirectory}/psql-args.txt'\n" +
+            "echo '[\"snapshot\",\"stub-snapshot\"]'\n" +
+            "cat > /dev/null\n" +
+            "echo '[\"complete\",\"\"]'\n");
+        File.SetUnixFileMode(stubPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return stubPath;
     }
 
     private string WritePgDumpStub(string evidenceDirectory)

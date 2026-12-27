@@ -18,6 +18,15 @@ namespace Meridian.Wpf.ViewModels.Accounting;
 internal static class AccountingWorkbenchPresentation
 {
 
+    internal static IReadOnlyList<string> ParseEvidenceLinks(string? value)
+        => string.IsNullOrWhiteSpace(value)
+            ? []
+            : value
+                .Split(['\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(static item => !string.IsNullOrWhiteSpace(item))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
     internal static string FormatEffectiveWindow(DateOnly? effectiveFrom, DateOnly? effectiveTo)
     {
         var from = effectiveFrom?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "open";

@@ -257,7 +257,7 @@ public sealed class ExternalGlPostingService(
         return new(journal.JournalEntryId, record.GlobalSequence, date, currency, key, lines, supersedes, reverses);
     }
 
-    private static IReadOnlyDictionary<string, string> ResolveDimensions(ExternalGlMappingProfileDto profile,
+    internal static IReadOnlyDictionary<string, string> ResolveDimensions(ExternalGlMappingProfileDto profile,
         LedgerDimensionSetDto source, Guid lineId)
     {
         var matched = profile.DimensionMappings
@@ -331,7 +331,7 @@ public sealed class ExternalGlPostingService(
         return Digest(new { facts.Account, facts.External, facts.Dimensions, facts.Debit, facts.Credit });
     }
 
-    private static LedgerDimensionSetDto ReadDimensions(LedgerLineDimensionSet? value)
+    internal static LedgerDimensionSetDto ReadDimensions(LedgerLineDimensionSet? value)
     {
         if (value is null)
             return new LedgerDimensionSetDto();
