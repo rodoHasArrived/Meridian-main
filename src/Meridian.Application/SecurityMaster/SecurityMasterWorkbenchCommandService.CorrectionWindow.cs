@@ -15,7 +15,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
     /// <inheritdoc />
     public async Task<SecurityCorrectionWindowDto> GetCorrectionWindowAsync(Guid securityId, Guid revisionId, CancellationToken ct = default)
     {
-        var revision = await _revisions.GetAsync(revisionId, ct).ConfigureAwait(false);
+        var revision = await GetVisibleRevisionAsync(revisionId, ct).ConfigureAwait(false);
         if (revision is null || revision.SecurityId != securityId)
             throw new SecurityMasterRevisionStateException(revisionId, "does not exist for this security.");
         return await EvaluateCorrectionWindowAsync(revision, ct).ConfigureAwait(false);

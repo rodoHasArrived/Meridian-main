@@ -1,0 +1,109 @@
+using System.Text.Json;
+using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Tenancy;
+using Meridian.Identity.Auth;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Meridian.Ui.Shared.Endpoints;
+
+internal static partial class SecurityMasterWorkstationEndpoints
+{
+    internal static void MapSecurityImportBatchEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
+    {
+        var group = app.MapGroup(UiApiRoutes.SecurityMasterImportBatches).WithTags("SecurityMasterImport")
+            .RequireWorkstationTenantScope();
+        group.MapPost("", async (StartSecurityImportRequest? request, HttpContext context,
+            [FromServices] SecurityMasterImportBatchService? service, [FromServices] IFundProfileTenantGuard? guard,
+            [FromServices] IFundProfileTenancyRegistry? registry) =>
+        {
+            if (!TryRepairActor(context, true, out var actor, out var refusal))
+                return refusal!;
+            if (service is null)
+                return WorkbenchServiceUnavailable();
+            if (request is null)
+                return WorkbenchMissingPayload("A reviewed import file is required.");
+            var ct = context.RequestAborted;
+            return await ExecuteImportAsync(async () =>
+            {
+                var scope = await service.GetAccountingScopeAsync(request.SourceWorkflowId, ct);
+                var denied = await GuardImportFundAsync(context, scope.FundProfileId, guard, registry);
+                return denied ?? Results.Json(await service.StageAsync(request, scope, actor!, ct), jsonOptions);
+            });
+        }).WithName("StageSecurityImportBatch").RequirePermission(UserPermission.ModifySecurityMaster);
+
+        group.MapGet("/{batchId:guid}", async (Guid batchId, HttpContext context,
+            [FromServices] SecurityMasterImportBatchService? service, [FromServices] IFundProfileTenantGuard? guard,
+            [FromServices] IFundProfileTenancyRegistry? registry) =>
+        {
+            if (!TryRepairActor(context, false, out var actor, out var refusal))
+                return refusal!;
+            if (service is null)
+                return WorkbenchServiceUnavailable();
+            var ct = context.RequestAborted;
+            return await ExecuteImportAsync(async () =>
+            {
+                var fund = await service.GetFundProfileIdAsync(batchId, actor!, ct);
+                var denied = await GuardImportFundAsync(context, fund, guard, registry);
+                return denied ?? Results.Json(await service.GetAsync(batchId, actor!, ct), jsonOptions);
+            });
+        }).WithName("GetSecurityImportBatch").RequirePermission(UserPermission.ViewSecurityMaster);
+
+        foreach (var command in new[] { "submit", "approve", "publish" })
+        {
+            group.MapPost($"/{{batchId:guid}}/{command}", async (Guid batchId, ReviewSecurityImportRequest? request,
+                HttpContext context, [FromServices] SecurityMasterImportBatchService? service,
+                [FromServices] IFundProfileTenantGuard? guard, [FromServices] IFundProfileTenancyRegistry? registry) =>
+            {
+                if (!TryRepairActor(context, true, out var actor, out var refusal))
+                    return refusal!;
+                if (service is null)
+                    return WorkbenchServiceUnavailable();
+                if (request is null)
+                    return WorkbenchMissingPayload("The current import review is required.");
+                var ct = context.RequestAborted;
+                return await ExecuteImportAsync(async () =>
+                {
+                    var fund = await service.GetFundProfileIdAsync(batchId, actor!, ct);
+                    var denied = await GuardImportFundAsync(context, fund, guard, registry);
+                    return denied ?? Results.Json(await service.ExecuteAsync(batchId, command, request, actor!, ct), jsonOptions);
+                });
+            }).WithName($"SecurityImportBatch{command}").RequirePermission(UserPermission.ModifySecurityMaster);
+        }
+    }
+
+    internal static async Task<IResult?> GuardImportFundAsync(HttpContext context, string fundProfileId,
+        IFundProfileTenantGuard? guard, IFundProfileTenancyRegistry? registry)
+    {
+        if (guard is null || registry is null || string.IsNullOrWhiteSpace(fundProfileId))
+            return Results.Problem("Fund ownership must be verified before reviewing imports.", statusCode: 503);
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        if (!tenant.HasTenantScope || !(await guard.EvaluateAsync(tenant, fundProfileId, context.RequestAborted)).IsAllowed)
+            return EndpointHelpers.Forbidden();
+        try
+        {
+            // A preview, malformed request or read must never claim ownership of an unbound fund.
+            var owner = await registry.ResolveAsync(fundProfileId, context.RequestAborted);
+            return owner?.IsHeldBy(tenant.TenantId) == true && (owner.CompanyId is null || owner.CompanyId == tenant.CompanyId)
+                ? null : EndpointHelpers.Forbidden();
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            return Results.Problem("The fund ownership registry could not be reached.", statusCode: 503);
+        }
+    }
+
+    private static async Task<IResult> ExecuteImportAsync(Func<Task<IResult>> operation)
+    {
+        try
+        {
+            return await operation();
+        }
+        catch (UnauthorizedAccessException) { return EndpointHelpers.Forbidden(); }
+        catch (KeyNotFoundException) { return Results.NotFound(); }
+        catch (SecurityImportConflictException error) { return Results.Problem(error.Message, statusCode: 409); }
+        catch (ArgumentException error) { return Results.Problem(error.Message, statusCode: 422); }
+    }
+}

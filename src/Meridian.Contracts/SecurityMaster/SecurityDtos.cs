@@ -54,6 +54,17 @@ public sealed record SecurityMasterConflict(
     DateTimeOffset DetectedAt,
     string Status)
 {
+    /// <summary>A staged field decision is open until the approved terms are published.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? PendingRevisionId { get; init; }
+
+    /// <summary>The normalized claim recomputed by the current identifier scan.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContestedIdentifier { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContestedProvider { get; init; }
+
     /// <summary>The source the resolver chose as the winner; set atomically when the conflict resolves.</summary>
     public string? ResolvedWinnerSource { get; init; }
 

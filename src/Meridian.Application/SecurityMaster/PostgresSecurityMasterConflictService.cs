@@ -55,7 +55,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         // index built once, not rescan the universe per pair while the advisory lock blocks
         // ingest.
         var recordsById = IndexBySecurityId(all);
-        await RecordDetectedIdentifierConflictsAsync(connection, transaction, detected, recordsById, ct).ConfigureAwait(false);
+        (detected, _) = await RecordDetectedIdentifierConflictsAsync(connection, transaction, detected, recordsById, ct).ConfigureAwait(false);
 
         if (detected.Count > 0)
         {
@@ -108,12 +108,16 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             order by detected_at;
             """;
 
+        var claims = detected.ToDictionary(static candidate => candidate.ConflictId);
         var results = new List<SecurityMasterConflict>();
         await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                results.Add(MapConflict(reader));
+                var row = MapConflict(reader);
+                results.Add(claims.TryGetValue(row.ConflictId, out var claim)
+                    ? row with { ContestedIdentifier = claim.ContestedIdentifier, ContestedProvider = claim.ContestedProvider }
+                    : row);
             }
         }
 
@@ -204,6 +208,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             return null;
         }
 
+        await SecurityMasterConflictDetection.RequireIdentityRepairAsync(_store, openConflict, ct).ConfigureAwait(false);
         var fieldConflict = IsFieldLevelConflict(openConflict.ConflictKind);
         long? persistedVersion = null;
         var resolvingField = newStatus == "Resolved" && fieldConflict;
@@ -629,7 +634,8 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         var recordsById = IndexBySecurityId(projections.Concat(existingCandidates));
 
         int newConflicts = 0;
-        var newlyOpenedIds = await RecordDetectedIdentifierConflictsAsync(connection, transaction, candidates, recordsById, ct)
+        HashSet<Guid> newlyOpenedIds;
+        (candidates, newlyOpenedIds) = await RecordDetectedIdentifierConflictsAsync(connection, transaction, candidates, recordsById, ct)
             .ConfigureAwait(false);
         foreach (var conflict in candidates)
         {
@@ -1093,7 +1099,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
     /// Migrates legacy rows where any exist, then opens or reopens every detected conflict, all under
     /// the caller's conflict lock. Returns the ids that this call inserted or reopened.
     /// </summary>
-    private async Task<HashSet<Guid>> RecordDetectedIdentifierConflictsAsync(
+    private async Task<(IReadOnlyList<SecurityMasterConflict>, HashSet<Guid>)> RecordDetectedIdentifierConflictsAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         IReadOnlyList<SecurityMasterConflict> detected,
@@ -1103,7 +1109,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         var opened = new HashSet<Guid>();
         if (detected.Count == 0)
         {
-            return opened;
+            return (detected, opened);
         }
 
         var legacyIdsByConflict = detected
@@ -1142,7 +1148,39 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         }
 
         await FlushAsync().ConfigureAwait(false);
-        return opened;
+
+        // Reconciliation may have just migrated an older, closed decision to the canonical id.
+        // A genuine overlap still needs repair. Read all such decisions once under the scan lock,
+        // and include their follow-up ids in the same transaction's supersession sweep.
+        var decided = new HashSet<Guid>();
+        await using (var query = connection.CreateCommand())
+        {
+            query.Transaction = transaction;
+            query.CommandText = $"""
+                select conflict_id from {Qualified(ConflictsTable)}
+                where conflict_id = any(@ids) and status in ('Resolved', 'Dismissed') and conflict_kind = @kind;
+                """;
+            query.Parameters.AddWithValue("ids", detected.Select(static row => row.ConflictId).ToArray());
+            query.Parameters.AddWithValue("kind", SecurityMasterConflictKinds.IdentifierAmbiguity);
+            await using var reader = await query.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                decided.Add(reader.GetGuid(0));
+        }
+        if (decided.Count == 0)
+            return (detected, opened);
+
+        var active = detected.ToArray();
+        for (var index = 0; index < active.Length; index++)
+        {
+            if (!decided.Contains(active[index].ConflictId))
+                continue;
+            active[index] = SecurityMasterConflictDetection.FollowUp(active[index]);
+            pending.Add(active[index]);
+            if (pending.Count == ConflictWriteBatchSize)
+                await FlushAsync().ConfigureAwait(false);
+        }
+        await FlushAsync().ConfigureAwait(false);
+        return (active, opened);
 
         async Task FlushAsync()
         {

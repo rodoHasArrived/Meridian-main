@@ -40,7 +40,9 @@ public static class SecurityMasterSecurityCreation
             && security.CommonTerms.TryGetProperty("displayName", out var displayName)
             && displayName.ValueKind == JsonValueKind.String ? displayName.GetString() : null;
         var identifiers = string.Join(", ", (security.Identifiers ?? []).Select(static identifier => $"{identifier.Kind} {identifier.Value}"));
-        return $"New {security.AssetClass}: {(string.IsNullOrWhiteSpace(name) ? "unnamed" : name)} ({identifiers})";
+        var advisories = revision.ImportMember?.Advisories is { Length: > 0 } issues
+            ? " · " + string.Join(" · ", issues) : string.Empty;
+        return $"New {security.AssetClass}: {(string.IsNullOrWhiteSpace(name) ? "unnamed" : name)} ({identifiers}){advisories}";
     }
 
     /// <summary>The proposed security, or null when the recorded payload cannot be read.</summary>

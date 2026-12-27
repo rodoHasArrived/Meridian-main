@@ -103,4 +103,47 @@ public sealed class SecurityMasterImportGovernancePostgresTests(SecurityMasterDa
         (await query.GetRecordedByIdAsOfAsync(securityId, DateTimeOffset.UnixEpoch, ct)).Should().BeNull();
         (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "SMNOCUR", null, ct)).Should().BeNull();
     }
+
+    [SecurityMasterDatabaseFact]
+    public async Task FileWithOneInvalidRow_StagesFiveHundredIndependentDrafts_WithoutPublishingAnySecurity()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        var options = fixture.Options;
+        var events = new PostgresSecurityMasterEventStore(options);
+        var snapshots = new PostgresSecurityMasterSnapshotStore(options);
+        var store = new PostgresSecurityMasterStore(options);
+        var revisions = new PostgresSecurityMasterRevisionStore(options);
+        var rebuilder = new SecurityMasterAggregateRebuilder(events, snapshots);
+        using var canonical = new SecurityMasterService(events, snapshots, store, rebuilder, options,
+            NullLogger<SecurityMasterService>.Instance,
+            canonicalWriteScope: new PostgresSecurityMasterCanonicalWriteScope(options), revisionStore: revisions);
+        var validator = new SecurityMasterCreateValidator(canonical);
+        var planner = new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), store, validator);
+        var workbench = new SecurityMasterWorkbenchCommandService(events, new PostgresOperatorOverridesStore(options),
+            Substitute.For<ISecurityMasterConflictAuthorityPolicy>(), Substitute.For<ISecurityMasterConflictService>(),
+            Substitute.For<ISecurityMasterWorkbenchQueryService>(), Substitute.For<IOperationsContinuityWorkflowService>(), revisions,
+            Substitute.For<IPeriodAwareRestatementResolver>(), Substitute.For<IAffectedLedgerBookResolver>(), [],
+            NullLogger<SecurityMasterWorkbenchCommandService>.Instance, projectionStore: store,
+            governanceRequirements: GovernanceRequirementsFor.Institutional(byProductionComposition: true), createValidator: validator);
+        const string maker = "staging.operator";
+        var prefix = "Z" + Guid.NewGuid().ToString("N")[..5].ToUpperInvariant();
+        var rows = Enumerable.Range(1, 501).Select(i => i == 223 ? "BAD,Incomplete listing,Equity,"
+            : $"{prefix}{i:D3},Listing {i},Equity,USD");
+        var file = "Ticker,Name,AssetClass,Currency\n" + string.Join('\n', rows);
+        var plan = await planner.PlanAsync(file, ".csv", maker, async (request, token) =>
+            (await workbench.ProposeSecurityCreationAsync(new(request, null, "Reviewed listing file", maker), token)).RevisionId, ct);
+
+        plan.ParseRefusals.Should().ContainSingle().Which.SourceRowNumber.Should().Be(224);
+        plan.Rows.Should().HaveCount(500).And.OnlyContain(row =>
+            row.Disposition == SecurityMasterImportRowDisposition.Create && row.PendingRevisionId != null);
+        plan.Rows.Select(row => row.PendingRevisionId).Distinct().Should().HaveCount(500);
+        foreach (var row in plan.Rows)
+        {
+            var draft = (await revisions.GetAsync(row.PendingRevisionId!.Value, ct))!;
+            draft.State.Should().Be(SecurityMasterRevisionStateDto.Draft);
+            draft.DraftedBy.Should().Be(maker);
+            (await store.GetProjectionAsync(draft.SecurityId, ct)).Should().BeNull();
+        }
+    }
 }

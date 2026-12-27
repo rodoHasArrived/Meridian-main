@@ -234,6 +234,66 @@ internal static partial class SecurityMasterWorkstationEndpoints
         .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchLifecycle), async (
+            Guid securityId,
+            SecurityLifecycleProposal? request,
+            HttpContext context,
+            [FromServices] ISecurityMasterWorkbenchCommandService? service,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry) =>
+        {
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            if (service is null)
+            {
+                return WorkbenchServiceUnavailable();
+            }
+
+            if (request is null)
+            {
+                return WorkbenchMissingPayload("A SecurityLifecycleProposal body is required.");
+            }
+
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            {
+                return Results.Unauthorized();
+            }
+
+            // The proposal persists its fund profile on the draft revision, which later scopes publish
+            // impact, so it gets the same tenant guard and ownership reservation as the field-edit route.
+            var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (fundGuard is not null && !string.IsNullOrWhiteSpace(request.FundProfileId))
+            {
+                var fundDecision = await fundGuard
+                    .EvaluateAsync(tenantContext, request.FundProfileId, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (!fundDecision.IsAllowed)
+                {
+                    return EndpointHelpers.Forbidden();
+                }
+            }
+
+            if (!await ReserveFundOwnershipAsync(
+                    fundRegistry, tenantContext, request.FundProfileId, context).ConfigureAwait(false))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            // The proposer is server-derived from the session; it is recorded on the proposal and
+            // excluded from reviewing or approving it.
+            var bound = request with { SecurityId = securityId, Actor = actor };
+            return await ExecuteWorkbenchAsync(
+                () => service.ProposeLifecycleAsync(bound, context.RequestAborted), jsonOptions).ConfigureAwait(false);
+        })
+        .WithName("SecurityMasterWorkbenchLifecycle").RequirePermission(UserPermission.ModifySecurityMaster)
+        .Produces<SecurityMasterEditResultDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status422UnprocessableEntity);
+
         // Security Master review Priority 3: a new security is staged here as a governed creation draft,
         // validated as the create would be, then follows the submit → approve → publish routes; publish
         // creates it. Under the Institutional profile this is the only operator create path.
@@ -466,13 +526,25 @@ internal static partial class SecurityMasterWorkstationEndpoints
 
             var now = DateTimeOffset.UtcNow;
             var take = Math.Clamp(limit ?? 200, 1, 1000);
-            IReadOnlyList<SecurityMasterRevisionRecord> rows = securityId is { } scopedSecurityId && scopedSecurityId != Guid.Empty
-                ? (await revisions.ListBySecurityAsync(scopedSecurityId, context.RequestAborted).ConfigureAwait(false))
-                    .Where(row => states.Contains(row.State))
-                    .OrderBy(static row => row.UpdatedAt)
-                    .Take(take)
-                    .ToArray()
-                : await revisions.ListByStatesAsync(states, take, context.RequestAborted).ConfigureAwait(false);
+            IReadOnlyList<SecurityMasterRevisionRecord> rows;
+            if (revisions is PostgresSecurityMasterRevisionStore durable)
+            {
+                var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                var scope = tenant.HasTenantScope ? new SecurityMasterImpactScope(tenant.TenantId!, tenant.CompanyId) : null;
+                rows = await durable.ListForReviewAsync(states, take, securityId == Guid.Empty ? null : securityId,
+                    scope, context.RequestAborted).ConfigureAwait(false);
+            }
+            else
+            {
+                rows = securityId is { } scopedSecurityId && scopedSecurityId != Guid.Empty
+                    ? (await revisions.ListBySecurityAsync(scopedSecurityId, context.RequestAborted).ConfigureAwait(false))
+                        .Where(row => states.Contains(row.State))
+                        .OrderBy(static row => row.UpdatedAt)
+                        .Take(take)
+                        .ToArray()
+                    : await revisions.ListByStatesAsync(states, take, context.RequestAborted).ConfigureAwait(false);
+                rows = rows.Where(row => row.ImportMember is null).ToArray();
+            }
             return Results.Json(
                 rows.Select(row => ToPendingRevisionDto(row, now))
                     .ToArray(),
@@ -500,8 +572,8 @@ internal static partial class SecurityMasterWorkstationEndpoints
                 row.BaseVersion,
                 Math.Round((now - row.UpdatedAt).TotalHours, 1))
             {
-                ConflictId = isCandidateDraft ? conflictId : null,
-                ConflictCandidateSource = isCandidateDraft ? candidateSource : null,
+                ConflictId = row.CandidateDecision?.ConflictId ?? (isCandidateDraft ? conflictId : null),
+                ConflictCandidateSource = row.CandidateDecision?.Source ?? (isCandidateDraft ? candidateSource : null),
                 ProposedSummary = SecurityMasterSecurityCreation.Describe(row),
                 EffectiveFrom = row.FieldEffectiveFrom,
                 WorkflowId = row.WorkflowId,

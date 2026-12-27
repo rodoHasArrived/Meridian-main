@@ -45,6 +45,8 @@ public sealed record SecurityMasterImportPlanRow(
     /// <summary>One-based physical CSV line or JSON array ordinal. RowIndex retains its legacy compacted index.</summary>
     public int SourceRowNumber { get; init; }
 
+    public bool BatchEligible => Disposition == SecurityMasterImportRowDisposition.Create && SecurityImportValidation.BatchEligible(Issues);
+
     /// <summary>
     /// The validation issues a create of this row would meet: the refusal for a <c>Refused</c> row,
     /// any warnings for a <c>Create</c> row. Empty when the planner has no create validator.
@@ -107,12 +109,19 @@ public sealed class SecurityMasterImportPlanner
     /// staged as a governed creation draft and carries its <c>PendingRevisionId</c>; a draft the staging
     /// refuses turns the row into <c>Refused</c>. Nothing else is written.
     /// </summary>
-    public async Task<SecurityMasterImportPlan> PlanAsync(
+    public Task<SecurityMasterImportPlan> PlanAsync(
         string fileContent,
         string fileExtension,
         string actor,
         Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
         CancellationToken ct = default)
+        => PlanWithSourceAsync(fileContent, fileExtension, actor, stageDraft is null
+            ? null : async (request, _, token) => await stageDraft(request, token).ConfigureAwait(false), ct);
+
+    internal async Task<SecurityMasterImportPlan> PlanWithSourceAsync(
+        string fileContent, string fileExtension, string actor,
+        Func<CreateSecurityRequest, SecurityMasterImportPlanRow, CancellationToken, Task<Guid?>>? stageDraft,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         var now = DateTimeOffset.UtcNow;
@@ -159,7 +168,11 @@ public sealed class SecurityMasterImportPlanner
             {
                 try
                 {
-                    row = row with { PendingRevisionId = await stageDraft(request, ct).ConfigureAwait(false) };
+                    row = row with
+                    {
+                        PendingRevisionId = await stageDraft(request,
+                        row with { SourceRowNumber = source.SourceRowNumber }, ct).ConfigureAwait(false)
+                    };
                 }
                 catch (ArgumentException refusal)
                 {

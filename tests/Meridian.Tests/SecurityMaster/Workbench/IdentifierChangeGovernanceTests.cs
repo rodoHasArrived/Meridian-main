@@ -28,6 +28,21 @@ public sealed class IdentifierChangeGovernanceTests
     private const string Reviewer = "ops.reviewer";
 
     [Fact]
+    public async Task LifecycleProposalRequiresIndependentReviewAndDirectRetirementIsBlocked()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var request = new SecurityLifecycleProposal(TheSecurityId, harness.CurrentVersion, "Retire", "Delisted", Actor: Proposer);
+        var staged = await harness.Workbench.ProposeLifecycleAsync(request);
+        var submit = () => harness.SubmitAsync(staged.RevisionId, "other", Proposer);
+        await submit.Should().ThrowAsync<ArgumentException>().WithMessage("*independent*");
+        var retire = () => harness.Canonical.Service.DeactivateAsync(
+            new(TheSecurityId, harness.CurrentVersion, DateTimeOffset.UtcNow, "direct", Proposer, null, "Delisted"));
+        await retire.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*Independent review*");
+        harness.Current.Status.Should().Be(SecurityStatusDto.Active);
+    }
+
+    [Fact]
     public async Task ApprovedIdentifierChange_RotatesThePrimaryTicker_AndKeepsTheSecurityId()
     {
         var harness = new Harness();

@@ -30,6 +30,8 @@ public sealed class SecurityMasterImpactPreviewService(
             throw new ArgumentException("An explicit UTC economic date is required.");
         var revision = await revisions.GetAsync(revisionId, ct).ConfigureAwait(false)
             ?? throw Refusal("RevisionMissing", "The revision does not exist.");
+        if (revision.ImportMember is not null)
+            throw Refusal("RevisionMissing", "An imported creation has no canonical record to preview.");
         if (revision.SecurityId != securityId)
             throw Refusal("RevisionMismatch", "The revision is not an active proposal for this security.");
         await EnsureScopeAsync(scope, revision, ct).ConfigureAwait(false);
@@ -49,7 +51,17 @@ public sealed class SecurityMasterImpactPreviewService(
         {
             AssetSpecificTerms = new SecurityMasterProposedTermsBuilder(profiles).Build(projection, revision)
         };
-        if (TermsHash(previous) != TermsHash(proposed) || await RestatesAnEarlierDateAsync().ConfigureAwait(false))
+        if (SecurityLifecycleProposal.IsPath(revision.FieldPath))
+        {
+            var proposal = SecurityLifecycleProposal.Read(revision);
+            proposed = proposal.Action switch
+            {
+                "Retire" or "Merge" => previous with { Status = SecurityStatusDto.Inactive, EffectiveTo = revision.FieldEffectiveFrom },
+                "Restore" => previous with { Status = SecurityStatusDto.Active, EffectiveTo = null },
+                _ => previous
+            };
+        }
+        else if (TermsHash(previous) != TermsHash(proposed) || await RestatesAnEarlierDateAsync().ConfigureAwait(false))
             proposed = proposed with { EffectiveFrom = revision.FieldEffectiveFrom ?? previous.EffectiveFrom };
         var now = (clock ?? TimeProvider.System).GetUtcNow();
         var receipt = await EvaluateAsync(revision, scope, previous, proposed, asOf, now, ct).ConfigureAwait(false);
@@ -97,6 +109,7 @@ public sealed class SecurityMasterImpactPreviewService(
         // An identifier change leaves the terms alone but its publication still amends the canonical
         // record (a primary rotation), so the merged version and own-merge provenance apply to it too.
         var amendsCanonical = TermsHash(retained.PreviousTerms) != TermsHash(retained.ProposedTerms)
+            || SecurityLifecycleProposal.IsPath(revision.FieldPath)
             || SecurityMasterIdentifierChange.IsChangeRevision(revision);
         var expectedVersion = canonicalMergeApplied && amendsCanonical ? retained.CanonicalVersion + 1 : retained.CanonicalVersion;
         var ownMerge = !canonicalMergeApplied || !amendsCanonical
@@ -107,6 +120,11 @@ public sealed class SecurityMasterImpactPreviewService(
                 && current.Provenance.TryGetProperty("sourceRecordId", out var sourceRecord)
                 && sourceRecord.ValueKind == JsonValueKind.String
                 && Guid.TryParse(sourceRecord.GetString(), out var sourceRevision) && sourceRevision == revision.RevisionId;
+        // The draft forecasts a retirement. Its actual end is the later publish instant.
+        if (canonicalMergeApplied && SecurityLifecycleProposal.IsPath(revision.FieldPath)
+            && SecurityLifecycleProposal.Read(revision).Action is "Merge" or "Retire"
+            && current.EffectiveTo is { } retiredAt && retiredAt >= revision.FieldEffectiveFrom)
+            expected = expected with { EffectiveTo = retiredAt };
         if (TermsHash(detail) != TermsHash(expected)
             || current.Version != expectedVersion || !ownMerge)
             throw Refusal("ImpactSecurityChanged", "Canonical terms changed after the preview. For an approved revision, create a fresh governed draft and approval workflow; the prior approval remains immutable.");

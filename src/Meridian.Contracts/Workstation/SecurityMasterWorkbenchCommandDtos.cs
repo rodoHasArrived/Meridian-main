@@ -120,7 +120,10 @@ public sealed record ResolveSourceConflictRequest(
     string Actor,
     string Reason,
     bool AcknowledgePolicyDeviation = false,
-    string? CorrelationId = null);
+    string? CorrelationId = null)
+{
+    public bool DismissAsEquivalent { get; init; }
+}
 
 /// <summary>
 /// Transitions a draft revision into the governed approval gate. When <see cref="WorkflowId"/> is

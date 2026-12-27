@@ -12,6 +12,33 @@ namespace Meridian.Application.SecurityMaster;
 internal static partial class SecurityMasterConflictDetection
 {
     private const string IdentifierAmbiguityKind = SecurityMasterConflictKinds.IdentifierAmbiguity;
+    internal const string RepairRequired =
+        "Merge the duplicate securities or end the overlapping identifier before closing this conflict.";
+
+    // Re-read the claimants, not the operator's stale assessment. A provider preference
+    // changes neither identifier. The refresh path supersedes a repaired pair automatically.
+    internal static async Task RequireIdentityRepairAsync(Meridian.Storage.SecurityMaster.ISecurityMasterStore store,
+        SecurityMasterConflict conflict, CancellationToken ct)
+    {
+        if (conflict.ConflictKind != IdentifierAmbiguityKind)
+            return;
+        if (!Guid.TryParse(conflict.ValueA, out var left) || !Guid.TryParse(conflict.ValueB, out var right))
+            throw new SecurityMasterWriteRefusedException(RepairRequired);
+        var a = await store.GetProjectionAsync(left, ct).ConfigureAwait(false);
+        var b = await store.GetProjectionAsync(right, ct).ConfigureAwait(false);
+        if (a is not null && b is not null && DetectAll([a, b], DateTimeOffset.UtcNow)
+            .Any(candidate => candidate.ConflictId == conflict.ConflictId || FollowUp(candidate).ConflictId == conflict.ConflictId))
+            throw new SecurityMasterWriteRefusedException(RepairRequired);
+    }
+
+    // Older releases could adjudicate an ambiguity without changing either claim. Preserve
+    // the original decision and track the unresolved overlap in a stable, separate case.
+    internal static SecurityMasterConflict FollowUp(SecurityMasterConflict conflict) => conflict with
+    {
+        ConflictId = DeterministicConflictId("IdentifierRepair", conflict.ConflictId.ToString("D"),
+            Guid.Parse(conflict.ValueA), Guid.Parse(conflict.ValueB))
+    };
+
     private const string UnknownProvider = SecurityMasterProvenanceReader.UnknownSource;
 
     private readonly record struct IdentifierKey(
@@ -51,9 +78,11 @@ internal static partial class SecurityMasterConflictDetection
 
         foreach (var record in universe)
         {
+            if (record.Status != SecurityStatusDto.Active)
+                continue;
             foreach (var id in record.Identifiers)
             {
-                if (IsExcludedFromAmbiguityPairing(id.Kind))
+                if (id.ValidTo <= detectedAt || IsExcludedFromAmbiguityPairing(id.Kind))
                 {
                     continue;
                 }
@@ -121,7 +150,11 @@ internal static partial class SecurityMasterConflictDetection
                         ProviderB: right.Provider,
                         ValueB: right.SecurityId.ToString(),
                         DetectedAt: detectedAt,
-                        Status: "Open"));
+                        Status: "Open")
+                    {
+                        ContestedIdentifier = key.NormalizedValue,
+                        ContestedProvider = key.IdentityScope.Length == 0 ? null : key.IdentityScope
+                    });
                 }
             }
         }

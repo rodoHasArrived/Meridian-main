@@ -14,6 +14,17 @@ public sealed class SecurityRateRepairWorkflowAuthority(
             return null;
         var scope = scopeAccessor.GetRequired();
         var revision = await revisions.GetAsync(revisionId, ct).ConfigureAwait(false);
+        if (revision?.ImportMember is { } member)
+        {
+            if (revisions is not PostgresSecurityMasterRevisionStore durable || actor != revision.DraftedBy
+                || revision.State is not (SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted))
+                return null;
+            var manifest = await durable.GetImportAsync(member.BatchId, scope, ct).ConfigureAwait(false);
+            if (manifest is null)
+                return null;
+            await manifest.CheckBookAsync(ledger, ct).ConfigureAwait(false);
+            return manifest.Authority(revision);
+        }
         if (revision?.RepairBatchId is not { } batchId || string.IsNullOrWhiteSpace(revision.DraftedBy)
             || !revision.FieldBaseRecorded || revision.FieldPath != "assetSpecificTerms.rateUnit"
             || revision.State is not (SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted))

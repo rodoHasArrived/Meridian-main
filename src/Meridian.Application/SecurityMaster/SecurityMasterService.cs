@@ -68,7 +68,11 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         _heldAmendments = heldAmendments;
         _governedTermAmendmentPolicy = governedTermAmendmentPolicy ?? PermissiveGovernedTermAmendmentPolicy.Instance;
         _revisionStore = revisionStore;
-        _canonicalWriteScope = canonicalWriteScope ?? PassthroughSecurityMasterCanonicalWriteScope.Instance;
+        // Directly constructed services must roll back the event too when the projection
+        // rejects a duplicate primary. DI supplies the same scope for production hosts.
+        _canonicalWriteScope = canonicalWriteScope ?? (store is PostgresSecurityMasterStore postgres && postgres.SupportsSnapshot(eventStore)
+            ? new PostgresSecurityMasterCanonicalWriteScope(options)
+            : PassthroughSecurityMasterCanonicalWriteScope.Instance);
         _eventStore = eventStore;
         _snapshotStore = snapshotStore;
         _store = store;
@@ -323,6 +327,8 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                     await _store.UpsertProjectionAsync(projection, ct).ConfigureAwait(false);
                     await RecordFieldLineageInScopeAsync(
                         changedGovernedFields, changedGovernedFields, projection, ct).ConfigureAwait(false);
+                    if (_heldAmendments is not null)
+                        await _heldAmendments.CloseReplayedAsync(request, ct).ConfigureAwait(false);
                     return true;
                 }, ct).ConfigureAwait(false);
             }
@@ -336,6 +342,8 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 await TryRetireStaleFieldResolutionProvenanceAsync(
                     changedGovernedFields, request.SecurityId, projection.Version, _serviceCts.Token).ConfigureAwait(false);
                 await TryRecordCanonicalFieldAttributionAsync(changedGovernedFields, projection, _serviceCts.Token).ConfigureAwait(false);
+                if (_heldAmendments is InMemorySecurityMasterHeldAmendmentStore holds)
+                    await holds.CloseReplayedAsync(request, _serviceCts.Token).ConfigureAwait(false);
             }
         }
         finally
@@ -680,16 +688,17 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
             HeldAtVersion: currentProjection.Version,
             HeldAt: DateTimeOffset.UtcNow,
             Status: SecurityMasterHeldAmendmentStatus.Held);
-        if (_heldAmendments is not null)
-            await _heldAmendments.AddAsync(held, ct).ConfigureAwait(false);
+        var heldId = _heldAmendments is null
+            ? held.HeldAmendmentId
+            : await _heldAmendments.AddAsync(held, ct).ConfigureAwait(false);
 
         _logger.LogWarning(
             "Held amendment {HeldAmendmentId} of {SecurityId} from {SourceSystem}: outranked on {FieldPaths}",
-            held.HeldAmendmentId,
+            heldId,
             request.SecurityId,
             SecurityMasterWorkbenchCommandService.SanitizeForLog(request.SourceSystem),
             SecurityMasterWorkbenchCommandService.SanitizeForLog(string.Join(", ", fieldPaths)));
-        throw new SecurityMasterAmendmentHeldException(request.SecurityId, held.HeldAmendmentId, request.SourceSystem, fieldPaths);
+        throw new SecurityMasterAmendmentHeldException(request.SecurityId, heldId, request.SourceSystem, fieldPaths);
     }
 
     private async Task RecordFieldConflictsBeforePersistAsync(

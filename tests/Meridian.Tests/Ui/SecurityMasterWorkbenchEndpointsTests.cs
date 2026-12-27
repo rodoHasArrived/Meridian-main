@@ -8,6 +8,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -583,6 +584,32 @@ public sealed class SecurityMasterWorkbenchEndpointsTests
                 Summary: "Coupon corrected to 5.125.",
                 ChangedFields: ["EconomicDefinition.Coupon"],
                 ChangedFieldsSummary: "EconomicDefinition.Coupon"));
+
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("other", "company", false)]
+    [InlineData("tenant", "unrelated-company", false)]
+    [InlineData("tenant", "company", true)]
+    public async Task ImportOwnership_RequiresExistingAuthority_WithoutBindingOnReadsOrFailedStage(
+        string? owner, string? company, bool allowed)
+    {
+        var context = new DefaultHttpContext();
+        context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant";
+        context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "company";
+        var guard = Substitute.For<IFundProfileTenantGuard>();
+        guard.EvaluateAsync(Arg.Any<WorkstationTenantContext>(), "fund", Arg.Any<CancellationToken>())
+            .Returns(FundProfileTenantDecision.Allow("permissive guard"));
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("fund", Arg.Any<CancellationToken>())
+            .Returns(owner is null ? null : new FundProfileOwnership("fund", owner, company));
+        foreach (var method in new[] { "GET", "POST" })
+        {
+            context.Request.Method = method;
+            var refusal = await SecurityMasterWorkstationEndpoints.GuardImportFundAsync(context, "fund", guard, registry);
+            (refusal is null).Should().Be(allowed);
+        }
+        await registry.DidNotReceiveWithAnyArgs().BindAsync(default!, default!, default, default);
+    }
 
     private static async Task<WebApplication> CreateAppAsync(
         ISecurityMasterWorkbenchCommandService service,

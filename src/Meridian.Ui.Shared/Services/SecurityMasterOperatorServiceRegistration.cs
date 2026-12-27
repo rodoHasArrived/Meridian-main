@@ -36,6 +36,17 @@ internal static class SecurityMasterOperatorServiceRegistration
                     provider.GetRequiredService<ISecurityRateRepairEvidenceResolver>(), impacts, ledger,
                     provider.GetService<ISecurityFieldProvenanceStore>())
                 : null!);
+        services.TryAddScoped<SecurityMasterImportBatchService>(provider =>
+            provider.GetService<ISecurityMasterRevisionStore>() is PostgresSecurityMasterRevisionStore revisions
+                && provider.GetService<ISecurityMasterStore>() is PostgresSecurityMasterStore store
+                && provider.GetService<ISecurityMasterWorkbenchCommandService>() is SecurityMasterWorkbenchCommandService workbench
+                && provider.GetService<ILedgerJournalStore>() is { } ledger
+                && provider.GetService<ISecurityMasterRevisionWorkflowAuthority>() is not null
+                ? new SecurityMasterImportBatchService(revisions, provider.GetRequiredService<SecurityMasterImportPlanner>(),
+                    workbench, provider.GetRequiredService<IOperationsContinuityWorkflowService>(), ledger,
+                    provider.GetRequiredService<ISecurityMasterCreateValidator>(), store,
+                    provider.GetRequiredService<ISecurityMasterImpactScopeAccessor>())
+                : null!);
         return services;
     }
 }

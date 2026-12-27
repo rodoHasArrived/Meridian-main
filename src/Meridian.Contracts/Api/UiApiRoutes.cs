@@ -551,6 +551,8 @@ public static class UiApiRoutes
     public const string SecurityMasterFactorRecovery = "/api/security-master/{securityId:guid}/factor-observations/recovery";
     public const string SecurityMasterFactorRecoverCase = "/api/security-master/{securityId:guid}/factor-observations/recovery/{observationId:guid}";
     public const string SecurityMasterExceptionCases = "/api/security-master/exception-cases";
+    public const string SecurityMasterChangeBacklog = "/api/security-master/exception-cases/change-backlog";
+    public const string SecurityMasterRestatementReview = "/api/security-master/exception-cases/{caseId:guid}/review";
     public const string SecurityMasterExceptionCasesSync = "/api/security-master/exception-cases/sync";
     public const string SecurityMasterExceptionCaseAssign = "/api/security-master/exception-cases/{caseId:guid}/assign";
     public const string EntityMasterEntities = "/api/entity-master/entities";
@@ -564,6 +566,7 @@ public static class UiApiRoutes
     public const string SecurityMasterWorkbenchHistoricalIdentifierWindow = "/api/security-master/{securityId:guid}/workbench/historical-identifier-window";
     public const string SecurityMasterWorkbenchCreate = "/api/security-master/workbench/create";
     public const string SecurityMasterWorkbenchIdentifierChange = "/api/security-master/{securityId:guid}/workbench/identifier-change";
+    public const string SecurityMasterWorkbenchLifecycle = "/api/security-master/{securityId:guid}/workbench/lifecycle";
     public const string SecurityMasterWorkbenchResolveConflict = "/api/security-master/{securityId:guid}/workbench/resolve-conflict";
     public const string SecurityMasterWorkbenchSubmit = "/api/security-master/{securityId:guid}/workbench/submit";
     public const string SecurityMasterWorkbenchApprove = "/api/security-master/{securityId:guid}/workbench/approve";
@@ -574,6 +577,7 @@ public static class UiApiRoutes
     public const string SecurityMasterWorkbenchPendingRevisions = "/api/security-master/workbench/revisions";
     public const string SecurityMasterImport = "/api/security-master/import";
     public const string SecurityMasterImportPlan = "/api/security-master/import/plan";
+    public const string SecurityMasterImportBatches = "/api/security-master/import/batches";
     public const string SecurityMasterExchangePackage = "/api/security-master/exchange/package";
     public const string SecurityMasterExchangeReconcile = "/api/security-master/exchange/reconcile";
     public const string SecurityMasterIngestStatus = "/api/security-master/ingest/status";
@@ -1725,6 +1729,7 @@ public static class UiApiRoutes
     public const string FundAccountBrokerageSyncLink = "/api/fund-accounts/{accountId}/brokerage-sync/link";
     public const string FundAccountBrokerageSyncRun = "/api/fund-accounts/{accountId}/brokerage-sync/run";
     public const string FundAccountBrokerageSyncPositions = "/api/fund-accounts/{accountId}/brokerage-sync/positions";
+    public const string FundAccountBrokerageContractMultipliers = "/api/fund-accounts/{accountId}/brokerage-sync/contract-multipliers";
     public const string FundAccountBrokerageSyncActivity = "/api/fund-accounts/{accountId}/brokerage-sync/activity";
     public const string FundAccountBrokerageSyncReconcileLedger = "/api/fund-accounts/{accountId}/brokerage-sync/reconcile-ledger";
     public const string FundAccountBrokerageSyncReconciliationLatest = "/api/fund-accounts/{accountId}/brokerage-sync/reconciliation/latest";

@@ -96,8 +96,13 @@ public sealed class SecurityMasterImportServiceTests
         await paused.Task.WaitAsync(ct);
         try
         {
+            // A provider selection is no longer a repair. Retire one claimant, then
+            // create two more unrelated claims while the second import row is paused.
+            var retired = Guid.Parse(original.ValueB);
+            persisted[retired] = persisted[retired] with { Status = SecurityStatusDto.Inactive, EffectiveTo = DateTimeOffset.UtcNow };
             await Task.WhenAll(
                 securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "CCC", unrelatedIsin, "other"), ct),
+                securityMasterService.CreateAsync(CreateRequest(Guid.NewGuid(), "DDD", unrelatedIsin, "other"), ct),
                 conflictService.ResolveAsync(new ResolveConflictRequest(original.ConflictId, "AcceptA", "other"), ct));
         }
         finally
@@ -108,8 +113,8 @@ public sealed class SecurityMasterImportServiceTests
         var result = await import;
         await store.Received(3).LoadAllAsync(Arg.Any<CancellationToken>()); // Initial snapshot and both refreshes.
         var after = await conflictService.GetOpenConflictsAsync(ct);
-        // Two unrelated opens and one resolution bias the old global delta by +1.
-        (after.Count - before.Count).Should().Be(expectedCount + 1);
+        // Three unrelated opens and one repair bias the old global delta by +2.
+        (after.Count - before.Count).Should().Be(expectedCount + 2);
         var expected = after.Where(c => c.ValueA == secondSecurityId.ToString() || c.ValueB == secondSecurityId.ToString())
             .Select(c => c.ConflictId).ToArray();
         expected.Should().HaveCount(expectedCount);

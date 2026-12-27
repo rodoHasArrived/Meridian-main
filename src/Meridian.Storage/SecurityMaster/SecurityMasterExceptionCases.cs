@@ -69,6 +69,9 @@ public interface ISecurityMasterExceptionCaseStore
     Task<IReadOnlyList<SecurityMasterExceptionCase>> FindEventsAsync(Guid securityId, string category, IReadOnlyCollection<Guid> eventIds, CancellationToken ct = default);
 
     Task<bool> AssignAsync(Guid caseId, string assignee, CancellationToken ct = default);
+
+    /// <summary>Record review of one immutable change prompt. Has no accounting effect.</summary>
+    Task<bool> ReviewRestatementAsync(Guid caseId, string actor, string reason, CancellationToken ct = default);
 }
 
 /// <summary>Process-local exception cases.</summary>
@@ -139,6 +142,26 @@ public sealed class InMemorySecurityMasterExceptionCaseStore : ISecurityMasterEx
         var suffixes = eventIds.Select(id => $":{id:D}").ToHashSet(StringComparer.Ordinal);
         return Task.FromResult<IReadOnlyList<SecurityMasterExceptionCase>>(_cases.Values.Where(c =>
             c.SecurityId == securityId && c.Category == category && c.CaseKey.Length >= 37 && suffixes.Contains(c.CaseKey[^37..])).ToArray());
+    }
+
+    public Task<bool> ReviewRestatementAsync(Guid caseId, string actor, string reason, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        lock (_gate)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!_cases.TryGetValue(caseId, out var existing) || existing is not
+                { Status: SecurityMasterExceptionCaseStatus.Open, Category: "TermRestatement", RuleCode: "SM_RESTATEMENT_REQUIRED" })
+                return Task.FromResult(false);
+            _cases[caseId] = existing with
+            {
+                Status = SecurityMasterExceptionCaseStatus.Closed,
+                ClosedAt = DateTimeOffset.UtcNow,
+                ClosedReason = $"Reviewed by {actor.Trim()}. {reason.Trim()}"
+            };
+            return Task.FromResult(true);
+        }
     }
 
     public Task<bool> AssignAsync(Guid caseId, string assignee, CancellationToken ct = default)
@@ -289,6 +312,22 @@ public sealed class PostgresSecurityMasterExceptionCaseStore : ISecurityMasterEx
         }
 
         return rows;
+    }
+
+    public async Task<bool> ReviewRestatementAsync(Guid caseId, string actor, string reason, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand($"""
+            update {Table}
+            set status = 'Closed', closed_at = now(), closed_reason = @reason
+            where case_id = @id and status = 'Open' and category = 'TermRestatement'
+              and rule_code = 'SM_RESTATEMENT_REQUIRED'
+            """, connection);
+        command.Parameters.AddWithValue("reason", $"Reviewed by {actor.Trim()}. {reason.Trim()}");
+        command.Parameters.AddWithValue("id", caseId);
+        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
     }
 
     public async Task<bool> AssignAsync(Guid caseId, string assignee, CancellationToken ct = default)

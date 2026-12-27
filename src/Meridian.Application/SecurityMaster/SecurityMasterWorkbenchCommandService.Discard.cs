@@ -22,7 +22,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         // bound workflow rejects (Submitted). Without it, any staged sibling defers the
         // security-level override decision forever — the overlay stays Pending and no later
         // approved revision can ever converge it, blocking governed runs indefinitely.
-        var revision = await _revisions.GetAsync(request.RevisionId, ct).ConfigureAwait(false);
+        var revision = await GetVisibleRevisionAsync(request.RevisionId, ct).ConfigureAwait(false);
         if (revision is null)
         {
             throw new SecurityMasterRevisionStateException(request.RevisionId, "no such revision.");
@@ -115,6 +115,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 // the transition alone: there is no key to withdraw, restore, or re-attribute.
                 var governsOverlayValue = !string.IsNullOrWhiteSpace(revision.FieldPath)
                     && !SecurityMasterHistoricalIdentifierWindow.IsWindowRevision(revision)
+                    && !SecurityLifecycleProposal.IsPath(revision.FieldPath)
                     && !SecurityMasterIdentifierChange.IsChangeRevision(revision)
                     && !SecurityMasterSecurityCreation.IsCreationRevision(revision);
 

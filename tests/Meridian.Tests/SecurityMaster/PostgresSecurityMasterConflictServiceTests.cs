@@ -975,8 +975,10 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
 
         var second = Mine(await service.GetOpenConflictsAsync(CancellationToken.None));
 
+        var followUp = SecurityMasterConflictDetection.FollowUp(dismissed);
         second.Select(static conflict => conflict.ConflictId).Should().BeEquivalentTo(
-            first.Select(static conflict => conflict.ConflictId).Where(id => id != dismissed.ConflictId));
+            first.Select(static conflict => conflict.ConflictId).Where(id => id != dismissed.ConflictId).Append(followUp.ConflictId));
+        (await service.GetConflictAsync(dismissed.ConflictId, default))!.Status.Should().Be("Dismissed");
 
         SecurityMasterConflict[] Mine(IReadOnlyList<SecurityMasterConflict> conflicts)
             => conflicts.Where(conflict => ids.Contains(conflict.ValueA)).ToArray();
@@ -1062,5 +1064,16 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         reconciled!.Status.Should().Be("Resolved");
         reconciled.ResolvedBy.Should().Be("operator@meridian.test");
         reconciled.ResolvedReason.Should().Be("Legacy adjudication.");
+        var followUp = open.Single(c => IsPairConflict(c, first.SecurityId, second.SecurityId));
+        followUp.ConflictId.Should().Be(SecurityMasterConflictDetection.FollowUp(reconciled).ConflictId);
+        var close = () => service.ResolveAsync(new(followUp.ConflictId, "AcceptA", "operator"), default);
+        await close.Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        await service.RecordConflictsForProjectionAsync(first, default);
+        (await service.GetStoredOpenConflictsAsync(first.SecurityId, default)).Should().ContainSingle(c => c.ConflictId == followUp.ConflictId);
+        var retired = first with { Status = SecurityStatusDto.Inactive, Version = first.Version + 1 };
+        await store.UpsertProjectionAsync(retired, default);
+        await service.RecordConflictsForProjectionAsync(retired, default);
+        (await service.GetConflictAsync(followUp.ConflictId, default))!.Status.Should().Be("Superseded");
+        (await service.GetConflictAsync(canonicalId, default))!.Status.Should().Be("Resolved");
     }
 }

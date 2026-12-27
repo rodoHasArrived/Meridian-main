@@ -16,6 +16,24 @@ namespace Meridian.Tests.SecurityMaster;
 [Trait("Category", "Unit")]
 public sealed class SecurityMasterConflictServiceTests
 {
+    [Fact]
+    public async Task ActiveOverlapCannotBeResolvedByChoosingAProvider()
+    {
+        var store = Substitute.For<ISecurityMasterStore>();
+        var a = MakeProjection(Guid.NewGuid(), "Ticker", "TEST", "A");
+        var b = MakeProjection(Guid.NewGuid(), "Ticker", "TEST", "B");
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(new[] { a, b });
+        store.GetProjectionAsync(a.SecurityId, Arg.Any<CancellationToken>()).Returns(a);
+        store.GetProjectionAsync(b.SecurityId, Arg.Any<CancellationToken>()).Returns(b);
+        var service = new SecurityMasterConflictService(store, new RecordingLogger<SecurityMasterConflictService>());
+        var conflict = (await service.GetOpenConflictsAsync(default)).Single();
+        var close = () => service.ResolveAsync(new(conflict.ConflictId, "AcceptA", "operator"), default);
+        await close.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*overlapping identifier*");
+        (await service.GetOpenConflictsAsync(default)).Should().ContainSingle();
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(new[] { a, b with { Status = SecurityStatusDto.Inactive } });
+        (await service.GetOpenConflictsAsync(default)).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(".", ".")]
     [InlineData("\r\n", " ")]
@@ -643,7 +661,7 @@ public sealed class SecurityMasterConflictServiceTests
     }
 
     [Fact]
-    public async Task GetOpenConflictsAsync_OnceResolved_ExcludesFromOpenList()
+    public async Task GetOpenConflictsAsync_OnceResolved_RetainsDecisionAndSeparatelyTracksAnyRemainingOverlap()
     {
         var securityA = Guid.NewGuid();
         var securityB = Guid.NewGuid();
@@ -667,6 +685,10 @@ public sealed class SecurityMasterConflictServiceTests
             CancellationToken.None);
 
         var afterResolve = await service.GetOpenConflictsAsync(CancellationToken.None);
-        afterResolve.Should().BeEmpty("resolved conflicts must not appear in the open list");
+        afterResolve.Should().NotContain(c => c.ConflictId == initial[0].ConflictId, "the prior decision is immutable");
+        var followUp = afterResolve.Should().ContainSingle().Subject;
+        followUp.ConflictId.Should().Be(SecurityMasterConflictDetection.FollowUp(initial[0]).ConflictId);
+        (await service.GetConflictAsync(initial[0].ConflictId, default))!.Status.Should().Be("Resolved");
+        (await service.GetOpenConflictsAsync(default)).Should().ContainSingle().Which.ConflictId.Should().Be(followUp.ConflictId);
     }
 }

@@ -76,6 +76,13 @@ public sealed partial class SecurityMasterWorkbenchCommandService
     /// </summary>
     private async Task EnsureRevisionBaseIsCurrentAsync(SecurityMasterRevisionRecord revision, CancellationToken ct)
     {
+        if (SecurityLifecycleProposal.IsPath(revision.FieldPath))
+        {
+            await SecurityLifecycleProposal.Read(revision).ValidateAsync(
+                _projectionStore ?? throw new InvalidOperationException("Security Master unavailable."), DateTimeOffset.UtcNow, ct)
+                .ConfigureAwait(false);
+            return;
+        }
         if (_projectionStore is null || !revision.FieldBaseRecorded || string.IsNullOrWhiteSpace(revision.FieldPath))
         {
             return;

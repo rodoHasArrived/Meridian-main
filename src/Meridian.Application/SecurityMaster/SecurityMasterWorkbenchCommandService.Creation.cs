@@ -20,8 +20,12 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 
     private readonly ISecurityMasterCreateValidator? _createValidator;
 
-    public async Task<SecurityMasterEditResultDto> ProposeSecurityCreationAsync(
+    public Task<SecurityMasterEditResultDto> ProposeSecurityCreationAsync(
         ProposeSecurityCreationRequest request, CancellationToken ct = default)
+        => ProposeCreationCoreAsync(request, null, ct);
+
+    internal async Task<SecurityMasterEditResultDto> ProposeCreationCoreAsync(
+        ProposeSecurityCreationRequest request, SecurityImportMember? import, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Security);
@@ -87,7 +91,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                     security.EffectiveFrom,
                     payload.Justification,
                     request.FundProfileId,
-                    new SecurityMasterRevisionFieldValue(SecurityMasterSecurityCreation.Serialize(payload)),
+                    new SecurityMasterRevisionFieldValue(SecurityMasterSecurityCreation.Serialize(payload)) { ImportMember = import },
                     ct), ct)
                 .ConfigureAwait(false);
         }

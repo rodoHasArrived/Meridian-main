@@ -1,4 +1,6 @@
 using System.Data.Common;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Npgsql;
@@ -21,7 +23,7 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         "revision_id, security_id, state, actor, created_at, updated_at, workflow_id, " +
         "field_path, field_effective_from, field_justification, fund_profile_id, " +
         "field_value, field_value_recorded, base_version, field_base_value, field_base_recorded, " +
-        "drafted_by, submitted_by, repair_batch_id, repair_evidence_id, repair_evidence_sha256, reviewed_impact_receipt_id, reviewed_canonical_version";
+        "drafted_by, submitted_by, repair_batch_id, repair_evidence_id, repair_evidence_sha256, reviewed_impact_receipt_id, reviewed_canonical_version, candidate_decision, import_member";
 
     private readonly SecurityMasterOptions _options;
 
@@ -101,6 +103,8 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
             FieldBaseSnapshot: fieldBase?.FieldSnapshot)
         {
             DraftedBy = actor,
+            CandidateDecision = fieldValue?.CandidateDecision,
+            ImportMember = fieldValue?.ImportMember,
             RepairBatchId = context?.RepairBatchId,
             RepairEvidenceId = context?.EvidenceId,
             RepairEvidenceSha256 = context?.EvidenceSha256
@@ -115,12 +119,12 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
                 revision_id, security_id, state, actor, created_at, updated_at, workflow_id,
                 field_path, field_effective_from, field_justification, fund_profile_id,
                 field_value, field_value_recorded, base_version, field_base_value, field_base_recorded,
-                drafted_by, repair_batch_id, repair_evidence_id, repair_evidence_sha256)
+                drafted_by, repair_batch_id, repair_evidence_id, repair_evidence_sha256, candidate_decision, import_member)
             values (
                 @revision_id, @security_id, @state, @actor, @created_at, @updated_at, @workflow_id,
                 @field_path, @field_effective_from, @field_justification, @fund_profile_id,
                 @field_value, @field_value_recorded, @base_version, @field_base_value, @field_base_recorded,
-                @drafted_by, @repair_batch_id, @repair_evidence_id, @repair_evidence_sha256);
+                @drafted_by, @repair_batch_id, @repair_evidence_id, @repair_evidence_sha256, @candidate_decision, @import_member);
             """;
         command.Parameters.AddWithValue("revision_id", record.RevisionId);
         command.Parameters.AddWithValue("security_id", record.SecurityId);
@@ -143,6 +147,10 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         command.Parameters.AddWithValue("repair_batch_id", (object?)record.RepairBatchId ?? DBNull.Value);
         command.Parameters.AddWithValue("repair_evidence_id", (object?)record.RepairEvidenceId ?? DBNull.Value);
         command.Parameters.AddWithValue("repair_evidence_sha256", (object?)record.RepairEvidenceSha256 ?? DBNull.Value);
+        command.Parameters.AddWithValue("candidate_decision", NpgsqlTypes.NpgsqlDbType.Jsonb, record.CandidateDecision is null
+            ? DBNull.Value : JsonSerializer.Serialize(record.CandidateDecision, CandidateDecisionJsonContext.Default.SecurityMasterCandidateDecision));
+        command.Parameters.AddWithValue("import_member", NpgsqlTypes.NpgsqlDbType.Jsonb, record.ImportMember is null
+            ? DBNull.Value : JsonSerializer.Serialize(record.ImportMember, CandidateDecisionJsonContext.Default.SecurityImportMember));
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         return record;
     }
@@ -188,8 +196,19 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         return revisions;
     }
 
-    public async Task<IReadOnlyList<SecurityMasterRevisionRecord>> ListByStatesAsync(
+    public Task<IReadOnlyList<SecurityMasterRevisionRecord>> ListByStatesAsync(
         IReadOnlyCollection<SecurityMasterRevisionStateDto> states, int limit, CancellationToken ct = default)
+        => ListRevisionsAsync(states, limit, null, null, scopeImports: false, ct);
+
+    /// <summary>Apply import ownership before paging so another company's batch cannot fill the inbox.</summary>
+    public Task<IReadOnlyList<SecurityMasterRevisionRecord>> ListForReviewAsync(
+        IReadOnlyCollection<SecurityMasterRevisionStateDto> states, int limit, Guid? securityId,
+        SecurityMasterImpactScope? scope, CancellationToken ct = default)
+        => ListRevisionsAsync(states, limit, securityId, scope, scopeImports: true, ct);
+
+    private async Task<IReadOnlyList<SecurityMasterRevisionRecord>> ListRevisionsAsync(
+        IReadOnlyCollection<SecurityMasterRevisionStateDto> states, int limit, Guid? securityId,
+        SecurityMasterImpactScope? scope, bool scopeImports, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(states);
         if (states.Count == 0)
@@ -204,6 +223,11 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
             select {RevisionColumns}
             from {Qualified(RevisionsTable)}
             where state = any(@states)
+              and (@security_id is null or security_id = @security_id)
+              and (not @scope_imports or import_member is null or exists (
+                select 1 from {Qualified("security_master_import_batches")} b
+                where b.batch_id = (import_member ->> 'BatchId')::uuid and b.tenant_id = @tenant
+                    and b.company_id is not distinct from @company))
             order by updated_at, revision_id
             limit @limit;
             """;
@@ -212,6 +236,10 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
             Value = states.Select(static state => state.ToString()).ToArray()
         });
         command.Parameters.AddWithValue("limit", Math.Max(1, limit));
+        command.Parameters.AddWithValue("security_id", NpgsqlTypes.NpgsqlDbType.Uuid, (object?)securityId ?? DBNull.Value);
+        command.Parameters.AddWithValue("scope_imports", scopeImports);
+        command.Parameters.AddWithValue("tenant", NpgsqlTypes.NpgsqlDbType.Text, (object?)scope?.TenantId ?? DBNull.Value);
+        command.Parameters.AddWithValue("company", NpgsqlTypes.NpgsqlDbType.Text, (object?)scope?.CompanyId ?? DBNull.Value);
 
         var revisions = new List<SecurityMasterRevisionRecord>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -313,8 +341,17 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         RepairEvidenceId = reader.IsDBNull(19) ? null : reader.GetString(19),
         RepairEvidenceSha256 = reader.IsDBNull(20) ? null : reader.GetString(20),
         ReviewedImpactReceiptId = reader.IsDBNull(21) ? null : reader.GetString(21),
-        ReviewedCanonicalVersion = reader.IsDBNull(22) ? null : reader.GetInt64(22)
+        ReviewedCanonicalVersion = reader.IsDBNull(22) ? null : reader.GetInt64(22),
+        CandidateDecision = reader.IsDBNull(23) ? null : JsonSerializer.Deserialize(reader.GetString(23),
+            CandidateDecisionJsonContext.Default.SecurityMasterCandidateDecision),
+        ImportMember = reader.IsDBNull(24) ? null : JsonSerializer.Deserialize(reader.GetString(24),
+            CandidateDecisionJsonContext.Default.SecurityImportMember)
     };
 
     private string Qualified(string table) => $"{_options.Schema}.{table}";
 }
+
+[JsonSerializable(typeof(SecurityMasterCandidateDecision))]
+[JsonSerializable(typeof(SecurityImportMember))]
+[JsonSerializable(typeof(SecurityImportManifest))]
+internal sealed partial class CandidateDecisionJsonContext : JsonSerializerContext;

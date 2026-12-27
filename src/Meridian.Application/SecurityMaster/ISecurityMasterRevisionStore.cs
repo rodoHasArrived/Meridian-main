@@ -104,7 +104,15 @@ public interface ISecurityMasterRevisionStore
 /// must tell apart: a recorded clear restores by removing the key, while an unrecorded value is
 /// unrecoverable and falls back to the fail-closed sibling handling.
 /// </summary>
-public sealed record SecurityMasterRevisionFieldValue(string? Value);
+public sealed record SecurityMasterRevisionFieldValue(string? Value)
+{
+    public SecurityMasterCandidateDecision? CandidateDecision { get; init; }
+    public SecurityImportMember? ImportMember { get; init; }
+}
+
+/// <summary>The source policy and operator choice at proposal time, retained across approval and publication.</summary>
+public sealed record SecurityMasterCandidateDecision(Guid ConflictId, string Source, string Winner, string Rule,
+    string Rationale, bool IsDeviation, string Reason);
 
 /// <summary>
 /// The canonical state a field-edit proposal was drafted against: the security version the edit was
@@ -135,6 +143,8 @@ public sealed record SecurityMasterRevisionRecord(
     long? BaseVersion = null,
     string? FieldBaseSnapshot = null)
 {
+    public SecurityMasterCandidateDecision? CandidateDecision { get; init; }
+    public SecurityImportMember? ImportMember { get; init; }
     public string? DraftedBy { get; init; }
     public string? SubmittedBy { get; init; }
     public Guid? RepairBatchId { get; init; }
@@ -235,6 +245,8 @@ public sealed class InMemorySecurityMasterRevisionStore(TimeProvider? timeProvid
             FieldBaseSnapshot: fieldBase?.FieldSnapshot)
         {
             DraftedBy = actor,
+            CandidateDecision = fieldValue?.CandidateDecision,
+            ImportMember = fieldValue?.ImportMember,
             RepairBatchId = context?.RepairBatchId,
             RepairEvidenceId = context?.EvidenceId,
             RepairEvidenceSha256 = context?.EvidenceSha256
