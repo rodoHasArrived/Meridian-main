@@ -24,7 +24,34 @@ public static partial class EvidenceEndpoints
                 return Results.Unauthorized();
             if (subjectKind is not (LedgerKind or PositionKind) || !TryReadPassportIdentity(context.Request.Query, subjectKind, subjectId, out var identity))
                 return Results.BadRequest(Error("amount-passport-scope-required", "The passport requires its exact subject, scope, date and revision."));
-            return await ReadAmountPassportAsync(context, identity, jsonOptions).ConfigureAwait(false);
+            if (identity.Scope.TenantId != tenant.TenantId || identity.Scope.CompanyId != tenant.CompanyId)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+            try
+            {
+                if (subjectKind == PositionKind)
+                {
+                    if (!BrokeragePortfolioSyncService.TryParsePositionPassport(subjectId, out var accountId, out _, out _, out _)
+                        || identity.Scope.AccountId != accountId.ToString("D"))
+                        return Results.BadRequest(Error("amount-passport-scope-required", "The position observation requires its exact account identity."));
+                    if (!await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))
+                        return Results.StatusCode(StatusCodes.Status403Forbidden);
+                    var positions = context.RequestServices.GetService<BrokeragePortfolioSyncService>();
+                    if (positions is null)
+                        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                    return PassportResult(await positions.GetPositionPassportAsync(identity, context.RequestAborted).ConfigureAwait(false), jsonOptions);
+                }
+
+                return await ReadLedgerAmountPassportAsync(context, identity, jsonOptions).ConfigureAwait(false);
+            }
+            catch (AmountPassportScopeMismatchException)
+            {
+                return Results.Conflict(Error("amount-passport-scope-mismatch", "The retained record does not match the declared scope, date or revision."));
+            }
+            catch (IOException)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
         })
         .WithName("GetWorkstationAmountPassport")
         .Produces<AmountPassportDto>(200)
@@ -40,56 +67,28 @@ public static partial class EvidenceEndpoints
     }
 
     /// <summary>
-    /// Reads one amount address as the caller. The passport route and the investigation change check both
+    /// Reads one ledger amount as the caller. The passport route and the investigation change check both
     /// use it, so neither can read an amount the other would refuse.
     /// </summary>
-    internal static async Task<IResult> ReadAmountPassportAsync(HttpContext context, AmountPassportIdentityDto identity,
+    internal static async Task<IResult> ReadLedgerAmountPassportAsync(HttpContext context, AmountPassportIdentityDto identity,
         JsonSerializerOptions jsonOptions)
     {
-        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         var subjectId = identity.SubjectId;
-        if (identity.Scope.TenantId != tenant.TenantId || identity.Scope.CompanyId != tenant.CompanyId)
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-
-        try
+        if (AuthorizeLedgerAmount(context, identity, out var scope) is { } refusal)
+            return refusal;
+        if (ReportLedgerAmountProvenanceService.IsReportSubject(subjectId))
+            return await FundStructureEndpoints.ReadReportAmountPassportAsync(identity, scope, BuildAmountReportAccess(context), context, jsonOptions)
+                .ConfigureAwait(false);
+        if (TrialBalanceAmountProvenanceService.IsSubject(subjectId))
         {
-            if (identity.SubjectKind == PositionKind)
-            {
-                if (!BrokeragePortfolioSyncService.TryParsePositionPassport(subjectId, out var accountId, out _, out _, out _)
-                    || identity.Scope.AccountId != accountId.ToString("D"))
-                    return Results.BadRequest(Error("amount-passport-scope-required", "The position observation requires its exact account identity."));
-                if (!await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))
-                    return Results.StatusCode(StatusCodes.Status403Forbidden);
-                var positions = context.RequestServices.GetService<BrokeragePortfolioSyncService>();
-                if (positions is null)
-                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-                return PassportResult(await positions.GetPositionPassportAsync(identity, context.RequestAborted).ConfigureAwait(false), jsonOptions);
-            }
-
-            if (AuthorizeLedgerAmount(context, identity, out var scope) is { } refusal)
-                return refusal;
-            if (ReportLedgerAmountProvenanceService.IsReportSubject(subjectId))
-                return await FundStructureEndpoints.ReadReportAmountPassportAsync(identity, scope, BuildAmountReportAccess(context), context, jsonOptions)
-                    .ConfigureAwait(false);
-            if (TrialBalanceAmountProvenanceService.IsSubject(subjectId))
-            {
-                var trialBalance = context.RequestServices.GetService<TrialBalanceAmountProvenanceService>();
-                if (trialBalance is null)
-                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-                return PassportResult(await trialBalance.GetPassportAsync(identity, scope, context.RequestAborted).ConfigureAwait(false), jsonOptions);
-            }
-            var posted = context.RequestServices.GetRequiredService<PostedLedgerAmountProvenanceService>();
-            var packet = await posted.GetPacketAsync(subjectId, scope, context.RequestAborted, identity).ConfigureAwait(false);
-            return PassportResult(packet?.LedgerAmount?.AmountPassport, jsonOptions);
+            var trialBalance = context.RequestServices.GetService<TrialBalanceAmountProvenanceService>();
+            if (trialBalance is null)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            return PassportResult(await trialBalance.GetPassportAsync(identity, scope, context.RequestAborted).ConfigureAwait(false), jsonOptions);
         }
-        catch (AmountPassportScopeMismatchException)
-        {
-            return Results.Conflict(Error("amount-passport-scope-mismatch", "The retained record does not match the declared scope, date or revision."));
-        }
-        catch (IOException)
-        {
-            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-        }
+        var posted = context.RequestServices.GetRequiredService<PostedLedgerAmountProvenanceService>();
+        var packet = await posted.GetPacketAsync(subjectId, scope, context.RequestAborted, identity).ConfigureAwait(false);
+        return PassportResult(packet?.LedgerAmount?.AmountPassport, jsonOptions);
     }
 
     /// <summary>
@@ -117,7 +116,8 @@ public static partial class EvidenceEndpoints
     {
         scope = null!;
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-        if (string.IsNullOrWhiteSpace(tenant.TenantId) || string.IsNullOrWhiteSpace(tenant.CompanyId)
+        if (identity.SubjectKind != LedgerKind || string.IsNullOrWhiteSpace(tenant.Actor)
+            || string.IsNullOrWhiteSpace(tenant.TenantId) || string.IsNullOrWhiteSpace(tenant.CompanyId)
             || identity.Scope.TenantId != tenant.TenantId || identity.Scope.CompanyId != tenant.CompanyId
             || !CanReadSubject(LedgerKind, context, identity.SubjectId))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
