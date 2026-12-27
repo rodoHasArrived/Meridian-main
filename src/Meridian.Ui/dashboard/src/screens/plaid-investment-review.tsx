@@ -1,7 +1,8 @@
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { formatTimestamp } from "@/lib/format";
+import { Checkbox } from "@/components/ui/checkbox";
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { confirmInvestmentAction, listInvestmentReviews, type InvestmentReview } from "@/lib/api/plaid-investments.api";
 
 type Action = "capture" | "forget";
@@ -29,12 +30,12 @@ function ObservationTable({ review }: { review: InvestmentReview }) {
             render: row => row.plaid ? <>{row.plaid.symbol || row.plaid.name || "Unresolved"}<br />
               <span className="break-all text-muted-foreground">{row.plaid.isin ?? row.plaid.cusip ?? row.plaid.securityId}</span></> : "Not observed" },
           { id: "plaidQuantity", label: "Plaid quantity", numeric: true,
-            render: row => row.plaid ? <><span>{row.plaid.quantity}</span><br />{row.plaid.currency ?? "Currency unknown"}</> : "—" },
+            render: row => row.plaid ? <><span>{row.plaid.quantity}</span><br />{row.plaid.currency ?? "Currency unknown"}</> : VALUE_STATE_LABELS.unavailable },
           { id: "broker", label: "Broker security", className: "max-w-52 break-words",
             render: row => <>{row.brokerSymbol ?? "Not observed"}
               {row.brokerSecurityId && <span className="block break-all text-muted-foreground">{row.brokerSecurityId}</span>}</> },
           { id: "brokerQuantity", label: "Broker quantity", numeric: true, render: row => row.brokerQuantity != null
-            ? <><span>{row.brokerQuantity}</span><br />{row.brokerCurrency ?? "Currency unknown"}</> : "—" },
+            ? <><span>{row.brokerQuantity}</span><br />{row.brokerCurrency ?? "Currency unknown"}</> : VALUE_STATE_LABELS.unavailable },
           { id: "comparison", label: "Comparison", render: row => row.classification }
         ]} />
     </div> : <p>No holdings were reported in the available observations.</p>}
@@ -65,12 +66,10 @@ function InvestmentAccount({ review, busy, onApply }: {
         Clear investment mapping</Button>}
     </div> : <fieldset disabled={busy} className="grid gap-2 rounded border border-border p-3">
       <legend className="font-medium">{action === "capture" ? "Read one account" : "Remove the retained comparison"}</legend>
-      <label className="flex items-start gap-2">
-        <input type="checkbox" className="mt-1" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
-        {action === "capture"
+      <Checkbox checked={confirmed} disabled={busy} onCheckedChange={setConfirmed}
+        label={action === "capture"
           ? "I confirm this mapping and consent to one holdings read. Keep only the latest Plaid observation for comparison."
-          : "Clear the local observation and mapping. The token stays pending until I remove it from Pending bank links."}
-      </label>
+          : "Clear the local observation and mapping. The token stays pending until I remove it from Pending bank links."} />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" onClick={() => { setConfirmed(false); setAction(undefined); }}>Cancel</Button>
         <Button size="sm" variant={action === "forget" ? "destructive" : "default"} disabled={!confirmed}
