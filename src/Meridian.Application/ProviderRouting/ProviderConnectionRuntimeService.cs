@@ -162,6 +162,8 @@ public sealed class ProviderConnectionRuntimeService(
             ? new ProviderConnectionRuntimePathDto(BankSync, NotConfirmed, ProviderWideCredentials)
             : plaid.DescribeAuthority(config, connection) switch
             {
+                PlaidConnectionAuthority.LinkOnly => new(BankSync, NotServed,
+                    "The host allows a new bank link. Sync requires an approved account mapping.", connection.CredentialEnvironment),
                 PlaidConnectionAuthority.Authorized => new(BankSync, NotConfirmed,
                     "The host's bank sync settings authorize this connection. Each link or sync uses its own saved credentials and checks them, and the mapped accounts, at that time.",
                     connection.CredentialEnvironment),
