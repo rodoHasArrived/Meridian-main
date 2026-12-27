@@ -59,8 +59,13 @@ internal sealed class JsonlCapture : IAsyncDisposable
 
             var length = file.Length;
             var complete = await CompleteLengthAsync(file, length, ct).ConfigureAwait(false);
-            if (complete < length && await IsHeldBySinkAsync(file.Name).ConfigureAwait(false))
-                length = complete;
+            if (complete < length)
+            {
+                // The sink may have finished the line and let go of the file since, so read the length again.
+                var writing = await FindHolderAsync(file.Name, ct).ConfigureAwait(false) == JsonlSourceHolder.Writer;
+                length = writing ? complete : file.Length;
+            }
+
             file.Position = 0;
             return new JsonlCapture(file, length);
         }
@@ -71,20 +76,40 @@ internal sealed class JsonlCapture : IAsyncDisposable
         }
     }
 
-    // Every sink holds the source's writer lock while its stream is open; no other writer does.
-    private static async ValueTask<bool> IsHeldBySinkAsync(string source)
+    private const int HolderAttempts = 5;
+    private static readonly TimeSpan HolderRetryDelay = TimeSpan.FromMilliseconds(5);
+    private static readonly object HolderTestGate = new();
+
+    // Every sink holds the source's writer lock while its stream is open. The only test for that is to take
+    // the lock exclusively for a moment, which looks like a holder to anyone else testing. Tests in this
+    // process therefore take turns, and one that fails is repeated: another process's test is over within
+    // microseconds, while a sink keeps the lock for as long as its stream is open.
+    private static async Task<JsonlSourceHolder> FindHolderAsync(string source, CancellationToken ct)
     {
-        if (!JsonlWriterLock.TryAcquireExclusive(source, out var unheld, createIfMissing: false))
-            return true;
-        if (unheld is not null)
-            await unheld.DisposeAsync().ConfigureAwait(false);
-        return false;
+        for (var attempt = 1; ; attempt++)
+        {
+            if (JsonlWriteFence.HolderOf(source) is var known && known != JsonlSourceHolder.None)
+                return known;
+            lock (HolderTestGate)
+            {
+                if (JsonlWriterLock.TryAcquireExclusive(source, out var unheld, createIfMissing: false))
+                {
+                    unheld?.Dispose();
+                    return JsonlSourceHolder.None;
+                }
+            }
+
+            if (attempt == HolderAttempts)
+                return JsonlSourceHolder.Writer;
+            await Task.Delay(HolderRetryDelay, ct).ConfigureAwait(false);
+        }
     }
 
     private static async Task<JsonlCapture?> TryOpenHeldBySinkAsync(string path, long? sealedLength, CancellationToken ct)
     {
         var source = JsonlArchiveFiles.LogicalPath(path);
-        if (!await IsHeldBySinkAsync(source).ConfigureAwait(false))
+        var holder = await FindHolderAsync(source, ct).ConfigureAwait(false);
+        if (holder == JsonlSourceHolder.None)
             return null;
 
         var file = await JsonlArchiveFiles.OpenReadAsync(path, ct).ConfigureAwait(false);
@@ -97,11 +122,16 @@ internal sealed class JsonlCapture : IAsyncDisposable
                 return null;
             }
 
-            long length;
-            // Between appends: a failed append is undone before the lease is released, so every complete
-            // line seen here stays.
-            await using (await JsonlSourceAppendLease.EnterAsync(source, ct).ConfigureAwait(false))
-                length = await CompleteLengthAsync(file, file.Length, ct).ConfigureAwait(false);
+            // Maintenance keeps writers out, so a last line without a newline is damage the reader must see.
+            var length = file.Length;
+            if (holder == JsonlSourceHolder.Writer)
+            {
+                // Between appends: a failed append is undone before the lease is released, so every complete
+                // line seen here stays.
+                await using (await JsonlSourceAppendLease.EnterAsync(source, ct).ConfigureAwait(false))
+                    length = await CompleteLengthAsync(file, file.Length, ct).ConfigureAwait(false);
+            }
+
             if (sealedLength is { } expected && expected != length)
                 throw new InvalidDataException("A verified research partition changed before replay.");
             file.Position = 0;

@@ -573,13 +573,17 @@ public static partial class WorkstationServiceCollectionExtensions
             new FilePlaidConnectionRepository(ResolveWorkstationDataDirectory(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         services.TryAddSingleton<IPlaidClient>(sp =>
             new PlaidHttpClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(PlaidHttpClient))));
-        services.TryAddSingleton(sp => new PlaidSyncScopeResolver(
-            sp.GetRequiredService<Meridian.Application.UI.ConfigStore>(),
-            sp.GetRequiredService<Meridian.DataIntegration.Credentials.IProviderCredentialStore>(),
-            sp.GetRequiredService<IFinancialSyncCaller>(),
-            sp.GetService<IFundAccountService>(), sp.GetRequiredService<PlaidOptions>(),
-            PlaidConnectionBinding.Read(hostConfiguration ?? sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()),
-            sp.GetRequiredService<ProviderCredentialOwnershipPolicy>()));
+        services.TryAddSingleton(sp =>
+        {
+            var configuration = hostConfiguration ?? sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build();
+            return new PlaidSyncScopeResolver(
+                sp.GetRequiredService<Meridian.Application.UI.ConfigStore>(),
+                sp.GetRequiredService<Meridian.DataIntegration.Credentials.IProviderCredentialStore>(),
+                sp.GetRequiredService<IFinancialSyncCaller>(),
+                sp.GetService<IFundAccountService>(), sp.GetRequiredService<PlaidOptions>(),
+                PlaidConnectionBinding.Read(configuration), sp.GetRequiredService<ProviderCredentialOwnershipPolicy>(),
+                PlaidLinkTarget.Read(configuration));
+        });
         services.TryAddSingleton(sp => new PlaidWorkstationService(
             sp.GetRequiredService<IPlaidClient>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
             sp.GetRequiredService<LegacyProviderRuntimeCredentialStore>(), sp.GetRequiredService<PlaidOptions>(),
