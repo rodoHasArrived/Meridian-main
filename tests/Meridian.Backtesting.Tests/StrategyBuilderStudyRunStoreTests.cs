@@ -39,7 +39,7 @@ public sealed class StrategyBuilderStudyRunStoreTests : IDisposable
         records.Should().ContainSingle().Which.RunId.Should().Be(good.RunId);
         unreadable.Should().Be(4);
         (await File.ReadAllTextAsync(damaged)).Should().Be("{\"version\":1");
-        (await _store.ListAllAsync(default)).Select(record => record.TenantId).Should().BeEquivalentTo("tenant", "tenant-b");
+        (await _store.ListAllAsync(throwOnReadFailure: true, default)).Select(record => record.TenantId).Should().BeEquivalentTo("tenant", "tenant-b");
         (await _store.ReadAsync("tenant", "company", misplaced.RunId, default)).Should().Be(((StrategyBuilderStudyRunRecord?)null, true));
     }
 

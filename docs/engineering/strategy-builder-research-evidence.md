@@ -230,8 +230,8 @@ the company who may view strategies.
 
 - The study keeps running while the host is running. Waiting studies start after a restart; a
   running one becomes Interrupted.
-- Stored bars and imported dividends are read when the study starts, not when it was submitted. Use
-  a sealed working set to pin the bars.
+- Stored bars and imported dividends are read from when the study starts, not when it was submitted.
+  Bars replaced while it runs can affect its later windows. Use a sealed working set to pin them.
 - One study runs at a time for all companies on the host. A company can have 5 waiting or running.
   The latest 50 finished studies are kept.
 - A background result is not recorded evidence. It does not protect its market data from retention,

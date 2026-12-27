@@ -22,7 +22,7 @@ export interface StrategyBuilderStudyRunSummary {
   submittedAt: string;
   windows: number;
   backtestsPlanned: number;
-  /** When the stored bars were read. */
+  /** Stored bars are read from then on, so files changed while it runs can affect it unless it uses a sealed working set. */
   startedAt: string | null;
   /** Null while outstanding, and when the host stopped under the study. */
   finishedAt: string | null;

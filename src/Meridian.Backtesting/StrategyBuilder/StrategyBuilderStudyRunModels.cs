@@ -81,7 +81,7 @@ public sealed record StrategyBuilderStudyRunRecord(
 /// <param name="SubmittedAt">When it was submitted.</param>
 /// <param name="Windows">Windows planned at submission.</param>
 /// <param name="BacktestsPlanned">Most backtests it can run.</param>
-/// <param name="StartedAt">When it started, which is when the stored bars are read.</param>
+/// <param name="StartedAt">When it started. Stored bars are read from then on, so files changed while it runs can affect it unless it uses a sealed working set.</param>
 /// <param name="FinishedAt">When it finished; null while outstanding and when the host stopped under it.</param>
 /// <param name="InterruptionNoticedAt">When a later host start found it had been interrupted.</param>
 /// <param name="CancelRequestedAt">When cancelling was asked for.</param>

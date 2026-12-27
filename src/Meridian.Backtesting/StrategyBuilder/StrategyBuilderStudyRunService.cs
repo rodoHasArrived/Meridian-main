@@ -31,6 +31,12 @@ public sealed class StrategyBuilderStudyRunService(
     private static readonly TimeSpan LockWait = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// How often start-up tries to read every record before it leaves out the ones it cannot read, so
+    /// one locked file does not stop everyone's studies.
+    /// </summary>
+    private const int RecoveryReadAttempts = 10;
+
     /// <summary>How often a queue that cannot start is looked at again, for a desktop host whose signed-in company changes.</summary>
     private static readonly TimeSpan IdleRecheck = TimeSpan.FromSeconds(5);
 
@@ -42,6 +48,7 @@ public sealed class StrategyBuilderStudyRunService(
     private readonly List<RunKey> _pending = [];
     private volatile ActiveRun? _active;
     private volatile bool _accepting;
+    private int _recoveryAttempts;
 
     /// <summary>True while this host holds the worker lock and can start and cancel studies.</summary>
     public bool AcceptingRuns => _accepting;
@@ -251,7 +258,8 @@ public sealed class StrategyBuilderStudyRunService(
         {
             _pending.Clear();
             var interrupted = 0;
-            foreach (var record in await store.ListAllAsync(ct).ConfigureAwait(false))
+            var lastAttempt = ++_recoveryAttempts >= RecoveryReadAttempts;
+            foreach (var record in await store.ListAllAsync(throwOnReadFailure: !lastAttempt, ct).ConfigureAwait(false))
             {
                 if (record.Status == StrategyBuilderStudyRunStatus.Queued)
                 {
@@ -301,9 +309,24 @@ public sealed class StrategyBuilderStudyRunService(
             if (index < 0)
                 return false;
             var key = _pending[index];
-            var (stored, _) = await store.ReadAsync(key.TenantId, key.CompanyId, key.RunId, stoppingToken).ConfigureAwait(false);
+            StrategyBuilderStudyRunRecord? stored;
+            bool damaged;
+            try
+            {
+                (stored, damaged) = await store.ReadForWorkerAsync(key.TenantId, key.CompanyId, key.RunId, stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not readable right now. It keeps its place in the queue, behind the studies that can run.
+                _pending.RemoveAt(index);
+                _pending.Add(key);
+                throw;
+            }
+
             if (stored is not { Status: StrategyBuilderStudyRunStatus.Queued })
             {
+                if (damaged)
+                    logger.LogError("The record of background study {RunId} is damaged, so the study was not run", key.RunId);
                 _pending.RemoveAt(index);
                 return true;
             }
@@ -382,7 +405,14 @@ public sealed class StrategyBuilderStudyRunService(
                 try
                 {
                     // Read again: a cancel request may have been stored while the study ran.
-                    var (stored, _) = await store.ReadAsync(outcome.Record.TenantId, outcome.Record.CompanyId, outcome.Record.RunId, ct).ConfigureAwait(false);
+                    var (stored, damaged) = await store.ReadForWorkerAsync(
+                        outcome.Record.TenantId, outcome.Record.CompanyId, outcome.Record.RunId, ct).ConfigureAwait(false);
+                    if (damaged)
+                    {
+                        logger.LogError("The record of background study {RunId} is damaged and was left as it is; its outcome was not stored", outcome.Record.RunId);
+                        return;
+                    }
+
                     var finished = (stored ?? outcome.Record) with
                     {
                         Status = outcome.Status,

@@ -62,7 +62,7 @@ function RunRow({ run, runs }: { run: StrategyBuilderStudyRunSummary; runs: Stra
       <p className="break-words text-sm text-foreground"><RunState run={run} /></p>
       <p className="text-xs leading-5 text-muted-foreground">
         Submitted by {run.submittedBy}, <TimeText value={run.submittedAt} />.{" "}
-        {run.startedAt ? <>Started <TimeText value={run.startedAt} />, when the stored bars were read.</>
+        {run.startedAt ? <>Started <TimeText value={run.startedAt} />. Stored bars are read from then on.</>
           : run.status === "Queued" ? "Stored bars are read when it starts, not when it was submitted." : "It never started."}
       </p>
       <div className="flex flex-wrap gap-2">

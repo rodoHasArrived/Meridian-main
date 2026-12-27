@@ -186,6 +186,86 @@ public sealed class StrategyBuilderStudyRunServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RecordLockedAtStartUp_IsReadAgain_AndStillNamedInterrupted()
+    {
+        StrategyBuilderStudyRunSummary running;
+        using (var hold = new Hold())
+        {
+            var host = await StartAsync(hold);
+            running = await SubmitAsync(host, Study());
+            await hold.Entered(Ct);
+            var stop = host.Service.StopAsync(Ct);
+            hold.Release();
+            await stop;
+            await host.DisposeAsync();
+        }
+
+        await using var next = Host();
+        await using (LockRecord(running.RunId))
+        {
+            await next.Service.StartAsync(Ct);
+            await Task.Delay(TimeSpan.FromSeconds(1.5), Ct);
+            next.Service.AcceptingRuns.Should().BeFalse("a study may still need its state corrected");
+        }
+
+        await UntilAsync(next, running.RunId, StrategyBuilderStudyRunStatus.Interrupted);
+    }
+
+    [Fact]
+    public async Task QueuedRecordLockedWhenItsTurnComes_StaysInTheQueue_BehindTheOthers()
+    {
+        using var hold = new Hold();
+        await using var host = await StartAsync(hold);
+        var first = await SubmitAsync(host, Study());
+        await hold.Entered(Ct);
+        var locked = await SubmitAsync(host, Study());
+        var behind = await SubmitAsync(host, Study());
+
+        await using (LockRecord(locked.RunId))
+        {
+            hold.Release();
+            await UntilAsync(host, first.RunId, StrategyBuilderStudyRunStatus.Completed);
+            await UntilAsync(host, behind.RunId, StrategyBuilderStudyRunStatus.Completed);
+        }
+
+        await UntilAsync(host, locked.RunId, StrategyBuilderStudyRunStatus.Completed);
+    }
+
+    [Fact]
+    public async Task RecordLockedWhenAStudyStops_KeepsWhoCancelledIt()
+    {
+        using var hold = new Hold();
+        await using var host = await StartAsync(hold);
+        var run = await SubmitAsync(host, Study());
+        await hold.Entered(Ct);
+        (await host.Service.CancelAsync(Tenant, Company, "second researcher", run.RunId, Ct)).Run!.CancelRequestedAt.Should().NotBeNull();
+
+        await using (LockRecord(run.RunId))
+        {
+            hold.Release();
+            await Task.Delay(TimeSpan.FromSeconds(1.5), Ct);
+        }
+
+        (await UntilAsync(host, run.RunId, StrategyBuilderStudyRunStatus.Cancelled)).CancelRequestedBy.Should().Be("second researcher");
+    }
+
+    [Fact]
+    public async Task RecordDamagedWhileItsStudyRuns_IsLeftAsItIs_AndTheNextStudyRuns()
+    {
+        using var hold = new Hold();
+        await using var host = await StartAsync(hold);
+        var run = await SubmitAsync(host, Study());
+        await hold.Entered(Ct);
+        var next = await SubmitAsync(host, Study());
+        await File.WriteAllTextAsync(RecordFile(run.RunId), "{ damaged", Ct);
+
+        hold.Release();
+        await UntilAsync(host, next.RunId, StrategyBuilderStudyRunStatus.Completed);
+
+        (await File.ReadAllTextAsync(RecordFile(run.RunId), Ct)).Should().Be("{ damaged");
+    }
+
+    [Fact]
     public async Task SecondHostOnTheSameData_LeavesTheRunningStudyAlone_AndTakesOverAfterTheFirstStops()
     {
         using var hold = new Hold();
@@ -422,6 +502,11 @@ public sealed class StrategyBuilderStudyRunServiceTests : IDisposable
     }
 
     private string StudyRoot() => Path.Combine(_root, "strategies", "builder-study-runs");
+
+    private string RecordFile(string runId) => Directory.GetFiles(StudyRoot(), $"{runId}.json", SearchOption.AllDirectories).Single();
+
+    /// <summary>Holds a record so that any other read of it fails, as a file scanner can.</summary>
+    private FileStream LockRecord(string runId) => new(RecordFile(runId), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
     private string[] ResultFiles() => Directory.GetFiles(StudyRoot(), "*.result.json", SearchOption.AllDirectories);
 

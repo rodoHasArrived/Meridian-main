@@ -48,14 +48,20 @@ public sealed class StrategyBuilderStudyRunStore
         string tenantId, string companyId, CancellationToken ct) =>
         ListDirectoryAsync(Path.Combine(_root, StrategyDefinitionStore.ScopeKey(tenantId, companyId)), ct);
 
-    /// <summary>Every tenant's readable records, oldest first. For the worker's start-up only.</summary>
-    internal async Task<IReadOnlyList<StrategyBuilderStudyRunRecord>> ListAllAsync(CancellationToken ct)
+    /// <summary>
+    /// Every tenant's readable records, oldest first. For the worker's start-up only.
+    /// </summary>
+    /// <param name="throwOnReadFailure">
+    /// True to throw when a file cannot be read now, so the caller can try again. A record whose
+    /// content is not usable is always left out.
+    /// </param>
+    internal async Task<IReadOnlyList<StrategyBuilderStudyRunRecord>> ListAllAsync(bool throwOnReadFailure, CancellationToken ct)
     {
         var records = new List<StrategyBuilderStudyRunRecord>();
         if (Directory.Exists(_root))
         {
             foreach (var directory in Directory.EnumerateDirectories(_root))
-                records.AddRange((await ListDirectoryAsync(directory, ct).ConfigureAwait(false)).Records);
+                records.AddRange((await ListDirectoryAsync(directory, ct, throwOnReadFailure).ConfigureAwait(false)).Records);
         }
 
         return Sort(records);
@@ -65,6 +71,14 @@ public sealed class StrategyBuilderStudyRunStore
     internal async Task<(StrategyBuilderStudyRunRecord? Record, bool Unreadable)> ReadAsync(
         string tenantId, string companyId, string runId, CancellationToken ct) =>
         IsRunId(runId) ? await ReadFileAsync(RecordPath(tenantId, companyId, runId), ct).ConfigureAwait(false) : (null, false);
+
+    /// <summary>
+    /// One record for the worker, which must not take a file that is locked for a moment for a damaged
+    /// one: a read failure throws, and only content that is not usable is reported as unreadable.
+    /// </summary>
+    internal Task<(StrategyBuilderStudyRunRecord? Record, bool Unreadable)> ReadForWorkerAsync(
+        string tenantId, string companyId, string runId, CancellationToken ct) =>
+        ReadFileAsync(RecordPath(tenantId, companyId, runId), ct, throwOnReadFailure: true);
 
     internal async Task WriteAsync(StrategyBuilderStudyRunRecord record, CancellationToken ct)
     {
@@ -134,7 +148,8 @@ public sealed class StrategyBuilderStudyRunStore
     internal static bool IsRunId(string? runId) =>
         Guid.TryParseExact(runId, "N", out var parsed) && string.Equals(parsed.ToString("N"), runId, StringComparison.Ordinal);
 
-    private async Task<(IReadOnlyList<StrategyBuilderStudyRunRecord> Records, int Unreadable)> ListDirectoryAsync(string directory, CancellationToken ct)
+    private async Task<(IReadOnlyList<StrategyBuilderStudyRunRecord> Records, int Unreadable)> ListDirectoryAsync(
+        string directory, CancellationToken ct, bool throwOnReadFailure = false)
     {
         var records = new List<StrategyBuilderStudyRunRecord>();
         var unreadable = 0;
@@ -144,7 +159,7 @@ public sealed class StrategyBuilderStudyRunStore
             {
                 if (path.EndsWith(ResultSuffix, StringComparison.Ordinal))
                     continue;
-                var (record, failed) = await ReadFileAsync(path, ct).ConfigureAwait(false);
+                var (record, failed) = await ReadFileAsync(path, ct, throwOnReadFailure).ConfigureAwait(false);
                 if (record is not null)
                     records.Add(record);
                 else if (failed)
@@ -155,7 +170,8 @@ public sealed class StrategyBuilderStudyRunStore
         return (Sort(records), unreadable);
     }
 
-    private async Task<(StrategyBuilderStudyRunRecord? Record, bool Unreadable)> ReadFileAsync(string path, CancellationToken ct)
+    private async Task<(StrategyBuilderStudyRunRecord? Record, bool Unreadable)> ReadFileAsync(
+        string path, CancellationToken ct, bool throwOnReadFailure = false)
     {
         try
         {
@@ -177,6 +193,10 @@ public sealed class StrategyBuilderStudyRunStore
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return (null, false);
+        }
+        catch (Exception ex) when (throwOnReadFailure && ex is (IOException or UnauthorizedAccessException))
+        {
+            throw;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException
             or InvalidOperationException or ArgumentException or StrategyDefinitionException)
