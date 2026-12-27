@@ -6,7 +6,6 @@ using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Contracts.Lifecycle;
 using Meridian.Reporting;
-using Meridian.Storage;
 using Meridian.Storage.Reconciliation;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
@@ -575,31 +574,6 @@ public sealed class SupportedPostureStartupIntegrationTests
         var configPath = Path.Combine(root, "appsettings.json");
         File.WriteAllText(configPath, JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
         return configPath;
-    }
-
-    private sealed class UiServerDevelopmentEnvironmentScope : IDisposable
-    {
-        private readonly EnvironmentVariableScope _settings = new();
-
-        private UiServerDevelopmentEnvironmentScope()
-        {
-            // This fixture asserts local, degraded reporting. Its migration probe records
-            // startup order without creating tables. Keep all related stores on the same
-            // local graph even when a database integration lane exports domain settings.
-            _settings.Set("MERIDIAN_USE_INMEMORY_GOVERNANCE", "true")
-                .Set("ASPNETCORE_ENVIRONMENT", Environments.Development)
-                .Set("DOTNET_ENVIRONMENT", Environments.Development)
-                .Set(MeridianDatabaseEnvironment.UnifiedVariable, null)
-                .Set("MERIDIAN_REPORTING_CONNECTION_STRING", null)
-                .Set(ReconciliationBreakQueueServiceCollectionExtensions.ConnectionStringSetting, null)
-                .Set("MERIDIAN_DIRECT_LENDING_CONNECTION_STRING", null);
-            foreach (var name in MeridianDatabaseEnvironment.PropagatedConnectionStringVariables)
-                _settings.Set(name, null);
-        }
-
-        public static UiServerDevelopmentEnvironmentScope Enable() => new();
-
-        public void Dispose() => _settings.Dispose();
     }
 
     private sealed class RecordingLifecycleCoordinator : IApplicationLifecycleCoordinator

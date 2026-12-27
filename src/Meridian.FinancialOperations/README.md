@@ -11,6 +11,8 @@ last_reviewed: 2026-12-22
 
 # src/Meridian.FinancialOperations
 
+The [extension guide](../../docs/development/modularity-extensions.md) includes the shared statement connector fixtures and rejection cases.
+
 [Statement ingestion](../../docs/architecture/modularity-ingestion.md) describes how a file
 gets its parser, when a mapping becomes effective and how to retry interrupted imports.
 [Aggregate variance review](../../docs/architecture/modularity-economics.md) explains the

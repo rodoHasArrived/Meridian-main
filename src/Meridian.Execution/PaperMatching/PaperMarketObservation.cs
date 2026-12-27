@@ -18,6 +18,13 @@ public readonly record struct PaperMarketObservation
 
     internal Meridian.Contracts.Domain.Models.BboQuotePayload? Quote { get; init; }
 
+    // A local counter cannot establish replenishment within a single timestamp.
+    internal static bool AdvancesBook(BboQuotePayload prior, BboQuotePayload quote) =>
+        quote.Timestamp > prior.Timestamp ||
+        (quote.Timestamp == prior.Timestamp && prior.IsProviderSequence && quote.IsProviderSequence &&
+         quote.SequenceNumber > prior.SequenceNumber && quote.StreamId == prior.StreamId &&
+         quote.Venue == prior.Venue && quote.Origin?.Feed == prior.Origin?.Feed);
+
     internal string? DisplayedSizeRejection(OrderRequest request)
     {
         if (Quote is null || !string.Equals(Quote.Symbol, request.Symbol, StringComparison.OrdinalIgnoreCase) ||

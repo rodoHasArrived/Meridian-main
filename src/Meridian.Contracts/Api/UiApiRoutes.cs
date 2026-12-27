@@ -1188,6 +1188,7 @@ public static class UiApiRoutes
     public const string RunsCompare = "/api/workstation/runs/compare";
     public const string RunsDiff = "/api/workstation/runs/diff";
     public const string RunsPortfolioStudy = "/api/workstation/runs/portfolio-study";
+    public const string RunsPortfolioDrillIn = "/api/workstation/runs/{runId}/portfolio-drill-in";
     public const string RunsEquityCurve = "/api/workstation/runs/{runId}/equity-curve";
     public const string RunsFills = "/api/workstation/runs/{runId}/fills";
     public const string RunsAttribution = "/api/workstation/runs/{runId}/attribution";
@@ -1557,6 +1558,7 @@ public static class UiApiRoutes
     public const string StrategyCostAndFillPresetById = "/api/strategies/cost-and-fill-presets/{presetId}";
     public const string StrategyCostAndFillPresetDefault = "/api/strategies/cost-and-fill-presets/default";
     public const string StrategyBrokerFeeSchedules = "/api/strategies/broker-fee-schedules";
+    public const string WorkstationPaperReplay = "/api/workstation/strategy/paper-replay";
     public const string WorkstationStrategyDesignerTemplates = "/api/workstation/strategy/designer/templates";
     public const string WorkstationStrategyDesignerFieldCatalog = "/api/workstation/strategy/designer/field-catalog";
     public const string WorkstationStrategyDesignerDrafts = "/api/workstation/strategy/designer/drafts";

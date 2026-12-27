@@ -1,3 +1,5 @@
+import { RunInvestigation } from "./run-investigation";
+import { investigationPath, runContext } from "@/lib/run-context";
 import { InfoNote } from "@/components/ui/info-note";
 import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
@@ -450,6 +452,13 @@ const portfolioRouteViewCopy: Record<PortfolioRouteViewId, { title: string; desc
 };
 
 export function PortfolioScreen(props: PortfolioScreenProps) {
+  const { pathname, search } = useLocation();
+  const context = runContext(search);
+  const id = context.get("runId");
+  if (resolvePortfolioRouteView(pathname) === "attribution" && id) {
+    return <RunInvestigation key={JSON.stringify([id, context.get("fundAccountId")])} runId={id} chart={PortfolioDrillInChart} />;
+  }
+
   return (
     <KpiProvider models={{ portfolio: props.portfolio, trading: props.trading }}>
       <PortfolioScreenContent {...props} />
@@ -1534,6 +1543,7 @@ function PortfolioScreenContent({
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <PortfolioChip label="Runs" value={vm.runCountLabel} />
+                {vm.selectedRun && <Link className="underline" to={investigationPath(vm.selectedRun.id, new URLSearchParams([...new URLSearchParams(location.search), ["origin", "portfolio"]]))}>Investigate result · {vm.selectedRun.title}</Link>}
                 <PortfolioChip label={vm.selectedRunChip.label} value={vm.selectedRunChip.value} />
               </div>
             </div>

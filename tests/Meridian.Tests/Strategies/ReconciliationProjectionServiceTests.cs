@@ -3,6 +3,7 @@ using Meridian.Contracts.Banking;
 using Meridian.Contracts.Workstation;
 using Meridian.FSharp.Ledger;
 using Meridian.Strategies.Services;
+using Meridian.Tests.Extensibility;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -95,6 +96,13 @@ public sealed class ReconciliationProjectionServiceTests
         policy.RequiresBalancePopulation.Should().Be(usesBalance);
         policy.CountsAsBankBreak.Should().Be(scope == ReconciliationCheckScope.Bank);
     }
+
+    [Fact]
+    public void SyntheticBankContributor_PreservesRequiredChecksAndScope()
+        => ReconciliationContributorContract.Verify(new SyntheticBankCheck(),
+            BuildInputs(BuildPortfolioSummary(40_000m, 110_000m), BuildLedgerSummary(40_000m, 120_000m, 10_000m),
+                [BuildCashMovement(45_000m)], [new("statement", 43_000m, DateTimeOffset.UnixEpoch, "source")]),
+            "sweep-difference", ReconciliationCheckScope.Bank);
 
     [Fact]
     public void ContributorOrder_IsStableAndPreservesTheKernelInputs()

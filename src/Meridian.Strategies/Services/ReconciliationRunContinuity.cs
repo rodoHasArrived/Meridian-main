@@ -10,7 +10,10 @@ internal static class ReconciliationRunContinuity
     {
         ArgumentNullException.ThrowIfNull(retainedRuns);
         ArgumentNullException.ThrowIfNull(incoming);
+        ArgumentNullException.ThrowIfNull(incoming.Summary);
         ArgumentException.ThrowIfNullOrWhiteSpace(incoming.Summary.ReconciliationRunId);
+        if (!HasConsistentRows(incoming))
+            throw new ArgumentException("Reconciliation rows must have check IDs and match the retained counts.", nameof(incoming));
         ArgumentException.ThrowIfNullOrWhiteSpace(incoming.Summary.RunId);
 
         // Repositories retain rows newest-first. Preserve that commit order as the tie-breaker when
@@ -28,9 +31,18 @@ internal static class ReconciliationRunContinuity
                 new RankedRun(run, retained.Length - index));
         }
 
-        runsById[incoming.Summary.ReconciliationRunId] = new RankedRun(
-            incoming,
-            retained.Length + 1);
+        var order = retained.Length + 1;
+        if (runsById.TryGetValue(incoming.Summary.ReconciliationRunId, out var prior))
+        {
+            if (prior.Detail.Summary.RunId != incoming.Summary.RunId
+                || prior.Detail.Summary.BankEntityId != incoming.Summary.BankEntityId)
+                throw new InvalidOperationException("A reconciliation ID cannot move to a different strategy run or bank entity.");
+
+            // An exact retry after an equally dated resolution must not reopen the old break.
+            if (prior.Detail.Summary.CreatedAt == incoming.Summary.CreatedAt)
+                order = prior.EqualTimestampOrder;
+        }
+        runsById[incoming.Summary.ReconciliationRunId] = new RankedRun(incoming, order);
 
         foreach (var normalized in NormalizeHistory(
                      runsById.Values
@@ -55,6 +67,16 @@ internal static class ReconciliationRunContinuity
             .ToArray();
     }
 
+    internal static bool HasConsistentRows(ReconciliationRunDetail detail) =>
+        detail.Matches is not null && detail.Breaks is not null
+        && detail.Summary.MatchCount == detail.Matches.Count
+        && detail.Summary.BreakCount == detail.Breaks.Count
+        && detail.Matches.All(static row => !string.IsNullOrWhiteSpace(row?.CheckId))
+        && detail.Breaks.All(static row => row is not null && !string.IsNullOrWhiteSpace(row.CheckId)
+            && Enum.IsDefined(row.Status)
+            && (row.SourceFirstObservedAt is null || row.FirstObservedAt <= row.SourceFirstObservedAt))
+        && detail.Summary.OpenBreakCount == detail.Breaks.Count(static row => IsUnresolvedStatus(row.Status));
+
     private static IReadOnlyList<ReconciliationRunDetail> NormalizeHistory(
         IEnumerable<ReconciliationRunDetail> history)
     {
@@ -76,9 +98,11 @@ internal static class ReconciliationRunContinuity
             {
                 var descriptor = Descriptor(breakItem, run.Summary.HasExplicitCheckScopes);
                 var compatible = active.FindCompatible(descriptor);
+                // Rebuild from observations, never from the previous pass's derived age.
+                var source = breakItem.SourceFirstObservedAt ?? breakItem.FirstObservedAt ?? run.Summary.CreatedAt;
                 var firstObservedAt = compatible
                     .Select(static item => item.FirstObservedAt)
-                    .Append(breakItem.FirstObservedAt ?? run.Summary.CreatedAt)
+                    .Append(source)
                     .Min();
 
                 foreach (var observation in compatible)
@@ -86,7 +110,11 @@ internal static class ReconciliationRunContinuity
                     active.Remove(observation);
                 }
 
-                var normalizedBreak = breakItem with { FirstObservedAt = firstObservedAt };
+                var normalizedBreak = breakItem with
+                {
+                    FirstObservedAt = firstObservedAt,
+                    SourceFirstObservedAt = source == firstObservedAt ? null : source
+                };
                 breaks.Add(normalizedBreak);
 
                 if (IsUnresolvedStatus(normalizedBreak.Status))

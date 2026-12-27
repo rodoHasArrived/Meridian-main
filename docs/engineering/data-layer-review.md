@@ -58,7 +58,7 @@ the same event identities during recovery.
 
 ## Progress
 
-As of `main` `c92e3c427`, 2026-12-26. "Open" means a pull request exists, not that it was reviewed.
+As of `main` `eb3176e2b`, 2026-12-27.
 
 | Finding | State |
 | --- | --- |
@@ -78,16 +78,16 @@ As of `main` `c92e3c427`, 2026-12-26. "Open" means a pull request exists, not th
 | DL-40 | **Merged** in #4819 and #4824 |
 | DL-43 | **Merged** in #4788 |
 | DL-45 | **Merged** in #4809, #4866, #4868 and #4872 |
-| DL-09 | Open: #4889 |
-| DL-27 | Open: #4877. Scripts that must run outside a transaction are not covered |
-| DL-28 | Open: #4881 |
-| DL-29 | Open: #4878 |
-| DL-30 | Open: #4888 |
-| DL-31 | Open: #4884, #4882 and #4886. Lending journals are not covered: they change while they are drafts |
-| DL-33 | **Partly** open: #4885 covers lending codes. Free-text statuses and other currencies remain |
-| DL-36, DL-37, DL-44 | **Partly merged** in #4788 and #4852. Open: #4893 (inserts in batches) and #4894 (repeated reads). Unlimited journal reads and cash-transfer tracing remain |
-| DL-38 | Open: #4887 |
-| DL-46, DL-47 | Open: #4873 and #4880 |
+| DL-09 | **Merged** in #4889 |
+| DL-27 | **Merged** in #4877. Scripts that must run outside a transaction are not covered |
+| DL-28 | **Merged** in #4881 |
+| DL-29 | **Merged** in #4878 |
+| DL-30 | **Merged** in #4888 |
+| DL-31 | **Merged** in #4884, #4882 and #4886. Lending journals are not covered: they change while they are drafts |
+| DL-33 | **Partly merged** in #4885, which covers lending codes. Free-text statuses and other currencies remain |
+| DL-36, DL-37, DL-44 | **Partly merged** in #4788, #4852, #4893 (inserts in batches) and #4894 (repeated reads). Unlimited journal reads and cash-transfer tracing remain |
+| DL-38 | **Merged** in #4887 |
+| DL-46, DL-47 | **Merged** in #4873 and #4880 |
 | DL-23 | Needs a decision: exact volume changes a public contract |
 | DL-14, DL-16, DL-19, DL-25, DL-35, DL-39, DL-41 | Not started here |
 

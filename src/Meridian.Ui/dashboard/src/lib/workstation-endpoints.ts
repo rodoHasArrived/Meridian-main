@@ -298,6 +298,7 @@ export const BROKERAGE_CONNECTION_API_ENDPOINTS = {
 } as const;
 
 export const STRATEGY_API_ENDPOINTS = {
+  paperReplay: UI_API_ROUTES.WorkstationPaperReplay,
   base: "/api/strategies"
 } as const;
 
@@ -2052,4 +2053,8 @@ export function holdingsMigrationRunHoldingsExportEndpoint(runId: string, format
 
 export function portfolioImportRunEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PortfolioImportRunById, "runId", runId);
+}
+
+export function workstationRunPortfolioDrillInEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsPortfolioDrillIn, "runId", runId);
 }
