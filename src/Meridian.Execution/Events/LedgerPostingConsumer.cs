@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
@@ -58,6 +59,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
     private readonly ITradeFillPostingStore _postingStore;
     private readonly TradeFillLedgerPostingContext _postingContext;
     private readonly ITradeFillLotEvidenceSource? _lotEvidence;
+    private readonly Func<CancellationToken, Task<string?>>? _ownerTenant;
     private readonly string _postingScope;
     private readonly TradeFillPostingScopeIdentity _scopeIdentity;
     private readonly TaskCompletionSource _recoveryLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -175,10 +177,11 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         TimeSpan? drainTimeout = null,
         TimeSpan? cancellationTimeout = null,
         TimeSpan? failedPostingRetryInterval = null,
-        ITradeFillLotEvidenceSource? lotEvidence = null)
+        ITradeFillLotEvidenceSource? lotEvidence = null,
+        Func<CancellationToken, Task<string?>>? ownerTenant = null)
         => new(postingTarget, logger, postingStore, postingContext, requireCurrentAccountingEvidence,
             automatedAccounting, projectionLedger, channelCapacity, securityValidationGate,
-            requireSecurityMasterPostingGate, drainTimeout, cancellationTimeout, failedPostingRetryInterval, lotEvidence);
+            requireSecurityMasterPostingGate, drainTimeout, cancellationTimeout, failedPostingRetryInterval, lotEvidence, ownerTenant);
 
     private LedgerPostingConsumer(
         ITradeFillLedgerPostingTarget postingTarget,
@@ -194,7 +197,8 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         TimeSpan? drainTimeout = null,
         TimeSpan? cancellationTimeout = null,
         TimeSpan? failedPostingRetryInterval = null,
-        ITradeFillLotEvidenceSource? lotEvidence = null)
+        ITradeFillLotEvidenceSource? lotEvidence = null,
+        Func<CancellationToken, Task<string?>>? ownerTenant = null)
     {
         ArgumentNullException.ThrowIfNull(postingTarget);
         ArgumentNullException.ThrowIfNull(logger);
@@ -233,6 +237,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             throw new InvalidOperationException("An automatic accounting service cannot reinterpret a legacy posting scope.");
         _automatedAccounting = automatedAccounting;
         _lotEvidence = lotEvidence;
+        _ownerTenant = ownerTenant;
         _postingTarget = postingTarget;
         _requireCurrentAccountingEvidence = requireCurrentAccountingEvidence;
         _projectionLedger = projectionLedger;
@@ -788,8 +793,12 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         var lotEvidence = _postingContext.AccountingProtocolVersion == 1
             && evt is { AccountingEvidenceVersion: 1, AccountingEvidence: null } ? _lotEvidence : null;
         LedgerPostingSecurityGateResult securityGate;
+        string? tenant = null;
         try
         {
+            // Canonical accounting enters the tenant of its own posting grant.
+            if (_ownerTenant is not null && _postingContext.AccountingProtocolVersion == 1)
+                tenant = await _ownerTenant(ct).ConfigureAwait(false);
             securityGate = await EvaluateSecurityMasterPostingGateAsync(evt, ct).ConfigureAwait(false);
         }
         catch (Exception) when (lotEvidence is not null && !ct.IsCancellationRequested)
@@ -797,6 +806,9 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             await lotEvidence.HoldAsync(evt, ct).ConfigureAwait(false);
             throw;
         }
+
+        // Posting runs outside any request, so the stores refuse it unless it names its tenant.
+        using var authority = tenant is null ? null : FundScopeTenantAuthority.Enter(tenant, "trade-fill-posting");
 
         if (!securityGate.CanPost)
         {
@@ -1237,6 +1249,11 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         string description,
         IReadOnlyList<(LedgerAccount Account, decimal Debit, decimal Credit)> amounts)
     {
+        var scope = evt.LedgerScope;
+        // Securities lines also name their instrument, as the correction workbench does, so a reversal
+        // prepared there is the exact inverse of the fill.
+        var dimensions = scope is null ? null : new LedgerLineDimensionSet(FundId: scope.FundId, EntityId: scope.EntityId);
+        var instrumentDimensions = dimensions is null ? null : dimensions with { InstrumentId = securityGate.SecurityId };
         var lines = amounts
             .Select((line, index) => new LedgerEntry(
                 CreateDeterministicGuid(evt.FillId, activityType, $"line:{index}"),
@@ -1245,7 +1262,9 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
                 line.Account,
                 line.Debit,
                 line.Credit,
-                description))
+                description,
+                line.Account.Symbol is null ? dimensions : instrumentDimensions,
+                scope is null ? null : new LedgerEntryCurrency(scope.Currency, scope.Currency, line.Debit, line.Credit, 1m)))
             .ToArray();
         var metadata = BuildPostingMetadata(evt, securityGate, activityType, lines);
         if (activityType == TradeFillActivityType && evt.AccountingEvidence is
@@ -1393,6 +1412,15 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             tags["tradeFill.accountingEvidence.v1"] = BuildAccountingEvidenceSource(evt.AccountingEvidence!);
         }
 
+        if (evt.LedgerScope is { } scope)
+        {
+            // The governed ledger accepts an instrument only with this evidence. The lot book checked
+            // that the security was active and retained its version, so a replay writes the same tags.
+            var symbol = evt.Symbol.Trim();
+            tags["securityMasterProvenance"] = $"security-master:{securityId:N};server-resolved:true;status:Active;version:{scope.SecurityVersion.ToString(CultureInfo.InvariantCulture)}";
+            tags["securityMasterLineage"] = $"{symbol}:{securityId:N}:ledger-map:execution:{symbol}:{securityId:N}:sm-approval:security-master-active:{securityId:N}:security-status:Active";
+        }
+
         if (string.Equals(activityType, TradeFillActivityType, StringComparison.Ordinal))
         {
             // Preserve the original local identity tag for exact journal replay. The statement
@@ -1514,6 +1542,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         _projectionLedger.Post(expected);
     }
 
+    // Times and amounts are compared at the precision the store keeps: a broker reports finer times.
     private static void EnsureCanonicalJournalMatches(
         JournalEntry expected,
         JournalEntry retained,
@@ -1521,7 +1550,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         string activityType)
     {
         var matches = expected.JournalEntryId == retained.JournalEntryId
-            && expected.Timestamp == retained.Timestamp
+            && LedgerRetainedValueComparison.TimestampsMatch(retained.Timestamp, expected.Timestamp)
             && string.Equals(expected.Description, retained.Description, StringComparison.Ordinal)
             && MetadataMatches(expected.Metadata, retained.Metadata)
             && expected.Lines.Count == retained.Lines.Count;
@@ -1533,12 +1562,12 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
                 var retainedLine = retained.Lines[index];
                 if (expectedLine.EntryId != retainedLine.EntryId
                     || expectedLine.JournalEntryId != retainedLine.JournalEntryId
-                    || expectedLine.Timestamp != retainedLine.Timestamp
+                    || !LedgerRetainedValueComparison.TimestampsMatch(retainedLine.Timestamp, expectedLine.Timestamp)
                     || !LedgerSecurityKeyMigration.IsRetainedEquivalent(expectedLine.Account, retainedLine.Account)
-                    || expectedLine.Debit != retainedLine.Debit
-                    || expectedLine.Credit != retainedLine.Credit
+                    || !LedgerRetainedValueComparison.AmountsMatch(retainedLine.Debit, expectedLine.Debit)
+                    || !LedgerRetainedValueComparison.AmountsMatch(retainedLine.Credit, expectedLine.Credit)
                     || !string.Equals(expectedLine.Description, retainedLine.Description, StringComparison.Ordinal)
-                    || expectedLine.Dimensions != retainedLine.Dimensions)
+                    || !DimensionsMatch(expectedLine.Dimensions, retainedLine.Dimensions))
                 {
                     matches = false;
                     break;
@@ -1552,6 +1581,14 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
                 $"Retained '{activityType}' journal for fill '{fillId:D}' does not match the canonical economic fingerprint and ordered lines.");
         }
     }
+
+    // The record's own equality compares its external dimensions by reference, so a set read back from
+    // a database never equals the one that was posted.
+    private static bool DimensionsMatch(LedgerLineDimensionSet? expected, LedgerLineDimensionSet? retained)
+        => expected is null || retained is null
+            ? expected is null && retained is null
+            : expected with { ExternalGlDimensions = retained.ExternalGlDimensions } == retained
+                && TagsMatch(expected.ExternalGlDimensions, retained.ExternalGlDimensions);
 
     private static bool MetadataMatches(JournalEntryMetadata expected, JournalEntryMetadata retained)
     {
@@ -1578,9 +1615,17 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             && string.Equals(expected.InvestorId, retained.InvestorId, StringComparison.Ordinal)
             && string.Equals(expected.PaymentIntentId, retained.PaymentIntentId, StringComparison.Ordinal)
             && string.Equals(expected.SettlementReference, retained.SettlementReference, StringComparison.Ordinal)
-            && TagsMatch(expected.Tags, retained.Tags)
+            && TagsMatch(expected.Tags, WithoutStoreReceipt(retained.Tags))
             && expected.EvidenceReferences.SequenceEqual(retained.EvidenceReferences);
     }
+
+    /// <summary>
+    /// Drops the control decision the governed store stamps on every journal it appends. A fill cannot
+    /// predict it, and the store refuses any journal that arrives with one.
+    /// </summary>
+    private static IReadOnlyDictionary<string, string>? WithoutStoreReceipt(IReadOnlyDictionary<string, string>? tags)
+        => tags?.Where(static pair => !string.Equals(pair.Key, "controls.eligibility", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.OrdinalIgnoreCase);
 
     private static bool TagsMatch(
         IReadOnlyDictionary<string, string>? expected,

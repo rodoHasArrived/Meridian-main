@@ -259,7 +259,7 @@ export interface AccountingConfigurationServices {
   upsertTenantAdministrationProfile: (request: AccountingTenantAdministrationProfileUpsertRequest) => Promise<AccountingTenantAdministrationProfile>;
   createLedgerBook: (request: CreateLedgerBookRequest) => Promise<LedgerBook>;
   previewTemplate: (request: PreviewJournalTemplateRequest) => Promise<AccountingJournalTemplatePreview>;
-  upsertChartNode: (request: UpsertChartOfAccountsNodeRequest) => Promise<AccountingConfigurationWorkspace>;
+  upsertChartNode: (request: UpsertChartOfAccountsNodeRequest, options?: { signal: AbortSignal }) => Promise<AccountingConfigurationWorkspace>;
   upsertRule: (request: UpsertPostingRuleRequest) => Promise<AccountingConfigurationWorkspace>;
   dryRunRule: (request: RuleDryRunRequest) => Promise<RuleDryRunResult>;
   buildJournalCandidate: (request: PostingRuleJournalCandidateRequest) => Promise<PostingRuleJournalCandidateResult>;
@@ -706,6 +706,7 @@ export interface AccountingLedgerBookAdminRowViewModel {
 }
 
 export interface AccountingChartAccountEditorViewModel {
+  draftScopeKey: string;
   nodeIdValue: string;
   pathValue: string;
   accountNameValue: string;

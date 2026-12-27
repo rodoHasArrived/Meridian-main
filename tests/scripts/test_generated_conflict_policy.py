@@ -67,7 +67,7 @@ class GeneratedConflictPolicyTests(unittest.TestCase):
         recovery = self.policy["conflict_recovery"]
         records = list(recovery["files"].items()) + list(recovery["trees"].items())
         for path, record in records:
-            if record["strategy"] in {"regenerate", "protected-suffix"}:
+            if record["strategy"] in {"regenerate", "protected-suffix", "generated-blocks"}:
                 with self.subTest(output=path):
                     self.assertTrue(record["required"])
                     self.assertIn(record["generator"], required)
@@ -130,6 +130,18 @@ class GeneratedConflictPolicyTests(unittest.TestCase):
         path = "docs/source/generated/source-hashes/SRC-APP.json"
         self.assertEqual("reviewed-hashes", resolver.conflict_strategy(path, self.policy))
         self.assertIsNotNone(runner.protected_content(path, b"reviewed", self.policy))
+
+    def test_generated_blocks_need_declared_markers_and_a_required_producer(self):
+        reference = "docs/reference/api-reference.md"
+        self.assertEqual("generated-blocks", resolver.conflict_strategy(reference, self.policy))
+        policy = copy.deepcopy(self.policy)
+        del policy["hybrid_files"][reference]
+        with self.assertRaisesRegex(ValueError, "No generated blocks declared"):
+            self.validate_fixture(policy)
+        policy = copy.deepcopy(self.policy)
+        policy["conflict_recovery"]["files"][reference]["required"] = False
+        with self.assertRaisesRegex(ValueError, "generator"):
+            self.validate_fixture(policy)
 
     def test_missing_strategy_catalog_fails_closed(self):
         policy = copy.deepcopy(self.policy)

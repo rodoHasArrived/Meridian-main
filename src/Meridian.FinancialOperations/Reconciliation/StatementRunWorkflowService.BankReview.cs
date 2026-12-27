@@ -27,7 +27,7 @@ public sealed partial class StatementRunWorkflowService
             || canonical is null || canonical.Import != import)
             throw new InvalidDataException("The bank comparison has no verified completed statement run.");
         VerifyStageArtifact(checkpoint.ImportArtifact, HashImportArtifact(canonical), canonical.Rows.Count, "import");
-        await LoadVerifiedMatchArtifactAsync(checkpoint, ct, artifact).ConfigureAwait(false);
+        await LoadVerifiedMatchArtifactAsync(checkpoint, canonical.Import, ct, artifact).ConfigureAwait(false);
         return await ReadBankReviewAsync(artifact, canonical.Import, ct).ConfigureAwait(false);
     }
 

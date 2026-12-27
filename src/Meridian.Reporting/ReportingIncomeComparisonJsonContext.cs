@@ -13,6 +13,12 @@ namespace Meridian.Reporting;
     PropertyNameCaseInsensitive = true,
     NumberHandling = JsonNumberHandling.AllowReadingFromString)]
 [JsonSerializable(typeof(RetainedReportingIncomeComparison))]
+[JsonSerializable(typeof(RetainedFinancialMovementComparison))]
+[JsonSerializable(typeof(RetainedFinancialCorrection))]
+[JsonSerializable(typeof(FinancialMovementComparisonDto))]
+[JsonSerializable(typeof(FinancialMovementRequestDto))]
+[JsonSerializable(typeof(FinancialMovementSupportDto))]
+[JsonSerializable(typeof(IReadOnlyList<FinancialMovementMeasureDto>), TypeInfoPropertyName = "MovementMeasures")]
 [JsonSerializable(typeof(ReportingOutputManifest))]
 [JsonSerializable(typeof(ReportingIncomeComparisonDto))]
 [JsonSerializable(typeof(ReportingIncomeContributionSupportDto))]

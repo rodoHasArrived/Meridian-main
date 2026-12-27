@@ -174,7 +174,11 @@ public static class ProviderConnectionCapabilitySupport
                 ProviderCapabilityKind.ReconciliationFeed or
                 ProviderCapabilityKind.SettlementStatus or
                 ProviderCapabilityKind.MarginAndFinancing or
-                ProviderCapabilityKind.SecuritiesBorrow,
+                ProviderCapabilityKind.SecuritiesBorrow or
+                ProviderCapabilityKind.FinancingTerms or
+                ProviderCapabilityKind.BorrowAvailability or
+                ProviderCapabilityKind.MarginRequirements or
+                ProviderCapabilityKind.CollateralHoldings,
 
             ProviderConnectionType.Bank => capability is
                 ProviderCapabilityKind.CashTransactions or

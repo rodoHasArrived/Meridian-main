@@ -9,8 +9,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 GENERATOR_PATH = REPO_ROOT / "build" / "scripts" / "generate-ui-api-routes-ts.py"
 
 
-def _load_generator():
-    spec = importlib.util.spec_from_file_location("generate_ui_api_routes_ts", GENERATOR_PATH)
+def _load_generator(path: Path = GENERATOR_PATH):
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
@@ -41,6 +41,21 @@ class UiApiRoutesTypeScriptGenerationTests(unittest.TestCase):
                     self.assertEqual(0, generator.main())
                     output_file.write_text("stale mirror\n", encoding="utf-8")
                     self.assertEqual(1, generator.main())
+
+    def test_current_output_is_not_rewritten_under_a_concurrent_reader(self) -> None:
+        # CI runs the dashboard build, lint and typecheck together, and each generates these first.
+        for name in ("ui-api-routes", "workspace-catalog", "panel-workspace-catalog"):
+            with self.subTest(generator=name), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+                generator = _load_generator(REPO_ROOT / f"build/scripts/generate-{name}-ts.py")
+                output_file = Path(temporary) / "output.ts"
+                with patch.object(generator, "OUTPUT_FILE", output_file), patch("sys.argv", [name]):
+                    self.assertEqual(0, generator.main())
+                    expected = output_file.read_text(encoding="utf-8")
+                    with patch.object(Path, "write_text", side_effect=AssertionError("rewrote a current file")):
+                        self.assertEqual(0, generator.main())
+                    output_file.write_text("stale\n", encoding="utf-8")
+                    self.assertEqual(0, generator.main())
+                self.assertEqual(expected, output_file.read_text(encoding="utf-8"))
 
     def test_generator_includes_recent_workstation_contracts(self) -> None:
         generator = _load_generator()

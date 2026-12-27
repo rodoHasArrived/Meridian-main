@@ -45,7 +45,8 @@ public sealed class AutomatedJournalEventProducerTests
             EndingNavBeforeFees: 1_100_000m,
             HighWaterMark: 1_050_000m,
             ManagementFeeRate: 0.02m,
-            PerformanceFeeRate: 0.20m));
+            PerformanceFeeRate: 0.20m,
+            Currency: "USD"));
 
         production.Skipped.Should().BeEmpty();
         production.Events.Should().HaveCount(2);
@@ -84,7 +85,8 @@ public sealed class AutomatedJournalEventProducerTests
             EndingNavBeforeFees: 1_020_000m,
             HighWaterMark: 1_200_000m,
             ManagementFeeRate: 0.02m,
-            PerformanceFeeRate: 0.20m));
+            PerformanceFeeRate: 0.20m,
+            Currency: "USD"));
 
         production.Events.Should().ContainSingle()
             .Which.Kind.Should().Be(AutomatedJournalEventKind.ManagementFeeAccrued);
@@ -101,9 +103,33 @@ public sealed class AutomatedJournalEventProducerTests
             EndingNavBeforeFees: 1_100_000m,
             HighWaterMark: 0m,
             ManagementFeeRate: 0m,
-            PerformanceFeeRate: 0m));
+            PerformanceFeeRate: 0m,
+            Currency: "USD"));
 
         production.Events.Should().BeEmpty("zero-rate schedules accrue nothing, which is correct, not a gap");
+    }
+
+    [Theory]
+    [InlineData("USD", 20_000.01, 5_999.96)]
+    [InlineData("JPY", 20_000, 6_000)]
+    [InlineData("KWD", 20_000.007, 5_999.957)]
+    public void FeeProducer_RoundsBothFeesToTheFundCurrencysOwnUnit(string currency, decimal managementFee, decimal performanceFee)
+    {
+        var production = new FeeScheduleAccrualEventProducer().Produce(new FeeScheduleAccrualRequest(
+            "fund-alpha", "2026-Q2", AsOf,
+            BeginningNav: 1_000_000.35m,
+            EndingNavBeforeFees: 1_099_999.79m,
+            HighWaterMark: 1_050_000m,
+            ManagementFeeRate: 0.02m,
+            PerformanceFeeRate: 0.20m,
+            Currency: currency));
+
+        production.Events.Select(static journalEvent => (journalEvent.Kind, journalEvent.Amount)).Should().Equal(
+            (AutomatedJournalEventKind.ManagementFeeAccrued, managementFee),
+            (AutomatedJournalEventKind.PerformanceFeeAccrued, performanceFee));
+        production.Events.Select(static journalEvent => journalEvent.IdempotencyKey).Should().Equal(
+            ["mgmt-fee|fund-alpha|2026-Q2", "perf-fee|fund-alpha|2026-Q2"],
+            "a rerun of the period must still find the fees it already drafted");
     }
 
     // -------------------------------------------------------------------------
@@ -862,6 +888,22 @@ public sealed class AutomatedJournalEventProducerTests
     }
 
     [Fact]
+    public async Task PeriodClose_HoldsTheSameDraftWriterLeaseThroughTheLockAndReleasesIt()
+    {
+        var fixture = CreateIntakeFixture();
+        var workbench = (ManualJournalEntryWorkbenchService)fixture.Workbench;
+        var writes = ManualJournalEntryWorkbenchService.DefaultMutationRecoveryFor(fixture.DraftStore);
+        var book = LedgerBookServiceWithClosedPeriod();
+        var period = (await book.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: BookId))).Single();
+        var lease = await workbench.FreezeForPeriodCloseAsync(period, "fund-alpha", null, null, CancellationToken.None);
+        var writer = writes.OpenSessionAsync();
+        writer.IsCompleted.Should().BeFalse();
+        await lease.DisposeAsync();
+        await using var resumed = await writer.WaitAsync(TimeSpan.FromSeconds(5));
+        (await resumed.ListPendingAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ClosePostingBridge_FinalizeHardClose_UsesCanonicalPeriodFenceThenRechecksPostingGate()
     {
         var fixture = CreateIntakeFixture();
@@ -1167,6 +1209,18 @@ public sealed class AutomatedJournalEventProducerTests
             Role: "Fund Controller",
             CorrelationId: "hard-close-2026-06");
 
+        // The closing entry has posted and the temporary accounts are zero. A single-sided
+        // cash balance must still stop the lock and release the uncommitted queue freeze.
+        var unbalanced = () => bridge.FinalizeHardCloseAsync(context, command);
+        await unbalanced.Should().ThrowAsync<InvalidOperationException>().WithMessage("*trial balance*");
+        await bookService.DidNotReceive().ClosePeriodAsync(
+            Arg.Any<Guid>(), Arg.Any<CloseLedgerPeriodRequest>(), Arg.Any<CancellationToken>());
+        await closeScopeLease.Received(1).AbandonBeforeLedgerCommitAsync(Arg.Any<CancellationToken>());
+        currentSummary = currentSummary with
+        {
+            TrialBalance = [zeroBalance, TrialBalanceLine("Capital", "Equity", 0m, 500m, 500m)],
+            TotalCredits = 500m
+        };
         var closed = await bridge.FinalizeHardCloseAsync(context, command);
         var retry = await bridge.FinalizeHardCloseAsync(context, command);
 

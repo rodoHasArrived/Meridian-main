@@ -81,6 +81,19 @@ class ContractReviewMatrixCliTests(unittest.TestCase):
             migration = commit("Document the migration in the canonical matrix")
             run_checks(migration, canonical, True)
 
+            # A note file of its own replaces the shared list entry; the directory's README does not count.
+            git("checkout", "-q", removal)
+            notes = "docs/reference/contract-migration-notes/"
+            write(f"{notes}README.md", "# Notes\n\n- 2026-12-10: Example of the format.\n")
+            run_checks(commit("Only explain the format"), notes, False)
+            write(f"{notes}2026-12-10-retired-route.md", "# Retired route\n\n- 2026-12-10: Use the replacement.\n")
+            separate = commit("Document the migration in its own file")
+            run_checks(separate, canonical, True)
+            git("checkout", "-q", "--detach", base)
+            write(route, "")
+            write(f"{notes}2026-12-10-retired-route.md", "# Retired route\n\n- 2026-12-10: Use the replacement.\n")
+            run_checks(commit("Note file with a custom matrix"), custom, False, "--matrix-doc", custom)
+
 
 class ContractReviewPacketTests(unittest.TestCase):
     def test_build_review_packet_marks_no_tracked_changes_ready(self) -> None:

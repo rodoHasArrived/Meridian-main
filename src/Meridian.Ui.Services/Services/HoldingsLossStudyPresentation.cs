@@ -264,7 +264,7 @@ public static partial class HoldingsLossStudyPresentation
                 + string.Join(", ", comparison.Sources.Zip(comparison.WidestReturns, static (row, move) => $"{row.Source} {Percent(move)}")) + ".");
     }
 
-    private static string DeclaredBasis(string? basis) => basis switch
+    internal static string DeclaredBasis(string? basis) => basis switch
     {
         null => "",
         "Unknown" => "adjustment not declared",
@@ -278,7 +278,7 @@ public static partial class HoldingsLossStudyPresentation
     private static string Percent(double fraction, string format = "0.##") =>
         (fraction * 100).ToString(format, CultureInfo.InvariantCulture) + "%";
 
-    private static string Date(DateOnly? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
+    internal static string Date(DateOnly? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
 
     private static string Amount(double value, string? currency) =>
         value.ToString("#,0.00", CultureInfo.InvariantCulture) + (string.IsNullOrWhiteSpace(currency) ? "" : $" {currency.Trim()}");
@@ -289,7 +289,7 @@ public static partial class HoldingsLossStudyPresentation
     private static string Loss(double value, string? currency) =>
         value < 0 ? $"Gain of {Amount(-value, currency)}" : Amount(value, currency);
 
-    private static string? ReadReason(string? body)
+    internal static string? ReadReason(string? body)
     {
         if (string.IsNullOrWhiteSpace(body))
         {

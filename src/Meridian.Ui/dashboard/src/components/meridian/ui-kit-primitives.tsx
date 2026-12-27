@@ -822,6 +822,8 @@ export function sortRowsByValue<T>(
   direction: "asc" | "desc"
 ): T[] {
   const factor = direction === "asc" ? 1 : -1;
+  // Reuse locale setup across comparisons without paying for it on numeric columns.
+  let collator: Intl.Collator | undefined;
   return rows
     .map((row, index) => ({ row, index, value: sortValue(row) }))
     .sort((left, right) => {
@@ -832,7 +834,8 @@ export function sortRowsByValue<T>(
       }
       const compared = typeof left.value === "number" && typeof right.value === "number"
         ? left.value - right.value
-        : String(left.value).localeCompare(String(right.value), "en-US", { numeric: true, sensitivity: "base" });
+        : (collator ??= new Intl.Collator("en-US", { numeric: true, sensitivity: "base" }))
+          .compare(String(left.value), String(right.value));
       return compared === 0 ? left.index - right.index : compared * factor;
     })
     .map((entry) => entry.row);

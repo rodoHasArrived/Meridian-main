@@ -14,5 +14,10 @@ public interface IReclaimableStorageSink : IStorageSink
     /// Nothing is written meanwhile. When a call fails, that event and the rest stay buffered and
     /// the failure is thrown.
     /// </summary>
-    Task ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default);
+    /// <returns>
+    /// <see langword="true"/> when every accepted event that was not handed back is durably stored.
+    /// <see langword="false"/> when some reached a file but the disk has not confirmed them, so the
+    /// caller must keep its own record of them.
+    /// </returns>
+    Task<bool> ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default);
 }

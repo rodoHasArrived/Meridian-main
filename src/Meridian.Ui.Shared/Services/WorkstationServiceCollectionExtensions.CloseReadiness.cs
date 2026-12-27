@@ -20,9 +20,11 @@ public static partial class WorkstationServiceCollectionExtensions
     {
         services.TryAddSingleton(sp => StatementReconciliationIntakeAuthority.CoverageSourceAuthorization(
             sp.GetRequiredService<IStatementReconciliationIntakeAuthority>()));
+        services.TryAddSingleton<OperationsCloseSubjectReader>();
         services.TryAddSingleton<StatementCoverageService>();
         services.TryAddSingleton<ISourceCoverageReader>(sp => sp.GetRequiredService<StatementCoverageService>());
         services.TryAddSingleton<ICloseReadinessSubjectSource, CloseReadinessSubjectSource>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFinancialCloseContributor, LedgerPeriodCloseControl>());
         services.TryAddSingleton<IOperationsReportPackAuthority, OperationsReportPackAuthority>();
         services.TryAddSingleton<IClosePublicationReadinessGuard>(sp => new ClosePublicationReadinessGuard(
             () => sp.GetService<IFinancialOperationsCommandCenterReadService>(),
@@ -40,6 +42,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IIntercompanyCloseAdvisorySource>(),
                 () => sp.GetService<IBookOfRecordGuard>(),
                 sp.GetService<IIntercompanyConfirmationCloseGate>(),
-                sp.GetService<ISourceCoverageReader>()));
+                sp.GetService<ISourceCoverageReader>(),
+                financialChecks: sp.GetServices<IFinancialCloseContributor>()));
     }
 }
