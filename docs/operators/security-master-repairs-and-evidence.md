@@ -171,6 +171,12 @@ claims with the issuer data steward. Check the existing issuer link before retry
 ticker is reused, compare each dated window separately. The close of a current assignment must
 leave earlier uses unchanged. No historical ownership is rewritten by the rollout.
 
+Under **Full instrument terms**, expand **Terms provenance & schema**. Check the
+security, version, currency and effective dates. A structured-credit pool may have
+the economic class FixedIncome. Its instrument type and family still have to agree.
+If the source remains withheld after a refresh, confirm the retained definition
+before attributing the terms to a provider.
+
 A valid-time structured projection can report `TermsCoverage`. A positive
 `RowsBeforeFirstValidFrom` counts rows whose selection date predates the earliest retained
 period. The calculation used the earliest available terms for those rows. Obtain prior evidence
@@ -235,6 +241,12 @@ A host without a Treasury database keeps these checkpoints only until restart.
    window, inspects the retained impact evidence and records a rationale. After
    approval, check the approved evidence again and publish. Verify the resulting
    security version and resolution of any duplicate in the original provider scope.
+
+Use the browser inbox to review and approve these changes. The existing Windows
+passport editor keeps the accounting workflow ID after submission. An approval
+sent with that ID will be refused. If the maker submitted from the Windows client,
+open the same revision in the browser, verify the security and review workflow
+IDs, and continue with the assigned reviewer. Leave the close unchanged.
 
 If submission is interrupted, reopen the draft and retry with the same close, maker
 and reviewer. A saved submission prevents discarding the draft. If the review shows
