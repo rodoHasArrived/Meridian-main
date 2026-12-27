@@ -642,7 +642,7 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         await RefreshOnScheduleAsync(host, account, "tenant-b", log);
 
         _broker.Requests.Should().BeEmpty();
-        log.Entries.Should().ContainSingle().Which.Message.Should().Contain("Failed").And.NotContain("PA-1");
+        log.Entries.Should().ContainSingle().Which.Message.Should().Contain("Failed").And.NotContain("PA-1").And.NotContain(account.ToString());
     }
 
     [Fact]
