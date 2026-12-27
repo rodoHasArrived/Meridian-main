@@ -4,6 +4,7 @@ using System.Text.Json;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Events;
+using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
@@ -77,7 +78,7 @@ public sealed class ThreeWayAdjustmentDraftService(
             throw new InvalidOperationException("Correction mappings do not belong to the exact active account/book configuration.");
         var cash = Resolve(options.CashAccountPath, "Asset");
         var expense = Resolve(options.FeeExpenseAccountPath, "Expense");
-        if (!cash.AccountName.StartsWith("Cash", StringComparison.OrdinalIgnoreCase))
+        if (!LedgerCashAccounts.HasCashName(cash.AccountName))
             throw new InvalidOperationException("The configured cash account is not recognized by the ledger cash convention.");
         var links = new[] { "urn:sha256:" + request.EvidenceHash, fee.EvidenceReference,
             "evidence://three-way/runs/" + Uri.EscapeDataString(retained.Result.RunId) }.Distinct(StringComparer.Ordinal).ToArray();
