@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { describeApiError, isApiError } from "@/lib/api-errors";
@@ -125,26 +126,27 @@ export function SecurityImportPanel() {
         </div>}
         {staged && drafts !== newRows.length && <p role="alert">Some new rows have no confirmed draft. Check the row results.</p>}
         {results.length > 0 && <div role="group" aria-label="Show import rows" className="flex flex-wrap gap-2">
-          {(["all", "new", "review"] as const).map(mode => <Button key={mode} size="sm" variant="outline" type="button"
+          {(["all", "new", "review"] as const).map(mode => <Button key={mode} size="sm" variant={filter === mode ? "default" : "outline"} type="button"
             aria-pressed={filter === mode} onClick={() => { setPage(0); setFilter(mode); }}>
             {{ all: "All rows", new: "New securities", review: "Needs review" }[mode]}</Button>)}
         </div>}
         {!visible.length ? <p>No rows in this view.</p> :
-          <div className="max-h-96 overflow-auto rounded-md border" tabIndex={0} role="region" aria-label="Import results">
-            <table className="w-full text-left text-xs">
-              <caption className="sr-only">Review results for {file?.name}</caption>
-              <thead className="sticky top-0 bg-background"><tr>
-                {[plan.sourceRowKind === "csvLine" ? "CSV line" : "JSON item", "Identifier", "Outcome", "Details", "Draft revision"].map(label =>
-                  <th key={label} scope="col" className="whitespace-nowrap p-2">{label}</th>)}
-              </tr></thead>
-              <tbody>{visible.slice(page * pageSize, (page + 1) * pageSize).map(row =>
-                <tr key={row.number} className="border-t align-top">
-                  <th scope="row" className="p-2 font-mono">{row.number}</th>
-                  <td className="break-all p-2 font-mono">{row.identifier || "Unavailable"}</td>
-                  <td className="p-2">{row.outcome}</td><td className="break-words p-2">{row.details || "—"}</td>
-                  <td className="break-all p-2 font-mono">{row.draft || "—"}</td>
-                </tr>)}</tbody>
-            </table>
+          <div className="security-master-review-rows">
+            <DenseDataTable
+              ariaLabel="Import results"
+              caption={`Review results for ${file?.name}`}
+              rows={visible.slice(page * pageSize, (page + 1) * pageSize)}
+              emptyText="No rows in this view."
+              getRowId={row => String(row.number)}
+              columns={[
+                { id: "line", label: plan.sourceRowKind === "csvLine" ? "CSV line" : "JSON item",
+                  rowHeader: true, className: "font-mono", render: row => row.number },
+                { id: "identifier", label: "Identifier", className: "break-all font-mono", render: row => row.identifier || "Unavailable" },
+                { id: "outcome", label: "Outcome", render: row => row.outcome },
+                { id: "details", label: "Details", className: "break-words", render: row => row.details || "—" },
+                { id: "draft", label: "Draft revision", className: "break-all font-mono", render: row => row.draft || "—" }
+              ]}
+            />
           </div>}
         {pageCount > 1 && <div className="flex items-center gap-3">
           <Button type="button" variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous rows</Button>

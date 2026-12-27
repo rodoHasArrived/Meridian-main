@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -112,21 +113,25 @@ function FactorHistory({ securityId }: { securityId: string }) {
     </div>}
     {readError ? <p role="alert">{readError}</p> : !rows ? <p role="status">Loading factor history…</p>
       : !rows.length ? <p>No reported factors for this security.</p>
-      : <div className="max-h-60 overflow-auto rounded-md border" tabIndex={0} role="region" aria-label="Factor history">
-        <table className="w-full text-left text-xs">
-          <caption className="sr-only">Pool factor observations, latest recorded first</caption>
-          <thead className="sticky top-0 bg-background"><tr>
-            {["Effective", "Factor", "Source", "Evidence", "Recorded at", "Recorded by"].map(label =>
-              <th key={label} scope="col" className="whitespace-nowrap p-2">{label}</th>)}
-          </tr></thead>
-          <tbody>{rows.map(row => <tr key={row.observationId} className="border-t align-top">
-            <td className="whitespace-nowrap p-2">{row.effectiveDate}</td>
-            <td className="p-2 font-mono tabular-nums">{display(row.factor)}</td>
-            <td className="break-all p-2">{row.source}</td><td className="break-all p-2">{row.evidenceRef || "Not supplied"}</td>
-            <td className="p-2"><time dateTime={row.recordedAt}>{row.recordedAt}</time><p className="break-all font-mono">{row.observationId}</p></td>
-            <td className="break-all p-2">{row.recordedBy}</td>
-          </tr>)}</tbody>
-        </table>
+      : <div className="security-master-review-rows">
+        <DenseDataTable
+          ariaLabel="Factor history"
+          caption="Pool factor observations, latest recorded first"
+          rows={rows}
+          getRowId={row => row.observationId}
+          emptyText="No reported factors for this security."
+          columns={[
+            { id: "effective", label: "Effective", rowHeader: true, render: row => row.effectiveDate },
+            { id: "factor", label: "Factor", numeric: true, align: "right", render: row => display(row.factor) },
+            { id: "source", label: "Source", className: "break-all", render: row => row.source },
+            { id: "evidence", label: "Evidence", className: "break-all", render: row => row.evidenceRef || "Not supplied" },
+            { id: "recorded", label: "Recorded at", render: row => <>
+              <time dateTime={row.recordedAt}>{row.recordedAt}</time>
+              <p className="break-all font-mono">{row.observationId}</p>
+            </> },
+            { id: "actor", label: "Recorded by", className: "break-all", render: row => row.recordedBy }
+          ]}
+        />
       </div>}
     <Button type="button" variant="outline" size="sm" disabled={busy || (!rows && !readError)}
       onClick={() => { setDraft(undefined); setRows(null); setReload(n => n + 1); }}>Reload history</Button>

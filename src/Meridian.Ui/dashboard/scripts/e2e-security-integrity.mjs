@@ -1,5 +1,9 @@
 // Real workstation routes, deterministic HTTP responses. MERIDIAN_CHROMIUM_PATH=/usr/bin/chromium node scripts/e2e-security-integrity.mjs
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import console from "node:console";
+import process from "node:process";
+import { URL } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { chromiumLaunchOptions } from "./design-system-smoke-helpers.mjs";
@@ -57,7 +61,7 @@ try {
     let review;
     page.on("pageerror", error => errors.push(error.message));
     const snapshot = async name => {
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "horizontal overflow");
+      assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1), "horizontal overflow");
       if (process.env.MERIDIAN_EVIDENCE_DIR) await page.screenshot({ path: process.env.MERIDIAN_EVIDENCE_DIR + "/" + name + "-" + viewport.width + ".png" });
     };
     await page.route("**/api/**", async handler => {
@@ -122,6 +126,8 @@ try {
       await button("Preview file").press("Enter");
       await button("Needs review").click();
       await page.getByText("Missing identifier", { exact: true }).waitFor();
+      assert.equal(await button("Needs review").getAttribute("aria-pressed"), "true");
+      assert.equal(await page.getByRole("table", { name: "Import results" }).getByRole("rowheader").count(), 1);
       await snapshot("import-preview");
       await button("Stage drafts for new securities").press("Enter");
       await page.getByText(/500 drafts staged/).waitFor();
@@ -138,6 +144,14 @@ try {
       assert.equal(writes.find(write => write.path === batches).body.eligibleRows.length, 500);
       const reviewUrl = await page.getByRole("link", { name: "Link for the independent reviewer" }).getAttribute("href");
       await page.goto(origin + reviewUrl, { waitUntil: "domcontentloaded" });
+      const retained = page.getByRole("table", { name: "Retained import revisions" });
+      const firstProposal = retained.locator("summary").first();
+      await firstProposal.press("Enter");
+      await retained.locator("pre").first().waitFor({ state: "visible" });
+      assert.match(await retained.locator("pre").first().innerText(), /ROW-0/);
+      await firstProposal.press("Enter");
+      const reviewArea = page.getByRole("region", { name: "Retained import revisions scroll area" });
+      assert.ok((await reviewArea.boundingBox()).height <= viewport.height / 2);
       await page.getByLabel("Review reason", { exact: true }).fill("Independently reviewed");
       await button("Approve 500 submitted").scrollIntoViewIfNeeded();
       await snapshot("import-batch");

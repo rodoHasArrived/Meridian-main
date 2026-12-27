@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -181,29 +182,28 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
         <p role="alert">{errors} rows could not advance.</p>
         <Button type="button" size="sm" variant="outline" onClick={() => setOnlyErrors(!onlyErrors)}>{onlyErrors ? "Show all revisions" : "Show errors"}</Button>
       </div>}
-      <div className="max-h-80 overflow-auto rounded-md border" role="region" tabIndex={0} aria-label="Retained import revisions">
-        <table className="w-full text-left text-xs">
-          <caption className="sr-only">Retained proposals and independent approval states</caption>
-          <thead className="sticky top-0 bg-background"><tr>
-            {["Row", "Identifier and terms", "Class", "Currency", "Decision", "Last actor"].map(h => <th scope="col" key={h} className="p-2">{h}</th>)}
-          </tr></thead>
-          <tbody>{rows.map(row => {
-            const security = row.security;
-            return <tr className="border-t align-top" key={row.revisionId}>
-              <th scope="row" className="p-2">{row.sourceRowNumber}</th>
-              <td className="p-2"><details>
-                <summary className="cursor-pointer">{security.identifiers.map(id => id.value).join(", ")} · {security.commonTerms.displayName}</summary>
-                {row.advisories?.map(issue => <p key={issue}>{issue}</p>)}
-                <p className="break-all">Revision {row.revisionId} · Workflow {row.workflowId}</p>
+      <div className="security-master-review-rows">
+        <DenseDataTable
+          ariaLabel="Retained import revisions"
+          caption="Retained proposals and independent approval states"
+          rows={rows}
+          emptyText={onlyErrors ? "No errors in this batch." : "No retained revisions."}
+          getRowId={row => row.revisionId}
+          columns={[
+            { id: "row", label: "Row", rowHeader: true, render: row => row.sourceRowNumber },
+            { id: "terms", label: "Identifier and terms", render: ({ security, advisories, revisionId, workflowId }) =>
+              <details>
+                <summary className="cursor-pointer break-words">{security.identifiers.map(id => id.value).join(", ")} · {security.commonTerms.displayName}</summary>
+                {advisories?.map(issue => <p key={issue}>{issue}</p>)}
+                <p className="break-all">Revision {revisionId} · Workflow {workflowId}</p>
                 <pre className="max-w-xl whitespace-pre-wrap break-words">{JSON.stringify(security, null, 2)}</pre>
-              </details></td>
-              <td className="p-2">{security.assetClass}</td>
-              <td className="p-2">{security.commonTerms.currency || "Unavailable"}</td>
-              <td className="p-2">{row.state}{row.error && <p>{row.error}</p>}</td>
-              <td className="p-2">{row.actor}</td>
-            </tr>;
-          })}</tbody>
-        </table>
+              </details> },
+            { id: "class", label: "Class", render: row => row.security.assetClass },
+            { id: "currency", label: "Currency", render: row => row.security.commonTerms.currency || "Unavailable" },
+            { id: "state", label: "Decision", render: row => <>{row.state}{row.error && <p>{row.error}</p>}</> },
+            { id: "actor", label: "Last actor", className: "break-all", render: row => row.actor }
+          ]}
+        />
       </div>
       {counts("Draft") + counts("Submitted") + counts("Approved") > 0 && <>
         <p>Each action applies to every row in the stated status, including rows outside the current view.</p>
