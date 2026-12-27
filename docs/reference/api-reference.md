@@ -2504,7 +2504,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.InvestmentReview.
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
 | --- | --- | --- | --- | --- |
-| `/investment-review` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/investment-review` | GET | `async (HttpContext context, string entity, string account, string instrumentRevision, string population, string currency, string family, DateOnly asOf, DateTimeOffset cutoff, CancellationToken ct) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.UnprocessableEntity` | `WithName("GetInvestmentReview")` |
+| `/investment-review` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/investment-review` | GET | `async (HttpContext context, string entity, string account, string instrumentRevision, string population, string currency, string family, DateOnly asOf, DateTimeOffset cutoff, CancellationToken ct) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.Conflict`; `Results.UnprocessableEntity` | `WithName("GetInvestmentReview")` |
 
 ### WorkstationEndpoints.OperatorTriage
 
