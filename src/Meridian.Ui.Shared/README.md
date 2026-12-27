@@ -24,6 +24,11 @@ groups retain their independent `/api/security-master` prefix and tenant filter.
 service parameters. For optional dependencies, check permissions and scope before returning
 the feature’s documented 501 or 503 response. A missing case or security remains a 404.
 
+The instrument terms view verifies the security, version, currency and effective dates
+before showing source evidence. When the economic class is broader than the instrument,
+the recorded type and the taxonomy must agree. A bond and a pool can both be fixed income.
+A shared class alone cannot establish that their source evidence belongs together.
+
 The Security Master review routes validate fund scope and revision evidence before a file
 batch or an individual draft can advance. Apply the tenant and company check before limiting
 the review queue. Individual submission returns the new review workflow ID and its version.
