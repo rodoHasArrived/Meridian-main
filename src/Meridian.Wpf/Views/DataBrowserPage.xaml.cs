@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Meridian.Wpf.ViewModels;
@@ -7,12 +9,13 @@ using WpfServices = Meridian.Wpf.Services;
 namespace Meridian.Wpf.Views;
 
 /// <summary>
-/// Hosts paged market-record browsing and filtering.
+/// Hosts the list of stored market-data files.
 /// </summary>
 public partial class DataBrowserPage : Page
 {
     private const string PageTag = "DataBrowser";
     private readonly DataBrowserViewModel _viewModel = new();
+    private CancellationTokenSource? _pageLifetime;
 
     public DataBrowserPage()
     {
@@ -23,72 +26,37 @@ public partial class DataBrowserPage : Page
 
     private void OnPageUnloaded(object sender, RoutedEventArgs e)
     {
-        SavePageFilterState();
+        _pageLifetime?.Cancel();
+        _viewModel.SaveFilters((key, value) =>
+            WpfServices.WorkspaceService.Instance.UpdatePageFilterState(PageTag, key, value));
     }
 
-    private void SavePageFilterState()
+    private async void OnPageLoaded(object sender, RoutedEventArgs e)
+        => await WpfServices.AsyncHandlerGuard.RunAsync(LoadPageAsync, nameof(OnPageLoaded)).ConfigureAwait(true);
+
+    private async void Refresh_Click(object sender, RoutedEventArgs e)
+        => await WpfServices.AsyncHandlerGuard.RunAsync(LoadFilesAsync, nameof(Refresh_Click)).ConfigureAwait(true);
+
+    private async Task LoadPageAsync()
     {
-        var ws = WpfServices.WorkspaceService.Instance;
-        ws.UpdatePageFilterState(PageTag, "SymbolFilter", _viewModel.SymbolFilter);
-        ws.UpdatePageFilterState(PageTag, "SelectedDataType", _viewModel.SelectedDataType);
-        ws.UpdatePageFilterState(PageTag, "SelectedVenue", _viewModel.SelectedVenue);
-        ws.UpdatePageFilterState(PageTag, "SortField", _viewModel.SortField);
-        ws.UpdatePageFilterState(PageTag, "PageSize", _viewModel.PageSize.ToString());
-        ws.UpdatePageFilterState(PageTag, "SelectedTimePeriodKey", _viewModel.SelectedTimePeriodKey);
-        ws.UpdatePageFilterState(PageTag, "FromDate", _viewModel.FromDate?.ToString("yyyy-MM-dd"));
-        ws.UpdatePageFilterState(PageTag, "ToDate", _viewModel.ToDate?.ToString("yyyy-MM-dd"));
+        _pageLifetime?.Dispose();
+        _pageLifetime = new CancellationTokenSource();
+        // Before the read, so a slow host cannot overwrite what the operator changes meanwhile.
+        _viewModel.RestoreFilters(key => WpfServices.WorkspaceService.Instance.GetPageFilterState(PageTag, key));
+        await LoadFilesAsync().ConfigureAwait(true);
     }
 
-    private void RestorePageFilterState()
+    private async Task LoadFilesAsync()
     {
-        var ws = WpfServices.WorkspaceService.Instance;
-
-        var symbolFilter = ws.GetPageFilterState(PageTag, "SymbolFilter");
-        if (symbolFilter is not null)
-            _viewModel.SymbolFilter = symbolFilter;
-
-        var dataType = ws.GetPageFilterState(PageTag, "SelectedDataType");
-        if (dataType is not null)
-            _viewModel.SelectedDataType = dataType;
-
-        var venue = ws.GetPageFilterState(PageTag, "SelectedVenue");
-        if (venue is not null)
-            _viewModel.SelectedVenue = venue;
-
-        var sortField = ws.GetPageFilterState(PageTag, "SortField");
-        if (sortField is not null)
-            _viewModel.SortField = sortField;
-
-        if (int.TryParse(ws.GetPageFilterState(PageTag, "PageSize"), out var pageSize) && pageSize > 0)
-            _viewModel.PageSize = pageSize;
-
-        var selectedTimePeriodKey = ws.GetPageFilterState(PageTag, "SelectedTimePeriodKey");
-        if (!string.IsNullOrWhiteSpace(selectedTimePeriodKey) &&
-            !string.Equals(selectedTimePeriodKey, DataBrowserTimePeriodOption.CustomKey, StringComparison.Ordinal))
+        var ct = _pageLifetime?.Token ?? CancellationToken.None;
+        try
         {
-            _viewModel.SelectedTimePeriodKey = selectedTimePeriodKey;
-            return;
+            await _viewModel.LoadAsync(ct).ConfigureAwait(true);
         }
-
-        if (DateTime.TryParse(ws.GetPageFilterState(PageTag, "FromDate"), out var fromDate))
-            _viewModel.FromDate = fromDate;
-
-        if (DateTime.TryParse(ws.GetPageFilterState(PageTag, "ToDate"), out var toDate))
-            _viewModel.ToDate = toDate;
-
-        if (string.Equals(selectedTimePeriodKey, DataBrowserTimePeriodOption.CustomKey, StringComparison.Ordinal))
-            _viewModel.SelectedTimePeriodKey = DataBrowserTimePeriodOption.CustomKey;
-    }
-
-    private void OnPageLoaded(object sender, RoutedEventArgs e)
-    {
-        RestorePageFilterState();
-        _viewModel.RefreshResults();
-    }
-
-    private void ApplyFilters_Click(object sender, RoutedEventArgs e)
-    {
-        _viewModel.RefreshResults();
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The page was left before the host answered.
+        }
     }
 
     private void PreviousPage_Click(object sender, RoutedEventArgs e)

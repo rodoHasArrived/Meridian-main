@@ -15,7 +15,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// The signed-in operator's investigations: a question, the pages gathered to answer it, and notes.
 /// They are personal working state. Only their owner can read or change them, nothing here changes a
 /// record, and the change check reads each record under the same permission and scope rules as the
-/// record's own page, reporting only whether its version and state moved.
+/// record's own page. For a page it reports only whether the record's version and state moved; for a
+/// kept figure it reports the amount then and now.
 /// </summary>
 public static partial class WorkstationEndpoints
 {
@@ -152,6 +153,50 @@ public static partial class WorkstationEndpoints
         .Produces<InvestigationProblemDto>(409)
         .Produces(501);
 
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationInvestigationFigures), async (string investigationId, InvestigationFigureAddRequest request, HttpContext context) =>
+        {
+            if (!TryResolveInvestigationStore(context, out var store, out var operatorKey, out var refusal))
+                return refusal;
+
+            return await RunInvestigationCommandAsync(async () =>
+            {
+                var figure = await InvestigationFigures.CaptureAsync(context, request?.Source, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(await store.AddFigureAsync(operatorKey, investigationId, request!.ExpectedRevision, figure, context.RequestAborted)
+                    .ConfigureAwait(false), jsonOptions);
+            }, jsonOptions).ConfigureAwait(false);
+        })
+        .WithName("AddWorkstationInvestigationFigure").RequireAuthenticatedSession()
+        .Produces<InvestigationDto>(200)
+        .Produces<InvestigationProblemDto>(400)
+        .Produces(401)
+        .Produces<InvestigationProblemDto>(404)
+        .Produces<InvestigationProblemDto>(409)
+        .Produces(501);
+
+        group.MapDelete(WorkstationSubroute(UiApiRoutes.WorkstationInvestigationFigures), async (string investigationId, string? figureId, long? expectedRevision, HttpContext context) =>
+        {
+            if (!TryResolveInvestigationStore(context, out var store, out var operatorKey, out var refusal))
+                return refusal;
+            if (expectedRevision is not { } revision)
+                return RevisionRequired(jsonOptions);
+            if (string.IsNullOrWhiteSpace(figureId))
+            {
+                return Results.Json(new InvestigationProblemDto("invalid_figure", "Name the figure to remove."),
+                    jsonOptions, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            return await RunInvestigationCommandAsync(async () => Results.Json(
+                await store.RemoveFigureAsync(operatorKey, investigationId, revision, figureId, context.RequestAborted).ConfigureAwait(false), jsonOptions),
+                jsonOptions).ConfigureAwait(false);
+        })
+        .WithName("RemoveWorkstationInvestigationFigure").RequireAuthenticatedSession()
+        .Produces<InvestigationDto>(200)
+        .Produces<InvestigationProblemDto>(400)
+        .Produces(401)
+        .Produces<InvestigationProblemDto>(404)
+        .Produces<InvestigationProblemDto>(409)
+        .Produces(501);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationInvestigationFreshness), async (string investigationId, HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -171,8 +216,15 @@ public static partial class WorkstationEndpoints
                 pages.Add(InvestigationRecordFingerprints.Compare(page, current));
             }
 
+            var figures = new List<InvestigationFigureFreshnessDto>();
+            foreach (var figure in (investigation.Figures ?? []).Take(FileInvestigationStore.MaxFiguresPerInvestigation))
+            {
+                var current = await InvestigationFigures.ReadCurrentAsync(context, figure.Source, context.RequestAborted).ConfigureAwait(false);
+                figures.Add(InvestigationFigures.Compare(figure, current));
+            }
+
             var time = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-            return Results.Json(new InvestigationFreshnessDto(investigation.InvestigationId, investigation.Revision, time.GetUtcNow(), pages), jsonOptions);
+            return Results.Json(new InvestigationFreshnessDto(investigation.InvestigationId, investigation.Revision, time.GetUtcNow(), pages, figures), jsonOptions);
         })
         .WithName("GetWorkstationInvestigationFreshness").RequireAuthenticatedSession()
         .Produces<InvestigationFreshnessDto>(200)

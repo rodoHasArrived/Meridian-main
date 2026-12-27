@@ -52,16 +52,21 @@ export function readAmountPassportLink(hash: string): AmountPassportIdentity | n
 
 /** The fragment opens the shared rail on an existing workstation screen. It contains only the address. */
 export function amountPassportHref(identity: AmountPassportIdentity): string {
+  return `/workstation${amountPassportRoute(identity)}`;
+}
+
+/** The same address as an in-app route, without the served base path. */
+export function amountPassportRoute(identity: AmountPassportIdentity): string {
   const hash = AMOUNT_PASSPORT_FRAGMENT_PREFIX + amountPassportKey(identity);
-  if (identity.subjectKind === "position-valuation") return `/workstation${WORKSTATION_ROUTE_CATALOG.portfolioBrokerageSync}${hash}`;
+  if (identity.subjectKind === "position-valuation") return `${WORKSTATION_ROUTE_CATALOG.portfolioBrokerageSync}${hash}`;
   if (identity.subjectId.startsWith("report:")) {
     const runId = identity.subjectId.slice("report:".length, identity.subjectId.lastIndexOf(":"));
-    return `/workstation${WORKSTATION_ROUTE_CATALOG.reportingRunDetail}?${new URLSearchParams({ runId })}${hash}`;
+    return `${WORKSTATION_ROUTE_CATALOG.reportingRunDetail}?${new URLSearchParams({ runId })}${hash}`;
   }
   const query = new URLSearchParams({
     ledgerBookId: identity.scope.ledgerBookId ?? "", periodId: identity.scope.periodId ?? ""
   });
-  return `/workstation${WORKSTATION_ROUTE_CATALOG.accountingLedger}?${query}${hash}`;
+  return `${WORKSTATION_ROUTE_CATALOG.accountingLedger}?${query}${hash}`;
 }
 
 export function getAmountPassport(identity: AmountPassportIdentity, options: ApiRequestOptions = {}) {

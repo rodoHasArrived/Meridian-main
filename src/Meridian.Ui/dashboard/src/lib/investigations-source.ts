@@ -5,6 +5,7 @@
 // company, exactly as lib/investigations keeps them. Either way they are personal working state, never a record.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  addInvestigationFigureOnHost,
   addInvestigationPageOnHost,
   createInvestigation,
   deleteInvestigationOnHost,
@@ -12,13 +13,16 @@ import {
   investigationProblem,
   isInvestigationsUnsupported,
   listInvestigations,
+  removeInvestigationFigureOnHost,
   removeInvestigationPageOnHost,
   updateInvestigation
 } from "@/lib/api/investigations.api";
+import { amountPassportKey } from "@/lib/amount-passport-api";
 import { describeApiError } from "@/lib/api-errors";
 import * as local from "@/lib/investigations";
 import { getLocalStorage } from "@/lib/theme";
-import type { HostInvestigation, InvestigationFreshness, InvestigationPage } from "@/types/investigations";
+import type { AmountPassportIdentity } from "@/types/amount-passport";
+import type { HostInvestigation, InvestigationFigure, InvestigationFreshness, InvestigationPage } from "@/types/investigations";
 
 export type InvestigationsMode = "loading" | "host" | "local";
 
@@ -30,6 +34,8 @@ export interface InvestigationView {
   revision: number | null;
   createdAt: string;
   pages: InvestigationPage[];
+  /** Always empty for an investigation kept in this browser: only the host can read a figure again. */
+  figures: InvestigationFigure[];
 }
 
 /** The active investigation as the shell needs it: no notes, so typing them does not re-render the shell. */
@@ -37,6 +43,7 @@ export interface ActiveInvestigationSummary {
   id: string;
   question: string;
   pages: InvestigationPage[];
+  figures: InvestigationFigure[];
   revision: number | null;
 }
 
@@ -63,6 +70,8 @@ export interface InvestigationsSource {
   start: (question: string, firstPage: { route: string; label: string } | null) => Promise<InvestigationOutcome>;
   addPage: (page: { route: string; label: string }) => Promise<InvestigationOutcome>;
   removePage: (route: string) => Promise<InvestigationOutcome>;
+  addFigure: (source: AmountPassportIdentity) => Promise<InvestigationOutcome>;
+  removeFigure: (figureId: string) => Promise<InvestigationOutcome>;
   saveNotes: (id: string, notes: string) => Promise<InvestigationOutcome>;
   close: (id: string) => Promise<InvestigationOutcome>;
   setActive: (id: string | null) => void;
@@ -102,12 +111,13 @@ function fromHost(item: HostInvestigation): InvestigationView {
     notes: item.notes,
     revision: item.revision,
     createdAt: item.createdAt,
-    pages: item.pages
+    pages: item.pages,
+    figures: item.figures ?? []
   };
 }
 
 export function fromLocal(item: local.Investigation): InvestigationView {
-  return { id: item.id, question: item.question, notes: item.notes, revision: null, createdAt: item.createdAt, pages: item.pages };
+  return { id: item.id, question: item.question, notes: item.notes, revision: null, createdAt: item.createdAt, pages: item.pages, figures: [] };
 }
 
 function refusal(error: unknown, fallback: string): InvestigationOutcome {
@@ -166,6 +176,8 @@ async function copyToHost(owner: string | null, item: local.Investigation, onCop
     onCopy(await updateInvestigation(investigationId, { expectedRevision: copy.revision, notes }));
   }
 }
+
+const FIGURES_NEED_HOST = "This host does not keep investigations, so it could not check a figure later. Add the page instead.";
 
 const LOCAL_ADD_TEXT: Record<local.AddInvestigationPageOutcome, string> = {
   added: "Added this page.",
@@ -267,10 +279,11 @@ export function useInvestigationsSource(
   const active = useMemo<ActiveInvestigationSummary | null>(() => {
     if (mode === "host") {
       return hostActiveItem
-        ? { id: hostActiveItem.id, question: hostActiveItem.question, pages: hostActiveItem.pages, revision: hostActiveItem.revision }
+        ? { id: hostActiveItem.id, question: hostActiveItem.question, pages: hostActiveItem.pages, figures: hostActiveItem.figures,
+          revision: hostActiveItem.revision }
         : null;
     }
-    return localActive ? { ...localActive, revision: null } : null;
+    return localActive ? { ...localActive, figures: [], revision: null } : null;
   }, [hostActiveItem, localActive, mode]);
   const activeId = active?.id ?? null;
 
@@ -325,6 +338,30 @@ export function useInvestigationsSource(
       return refusal(error, "The page was not removed.");
     }
   }, [active, inOrder, latestRevision, owner, refresh, unsavedOutcome]);
+
+  const addFigure = useCallback(async (figure: AmountPassportIdentity): Promise<InvestigationOutcome> => {
+    if (!active) return { ok: false, message: "Choose an investigation first." };
+    if (active.revision === null) return { ok: false, message: FIGURES_NEED_HOST };
+    const { id, revision } = active;
+    try {
+      refresh(await inOrder(() => addInvestigationFigureOnHost(id, latestRevision(id, revision), figure)));
+      setFreshness(null);
+      return { ok: true, message: `Added to "${active.question}".` };
+    } catch (error) {
+      return refusal(error, "The figure was not added.");
+    }
+  }, [active, inOrder, latestRevision, refresh]);
+
+  const removeFigure = useCallback(async (figureId: string): Promise<InvestigationOutcome> => {
+    if (!active || active.revision === null) return { ok: false, message: "Choose an investigation first." };
+    const { id, revision } = active;
+    try {
+      refresh(await inOrder(() => removeInvestigationFigureOnHost(id, latestRevision(id, revision), figureId)));
+      return { ok: true, message: "Removed the figure." };
+    } catch (error) {
+      return refusal(error, "The figure was not removed.");
+    }
+  }, [active, inOrder, latestRevision, refresh]);
 
   const saveNotes = useCallback(async (id: string, notes: string): Promise<InvestigationOutcome> => {
     if (modeRef.current !== "host") {
@@ -414,9 +451,30 @@ export function useInvestigationsSource(
 
   return useMemo(() => ({
     owner, mode, hostInvestigations: mode === "host" ? hostItems : [], activeId, active, freshness, freshnessError,
-    hostUnavailableReason, signInRequired: localOperator, start, addPage, removePage, saveNotes, close, setActive, checkFreshness, moveLocalToHost
+    hostUnavailableReason, signInRequired: localOperator, start, addPage, removePage, addFigure, removeFigure, saveNotes, close, setActive, checkFreshness, moveLocalToHost
   }), [owner, mode, hostItems, activeId, active, freshness, freshnessError, hostUnavailableReason,
-    localOperator, start, addPage, removePage, saveNotes, close, setActive, checkFreshness, moveLocalToHost]);
+    localOperator, start, addPage, removePage, addFigure, removeFigure, saveNotes, close, setActive, checkFreshness, moveLocalToHost]);
+}
+
+/** What the amount passport needs to offer "Add to investigation" for the amount it shows. */
+export interface InvestigationFigurePin {
+  /** Why no figure can be added now, or null when one can. */
+  unavailableReason: string | null;
+  has: (source: AmountPassportIdentity) => boolean;
+  add: (source: AmountPassportIdentity) => Promise<InvestigationOutcome>;
+}
+
+export function useInvestigationFigurePin({ active, addFigure, mode }: InvestigationsSource): InvestigationFigurePin {
+  return useMemo(() => {
+    const kept = new Set((active?.figures ?? []).map((figure) => amountPassportKey(figure.source)));
+    return {
+      unavailableReason: mode === "loading" ? "Checking where investigations are kept."
+        : mode === "local" ? FIGURES_NEED_HOST
+          : active ? null : "Open Investigations and start or choose one first.",
+      has: (source) => kept.has(amountPassportKey(source)),
+      add: addFigure
+    };
+  }, [active, addFigure, mode]);
 }
 
 /**

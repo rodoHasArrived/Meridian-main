@@ -5,6 +5,7 @@ import { amountPassportKey, readAmountPassportLink } from "@/lib/amount-passport
 import { cn } from "@/lib/utils";
 import { amountPassportStatusLabels } from "@/components/meridian/number-passport";
 import type { AmountPassportSelection } from "@/components/meridian/amount-passport-drawer";
+import type { InvestigationFigurePin } from "@/lib/investigations-source";
 import type { AmountPassportIdentity } from "@/types/amount-passport";
 
 const AmountPassportDrawer = lazy(() => import("./amount-passport-drawer").then(module => ({ default: module.AmountPassportDrawer })));
@@ -18,8 +19,8 @@ interface Investigation {
 }
 
 /** Session changes discard selections and pinned addresses. The server authorizes every read. */
-export function AmountPassportProvider({ children, enabled, scopeKey, session }: {
-  children: ReactNode; enabled: boolean; scopeKey: string; session: unknown
+export function AmountPassportProvider({ children, enabled, scopeKey, session, figurePin }: {
+  children: ReactNode; enabled: boolean; scopeKey: string; session: unknown; figurePin?: InvestigationFigurePin
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -80,7 +81,7 @@ export function AmountPassportProvider({ children, enabled, scopeKey, session }:
     {selection ? <Suspense fallback={null}>
       <AmountPassportDrawer key={authority.revision} selection={selection} baseline={pin?.session === session ? pin?.identity : null}
         onPin={identity => setPin({ identity, session })} onClearPin={() => setPin(null)}
-        onClose={close} onFollow={follow} width={width} onWidth={setWidth}
+        onClose={close} onFollow={follow} width={width} onWidth={setWidth} figurePin={figurePin}
         onBack={current && current.selections.length > 1 ? () => setInvestigation({
           ...current, selections: current.selections.slice(0, -1)
         }) : undefined} />
