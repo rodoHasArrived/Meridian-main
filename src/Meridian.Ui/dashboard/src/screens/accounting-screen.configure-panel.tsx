@@ -1,3 +1,4 @@
+import { ChartAccountPathBuilder } from "./accounting-chart-editor";
 import { ArrowRight, ListChecks, Plus, Search, ShieldCheck, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -10,19 +11,16 @@ import { Stepper } from "@/components/ui/stepper";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { cn } from "@/lib/utils";
 import type {
-  AccountingChartAccountEditorViewModel,
   AccountingConfigurationViewModel
 } from "@/screens/accounting-screen.view-model";
 import {
   CONFIGURE_SECTION_LINKS,
-  buildChartPathSegments,
   buildConfigureActivationSummary,
   buildConfigureChangePreview,
   buildConfigureOperationalReadinessSummary,
   filterConfigureSearch,
   parseConfigureKeyValuePairs,
   serializeConfigureKeyValuePairs,
-  appendChartPathSegment,
   type ConfigureKeyValuePair,
   type ConfigureTone
 } from "@/screens/accounting-screen.configure-panel.view-model";
@@ -361,101 +359,6 @@ export function ConfigureComboField({ id, label, value, onChange, options, place
         {mergedOptions.map((option) => <option key={option} value={option} />)}
       </datalist>
     </FormRow>
-  );
-}
-
-/**
- * Interactive chart-account path builder. Renders the current path as a breadcrumb tree,
- * lets the operator append a segment, and — the key affordance — promote the current path
- * to the parent for the next child so hierarchies are built by clicking rather than
- * retyping slash/dot paths.
- */
-export function ChartAccountPathBuilder({ editor }: { editor: AccountingChartAccountEditorViewModel }): JSX.Element {
-  const [segment, setSegment] = useState("");
-  const segments = useMemo(() => buildChartPathSegments(editor.pathValue), [editor.pathValue]);
-  const parentSegments = useMemo(() => buildChartPathSegments(editor.parentPathValue), [editor.parentPathValue]);
-
-  const addSegment = (): void => {
-    const next = appendChartPathSegment(editor.pathValue, segment);
-    if (next !== editor.pathValue) {
-      editor.updateDraft({ path: next });
-      setSegment("");
-    }
-  };
-
-  return (
-    <div className="space-y-2 rounded-md border border-border/70 bg-secondary/15 px-3 py-2" role="group" aria-label="Chart account path builder">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-foreground">Path builder</span>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={editor.pathValue.trim().length === 0}
-          onClick={() => {
-            editor.updateDraft({ parentPath: editor.pathValue, path: "" });
-            setSegment("");
-          }}
-        >
-          Use as parent for next child
-        </Button>
-      </div>
-
-      <div className="text-xs text-muted-foreground">
-        Parent:{" "}
-        {parentSegments.length > 0 ? (
-          <span className="font-mono text-foreground">
-            {parentSegments.map((node, index) => (
-              <span key={node.id}>
-                {index > 0 ? <span aria-hidden="true"> › </span> : null}
-                {node.label}
-              </span>
-            ))}
-          </span>
-        ) : (
-          <span className="italic">root</span>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1" aria-label="Current chart path breadcrumb">
-        {segments.length > 0 ? (
-          segments.map((node, index) => (
-            <button
-              key={node.id}
-              type="button"
-              onClick={() => editor.updateDraft({ path: node.path })}
-              title={`Set path to ${node.path}`}
-              className="inline-flex items-center gap-1 rounded border border-border/70 bg-background px-2 py-0.5 font-mono text-xs text-foreground hover:border-primary/40 hover:bg-primary/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-            >
-              {index > 0 ? <span aria-hidden="true" className="text-muted-foreground">›</span> : null}
-              {node.label}
-            </button>
-          ))
-        ) : (
-          <span className="text-xs italic text-muted-foreground">No path segments yet.</span>
-        )}
-      </div>
-
-      <div className="flex items-center gap-1.5">
-        <Input
-          aria-label="New chart path segment"
-          value={segment}
-          placeholder="e.g. Investments"
-          onChange={(event) => setSegment(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              addSegment();
-            }
-          }}
-          className="font-mono text-xs"
-        />
-        <Button type="button" size="sm" variant="secondary" disabled={segment.trim().length === 0} onClick={addSegment}>
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          Append
-        </Button>
-      </div>
-    </div>
   );
 }
 

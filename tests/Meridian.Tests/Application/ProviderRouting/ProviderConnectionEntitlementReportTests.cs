@@ -4,6 +4,7 @@ using Meridian.Application.UI;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
 using Xunit;
 using Report = Meridian.Application.ProviderRouting.ProviderConnectionEntitlementReportBuilder;
@@ -339,18 +340,37 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     public async Task MarginFiguresInTheLastRead_AreReported_WithTheBrokersTime()
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
-        var state = State(FundAccountA, "PA-1", false, false) with { MarginDebit = 1_200m, MaintenanceMargin = 900m };
+        var state = State(FundAccountA, "PA-1", false, false) with { InitialMargin = 1_200m, MaintenanceMargin = 900m };
 
-        var row = Row(Report.Build(capabilities, [state], Now, StaleAfter).Single(), ProviderCapabilityKind.MarginAndFinancing);
+        var row = Row(Report.Build(capabilities, [state], Now, StaleAfter).Single(), ProviderCapabilityKind.MarginRequirements);
 
         row.ConfigurationState.Should().Be("ReportedOnly");
         row.DeclaredBy.Should().Be("AlpacaBrokerageGateway implements IBrokeragePortfolioSync");
         row.Entitlement.Should().Be(Report.Reported);
         row.LastAnsweredAt.Should().Be(Reported);
         row.EntitlementReason.Should().Be(
-            "The institution reported a margin loan, maintenance margin on account 'PA-1' (as of 2026-12-14 09:12 UTC).");
+            "The institution reported initial margin, maintenance margin on account 'PA-1' (as of 2026-12-14 09:12 UTC).");
         row.StaleEvidence.Should().BeFalse();
         row.Conflict.Should().BeFalse();
+    }
+
+    // A requirement is not a debt, and a debt is not its terms.
+    [Fact]
+    public async Task ALoanAndARequirement_AreSeparateReports_AndNeitherStatesTheLoansTerms()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+        var none = State(FundAccountA, "PA-1", false, false);
+
+        string Entitlement(BrokerReportedAccountStateDto state, ProviderCapabilityKind capability)
+            => Row(Report.Build(capabilities, [state], Now, StaleAfter).Single(), capability).Entitlement;
+
+        var loan = none with { MarginDebit = 1_200m };
+        var requirement = none with { MaintenanceMargin = 0m };
+        Entitlement(loan, ProviderCapabilityKind.MarginAndFinancing).Should().Be(Report.Reported);
+        Entitlement(loan, ProviderCapabilityKind.MarginRequirements).Should().Be(Report.NotReported);
+        Entitlement(requirement, ProviderCapabilityKind.MarginAndFinancing).Should().Be(Report.NotReported);
+        Entitlement(requirement, ProviderCapabilityKind.MarginRequirements).Should().Be(Report.Reported, "a reported zero is a report");
+        Entitlement(loan, ProviderCapabilityKind.FinancingTerms).Should().Be(Report.NotOffered);
     }
 
     // Alpaca's adapter concludes "no loan" from the cash balance, which is not a report on margin.
@@ -381,7 +401,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
                 State(FundAccountA, "PA-1", false, false) with { ExcessLiquidity = 10m },
                 State(FundAccountB, "PA-2", null, null) with { ReportedAt = null }
             ],
-            Reported.AddHours(1), StaleAfter).Single(), ProviderCapabilityKind.MarginAndFinancing);
+            Reported.AddHours(1), StaleAfter).Single(), ProviderCapabilityKind.MarginRequirements);
 
         row.Entitlement.Should().Be(Report.ReportedForSome);
         row.LastAnsweredAt.Should().Be(Reported);
@@ -396,11 +416,15 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     public async Task AFactTheAdapterDoesNotRead_IsNotOffered_WhateverTheRetainedStateCarries()
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
-        var state = State(FundAccountA, "PA-1", false, false) with { SettledCash = 5m, BorrowTermsReported = true };
+        var state = State(FundAccountA, "PA-1", false, false) with { SettledCash = 5m, BorrowTermsReported = true, BorrowAvailabilityReported = true, CollateralReported = true };
 
         var report = Report.Build(capabilities, [state], Now, StaleAfter).Single();
 
-        foreach (var capability in new[] { ProviderCapabilityKind.SettlementStatus, ProviderCapabilityKind.SecuritiesBorrow })
+        foreach (var capability in new[]
+                 {
+                     ProviderCapabilityKind.SettlementStatus, ProviderCapabilityKind.SecuritiesBorrow,
+                     ProviderCapabilityKind.BorrowAvailability, ProviderCapabilityKind.CollateralHoldings
+                 })
         {
             Row(report, capability).Entitlement.Should().Be(Report.NotOffered);
             Row(report, capability).EntitlementReason.Should().Contain("not a statement that there is none");
@@ -417,7 +441,8 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
             ProviderId = "robinhood",
             ConnectionId = "rh",
             SettledCash = 0m,
-            BorrowTermsReported = true
+            BorrowTermsReported = true,
+            CollateralReported = true
         };
 
         var reported = Report.Build(capabilities, [state], Now, StaleAfter).Single();
@@ -425,8 +450,87 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
 
         Row(reported, ProviderCapabilityKind.SettlementStatus).Entitlement.Should().Be(Report.Reported, "a reported zero is a report");
         Row(reported, ProviderCapabilityKind.SecuritiesBorrow).Entitlement.Should().Be(Report.Reported);
+        Row(reported, ProviderCapabilityKind.CollateralHoldings).Entitlement.Should().Be(Report.Reported);
+        Row(reported, ProviderCapabilityKind.BorrowAvailability).Entitlement.Should().Be(Report.NotReported, "a borrow's terms say nothing about what is left to borrow");
         Row(unobserved, ProviderCapabilityKind.SettlementStatus).Entitlement.Should().Be(Report.NoAccountObserved);
     }
+
+    // ---- Historical market data ----
+
+    [Fact]
+    public async Task ARefusedHistoricalRequest_IsStatedWithItsLastAnswer_AndConflictsWithAConfiguredBinding()
+    {
+        var capabilities = await VendorBoundToBarsAsync();
+
+        var row = Row(BuildWithHistory(capabilities, Now, Bars("history", Reported.AddDays(-3), Reported, HistoricalAccessRefusal.PlanLimit)),
+            ProviderCapabilityKind.HistoricalBars);
+
+        row.Entitlement.Should().Be(Report.VendorRefused);
+        row.EntitlementReason.Should().Be(
+            "The last request for price history was refused at 2026-12-14 09:12 UTC: the vendor said the plan does not include it. It was last answered at 2026-12-11 09:12 UTC.");
+        row.LastAnsweredAt.Should().Be(Reported.AddDays(-3));
+        row.StaleEvidence.Should().BeFalse();
+        row.Conflict.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AForbiddenRequest_IsNotCalledAPlanLoss_AndOneRefusedKindDoesNotSpeakForTheOther()
+    {
+        var capabilities = await VendorBoundToBarsAsync();
+
+        var report = BuildWithHistory(capabilities, Now,
+            Bars("daily bars", Reported, null, null),
+            Bars("intraday bars", null, Reported, HistoricalAccessRefusal.NotPermitted));
+
+        var row = Row(report, ProviderCapabilityKind.HistoricalBars);
+        row.Entitlement.Should().Be(Report.VendorRefusedSome);
+        row.EntitlementReason.Should().Contain("The last request for daily bars was answered at 2026-12-14 09:12 UTC.")
+            .And.Contain("can be the plan, the symbol or the dates asked for")
+            .And.Contain("It has not been answered since this host started.");
+    }
+
+    [Fact]
+    public async Task AnAnswerAfterARefusal_IsAnswered_AndOldEvidenceIsMarkedStale()
+    {
+        var capabilities = await VendorBoundToBarsAsync();
+        var evidence = Bars("history", Reported, Reported.AddHours(-1), HistoricalAccessRefusal.CredentialsRefused);
+
+        var fresh = Row(BuildWithHistory(capabilities, Now, evidence), ProviderCapabilityKind.HistoricalBars);
+        var old = Row(BuildWithHistory(capabilities, Reported.AddHours(25), evidence), ProviderCapabilityKind.HistoricalBars);
+
+        fresh.Entitlement.Should().Be(Report.VendorAnswered);
+        fresh.EntitlementReason.Should().EndWith("An earlier one was refused at 2026-12-14 08:12 UTC: the vendor did not accept the key.");
+        fresh.Conflict.Should().BeFalse();
+        fresh.StaleEvidence.Should().BeFalse();
+        old.Entitlement.Should().Be(Report.VendorAnswered);
+        old.StaleEvidence.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task NoHistoricalEvidence_IsUnknown_NeverAllowed()
+    {
+        var capabilities = await VendorBoundToBarsAsync();
+
+        var row = Row(BuildWithHistory(capabilities, Now), ProviderCapabilityKind.HistoricalBars);
+
+        row.Entitlement.Should().Be(Report.NotApplicable);
+        row.EntitlementReason.Should().Be(ProviderHistoricalAccessVerdict.NothingObserved);
+    }
+
+    private async Task<IReadOnlyList<ProviderConnectionCapabilityReportDto>> VendorBoundToBarsAsync()
+    {
+        var store = await SaveAsync(
+            [Connection("vendor", "tiingo", ProviderConnectionMode.ReadOnly, "V-1") with { ConnectionType = ProviderConnectionType.DataVendor }],
+            [new ProviderBindingConfig("vendor-bars", ProviderCapabilityKind.HistoricalBars, "vendor")]);
+        return await Service(store).GetReportsForTenantAsync(Tenant);
+    }
+
+    private static ProviderConnectionEntitlementReportDto BuildWithHistory(
+        IReadOnlyList<ProviderConnectionCapabilityReportDto> capabilities, DateTimeOffset at, params HistoricalAccessObservation[] observations)
+        => Report.Build(capabilities, [], at, StaleAfter, _ => observations).Single();
+
+    private static HistoricalAccessObservation Bars(string request, DateTimeOffset? answered, DateTimeOffset? refused, HistoricalAccessRefusal? refusal)
+        => new(ProviderCapabilityKind.HistoricalBars, request, answered, refused, refusal);
 
     [Fact]
     public void NoConnections_YieldNoReports()

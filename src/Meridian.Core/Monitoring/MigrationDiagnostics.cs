@@ -76,6 +76,9 @@ public static class MigrationDiagnostics
     /// <summary>Per-provider reconnect success counts.</summary>
     private static readonly ConcurrentDictionary<string, long> _reconnectSuccessesByProvider = new();
 
+    /// <summary>Per-provider reconnect failure counts.</summary>
+    private static readonly ConcurrentDictionary<string, long> _reconnectFailuresByProvider = new();
+
     public static long ReconnectAttempts => Interlocked.Read(ref _reconnectAttempts);
     public static long ReconnectSuccesses => Interlocked.Read(ref _reconnectSuccesses);
     public static long ReconnectFailures => Interlocked.Read(ref _reconnectFailures);
@@ -98,6 +101,7 @@ public static class MigrationDiagnostics
     public static void IncReconnectFailure(string provider)
     {
         Interlocked.Increment(ref _reconnectFailures);
+        _reconnectFailuresByProvider.AddOrUpdate(provider, 1, static (_, count) => count + 1);
     }
 
     /// <summary>
@@ -117,6 +121,11 @@ public static class MigrationDiagnostics
     }
 
 
+
+    /// <summary>Finished reconnections of every provider that has had one, by outcome.</summary>
+    public static IEnumerable<(string Provider, bool Succeeded, long Count)> GetReconnectOutcomes() =>
+        _reconnectSuccessesByProvider.Select(static entry => (entry.Key, true, entry.Value))
+            .Concat(_reconnectFailuresByProvider.Select(static entry => (entry.Key, false, entry.Value)));
 
     /// <summary>Total resubscribe attempts following a reconnect.</summary>
     private static long _resubscribeAttempts;
@@ -198,6 +207,7 @@ public static class MigrationDiagnostics
         Interlocked.Exchange(ref _reconnectFailures, 0);
         _reconnectAttemptsByProvider.Clear();
         _reconnectSuccessesByProvider.Clear();
+        _reconnectFailuresByProvider.Clear();
 
         Interlocked.Exchange(ref _resubscribeAttempts, 0);
         Interlocked.Exchange(ref _resubscribeSuccesses, 0);

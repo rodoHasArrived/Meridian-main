@@ -54,6 +54,10 @@ public sealed record CloseReadinessProjectionDto(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Ledger.IntercompanyObligationMonitorDto? IntercompanyAdvisories { get; init; }
+
+    /// <summary>Server-computed revision of the applicable financial controls, for the exact scope.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? FinancialEvidenceVersion { get; init; }
 }
 
 /// <summary>
@@ -79,3 +83,20 @@ public interface IIntercompanyCloseAdvisorySource
     Task<Meridian.Contracts.Ledger.IntercompanyObligationMonitorDto> GetAsync(CloseReadinessScopeDto scope,
         string? tenantId, string? companyId, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Additional scope-bound financial checks evaluated for both publication and period lock.
+/// Return null only when the check is inapplicable. A required source that cannot be read
+/// must return Unavailable or throw. Record IDs include the immutable versions evaluated.
+/// </summary>
+public interface IFinancialCloseContributor
+{
+    string ContributorId { get; }
+    string Owner { get; }
+    Task<FinancialCloseCheckDto?> EvaluateAsync(CloseReadinessScopeDto scope,
+        string? tenantId, string? companyId, CancellationToken ct);
+}
+
+/// <summary>Stable evidence for a single control. Evaluation time is excluded from replay comparisons.</summary>
+public sealed record FinancialCloseCheckDto(
+    string Status, DateTimeOffset EvaluatedAtUtc, IReadOnlyList<string> RecordIds, string? Message = null);

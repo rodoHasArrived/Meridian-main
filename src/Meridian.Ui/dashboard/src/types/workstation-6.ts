@@ -1579,6 +1579,8 @@ export interface StrategyRunExecutionAssumptions {
   commissionScheduleId?: string | null;
   commissionScheduleVersion?: string | null;
   slippageBasisPoints: number;
+  /** How strongly bar fills scale slippage with the range of each bar; zero charges the stated figure. */
+  slippageVolatilityMultiplier?: number | null;
   maxParticipationRate: number;
   marketImpactCoefficient: number;
   adjustForCorporateActions: boolean;
@@ -1648,6 +1650,7 @@ export interface StrategyRunCashFlowDigest {
 }
 
 export interface ReconciliationRunSummary {
+  hasExplicitCheckScopes?: boolean;
   reconciliationRunId: string;
   runId: string;
   bankEntityId?: string | null;

@@ -1,0 +1,156 @@
+{
+  "schema": "meridian.curve-comparison.v1",
+  "cpuAffinity": 0,
+  "roundOrder": [
+    "monthly-60-baseline-1.json",
+    "monthly-60-candidate-1.json",
+    "monthly-60-shock-baseline-1.json",
+    "monthly-60-shock-candidate-1.json",
+    "two-pillars-baseline-1.json",
+    "two-pillars-candidate-1.json",
+    "monthly-60-candidate-2.json",
+    "monthly-60-baseline-2.json",
+    "monthly-60-shock-candidate-2.json",
+    "monthly-60-shock-baseline-2.json",
+    "two-pillars-candidate-2.json",
+    "two-pillars-baseline-2.json"
+  ],
+  "scope": "Two fresh processes per build/case, reversed build order in round two. Warm samples; process peaks include startup and fixtures. No production tail-latency estimate.",
+  "comparisons": [
+    {
+      "case": "monthly-60",
+      "financialOutputsMatch": true,
+      "repeatability": {
+        "DecimalTotal": "7318010.2307103290876312872996",
+        "OrderedPresentValuesSha256": "50f06c5925f5f825af8cb8eef16ebbe516b7e1ea8a32443a6f1e907922292b5a"
+      },
+      "baseline": {
+        "samples": 14,
+        "medianMs": 365.94555,
+        "minimumMs": 350.4107,
+        "maximumMs": 460.158,
+        "sampleStandardDeviationMs": 27.07777890296501,
+        "coefficientOfVariation": 0.07236573422884496,
+        "meanProcessCpuMs": 373.1494285714286,
+        "medianThreadAllocatedBytes": 418560000.0,
+        "meanGcCollections": [
+          200,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": 84946944,
+        "medianInstrumentsPerSecond": 2732.6622195632244
+      },
+      "candidate": {
+        "samples": 14,
+        "medianMs": 203.33465,
+        "minimumMs": 194.7441,
+        "maximumMs": 262.9726,
+        "sampleStandardDeviationMs": 20.587826344195157,
+        "coefficientOfVariation": 0.09774070505418245,
+        "meanProcessCpuMs": 209.61142857142858,
+        "medianThreadAllocatedBytes": 0.0,
+        "meanGcCollections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": 83177472,
+        "medianInstrumentsPerSecond": 4918.0490789348205
+      },
+      "medianMillisecondsSaved": 162.61090000000002,
+      "medianLatencyReductionPercent": 44.43581838882861,
+      "threadAllocationReductionPercent": 100.0
+    },
+    {
+      "case": "monthly-60-shock",
+      "financialOutputsMatch": true,
+      "repeatability": {
+        "DecimalTotal": "6488818.0937729753332132093048",
+        "OrderedPresentValuesSha256": "808d19fb9055771337786bc6dc3540328b980f7866d5e853272a7ee19ca401e7"
+      },
+      "baseline": {
+        "samples": 14,
+        "medianMs": 548.3525,
+        "minimumMs": 426.7797,
+        "maximumMs": 623.4782,
+        "sampleStandardDeviationMs": 73.40791493208562,
+        "coefficientOfVariation": 0.142586939560686,
+        "meanProcessCpuMs": 514.1573571428571,
+        "medianThreadAllocatedBytes": 427184000.0,
+        "meanGcCollections": [
+          204,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": 85147648,
+        "medianInstrumentsPerSecond": 1823.9644378594198
+      },
+      "candidate": {
+        "samples": 14,
+        "medianMs": 265.23400000000004,
+        "minimumMs": 255.0543,
+        "maximumMs": 289.0971,
+        "sampleStandardDeviationMs": 8.311994264823669,
+        "coefficientOfVariation": 0.03115869904403482,
+        "meanProcessCpuMs": 265.9486428571429,
+        "medianThreadAllocatedBytes": 8624000.0,
+        "meanGcCollections": [
+          4,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": 84234240,
+        "medianInstrumentsPerSecond": 3770.256740190669
+      },
+      "medianMillisecondsSaved": 283.1184999999999,
+      "medianLatencyReductionPercent": 51.63074846927842,
+      "threadAllocationReductionPercent": 97.98119779767033
+    },
+    {
+      "case": "two-pillars",
+      "financialOutputsMatch": true,
+      "repeatability": {
+        "DecimalTotal": "6799718.9869457868025526599641",
+        "OrderedPresentValuesSha256": "e7120adb1dff89e1b796f15170197611e51e03a67239dd94a583be6c41dc4b73"
+      },
+      "baseline": {
+        "samples": 14,
+        "medianMs": 13.07265,
+        "minimumMs": 11.6303,
+        "maximumMs": 15.1574,
+        "sampleStandardDeviationMs": 1.048569135395133,
+        "coefficientOfVariation": 0.07998766343172815,
+        "meanProcessCpuMs": 13.116214285714285,
+        "medianThreadAllocatedBytes": 8448000.0,
+        "meanGcCollections": [
+          4,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": 65335296,
+        "medianInstrumentsPerSecond": 76516.21375856608
+      },
+      "candidate": {
+        "samples": 14,
+        "medianMs": 6.85,
+        "minimumMs": 6.1252,
+        "maximumMs": 9.2193,
+        "sampleStandardDeviationMs": 0.8483532475227628,
+        "coefficientOfVariation": 0.11815704668024309,
+        "meanProcessCpuMs": 7.187214285714286,
+        "medianThreadAllocatedBytes": 0.0,
+        "meanGcCollections": [
+          0,
+          0,
+          0
+        ],
+        "processLifetimePeakWorkingSetBytes": 60469248,
+        "medianInstrumentsPerSecond": 145985.5453220015
+      },
+      "medianMillisecondsSaved": 6.22265,
+      "medianLatencyReductionPercent": 47.60052475970825,
+      "threadAllocationReductionPercent": 100.0
+    }
+  ]
+}

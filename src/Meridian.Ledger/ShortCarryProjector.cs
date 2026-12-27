@@ -12,7 +12,7 @@ public static class ShortCarryProjector
 {
     public static readonly IReadOnlySet<int> SupportedDaysPerYear = new HashSet<int> { 360, 365 };
 
-    /// <summary>The functional-currency charge, at ledger rounding, or the reason it cannot be calculated.</summary>
+    /// <summary>The functional-currency charge, in that currency's minor units, or the reason it cannot be calculated.</summary>
     public static decimal? TryComputeAmount(ShortCarryInstruction instruction, out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(instruction);
@@ -22,7 +22,7 @@ public static class ShortCarryProjector
         var amount = instruction.Kind == ShortCarryKind.BorrowFee
             ? instruction.Quantity * instruction.ReferencePrice!.Value * instruction.AnnualRate!.Value * instruction.AccruedDays / instruction.DaysPerYear!.Value
             : instruction.Quantity * instruction.AmountPerUnit!.Value;
-        var rounded = LedgerCurrencyRounding.RoundCurrency(amount);
+        var rounded = LedgerCurrencyRounding.RoundCurrency(amount, instruction.FunctionalCurrency);
         if (rounded <= 0m)
         {
             refusal = "The short carrying charge rounds to zero; nothing is posted.";

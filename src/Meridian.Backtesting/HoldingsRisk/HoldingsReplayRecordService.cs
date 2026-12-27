@@ -64,14 +64,16 @@ public sealed class HoldingsReplayRecordService(HoldingsPeriodReplayService repl
     /// <summary>Kept replays of one account, newest first.</summary>
     public async Task<HoldingsReplayRecordListDto> ListAsync(Guid? fundAccountId, CancellationToken ct = default)
     {
-        var (studies, unreadable, notShown) = await _files.ListAsync(fundAccountId, HoldingsScenarioRecordService.MaximumListed, ct).ConfigureAwait(false);
+        var (summaries, unreadable, notShown) = await _files.ListAsync(fundAccountId, HoldingsScenarioRecordService.MaximumListed, static study => Summarize(study.Record), ct).ConfigureAwait(false);
         return new HoldingsReplayRecordListDto(
-            [.. studies.Select(static study => study.Record).OrderByDescending(static record => record.KeptAt).Select(static record => new HoldingsReplayRecordSummaryDto(
-                record.RecordId, record.Name, record.Note, record.KeptAt, record.KeptBy, record.Source, record.Result.Assumptions, record.Result.From, record.Result.To, record.Result.Currency,
-                record.Result.Current?.EndChange, record.Result.Current?.WorstChange,
-                record.Result.Holdings.Count(static holding => holding.Quantity != 0m && holding.Excluded is not null)))],
-            unreadable, notShown);
+            [.. summaries.OrderByDescending(static summary => summary.KeptAt)], unreadable, notShown);
     }
+
+    // Takes only small values and the assumptions, so the closes and the path can be let go.
+    private static HoldingsReplayRecordSummaryDto Summarize(HoldingsReplayRecordDto record) => new(
+        record.RecordId, record.Name, record.Note, record.KeptAt, record.KeptBy, record.Source, record.Result.Assumptions, record.Result.From, record.Result.To, record.Result.Currency,
+        record.Result.Current?.EndChange, record.Result.Current?.WorstChange,
+        record.Result.Holdings.Count(static holding => holding.Quantity != 0m && holding.Excluded is not null));
 
     /// <summary>The record exactly as kept, or null when this account has none with that id.</summary>
     /// <exception cref="InvalidDataException">It is damaged, was edited, or has a format this version cannot read.</exception>

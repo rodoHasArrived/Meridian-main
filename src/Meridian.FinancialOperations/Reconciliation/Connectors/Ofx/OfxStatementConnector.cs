@@ -1,6 +1,5 @@
 using System.Text;
 using System.Xml;
-using Meridian.Contracts.Integrity;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors.Ofx;
 
@@ -28,50 +27,32 @@ public sealed class OfxStatementConnector(
         RequiresMappingProfile: true,
         DefaultProfileId: StatementBuiltInProfiles.OfxBankV1ProfileId);
 
-    public bool CanHandle(StatementSourceDocument document)
-    {
-        var extension = Path.GetExtension(document.FileName);
-        if (Descriptor.FileExtensions.Any(candidate => string.Equals(candidate, extension, StringComparison.OrdinalIgnoreCase)))
-        {
-            return true;
-        }
+    public bool CanHandle(StatementSourceDocument document) => Match(document) != StatementDocumentMatch.None;
 
-        // Sniffing may end in the middle of a UTF-8 sequence. Latin-1 maps bytes losslessly;
-        // it is only used to recognize ASCII OFX markers, never to decode statement values.
-        return OfxDocumentParser.LooksLikeOfx(Encoding.Latin1.GetString(SniffSpan(document)));
+    public StatementDocumentMatch Match(StatementSourceDocument document)
+    {
+        // A prefix may split a UTF-8 code point. Only the ASCII envelope matters here.
+        var bytes = SniffSpan(document);
+        if (bytes.StartsWith(Encoding.UTF8.Preamble))
+            bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        var head = Encoding.Latin1.GetString(bytes).TrimStart();
+        if (head.StartsWith("OFXHEADER:", StringComparison.OrdinalIgnoreCase)
+            || head.StartsWith('<') && StatementXmlEnvelope.HasRoot(document, "OFX"))
+            return StatementDocumentMatch.Structure;
+        var extension = Path.GetExtension(document.FileName);
+        return Descriptor.FileExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)
+            ? StatementDocumentMatch.Extension
+            : StatementDocumentMatch.None;
     }
 
     public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
     {
         var issues = new List<StatementParseIssue>();
-        var profileId = string.IsNullOrWhiteSpace(document.MappingProfileId)
-            ? Descriptor.DefaultProfileId!
-            : document.MappingProfileId.Trim();
-        // Refuse before decoding, as camt.053, BAI2 and IB Flex already do. StatementImportService
-        // checks this cap too, but ParseAsync is public connector API reached directly by in-process
-        // callers and by these tests, and the decode below materializes the whole payload as a UTF-16
-        // string: a document whose single leaf is enormous stays under the node, entry and depth bounds
-        // while allocating twice its byte size. The bound has to be checked where the allocation is.
-        if (document.Content.Length > _limits.MaxDocumentBytes)
-        {
-            issues.Add(_limits.DocumentTooLarge(document.Content.Length));
-            return EmptyResult(profileId, issues);
-        }
-
-        var profile = await catalog.FindAsync(profileId, ct).ConfigureAwait(false);
+        var (profileId, profile) = await MappedStatementRows.ResolveProfileAsync(
+            document, Descriptor, StatementMappingProfileDocument.OfxFormat, catalog, _limits, issues, ct)
+            .ConfigureAwait(false);
         if (profile is null)
-        {
-            issues.Add(StatementParseIssue.Error("PROFILE_NOT_FOUND", $"Mapping profile '{profileId}' is not registered."));
             return EmptyResult(profileId, issues);
-        }
-
-        if (!string.Equals(profile.Format, StatementMappingProfileDocument.OfxFormat, StringComparison.OrdinalIgnoreCase))
-        {
-            issues.Add(StatementParseIssue.Error(
-                "PROFILE_FORMAT_MISMATCH",
-                $"Mapping profile '{profile.ProfileId}' targets format '{profile.Format}', not OFX."));
-            return EmptyResult(profileId, issues);
-        }
 
         string content;
         try
@@ -136,11 +117,9 @@ public sealed class OfxStatementConnector(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(static tag => tag, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var columnMappings = StatementColumnConfidenceScorer.MapColumns(detectedColumns, profile);
-        var fingerprint = new StatementFormatFingerprint(
-            Sha256Digest.Compute(document.Content.Span),
-            detectedColumns.Select(static tag => tag.ToLowerInvariant()).ToArray(),
-            "ofx");
+        var mappingSession = new MappedStatementRows(
+            ConnectorId, document, profile, detectedColumns, "ofx", _limits, issues);
+        var columnMappings = mappingSession.Mappings;
 
         var fieldByColumn = new Dictionary<string, StatementCanonicalField>(StringComparer.OrdinalIgnoreCase);
         foreach (var mapping in columnMappings)
@@ -151,8 +130,6 @@ public sealed class OfxStatementConnector(
             }
         }
 
-        var activityCodeMap = StatementRecordMapper.BuildActivityCodeMap(profile);
-        var reportedUnknownCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var records = new List<StatementCanonicalRecord>();
         var bankIdentities = new Dictionary<string, int>(StringComparer.Ordinal);
         var duplicates = new Dictionary<int, int>();
@@ -169,17 +146,11 @@ public sealed class OfxStatementConnector(
                 }
             }
 
-            var record = StatementRecordMapper.MapRecord(
-                mappedValues, profile, activityCodeMap, index + 1, issues, reportedUnknownCodes, requireInvariantNumbers: true);
+            var record = mappingSession.Map(mappedValues, index + 1, requireInvariantNumbers: true);
             if (record is not null)
             {
-                // Charged on the append, on what the entry actually produced. MapRecord returns null for
-                // an entry it rejects, so an aggregate count could only ever over-charge.
-                if (records.Count + duplicates.Count >= _limits.MaxRecords)
-                {
-                    issues.Add(_limits.TooManyRecords());
+                if (!mappingSession.CanRetain(records.Count + duplicates.Count))
                     return EmptyResult(profileId, issues);
-                }
 
                 // An OFX bank FITID identifies a movement within this statement's one account.
                 // Other aggregate types (including related investment legs) need their own rules.
@@ -203,15 +174,8 @@ public sealed class OfxStatementConnector(
                 records.Add(record);
             }
 
-            // Entry count is bounded by MaxDocumentEntries inside OfxDocumentParser.Parse, so this loop
-            // runs a bounded number of times - but each pass can retain up to two diagnostics for a row
-            // that produces no record, so the issue list is bounded at a multiple of that allowance
-            // rather than by it. Diagnostics are retained evidence and get their own ceiling.
-            if (issues.Count > _limits.MaxDiagnostics)
-            {
-                issues.Add(_limits.TooManyDiagnostics());
+            if (!mappingSession.WithinDiagnosticLimit())
                 break;
-            }
         }
 
         if (ofx.StatementCount > 1)
@@ -226,18 +190,7 @@ public sealed class OfxStatementConnector(
                 "OFX_MULTIPLE_ACCOUNTS", "An OFX import must contain one authoritative account; split statements by account before importing."));
         }
 
-        return new StatementParseResult(
-            ConnectorId,
-            profile.ProfileId,
-            detectedColumns,
-            columnMappings,
-            records,
-            issues,
-            fingerprint)
-        {
-            BankDuplicates = duplicates,
-            ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile)
-        };
+        return mappingSession.Complete(records) with { BankDuplicates = duplicates };
     }
 
     private static ReadOnlySpan<byte> SniffSpan(StatementSourceDocument document)

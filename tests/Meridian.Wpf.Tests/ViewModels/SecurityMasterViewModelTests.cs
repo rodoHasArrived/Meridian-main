@@ -890,7 +890,9 @@ public sealed partial class SecurityMasterViewModelTests
                     SkippedReasons: new Dictionary<Guid, string>())
             };
 
-            using var viewModel = CreateViewModel(navigation, snapshotClient);
+            var funds = CreateFundContextService();
+            await SelectFundAsync(funds, "fund-alpha");
+            using var viewModel = CreateViewModel(navigation, snapshotClient, funds: funds);
 
             await viewModel.LoadSelectedTrustSnapshotAsync(securityId);
             await viewModel.ApplyBulkRecommendedResolutionsCommand.ExecuteAsync(null);
@@ -1774,7 +1776,8 @@ public sealed partial class SecurityMasterViewModelTests
         ITradingParametersBackfillService? backfillService = null,
         ISecurityMasterImportService? importService = null,
         ISmService? securityService = null,
-        DesktopAuthenticationSession? authenticationSession = null)
+        DesktopAuthenticationSession? authenticationSession = null,
+        FundContextService? funds = null)
     {
         queryService ??= Substitute.For<ISmQueryService>();
         queryService.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -1793,7 +1796,7 @@ public sealed partial class SecurityMasterViewModelTests
                 RetrievedAtUtc = DateTimeOffset.UtcNow
             }, []),
             snapshotClient,
-            CreateFundContextService(),
+            funds ?? CreateFundContextService(),
             navigation,
             queryService,
             securityService ?? Substitute.For<ISmService>(),
@@ -2271,7 +2274,7 @@ public sealed partial class SecurityMasterViewModelTests
                 SecurityId: snapshot.SecurityId,
                 ClientId: null,
                 AccountId: "acct-1",
-                FundProfileId: "fund-alpha",
+                FundProfileId: snapshot.DownstreamImpact.FundProfileId,
                 Status: "Ready",
                 Summary: "Security Master operating model has applicable entitlement, source, control, and approval evidence for the selected scope.",
                 Stages:
@@ -2290,10 +2293,10 @@ public sealed partial class SecurityMasterViewModelTests
                         EntitlementId: Guid.Parse("508961E3-A4B7-43FC-AE5D-C155BC795A34"),
                         VendorName: "LSEG/Refinitiv",
                         DataType: DataVendorDataType.Pricing,
-                        Scope: "FundProfile",
+                        Scope: snapshot.DownstreamImpact.IsScoped ? "FundProfile" : "Global",
                         ClientId: null,
                         AccountId: null,
-                        FundProfileId: "fund-alpha",
+                        FundProfileId: snapshot.DownstreamImpact.FundProfileId,
                         SecurityId: null,
                         IsApplicable: true,
                         IsMostSpecific: true,
@@ -2512,6 +2515,8 @@ public sealed partial class SecurityMasterViewModelTests
                 ResolvedConflictIds: [],
                 SkippedReasons: new Dictionary<Guid, string>());
 
+        public Func<CancellationToken, Task<ApiResponse<BulkResolveSecurityMasterConflictsResult>>>? BulkResponse { get; init; }
+        public int BulkRequestCount { get; private set; }
         public BulkResolveSecurityMasterConflictsRequest? LastBulkRequest { get; private set; }
 
         public Task<SecurityMasterTrustSnapshotDto?> GetTrustSnapshotAsync(Guid securityId, string? fundProfileId, CancellationToken ct = default)
@@ -2529,7 +2534,10 @@ public sealed partial class SecurityMasterViewModelTests
 
         public Task<ApiResponse<BulkResolveSecurityMasterConflictsResult>> BulkResolveConflictsAsync(BulkResolveSecurityMasterConflictsRequest request, CancellationToken ct = default)
         {
+            BulkRequestCount++;
             LastBulkRequest = request;
+            if (BulkResponse is not null)
+                return BulkResponse(ct);
             return Task.FromResult(ApiResponse<BulkResolveSecurityMasterConflictsResult>.Ok(BulkResolveResult));
         }
 
@@ -2588,6 +2596,7 @@ public sealed partial class SecurityMasterViewModelTests
             _conflicts = conflicts.ToList();
         }
 
+        public Task<SecurityMasterConflict?>? PendingResolution { get; set; }
         public string? LastResolution { get; private set; }
 
         public string? LastResolvedBy { get; private set; }
@@ -2610,6 +2619,8 @@ public sealed partial class SecurityMasterViewModelTests
             LastResolution = resolution;
             LastResolvedBy = resolvedBy;
             LastReason = reason;
+            if (PendingResolution is not null)
+                return PendingResolution;
 
             var existing = _conflicts.FirstOrDefault(conflict => conflict.ConflictId == conflictId);
             if (existing is null)
