@@ -20,7 +20,9 @@ public static partial class WorkstationEndpoints
             context.Response.Headers.CacheControl = "private, no-store";
             var user = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             if (!user.HasTenantScope || string.IsNullOrWhiteSpace(user.Actor) ||
-                string.IsNullOrWhiteSpace(user.CompanyId))
+                string.IsNullOrWhiteSpace(user.CompanyId) ||
+                (family == "G" && !user.Permissions.HasFlag(UserPermission.ViewDirectLending)) ||
+                (family is "F" or "H" && !user.Permissions.HasFlag(UserPermission.ViewReporting)))
                 return Results.StatusCode(403);
             var scope = new ReviewScope(user.TenantId!, user.CompanyId, entity, account,
                 instrumentRevision, population, currency, family);
@@ -28,12 +30,13 @@ public static partial class WorkstationEndpoints
             try
             {
                 var grants = config.GetSection("InvestmentReview:Grants").Get<ReviewGrant[]>() ?? [];
-                var result = await new ReviewReader(grants).ReadAsync(user.Actor, scope, asOf, cutoff, ct)
+                var reader = context.RequestServices.GetService<ReviewReader>() ?? new ReviewReader(grants);
+                var result = await reader.ReadAsync(user.Actor, scope, asOf, cutoff, ct)
                     .ConfigureAwait(false);
-                return result is null ? Results.NotFound() : Results.Json(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                return result is null ? Results.NotFound() : Results.Json(result, JsonSerializerOptions.Web);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException
-                or ArithmeticException or ArgumentException or UnauthorizedAccessException)
+                or InvalidOperationException or ArithmeticException or ArgumentException or UnauthorizedAccessException)
             {
                 return Results.UnprocessableEntity();
             }
