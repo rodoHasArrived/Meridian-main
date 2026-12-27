@@ -14,6 +14,105 @@ Import adapters advertise `SupportsPosting=false`. The gross-total export review
 workflow retains a review artifact. The journal posting workflow below uses a
 separate, approved package derived from the immutable Meridian ledger.
 
+## Review more than one accounting period
+
+Open **Accounting → Reconciliation → External GL → Review external ledger periods**.
+The review uses the signed-in tenant and company, the registered fund owner and a
+book belonging to that fund. A link from Close pins the book and its period.
+Operators with fund management or administrator access can review retained
+history, import, compare, resume and verify. Administrators prepare and certify
+mapping versions and prepare, approve and download transfers. One person cannot
+approve their own mapping or file.
+
+1. Select a book, provider and accounting period. **Import selected period** reads
+   the provider and retains a new revision. Opening this page never triggers a
+   new provider read. The import number is local to the source history. The
+   revision ID identifies the exact retained payload even if the provider
+   reuses an import ID. Inspect the connection, date, chart and journal counts
+   before preparing a mapping. Use the file intake screen for trial balance files.
+2. Inspect a retained import, choose **Prepare a mapping**, and enter the period
+   dates, Meridian account names and provider accounts. Several Meridian accounts
+   may feed a single provider balance. The reverse allocation is undefined.
+   Add dimension rules for lines that require them. QuickBooks uses `class` and
+   `department` identifiers. NetSuite also supports `location`. Xero uses
+   `tracking:<category-id>` and the option identifier, or the option text when
+   no identifier is supplied. A mismatch or uncovered dimension needs review.
+   A mapping is valid for one provider company, chart, book currency, accounting
+   basis and policy version.
+3. Select **Require reconciliation before closing this book** for a mandatory
+   control. A second administrator checks the mapping and provides an approval
+   reference. A file-only trial balance cannot serve as a mandatory journal
+   control. The mapping must cover each affected accounting period in full. Certified
+   dates cannot overlap. Replace an existing policy for the same dates to
+   change its rules. Replacement preserves mandatory close controls and retains
+   the previous version for inspection.
+4. Choose an exact retained source or an explicit provider read for each period,
+   then **Add period**. For cumulative balances supply the preceding day's
+   closing evidence or retain it before comparison. A review can span 36
+   periods. Successful periods keep their source and ledger revisions if a
+   subsequent read fails. Open **Review history** and **Resume unfinished
+   periods** after restoring connectivity or waiting out a provider rate limit.
+   An interrupted request may have succeeded. Check history before starting
+   another run. If a retained import itself is wrong, capture a replacement and
+   start a new review.
+5. A completed comparison can still contain differences. Check the first
+   affected date, journal IDs and each account's opening, debits, credits and
+   closing. Balances use debit less credit. Differences show provider less
+   Meridian. Unexplained amounts are closing less opening less debits plus
+   credits. Equal closing balances can hide missing offsetting debit and credit
+   activity. Missing opening evidence is distinct from zero. A trial balance
+   file without journals cannot establish a complete journal population.
+   Resolve foreign currencies, chart changes, unsupported fiscal boundaries,
+   duplicate identities and missing evidence at source. The review never
+   invents an exchange rate or an adjustment.
+6. Return to Close and refresh. Each required provider needs a current,
+   reconciled comparison and current verification for every approved transfer.
+   A change to the company, chart, approved policy, opening import, current
+   import or local journal population invalidates the prior proof.
+
+## Verify a reviewed file transfer
+
+Use this workflow for operator-managed transfers. Books using the direct
+posting workflow cannot generate a parallel reviewed CSV. The file is a
+deterministic UTF-8 journal interchange file for mapping at the destination.
+It does not initiate a provider upload. Confirm the destination's import
+format, permissions, dates and control evidence before using the file.
+
+1. Expand **Source revisions and posted journals** for a period with differences.
+   Select whole journals that explain the missing provider activity exactly.
+   Supply evidence references, one per line. Provider-specific checks still apply,
+   including the current NetSuite intercompany schedule and mapping controls.
+   The file cannot be prepared with missing mappings, a suspected existing
+   posting, an unexplained opening balance or a plug to force agreement.
+2. A second administrator checks every line, both totals and the file digest.
+   Enter the approval reference and choose **Approve this file**. Only an approved
+   package with unchanged inputs can be downloaded. Journal IDs are protected
+   against approval in a second transfer.
+3. Preserve the generated `MRD-` reference exactly in the provider's PrivateNote
+   (QuickBooks), Memo (NetSuite) or Reference (Xero). Preserve account IDs,
+   currency, posting dates, dimensions and all lines, including separate lines
+   on the same account. These are the keys used to identify changed or duplicate
+   results. A download alone is never proof of posting.
+4. Import the same period again and compare the latest revision. Choose the
+   post-approval import in **Reviewed CSV transfers** and **Verify re-import**.
+   Check missing, partial, duplicate and amended journals alongside the new trial
+   balance. If the ledger changed, run the comparison again before verifying.
+   Investigate at the destination before retrying an uncertain upload. Correct
+   the source, retain another import and verify again. Earlier failed checks
+   remain available in verification history.
+
+The authenticated API is rooted at `/api/accounting-system/review`. Supply
+`fundProfileId`, `ledgerBookId` and `providerId` as query parameters. GET
+returns the workspace and paged revision summaries. Read a historical payload
+through `/revision?revisionId=…` or a run through `/run?runId=…`. POST
+`/imports?periodId=…`, `/policies/draft`, `/policies/certify`, `/runs` and
+`/runs/resume?runId=…` perform the corresponding operator actions. Reuse the
+same request ID and period selections on transport retry. Use POST
+`/transfers/prepare`, `/transfers/approve` and `/transfers/verify` for transfers.
+GET `/download?packageId=…` and `/verifications?packageId=…` retrieve the
+approved CSV and its verification history. Supply the scope parameters on
+every request. The server derives the actor and ownership from the session.
+
 ## Post Meridian journals to QuickBooks Online
 
 The posting workflow is in **Accounting → Reconciliation → External GL**. It uses
@@ -111,8 +210,8 @@ including when the configured coverage floor is below 100 percent.
    the existing account opening and provider/ledger reconciliations. Onboarding source selection
    lists the current retained import and mapping content versions; it does not fetch new data
    automatically.
-2. Capture that date before refreshing source workflows for the next date. Those workflows keep
-   their latest inputs, while onboarding retains every captured payload. Inspect source payloads,
+2. Capture that date before refreshing source workflows for the next date. The onboarding
+   selector uses current inputs and retains every captured payload. Inspect source payloads,
    hashes, mapping identity, coverage and balance, position and NAV differences. Assign owners and
    supporting retained evidence, then repeat for the next required date.
 3. Correct exceptions in their owning workflow, then capture again. A correction appends a new
@@ -205,10 +304,14 @@ replace retained evidence. The integration service supplies scoped content hashe
 
 Retained imports, mapping profiles and export packages (with their certifications) are written
 under `workstation/accounting/external-gl/` in the configured data root and reloaded at startup,
-so they survive a host restart. Each collection is one JSON file replaced atomically; the write
-completes before the record becomes visible. An unreadable file stops the service from starting
-empty: restore or remove it before continuing. This is single-host local storage and does not
-coordinate two hosts writing the same directory.
+so they survive a host restart. Each collection has an atomically replaced index over
+immutable documents in the `revisions` directory. Existing single-version collections are
+readable as the first revision and migrate on the next successful write. A legacy source
+without a verified company identity needs a fresh import before policy certification.
+Back up the registration, indexes and revision files together. A missing or unreadable
+registered collection or document blocks the affected workflow. Restore the complete
+snapshot before continuing. This is single-host storage. Keep one data root per deployment
+and do not share it between hosts.
 
 - Xero reads the chart, accrual Journals and TrialBalance report. Journals are
   scanned by journal-number offset, including backdated entries, then filtered to

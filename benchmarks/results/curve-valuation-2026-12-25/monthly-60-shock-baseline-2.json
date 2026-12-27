@@ -1,0 +1,211 @@
+{
+  "Schema": "meridian.curve-valuation-probe.v1",
+  "Label": "baseline-round-2",
+  "RecordedAtUtc": "2026-12-26T06:25:52.9506477+00:00",
+  "EvidenceScope": "Deterministic synthetic synchronous valuation through production FixedIncome.Discount; not application or production capacity.",
+  "Environment": {
+    "Runtime": ".NET 10.0.0",
+    "RuntimeVersion": "10.0.0",
+    "OS": "Debian GNU/Linux 13 (trixie)",
+    "OSArchitecture": "X64",
+    "ProcessArchitecture": "X64",
+    "ProcessorCount": 1,
+    "CpuModel": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "AvailableMemoryForGcBytes": 10451398656,
+    "ServerGc": false,
+    "GcLatencyMode": "Interactive",
+    "BuildSdkVersion": "10.0.100",
+    "BuildConfiguration": "Release",
+    "ContractsModuleVersionId": "36dc3556-3b94-47be-bc82-a40f32654777",
+    "PricingModuleVersionId": "529d663c-5555-6add-bdc7-7542fd86c56b",
+    "TieredCompilation": "0",
+    "TieredPgo": null,
+    "GcHeapHardLimit": null
+  },
+  "Method": {
+    "Repetitions": 7,
+    "Warmups": 2,
+    "CacheState": "In-memory fixtures; one untimed repeatability reference followed by the specified warmups. No disk or database cache is exercised.",
+    "CollectionPolicy": "Full blocking compacting collection before each measured sample; collection is outside the timing boundary.",
+    "TimingBoundary": "One FixedIncome.Discount call per instrument, in instrument order, with ordered decimal total accumulation and writes to a preallocated output array.",
+    "Excluded": "Fixture generation, correctness sanity checks, output digest, JSON serialization, process metric reads, forced GC, build and process startup.",
+    "CpuMeaning": "Process CPU includes all process threads. CpuPercent uses one logical core = 100%; coarse OS CPU accounting can quantize short samples.",
+    "AllocationMeaning": "Calling-thread allocation only; this consumer is synchronous. Includes managed allocations made by the valuation, not retained fixture memory.",
+    "PeakMeaning": "PeakWorkingSetBytes is the OS lifetime process high-water mark, including startup, setup and prior cases. It is not a per-sample managed-live-memory peak. Use --case in a fresh process to isolate a workload.",
+    "Percentiles": "Median, range and sample standard deviation only; no tail percentile is inferred from a small repetition count."
+  },
+  "HandCalculatedValidation": {
+    "ExpectedPresentValue": "80",
+    "ActualPresentValue": "80",
+    "Formula": "(100 \u002B 20) * (0.6 / 0.8) - 10",
+    "Passed": true
+  },
+  "Measurements": [
+    {
+      "Name": "monthly-60-shock",
+      "Fixture": {
+        "InstrumentCount": 1000,
+        "PaymentsPerInstrument": 120,
+        "TotalPayments": 120000,
+        "PillarCount": 60,
+        "PillarOrder": "Ascending dates",
+        "AsOf": "2025-01-01",
+        "ValuationDate": "2025-02-01",
+        "ShortMoveBps": "25",
+        "LongMoveBps": "150",
+        "Currency": "Synthetic USD; no cross-currency aggregation",
+        "SignedAmounts": "Every fifth instrument has negative principal and coupons; others are positive. Final principal only; monthly coupons are unrounded decimals.",
+        "Identity": "Fixed GUIDs and dates; no random source, current date, provider, database or account access."
+      },
+      "Repeatability": {
+        "DecimalTotal": "6488818.0937729753332132093048",
+        "OrderedPresentValuesSha256": "808d19fb9055771337786bc6dc3540328b980f7866d5e853272a7ee19ca401e7"
+      },
+      "Summary": {
+        "MedianMilliseconds": 436.0627,
+        "MinimumMilliseconds": 426.7797,
+        "MaximumMilliseconds": 556.3352,
+        "MeanMilliseconds": 453.4335714285714,
+        "SampleStandardDeviationMilliseconds": 45.84074738351293,
+        "CoefficientOfVariation": 0.10109694180580571,
+        "MedianThreadAllocatedBytes": 427184000,
+        "MeanProcessCpuMilliseconds": 453.1905714285714
+      },
+      "Samples": [
+        {
+          "Repetition": 1,
+          "WallMilliseconds": 433.9129,
+          "ProcessCpuMilliseconds": 433.908,
+          "CpuPercent": 99.99887074110957,
+          "ThreadAllocatedBytes": 427184000,
+          "GcCollectionsByGeneration": [
+            204,
+            0,
+            0
+          ],
+          "WorkingSetBeforeBytes": 84623360,
+          "WorkingSetAfterBytes": 83312640,
+          "PeakWorkingSetBytes": 85147648,
+          "ManagedHeapAfterBytes": 20082176,
+          "DecimalTotal": "6488818.0937729753332132093048",
+          "OrderedPresentValuesSha256": "808d19fb9055771337786bc6dc3540328b980f7866d5e853272a7ee19ca401e7",
+          "InstrumentsPerSecond": 2304.6099804822584
+        },
+        {
+          "Repetition": 2,
+          "WallMilliseconds": 436.0627,
+          "ProcessCpuMilliseconds": 436.046,
+          "CpuPercent": 99.99617027551312,
+          "ThreadAllocatedBytes": 427184000,
+          "GcCollectionsByGeneration": [
+            204,
+            0,
+            0
+          ],
+          "WorkingSetBeforeBytes": 83329024,
+          "WorkingSetAfterBytes": 83329024,
+          "PeakWorkingSetBytes": 85147648,
+          "ManagedHeapAfterBytes": 20073952,
+          "DecimalTotal": "6488818.0937729753332132093048",
+          "OrderedPresentValuesSha256": "808d19fb9055771337786bc6dc3540328b980f7866d5e853272a7ee19ca401e7",
+          "InstrumentsPerSecond": 2293.248195729651
+        },
+        {
+          "Repetition": 3,
+          "WallMilliseconds": 434.5822,
+          "ProcessCpuMilliseconds": 433.136,
+          "CpuPercent": 99.66722060866738,
+          "ThreadAllocatedBytes": 427184000,
+          "GcCollectionsByGeneration": [
+            204,
+            0,
+            0
+          ],
+          "WorkingSetBeforeBytes": 83329024,
+          "WorkingSetAfterBytes": 83329024,
+          "PeakWorkingSetBytes": 85147648,
+          "ManagedHeapAfterBytes": 20074200,
+          "DecimalTotal": "6488818.0937729753332132093048",
+          "OrderedPresentValuesSha256": "808d19fb9055771337786bc6dc3540328b980f7866d5e853272a7ee19ca401e7",
+          "InstrumentsPerSecond": 2301.0606508964242
+        },
+        {
+          "Repetition": 4,
+          "WallMilliseconds": 556.3352,
+          "ProcessCpuMilliseconds": 556.312,
+          "CpuPercent": 99.9958298522186,
+          "ThreadAllocatedBytes": 427184000,
+          "GcCollectionsByGeneration": [
+            204,
+            0,
+            0
+          ],
+          "WorkingSetBeforeBytes": 83329024,
+          "WorkingSetAfterBytes": 83329024,
+          "PeakWorkingSetBytes": 85147648,
+          "ManagedHeapAfterBytes": 20074448,
+          "DecimalTotal": "6488818.0937729753332132093048",
+          "OrderedPresentValuesSha256": "808d19fb9055771337786bc6dc3540328b980f7866d5e853272a7ee19ca401e7",
+          "InstrumentsPerSecond": 1797.4774919868453
+        },
+        {
+          "Repetition": 5,
+          "WallMilliseconds": 448.6888,
+          "ProcessCpuMilliseconds": 448.661,
+          "CpuPercent": 99.99380416894738,
+          "ThreadAllocatedBytes": 427184000,
+          "GcCollectionsByGeneration": [
+            204,
+            0,
+            0
+          ],
+          "WorkingSetBeforeBytes": 83329024,
+          "WorkingSetAfterBytes": 83329024,
+          "PeakWorkingSetBytes": 85147648,
+          "ManagedHeapAfterBytes": 20074696,
+          "DecimalTotal": "6488818.0937729753332132093048",
+          "OrderedPresentValuesSha256": "808d19fb9055771337786bc6dc3540328b980f7866d5e853272a7ee19ca401e7",
+          "InstrumentsPerSecond": 2228.7162059761686
+        },
+        {
+          "Repetition": 6,
+          "WallMilliseconds": 437.6735,
+          "ProcessCpuMilliseconds": 437.682,
+          "CpuPercent": 100.00194208696666,
+          "ThreadAllocatedBytes": 427184000,
+          "GcCollectionsByGeneration": [
+            204,
+            0,
+            0
+          ],
+          "WorkingSetBeforeBytes": 83329024,
+          "WorkingSetAfterBytes": 83329024,
+          "PeakWorkingSetBytes": 85147648,
+          "ManagedHeapAfterBytes": 20074944,
+          "DecimalTotal": "6488818.0937729753332132093048",
+          "OrderedPresentValuesSha256": "808d19fb9055771337786bc6dc3540328b980f7866d5e853272a7ee19ca401e7",
+          "InstrumentsPerSecond": 2284.808196063961
+        },
+        {
+          "Repetition": 7,
+          "WallMilliseconds": 426.7797,
+          "ProcessCpuMilliseconds": 426.589,
+          "CpuPercent": 99.95531652512994,
+          "ThreadAllocatedBytes": 427184000,
+          "GcCollectionsByGeneration": [
+            204,
+            0,
+            0
+          ],
+          "WorkingSetBeforeBytes": 83329024,
+          "WorkingSetAfterBytes": 83329024,
+          "PeakWorkingSetBytes": 85147648,
+          "ManagedHeapAfterBytes": 20075192,
+          "DecimalTotal": "6488818.0937729753332132093048",
+          "OrderedPresentValuesSha256": "808d19fb9055771337786bc6dc3540328b980f7866d5e853272a7ee19ca401e7",
+          "InstrumentsPerSecond": 2343.1292538047146
+        }
+      ]
+    }
+  ]
+}

@@ -1,23 +1,9 @@
-using System.Globalization;
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using Meridian.Contracts.Integrity;
-using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.PortfolioRecords.FundAccounts;
-using Meridian.Application.SecurityMaster;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.FundStructure;
-using Meridian.Contracts.Ledger;
-using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
-using Meridian.Reporting;
-using Meridian.Storage.Export;
-using Meridian.Storage.Ledger;
-using Meridian.Strategies.Interfaces;
+using Meridian.Storage.FundAccounts;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 
@@ -27,37 +13,20 @@ public sealed partial class FundOperationsWorkspaceReadService
 {
 
     private async Task<IReadOnlyList<StrategyRunEntry>> LoadRunsAsync(
-        string fundProfileId,
-        CancellationToken ct)
+        WorkspaceReadContext context, CancellationToken ct)
     {
-        var runs = new List<StrategyRunEntry>();
-        await foreach (var run in _strategyRepository.GetAllRunsAsync(ct).WithCancellation(ct).ConfigureAwait(false))
-        {
-            if (string.Equals(run.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase))
-            {
-                runs.Add(run);
-            }
-        }
-
-        return runs
-            .OrderByDescending(static run => run.StartedAt)
-            .ThenByDescending(static run => run.RunId, StringComparer.Ordinal)
+        var runs = await LoadFundScopedRunsAsync(context.RunScope, ct).ConfigureAwait(false);
+        return runs.Where(run => string.Equals(run.FundProfileId, context.FundProfileId, StringComparison.OrdinalIgnoreCase))
             .ToArray();
     }
 
-    private async Task<IReadOnlyList<StrategyRunEntry>> LoadFundScopedRunsAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<StrategyRunEntry>> LoadFundScopedRunsAsync(
+        StrategyRunReadScope scope, CancellationToken ct)
     {
-        var runs = new List<StrategyRunEntry>();
-        await foreach (var run in _strategyRepository.GetAllRunsAsync(ct).WithCancellation(ct).ConfigureAwait(false))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (!string.IsNullOrWhiteSpace(run.FundProfileId))
-            {
-                runs.Add(run);
-            }
-        }
-
-        return runs
+        var runs = await _strategyRepository.QueryVisibleRunsAsync(
+            new StrategyRunRepositoryQuery(Limit: 0), scope, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return runs.Where(static run => !string.IsNullOrWhiteSpace(run.FundProfileId))
             .OrderByDescending(static run => run.StartedAt)
             .ThenByDescending(static run => run.RunId, StringComparer.Ordinal)
             .ToArray();
@@ -184,9 +153,10 @@ public sealed partial class FundOperationsWorkspaceReadService
             var latestSnapshot = await fundAccountService
                 .GetLatestBalanceSnapshotAsync(account.AccountId, ct)
                 .ConfigureAwait(false);
-            var bankLines = await fundAccountService
-                .GetBankStatementLinesAsync(account.AccountId, ct: ct)
+            var evidence = await fundAccountService
+                .GetBankStatementEvidenceAsync(account.AccountId, new BankStatementEvidenceScope.Latest(), ct)
                 .ConfigureAwait(false);
+            var bankLines = evidence.Lines;
             var latestLine = BankStatementClosingBalanceAuthority.SelectLatestLine(bankLines, account.BaseCurrency);
 
             snapshots.Add(new BankAccountSnapshot(
@@ -198,7 +168,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                 CurrentBalance: latestSnapshot?.CashBalance ?? BankStatementClosingBalanceAuthority.SelectClosingBalance(bankLines, account.BaseCurrency),
                 PendingSettlement: latestSnapshot?.PendingSettlement ?? 0m,
                 LastStatementDate: BankStatementClosingBalanceAuthority.LatestStatementDate(bankLines),
-                StatementLineCount: bankLines.Count,
+                StatementLineCount: evidence.RetainedLineCount ?? bankLines.Count,
                 LatestTransactionType: latestLine?.TransactionType,
                 LatestTransactionAmount: latestLine?.Amount));
         }

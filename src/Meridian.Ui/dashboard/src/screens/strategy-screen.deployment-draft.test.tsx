@@ -105,10 +105,46 @@ it("saves a draft for the run with a blank tolerance as none and reloads", async
 
   await waitFor(() => expect(apiPostJson).toHaveBeenCalledTimes(1));
   expect(apiPostJson.mock.calls[0][1]).toEqual({
-    sourceRunId: "bt-1", name: "Paper sleeve", plannedCapital: 250000, currency: null, lossTolerance: null,
+    sourceRunId: "bt-1", name: "Paper sleeve", plannedCapital: 250000, currency: null, lossTolerance: null, lossToleranceAction: "warn",
     feedReference: null, evaluationSchedule: null, parameterOverrides: { threshold: "2.0" }, notes: null
   });
   await waitFor(() => expect(apiGetJson.mock.calls.filter(([path]) => String(path).includes("/runs/"))).toHaveLength(2));
+});
+
+it("sends the choice to pause, says what it does, and refuses it without a tolerance to act on", async () => {
+  serve(fromRun([]));
+  apiPostJson.mockResolvedValue({});
+  const user = userEvent.setup();
+  render(<StrategyRunDeploymentDraftPanel runId="bt-1" mode="research" />);
+
+  await user.click(await screen.findByText("Draft a paper deployment from this run"));
+  await user.type(screen.getByLabelText("Draft name"), "Paper sleeve");
+  await user.type(screen.getByLabelText("Draft planned capital"), "250000");
+  expect(screen.getByLabelText("Draft loss tolerance action")).toHaveValue("warn");
+  await user.selectOptions(screen.getByLabelText("Draft loss tolerance action"), "pause");
+  expect(screen.getByText(/Open orders and positions stay as they are/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  expect(await screen.findByText("State the loss tolerance at which the run is to be paused.")).toBeInTheDocument();
+  expect(apiPostJson).not.toHaveBeenCalled();
+
+  await user.type(screen.getByLabelText("Draft loss tolerance"), "15000");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(apiPostJson).toHaveBeenCalledTimes(1));
+  expect(apiPostJson.mock.calls[0][1]).toMatchObject({ lossTolerance: 15000, lossToleranceAction: "pause" });
+});
+
+it("shows the retained choice and keeps it when another field is revised", async () => {
+  serve(fromRun(), { "dd-1": { ...citable, current: { ...revision, lossToleranceAction: "pause" } } });
+  apiPostJson.mockResolvedValue({});
+  const user = userEvent.setup();
+  render(<StrategyRunDeploymentDraftPanel runId="bt-1" mode="research" />);
+
+  expect((await screen.findByText("Past the loss tolerance")).parentElement).toHaveTextContent("Pause the run");
+  await user.click(screen.getByText("Revise or withdraw"));
+  await user.type(screen.getByLabelText("Reason for the revision"), "Notes only");
+  await user.click(screen.getByRole("button", { name: "Record revision" }));
+  await waitFor(() => expect(apiPostJson).toHaveBeenCalledTimes(1));
+  expect(apiPostJson.mock.calls[0][1]).toMatchObject({ lossTolerance: 15000, lossToleranceAction: "pause" });
 });
 
 it("does not send a draft whose capital is not an amount, and shows the server's reasons when it refuses", async () => {
@@ -165,6 +201,7 @@ it("shows the wording a live run was approved under and offers no draft from a l
   const approved = await screen.findByLabelText("Deployment this run was approved under");
   expect(within(approved).getByText("promo-1")).toBeInTheDocument();
   expect(within(approved).getByText(/250,000/)).toBeInTheDocument();
+  expect(within(approved).getByText("Past the loss tolerance").parentElement).toHaveTextContent("Warn only");
   expect(within(approved).getByText(/now at revision 2/)).toBeInTheDocument();
   expect(screen.queryByText(/Draft a .* deployment from this run/)).not.toBeInTheDocument();
 });
@@ -182,12 +219,12 @@ it("says the drafts are unavailable when the read fails or is not the expected s
 
 it("reads the form into a request and refuses text that is not an amount or a parameter change", () => {
   const form = {
-    name: " Sleeve ", plannedCapital: "250,000.50", currency: "usd", lossTolerance: "", feedReference: " ", evaluationSchedule: "Daily",
+    name: " Sleeve ", plannedCapital: "250,000.50", currency: "usd", lossTolerance: "", lossToleranceAction: "warn" as const, feedReference: " ", evaluationSchedule: "Daily",
     parameterChanges: "lookback=20\n threshold = 2.0 ", notes: ""
   };
   expect(buildDeploymentDraft(form)).toEqual({
     draft: {
-      name: "Sleeve", plannedCapital: 250000.5, currency: "USD", lossTolerance: null, feedReference: null,
+      name: "Sleeve", plannedCapital: 250000.5, currency: "USD", lossTolerance: null, lossToleranceAction: "warn", feedReference: null,
       evaluationSchedule: "Daily", parameterOverrides: { lookback: "20", threshold: "2.0" }, notes: null
     },
     errors: []

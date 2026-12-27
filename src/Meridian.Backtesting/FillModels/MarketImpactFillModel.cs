@@ -42,7 +42,7 @@ internal sealed class MarketImpactFillModel(
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;
-        var (trigger, price, bound) = OrderFillRules.EvaluateBar(order, bar, conservatism, slippageBasisPoints);
+        var (trigger, price, bound, slippage) = OrderFillRules.EvaluateBar(order, bar, conservatism, slippageBasisPoints);
         if (price is not { } baseFillPrice || bar.Volume <= 0)
             return BarTimeInForce.NoFillThisBar(order, trigger);
 
@@ -100,6 +100,7 @@ internal sealed class MarketImpactFillModel(
         }
 
         return BarTimeInForce.AfterAttempt(order, trigger, fills, totalFilled,
-            commissionOrder.CommissionCharged, commissionOrder.FilledNotional);
+            commissionOrder.CommissionCharged, commissionOrder.FilledNotional) with
+        { SlippageBasisPoints = slippage };
     }
 }

@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/FundStructure/Migrations/010_entity_master_links.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new, append-only legal-entity master links and entity-master link proposals (ADR-033 stage 2). The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (EntityMasterLinkStoreTests) exercises the append-only stores. Preserve these rejection triggers and the UPDATE/DELETE protections. This exact path/rule exception follows 009 and is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-24",
+      "rule_id": "migration-truncate"
+    }
+  ],
+  "version": 1
+}

@@ -57,6 +57,8 @@ public sealed class SecurityMasterMergePostgresTests : IClassFixture<SecurityMas
 
         retry.RetiredWasDeactivated.Should().BeFalse("the retry only records the redirect");
         await conflicting.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already merged*");
+        (await redirects.GetMergedIntoAsync(survivor)).Should().ContainSingle().Which.Should().Be(await redirects.GetAsync(duplicate));
+        (await redirects.GetMergedIntoAsync(other)).Should().BeEmpty();
     }
 
     private (SecurityMasterService, PostgresSecurityMasterStore, PostgresSecurityMasterRedirectStore) Compose()

@@ -189,7 +189,8 @@ public sealed class MarketDepthCollector : SymbolSubscriptionTracker
             return;
 
         // Emit snapshot. Support explicit payload wrapper too if you want to swap later.
-        _publisher.TryPublish(MarketEvent.L2Snapshot(snapshot.Timestamp, symbol, snapshot, source));
+        _publisher.TryPublish(MarketEvent.L2Snapshot(snapshot.Timestamp, symbol, snapshot, source)
+            .StampReceiveTime(exchangeTs: update.Timestamp));
     }
 
     private void TrackIntegrity(DepthIntegrityEvent evt)

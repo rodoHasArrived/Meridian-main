@@ -24,6 +24,8 @@ COMPARE_WINDOW = timedelta(hours=72)
 _TIMESTAMP = re.compile(r"^\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d+Z ?")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _STEP_END = re.compile(r"^##\[error\]Process completed with exit code \d+")
+# scripts/ci.sh prints this under each step it ran at the same time as others.
+_OVERLAPPED_END = re.compile(r"^Overlapped step finished with exit code (\d+)\.$")
 _COMPILE_ERROR = re.compile(
     r"^(?:##\[error\])?\s*(?P<path>[^\s(][^(]*?)\((?P<line>\d+)(?:,\d+)*\): error (?P<code>[A-Z]{2,}\d+): "
     r"(?P<message>.*?)(?: \[(?P<project>[^\]]+proj)(?:::[^\]]*)?\])?$")
@@ -62,7 +64,8 @@ def step_section(log: str, name: str, known_steps: set[str] | frozenset[str] = f
 
     Inner groups may close early, so the section ends at the next known step or at the job step's exit.
     A lane stops at its first failed step, so with failed_only a section that another step follows is
-    a step that passed, and yields nothing.
+    a step that passed, and yields nothing. Steps that ran at the same time all report before the
+    lane stops, so each of those states its own exit code instead.
     """
     section: list[str] | None = None
     failed = False
@@ -72,6 +75,10 @@ def step_section(log: str, name: str, known_steps: set[str] | frozenset[str] = f
             if line == f"##[group]{name}":
                 section = []
             continue
+        overlapped = _OVERLAPPED_END.match(line)
+        if overlapped:
+            failed = overlapped.group(1) != "0"
+            break
         failed = bool(_STEP_END.match(line))
         if failed or (line.startswith("##[group]") and line[9:] in known_steps):
             break

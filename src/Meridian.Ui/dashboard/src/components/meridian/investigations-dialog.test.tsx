@@ -269,7 +269,11 @@ describe("InvestigationsDialog", () => {
           <InvestigationsDialog open={open} onOpenChange={setOpen} currentPage={null} source={source} /></>;
       }
       render(<MemoryRouter><Reopenable /></MemoryRouter>);
-      fireEvent.change(await screen.findByLabelText(/Your notes/), { target: { value: "Provider B reported late." } });
+      const notes = await screen.findByLabelText(/Your notes/);
+      // The field can appear before the dialog's effects have run. Notes typed in between are sent by those
+      // effects too, which uses up the one refusal before Escape does.
+      await act(async () => {});
+      fireEvent.change(notes, { target: { value: "Provider B reported late." } });
       await act(async () => { fireEvent.keyDown(document, { key: "Escape" }); });
       expect(host.item.notes).toBe("");
 
