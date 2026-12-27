@@ -28948,12 +28948,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.RecoveryRestoreCheckDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RecoveryRunDto"
     },
     {
@@ -76330,12 +76324,6 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.RecoveryStatusDto",
-      "target": "contract:Meridian.Contracts.Workstation.RecoveryRestoreCheckDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.RecoveryStatusDto",
       "target": "contract:Meridian.Contracts.Workstation.RecoveryRunDto"
     },
     {
@@ -123512,12 +123500,6 @@
       "id": "contract:Meridian.Contracts.Workstation.RecoveryObjectiveStateDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.RecoveryObjectiveStateDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.RecoveryRestoreCheckDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.RecoveryRestoreCheckDto"
     },
     {
       "classification": "dto",
