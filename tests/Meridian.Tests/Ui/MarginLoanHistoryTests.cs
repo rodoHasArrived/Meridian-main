@@ -78,6 +78,21 @@ public sealed class MarginLoanHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task AReportFromAnEarlierUtcMonthCannotBackfillANewerLinkHistory()
+    {
+        await SyncAsync(T0, 5_000m);
+        var december = LoanFile();
+        var before = await File.ReadAllBytesAsync(december);
+
+        _clock.Now = T0.AddMinutes(20);
+        _adapter.Next = Snapshot(T0.AddMonths(-1), 1m);
+        await RunAsync();
+
+        LoanFile().Should().Be(december, "a late report must not create a November file");
+        (await File.ReadAllBytesAsync(december)).Should().Equal(before);
+    }
+
+    [Fact]
     public async Task FailedRepeatedOlderAndFutureReports_AddNothing()
     {
         await SyncAsync(T0, 5_000m);

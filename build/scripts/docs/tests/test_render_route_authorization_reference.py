@@ -355,7 +355,15 @@ class RouteAuthorizationReferenceTests(unittest.TestCase):
                    if "reconciliation" in (parts := line.split(" | "))[1].lower()}
         # Statement ingestion, margin and operations have separate entry points.
         documented = {(item.method, item.route) for item in routes}
-        self.assertEqual(len(documented), 42)
+        match_check = ("POST", "/api/workstation/reconciliation/break-queue/{breakId}/match-check")
+        self.assertIn(match_check, documented)
+        self.assertEqual(len(documented - {match_check}), 41)
+        check = next(item for item in routes if (item.method, item.route) == match_check)
+        self.assertEqual(surface.inherited_scope, "tenant")
+        self.assertTrue(check.company_scope)
+        self.assertEqual(check.mode, "any")
+        self.assertEqual(check.rate_limit, "mutation")
+        self.assertEqual(set(check.permissions), {"AdminMaintenance", "ManageDirectLending", "ModifySecurityMaster"})
         self.assertEqual(len(routes), len(documented))
         self.assertTrue(documented <= runtime, documented - runtime)
 
