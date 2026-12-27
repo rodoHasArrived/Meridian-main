@@ -3714,8 +3714,10 @@ line navigation with insert and duplicate actions, debounced governed draft auto
 local recovery snapshot for changes that have not reached the server. Selecting or clearing a
 security also updates the line's instrument dimension. Attach and Validate finish saving edits
 first. Submission uses the saved version that passed validation. A late save or validation
-response cannot replace another open entry. Each draft keeps its own recovery snapshot, and
-the editor locks during approval submission. Recovery state is explicitly
+response cannot replace another open entry. Each draft keeps its own recovery snapshot.
+Reselecting the original security cancels the local edit. If a save is in progress, the
+editor retains that selection against the returned version even after switching entries.
+The editor locks during approval submission. Recovery state is explicitly
 labelled as non-authoritative and can be discarded back to the loaded server draft. Validation
 issues retain their shared target identifiers and navigate operators to the affected header or line,
 while the selected-line inspector edits the existing line entity, allocation, tax-lot, Security

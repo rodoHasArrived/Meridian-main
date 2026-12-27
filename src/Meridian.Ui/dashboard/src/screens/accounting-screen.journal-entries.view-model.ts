@@ -469,19 +469,20 @@ export function useManualJournalEntryWorkbenchViewModel(
   }, []);
 
   const selectDraft = useCallback((journalEntryId: string) => {
+    if (submitting.current) return;
     const selected = workbench?.drafts.find((item) => item.journalEntryId === journalEntryId);
     if (!selected) {
       return;
     }
 
     const current = draftRef.current;
-    if (savedDraftSignature !== null
-      && buildManualJournalEditableSignature(current) !== savedDraftSignature) {
+    if (savedDraftSignature !== null && (pendingSaves.current.has(saveKey(current))
+      || buildManualJournalEditableSignature(current) !== savedDraftSignature)) {
       writeManualJournalRecoverySnapshot(current);
     }
 
     openRetainedDraft(selected, true);
-  }, [openRetainedDraft, savedDraftSignature, workbench?.drafts]);
+  }, [openRetainedDraft, saveKey, savedDraftSignature, workbench?.drafts]);
 
   const isCurrentDraft = useCallback((candidate: ManualJournalEntryDraft, checkVersion = true) => {
     const current = draftRef.current;
@@ -522,6 +523,7 @@ export function useManualJournalEntryWorkbenchViewModel(
     setDraft(rebased);
     setValidatedDraftSignature(null);
     setSavedDraftSignature(buildManualJournalEditableSignature(saved));
+    setRecoveryBaseline((baseline) => baseline ? saved : null);
     setLastSavedAtUtc(saved.updatedAtUtc);
     setSaveState("unsaved");
     writeManualJournalRecoverySnapshot(rebased);
@@ -719,7 +721,18 @@ export function useManualJournalEntryWorkbenchViewModel(
       return;
     }
 
-    if (savedDraftSignature === null || editableDraftSignature === savedDraftSignature) {
+    if (savedDraftSignature === null) return;
+    if (editableDraftSignature === savedDraftSignature) {
+      // An undo can match the old baseline while a different selection is still being saved.
+      // Keep the undo for that receipt. Otherwise forget the canceled edit before switching drafts.
+      if (pendingSaves.current.has(saveKey(draft))) {
+        writeManualJournalRecoverySnapshot(draft);
+      } else if (saveState === "unsaved") {
+        clearManualJournalRecoverySnapshot(draft);
+        setRecoveryBaseline(null);
+        setRecoveryStatusText(null);
+        setSaveState("saved");
+      }
       return;
     }
 
@@ -735,7 +748,7 @@ export function useManualJournalEntryWorkbenchViewModel(
     }, MANUAL_JOURNAL_AUTOSAVE_DELAY_MS);
 
     return () => window.clearTimeout(timer);
-  }, [active, attachEvidenceBusy, draft, editableDraftSignature, loadedQueryKey, persistDraft, queryKey, saveState, savedDraftSignature, workbench]);
+  }, [active, attachEvidenceBusy, draft, editableDraftSignature, loadedQueryKey, persistDraft, queryKey, saveKey, saveState, savedDraftSignature, workbench]);
 
   const submit = useCallback(async () => {
     if (submitting.current || assetWorkflow.pendingAction || assetWorkflow.hasPendingPost) return;

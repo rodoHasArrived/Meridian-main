@@ -307,12 +307,51 @@ describe("manual journal Security Master references", () => {
     expect(result.current.draft.lines[1].securityId).toBe(securityResult.securityId);
   });
 
-  it("freezes the selected instrument while the validated version is submitted", async () => {
-    const ready = { ...manualJournalDraft, evidenceLinks: ["evidence://trade"] };
+  it.each([false, true])("retains an undo back to the original security after switching drafts (saving %s)", async (saving) => {
+    const original = {
+      ...manualJournalDraft,
+      lines: manualJournalDraft.lines.map((line) => line.lineId === "line-debit" ? {
+        ...line, securityId: securityResult.securityId, securityDisplayName: securityResult.displayName,
+        dimensions: { instrumentId: securityResult.securityId }
+      } : line)
+    };
+    const other = { ...manualJournalDraft, journalEntryId: "another" };
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
     const services = createJournalServices({
-      getWorkbench: vi.fn().mockResolvedValue({ ...manualJournalWorkbench, drafts: [ready] }),
+      getWorkbench: vi.fn().mockResolvedValue({ ...manualJournalWorkbench, drafts: [original, other] }),
+      saveDraft: vi.fn(async ({ draft }) => { await pending; return { ...draft, version: draft.version + 1 }; })
+    });
+    const { result } = renderHook(() => useManualJournalEntryWorkbenchViewModel(true, services));
+    await waitFor(() => expect(result.current.available).toBe(true));
+    vi.useFakeTimers();
+    act(() => result.current.selectSecurity("line-debit", { ...securityResult, securityId: "discarded" }));
+    let first: Promise<void> | undefined;
+    if (saving) act(() => { first = result.current.save(); });
+    act(() => result.current.selectSecurity("line-debit", securityResult));
+    act(() => result.current.selectDraft(other.journalEntryId));
+    act(() => result.current.selectSecurity("line-credit", securityResult));
+    await act(async () => { finish(); await first; });
+    act(() => result.current.selectDraft(original.journalEntryId));
+    expect(result.current.draft.version).toBe(saving ? 2 : 1);
+    expect(result.current.draft.lines[0]).toEqual(original.lines[0]);
+    expect(result.current.saveState).toBe(saving ? "recovered" : "saved");
+    await act(async () => { await result.current.validate(); });
+    expect(services.saveDraft).toHaveBeenCalledTimes(saving ? 2 : 0);
+    expect(services.validateDraft).toHaveBeenCalledWith(expect.objectContaining({
+      draft: expect.objectContaining({ version: saving ? 3 : 1, lines: original.lines })
+    }));
+    act(() => result.current.selectDraft(other.journalEntryId));
+    expect(result.current.draft.lines[1].securityId).toBe(securityResult.securityId);
+  });
+
+  it("freezes the selected instrument while the validated version is submitted", async () => {
+    const ready = { ...manualJournalDraft, evidenceLinks: ["evidence://trade"] };
+    const other = { ...manualJournalDraft, journalEntryId: "another" };
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const services = createJournalServices({
+      getWorkbench: vi.fn().mockResolvedValue({ ...manualJournalWorkbench, drafts: [ready, other] }),
       submitApproval: vi.fn(async () => { await pending; return { ...ready, status: "Submitted" as const, version: 2 }; })
     });
     const { result } = renderHook(() => useManualJournalEntryWorkbenchViewModel(true, services));
@@ -321,6 +360,8 @@ describe("manual journal Security Master references", () => {
     let submitting!: Promise<void>;
     act(() => { submitting = result.current.submit(); });
     expect(result.current.submitBusy).toBe(true);
+    act(() => result.current.selectDraft(other.journalEntryId));
+    expect(result.current.draft.journalEntryId).toBe(ready.journalEntryId);
     act(() => result.current.selectSecurity("line-debit", securityResult));
     expect(result.current.draft.lines[0].securityId).toBeNull();
     await act(async () => { finish(); await submitting; });
