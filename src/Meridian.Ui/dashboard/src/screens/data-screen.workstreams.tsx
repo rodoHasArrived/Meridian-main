@@ -344,8 +344,8 @@ export function DataQueryWorkstream({
       <CardHeader>
         <CardTitle id="data-query-title">SQL query</CardTitle>
         <CardDescription>
-          Read-only DuckDB analytics over the local store. Start from the <code>meridian_files</code> catalog
-          view, then feed paths into <code>read_parquet</code> or <code>read_json_auto</code>.
+          Query market data with read-only SQL. Use a path from <code>meridian_files</code> in
+          <code>read_parquet</code> or <code>read_json_auto</code>. Refresh the storage catalog after files change.
         </CardDescription>
       </CardHeader>
       <CardContent>
