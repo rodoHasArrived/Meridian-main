@@ -62,6 +62,9 @@ public sealed class Review
         var report = new Review();
         switch (item.Scope.Family)
         {
+            case "E":
+                item.Facts.Deserialize<Preferred>(Json)!.Project(report, item.AsOf);
+                break;
             case "F":
                 item.Facts.Deserialize<Bullet>(Json)!.Project(report);
                 break;
