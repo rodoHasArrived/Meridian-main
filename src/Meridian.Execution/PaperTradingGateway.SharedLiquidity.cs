@@ -27,17 +27,10 @@ public sealed partial class PaperTradingGateway
         {
             if (_last is { } prior)
             {
-                if (quote.Timestamp < prior.Timestamp)
+                if (quote == prior)
+                    return true;
+                if (!PaperMarketObservation.AdvancesBook(prior, quote))
                     return false;
-                if (quote.Timestamp == prior.Timestamp)
-                {
-                    if (quote == prior)
-                        return true;
-                    if (!prior.IsProviderSequence || !quote.IsProviderSequence ||
-                        quote.SequenceNumber <= prior.SequenceNumber || quote.StreamId != prior.StreamId ||
-                        quote.Venue != prior.Venue || quote.Origin?.Feed != prior.Origin?.Feed)
-                        return false;
-                }
             }
 
             _last = quote;

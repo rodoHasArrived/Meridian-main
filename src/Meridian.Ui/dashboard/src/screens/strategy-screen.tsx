@@ -1,5 +1,6 @@
 import { investigationPath, runContext } from "@/lib/run-context";
 import { useRunHistory } from "./use-run-history";
+import { StrategyPaperReplay } from "./strategy-paper-replay";
 import { ChartEvidenceView, type ChartEvidence } from "@/components/charts/chart-evidence";
 import { PageHeading } from "@/components/ui/page-heading";
 import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-screen.comparison";
@@ -554,6 +555,8 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
 
       {history.failed && <p role="status">Run history unavailable. Showing loaded results. <button onClick={history.retry}>Retry history</button></p>}
       {routeView === "overview" ? <StrategyOverviewHub vm={vm} /> : null}
+
+      {showLab ? <StrategyPaperReplay /> : null}
 
       {showLab || showRuns ? (
       <Card>

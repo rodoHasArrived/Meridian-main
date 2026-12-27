@@ -9778,6 +9778,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondOpeningPrincipal"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondOperationCapability"
     },
     {
@@ -18460,6 +18466,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementVarianceDecision"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementVarianceInputs"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementVarianceOutcome"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementVarianceScope"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.WithdrawStatementToleranceRevisionRequest"
     },
     {
@@ -20381,6 +20411,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.LotQuantity"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.MarkFreshness"
     },
     {
       "kind": "contract-set-member",
@@ -22781,6 +22817,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SplitCorporateActionTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StaleMarkDecision"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StaleMarkPolicy"
     },
     {
       "kind": "contract-set-member",
@@ -43378,6 +43426,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.MarkFreshness"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.MultiAssetCoverageSpecification"
     },
     {
@@ -45773,6 +45827,18 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SplitCorporateActionTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StaleMarkDecision"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StaleMarkPolicy"
     },
     {
       "kind": "contract-set-member",
@@ -55947,6 +56013,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.BondOpeningPrincipal",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondCalculationInput"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.BondOpportunityCoverage",
       "target": "contract:Meridian.Contracts.FixedIncome.BondOpportunityStatus"
     },
@@ -65493,6 +65565,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.ExecutedStatementTolerancePolicy",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementVarianceDecision"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.PreviewStatementToleranceProfileRequest",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto"
     },
@@ -65609,6 +65687,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.StatementToleranceRulesDto",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementVarianceDecision",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementVarianceInputs"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementVarianceDecision",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementVarianceOutcome"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementVarianceDecision",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementVarianceScope"
     },
     {
       "kind": "contract-reference",
@@ -68763,6 +68859,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceGoldenCopyDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StaleMarkDecision"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceQuotationEvidence",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceBasis"
     },
@@ -69089,6 +69191,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SplitCorporateActionTerms",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionTerms"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.StaleMarkDecision",
+      "target": "contract:Meridian.Contracts.SecurityMaster.MarkFreshness"
     },
     {
       "kind": "contract-reference",
@@ -103859,6 +103967,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondOpeningPrincipal",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondOpeningPrincipal"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.FixedIncome.BondOperationCapability",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.BondOperationCapability"
@@ -112540,6 +112654,30 @@
       "label": "Meridian.Contracts.Reconciliation.StatementTransactionToleranceRuleDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementVarianceDecision",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementVarianceDecision"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementVarianceInputs",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementVarianceInputs"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementVarianceOutcome",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementVarianceOutcome"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementVarianceScope",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementVarianceScope"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.Reconciliation.WithdrawStatementToleranceRevisionRequest",
       "kind": "contract-type",
@@ -114464,6 +114602,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.LotQuantity",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.LotQuantity"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.SecurityMaster.MarkFreshness",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.MarkFreshness"
     },
     {
       "classification": "record",
@@ -116864,6 +117008,18 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SplitCorporateActionTerms",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SplitCorporateActionTerms"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.StaleMarkDecision",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.StaleMarkDecision"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.StaleMarkPolicy",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.StaleMarkPolicy"
     },
     {
       "classification": "record",

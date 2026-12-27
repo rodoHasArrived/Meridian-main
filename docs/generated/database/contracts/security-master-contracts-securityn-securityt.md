@@ -31,6 +31,7 @@ classDiagram
         +IReadOnlyList~SecurityComparisonPriceDto~ ComparisonPrices
         +int? DaysStale
         +DateTimeOffset? EvaluatedAsOf
+        +StaleMarkDecision? Freshness
         +decimal GoldenCopyPrice
         +DateTimeOffset? HierarchyAsOf
         +SecurityPricingHierarchyDto? HierarchySnapshot
@@ -39,7 +40,6 @@ classDiagram
         +DateTimeOffset PriceAsOf
         +SecurityPriceKind PriceKind
         +SecurityPriceQuotationEvidence? Quotation
-        +Guid SecurityId
     }
     class Meridian_Contracts_SecurityMaster_SecurityPriceKind["SecurityPriceKind"] {
     }

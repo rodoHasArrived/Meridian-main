@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
@@ -154,13 +155,13 @@ public sealed partial class SecurityMasterCashFlowService
         IReadOnlyList<StructuredFactorScheduleEntry>? factorObservations = null;
         if (refused is null && _factorObservations is not null)
         {
-            var observed = await _factorObservations.ListEffectiveAsync(
+            var observed = await BondPrincipalEvidence.ReadFactorsAsync(_factorObservations,
                 security.SecurityId, context.KnownAt ?? _clock.GetUtcNow(), ct).ConfigureAwait(false);
-            if (observed.Count > 0)
+            if (observed.Blocker is { } invalid)
+                refused = Blocked(invalid);
+            else if (observed.Entries is { } entries)
             {
-                factorObservations = observed
-                    .Select(static observation => new StructuredFactorScheduleEntry(observation.EffectiveDate, observation.Factor))
-                    .ToArray();
+                factorObservations = entries;
                 terms = StructuredCashFlowTermsFactorObservations.Apply(terms, factorObservations);
             }
         }
