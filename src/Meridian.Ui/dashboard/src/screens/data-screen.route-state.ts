@@ -41,7 +41,7 @@ export const DATA_ROUTE_VIEW_COPY: Record<DataOperationsWorkstream, { title: str
     description: "Check that data providers are healthy and that data is arriving."
   },
   providers: {
-    title: "Providers",
+    title: "Provider health",
     description: "Check each provider's health and credentials, and fix the ones that need it."
   },
   import: {
@@ -61,7 +61,7 @@ export const DATA_ROUTE_VIEW_COPY: Record<DataOperationsWorkstream, { title: str
     description: "Check storage health and run maintenance after previewing its effect."
   },
   exports: {
-    title: "Exports",
+    title: "Data exports",
     description: "Review export runs and where each one was delivered."
   },
   query: {

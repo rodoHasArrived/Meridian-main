@@ -53,6 +53,7 @@ public static partial class WorkstationEndpoints
             UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports,
             UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting,
             UserPermission.DeliverReporting, UserPermission.ViewDirectLending, UserPermission.ManageDirectLending,
+            UserPermission.ViewStrategies, UserPermission.ManageStrategies,
             UserPermission.AdminMaintenance)
         .RequireWorkstationTenantCompanyScope()
         .Produces<WorkstationRecordSearchResult>(200)
@@ -63,7 +64,7 @@ public static partial class WorkstationEndpoints
 
     // This read composes the same authorities as the destination workbenches. A session's
     // workspace role admits a family; ownership and effective grants admit individual records.
-    private sealed class RecordSearch(HttpContext context, ReconciliationBreakQueueScope scope, string query)
+    private sealed partial class RecordSearch(HttpContext context, ReconciliationBreakQueueScope scope, string query)
     {
         private const int ResultLimit = 12;
         private static readonly UserPermission[] OperationsPermissions =
@@ -94,6 +95,17 @@ public static partial class WorkstationEndpoints
             if (Has(UserPermission.ViewTrades))
             {
                 await CollectAsync("positions", SearchPositionsAsync).ConfigureAwait(false);
+                await CollectAsync("orders", SearchOrdersAsync).ConfigureAwait(false);
+            }
+
+            if (IsAdmin || Has(AccountPermissions))
+            {
+                await CollectAsync("accounts", SearchAccountsAsync).ConfigureAwait(false);
+            }
+
+            if (Has(UserPermission.ViewStrategies, UserPermission.ManageStrategies))
+            {
+                await CollectAsync("strategy runs", SearchStrategyRunsAsync).ConfigureAwait(false);
             }
 
             if (IsAdmin || Has(LedgerPermissions))
@@ -402,7 +414,7 @@ public static partial class WorkstationEndpoints
 
                 Add(hits, rank, "Workflow", id, $"Close workflow {item.PeriodId}", account.DisplayName,
                     $"Updated {Date(item.UpdatedAtUtc)}", item.Status.ToString(),
-                    Route("/accounting/operations-continuity", ("fundAccountId", item.FundAccountId.ToString("D")),
+                    Route("/accounting/close", ("fundAccountId", item.FundAccountId.ToString("D")),
                         ("ledgerBookId", item.LedgerBookId?.ToString("D")), ("workflowId", id)));
             }
         }

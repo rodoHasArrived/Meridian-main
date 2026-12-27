@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { Button } from "@/components/ui/button";
 import { FormGrid, FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -56,9 +57,21 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
       return next;
     }); edit();
   }
+  async function changeSecurity(next: string) {
+    if ((dirty || workbenchDirty) && !await requestConfirmation({
+      title: "Change to another security?",
+      consequence: "Your unsaved source hierarchy and observation entries for the current security will be lost.",
+      confirmLabel: "Discard and change security", destructive: true
+    })) return;
+    setSecurityId(next); setLoadedId(""); setRetained(null); setRows([]); setDirty(false); setError(""); setNotice("");
+  }
   async function load() {
     if (!canRead || !validSecurity || busy || uncertain) return;
-    if ((dirty || workbenchDirty) && !window.confirm("Discard unsaved source hierarchy or observation entries and reload current policy?")) return;
+    if ((dirty || workbenchDirty) && !await requestConfirmation({
+      title: "Reload the current source hierarchy?",
+      consequence: "Your unsaved source hierarchy and observation entries for this security will be lost.",
+      confirmLabel: "Discard and reload", destructive: true
+    })) return;
     const active = new AbortController(); controller.current = active;
     setBusy("load"); setError(""); setNotice(""); setRetained(null); setLoadedId(""); setRows([]); setEffectiveAt("");
     const requested = securityId.trim().toLowerCase();
@@ -95,7 +108,11 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
   async function save() {
     if (!canRead || !canModify || busy || (!uncertain && validation)) return;
     // Saving returns the panel to the reload step, which closes the observation form below.
-    if (workbenchDirty && !uncertain && !window.confirm("Saving closes the unsaved source observation entry. Continue?")) return;
+    if (workbenchDirty && !uncertain && !await requestConfirmation({
+      title: "Save this source hierarchy?",
+      consequence: "Saving closes the source observation form. Its unsaved entry will be lost.",
+      confirmLabel: "Save hierarchy"
+    })) return;
     const request = uncertain ? pending.current : {
       securityId: securityId.trim().toLowerCase(), accountId,
       asOf: effective!, entries: rows.map((row, index) => ({ priority: index + 1, sourceId: row.sourceId.trim(), sourceDisplayName: row.name.trim(), maxDaysStale: Number(row.days) }))
@@ -124,10 +141,8 @@ function ScopedPricingHierarchy({ accountId, canRead, canModify, initialSecurity
     <p className="break-all text-xs">Account scope: {accountId}</p>
     {!canRead ? <StatusBanner tone="warning" title="Source hierarchy access unavailable" detail="Pricing read permission and a verified account scope are required." /> : <>
       <FormGrid columns={2}>
-        <FormRow label="Hierarchy security ID" labelFor={`${id}-security`}><Input id={`${id}-security`} value={securityId} disabled={locked} onChange={(event) => {
-          if ((dirty || workbenchDirty) && !window.confirm("Discard unsaved source hierarchy or observation entries and change security?")) return;
-          setSecurityId(event.target.value); setLoadedId(""); setRetained(null); setRows([]); setDirty(false); setError(""); setNotice("");
-        }} /></FormRow>
+        <FormRow label="Hierarchy security ID" labelFor={`${id}-security`}><Input id={`${id}-security`} value={securityId} disabled={locked}
+          onChange={(event) => void changeSecurity(event.target.value)} /></FormRow>
       </FormGrid>
       <div><Button variant="outline" disabled={!validSecurity || locked} onClick={() => void load()}>{busy === "load" ? "Loading source hierarchy…" : "Load source hierarchy"}</Button></div>
       {!validSecurity ? <p className="text-xs text-muted-foreground">Enter a complete Security Master UUID to load its account source hierarchy.</p> : null}

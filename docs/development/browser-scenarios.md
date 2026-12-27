@@ -10,7 +10,7 @@ screenshot. The scenario registry lives in
 Each response declares its HTTP status, body, and optional delay. The consumers use this registry
 directly rather than maintaining separate copies of the accounting response.
 
-The shared payload also retains the Approval Inbox sample. Its legacy close-plan summaries have
+The shared payload also retains the close plan approvals page sample. Its legacy close-plan summaries have
 an explicit scenario-only type extension; the production workspace contract stays separate.
 The empty scenario clears those summaries along with the reconciliation queues.
 
@@ -58,7 +58,7 @@ Known read-only development fixtures supply supporting shell requests; writes re
 scenario route. Routes match the HTTP method and complete pathname rather than a pathname prefix.
 
 The [accounting scenario suite](../../src/Meridian.Ui/dashboard/src/scenarios/scenarios.test.tsx)
-uses the real API client, production reconciliation queue card, and Approval Inbox, and covers empty states,
+uses the real API client, production reconciliation queue card, and close plan approvals page, and covers empty states,
 delays, cancellation, status preservation, and strict request failures. Run it with the Vite adapter
 and screenshot adapter checks:
 
@@ -88,7 +88,7 @@ shared statuses and delays. Readiness stays bound to the selected capture: norma
 captures retain their route headings, text and selector checks, and the scenario's preview route
 also checks its declared state. Empty and failed preview states replace populated body-text
 checks with the scenario's state-specific text. For example, `--scenario accounting.normal
---capture W03I4` keeps the Approval Inbox checks instead of waiting for reconciliation strategy
+--capture W03I4` keeps the close plan approvals page checks instead of waiting for reconciliation strategy
 names. `--strict` fails capture
 on an unexpected API request and reports its scenario, method, and URL. The manifest records the
 selected scenario and preview URL. To use an already installed system Chromium, set

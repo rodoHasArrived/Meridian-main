@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfirmationHost } from "@/components/meridian/confirmation-host";
 import { AccountOversightPanel } from "./accounting-screen.account-oversight";
 import type { LedgerBook } from "@/types";
 import type { OversightContext, OversightScope } from "@/types/account-oversight";
@@ -28,7 +29,7 @@ const contextFor = (book: LedgerBook, canWrite = true): OversightContext => ({
 });
 const route = (book: LedgerBook) => `/accounting/reconciliation?ledgerBookId=${book.ledgerBookId}&accountId=${book.fundStructureNodeId}`;
 function show(path = "/accounting/reconciliation") {
-  return render(<MemoryRouter initialEntries={[path]}><AccountOversightPanel /><Link to={route(bookB)}>Open other account</Link></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[path]}><AccountOversightPanel /><ConfirmationHost /><Link to={route(bookB)}>Open other account</Link></MemoryRouter>);
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -85,12 +86,14 @@ describe("account oversight entry", () => {
   });
 
   it("keeps a pending import when the operator cancels a scope change", async () => {
-    const confirmation = vi.spyOn(window, "confirm").mockReturnValue(false);
     show(route(bookA));
     await screen.findByText(`Cases for ${bookA.fundStructureNodeId} Writable`);
     fireEvent.click(screen.getByRole("button", { name: "Mark import pending" }));
     fireEvent.change(screen.getByLabelText("Account-owned ledger book"), { target: { value: bookB.ledgerBookId } });
-    expect(confirmation).toHaveBeenCalledOnce();
+    const dialog = await screen.findByRole("dialog", { name: "Switch to another ledger book?" });
+    expect(dialog).toHaveAccessibleDescription(/unsaved account observations will be lost/);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(screen.getByLabelText("Account-owned ledger book")).toHaveValue(bookA.ledgerBookId);
     expect(screen.getByText(`Cases for ${bookA.fundStructureNodeId} Writable`)).toBeVisible();
   });

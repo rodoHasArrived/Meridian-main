@@ -82,7 +82,7 @@ export function NavTrendChart({ fundProfileId, months = 12, service = getNavTren
           : points.length < 2 ? <p role="status" className="text-sm text-muted-foreground">At least two dates with ledger NAV are needed for a trend.</p>
             : !completeNav ? <p role="status" className="text-sm">NAV chart unavailable. Some dates have no ledger components.</p>
             : <ChartCard title={`Ledger NAV · ${active.trend!.currency}`} subtitle={`${points[0]!.asOf} to ${points.at(-1)!.asOf}`} height={240}>
-              <EquityCurve labels={points.map((point) => point.asOf)} valueFmt={(value) => formatCurrency(value, { currency: active.trend!.currency, notation: "compact", maximumFractionDigits: 2 })}
+              <EquityCurve accessibleData="shown-in-page" labels={points.map((point) => point.asOf)} valueFmt={(value) => formatCurrency(value, { currency: active.trend!.currency, notation: "compact", maximumFractionDigits: 2 })}
                 series={[{ label: "NAV", color: "var(--chart-equity, #2E7655)", points: points.map((point) => Number(point.totalNav)) }]}
                 ariaLabel={`Ledger NAV from ${points[0]!.asOf} to ${points.at(-1)!.asOf}`} />
             </ChartCard>}
@@ -91,7 +91,7 @@ export function NavTrendChart({ fundProfileId, months = 12, service = getNavTren
         <h3 className="text-sm font-semibold">Securities exposure, {windowLabel}</h3>
         {completeExposure ? <>
           <ChartCard title={`Securities exposure · ${active!.trend!.currency}`} subtitle={`${points[0]!.asOf} to ${points.at(-1)!.asOf}`} height={220}>
-            <EquityCurve labels={points.map((point) => point.asOf)} valueFmt={(value) => formatCurrency(value, { currency: active!.trend!.currency, notation: "compact", maximumFractionDigits: 2 })}
+            <EquityCurve accessibleData="shown-in-page" labels={points.map((point) => point.asOf)} valueFmt={(value) => formatCurrency(value, { currency: active!.trend!.currency, notation: "compact", maximumFractionDigits: 2 })}
               series={[
                 { label: "Long", color: "var(--chart-up, #2E7655)", points: points.map((point) => Number(point.longExposure!)) },
                 { label: "Short", color: "var(--chart-dn, #B54B42)", points: points.map((point) => Number(point.shortExposure!)) },

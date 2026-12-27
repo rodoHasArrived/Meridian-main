@@ -40,9 +40,8 @@ delivery assessment below is retained as historical evidence.
 > Workbench tab has since been withdrawn. The placeholder only ever rendered a permanent
 > "catalog is not connected" card, so the fold delivered a navigable dead end rather than a
 > tool; `/strategy/quant-lab?view=formulas` is registered in `UNWIRED_WORKSTATION_ROUTES` and a
-> stale link now canonicalizes to the Script Lab. The fold is completed by mounting the built
-> `strategy-formula-workbench` component against a real formula-catalog endpoint, which
-> remains outstanding. The Evidence Workbench is canonicalized
+> stale link now canonicalizes to the Script Lab. The unmounted component was
+> deleted on 2026-12-24; a formula editor needs a real formula-catalog endpoint first. The Evidence Workbench is canonicalized
 > to `/reporting/evidence`: the `/accounting/evidence` and `/data/evidence` mounts and the
 > `/accounting/evidence/detail` stub redirect there with subject scope preserved, matching the
 > existing `evidenceWorkbenchPath()` gravity. The Market Data desk

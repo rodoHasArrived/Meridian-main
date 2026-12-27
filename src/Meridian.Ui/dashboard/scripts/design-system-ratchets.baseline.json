@@ -43,7 +43,6 @@
   "handRolledNumberFormatting": {
     "src/components/charts/CorrelationHeatmap.tsx": 1,
     "src/components/charts/DepthChart.tsx": 1,
-    "src/components/charts/DrawdownChart.tsx": 1,
     "src/components/charts/EquityCurve.tsx": 1,
     "src/components/charts/Histogram.tsx": 1,
     "src/components/charts/TimeSeriesChart.tsx": 1
