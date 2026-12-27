@@ -33,7 +33,7 @@ public sealed partial class StrategyBuilderResearchService
         if (string.Equals(baseSource, otherSource, StringComparison.Ordinal))
             return Refuse("Name two different sources.");
 
-        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest!, ct).ConfigureAwait(false);
+        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest! with { BenchmarkSymbol = null }, ct).ConfigureAwait(false);
         var backtest = frozen with { BarSources = [baseSource], IncludeDailySeries = true, RegimeSeries = null };
         var studyInputs = StrategyBuilderBacktestService.ShareStoredBars(backtest);
 

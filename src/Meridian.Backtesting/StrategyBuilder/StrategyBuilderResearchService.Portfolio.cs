@@ -21,8 +21,12 @@ public sealed partial class StrategyBuilderResearchService
             return new StrategyBuilderPeriodResponse(new StrategyBuilderValidation(false, []), request.Period, Error: "A backtest request with a strategy definition is required.");
         if (!Enum.IsDefined(request.Period))
             return new StrategyBuilderPeriodResponse(new StrategyBuilderValidation(false, []), request.Period, Error: "Unknown period length.");
+        // The periods report no benchmark figure, so their run measures none.
+        var (backtest, benchmarkError) = StrategyBuilderBacktestService.ForStudy(request.Backtest);
+        if (benchmarkError is not null)
+            return new StrategyBuilderPeriodResponse(new StrategyBuilderValidation(false, []), request.Period, Error: benchmarkError);
 
-        var run = await backtests.RunAsync(request.Backtest, ct).ConfigureAwait(false);
+        var run = await backtests.RunAsync(backtest!, ct).ConfigureAwait(false);
         if (run.Summary is not { } summary)
             return new StrategyBuilderPeriodResponse(run.Validation, request.Period, Error: DescribeFailure(run));
 
@@ -102,12 +106,16 @@ public sealed partial class StrategyBuilderResearchService
         var first = sleeves[0].Backtest!;
         if (sleeves.Any(sleeve => sleeve.Backtest!.From != first.From || sleeve.Backtest.To != first.To))
             return Refuse("Every sleeve must cover the same window, so their values can be added day by day.");
+        // The combination reports no benchmark figure, so no sleeve's run measures one.
+        var studied = sleeves.Select(sleeve => StrategyBuilderBacktestService.ForStudy(sleeve.Backtest)).ToArray();
+        if (studied.FirstOrDefault(entry => entry.Error is not null).Error is { } benchmarkError)
+            return Refuse(benchmarkError);
 
         var runs = new StrategyBuilderBacktestResponse[sleeves.Count];
         await Parallel.ForEachAsync(
             Enumerable.Range(0, sleeves.Count),
             new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
-            async (index, token) => runs[index] = await backtests.RunAsync(sleeves[index].Backtest!, token).ConfigureAwait(false))
+            async (index, token) => runs[index] = await backtests.RunAsync(studied[index].Request!, token).ConfigureAwait(false))
             .ConfigureAwait(false);
 
         var runnable = runs.All(run => run.Validation.IsRunnable);
