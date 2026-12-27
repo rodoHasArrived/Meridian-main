@@ -1,3 +1,4 @@
+import { formatTimestamp, formatUtcDate, VALUE_STATE_LABELS } from "@/lib/format";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { useEffect, useId, useRef, useState } from "react";
 import { getJson } from "@/lib/api/http-client";
@@ -81,7 +82,7 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
     }
   }
   const s = result?.snapshot;
-  const amount = (label: string) => result?.lines.find(row => row.label === label)?.value ?? "Unavailable";
+  const amount = (label: string) => result?.lines.find(row => row.label === label)?.value ?? VALUE_STATE_LABELS.unavailable;
   const rows = result?.lines.filter(row => {
     if (basis === "maturity") return /balloon|principal total|payoff|appraisal|DSCR|LTV|modeled/i.test(row.label);
     if (basis === "due") return /^(Due|Overdue)/.test(row.label);
@@ -113,8 +114,8 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
     </form>
     <p role="status">{message}</p>
     {result && s && <>
-      <p className="my-2">{s.scope.account} · {s.scope.instrumentRevision} · {s.scope.currency} · {s.asOf} · cutoff {result.cutoff}</p>
-      <p>{s.policy} · {result.version} · {s.source} r{s.revision} · observed {s.known}</p>
+      <p className="my-2">{s.scope.account} · {s.scope.instrumentRevision} · {s.scope.currency} · {formatUtcDate(new Date(s.asOf))} · cutoff {formatTimestamp(result.cutoff)}</p>
+      <p>{s.policy} · {result.version} · {s.source} r{s.revision} · observed {formatTimestamp(s.known)}</p>
       {s.scope.family === "F" && !basis && <DenseDataTable
         ariaLabel="Book comparison" emptyText="No comparable values"
         rows={["Closing", "Recorded", "Unexplained"].map(label => ({
