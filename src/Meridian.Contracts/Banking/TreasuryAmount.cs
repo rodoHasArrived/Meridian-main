@@ -11,8 +11,14 @@ public static class TreasuryAmount
     public static decimal? SumExact(IEnumerable<decimal> amounts)
     {
         var items = amounts as decimal[] ?? amounts.ToArray();
-        return items.Length != 0 && SecurityScheduleDecimal.Sum(items, out var total) == SecurityScheduleDecimal.SumResult.Exact
-            ? total : null;
+        if (items.Length == 0 || SecurityScheduleDecimal.Sum(items, out var total) != SecurityScheduleDecimal.SumResult.Exact)
+            return null;
+
+        // The exact accumulator normalizes away trailing zeros. Restore the reported
+        // decimal places where representable, without rounding intermediate totals.
+        var scale = items.Max(item => item.Scale);
+        var scaled = total + new decimal(0, 0, 0, false, scale);
+        return scaled == total ? scaled : total;
     }
 
     internal static decimal Read(ref Utf8JsonReader reader)

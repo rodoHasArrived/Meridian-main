@@ -26,6 +26,10 @@ public static class TreasuryAccountScope
         => Resolve(accounts, await ReadEvidenceAsync(accounts, brokerageSync, ct).ConfigureAwait(false));
 
     /// <summary>Reads what is retained about each broker account, once for every total built from it.</summary>
+    /// <param name="accounts">Fund accounts visible to this operator.</param>
+    /// <param name="brokerageSync">Source of retained broker links and reports, when available.</param>
+    /// <param name="ct">Cancels the evidence read.</param>
+    /// <param name="selected">Exact balance snapshots displayed by the current treasury review.</param>
     /// <param name="past">
     /// The date the total is for and each account's balance on it, when that is not now. Links are then
     /// read as of that date, and a balance whose link is not retained stays counted and is noted. An

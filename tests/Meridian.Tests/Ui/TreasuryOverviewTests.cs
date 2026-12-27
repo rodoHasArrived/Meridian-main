@@ -21,6 +21,17 @@ public sealed class TreasuryOverviewTests
         NextRateResetDate: Date.AddMonths(1));
 
     [Fact]
+    public void ExactTotalsKeepTheReportedDecimalPlacesWhenRepresentable()
+    {
+        TreasuryAmount.SumExact([250000.10m])!.Value.Scale.Should().Be(2);
+        TreasuryAmount.SumExact([12m, 0.100m, 0.9m])!.Value.Scale.Should().Be(3);
+        TreasuryAmount.SumExact([0.90m, -0.9m])!.Value.Scale.Should().Be(2);
+        TreasuryAmount.SumExact([decimal.MaxValue, 0.00m]).Should().Be(decimal.MaxValue);
+        TreasuryAmount.SumExact([decimal.MaxValue, -0.01m]).Should().BeNull();
+        TreasuryAmount.SumExact([]).Should().BeNull();
+    }
+
+    [Fact]
     public void ExtremeTotalsWithholdOnlyTheAffectedFiguresAndKeepTheUnderlyingEvidence()
     {
         var large = Observation(decimal.MaxValue) with { AccruedInterest = decimal.MaxValue };
@@ -204,8 +215,8 @@ public sealed class TreasuryOverviewTests
         LedgerJournalEntryRecord Journal(Guid journalId, DateOnly effective, LedgerAccount account, string? node = null) =>
             new(new JournalEntry(journalId, Now, "Draw",
                 [
-                    new LedgerEntry(Guid.NewGuid(), journalId, Now, new LedgerAccount("Cash", LedgerAccountType.Asset), 100m, 0m, "Cash"),
-                    new LedgerEntry(Guid.NewGuid(), journalId, Now, account, 0m, 100m, "Principal")
+                    new LedgerEntry(Guid.NewGuid(), journalId, Now, new LedgerAccount("Cash", LedgerAccountType.Asset), 100m, 0m, "Draw"),
+                    new LedgerEntry(Guid.NewGuid(), journalId, Now, account, 0m, 100m, "Draw")
                     { ChartAccount = node is null ? null : new(node, "revision") }
                 ], new JournalEntryMetadata(EffectiveDate: effective)), Guid.NewGuid(), period, null, null, 1, Now);
         var draw = Journal(id, Date, liability);
