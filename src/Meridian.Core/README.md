@@ -11,6 +11,10 @@ last_reviewed: 2026-10-02
 
 # src/Meridian.Core
 
+`Diagnostics/ExtensionDiagnostics.cs` validates the identifiers and owners of explicit
+registrations. Callers supply public prerequisite names for diagnostics. Workflow
+membership and exact strategy version matching remain in their owning modules.
+
 `AlpacaOptions.OptionsFeed` selects the exact option observation feed (`indicative` or `opra`).
 An omitted/null value retains the explicitly requested `indicative` compatibility default;
 invalid values are refused. `OptionsUnderlyingFeed` independently selects the underlying stock

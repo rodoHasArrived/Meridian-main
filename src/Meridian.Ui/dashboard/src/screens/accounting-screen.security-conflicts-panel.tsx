@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SecurityMasterBulkReview } from "./security-master-bulk-review";
 import { RefreshCcw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,6 +44,7 @@ export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaste
         </div>
       </CardHeader>
       <CardContent>
+        {securityMaster.bulkReview && <SecurityMasterBulkReview review={securityMaster.bulkReview} />}
         {securityMaster.conflictRefreshCommand.feedbackText && (
           <p
             id={securityMaster.conflictRefreshCommand.feedbackId}

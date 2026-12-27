@@ -6,10 +6,24 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-26
 ---
 
 # src/Meridian.Ui/dashboard
+
+The Accounting screen keeps conflict review and chart account setup in their
+existing views. `SecurityMasterBulkReview` shows the server's decisions and
+`AccountingChartEditor` owns the configuration form. See the [scope and recovery
+guide](../../../docs/architecture/modularity-presentation.md).
+
+Strategy Designer uses the shared multiline input for rule source. A submitted order
+shows its recorded time in the selected display time zone, including milliseconds.
+Missing or invalid times are labeled unavailable. Editing the starting cash still
+withdraws proof for the previous request.
+
+The hosted Strategy Designer validates the trend rotation draft before saving.
+Changing starting cash clears the prior run evidence. The order list shows
+submissions from the saved revision. See [execution semantics](../../../docs/architecture/strategy-builder-integration.md#executable-rules).
 
 Portfolio → Run attribution evidence can compare a selected run's historical month with its
 prior month. The date is local to the selected run and resets when the run changes. The service
@@ -33,6 +47,12 @@ and reopen earlier investigations. Read-only users see retained reviews. Account
 shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 Trading → Positions offers [decision studies](../../../docs/reference/decision-studies.md#connected-workstations) for the selected account. Changing inputs clears the result and any outstanding confirmation in the browser.
+
+**Import statement → Period batches** supports scoped source inspection, duplicate review,
+exact decimal control inputs and publication into reconciliation. The scheduled fetch view
+shows retained retry progress. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#reconcile-a-period-from-multiple-deliveries).
+Run `node scripts/e2e-financial-batches.mjs` with `MERIDIAN_CHROMIUM_PATH` set to a local
+Chromium executable for the synthetic HTTP-edge browser exercise.
 
 The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
 uses scoped case commands for assignment, review and sign-off. The Match page records settlement
@@ -577,6 +597,10 @@ roles and proposed lines, then creates the source-book draft bound to that previ
 Structured management-fee terms declare **Fixed fee covers** (`fixedFeeBasis`: each schedule period,
 or per annum with a declared day count); without it, and for percentage fees, nothing is calculated.
 Nothing posts; each side reviews its own books and the counterpart is proposed only after posting.
+
+The journal workbench's **Review statement activity** panel provides scoped classification,
+rule simulation, draft preparation and retained decision history. Period close links carry
+the same account and ledger period into [statement accounting](../../../docs/operators/statement-accounting.md).
 
 Accounting's journal workbench exposes **Accrual schedules** with reviewed fixed amounts, cadence,
 dates, accounts, source evidence, authoritative period preview, occurrence generation and the

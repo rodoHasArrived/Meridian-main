@@ -63,4 +63,7 @@ public sealed class SecurityMasterOptions
     /// listener connection.
     /// </summary>
     public bool ProjectionCacheNotificationsEnabled { get; set; } = true;
+
+    /// <summary>Enqueue a best-effort corporate action refresh when an amendment changes identifiers.</summary>
+    public bool EnableCorporateActionRefresh { get; set; } = true;
 }

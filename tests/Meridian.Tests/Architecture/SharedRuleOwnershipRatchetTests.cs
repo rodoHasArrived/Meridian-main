@@ -44,6 +44,18 @@ public sealed class SharedRuleOwnershipRatchetTests
         { "async Task<FileStream> AcquireMutationLeaseAsync(CancellationToken ct)", "src/Meridian.Strategies/Services/ReconciliationMutationLease.cs" },
         // Opening an append-only strategy history: only a missing file or directory is empty.
         { "FileStream? OpenHistory()", "src/Meridian.Strategies/Storage/JsonlHistoryFile.cs" },
+        // Which ledger accounts are cash, by the naming convention and as the posting chart spells them.
+        { "StartsWith(\"Cash\", StringComparison.OrdinalIgnoreCase)", "src/Meridian.Ledger/LedgerCashAccounts.cs" },
+        { "Name.EndsWith(\")\", StringComparison.Ordinal)", "src/Meridian.Ledger/LedgerCashAccounts.cs" },
+        { "account.Name.EndsWith(')')", "src/Meridian.Ledger/LedgerCashAccounts.cs" },
+        // Book net assets of a set of financial statements.
+        { "before.TotalAssets - before.TotalLiabilities", "src/Meridian.Ledger/LedgerFinancialStatements.cs" },
+        { "statements.TotalAssets - statements.TotalLiabilities", "src/Meridian.Ledger/LedgerFinancialStatements.cs" },
+        // Whether an account is inside a statement's financial-account scope.
+        { "Account.FinancialAccountId, financialAccountId.Trim()", "src/Meridian.Ledger/LedgerDimensionScope.cs" },
+        { "bool MatchesFinancialAccount(LedgerAccount account", "src/Meridian.Ledger/LedgerDimensionScope.cs" },
+        // The time zone of the US equity session.
+        { "TimeZoneInfo ResolveExchangeZone()", "src/Meridian.Execution/Events/ExchangeTradeDate.cs" },
         // The "--key value" command-line reader.
         { "string? GetArgValue(string[] args", "src/Meridian.Platform/Runtime/CliModeResolver.cs" },
         // Types that once had a same-named second declaration in Ui.Shared or Workstation.Abstractions.

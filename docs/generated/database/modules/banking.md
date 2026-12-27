@@ -3,8 +3,8 @@
 # `banking` schema
 
 - Relations: 3
-- Functions/procedures: 0
-- Triggers: 0
+- Functions/procedures: 1
+- Triggers: 2
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.

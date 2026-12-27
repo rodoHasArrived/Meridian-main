@@ -11,6 +11,20 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+[Opening principal and price-source limits](../../docs/architecture/modularity-economics.md)
+are documented with their replay and compatibility rules.
+
+Security Master price evaluation is shared between indicative previews and explicit retained selections. Only the selection operation issues a receipt. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
+The [domain guide](../../docs/architecture/modularity-domain.md) covers conditional conflict resolution, corporate action refresh and bond composition.
+
+The [registration guide](../../docs/architecture/modularity-registration.md) documents the
+ordered host plan and database setting precedence. The composition adapters in
+`Composition/Features/SecurityMasterServiceRegistration.cs` and
+`InstrumentServiceRegistration.cs` bind optional stores and register their services.
+An explicitly supplied host configuration owns even missing keys. Invalid settings on an
+enabled store fail startup with the setting name and a redacted error.
+
 Security Master file imports return the IDs opened or reopened by each confirmed write on its existing row receipt. An empty list confirms zero. A legacy writer, missing committed readback, newer revision or recording failure leaves attribution unknown (null). The import counts distinct IDs only when every confirmed row has known attribution. Conflict refresh availability is independent of that count. Completed status retains only aggregates.
 
 `BackfillCoordinator.DescribeRequestProviders` projects the tenant's selectable
@@ -830,7 +844,10 @@ Unspecified (`Other`) and undefined currency values leave monetary totals unavai
 
 
 Direct-lending outbox deliveries with unsupported topics or missing journal source evidence
-remain failed and retryable; they are never silently acknowledged as processed.
+remain failed and retryable; they are never silently acknowledged as processed. Each failure doubles
+the wait before the next attempt, from 30 seconds up to one hour. Due messages are claimed in due
+order, so deliveries that can never succeed do not hold up newer ones. From the tenth failed attempt
+the dispatcher logs each failure as an error, because the delivery then needs a person.
 
 Direct-lending storage falls back to the Security Master connection string, so it can compose
 without a ledger database. `LoanAccountingProjector` therefore resolves the ledger journal store

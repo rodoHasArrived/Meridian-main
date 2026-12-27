@@ -216,6 +216,9 @@ public sealed record StatementImportAccountDto(Guid AccountId, string AccountCod
     public bool SupportsBankPublication { get; init; }
 }
 
+/// <summary>Additional verified dimensions for navigating an intake receipt. Commands revalidate live authority.</summary>
+public sealed record StatementCloseHandoffDto(Guid FundAccountId, Guid EntityId, long WorkflowVersion);
+
 public sealed record StatementImportCommitResultDto(
     string RunId,
     bool Duplicate,
@@ -244,6 +247,8 @@ public sealed record StatementImportCommitResultDto(
     public string? StatementReconciliationReportWorkflowId { get; init; }
     public string? StatementReconciliationReportStatusRoute { get; init; }
     public Guid? OperationsWorkflowId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StatementCloseHandoffDto? CloseHandoff { get; init; }
     public StatementReconciliationAccountingScopeDto? AccountingScope { get; init; }
     public string? ReviewId { get; init; }
     public IReadOnlyList<StatementImportRowOutcomeDto> RowOutcomes { get; init; } = [];
@@ -387,7 +392,14 @@ public sealed record StatementFetchScheduleDto(
     DateOnly? PeriodEnd = null,
     StatementReconciliationAccountingScopeDto? AccountingScope = null,
     /// <summary>The schedule moves to the next open ledger period once its current one has settled and been fetched.</summary>
-    bool RollForward = false);
+    bool RollForward = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StatementFetchProgressDto? Progress { get; init; }
+}
+
+public sealed record StatementFetchProgressDto(long Version, string Status, int Attempt, DateTimeOffset AttemptedAt,
+    DateTimeOffset? RetrievedAt, DateTimeOffset? ImportedAt, int Pages, int Records, string? RunId, bool HasRetainedDocument);
 
 public sealed record StatementFetchScheduleUpsertRequestDto(
     string? ScheduleId,

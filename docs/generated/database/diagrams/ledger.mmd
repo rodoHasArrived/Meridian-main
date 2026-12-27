@@ -891,6 +891,21 @@ erDiagram
         timestamp_with_time_zone initialized_at
         timestamp_with_time_zone updated_at
     }
+    ledger_statement_accounting_decisions {
+        text tenant_id PK
+        text company_id PK
+        text fund_profile_id PK
+        uuid ledger_book_id PK
+        uuid entity_id PK
+        uuid fund_account_id PK
+        integer revision PK
+        uuid command_id
+        text claimed_economic_id
+        uuid journal_entry_id
+        text payload
+        text payload_digest
+        timestamp_with_time_zone recorded_at_utc
+    }
     ledger_tax_lot_mutations {
         uuid mutation_record_id PK
         uuid mutation_batch_id FK

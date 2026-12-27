@@ -677,7 +677,7 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
     }
 
     // The child gives up each event as the backlog records it, so exactly one of them owns it and a
-    // shutdown cannot store it a second time. Events it no longer buffers are stored.
+    // shutdown cannot store it a second time.
     private static async Task ReclaimUnflushedAsync(
         IReclaimableStorageSink child, ChildDelivery delivery, CancellationToken ct)
     {
@@ -685,12 +685,25 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         var recorded = new HashSet<MarketEvent>(ReferenceEqualityComparer.Instance);
         try
         {
-            await child.ReclaimUnflushedAsync(async (evt, token) =>
+            var restIsStored = await child.ReclaimUnflushedAsync(async (evt, token) =>
             {
                 await delivery.Backlog.ReclaimAsync(evt, token).ConfigureAwait(false);
                 recorded.Add(evt);
             }, ct).ConfigureAwait(false);
-            await delivery.Backlog.SettleReclaimedAsync(ct).ConfigureAwait(false);
+            if (restIsStored)
+            {
+                await delivery.Backlog.SettleReclaimedAsync(ct).ConfigureAwait(false);
+                return;
+            }
+
+            // In a file, but not confirmed on disk: keep a record until the child's next good flush.
+            foreach (var evt in taken)
+            {
+                if (recorded.Contains(evt))
+                    continue;
+                await delivery.Backlog.RecordAsync(evt, heldByChild: true, ct).ConfigureAwait(false);
+                recorded.Add(evt);
+            }
         }
         catch
         {

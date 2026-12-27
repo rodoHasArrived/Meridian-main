@@ -31,6 +31,9 @@ from authority to approve or post journals.
 
 - `Ledger.cs`, `JournalEntry.cs` and `LedgerEntry.cs` define balanced journal and balance behavior.
 - `LedgerAccounts.cs` and `ChartOfAccounts.cs` define shared posting accounts and report hierarchies.
+- `LedgerCashAccounts.cs` decides which accounts are cash: `IsCash` follows the naming convention, `IsPostingChartCash` accepts only `Cash` and `Cash (EUR)`. Call it instead of testing a name.
+- `LedgerDimensionScope.cs` decides which lines a financial-account and dimension scope covers.
+- `LedgerFinancialStatements.NetAssets` and `LedgerFinancialStatementBuilder.NetAssetsAsOf` give book net assets.
 - `LedgerFinancialStatementBuilder.cs` and `LedgerReportPackBuilder.cs` derive accounting reports and retained evidence.
 - `LedgerInventoryAccountRoleClassifier.cs` distinguishes source-backed non-lot assets from instrument inventory.
 - `LedgerRunAttribution.cs` requires retained typed execution ownership and its exact matching run label; historical strategy labels alone provide no ownership proof.

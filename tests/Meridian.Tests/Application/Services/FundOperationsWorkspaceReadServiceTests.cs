@@ -930,6 +930,19 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             strategyName: "Casework Strategy",
             fundProfileId: fundProfileId,
             fundDisplayName: "Casework Fund"));
+        await strategyRepository.RecordRunAsync(BuildRun(
+            runId: "run-casework-foreign",
+            strategyId: "casework-2",
+            strategyName: "Other company",
+            fundProfileId: fundProfileId,
+            fundDisplayName: "Other company") with
+        {
+            ParameterSet = new Dictionary<string, string>
+            {
+                ["workstationTenantId"] = "tenant-alpha",
+                ["workstationCompanyId"] = "company-wrong"
+            }
+        });
         var alphaScope = new ReconciliationBreakQueueScope("tenant-alpha", "company-alpha");
         var betaScope = new ReconciliationBreakQueueScope("tenant-beta", "company-beta");
         var queueRepository = new TrackingReconciliationBreakQueueRepository(
@@ -972,6 +985,9 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         queueRepository.UnscopedReadCount.Should().Be(0);
         queueRepository.MutationCount.Should().Be(0);
         reconciliationService.LatestReadCount.Should().Be(2);
+        reconciliationService.Scopes.Should().Equal(
+            new StrategyRunReadScope("tenant-alpha", "company-alpha"),
+            new StrategyRunReadScope("tenant-beta", "company-beta"));
         reconciliationService.RunCount.Should().Be(0);
     }
 
@@ -2313,6 +2329,16 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             string reconciliationRunId,
             CancellationToken ct = default) =>
             Task.FromResult<ReconciliationRunDetail?>(null);
+
+        public List<StrategyRunReadScope> Scopes { get; } = [];
+
+        public Task<ReconciliationRunDetail?> GetLatestForRunAsync(
+            string runId, StrategyRunReadScope scope, CancellationToken ct = default)
+        {
+            Scopes.Add(scope);
+            LatestReadCount++;
+            return Task.FromResult<ReconciliationRunDetail?>(null);
+        }
 
         public Task<ReconciliationRunDetail?> GetLatestForRunAsync(
             string runId,

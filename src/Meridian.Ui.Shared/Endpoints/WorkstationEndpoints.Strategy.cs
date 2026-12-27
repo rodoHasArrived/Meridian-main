@@ -10,7 +10,6 @@ using Meridian.QuantScript.Compilation;
 using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
-using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Services;
@@ -263,6 +262,9 @@ public static partial class WorkstationEndpoints
                     statusCode: StatusCodes.Status400BadRequest);
             }
 
+            if (document.Version == StrategyDesignService.RulesVersion)
+                return Results.BadRequest(new { error = "Rules replay requires the scoped Designer and a saved revision." });
+
             var runner = context.RequestServices.GetService<IScriptRunner>();
             var repository = context.RequestServices.GetService<IStrategyRepository>();
             if (runner is null)
@@ -461,7 +463,7 @@ public static partial class WorkstationEndpoints
         try
         {
             var run = await service.RunAsync(document, scope, actor, accountId, from, to, evidenceLoop, ct,
-                request.CostPresetId).ConfigureAwait(false);
+                request.CostPresetId, request.Parameters).ConfigureAwait(false);
             var runMetrics = run.Metrics!.Metrics;
             var metrics = new Dictionary<string, string>
             {
@@ -469,6 +471,13 @@ public static partial class WorkstationEndpoints
                 ["Net P&L"] = runMetrics.NetPnl.ToString(CultureInfo.InvariantCulture),
                 ["Final equity"] = runMetrics.FinalEquity.ToString(CultureInfo.InvariantCulture)
             };
+            if (run.OutputMetadata.TryGetValue("designerRecentOrders", out var orders))
+            {
+                metrics["Complete selections"] = run.OutputMetadata["designerSelections"];
+                metrics["Unresolved orders"] = run.OutputMetadata["designerUnresolvedOrders"];
+                var submissions = JsonSerializer.Deserialize<StrategyDesignRunTraceEntry[]>(orders) ?? [];
+                preview = preview with { Trace = [.. preview.Trace, .. submissions] };
+            }
             var response = CreateBacktestResponse(document, preview, run.RunId, metrics, null,
                 StrategyRunReadService.MapBiasDisclosure(run.Metrics.BiasDisclosure)) with
             {
@@ -752,7 +761,7 @@ public static partial class WorkstationEndpoints
         return new StrategyRunReadScope(tenantContext.TenantId, tenantContext.CompanyId);
     }
 
-    private static async ValueTask<object?> RequireStrategyRunReadAccessAsync(
+    internal static async ValueTask<object?> RequireStrategyRunReadAccessAsync(
         EndpointFilterInvocationContext invocationContext,
         EndpointFilterDelegate next)
     {

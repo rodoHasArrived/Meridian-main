@@ -20,8 +20,7 @@ internal static class SecurityValuationMarketValues
     {
         ArgumentNullException.ThrowIfNull(security);
         var terms = StructuredCashFlowTermsResolver.Resolve(security);
-        var principalBasis = terms.PrincipalFace is > 0m ? terms.PrincipalFace.Value : 100m;
-        return SecurityPrincipalBalance.OpeningOutstanding(security, terms, asOfDate, roundToCashPrecision: false) / principalBasis;
+        return SecurityPrincipalBalance.Calculate(security, terms, asOfDate).OutstandingFactor;
     }
 
     /// <summary>

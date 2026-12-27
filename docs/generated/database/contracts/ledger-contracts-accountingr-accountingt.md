@@ -96,6 +96,7 @@ classDiagram
         +string? EvidenceRef
         +string ExternalAccountId
         +string ExternalLineId
+        +IReadOnlyDictionary~string__string~? ProviderDimensions
     }
     class Meridian_Contracts_AccountingSystem_AccountingSystemMappingProfileUpsertRequestDto["AccountingSystemMappingProfileUpsertRequestDto"] {
         +OperationsActionOriginDto ActionOrigin
