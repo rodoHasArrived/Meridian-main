@@ -186,6 +186,7 @@ export interface ProviderSetupInstitutionSearchState {
     environmentLabel: string | null;
   } | null;
   linkedEvidence: {
+    pendingMapping: boolean;
     itemId: string;
     institutionName: string;
     status: string;

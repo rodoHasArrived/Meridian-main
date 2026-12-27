@@ -19,12 +19,17 @@ public partial class PositionBlotterPage : Page
     }
 
     public PositionBlotterPage(WorkstationOperatingContextService? operatingContextService)
-    {
-        InitializeComponent();
-        _viewModel = new PositionBlotterViewModel(
+        : this(new PositionBlotterViewModel(
             ApiClientService.Instance,
             Services.NavigationService.Instance,
-            operatingContextService);
+            operatingContextService))
+    {
+    }
+
+    internal PositionBlotterPage(PositionBlotterViewModel viewModel)
+    {
+        InitializeComponent();
+        _viewModel = viewModel;
         DataContext = _viewModel;
     }
 
@@ -45,10 +50,9 @@ public partial class PositionBlotterPage : Page
 
     private async System.Threading.Tasks.Task PageLoadedCoreAsync(object sender, RoutedEventArgs e)
     {
-        Loaded -= OnPageLoaded;
         try
         {
-            await _viewModel.InitializeAsync();
+            await _viewModel.ActivateAsync();
         }
         catch (OperationCanceledException)
         {
@@ -59,6 +63,11 @@ public partial class PositionBlotterPage : Page
         }
     }
 
+    private void OnPageIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+        _viewModel.SetPageVisible(e.NewValue is true);
+
+    // A docked page also unloads when another tab is selected, and the same page loads again when the
+    // operator returns. So this pauses the view model and does not dispose it.
     private void OnPageUnloaded(object sender, RoutedEventArgs e) =>
-        _viewModel.Dispose();
+        _viewModel.Deactivate();
 }

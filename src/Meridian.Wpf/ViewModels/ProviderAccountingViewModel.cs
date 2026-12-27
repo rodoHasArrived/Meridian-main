@@ -293,6 +293,8 @@ public sealed class ProviderAccountingViewModel : BindableBase
             "degraded" => $"Degraded — runtime lost healthy reachability{failure}.",
             "connecting" => "Connecting — runtime handshake is in progress.",
             "disconnecting" => "Disconnecting — runtime shutdown is in progress.",
+            "failed" when connection.IsReconnecting == true =>
+                $"Failed — feed is down after {connection.ReconnectAttempts ?? 0} attempts; still retrying{failure}.",
             "failed" => $"Failed — runtime connection could not recover{failure}.",
             "connected" when connection.IsConnected == true => "Connected — runtime probe reports reachable.",
             _ => $"Disconnected — runtime probe reports unreachable{failure}."
