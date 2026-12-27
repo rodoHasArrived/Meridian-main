@@ -43,7 +43,7 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
-    public async Task Migration007_ReplacesTheBookConstraint_AndKeepsEarlierRows()
+    public async Task Migration010_ReplacesTheBookConstraint_AndKeepsEarlierRows()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var (options, service) = await CreateServiceAsync("banking_scope_upgrade", cts.Token);
@@ -72,7 +72,7 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
             ALTER TABLE {options.Schema}.pending_payments ADD CONSTRAINT ck_pending_payments_book_binding CHECK (
                 (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL)
                 OR (tenant_id IS NOT NULL AND company_id IS NOT NULL AND ledger_book_id IS NOT NULL)) NOT VALID;
-            DELETE FROM {options.Schema}.schema_migrations WHERE filename = '007_payment_company_scope.sql';
+            DELETE FROM {options.Schema}.schema_migrations WHERE filename = '010_payment_company_scope.sql';
             """);
         await ExecuteAsync(Insert(unowned, "NULL", "NULL", "NULL"));
         await ExecuteAsync(Insert(bound, "'tenant-a'", "'company-a'", $"'{Guid.NewGuid()}'"));
@@ -81,7 +81,7 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
 
         await new BankingMigrationRunner(options).EnsureMigratedAsync(cts.Token);
         // The script itself is safe to apply again, not only skipped by the ledger.
-        await ExecuteAsync($"DELETE FROM {options.Schema}.schema_migrations WHERE filename = '007_payment_company_scope.sql';");
+        await ExecuteAsync($"DELETE FROM {options.Schema}.schema_migrations WHERE filename = '010_payment_company_scope.sql';");
         await new BankingMigrationRunner(options).EnsureMigratedAsync(cts.Token);
 
         (await service.GetPaymentAsync(unowned, cts.Token))!.TenantId.Should().BeNull("no owner is inferred for an earlier payment");
