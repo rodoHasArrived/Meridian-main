@@ -54,7 +54,7 @@ public static partial class WorkstationEndpoints
     /// </summary>
     private static void MapCollateralEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
-        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationCollateralIngest), (
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationCollateralIngest), async (
             IReadOnlyList<CollateralInputRow> rows,
             HttpContext context) =>
         {
@@ -79,7 +79,8 @@ public static partial class WorkstationEndpoints
             }
 
             var buffer = context.RequestServices.GetService<CollateralIngestionBuffer>();
-            if (buffer is null)
+            var journal = context.RequestServices.GetService<CollateralObservationJournal>();
+            if (buffer is null && journal is null)
             {
                 return Results.Accepted(value: new { ingested = 0, buffered = false });
             }
@@ -89,7 +90,7 @@ public static partial class WorkstationEndpoints
             // into BuildSnapshots, whose GroupBy key reaches ResolvePolicy and throws, and the row stays
             // until eviction. A future-dated AsOf is the same shape of problem -- newest-wins would make
             // it permanently authoritative and freeze that exposure.
-            if (!TryValidateCollateralRows(rows, out var rejection))
+            if (!CollateralDeliveryValidator.TryValidate(rows, out var rejection))
             {
                 return Results.BadRequest(new { error = rejection });
             }
@@ -97,7 +98,29 @@ public static partial class WorkstationEndpoints
             // One call, not a loop: a delivery replaces the exposures it restates, so ingesting row by
             // row would make the batch overwrite itself. Scoped to the tenant the server resolved,
             // never the payload -- the buffer is a singleton, so an unscoped write reaches every tenant.
-            var outcome = buffer.IngestBatch(CollateralTenantScope.ForRequest(context), rows);
+            var scope = CollateralTenantScope.ForRequest(context);
+            CollateralIngestOutcome outcome;
+            try
+            {
+                if (journal is null)
+                    outcome = buffer!.IngestBatch(scope, rows);
+                else
+                {
+                    if (!CollateralObservationJournal.Scoped(scope) || !EndpointAuthorization.TryResolveActor(context, out var actor)
+                        || string.IsNullOrWhiteSpace(actor))
+                        return EndpointHelpers.Forbidden();
+                    outcome = await journal.AppendAsync(scope, rows, actor, context.RequestAborted).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (CollateralObservationJournal.StorageFailure(ex))
+            {
+                return Results.Problem("Collateral delivery is unconfirmed. Check retained observations before retrying.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
             if (outcome == CollateralIngestOutcome.ObservationExceedsWindow)
             {
                 // The one thing the buffer cannot absorb. Observations are evicted whole, so an
@@ -110,16 +133,16 @@ public static partial class WorkstationEndpoints
                 });
             }
 
-            return Results.Accepted(value: new { ingested = rows.Count, buffered = true });
+            return Results.Accepted(value: new { ingested = rows.Count, buffered = true, durable = journal is not null });
         })
         .WithName("IngestCollateralRows").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
         .Produces(202)
         .Produces(400)
         .Produces(403)
-        .Produces(429)
+        .Produces(429).Produces(503)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
-        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationCollateralExposure), (HttpContext context) =>
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationCollateralExposure), async (HttpContext context) =>
         {
             if (!HasOperationsContinuityReadPermission(context))
             {
@@ -128,131 +151,31 @@ public static partial class WorkstationEndpoints
 
             var service = context.RequestServices.GetRequiredService<CollateralExposureService>();
             var buffer = context.RequestServices.GetService<CollateralIngestionBuffer>();
-            var rows = buffer?.SnapshotCurrent(CollateralTenantScope.ForRequest(context)) ?? [];
-            return Results.Json(BuildCollateralExposureSnapshot(service, rows), jsonOptions);
+            var scope = CollateralTenantScope.ForRequest(context);
+            context.Response.Headers.CacheControl = "no-store";
+            if (context.RequestServices.GetService<CollateralObservationJournal>() is not { } journal)
+                return Results.Json(BuildCollateralExposureSnapshot(service, buffer?.SnapshotCurrent(scope) ?? []), jsonOptions);
+            if (!CollateralObservationJournal.Scoped(scope))
+                return EndpointHelpers.Forbidden();
+            try
+            {
+                var rows = await journal.ReadAsync(scope, context.RequestAborted).ConfigureAwait(false);
+                var result = BuildCollateralExposureSnapshot(service, rows);
+                return Results.Json(result with { IngestionMode = rows.Count == 0 ? "retained observations (empty)" : "retained observations" },
+                    jsonOptions);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (CollateralObservationJournal.StorageFailure(ex))
+            {
+                return Results.Problem("Retained collateral is unavailable. Check the observation journal and storage.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
         })
         .WithName("GetWorkstationCollateralExposure").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance)
         .Produces<ExposureSnapshotDto>(200)
-        .Produces(403);
+        .Produces(403).Produces(503);
     }
-
-    /// <summary>
-    /// Rejects a delivery whose rows cannot be retained safely. A non-consuming buffer keeps whatever
-    /// it accepts, so one malformed row is not one bad response — it poisons every later read for that
-    /// tenant until eviction.
-    /// <para>
-    /// Blank identity fields: <c>BuildSnapshots</c> groups by counterparty and hands the group key to
-    /// <c>ResolvePolicy</c>, whose dictionary lookup throws on null, so a single null-counterparty row
-    /// turns the tenant's exposure endpoint into a persistent 500.
-    /// </para>
-    /// <para>
-    /// Future-dated observations: the buffer resolves restatements by newest-<c>AsOf</c>-wins, so a
-    /// far-future timestamp makes that exposure permanently authoritative and freezes its coverage and
-    /// breach state against every legitimate update that follows.
-    /// </para>
-    /// </summary>
-    private static bool TryValidateCollateralRows(IReadOnlyList<CollateralInputRow> rows, out string rejection)
-    {
-        var horizon = DateTimeOffset.UtcNow.Add(MaxCollateralClockSkew);
-        for (var index = 0; index < rows.Count; index++)
-        {
-            var row = rows[index];
-            if (row is null)
-            {
-                rejection = $"Row {index} is null.";
-                return false;
-            }
-
-            if (string.IsNullOrWhiteSpace(row.Counterparty) ||
-                string.IsNullOrWhiteSpace(row.ProductType) ||
-                string.IsNullOrWhiteSpace(row.CollateralType))
-            {
-                rejection = $"Row {index} is missing counterparty, product type, or collateral type.";
-                return false;
-            }
-
-            // Length, not just presence. The row cap bounds how many rows are retained, not how many
-            // bytes: a producer sending megabyte identity strings can leave 20,000 of them held per
-            // tenant, and each one is then re-walked on every read to be trimmed, lowercased, hashed
-            // into the exposure key, grouped and projected. Bounding the field is what makes the row
-            // cap a memory bound rather than only a row count.
-            if (ExceedsIdentityLength(row.Counterparty) ||
-                ExceedsIdentityLength(row.ProductType) ||
-                ExceedsIdentityLength(row.CollateralType) ||
-                ExceedsIdentityLength(row.ChunkId))
-            {
-                rejection = $"Row {index} carries an identity field longer than {MaxCollateralIdentityLength} characters.";
-                return false;
-            }
-
-            // Currency is optional, but a stated one becomes part of the exposure's identity and
-            // its reported unit, so it has to be a currency code and not free text.
-            if (row.Currency is not null && !IsCollateralCurrencyCode(row.Currency))
-            {
-                rejection = $"Row {index} carries a currency that is not a three-letter code.";
-                return false;
-            }
-
-            if (row.AsOf > horizon)
-            {
-                rejection = $"Row {index} is dated beyond the permitted {MaxCollateralClockSkew.TotalMinutes:F0}-minute clock skew.";
-                return false;
-            }
-
-            if (Exceeds(row.PositionNotional) ||
-                Exceeds(row.MarkToMarket) ||
-                Exceeds(row.CollateralBalance) ||
-                Exceeds(row.InitialMargin) ||
-                Exceeds(row.VariationMargin))
-            {
-                rejection = $"Row {index} carries a financial value beyond the permitted magnitude of {MaxCollateralValueMagnitude:E0}.";
-                return false;
-            }
-        }
-
-        rejection = string.Empty;
-        return true;
-
-        static bool Exceeds(decimal value) => Math.Abs(value) > MaxCollateralValueMagnitude;
-    }
-
-    /// <summary>
-    /// The longest an identity field on a collateral row may be. Counterparty names, product types,
-    /// collateral types and producer chunk ids are all short by nature; the bound exists so the
-    /// buffer's row cap bounds retained bytes as well as retained rows.
-    /// </summary>
-    private const int MaxCollateralIdentityLength = 256;
-
-    private static bool IsCollateralCurrencyCode(string value)
-    {
-        // The raw value is bounded before it is trimmed: the buffer retains the row as delivered,
-        // so padding around a valid code would otherwise be held and re-scanned on every read.
-        if (value.Length > MaxCollateralCurrencyLength)
-            return false;
-
-        var trimmed = value.Trim();
-        return trimmed.Length == 3 && trimmed.All(static character => char.IsAsciiLetter(character));
-    }
-
-    /// <summary>A three-letter code with room for incidental padding, and no more.</summary>
-    private const int MaxCollateralCurrencyLength = 8;
-
-    private static bool ExceedsIdentityLength(string? value) => value is not null && value.Length > MaxCollateralIdentityLength;
-
-    // Wide enough for ordinary producer clock drift, narrow enough that a misconfigured clock cannot
-    // pin an exposure indefinitely.
-    private static readonly TimeSpan MaxCollateralClockSkew = TimeSpan.FromMinutes(15);
-
-    /// <summary>
-    /// The largest magnitude any single financial field on a collateral row may carry.
-    /// <para>
-    /// Chosen so <c>BuildSnapshots</c> cannot overflow rather than to express a business limit -- a
-    /// sextillion is far above any real exposure, so a row past it is a producer defect, and the
-    /// non-consuming buffer would keep it. Its widest aggregate is the coverage comparison
-    /// <c>required * 999</c>, where <c>required</c> sums two magnitudes per row across the buffer's
-    /// 20,000-row cap: 2 x 20,000 x 1e21 x 999 is about 4e28, inside <see cref="decimal.MaxValue"/>
-    /// (about 7.9e28). Every other sum in that method is strictly smaller.
-    /// </para>
-    /// </summary>
-    private const decimal MaxCollateralValueMagnitude = 1_000_000_000_000_000_000_000m;
 }

@@ -21,7 +21,9 @@ import { marginAccountAnchor, marginAccountKey } from "@/screens/margin-comparis
 import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
 
-export function MarginControlCenterScreen() {
+const TreasuryReview = React.lazy(() => import("@/screens/treasury-review"));
+
+export function MarginControlCenterScreen({ defaultFundProfileId }: { defaultFundProfileId?: string | null } = {}) {
   const [data, setData] = useState<MarginControlCenter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,6 +74,10 @@ export function MarginControlCenterScreen() {
           {data ? " Last successfully loaded snapshots remain visible; the refresh failed." : ""}
         </div>
       ) : null}
+
+      <React.Suspense fallback={<p role="status">Loading treasury controls…</p>}>
+        <TreasuryReview defaultFundProfileId={defaultFundProfileId} />
+      </React.Suspense>
 
       <SummaryCards data={data} loading={loading} />
 

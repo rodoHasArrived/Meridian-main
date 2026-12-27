@@ -915,6 +915,10 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `ExternalLiabilityService` retains dated observations of money owed to lenders outside the broker
   in the append-only `IPrivateCapitalRecordStore` partition. It posts no journal; see
   [External Liability Observation](../../docs/domain/external-liability-observation.md).
+  The lender CSV preview uses the same validation as a manual entry and never appends on preview.
+  The treasury register records confirmed counterparties, dated holding pledges and expected
+  flows in the same scoped store. Replay compares the supplied observation with the original.
+  Corrections and releases supersede the reviewed observation and keep the previous record.
 
 `ConfiguredLedgerAccountResolver` can be composed without accounting configuration, but refuses
 account resolution when its host has no authoritative configuration service.

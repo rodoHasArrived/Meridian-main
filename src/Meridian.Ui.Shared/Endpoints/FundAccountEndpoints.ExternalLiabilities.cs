@@ -21,6 +21,31 @@ public static partial class FundAccountEndpoints
     /// </summary>
     private static void MapExternalLiabilities(WebApplication app, JsonSerializerOptions jsonOptions)
     {
+        MapTreasuryOverview(app, jsonOptions);
+        app.MapPost(UiApiRoutes.FundAccountLenderStatementPreview, async (
+            LenderStatementPreviewRequest request, HttpContext context, CancellationToken ct) =>
+        {
+            var (fund, refusal) = await ResolveLiabilityFundAsync(context, ct).ConfigureAwait(false);
+            if (refusal is not null)
+                return refusal;
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor) || string.IsNullOrWhiteSpace(actor))
+                return EndpointHelpers.Forbidden();
+            try
+            {
+                return Results.Json(await fund!.Service.PreviewStatementAsync(fund.Scope, fund.ProfileId,
+                    request.Csv, actor, ct).ConfigureAwait(false), jsonOptions);
+            }
+            catch (BankingException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: ex is BankingConflictException ? 409 : 422);
+            }
+        })
+        .WithTags("FundAccounts").WithName("PreviewLenderStatement")
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
+        .RequireAuthenticatedSession().RequireWorkstationTenantCompanyScope()
+        .Produces<LenderStatementPreviewDto>().Produces(400).Produces(403).Produces(409).Produces(422);
+
         app.MapPost(UiApiRoutes.FundAccountExternalLiabilities, async (
             RecordExternalLiabilityRequest request, HttpContext context, CancellationToken ct) =>
         {
@@ -75,6 +100,8 @@ public static partial class FundAccountEndpoints
             {
                 "Outside borrowing and broker margin are separate figures. They are not added together and nothing is converted."
             };
+            if (totals.Any(t => t.TotalUnavailable))
+                notes.Add("Some outside borrowing totals exceed exact decimal precision. Review the individual facilities.");
             if (totals.Sum(static total => total.FacilitiesWithUnknownPrincipal) is > 0 and var unknown)
                 notes.Add($"{unknown} of {list.Facilities.Count} facilities have no known principal. Their currency totals are the least that is owed.");
 

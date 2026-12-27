@@ -1,4 +1,6 @@
+using Meridian.Contracts.Banking;
 using Meridian.Contracts.PrivateCapital;
+using Meridian.FinancialOperations.Banking;
 using Meridian.PortfolioRecords.PrivateCapital;
 using Meridian.Storage.FundAccounts;
 
@@ -28,6 +30,49 @@ public sealed class PostgresPrivateCapitalRecordStoreTests(FundAccountDatabaseFi
         Assert.Null(snapshot.UnfundedAmount);
         Assert.Equal(evidence, snapshot.Evidence);
         Assert.Empty((await store.ReadAsync(scope with { CompanyId = "foreign-company" })));
+    }
+
+    [FundAccountDatabaseFact]
+    public async Task TreasuryReplayKeepsOneStatementAndPledgePerScopeAcrossConnections()
+    {
+        var scope = new PrivateCapitalScope("treasury-" + Guid.NewGuid(), "company");
+        const string profile = "fund";
+        const string actor = "treasurer";
+        ExternalLiabilityService Open() => new(new PostgresPrivateCapitalRecordStore(fixture.Options));
+        var csv = ExternalLiabilityService.LenderStatementHeader + "\n" + Guid.NewGuid().ToString("D") +
+            ",,Example Credit,CreditLine,CAD,2026-06-18,9007199254740993.01,,Floating,,CORRA,1.25,2026-09-01,2027-06-30,0.00,Bonds,120,source-18";
+        var preview = await Open().PreviewStatementAsync(scope, profile, csv, actor);
+        Assert.Empty((await Open().ListAsync(scope, profile)).Facilities);
+        Task<ExternalLiabilityObservationDto> Import() => Open().RecordAsync(scope, profile, preview.Observation, actor);
+        var observed = await Task.WhenAll(Import(), Import());
+        Assert.Equal(observed[0], observed[1]);
+        var current = Assert.Single((await Open().ListAsync(scope, profile)).Facilities).Current;
+        Assert.Equal(9007199254740993.01m, current.PrincipalOutstanding);
+        Assert.Equal(new DateOnly(2026, 9, 1), current.NextRateResetDate);
+        Assert.True((await Open().PreviewStatementAsync(scope, profile, csv, actor)).AlreadyRecorded);
+
+        var date = new DateOnly(2026, 6, 18);
+        var pledge = new RecordHoldingPledgeRequest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "holding", "XYZ", current.FacilityId, date, 3.25m, "agreement");
+        Task<TreasuryEntry<RecordHoldingPledgeRequest>> Save(RecordHoldingPledgeRequest request) =>
+            Open().RecordPledgeAsync(scope, profile, request, actor, default);
+        var saved = await Task.WhenAll(Save(pledge), Save(pledge));
+        Assert.Equal(saved[0], saved[1]);
+        await Assert.ThrowsAsync<BankingConflictException>(() => Save(pledge with { Quantity = 4m }));
+        var institution = new ConfirmInstitutionRequest(Guid.NewGuid(), Guid.NewGuid(), "Example Credit",
+            null, current.FacilityId, "version", "agreement");
+        await Open().ConfirmInstitutionAsync(scope, profile, institution, actor, default);
+        var funding = new RecordFundingDateRequest(Guid.NewGuid(), pledge.AccountId, date, "CAD", "Interest", -17.50m, "schedule", "version");
+        await Open().RecordFundingDateAsync(scope, profile, funding, actor, default);
+
+        var read = await Open().ReadRegisterAsync(scope, profile, default);
+        Assert.Equal(pledge, Assert.Single(read.Pledges).Observation);
+        Assert.Equal(institution, Assert.Single(read.Institutions).Observation);
+        Assert.Equal(funding, Assert.Single(read.Funding).Observation);
+        Assert.Empty((await Open().ReadRegisterAsync(scope, "other-fund", default)).Pledges);
+        var foreign = scope with { CompanyId = "other-company" };
+        Assert.Empty((await Open().ReadRegisterAsync(foreign, profile, default)).Funding);
+        Assert.Empty((await Open().ListAsync(foreign, profile)).Facilities);
     }
 
     [FundAccountDatabaseFact]

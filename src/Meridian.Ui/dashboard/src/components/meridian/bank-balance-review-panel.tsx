@@ -25,11 +25,13 @@ function getBankBalanceReview(accountId: string, options: ApiRequestOptions) {
   return getJson<BankBalanceReview | null>(path, { ...options, allowDevelopmentFallback: false });
 }
 
-export function BankBalanceReviewPanel({ accountId, load = getBankBalanceReview }: {
+export function BankBalanceReviewPanel({ accountId, expectedSnapshotId, load = getBankBalanceReview }: {
   accountId?: string;
+  expectedSnapshotId?: string;
   load?: typeof getBankBalanceReview;
 }) {
-  return accountId ? <ScopedBalanceReview key={accountId} accountId={accountId} load={load} /> : null;
+  return accountId ? <ScopedBalanceReview key={JSON.stringify([accountId, expectedSnapshotId])}
+    accountId={accountId} expectedSnapshotId={expectedSnapshotId} load={load} /> : null;
 }
 
 type ReviewState =
@@ -37,7 +39,9 @@ type ReviewState =
   | { status: "error" }
   | { status: "ready"; evidence: BankBalanceReview | null };
 
-function ScopedBalanceReview({ accountId, load }: { accountId: string; load: typeof getBankBalanceReview }) {
+function ScopedBalanceReview({ accountId, expectedSnapshotId, load }: {
+  accountId: string; expectedSnapshotId?: string; load: typeof getBankBalanceReview;
+}) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<ReviewState>({ status: "loading" });
 
@@ -58,6 +62,9 @@ function ScopedBalanceReview({ accountId, load }: { accountId: string; load: typ
   }
 
   if (attempt === 0) return <Button variant="outline" onClick={requestReview}>Review bank balance</Button>;
+  if (expectedSnapshotId && state.status === "ready" && state.evidence?.observation?.snapshotId !== expectedSnapshotId) {
+    return <p role="alert">The bank review could not match this balance read. Refresh treasury before comparing with the statement.</p>;
+  }
 
   return (
     <section aria-label="Bank balance evidence" className="space-y-2 rounded-md border border-border/70 p-3 text-sm">

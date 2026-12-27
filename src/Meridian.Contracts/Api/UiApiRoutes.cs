@@ -1758,6 +1758,13 @@ public static class UiApiRoutes
     public const string FundAccountTreasuryEvidence = "/api/fund-accounts/treasury-evidence";
     public const string FundAccountExternalLiabilities = "/api/fund-accounts/external-liabilities";
     public const string FundAccountExternalLiabilityTotals = "/api/fund-accounts/external-liabilities/totals";
+    public const string FundAccountLenderStatementPreview = "/api/fund-accounts/external-liabilities/statement-preview";
+    public const string FundAccountCashTrace = "/api/fund-accounts/treasury-overview/cash/{accountId}";
+    public const string FundAccountTreasuryOverview = "/api/fund-accounts/treasury-overview";
+    public const string FundAccountTreasuryInstitution = "/api/fund-accounts/treasury-overview/institution";
+    public const string FundAccountTreasuryPledge = "/api/fund-accounts/treasury-overview/pledge";
+    public const string FundAccountTreasuryFunding = "/api/fund-accounts/treasury-overview/funding";
+    public const string FundAccountTreasuryLedger = "/api/fund-accounts/treasury-overview/ledger";
     public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";
