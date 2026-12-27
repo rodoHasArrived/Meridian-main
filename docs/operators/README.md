@@ -66,6 +66,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Close and GL integrity engines | [Close and GL Integrity Engines](./close-and-gl-integrity-engines.md) | journal-level GL variance explanation, flux review, incremental GL change detection, statement classification rules, and accrual reversal and true-up |
 | Whether an investor subscription or redemption has posted | [Capital posting workpaper](capital-posting-workpaper.md) | pending activity, posted investor equity and unresolved evidence by currency |
 | Who owns a share class, at what price, and what each investor earned | [Investor unit register](investor-unit-register.md) | approved dealings, distributions, corrections, retained statements and the ledger comparison |
+| How late journals changed a past NAV | [NAV as Known on an Earlier Date](nav-as-known-on.md) | figures recorded then and now, the later journals, and why this is not the reported NAV |
 | Why a posted balance changed | [Posted Balance Explanations](posted-balance-explanations.md) | exact current/prior drivers, unresolved amounts, journal proof and scoped export |
 | Compare hypothetical cash and funding decisions offline | [Economic scenarios](economic-scenarios.md) | synthetic study, JSON inputs, model limits and decision evidence |
 | Connect a broker or bank account and sync positions and cash | [Brokerage and Bank Account Sync](brokerage-account-sync.md) | connection, fund-account link, sync health and the 30-minute staleness rule, ledger comparison, and what a snapshot does not authorize |

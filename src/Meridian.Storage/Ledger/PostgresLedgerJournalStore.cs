@@ -23,6 +23,10 @@ public sealed partial class PostgresLedgerJournalStore :
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
     private readonly LedgerJournalStoreOptions _options;
 
+    /// <inheritdoc />
+    /// <remarks>journal_entries.created_at defaults to now(), no insert supplies it, and V_ledger_030 blocks edits.</remarks>
+    public bool StampsRecordingTime => true;
+
     // SEC-005 slice 4c-ii: ambient caller-tenant resolver. Optional so existing construction sites
     // (tests, in-memory wiring) keep compiling and stay fail-open; the workstation host injects an
     // IHttpContextAccessor-backed implementation. When it resolves null (no tenant in scope — a

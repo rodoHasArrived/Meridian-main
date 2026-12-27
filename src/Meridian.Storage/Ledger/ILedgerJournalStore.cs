@@ -14,6 +14,12 @@ namespace Meridian.Storage.Ledger;
 /// </summary>
 public interface ILedgerJournalStore
 {
+    /// <summary>
+    /// True when the store itself stamps <see cref="LedgerJournalEntryRecord.CreatedAt"/> as each journal
+    /// is recorded and never changes it. Reads that ask what was recorded by a past day require this.
+    /// </summary>
+    bool StampsRecordingTime => false;
+
     Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default);
 
     // SEC-005 slice 4c-ii: fund-scoped reads are scoped to the caller's tenant via the stamped
