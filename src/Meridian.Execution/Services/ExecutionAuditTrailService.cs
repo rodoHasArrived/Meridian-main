@@ -276,6 +276,14 @@ public sealed partial class ExecutionAuditTrailService : IRiskControlAuditWriter
             message: message, reason: reason,
             metadata: CircuitBreakerSweepMetadata(requiresOperatorAction), ct: ct).ConfigureAwait(false);
 
+    async Task IRiskControlAuditWriter.RecordCircuitBreakerSweepAsync(string outcome, string? actor,
+        string? message, string? reason, bool requiresOperatorAction, DateTimeOffset? openedAt, CancellationToken ct) =>
+        await RecordAsync("controls", CircuitBreakerSweepAction, outcome, actor: actor,
+            message: message, reason: reason,
+            metadata: CircuitBreakerSweepMetadata(requiresOperatorAction, openedAt), ct: ct).ConfigureAwait(false);
+
+    public const string SweepOpenedAtKey = "breakerOpenedAt";
+
     /// <summary>The audit action every kill-switch sweep outcome is recorded under.</summary>
     public const string CircuitBreakerSweepAction = "CircuitBreakerCancelAll";
 
@@ -283,10 +291,11 @@ public sealed partial class ExecutionAuditTrailService : IRiskControlAuditWriter
     public const string RequiresOperatorActionKey = "requiresOperatorAction";
 
     /// <summary>The metadata a sweep outcome entry carries.</summary>
-    public static IReadOnlyDictionary<string, string> CircuitBreakerSweepMetadata(bool requiresOperatorAction) =>
+    public static IReadOnlyDictionary<string, string> CircuitBreakerSweepMetadata(bool requiresOperatorAction, DateTimeOffset? openedAt = null) =>
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            [RequiresOperatorActionKey] = requiresOperatorAction ? "true" : "false"
+            [RequiresOperatorActionKey] = requiresOperatorAction ? "true" : "false",
+            [SweepOpenedAtKey] = openedAt?.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty
         };
 
     public async Task<ExecutionAuditEntry> RecordAsync(

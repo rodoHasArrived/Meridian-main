@@ -391,6 +391,7 @@ least 256 bits.
 
 | Variable | Config Path | Description | Required | Default |
 |----------|------------|-------------|----------|---------|
+| `MERIDIAN_CHART_PROJECTION_DIRECTORY` | Environment only | Private local directory outside the archive for verified closed-day [chart projections](../engineering/workflow-performance.md). Protect and clean it separately from the data root. | No | unset |
 | `MDC_STORAGE_NAMING` | `Storage:NamingConvention` | File naming: `BySymbol`, `ByDate`, `ByType`, `Flat` | No | `BySymbol` |
 | `MDC_STORAGE_PARTITION` | `Storage:DatePartition` | Partitioning: `None`, `Daily`, `Hourly`, `Monthly` | No | `Daily` |
 | `MDC_STORAGE_RETENTION_DAYS` | `Storage:RetentionDays` | Market-data JSONL age limit; files under a preservation hold or a retained dependent are kept. See [Market-Data Retention](../operators/market-data-retention.md) | No | — (the writer deletes nothing by age; a `RetentionEnforcement` maintenance run uses 365 days) |

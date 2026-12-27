@@ -11,8 +11,10 @@ public enum PlaidFailureKind { PaginationMutation, ConsentRequired, RateLimited,
 
 /// <summary>A bounded category only. Provider messages and response bodies can contain sensitive data.</summary>
 public sealed class PlaidProviderException(PlaidFailureKind kind, TimeSpan? retryAfter = null)
-    : HttpRequestException($"Plaid transaction retrieval failed ({kind}).")
+    : HttpRequestException($"Plaid retrieval failed ({kind}).")
 {
     public PlaidFailureKind Kind => kind;
     public TimeSpan? RetryAfter => retryAfter;
+    /// <summary>The whole item needs a new sign-in or new consent, not only the product that was read.</summary>
+    public bool ItemAccessLost { get; init; }
 }

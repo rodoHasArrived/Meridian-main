@@ -32,7 +32,10 @@ public sealed class KillSwitchSweepTripHandler : ICircuitBreakerTripHandler
     }
 
     /// <inheritdoc />
-    public async Task OnCircuitBreakerTrippedAsync(string reason, string trippedBy, CancellationToken ct)
+    public Task OnCircuitBreakerTrippedAsync(string reason, string trippedBy, CancellationToken ct) =>
+        OnCircuitBreakerTrippedAsync(reason, trippedBy, null, ct);
+
+    public async Task OnCircuitBreakerTrippedAsync(string reason, string trippedBy, DateTimeOffset? openedAt, CancellationToken ct)
     {
         var orderManager = _orderManagerAccessor();
         if (orderManager is null)
@@ -45,7 +48,8 @@ public sealed class KillSwitchSweepTripHandler : ICircuitBreakerTripHandler
             return;
         }
 
-        var openCount = orderManager.GetOpenOrders().Count;
+        // Only the sweep knows which orders it reached. A preliminary local
+        // listing can fail independently and must never prevent cancellation.
         try
         {
             // A null sweep is an order manager that established nothing about the book. Fail
@@ -56,7 +60,7 @@ public sealed class KillSwitchSweepTripHandler : ICircuitBreakerTripHandler
                 string.IsNullOrWhiteSpace(trippedBy) ? "circuit-breaker" : trippedBy,
                 $"circuit-breaker-trip-{Guid.NewGuid():N}");
             var sweep = await orderManager.CancelAllAsync(new OrderCancelAllCommand(killSwitch), ct).ConfigureAwait(false)
-                ?? KillSwitchSweepResult.Unestablished(openCount);
+                ?? KillSwitchSweepResult.Unestablished();
 
             // Outcome, not invocation: the catch below fires only on a thrown exception, so a
             // broker that merely refuses a cancellation still lands in this branch and is
@@ -86,6 +90,7 @@ public sealed class KillSwitchSweepTripHandler : ICircuitBreakerTripHandler
                         message: sweep.Describe(),
                         reason: reason,
                         requiresOperatorAction: sweep.RequiresOperatorAction,
+                        openedAt: openedAt,
                         ct: CancellationToken.None)
                     .ConfigureAwait(false);
             }
@@ -101,9 +106,10 @@ public sealed class KillSwitchSweepTripHandler : ICircuitBreakerTripHandler
                 await _auditTrail.RecordCircuitBreakerSweepAsync(
                         "Failed",
                         actor: trippedBy,
-                        message: $"Kill-switch cancel-all failed with {openCount} open order(s); manual cancellation is required.",
+                        message: "Kill-switch cancel-all failed. Check the broker book because manual cancellation is required.",
                         reason: exception.Message,
                         requiresOperatorAction: true,
+                        openedAt: openedAt,
                         ct: CancellationToken.None)
                     .ConfigureAwait(false);
             }

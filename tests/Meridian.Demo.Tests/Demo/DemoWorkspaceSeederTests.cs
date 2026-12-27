@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -7,7 +8,10 @@ using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Historical;
+using Meridian.Storage;
 using Meridian.Storage.Operations;
+using Meridian.Storage.Query;
+using Meridian.Storage.Services;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Testing;
@@ -83,6 +87,39 @@ public sealed class DemoWorkspaceSeederTests
         run.EndedAt.Should().NotBeNull();
         run.DataProvenanceToken.Should().Be(DemoTenantBlueprint.SeededSourceType,
             "the seeded strategy run must carry the blocking simulation provenance mark (W9-TRUTH-001)");
+    }
+
+    [Fact]
+    public async Task SeedAsync_RestartedWorkbenchCanDiscoverAndReadTheSeededTrades()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeedAsync_RestartedWorkbenchCanDiscoverAndReadTheSeededTrades));
+        var seeder = new DemoWorkspaceSeeder(artifacts.RootPath);
+        var report = await seeder.SeedAsync();
+        var storage = new StorageOptions { RootPath = seeder.DemoRoot };
+        var catalog = new StorageCatalogService(seeder.DemoRoot, storage);
+        await catalog.InitializeAsync();
+        var service = new DuckDbQueryService(catalog, storage);
+        var listing = await service.ExecuteAsync(
+            "SELECT symbol, event_type, path, CAST(date AS VARCHAR) FROM meridian_files ORDER BY symbol, date", new());
+        listing.Success.Should().BeTrue(listing.Error);
+        listing.Rows.Should().HaveCount(report.MarketHistoryTradePrintsSeeded);
+        listing.Rows.Select(row => row[0]).Distinct().Should().BeEquivalentTo(DemoTenantBlueprint.MarketHistorySymbolList);
+        listing.Rows.Should().OnlyContain(row => row[1] == "Trade");
+        foreach (var symbol in DemoTenantBlueprint.MarketHistorySymbolList)
+        {
+            var rows = listing.Rows.Where(row => row[0] == symbol).ToList();
+            var last = DateOnly.ParseExact(rows[^1][3]!, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var expected = DemoTenantBlueprint.BuildMarketHistory(symbol, last);
+            rows.Select(row => row[3]).Should().Equal(expected.Select(
+                print => print.Timestamp.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            var path = rows[0][2]!.Replace("'", "''", StringComparison.Ordinal);
+            var trades = await service.ExecuteAsync(
+                $"SELECT symbol, CAST(payload.price AS DECIMAL(18,2)), payload.size FROM read_json_auto('{path}')", new());
+            trades.Success.Should().BeTrue(trades.Error);
+            trades.Rows.Single().Should().Equal(symbol,
+                expected[0].Price.ToString("F2", CultureInfo.InvariantCulture),
+                expected[0].Size.ToString(CultureInfo.InvariantCulture));
+        }
     }
 
     [Fact]

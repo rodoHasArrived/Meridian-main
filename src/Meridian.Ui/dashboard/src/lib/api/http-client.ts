@@ -49,15 +49,20 @@ export async function getJson<T>(path: string, options: ApiRequestOptions = {}):
     throw await buildApiError(path, response);
   }
 
+  checkEvidenceResponse(path, response, options);
   const fixtureResponse = response.headers?.get?.(developmentFixtureHeader) === "true";
-  if (options.requireCompleteResponse && (response.status !== 200 || fixtureResponse || response.headers?.has?.("content-range"))) {
-    throw new ApiResponseFormatError(path, new Error("Expected a complete response from the service."));
-  }
   if (fixtureResponse) {
     markDevelopmentFixtureUsage();
   }
 
   return readJsonResponse<T>(path, response);
+}
+
+function checkEvidenceResponse(path: string, response: Response, options: ApiRequestOptions) {
+  if (options.requireCompleteResponse && (response.status !== 200 ||
+    response.headers?.get?.(developmentFixtureHeader) === "true" || response.headers?.has?.("content-range"))) {
+    throw new ApiResponseFormatError(path, new Error("Expected a complete response from the service."));
+  }
 }
 
 const developmentFallbackStatuses = new Set([404, 500, 502, 503, 504]);
@@ -126,6 +131,7 @@ async function postDocument(path: string, body: string | undefined, options: Pos
     throw await buildApiError(path, response);
   }
 
+  checkEvidenceResponse(path, response, options);
   return response;
 }
 
@@ -205,6 +211,7 @@ export async function putJson<T>(path: string, body?: unknown, options: ApiReque
     throw await buildApiError(path, response);
   }
 
+  checkEvidenceResponse(path, response, options);
   return readJsonResponse<T>(path, response);
 }
 

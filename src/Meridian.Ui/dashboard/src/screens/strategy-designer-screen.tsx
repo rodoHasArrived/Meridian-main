@@ -7,6 +7,7 @@ import { EmptyState as ConcreteEmptyState } from "@/components/data/empty-state"
 import { GateRail, SeverityBadge } from "@/components/operations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { TextArea } from "@/components/ui/text-area";
@@ -15,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { Link, useSearchParams } from "react-router-dom";
 import { Select } from "@/components/ui/select";
 import { evidenceWorkbenchPath } from "@/lib/workspace";
+import { DESIGNER_PROMOTION_NOTICE } from "@/screens/strategy-designer-screen.copy";
 import { designerHostDefaultPresetLabel, useHostedDesigner, type HostedDesigner } from "@/screens/strategy-designer-hosted";
 import {
   buildDesignerRetainedRunsViewModel,
@@ -661,6 +663,7 @@ function BacktestProofPanel({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewMo
         <CardDescription>{run ? "Retained native replay" : hosted.blocker ?? "Ready to run"}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <Callout tone="info" title="Runs made here cannot be promoted to paper today">{DESIGNER_PROMOTION_NOTICE}</Callout>
         {hosted.supportedTemplate ? (
           <fieldset disabled={hosted.busy !== null} className="grid gap-3 sm:grid-cols-2">
             {hosted.rules ? <RulesFields vm={vm} hosted={hosted} /> : (

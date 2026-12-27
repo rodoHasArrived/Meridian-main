@@ -54,6 +54,13 @@ describe("NAV review", () => {
     expect(screen.getByText(/performance 120,?000 USD/)).toBeInTheDocument();
     expect(vi.mocked(getEntityOperation).mock.calls[0][0]).toBe(
       `${UI_API_ROUTES.LedgerPrivateCapitalNavBridge}?${new URLSearchParams({ ledgerBookId: CAPITAL_BOOK_ID, from: "2026-03-31", to: "2026-06-30" })}`);
+
+    // The answer names its dates, and goes when either input no longer matches them.
+    expect(screen.getByText("From the close of 2026-03-31 to the close of 2026-06-30.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("To the close of"), { target: { value: "2026-05-31" } });
+    expect(screen.queryByRole("table", { name: "Net asset movement by account" })).toBeNull();
+    expect(screen.queryByText(/performance 120,?000 USD/)).toBeNull();
+    expect(getEntityOperation).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the rows of two securities under one account name apart", async () => {

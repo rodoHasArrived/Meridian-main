@@ -169,7 +169,8 @@ public sealed class DemoWorkspaceSeeder
     private async Task<int> SeedMarketHistoryAsync(CancellationToken ct)
     {
         var lastSession = DateOnly.FromDateTime(DateTime.UtcNow.Date);
-        var policy = new JsonlStoragePolicy(new StorageOptions { RootPath = _demoRoot });
+        var storage = new StorageOptions { RootPath = _demoRoot };
+        var policy = new JsonlStoragePolicy(storage);
         var written = new List<string>();
         var totalPrints = 0;
 
@@ -210,6 +211,19 @@ public sealed class DemoWorkspaceSeeder
 
         await PruneSupersededMarketHistoryAsync(written, ct).ConfigureAwait(false);
         RemoveLegacyMarketHistory();
+
+        // Only scan the seeded market partitions. A root-wide scan would also index
+        // case history, position snapshots and other operational JSONL.
+        var catalog = new StorageCatalogService(_demoRoot, storage);
+        await catalog.InitializeAsync(ct).ConfigureAwait(false);
+        foreach (var directory in written.Select(path => Path.GetDirectoryName(path)!).Distinct(StringComparer.Ordinal))
+        {
+            var scan = await catalog.ScanDirectoryAsync(directory, ct: ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (!scan.Success)
+                throw new InvalidDataException($"Could not index the demo market partition {directory}: {scan.Error}");
+        }
+
         return totalPrints;
     }
 

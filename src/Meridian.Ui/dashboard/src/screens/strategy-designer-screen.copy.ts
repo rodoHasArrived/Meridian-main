@@ -1,17 +1,9 @@
-/**
- * Operator-facing copy for the Strategy Designer that must stay consistent across the view-model
- * and the rendered screen.
- */
+/** Operator-facing copy for the Strategy Designer that the rendered screen and its tests share. */
 
 /**
- * Why a backtest proof cannot run from the designer today.
- *
- * The run endpoint requires governed evidence references — operator acceptance, retained evidence,
- * accounting records, approvals, paper validation, governed reports — that this screen has no way
- * to collect. The command is therefore blocked for every design regardless of validation state.
- * Holding the reason in one place keeps the status label, proof summary, accessible label, and
- * button from contradicting each other; an earlier revision disabled only the rendered button while
- * the view-model still advertised the proof as ready to run.
+ * Why a Designer backtest cannot be promoted today. The host marks every Designer backtest as
+ * simulated, because a stored bar's provider name does not prove where the bar came from, and
+ * promotion refuses simulated results.
  */
-export const BACKTEST_EVIDENCE_BLOCKER =
-  "Backtest execution needs evidence references (operator acceptance, retained evidence, accounting, approvals, paper validation, reports) that this screen cannot collect yet.";
+export const DESIGNER_PROMOTION_NOTICE =
+  "Meridian marks every Designer backtest as simulated, because the origin of the stored prices it replays is not independently verified. Promotion refuses simulated results, so use these runs to develop and compare a design.";

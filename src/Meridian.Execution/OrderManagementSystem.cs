@@ -1155,6 +1155,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         // mapping before the kill switch relies on it.
         _brokerIdentities.ForgetActiveId(orderId);
         _adoptedFillGaps.TryRemove(orderId, out _);
+        _flaggedOverfills.TryRemove(orderId, out _);
 
         return true;
     }
@@ -1482,7 +1483,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
         catch (Exception auditException)
         {
-            // Evidence, not control flow: an audit failure must not stall the report pump.
+            // A later report of the same cumulative quantity can retry the alert.
+            // Preserve a newer alert if a higher cumulative arrived in the meantime.
+            _flaggedOverfills.TryRemove(new KeyValuePair<string, decimal>(orderId, report.FilledQuantity));
             _logger.LogError(
                 auditException,
                 "Could not audit the broker over-fill on order {OrderId}",

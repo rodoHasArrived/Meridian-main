@@ -657,7 +657,7 @@ internal static partial class ReconciliationWorkstationEndpoints
                     schedule.AccountingScope.AsOfDate),
             schedule.RollForward);
 
-    private static bool IsStatementFetchScheduleOwnedBy(
+    internal static bool IsStatementFetchScheduleOwnedBy(
         StatementFetchSchedule schedule,
         WorkstationTenantContext tenant)
         => !string.IsNullOrWhiteSpace(schedule.TenantId)

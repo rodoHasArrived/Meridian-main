@@ -1,3 +1,4 @@
+using Meridian.Contracts.Integrity;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
@@ -21,15 +22,22 @@ public sealed class HistoricalDataQueryService
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly Func<string, Stream> _openRead;
     private readonly TimeProvider _timeProvider;
+    private readonly string? _projectionDirectory;
     private readonly TradeMinuteCache _minuteCache = new();
 
     public HistoricalDataQueryService(
         string dataRoot,
         ILogger<HistoricalDataQueryService>? log = null)
+        : this(dataRoot, log, Environment.GetEnvironmentVariable("MERIDIAN_CHART_PROJECTION_DIRECTORY"))
+    {
+    }
+
+    public HistoricalDataQueryService(string dataRoot, ILogger<HistoricalDataQueryService>? log, string? projectionDirectory)
         // The live sink keeps the current day's file open for writing, which File.OpenRead refuses on Windows.
         : this(dataRoot, log, static path => new FileStream(
             path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
     {
+        _projectionDirectory = projectionDirectory;
     }
 
     internal HistoricalDataQueryService(
@@ -355,13 +363,37 @@ public sealed class HistoricalDataQueryService
         // once the day is over. Until then its content changes too often to be worth keeping.
         var isClosed = date is { } day && day.AddDays(1) < DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
         var version = isClosed ? StoredFileVersion.TryRead(filePath) : null;
-        if (version is { } known && _minuteCache.Find(filePath, symbol, known) is { } cached)
+        if (version is { } fast && string.IsNullOrWhiteSpace(_projectionDirectory) &&
+            _minuteCache.Find(filePath, symbol, fast) is { } warm)
+        {
+            onRead(warm);
+            return;
+        }
+
+        await using var file = _openRead(filePath);
+        TradeMinuteProjection? projection = null;
+        if (version is { } original && !string.IsNullOrWhiteSpace(_projectionDirectory) && file.CanSeek)
+        {
+            projection = new TradeMinuteProjection(_projectionDirectory, filePath, symbol);
+            version = original with { Digest = await Sha256Digest.ComputeAsync(file, ct).ConfigureAwait(false) };
+            file.Position = 0;
+        }
+
+        if (projection is not null && version is { } known && _minuteCache.Find(filePath, symbol, known) is { } cached)
         {
             onRead(cached);
             return;
         }
 
-        await using var file = _openRead(filePath);
+        if (projection is not null && version is { Digest: { } digest } identified &&
+            await projection.ReadAsync(digest, ct).ConfigureAwait(false) is { } restored &&
+            StoredFileVersion.TryRead(filePath) == (identified with { Digest = null }))
+        {
+            _minuteCache.Add(filePath, symbol, identified, restored);
+            onRead(restored);
+            return;
+        }
+
         await using var gzip = filePath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
             ? new GZipStream(file, CompressionMode.Decompress)
             : null;
@@ -376,8 +408,24 @@ public sealed class HistoricalDataQueryService
         }
 
         // Keep the result only if the file did not change while it was read.
-        if (version is { } before && StoredFileVersion.TryRead(filePath) == before)
+        if (version is { } before && StoredFileVersion.TryRead(filePath) == (before with { Digest = null }))
+        {
+            if (projection is not null && before.Digest is { } hash)
+            {
+                try
+                {
+                    file.Position = 0;
+                    if (await Sha256Digest.ComputeAsync(file, ct).ConfigureAwait(false) != hash)
+                        return;
+                }
+                catch (IOException)
+                {
+                    return;
+                }
+                await projection.SaveAsync(hash, scanner.Minutes, ct).ConfigureAwait(false);
+            }
             _minuteCache.Add(filePath, symbol, before, scanner.Minutes);
+        }
     }
 
     private static void AddMinutes(

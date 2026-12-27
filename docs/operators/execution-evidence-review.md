@@ -298,11 +298,14 @@ current state.
 
 Closing the breaker (`isOpen: false`) does not resubmit anything. It needs a `reason`. It is
 refused with `409` when the sweep that followed the open did not establish an empty broker book:
-the outcome was not `Completed`, the broker view was unavailable or uncertified, no sweep
+the outcome was not `Completed`, the order counts disagree, the sweep lacked a verified broker
+book or an explicit local paper book, the broker view was unavailable or uncertified, no sweep
 was recorded (for example after a restart into a pending trip), or the sweep record predates
 this check. It is also refused while a pending-trip marker is on disk, even if the breaker reads
 closed: a demanded halt was never saved, and a reset would delete the marker. Verify the broker
-book, then close again with `acknowledgeUnresolvedSweep: true`. That close is recorded as
+book, then close again with `acknowledgeUnresolvedSweep: true` and the exact `reviewedHalt`
+value from the 409 response. A later halt requires a fresh review. The audit trail records
+`CircuitBreakerOverrideRequested` before the reset. That close is recorded as
 `CircuitBreakerClosedOverUnresolvedSweep`. The browser offers this second confirmation after a
 `409`. A different `409` says the breaker changed while the reset was being checked (a newer halt
 opened); review the current halt before resetting it.
