@@ -2687,7 +2687,7 @@ export type TradingConfirmAction =
   | { kind: "pause-strategy"; strategyId: string }
   | { kind: "stop-strategy"; strategyId: string }
   | { kind: "open-circuit-breaker" }
-  | { kind: "close-circuit-breaker" };
+  | { kind: "close-circuit-breaker"; acknowledgeUnresolvedSweep?: boolean; reviewedHalt?: string };
 
 export interface StrategyLifecycleControlsState {
   strategyId: string;
@@ -3017,6 +3017,20 @@ export function useTradingConfirmViewModel({
       await onActionSettled?.();
       setState((current) => current.action === action ? { ...current, busy: false, result } : current);
     } catch (err) {
+      const reviewedHalt = unresolvedSweepHalt(action, err);
+      if (reviewedHalt) {
+        // The reset was refused because the last kill-switch sweep never established an empty
+        // broker book. Offer a second, explicit confirmation that the operator has verified it.
+        const acknowledgedAction: TradingConfirmAction = { kind: "close-circuit-breaker", acknowledgeUnresolvedSweep: true, reviewedHalt };
+        setState((current) => current.action === action ? {
+          ...current,
+          action: acknowledgedAction,
+          busy: false,
+          acknowledged: false,
+          error: toErrorMessage(err, "The last kill-switch sweep is unresolved.")
+        } : current);
+        return;
+      }
       setState((current) => current.action === action ? {
         ...current,
         busy: false,
@@ -3080,7 +3094,9 @@ export function buildTradingConfirmDialogState(state: TradingConfirmState): Trad
     confirmDisabledReason,
     acknowledgement: {
       id: `trading-confirm-${actionId}-acknowledgement`,
-      label: "I reviewed this trading action",
+      label: state.action?.kind === "close-circuit-breaker" && state.action.acknowledgeUnresolvedSweep
+        ? "I have verified at the broker that no order from the halted book is still working"
+        : "I reviewed this trading action",
       description: state.action ? tradingConfirmAcknowledgementDescription(state.action) : "Review the trading action before confirming.",
       checked: state.acknowledged,
       disabled: acknowledgementDisabledReason !== null,
@@ -3165,6 +3181,22 @@ function buildTradingConfirmResultPanel(result: TradingActionResult): TradingCon
   };
 }
 
+const UNRESOLVED_KILL_SWITCH_SWEEP_PROBLEM = "urn:meridian:execution:unresolved-kill-switch-sweep";
+
+// Only the unresolved-sweep refusal is answered with an acknowledgement. A 409 saying the halt
+// changed while the reset was checked must be reviewed afresh, not acknowledged away.
+function unresolvedSweepHalt(action: TradingConfirmAction, err: unknown): string | null {
+  if (action.kind !== "close-circuit-breaker" || action.acknowledgeUnresolvedSweep ||
+    !isApiError(err) || err.status !== 409 || !err.responseBody) return null;
+  try {
+    const problem = JSON.parse(err.responseBody);
+    return problem?.type === UNRESOLVED_KILL_SWITCH_SWEEP_PROBLEM && typeof problem.reviewedHalt === "string"
+      ? problem.reviewedHalt : null;
+  } catch {
+    return null;
+  }
+}
+
 async function executeTradingConfirmAction(
   action: Exclude<TradingConfirmAction, { kind: "cancel-all" }>,
   services: TradingConfirmServices,
@@ -3180,11 +3212,15 @@ async function executeTradingConfirmAction(
 
   if (action.kind === "open-circuit-breaker" || action.kind === "close-circuit-breaker") {
     const shouldOpen = action.kind === "open-circuit-breaker";
+    const acknowledgeUnresolvedSweep = action.kind === "close-circuit-breaker" && action.acknowledgeUnresolvedSweep === true;
     const response = await services.updateExecutionCircuitBreaker({
       isOpen: shouldOpen,
       reason: shouldOpen
         ? "Kill switch pulled from the browser workstation."
-        : "Circuit breaker reset from the browser workstation."
+        : acknowledgeUnresolvedSweep
+          ? "Circuit breaker reset from the browser workstation after the operator verified the broker book over an unresolved kill-switch sweep."
+          : "Circuit breaker reset from the browser workstation.",
+      ...(acknowledgeUnresolvedSweep ? { acknowledgeUnresolvedSweep: true, reviewedHalt: action.reviewedHalt } : {})
     });
     return buildCircuitBreakerActionResult(shouldOpen, response);
   }
@@ -3221,7 +3257,9 @@ function tradingConfirmActionDescription(action: TradingConfirmAction): string {
     case "open-circuit-breaker":
       return "This halts new order submission across gateways and immediately sweeps every open order for cancellation. Partial fills that already occurred are not reversed, and positions remain until manually flattened.";
     case "close-circuit-breaker":
-      return "This resets the breaker and allows order submission to resume. Orders cancelled by the halt are not restored.";
+      return action.acknowledgeUnresolvedSweep
+        ? "The last kill-switch sweep did not establish that the broker book is empty. Resetting now records that you verified the broker book yourself and allows order submission to resume."
+        : "This resets the breaker and allows order submission to resume. Orders cancelled by the halt are not restored.";
   }
 }
 
@@ -3240,7 +3278,9 @@ function tradingConfirmAcknowledgementDescription(action: TradingConfirmAction):
     case "open-circuit-breaker":
       return "Halt order submission and cancel every open order after reviewing partial-fill risk.";
     case "close-circuit-breaker":
-      return "Allow order submission to resume after confirming the book is in a state the desk accepts.";
+      return action.acknowledgeUnresolvedSweep
+        ? "I accept resuming order submission. Meridian will record this acknowledgement against the current halt."
+        : "Allow order submission to resume after confirming the book is in a state the desk accepts.";
   }
 }
 

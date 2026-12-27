@@ -235,8 +235,14 @@ public sealed partial class StrategyRunReadService
         StrategyRunReadScope scope,
         CancellationToken ct = default)
     {
+        return await GetAuthorizedRunAsync(runId, scope, ct).ConfigureAwait(false) is not null;
+    }
+
+    /// <summary>Returns exactly the retained evidence checked against the caller's scope.</summary>
+    public Task<StrategyRunEntry?> GetAuthorizedRunAsync(string runId, StrategyRunReadScope scope, CancellationToken ct = default)
+    {
         ArgumentNullException.ThrowIfNull(scope);
-        return await GetRunForScopeAsync(runId, scope, ct).ConfigureAwait(false) is not null;
+        return GetRunForScopeAsync(runId, scope, ct);
     }
 
     private async Task<StrategyRunDetail?> GetRunDetailCoreAsync(

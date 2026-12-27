@@ -589,6 +589,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   const showOrders = routeView === "orders";
   const showPositions = routeView === "positions";
   const showRisk = routeView === "risk";
+  const notes = data.brokerage.notes;
+  const brokerageDescription = (Array.isArray(notes) ? notes : [notes])
+    .map((note) => typeof note === "string" ? operatorNote(note) : null)
+    .filter(Boolean)
+    .join(" ");
   const routeCopy = tradingRouteViewCopy[routeView];
   const readinessStatus = tradingReadiness.readiness?.overallStatus ?? null;
   const recovery = tradingReadiness.readiness?.brokerageRecovery;
@@ -1063,7 +1068,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               <Cable className="h-5 w-5 text-primary" />
               Execution adapter health
             </CardTitle>
-            {operatorNote(data.brokerage.notes) ? <CardDescription>{operatorNote(data.brokerage.notes)}</CardDescription> : null}
+            {brokerageDescription ? <CardDescription>{brokerageDescription}</CardDescription> : null}
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <KeyValueRow label="Provider" value={data.brokerage.provider} />

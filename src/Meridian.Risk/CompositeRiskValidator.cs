@@ -852,6 +852,7 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
 
         var tripReason = $"Tripped by critical risk rule '{rule.RuleName}': {reason}";
         var trippedBy = $"risk-engine/{rule.RuleName}";
+        DateTimeOffset? openedAt = null;
         try
         {
             if (_operatorControls.IsCircuitBreakerOpen)
@@ -865,11 +866,8 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
             // The halt is a system-wide promise, not part of this client's request: a
             // caller disconnecting mid-persist must never silently drop it, so the trip
             // runs on its own token.
-            await _operatorControls.SetCircuitBreakerAsync(
-                isOpen: true,
-                reason: tripReason,
-                changedBy: trippedBy,
-                ct: CancellationToken.None).ConfigureAwait(false);
+            openedAt = await _operatorControls.TripWithReceiptAsync(tripReason, trippedBy, CancellationToken.None)
+                .ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -900,7 +898,7 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
         // orders keep filling at the broker until they are cancelled — which is precisely the
         // moment the desk is losing money. The retry path (TryApplyPendingBreakerTripAsync)
         // deliberately does not re-sweep: the book was swept when the halt was demanded.
-        await TrySweepOpenBookAsync(rule, tripReason, trippedBy).ConfigureAwait(false);
+        await TrySweepOpenBookAsync(rule, tripReason, trippedBy, openedAt).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -910,7 +908,7 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
     /// No handler composed (hosts without an OMS, and every pre-existing test composition)
     /// keeps the historical trip-only behavior.
     /// </summary>
-    private async Task TrySweepOpenBookAsync(IRiskRule rule, string tripReason, string trippedBy)
+    private async Task TrySweepOpenBookAsync(IRiskRule rule, string tripReason, string trippedBy, DateTimeOffset? openedAt)
     {
         if (_tripHandler is null)
         {
@@ -922,7 +920,7 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
             // CancellationToken.None for the same reason as the trip itself: the sweep is owed
             // to the desk, not to the order submission that exposed the breach.
             await _tripHandler
-                .OnCircuitBreakerTrippedAsync(tripReason, trippedBy, CancellationToken.None)
+                .OnCircuitBreakerTrippedAsync(tripReason, trippedBy, openedAt, CancellationToken.None)
                 .ConfigureAwait(false);
         }
         catch (Exception exception)

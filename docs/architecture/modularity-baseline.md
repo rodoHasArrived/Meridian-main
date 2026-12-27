@@ -14,7 +14,10 @@ A difference in current behavior is worth recording even when the next change wi
 The [Phase 1 registration comparison](modularity-registration.md) records the new
 shared-action behavior and exact-version lookup. The original observations below
 remain the baseline for the migration. The [domain guide](modularity-domain.md) records the
-mandatory reconciliation checks, conditional conflict writer and retired Polygon exception.
+mandatory reconciliation checks, conditional conflict writer and the refresh adapter.
+The [migration results](modularity-migration.md) compare edit surfaces, retained records,
+client behavior and size limits. The live exception table below excludes the
+retired `SecurityMasterService` import.
 
 ## F1 · Where to make a change
 
@@ -80,17 +83,20 @@ selects the Security Master and bond store implementations.
   `Workstation/SecurityMasterTrustWorkbenchDtos.cs`. **Application** defines
   `ISecurityMasterWorkbenchQueryService`. **Ui.Shared** binds it to
   `SecurityMasterWorkbenchQueryService` in `Services/WorkstationServiceCollectionExtensions.cs`
-  and calls it in `Endpoints/SecurityMasterWorkstationEndpoints.Records.cs`.
-- **Decision and edit sites.** Both trust preview and [bulk resolution](../../src/Meridian.Ui.Shared/Services/SecurityMasterWorkbenchQueryService.cs)
-  use [AssessConflict](../../src/Meridian.Ui.Shared/Services/SecurityMasterWorkbenchQueryService.Conflicts.cs).
+  and calls it from the Security Master read routes. The [current route](../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Records.cs)
+  passes the request to the [bulk command](../../src/Meridian.Application/SecurityMaster/SecurityMasterBulkConflictCommand.cs).
+- **Decision and edit sites.** At baseline, trust preview and bulk resolution both
+  called `AssessConflict` in `SecurityMasterWorkbenchQueryService.Conflicts.cs`.
+  Both now use [SecurityMasterConflictAssessmentPolicy](../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictAssessmentPolicy.cs).
   A change to automatic eligibility must account for winning source, open state and
   scoped impact. The fixture's nonblank `BRK-B` and `MSFT` values produce
   `PreserveWinner`. Bulk resolution skips this ID with the current message
   `Impact severity is None.` and leaves the conflict open.
-- **Persistence.** Despite the query interface name, the bulk path calls **Application**'s
-  `ISecurityMasterConflictService.ResolveAsync` for eligible IDs. Storage composition selects
-  `PostgresSecurityMasterConflictService` when configured and a null fallback otherwise.
-  The test records the ordered write requests at this boundary.
+- **Persistence.** At baseline the workbench called `ISecurityMasterConflictService.ResolveAsync`
+  for eligible IDs. The command now calls `ResolveAssessedAsync` with the assessed
+  conflict. A changed row cannot be resolved using an earlier assessment. Storage
+  composition selects `PostgresSecurityMasterConflictService` when configured and a
+  null fallback otherwise. The test records the ordered writes at this boundary.
 
 ### Bond · Reference projection
 
@@ -188,7 +194,7 @@ when the import disappears. Moving it, making it global or adding a different im
 | File | Namespace after `Meridian.Infrastructure.Adapters.` | When to remove |
 |---|---|---|
 | [EdgarIngestOrchestrator.cs](../../src/Meridian.Application/SecurityMaster/EdgarIngestOrchestrator.cs) | Edgar | When filer ingestion and fact mapping use an adapter contract |
-| [NullSecurityMasterServices.cs](../../src/Meridian.Application/SecurityMaster/NullSecurityMasterServices.cs) | Polygon | When the unused directive is removed |
+| [NullSecurityMasterServices.cs](../../src/Meridian.Application/SecurityMaster/NullSecurityMasterServices.cs) | Polygon | When the fallback for the trading parameters backfill can use a provider-independent contract |
 | [PolygonAdmission.cs](../../src/Meridian.Application/SecurityMaster/PolygonAdmission.cs) | Polygon | When provider mapping stays inside the adapter |
 
 After the F2 builds, run the boundary checks from the repository root. The negative
