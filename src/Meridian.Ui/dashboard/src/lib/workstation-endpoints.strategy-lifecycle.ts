@@ -30,8 +30,8 @@ export function workstationRunReviewsEndpoint(runId: string, maxAgeDays?: number
 }
 
 /** What a paper or live run has done so far, beside its research and its loss tolerance. Reading it changes nothing. */
-export function workstationRunMonitoringEndpoint(runId: string): string {
-  return routeWithParam(UI_API_ROUTES.RunsMonitoring, "runId", runId);
+export function workstationRunMonitoringEndpoint(runId: string, asOf?: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsMonitoring, "runId", runId) + queryString({ asOf });
 }
 
 /** The paper and live runs that need a reviewer, most pressing first. Reading it changes nothing. */
