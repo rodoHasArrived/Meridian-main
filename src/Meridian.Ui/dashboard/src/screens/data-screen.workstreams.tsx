@@ -344,7 +344,7 @@ export function DataQueryWorkstream({
       <CardHeader>
         <CardTitle id="data-query-title">SQL query</CardTitle>
         <CardDescription>
-          Query market data with read-only SQL. Use a path from <code>meridian_files</code> in
+          Query market data with read-only SQL. Use a path from <code>meridian_files</code> in{" "}
           <code>read_parquet</code> or <code>read_json_auto</code>. Refresh the storage catalog after files change.
         </CardDescription>
       </CardHeader>
