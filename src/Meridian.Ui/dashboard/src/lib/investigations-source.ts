@@ -1,8 +1,8 @@
 // One view of the operator's investigations for the shell, the dialog and the command palette.
 // When the host offers investigations they are kept there, where the desktop workstation and the MCP
 // tools can read them, and the host checks whether each page's record changed since it was added.
-// When it does not (HTTP 501/404), they stay in this browser, per operator and company, exactly as
-// lib/investigations keeps them. Either way they are personal working state, never a record.
+// When it does not (HTTP 501/404), or no one is signed in, they stay in this browser, per operator and
+// company, exactly as lib/investigations keeps them. Either way they are personal working state, never a record.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   addInvestigationPageOnHost,
@@ -58,6 +58,8 @@ export interface InvestigationsSource {
   freshnessError: string | null;
   /** Why the host's investigations could not be read, when it offers them but failed; null otherwise. */
   hostUnavailableReason: string | null;
+  /** No one is signed in, so the host was not asked: it keeps investigations only for a signed-in operator. */
+  signInRequired: boolean;
   start: (question: string, firstPage: { route: string; label: string } | null) => Promise<InvestigationOutcome>;
   addPage: (page: { route: string; label: string }) => Promise<InvestigationOutcome>;
   removePage: (route: string) => Promise<InvestigationOutcome>;
@@ -173,7 +175,10 @@ const LOCAL_ADD_TEXT: Record<local.AddInvestigationPageOutcome, string> = {
   invalid: "This page cannot be added."
 };
 
-export function useInvestigationsSource(owner: string | null, enabled = true): InvestigationsSource {
+export function useInvestigationsSource(
+  owner: string | null,
+  { enabled = true, localOperator = false }: { enabled?: boolean; localOperator?: boolean } = {}
+): InvestigationsSource {
   const localActive = local.useActiveInvestigationPages(owner);
   const [mode, setMode] = useState<InvestigationsMode>("loading");
   const [hostItems, setHostItems] = useState<InvestigationView[]>([]);
@@ -204,6 +209,12 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
     setHostActiveState(readHostActive(owner));
     setFreshness(null);
     if (!enabled) return;
+    if (localOperator) {
+      // Every host write needs a sign-in, so a list from the host could be neither added to nor changed.
+      setHostUnavailableReason(null);
+      setMode("local");
+      return;
+    }
     let current = true;
     setMode("loading");
     listInvestigations().then((items) => {
@@ -221,7 +232,7 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
       setMode("local");
     });
     return () => { current = false; };
-  }, [enabled, owner, updateHostItems]);
+  }, [enabled, localOperator, owner, updateHostItems]);
 
   const replace = useCallback((item: HostInvestigation) => {
     const view = fromHost(item);
@@ -403,9 +414,9 @@ export function useInvestigationsSource(owner: string | null, enabled = true): I
 
   return useMemo(() => ({
     owner, mode, hostInvestigations: mode === "host" ? hostItems : [], activeId, active, freshness, freshnessError,
-    hostUnavailableReason, start, addPage, removePage, saveNotes, close, setActive, checkFreshness, moveLocalToHost
+    hostUnavailableReason, signInRequired: localOperator, start, addPage, removePage, saveNotes, close, setActive, checkFreshness, moveLocalToHost
   }), [owner, mode, hostItems, activeId, active, freshness, freshnessError, hostUnavailableReason,
-    start, addPage, removePage, saveNotes, close, setActive, checkFreshness, moveLocalToHost]);
+    localOperator, start, addPage, removePage, saveNotes, close, setActive, checkFreshness, moveLocalToHost]);
 }
 
 /**

@@ -422,6 +422,36 @@ public class EventPipelineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BlockedFinalBatch_AgesAfterDequeueAndClearsAfterCompletion()
+    {
+        var time = new FakeTimeProvider();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var sink = new BlockingStorageSink(release.Task);
+        await using var pipeline = new EventPipeline(sink, enablePeriodicFlush: false, timeProvider: time);
+        try
+        {
+            await pipeline.PublishAsync(CreateTradeEvent("SPY"));
+            await sink.WaitForFirstBlockAsync(TimeSpan.FromSeconds(5));
+            time.Advance(TimeSpan.FromMinutes(6));
+
+            var blocked = pipeline.GetStatistics();
+            blocked.CurrentQueueSize.Should().Be(0);
+            blocked.ConsumedCount.Should().Be(0);
+            blocked.OldestInFlightAge.Should().Be(TimeSpan.FromMinutes(6));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await pipeline.FlushAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitForConditionAsync(() => pipeline.GetStatistics().ActiveConsumers == 0,
+            TimeSpan.FromSeconds(5), "the final batch should leave the consumer");
+        pipeline.ConsumedCount.Should().Be(1);
+        pipeline.GetStatistics().OldestInFlightAge.Should().Be(TimeSpan.Zero);
+    }
+
+    [Fact]
     public async Task TimeSinceLastPublish_IsNullUntilAnEventIsAccepted_ThenTracksTheLastOne()
     {
         var time = new FakeTimeProvider();
@@ -981,7 +1011,7 @@ internal sealed class BlockingStorageSink : IStorageSink
     /// </summary>
     public Task WaitForFirstBlockAsync(TimeSpan timeout)
     {
-        return Task.WhenAny(_firstBlockReached.Task, Task.Delay(timeout));
+        return _firstBlockReached.Task.WaitAsync(timeout);
     }
 
     public int ReceivedCount => Volatile.Read(ref _receivedCount);

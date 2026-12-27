@@ -585,9 +585,8 @@ public static partial class WorkstationEndpoints
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.RunsPortfolioStudy), async (StrategyRunPortfolioStudyRequest? request, HttpContext context) =>
         {
-            var repository = context.RequestServices.GetService<IStrategyRepository>();
             var readService = context.RequestServices.GetService<StrategyRunReadService>();
-            if (repository is null || readService is null)
+            if (readService is null)
             {
                 return Results.Problem("Strategy run service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
             }
@@ -599,7 +598,7 @@ public static partial class WorkstationEndpoints
 
             try
             {
-                var study = await new StrategyRunPortfolioStudyService(repository, readService)
+                var study = await new StrategyRunPortfolioStudyService(readService)
                     .StudyAsync(request, ResolveStrategyRunReadScope(context), context.RequestAborted)
                     .ConfigureAwait(false);
                 return study is null
@@ -611,7 +610,7 @@ public static partial class WorkstationEndpoints
                 return Results.BadRequest(new { error = ex.Message.Split(" (Parameter", 2)[0] });
             }
         })
-        .WithName("StudyRunsAsPortfolio").DeclareNonMutating("Adds the daily values several retained strategy runs already hold and returns the result; StrategyRunPortfolioStudyService reads through IStrategyRepository.GetRunByIdAsync and StrategyRunReadService.IsRunAccessibleAsync and writes nothing.")
+        .WithName("StudyRunsAsPortfolio").DeclareNonMutating("Adds the daily values several retained strategy runs already hold and returns the result; StrategyRunPortfolioStudyService reads through StrategyRunReadService.GetAuthorizedRunAsync and writes nothing.")
         .Produces<StrategyRunPortfolioStudyDto>(200)
         .Produces(400)
         .Produces(404)

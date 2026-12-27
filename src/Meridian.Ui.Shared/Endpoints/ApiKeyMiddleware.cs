@@ -320,9 +320,11 @@ public sealed class ApiKeyRateLimitMiddleware
     }
 
     /// <summary>
-    /// Selects the caller's budget. Only a server-validated session earns the larger read budget:
-    /// an unverified cookie, an anonymous local principal, or an API key never does. Writes are
-    /// counted apart from reads, so browsing cannot use up the budget for saving work.
+    /// Selects the caller's budget. A server-validated session earns the larger read budget, and so
+    /// does the seeded demo's own local operator on this machine: that is one person in one browser,
+    /// and a second page load inside a minute would otherwise be refused. An unverified cookie, any
+    /// other anonymous principal, or an API key never does. Writes are counted apart from reads, so
+    /// browsing cannot use up the budget for saving work.
     /// </summary>
     private static (string PartitionKey, int Limit) ResolveBudget(HttpContext context, string path)
     {
@@ -335,6 +337,12 @@ public sealed class ApiKeyRateLimitMiddleware
             return isRead
                 ? ($"session-read:{username}", MaxSessionReadsPerMinute)
                 : ($"session-write:{username}", MaxRequestsPerMinute);
+        }
+
+        if (isRead && EndpointAuthorization.IsDemoLocalOperator(context) &&
+            context.Connection.RemoteIpAddress is { } address && System.Net.IPAddress.IsLoopback(address))
+        {
+            return ("demo-read", MaxSessionReadsPerMinute);
         }
 
         return ($"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}", MaxRequestsPerMinute);

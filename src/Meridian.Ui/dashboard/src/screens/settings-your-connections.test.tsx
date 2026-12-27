@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -215,7 +215,7 @@ describe("SettingsYourConnections", () => {
     // The host marks this one when a sync is refused, with or without a webhook.
     expect(screen.getByRole("button", { name: "Sign in to bank again: Third Bank" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /Second Bank/ })).not.toBeInTheDocument();
-    await waitFor(async () => expect((await axe(container)).violations).toEqual([]));
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it("shows the list with an edit link and a connect choice for each kind", async () => {
@@ -232,6 +232,6 @@ describe("SettingsYourConnections", () => {
       expect(container.querySelector(`a[href="${href}"]`)).toHaveTextContent(name);
     }
     expect(screen.getByText(/It does not mean the records were reconciled/)).toBeVisible();
-    await waitFor(async () => expect((await axe(container)).violations).toEqual([]));
+    expect((await axe(container)).violations).toEqual([]);
   });
 });

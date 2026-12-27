@@ -412,6 +412,32 @@ describe("DataScreen", () => {
     expect(screen.getByText("SYM101")).toBeInTheDocument();
   });
 
+  it("explains the catalog boundary and withdraws the previous preview when a file is refused", async () => {
+    const user = userEvent.setup();
+    const message = "Only current, catalogued market data files can be queried.";
+    const run = vi.spyOn(api, "runDataQuery")
+      .mockResolvedValueOnce({
+        success: true, error: null, columns: ["symbol"], columnTypes: ["VARCHAR"], rows: [["SPY"]],
+        rowCount: 1, truncated: false, elapsedMs: 1, executionId: "market-preview"
+      })
+      .mockResolvedValueOnce({
+        success: false, error: message, columns: [], columnTypes: [], rows: [],
+        rowCount: 0, truncated: false, elapsedMs: 1
+      });
+    renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/query"] });
+    const section = screen.getByRole("region", { name: "SQL query" });
+    const panel = within(section);
+    expect(section).toHaveTextContent("Use a path from meridian_files in read_parquet or read_json_auto.");
+    await user.click(panel.getByRole("button", { name: "Run query" }));
+    expect(await panel.findByRole("table", { name: "Query results" })).toHaveTextContent("SPY");
+    await user.click(panel.getByRole("button", { name: "Run query" }));
+    expect(await panel.findByText(message)).toBeInTheDocument();
+    expect(panel.queryByRole("table", { name: "Query results" })).not.toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Copy CSV" })).toBeDisabled();
+    expect(panel.getByRole("button", { name: "Export result preview CSV" })).toBeDisabled();
+    run.mockRestore();
+  });
+
   it("exports the exact retained SQL execution after editor text changes", async () => {
     const user = userEvent.setup();
     const run = vi.spyOn(api, "runDataQuery").mockResolvedValueOnce({

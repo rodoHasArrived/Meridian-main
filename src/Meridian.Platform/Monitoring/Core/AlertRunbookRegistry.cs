@@ -203,7 +203,7 @@ public sealed class AlertRunbookRegistry
             AlertName = "MeridianPipelineStalled",
             Severity = "critical",
             IncidentPriority = "P1",
-            Summary = "Pipeline has queued events but finishes none",
+            Summary = "Pipeline queue, batch or checkpoint has stalled",
             RunbookUrl = "docs/operators/operator-runbook.md#pipeline-stalled",
             SloId = "SLO-ING-002",
             ProbableCauses = new[]
@@ -218,7 +218,7 @@ public sealed class AlertRunbookRegistry
                 "Check mdc_sink_write_failures_total and the last EventPipeline lines in <data-root>/_logs",
                 "Restart the host if the disk is healthy; WAL recovery replays unacknowledged events"
             },
-            RollbackCriteria = "After restart mdc_pipeline_events_consumed_total increases and mdc_pipeline_queue_depth drains"
+            RollbackCriteria = "Check that the queue drains and mdc_pipeline_oldest_inflight_seconds returns below 300"
         });
 
         Register(new AlertRunbookEntry
