@@ -21,7 +21,9 @@ public static partial class WorkstationEndpoints
 
         try
         {
-            var status = await ReadRestoreCheckAsync(store, context.RequestAborted).ConfigureAwait(false);
+            var variable = Environment.GetEnvironmentVariable("MDC_DATA_ROOT");
+            string[] roots = string.IsNullOrWhiteSpace(variable) ? [store.GetDataRoot()] : [store.GetDataRoot(), variable];
+            var status = await RestoreCheckStatusReader.ReadLatestAsync(roots, context.RequestAborted).ConfigureAwait(false);
             if (status is not null && BuildRestoreCheckWorkItem(status, asOf) is { } item)
                 workItems.Add(item);
         }
@@ -34,14 +36,6 @@ public static partial class WorkstationEndpoints
                 "It is not known whether the latest backup can be restored. Run the nightly restore check again.",
                 OperatorWorkItemToneDto.Warning, asOf));
         }
-    }
-
-    /// <summary>The latest nightly result in the data roots the check may have used, or null when none ever reported.</summary>
-    internal static Task<RestoreCheckStatus?> ReadRestoreCheckAsync(ConfigStore store, CancellationToken ct)
-    {
-        var variable = Environment.GetEnvironmentVariable("MDC_DATA_ROOT");
-        string[] roots = string.IsNullOrWhiteSpace(variable) ? [store.GetDataRoot()] : [store.GetDataRoot(), variable];
-        return RestoreCheckStatusReader.ReadLatestAsync(roots, ct);
     }
 
     internal static OperatorWorkItemDto? BuildRestoreCheckWorkItem(RestoreCheckStatus status, DateTimeOffset asOf)
