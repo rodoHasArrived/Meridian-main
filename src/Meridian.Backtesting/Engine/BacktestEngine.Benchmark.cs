@@ -198,14 +198,19 @@ public sealed partial class BacktestEngine
         if (basis.StoredActionSource is { } stored)
         {
             // The request already carries the universe's stored events merged with its explicit ones.
-            var storedEvents = await stored.GetAssetEventsAsync([symbol], request.From, request.To, ct).ConfigureAwait(false);
+            var (storedEvents, changes) = await StoredAssetEvents.LoadAsync(stored, [symbol], request.From, request.To, ct).ConfigureAwait(false);
+            if (changes.Count > 0)
+                throw new InvalidOperationException($"Cannot verify the historical ticker for benchmark {symbol}.");
             SecurityMasterBacktestAssetEventSource.RequireBenchmarkCoverage(storedEvents, symbol);
             return SecurityMasterBacktestAssetEventSource.Merge(storedEvents.Where(ForBenchmark).ToArray(), resolved);
         }
 
         if (request.AssetEvents is null && request.PopulateAssetEventsFromSecurityMaster)
         {
-            var populated = await ResolveAssetEventsAsync(request, [symbol], ct).ConfigureAwait(false);
+            var changes = new List<string>();
+            var populated = await ResolveAssetEventsAsync(request, [symbol], changes, ct).ConfigureAwait(false);
+            if (changes.Count > 0)
+                throw new InvalidOperationException($"Cannot verify the historical ticker for benchmark {symbol}.");
             SecurityMasterBacktestAssetEventSource.RequireBenchmarkCoverage(populated, symbol);
             return (populated ?? []).Where(ForBenchmark).ToArray();
         }
