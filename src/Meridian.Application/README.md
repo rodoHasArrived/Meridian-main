@@ -11,6 +11,9 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+[Opening principal and price-source limits](../../docs/architecture/modularity-economics.md)
+are documented with their replay and compatibility rules.
+
 Security Master price evaluation is shared between indicative previews and explicit retained selections. Only the selection operation issues a receipt. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
 
 The [domain guide](../../docs/architecture/modularity-domain.md) covers conditional conflict resolution, corporate action refresh and bond composition.

@@ -59,6 +59,92 @@ public sealed class StatementToleranceAbsorptionTests
             "USD", CreatedAt, revision);
     }
 
+    [Theory]
+    [InlineData("1.99", StatementVarianceOutcome.RequiresReview)]
+    [InlineData("2.00", StatementVarianceOutcome.WithinLimit)]
+    [InlineData("2.01", StatementVarianceOutcome.WithinLimit)]
+    [InlineData(null, StatementVarianceOutcome.NoLimit)]
+    public void ReviewLimitRecordsExactFacts_AndReplaysWithoutConsultingCurrentConfiguration(
+        string? cap, StatementVarianceOutcome outcome)
+    {
+        var limit = cap is null ? (decimal?)null : decimal.Parse(cap, System.Globalization.CultureInfo.InvariantCulture);
+        var result = Match(limit);
+        var decision = result.Aggregate!;
+        decision.Outcome.Should().Be(outcome);
+        decision.PolicyId.Should().Be(StatementToleranceAbsorption.AggregateRuleId);
+        decision.Version.Should().Be(1);
+        decision.Inputs!.Count.Should().Be(50);
+        decision.Inputs.ComparableAmount.Should().Be(2m);
+        decision.Inputs.Currency.Should().Be("USD");
+        decision.Inputs.Limit.Should().Be(limit);
+        var scope = decision.Scope!;
+        scope.FundAccountId.Should().Be("FUND-1");
+        scope.PeriodEnd.Should().Be(new DateOnly(2026, 5, 31));
+        var receipt = new ExecutedStatementTolerancePolicy(Profile(limit).ProfileId, Profile(limit).Version,
+            scope.PeriodEnd, "retained-policy")
+        { Aggregate = decision };
+
+        var summary = StatementToleranceAbsorption.Summarize(result.MatchGroups, result.GroupAllocations);
+        var scenario = StatementVariancePolicy.Evaluate(scope, Profile(0m) with { Version = 99 }, summary, "USD");
+        scenario.Outcome.Should().Be(StatementVarianceOutcome.RequiresReview);
+        StatementVariancePolicy.Replay(receipt, scope).Should().Be(decision);
+        result.Breaks.Should().HaveCount(outcome == StatementVarianceOutcome.RequiresReview ? 1 : 0);
+        StatementVariancePolicy.Replay(receipt, scope with { FundAccountId = "foreign" }).Reason.Should().Be("VarianceScopeMismatch");
+        StatementVariancePolicy.Replay(receipt, scope with { LedgerBookId = Guid.NewGuid() }).Outcome.Should().Be(StatementVarianceOutcome.Blocked);
+        StatementVariancePolicy.Replay(receipt with { Version = 99 }, scope).Reason.Should().Be("VarianceScopeMismatch");
+        StatementVariancePolicy.Replay(receipt with { Aggregate = decision with { Version = 99 } }, scope)
+            .Reason.Should().Be("UnsupportedVariancePolicy");
+        StatementVariancePolicy.Replay(receipt with { Aggregate = decision with { Reason = "approved" } }, scope)
+            .Reason.Should().Be("VarianceDecisionMismatch");
+        StatementVariancePolicy.Replay(receipt with { Aggregate = null }, scope).Reason.Should().Be("MissingVarianceEvidence");
+    }
+
+    [Fact]
+    public void UnstatedInputsDoNotWaiveAggregateReview()
+    {
+        var summary = new StatementToleranceAbsorptionSummary([new("USD", 1, 0.05m, 0.05m)]);
+        var scope = StatementVariancePolicy.ScopeOf(Import());
+        StatementVariancePolicy.Evaluate(null, Profile(1m), summary, "USD").Outcome.Should().Be(StatementVarianceOutcome.Blocked);
+        StatementVariancePolicy.Evaluate(scope, null, summary, "USD").Reason.Should().Be("MissingVarianceInput");
+        StatementVariancePolicy.Evaluate(scope, Profile(1m), null, "USD").Reason.Should().Be("MissingVarianceInput");
+        StatementVariancePolicy.Evaluate(scope, Profile(-1m), summary, "USD").Reason.Should().Be("InvalidVarianceInput");
+        var linked = scope with
+        {
+            FundProfileId = "fund-a",
+            LedgerBookId = Guid.Parse("11111111-2222-3333-4444-555555555555"),
+            AccountingPeriodId = Guid.Parse("22222222-3333-4444-5555-666666666666"),
+            AccountingAsOf = scope.PeriodEnd
+        };
+        StatementVariancePolicy.Evaluate(linked, Profile(100m), summary, "USD").Outcome
+            .Should().Be(StatementVarianceOutcome.WithinLimit);
+        foreach (var partial in new[] { linked with { LedgerBookId = null }, linked with { AccountingPeriodId = Guid.Empty },
+                     linked with { FundProfileId = " " }, linked with { AccountingAsOf = default } })
+        {
+            var blocked = StatementVariancePolicy.Evaluate(partial, Profile(100m), summary, "USD");
+            blocked.Outcome.Should().Be(StatementVarianceOutcome.Blocked);
+            blocked.Reason.Should().Be("IncompleteAccountingScope");
+        }
+        StatementVariancePolicy.Evaluate(linked with { AccountingAsOf = linked.PeriodEnd.AddDays(1) },
+            Profile(100m), summary, "USD").Reason.Should().Be("VarianceScopeMismatch");
+        foreach (var missing in new[] { new StatementToleranceAbsorptionSummary(null!), new StatementToleranceAbsorptionSummary([null!]) })
+            StatementVariancePolicy.Evaluate(scope, Profile(100m), missing, "USD").Reason.Should().Be("MissingVarianceInput");
+        foreach (var invalid in new StatementToleranceAbsorptionSummary[]
+        {
+            new([new("USD", 0, 50m, 50m)]),
+            new([new("USD", 1, 10m, 50m)]),
+            new([new("USD", 2, 10m, 5m), new("EUR", -1, 1m, 1m)]),
+            new([new("USD", int.MaxValue, 10m, 1m), new("EUR", 1, 1m, 1m)])
+        })
+            StatementVariancePolicy.Evaluate(scope, Profile(100m), invalid, "USD").Reason.Should().Be("InvalidVarianceInput");
+
+        var noFx = StatementVariancePolicy.Evaluate(scope, Profile(100m), summary, "EUR");
+        noFx.BreakCode.Should().Be(StatementToleranceAbsorption.AggregateNotComparableBreakCode);
+        noFx.Outcome.Should().Be(StatementVarianceOutcome.RequiresReview);
+        noFx.Inputs!.ComparableAmount.Should().Be(0m);
+        noFx.Inputs.NonComparableCount.Should().Be(1);
+        StatementVariancePolicy.Evaluate(scope, Profile(100m), summary, null).Outcome.Should().Be(StatementVarianceOutcome.RequiresReview);
+    }
+
     [Fact]
     public void Summary_ReportsCountTotalAndLargestOfAbsorbedDifferences()
     {

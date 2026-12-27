@@ -11,6 +11,9 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Storage
 
+[Verification of retained pricing decisions](../../docs/architecture/modularity-economics.md)
+uses the recorded source hierarchy and evaluation time.
+
 Asset Operations compatibility writes share economic-state version admission rules across
 in-memory and PostgreSQL stores; locking and transactional persistence remain backend-specific.
 Both require a nonempty subject security ID and reject reuse of a projection run ID with a changed
