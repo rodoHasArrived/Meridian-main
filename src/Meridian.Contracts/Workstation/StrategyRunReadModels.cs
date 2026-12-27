@@ -245,6 +245,9 @@ public sealed record StrategyRunSummary(
     StrategyRunPaperStatus? PaperStatus = null,
     IReadOnlyDictionary<string, string>? Parameters = null)
 {
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+
     // Retained alongside the summary so every workstation projection sees the same revision.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? SharpeRatio { get; init; }
@@ -1307,7 +1310,11 @@ public sealed record RunPortfolioDrillInSummary(
     RunAttributionSummary? Attribution,
     EquityCurveSummary? DrawdownProfile,
     RunCashFlowSummary? CashFlow,
-    RunFillSummary? Trades);
+    RunFillSummary? Trades,
+    StrategyRunSummary? Summary = null,
+    PortfolioSummary? Portfolio = null,
+    IReadOnlyList<string>? FailedSections = null,
+    string? CurrencySource = null);
 
 /// <summary>
 /// Lightweight run identity used to connect Strategy, Trading, and Accounting flows.
