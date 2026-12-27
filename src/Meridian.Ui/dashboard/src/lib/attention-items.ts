@@ -51,7 +51,12 @@ export interface AttentionItem {
   group: AttentionGroup;
   /** Set on reconciliation breaks only. A null amount is not known; it is never zero. */
   breakFacts: { amount: KnownAmount | null; fundAccountId: string | null } | null;
+  /** Set on single payments only. Null means the currency was not recorded, so the amount is not known. */
+  paymentAmount?: KnownAmount | null;
 }
+
+/** One payment's work item id; the overflow, failed-read and unlisted rows name no payment. */
+const SINGLE_PAYMENT_ID = /^payment-approval-[0-9a-f]{32}$/;
 
 export const ATTENTION_SOURCE_LABELS: Record<AttentionItemSource, string> = {
   workspace: "Workspace signal",
@@ -136,7 +141,10 @@ export function attentionItemFromInbox(item: OperatorTriageItem, now = Date.now(
     group: attentionGroupForInboxItem(item),
     breakFacts: item.kind === "ReconciliationBreak" && item.breakId
       ? { amount: knownAmount(item.amount?.valueExact ?? item.amount?.value, item.amount?.currency), fundAccountId: item.fundAccountId ?? null }
-      : null
+      : null,
+    ...(item.kind === "PaymentApproval" && SINGLE_PAYMENT_ID.test(item.workItemId)
+      ? { paymentAmount: knownAmount(item.amount?.valueExact ?? item.amount?.value, item.amount?.currency) }
+      : {})
   };
 }
 

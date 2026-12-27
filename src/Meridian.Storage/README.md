@@ -1615,7 +1615,10 @@ lookup paths, and evidence trails those layers rely on.
   records, and fund-structure persistence. Banking transaction persistence keeps bank-side evidence
   amounts, dates, external references, void posture, and retaining operator identity durable for
   cash-reconciliation audit packages. Banking migration `004_payment_book_binding.sql` adds nullable
-  `tenant_id`, `company_id` and `ledger_book_id` to pending payments (all set or all null). `FundStructure` owns the local JSON and in-memory
+  `tenant_id`, `company_id` and `ledger_book_id` to pending payments. `007_payment_company_scope.sql` lets a
+  payment record its tenant and company without a book (a book still needs both) and indexes pending rows
+  by company; earlier rows are not backfilled. `GetPendingPaymentsForCompanyAsync` returns one company's
+  pending rows and refuses a blank or `all` id. `FundStructure` owns the local JSON and in-memory
   fund-structure state stores, while PostgreSQL fund-structure service persistence stays in the
   storage-backed rows and migrations.
 - `Reporting/` - tenant-bound PostgreSQL storage for immutable report bytes and catalogs, governed

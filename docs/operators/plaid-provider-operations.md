@@ -358,7 +358,8 @@ Plaid transfer creation remains blocked unless all of these are true:
 - No earlier transfer for the payment reached Plaid, or an operator confirmed that Plaid never
   created it. A returned, failed, or cancelled transfer still counts. `Rejected` and `Blocked`
   attempts do not.
-- The payment records your own tenant and company. See [Following a transfer](#following-a-transfer).
+- The payment records your own tenant and company, and names a ledger book. Where nobody signs in with
+  a tenant or company, neither is required. See [Following a transfer](#following-a-transfer).
 - Plaid transfer authorization returns approved, with an authorization id, before transfer creation.
   Without that id nobody could look the transfer up later, so Meridian sends nothing.
 
@@ -392,12 +393,17 @@ submits, repeats, or cancels a transfer.
 
 These routes and the transfer request itself answer HTTP 404 unless the payment records the tenant and
 company you are signed in to. The answer is the same as for a payment that does not exist. A payment
-records its tenant and company only when it names a ledger book. So when you sign in with a tenant or
-company, a payment without a ledger book also gets HTTP 404. To send such a payment as a transfer,
-initiate a new one with `ledgerBookId`, have it approved, and request the transfer for that payment.
+records the tenant and company of the session that started it. An older payment, or one started without
+a tenant and company, records neither and also gets HTTP 404 when you sign in with a tenant or company.
+
+A payment that records a company but names no ledger book is found, but the transfer request is refused
+(`Blocked`), because its approval never checked whether the book is the book of record. In both cases,
+initiate a new payment with `ledgerBookId`, have it approved, and request the transfer for that payment.
 If a transfer was already sent for the old payment, look it up in the Plaid dashboard first, so that
 the money is not sent twice. Where nobody signs in with a tenant or company, payments without a ledger
-book work as before. This check does not cover the older payment approve and reject routes.
+book work as before. The payment list, approve, reject, currency-repair and bank-evidence routes also
+answer 404, or leave the payment out, when it records another tenant or company. They still accept a
+payment that records none. See [Bank payment approvals](payment-approvals.md).
 
 | Route | What it does |
 | --- | --- |
