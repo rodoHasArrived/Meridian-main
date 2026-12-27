@@ -461,6 +461,23 @@ public sealed class StrategyRunBrowserViewModelTests
     }
 
     [Fact]
+    public async Task ComparisonRows_WhenRecoveryTimeWasNotKept_ShouldShowADashNotZeroDays()
+    {
+        var store = new StrategyRunStore();
+        await store.RecordRunAsync(MakeEntry("Alpha Strategy"));
+        await store.RecordRunAsync(MakeEntry("Beta Strategy"));
+        var runService = new StrategyRunWorkspaceService(store, new PortfolioReadService(), new LedgerReadService());
+        var vm = new StrategyRunBrowserViewModel(runService, NavigationService.Instance, WorkspaceService.Instance);
+        await vm.RefreshAsync();
+        vm.ComparisonRun = vm.Runs.First(run => !string.Equals(run.RunId, vm.SelectedRun!.RunId, StringComparison.Ordinal));
+
+        await vm.CompareRunsCommand.ExecuteAsync(null);
+
+        vm.ComparisonRows.Should().ContainSingle(row => row.Label == "DD Recovery")
+            .Which.Should().Be(new ComparisonRow("DD Recovery", "—", "—"));
+    }
+
+    [Fact]
     public void ComparisonRows_WhenNoComparisonResult_ShouldBeEmpty()
     {
         var vm = CreateEmpty();

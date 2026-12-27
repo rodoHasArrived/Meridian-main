@@ -374,6 +374,85 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
     }
 
     // Independent valuation arithmetic on the retained pillars, sharing no production code.
+    [Fact]
+    public async Task RetainedHeadroomCannotDisagreeWithTheBaselineUsedForComparison()
+    {
+        var f = new Fixture();
+        f.Hold((f.Short, 1_000m, 100m));
+        var run = await f.AnalyzeAsync(500m, ("near", Y1, 500m));
+        var headroom = run.Result.FundingResilience!.Single();
+        var altered = run with { Result = run.Result with { FundingResilience = [headroom with { Headroom = 999m }] } };
+        var compare = () => f.EvaluateAsync(altered, new AlmPortfolioAlternativeDto("Sell", [new(f.Short, -100m, 100m)]));
+        await compare.Should().ThrowAsync<ArgumentException>().WithMessage("*does not reproduce*");
+    }
+
+    [Theory]
+    [InlineData(10, 50, true)]
+    [InlineData(11, 1, false)]
+    [InlineData(1, 51, false)]
+    public async Task AlternativeAndContributionLimitsAreIndependent(int count, int contributions, bool allowed)
+    {
+        var f = new Fixture();
+        f.Hold((f.Short, 1_000m, 100m));
+        var run = await f.AnalyzeAsync(100m, ("near", Y1, 100m));
+        var choices = Enumerable.Range(0, count).Select(i => new AlmPortfolioAlternativeDto($"Case {i}", [])
+        {
+            Contributions = Enumerable.Range(0, contributions).Select(j => new AlmCashContributionDto("USD", 1m, $"Synthetic {j}")).ToArray()
+        }).ToArray();
+        var evaluate = () => f.EvaluateAsync(run, choices);
+        if (!allowed)
+        {
+            await evaluate.Should().ThrowAsync<ArgumentException>();
+            return;
+        }
+        var result = await evaluate();
+        result.Alternatives.Should().HaveCount(count);
+        result.Alternatives.Should().OnlyContain(a => a.Currencies.Single().Alternative.SettledCash == 150m);
+    }
+
+    [Fact]
+    public async Task ReopenedStress_RecomputesFundingOnTheResizedPositionAndRejectsChangedEvidence()
+    {
+        var f = new Fixture { Stress = new("Delayed receipts", AssetReceiptDelayDays: 10) };
+        f.Hold((f.Short, 1_000m, 100m));
+        var run = await f.AnalyzeAsync(460m, ("near", Y1, 500m));
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(f.Scope, "asset-liability", run.Result.RunId, run);
+        var reopened = (await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability", run.Result.RunId))!;
+        var sale = new AlmPortfolioAlternativeDto("Sell", [new(f.Short, -100m, 100m)]);
+        var eval = await f.EvaluateAsync(reopened, sale);
+        var comparison = eval.Alternatives.Single().FundingStressComparisons!.Single();
+        // Keep closes with 460 + 50 + 1,050 - 500. Sale closes with 560 + 45 + 945 - 500.
+        // Both coupons still arrive inside the horizon, but only keep is short before the delayed first coupon.
+        comparison.IsComplete.Should().BeTrue();
+        comparison.BaseClosing.Should().Be(1_060m);
+        comparison.AlternativeClosing.Should().Be(1_050m);
+        comparison.BaseFirstShortfall.Should().Be(Y1);
+        comparison.AlternativeFirstShortfall.Should().BeNull();
+        comparison.Definition.AssetReceiptDelayDays.Should().Be(10);
+        var altered = reopened with { Request = reopened.Request with { FundingStresses = [new("Delayed receipts", AssetReceiptDelayDays: 5)] } };
+        var compare = () => f.EvaluateAsync(altered, sale);
+        await compare.Should().ThrowAsync<ArgumentException>().WithMessage("*does not reproduce*");
+    }
+
+    [Fact]
+    public async Task DefaultStress_UsesReplacementIdentityAndKeepsTheUnstressedLadderSeparate()
+    {
+        var f = new Fixture();
+        f.Stress = new("Replacement defaults", DefaultedSecurityIds: [f.Long]);
+        f.Hold((f.Short, 1_000m, 100m));
+        var run = await f.AnalyzeAsync(500m, ("near", Y1, 500m), ("far", Y4, 1_000m));
+        var eval = await f.EvaluateAsync(run, new AlmPortfolioAlternativeDto("Switch",
+            [new(f.Short, -1_000m, 100m), new(f.Long, 1_000m, 100m)]));
+        var row = eval.Alternatives.Single();
+        row.Currencies.Single().Alternative.ClosingLiquidity.Should().Be(160m);
+        var comparison = row.FundingStressComparisons!.Single();
+        row.Notes.Should().Contain(n => n.Contains("Replacement defaults (base)") && n.Contains("changes nothing"));
+        comparison.BaseClosing.Should().Be(100m);
+        comparison.AlternativeClosing.Should().Be(-1_000m);
+        comparison.AlternativeFirstShortfall.Should().Be(Y4);
+    }
+
     private static readonly double[] Factors = [1d, 0.95d, 0.90d, 0.85d, 0.80d];
     private static double Years(int year) => (Start.AddYears(year).DayNumber - Start.DayNumber) / 365d;
     private static double Value(IEnumerable<(int Year, double Amount)> flows, double shift)
@@ -437,6 +516,7 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         public AssetLiabilityAlternativeService Service { get; }
 
         /// <summary>A pinned discount curve applies to every bond of the run, so it blocks a bond in another currency.</summary>
+        public AlmFundingStressDto? Stress { get; set; }
         public bool PinCurve { get; set; } = true;
 
         public IReadOnlyList<AlmLiabilityDiscountDto>? AdditionalDiscounts { get; init; }
@@ -475,7 +555,7 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
                 new AlmLiabilityProfileDto("synthetic-obligations", "Synthetic obligations", "v1", "synthetic fixture", [],
                     liabilities.Select(l => new AlmLiabilityCashFlowDto(l.Id, l.Date, "USD", l.Amount, AlmLiabilityBasis.Contractual, "Scheduled payment")).ToArray()),
                 [new("USD", cash, "synthetic settled statement")], new AlmLiabilityDiscountDto(_curveId, _versionId), Y4, AlmBucketFrequency.Annual)
-            { RunId = "base-run", KeyRateTenorsYears = [1, 2, 4], AdditionalLiabilityDiscounts = AdditionalDiscounts };
+            { RunId = "base-run", KeyRateTenorsYears = [1, 2, 4], AdditionalLiabilityDiscounts = AdditionalDiscounts, FundingStresses = Stress is null ? null : [Stress] };
             var analysis = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(Holdings, _bonds, _reference), _bonds, _curves);
             return new(request, await analysis.AnalyzeAsync(Scope, request));
         }

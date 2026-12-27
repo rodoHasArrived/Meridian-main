@@ -944,8 +944,12 @@ The UI route wiring report answers which mapped backend routes the browser works
 calls. It resolves both sides symbolically — backend routes through `UiApiRoutes` constants,
 `MapGroup` prefixes (including prefixes handed to a helper through a `RouteGroupBuilder`
 parameter), and `*Subroute` helpers; dashboard call sites through the endpoint registry modules
-in `src/Meridian.Ui/dashboard/src/lib/`. A route is `wired` when a non-registry dashboard module
-resolves to it, `registry-only` when just the registry declares it, and `unwired` otherwise.
+in `src/Meridian.Ui/dashboard/src/lib/` (including the split `workstation-endpoints.<area>.ts`
+files), aliases of the generated route map, and local wrappers around its constants. A route is
+`wired` when dashboard code in use resolves to it, `client-only` when just an unused `lib/` client
+function builds it, `registry-only` when just the registry declares it, and `unwired` otherwise.
+Use is judged by name, and paths are compared without their verb. The generated route map must exist:
+run `npm run generate:contracts` in the dashboard first.
 Routes the browser is not meant to call (probes, provider webhooks, `410 Gone` tombstones,
 desktop-only handoffs) are listed separately with the reason, not silently dropped. A route the
 browser does not call but the WPF workstation, the shared desktop clients

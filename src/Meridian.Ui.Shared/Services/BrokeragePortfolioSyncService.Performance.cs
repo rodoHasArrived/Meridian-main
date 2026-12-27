@@ -25,7 +25,7 @@ public sealed partial class BrokeragePortfolioSyncService
         if (projection is null)
             warnings.Add("No current brokerage sync projection exists for this fund account.");
 
-        var (entries, coverage) = await ReadCashEntriesAsync(projection, from, to, warnings, ct).ConfigureAwait(false);
+        var (entries, coverage, _) = await ReadCashEntriesAsync(projection, from, to, warnings, ct).ConfigureAwait(false);
         var totals = entries
             .GroupBy(static entry => CashCurrency(entry.Currency), StringComparer.Ordinal)
             .Where(static group => group.Key is not null)
@@ -109,14 +109,53 @@ public sealed partial class BrokeragePortfolioSyncService
 
         return activity.Subtype switch
         {
+            // Settlement of a purchase or sale is an exchange, not capital, income or a cost.
+            BrokerageActivitySubtype.TradeFill => "Trade",
             BrokerageActivitySubtype.CashDeposit => "Deposit",
             BrokerageActivitySubtype.CashWithdrawal => "Withdrawal",
             BrokerageActivitySubtype.CashTransfer or BrokerageActivitySubtype.AcatsCash => "Transfer",
             BrokerageActivitySubtype.CashDividend => "Dividend",
+            BrokerageActivitySubtype.CapitalGainDistribution => CapitalGainCategory,
+            BrokerageActivitySubtype.ReturnOfCapital => ReturnOfCapitalCategory,
+            BrokerageActivitySubtype.DividendWithholding or BrokerageActivitySubtype.TaxWithholding => WithholdingTaxCategory,
+            BrokerageActivitySubtype.Merger => MergerCashCategory,
+            _ when IsHoldingTransfer(activity.Subtype) => HoldingTransferCategory,
             BrokerageActivitySubtype.CreditInterest or BrokerageActivitySubtype.MarginInterest => "Interest",
             BrokerageActivitySubtype.Fee or BrokerageActivitySubtype.CryptoFee or BrokerageActivitySubtype.BorrowFee => "Fee",
             _ => PerformanceReturnFigures.UnclassifiedCategory
         };
+    }
+
+    // What the broker identified, by name. None of these is a dividend, interest, a fee or a deposit.
+    internal const string CapitalGainCategory = "Capital Gain Distribution";
+    internal const string ReturnOfCapitalCategory = "Return of Capital";
+    internal const string WithholdingTaxCategory = "Withholding Tax";
+    internal const string MergerCashCategory = "Merger Cash";
+    internal const string HoldingTransferCategory = "Transfer of Holdings";
+
+    internal static bool IsNamedCategory(string category) => category is CapitalGainCategory or ReturnOfCapitalCategory
+        or WithholdingTaxCategory or MergerCashCategory or HoldingTransferCategory;
+
+    // For rows with no typed event. Most of these types contain "DIV", so they are read before the text
+    // match that would call them dividend income. The free-text description is not evidence enough: an
+    // interest payment can mention the tax withheld from it.
+    private static string? NamedDistribution(string? transactionType)
+    {
+        var type = transactionType?.Trim().ToUpperInvariant() ?? string.Empty;
+        switch (type)
+        {
+            case "DIVCGL" or "DIVCGS":
+                return CapitalGainCategory;
+            case "DIVROC":
+                return ReturnOfCapitalCategory;
+            case "DIVNRA" or "DIVTW" or "DIVTXEX":
+                return WithholdingTaxCategory;
+        }
+
+        return type.Contains("WITHHOLDING", StringComparison.Ordinal) ? WithholdingTaxCategory
+            : type.Contains("RETURN OF CAPITAL", StringComparison.Ordinal) ? ReturnOfCapitalCategory
+            : type.Contains("CAPITAL GAIN", StringComparison.Ordinal) ? CapitalGainCategory
+            : null;
     }
 
     private static string? CashCurrency(string? currency)
@@ -128,14 +167,17 @@ public sealed partial class BrokeragePortfolioSyncService
     // Hash the accepted inbox projection, not the current page. A stale history file, a truncated
     // list of rows or a widened interval cannot establish a return, even for two syncs at one instant.
     private static string CashHistoryChecksum(IReadOnlyList<FundAccountBrokerageCashTransactionDto> cash,
-        IReadOnlyList<BrokerageActivityCoverageDto> intervals)
-        => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
-        {
-            Rows = cash.OrderBy(static row => row.TransactionId, StringComparer.Ordinal),
-            Intervals = intervals
-        }, JsonOptions));
+        IReadOnlyList<BrokerageActivityCoverageDto> intervals, IReadOnlyList<RetainedHoldingTransfer>? transfers)
+    {
+        var rows = cash.OrderBy(static row => row.TransactionId, StringComparer.Ordinal);
+        // A history written before transfers of holdings were retained keeps its original checksum.
+        return Sha256Digest.ComputeUtf8(transfers is null
+            ? JsonSerializer.Serialize(new { Rows = rows, Intervals = intervals }, JsonOptions)
+            : JsonSerializer.Serialize(new { Rows = rows, Intervals = intervals, HoldingTransfers = transfers }, JsonOptions));
+    }
 
-    private async Task<(BrokerageCashFlowEntryDto[] Entries, BrokerageActivityCoverageReportDto Coverage)> ReadCashEntriesAsync(
+    private async Task<(BrokerageCashFlowEntryDto[] Entries, BrokerageActivityCoverageReportDto Coverage,
+        IReadOnlyList<RetainedHoldingTransfer>? HoldingTransfers)> ReadCashEntriesAsync(
         FundAccountBrokerageSyncActivityDto? projection,
         DateOnly? from,
         DateOnly? to,
@@ -175,7 +217,7 @@ public sealed partial class BrokeragePortfolioSyncService
         if (history is not null && projection is not null)
         {
             if ((intervals.Count > 0 || projection.CashHistoryChecksum is not null)
-                && (intervals.Count == 0 || CashHistoryChecksum(history.CashTransactions, intervals) != projection.CashHistoryChecksum))
+                && (intervals.Count == 0 || CashHistoryChecksum(history.CashTransactions, intervals, history.HoldingTransfers) != projection.CashHistoryChecksum))
             {
                 reason = "Incomplete";
                 intervals = [];
@@ -195,7 +237,7 @@ public sealed partial class BrokeragePortfolioSyncService
             .OrderByDescending(static entry => entry.PostedAt)
             .ThenBy(static entry => entry.TransactionId, StringComparer.Ordinal)
             .ToArray();
-        return (entries, DescribeCoverage(intervals, from, to, reason, warnings));
+        return (entries, DescribeCoverage(intervals, from, to, reason, warnings), history?.HoldingTransfers);
     }
 
     // UTC calendar dates are inclusive in these endpoints. A read through part of the closing
@@ -248,6 +290,15 @@ public sealed partial class BrokeragePortfolioSyncService
         DateOnly? from,
         DateOnly? to,
         CancellationToken ct = default)
+        => (await ReadPerformanceAsync(fundAccountId, from, to, ct).ConfigureAwait(false)).Performance;
+
+    /// <summary>The figure with the rows it was measured from, so a bridge explains the same evidence.</summary>
+    private async Task<(BrokeragePortfolioPerformanceDto Performance, BrokerageCashFlowEntryDto[] Entries,
+        IReadOnlyList<AccountBalanceSnapshotDto> Timeline, string? HoldingsTransferred)> ReadPerformanceAsync(
+        Guid fundAccountId,
+        DateOnly? from,
+        DateOnly? to,
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -262,7 +313,7 @@ public sealed partial class BrokeragePortfolioSyncService
         // An unbounded request must not subtract every historical deposit from the change between
         // two recent valuations. Keep the existing inclusive cash-adjusted convention inside the
         // actual snapshot window. The shared return kernel applies its own external-flow rules.
-        var (cashEntries, coverage) = await ReadCashEntriesAsync(
+        var (cashEntries, coverage, holdingTransfers) = await ReadCashEntriesAsync(
             projection,
             timeline.Count == 0 ? from : timeline.Min(static point => point.AsOfDate),
             timeline.Count == 0 ? to : timeline.Max(static point => point.AsOfDate),
@@ -274,6 +325,13 @@ public sealed partial class BrokeragePortfolioSyncService
         {
             warnings.Add("Multiple valuations share a UTC date. Select a window with one balance snapshot per day.");
             blocked = true;
+        }
+        string? holdingsTransferred = null;
+        if (!blocked && timeline.Count > 1)
+        {
+            (holdingsTransferred, var notRuledOut) = DescribeHoldingTransfers(holdingTransfers,
+                timeline.Min(static point => point.AsOfDate), timeline.Max(static point => point.AsOfDate));
+            warnings.AddRange(new[] { holdingsTransferred, notRuledOut }.OfType<string>());
         }
         if (cashEntries.Any(static row => row.Category == PerformanceReturnFigures.UnclassifiedCategory))
             warnings.Add("Unclassified cash is included in the all-cash change. Review it before interpreting any return.");
@@ -312,13 +370,13 @@ public sealed partial class BrokeragePortfolioSyncService
 
         if (blocked || currency is null)
         {
-            return new BrokeragePortfolioPerformanceDto(
+            return (new BrokeragePortfolioPerformanceDto(
                 fundAccountId, projection?.Link.ProviderId, projection?.Link.ExternalAccountId,
                 projection?.Link.AccountKind ?? BrokerageAccountKindDto.Unknown, from, to,
                 HasSufficientHistory: false, BeginningEquity: null, EndingEquity: null, NetCashFlow: null,
                 CashAdjustedReturn: null, CashAdjustedReturnPercent: null, Points: [], Warnings: warnings,
                 ReturnFigures: [], SyncedAt: projection?.SyncedAt)
-            { LinkId = projection?.Link.LinkId, Coverage = coverage };
+            { LinkId = projection?.Link.LinkId, Coverage = coverage }, cashEntries, timeline, holdingsTransferred);
         }
 
         var cashByDate = cashEntries
@@ -349,7 +407,7 @@ public sealed partial class BrokeragePortfolioSyncService
             ? cashAdjustedReturn.Value / beginningEquity!.Value
             : (decimal?)null;
 
-        return new BrokeragePortfolioPerformanceDto(
+        return (new BrokeragePortfolioPerformanceDto(
             FundAccountId: fundAccountId,
             ProviderId: projection?.Link.ProviderId,
             ExternalAccountId: projection?.Link.ExternalAccountId,
@@ -367,9 +425,10 @@ public sealed partial class BrokeragePortfolioSyncService
             ReturnFigures: PerformanceReturnFigures.MeasureBrokerage(
                 points.Select(point => (point.Date, point.Equity, currency)),
                 cashEntries.Select(entry => entry with { Currency = currency }),
-                currency),
+                currency,
+                holdingsTransferred),
             Currency: currency,
             SyncedAt: projection?.SyncedAt)
-        { LinkId = projection?.Link.LinkId, Coverage = coverage };
+        { LinkId = projection?.Link.LinkId, Coverage = coverage }, cashEntries, timeline, holdingsTransferred);
     }
 }

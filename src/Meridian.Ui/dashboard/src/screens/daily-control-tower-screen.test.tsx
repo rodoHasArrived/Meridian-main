@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { buildAppShellViewState, type AppShellWorkspacePayload } from "@/app-shell.view-model";
 import { buildWorkspaceAttentionCounts } from "@/lib/daily-control-tower";
+import { TodayPaymentAmount } from "@/components/meridian/today-queue-parts";
 import { DailyControlTowerScreen } from "@/screens/daily-control-tower-screen";
 import { renderWithRouter } from "@/test/render";
 import type { DataWorkspaceResponse, TradingWorkspaceResponse } from "@/types";
@@ -158,13 +159,16 @@ it("lists the same case once across casework, run summary and inbox, with review
   expect(buildShell([{ ...item, tone: "Critical" }]).attention).toMatchObject({ statusLabel: "Blocked", moreCount: 0 });
   const shell = buildShell([item]);
   expect(shell.attention.items).toHaveLength(1);
-  expect(shell.attention).toMatchObject({ title: "Cash variance needs review", statusLabel: "Review", moreCount: 0 });
+  expect(shell.attention).toMatchObject({ title: "Amount difference: Cash variance over tolerance", statusLabel: "Review", moreCount: 0 });
   expect(buildWorkspaceAttentionCounts(shell.workflowContinuity, [item])).toMatchObject({
     total: 1, byWorkspace: { accounting: 1 }, bySource: { workspace: 0, inbox: 1 }
   });
   renderWithRouter(<DailyControlTowerScreen viewModel={shell.workflowContinuity} trustStrip={shell.trustStrip} attention={shell.attention} />);
   await waitFor(() => expect(gridRowKeys()).toEqual(["inbox:cash-break"]));
-  const row = screen.getByRole("row", { name: "Cash variance needs review" });
+  const row = screen.getByRole("row", { name: "Amount difference: Cash variance over tolerance" });
+  // The amount, its currency and the account come from the case; none of them is guessed.
+  expect(within(row).getByTestId("today-break-facts")).toHaveTextContent("+500.00 USD");
+  expect(within(row).getByTestId("today-break-facts")).toHaveTextContent("Account not recorded");
   expect(row).toHaveTextContent("Casework · Run summary · Shared inbox");
   expect(row).toHaveTextContent("Review");
   expect(row).not.toHaveTextContent("Blocked");
@@ -172,6 +176,24 @@ it("lists the same case once across casework, run summary and inbox, with review
   expect(within(row).getByRole("link")).toHaveAttribute("href", "/accounting/reconciliation?reconciliationRun=run-42&reconciliationBreak=run-42%3Acash");
   expect(screen.getByText("Case updated 2026-01-01 00:00 UTC")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Assign" })).toBeEnabled();
+});
+
+it("opens each payment another operator started in one click, with no entity ID to type", async () => {
+  const payment = (id: string, entityId: string, amount: OperatorTriageItem["amount"]): OperatorTriageItem => ({
+    ...inboxBlocker, workItemId: `payment-approval-${id.repeat(32)}`, kind: "PaymentApproval", tone: "Warning", workspace: "Accounting",
+    label: `Payment ${id}`, detail: "Started by maker.", targetRoute: `/accounting/approvals?entityId=${entityId}`, amount
+  });
+  const entities = ["9c2e4b7a-1d3f-4a58-8b6c-0e5f7a9d1c24", "5a3c8e1f-9d2b-4f66-8e4c-3b7d8f0a2c15"];
+  vi.mocked(getOperatorTriageInbox).mockResolvedValue({ ...inboxResponse, items: [
+    payment("a", entities[0], { value: 2500, valueExact: "2500", currency: "USD" }), payment("b", entities[1], null)
+  ] });
+  renderScreen();
+  for (const [index, name] of ["Payment a", "Payment b"].entries()) {
+    const row = await screen.findByRole("row", { name });
+    expect(within(row).getByRole("link", { name: `Open ${name} in its workspace` })).toHaveAttribute("href", `/accounting/approvals?entityId=${entities[index]}`);
+  }
+  const amounts = renderWithRouter(<><TodayPaymentAmount amount={{ value: "2500", currency: "USD" }} /><TodayPaymentAmount amount={null} /></>);
+  expect(amounts.container).toHaveTextContent("2,500.00 USDAmount not known");
 });
 
 describe("DailyControlTowerScreen new since you last looked", () => {
@@ -200,6 +222,27 @@ describe("DailyControlTowerScreen new since you last looked", () => {
     // The workspace signal observed at 20:00 is new as well; one observed earlier is not marked.
     expect(document.querySelectorAll("[data-since-last-visit='new']").length).toBe(2);
   });
+
+  it("offers what changed in the books only when there is an earlier visit, and never counts it", async () => {
+    vi.mocked(getOperatorTriageInbox).mockResolvedValue(inboxResponse);
+    const first = vi.fn(async () => ({ surface: "today-queue", visitedAt: "2026-05-14T21:30:00Z", previousVisitAt: null }));
+    const view = renderScreen({ visitServices: { record: first, read: first } });
+    expect(await screen.findByTestId("today-since-last-visit")).toHaveTextContent(/first recorded visit/);
+    expect(screen.queryByTestId("today-books-brief")).toBeNull();
+    await screen.findByRole("row", { name: "Cash break triage" });
+    const count = screen.getByTestId("today-attention-count").textContent;
+    view.unmount();
+
+    resetSinceLastVisitCache();
+    window.sessionStorage.clear();
+    const later = vi.fn(async () => ({ surface: "today-queue", visitedAt: "2026-05-14T21:30:00Z", previousVisitAt: "2026-05-14T19:00:00Z" }));
+    renderScreen({ visitServices: { record: later, read: later } });
+    const brief = await screen.findByTestId("today-books-brief");
+    expect(brief).toHaveTextContent("What changed in your books since May 14, 2026, 19:00 UTC");
+    expect(brief).not.toHaveAttribute("open");
+    await screen.findByRole("row", { name: "Cash break triage" });
+    expect(screen.getByTestId("today-attention-count")).toHaveTextContent(count!);
+  });
 });
 
 describe("DailyControlTowerScreen", () => {
@@ -208,32 +251,30 @@ describe("DailyControlTowerScreen", () => {
     vi.mocked(getOperatorTriageInbox).mockResolvedValue(inboxResponse);
   });
 
-  it("renders the ranked queue and defaults the evidence pane to the leading decision", async () => {
+  it("renders the ranked queue and opens on the first thing to decide", async () => {
     await renderLoaded();
 
     expect(
       screen.getByRole("heading", { name: "What needs an operator decision now" })
     ).toBeInTheDocument();
 
-    // The headline and the default evidence follow the worst queued workspace decision -- the same
-    // one the masthead attention pill names on every route -- even when an inbox blocker is older.
-    expect(
-      screen.getByRole("row", { name: "Brokerage sync failed" })
-    ).toHaveAttribute("aria-selected", "true");
-    expect(
-      screen.getByRole("region", { name: /Brokerage sync failed evidence summary/i })
-    ).toBeInTheDocument();
+    // A decision comes before a failed sync of the same severity, and Today opens on it.
+    expect(screen.getByRole("row", { name: "Cash break triage" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "Cash break triage triage detail" })).toBeInTheDocument();
+    expect(gridRowKeys()).toEqual(["inbox:cash-break", "workspace:work-item:report-pack",
+      "workspace:work-item:brokerage-sync", "workspace:provider:Alpaca"]);
+    expect([...document.querySelectorAll("[data-row-group]")].map((heading) => heading.textContent))
+      .toEqual(["Decide · 1", "Waiting for approval · 1", "Not working · 2"]);
     const confidence = screen.getByLabelText("Daily control tower confidence");
     // One count, with its rule stated once: 3 workspace signals + the inbox blocker; the
     // informational inbox note is not counted.
-    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("4 need attention · blocked + action, excluding snoozed");
+    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("4 need attention · blocked + action, excluding snoozed and setup not started");
     expect(confidence).not.toHaveTextContent(/workspace signals? in the queue/);
     // No stray evidence line above the queue; the selected item says why it is ranked where it is.
     expect(confidence).not.toHaveTextContent("Selected evidence");
-    expect(screen.getByTestId("today-rank-reason")).toHaveTextContent("Ranked 2 of 4. Sorted by severity (blocked), then oldest first: 2nd oldest of 2 blocked items.");
+    expect(screen.getByTestId("today-rank-reason")).toHaveTextContent("Ranked 1 of 1 in Decide. Sorted by severity (blocked), then oldest first: the only blocked item.");
     expect(screen.queryByLabelText("Daily control tower decision drivers")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Daily control tower trust posture")).not.toBeInTheDocument();
-    expect(screen.getByText("More evidence").closest("details")).not.toHaveAttribute("open");
   });
 
   it("offers Assigned to me on every source and says why workspace signals leave the list", async () => {
@@ -288,10 +329,10 @@ describe("DailyControlTowerScreen", () => {
     expect(within(grid).queryByRole("columnheader", { name: "Owner" })).not.toBeInTheDocument();
     expect(screen.getByText("Owner: no item is assigned")).toBeInTheDocument();
 
-    // Severity first (both blockers lead), then age (the older inbox blocker first), then source rank.
+    // Decisions first, then approvals, then what is not working, whichever source each came from.
     const keys = gridRowKeys();
-    expect(keys.slice(0, 2)).toEqual(["inbox:cash-break", "workspace:work-item:brokerage-sync"]);
-    expect(keys.slice(2, 4).every((key) => key?.startsWith("workspace:"))).toBe(true);
+    expect(keys[0]).toBe("inbox:cash-break");
+    expect(keys.slice(1, 4).every((key) => key?.startsWith("workspace:"))).toBe(true);
     expect(keys).toHaveLength(total + 1);
 
     // Source filter counts are views of the one count: they add up to the total, which is the
@@ -308,7 +349,7 @@ describe("DailyControlTowerScreen", () => {
 
     // "All items" adds the informational note after the counted rows; the counts do not move.
     await user.selectOptions(screen.getByRole("combobox", { name: "Show" }), "all");
-    expect(gridRowKeys()[total + 1]).toBe("inbox:pack-note");
+    expect(gridRowKeys()[1]).toBe("inbox:pack-note");
     expect(within(source).getByRole("tab", { name: /^All/ })).toHaveTextContent(String(total + 1));
     await user.selectOptions(screen.getByRole("combobox", { name: "Show" }), "active");
 
@@ -323,14 +364,13 @@ describe("DailyControlTowerScreen", () => {
 
     await user.click(within(source).getByRole("tab", { name: /Shared inbox/ }));
     expect(gridRowKeys()).toEqual(["inbox:cash-break"]);
-    // The leading workspace decision is filtered out, so the first visible row is selected.
     expect(screen.getByRole("row", { name: "Cash break triage" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("region", { name: "Cash break triage triage detail" })).toBeInTheDocument();
 
     await user.click(within(source).getByRole("tab", { name: /Workspace signals/ }));
     expect(gridRowKeys().every((key) => key?.startsWith("workspace:"))).toBe(true);
     expect(screen.queryByRole("group", { name: "Inbox filters" })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /Brokerage sync failed evidence summary/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /Report pack approval waiting evidence summary/i })).toBeInTheDocument();
 
     await user.click(within(source).getByRole("tab", { name: /^All/ }));
     expect(gridRowKeys()).toHaveLength(4);
@@ -378,9 +418,10 @@ describe("DailyControlTowerScreen", () => {
     await renderLoaded();
     screen.getByRole("row", { name: "Cash break triage" }).focus();
     await user.keyboard("j");
-    await waitFor(() => expect(screen.getByRole("row", { name: "Brokerage sync failed" })).toHaveFocus());
+    // j steps over the group heading to the next row.
+    await waitFor(() => expect(screen.getByRole("row", { name: "Report pack approval waiting" })).toHaveFocus());
     // The evidence rail follows a workspace row; the triage rail follows an inbox row.
-    expect(screen.getByRole("region", { name: /Brokerage sync failed evidence summary/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /Report pack approval waiting evidence summary/i })).toBeInTheDocument();
     await user.keyboard("k");
     await waitFor(() => expect(screen.getByRole("row", { name: "Cash break triage" })).toHaveFocus());
     await user.keyboard("a");
@@ -410,7 +451,7 @@ describe("DailyControlTowerScreen", () => {
     expect(failure).toHaveTextContent("Inbox triage is unavailable. Workspace signals in this queue are unaffected");
     expect(gridRowKeys()).toHaveLength(3);
     expect(container.querySelector("[data-today-inbox-state]")).toHaveAttribute("data-today-inbox-state", "unavailable");
-    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("3 need attention · blocked + action, excluding snoozed · shared inbox unavailable");
+    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("3 need attention · blocked + action, excluding snoozed and setup not started · shared inbox unavailable");
     unmount();
 
     vi.mocked(getOperatorTriageInbox).mockResolvedValue({ ...inboxResponse, persistenceAvailable: false, unavailableReason: "Production triage storage is unavailable." });
@@ -491,6 +532,7 @@ describe("DailyControlTowerScreen", () => {
     const reportPackRow = screen.getByRole("row", {
       name: "Report pack approval waiting"
     });
+    await user.click(screen.getByRole("row", { name: "Brokerage sync failed" }));
     expect(reportPackRow).not.toHaveAttribute("aria-selected", "true");
     const initial = screen.getByRole("region", { name: /Brokerage sync failed evidence summary/i });
     expect(within(initial).getByRole("status")).toHaveTextContent("2026-05-14 20:00 UTC");
@@ -538,7 +580,7 @@ describe("DailyControlTowerScreen", () => {
 
     const leadingRow = screen.getByRole("row", { name: "Report pack approval waiting" });
     leadingRow.focus();
-    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{ArrowDown}{ArrowDown}");
 
     const providerRow = screen.getByRole("row", { name: "Alpaca provider warning" });
     expect(providerRow).toHaveAttribute("aria-selected", "true");
@@ -621,4 +663,37 @@ it("keeps severity counts separate from source totals and navigates within the f
   expect(document.querySelector("#daily-control-tower-queue [aria-selected=true]")).not.toBeNull();
   await user.click(screen.getByRole("button", { name: "Previous item" }));
   expect(first).toHaveAttribute("aria-selected", "true");
+});
+
+it("lists integrations nobody set up in a closed list and never counts them", async () => {
+  vi.mocked(getOperatorTriageInbox).mockResolvedValue({ ...inboxResponse, items: [] });
+  const providers = [
+    { provider: "alpaca", displayName: "Alpaca", status: "Blocked", capability: "", latency: "", note: "Verification failed." },
+    ...["NetSuite", "QuickBooks", "Xero"].map((name) => ({ provider: name.toLowerCase(), providerId: name.toLowerCase(), displayName: name,
+      status: "Blocked", capability: "", latency: "", note: "", recommendedAction: "Add credentials.", setupNotStarted: true }))
+  ];
+  const source = { ...payload, trading: null, data: { providers, backfills: [], exports: [] } as unknown as DataWorkspaceResponse };
+  const shell = buildAppShellViewState({ pathname: "/", loading: false, error: null, workspaceErrors: {}, payload: source, dataProvenance: "real" });
+  // The provider that was set up and then failed stays a problem; the other three are not.
+  expect(buildWorkspaceAttentionCounts(shell.workflowContinuity)).toMatchObject({ total: 1, byWorkspace: { data: 1 } });
+  expect(shell.attention).toMatchObject({ title: "Alpaca provider blocked", moreCount: 0 });
+  expect(shell.trustStrip.items.find((item) => item.id === "providers")).toMatchObject({ value: "1 blocked" });
+
+  renderScreen({ source });
+  await waitFor(() => expect(gridRowKeys()).toEqual(["workspace:provider:alpaca"]));
+  expect(screen.getByTestId("today-attention-count")).toHaveTextContent("1 needs attention");
+  const setup = screen.getByTestId("today-setup");
+  expect(setup).not.toHaveAttribute("open");
+  expect(within(setup).getByText("Setup you have not started · 3")).toBeInTheDocument();
+  expect(within(setup).getByText("NetSuite not set up")).toBeInTheDocument();
+});
+
+it("is all clear when the only listed providers were never set up", () => {
+  const source = { ...payload, trading: null, data: { backfills: [], exports: [], providers: [
+    { provider: "alpaca", status: "Healthy", capability: "", latency: "", note: "" },
+    { provider: "xero", status: "Blocked", capability: "", latency: "", note: "", setupNotStarted: true }
+  ] } as unknown as DataWorkspaceResponse };
+  const shell = buildAppShellViewState({ pathname: "/", loading: false, error: null, workspaceErrors: {}, payload: source, dataProvenance: "real" });
+  expect(shell.attention.clear).toBe(true);
+  expect(shell.workflowContinuity.leadingOperatorFocusItemId).toBeNull();
 });

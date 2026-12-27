@@ -3,8 +3,8 @@
 # `security_master` schema
 
 - Relations: 150
-- Functions/procedures: 20
-- Triggers: 48
+- Functions/procedures: 21
+- Triggers: 50
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.

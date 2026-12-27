@@ -75,6 +75,7 @@ public static class BackfillExecutionContractProjection
             SymbolsProcessed = totalSymbols,
             BarsDownloaded = (int)bars,
             ErrorMessage = execution.ErrorMessage,
+            InterruptedByRestart = execution.InterruptedByRestart,
             FromDate = execution.FromDate,
             ToDate = execution.ToDate,
             Symbols = execution.Symbols.ToArray(),

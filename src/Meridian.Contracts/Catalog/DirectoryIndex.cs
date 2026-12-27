@@ -134,6 +134,14 @@ public sealed class DirectoryStatistics
 /// </summary>
 public sealed class IndexedFileEntry
 {
+    /// <summary>Detached search result. Metadata is the only mutable reference on this entry.</summary>
+    public IndexedFileEntry DetachedCopy()
+    {
+        var copy = (IndexedFileEntry)MemberwiseClone();
+        copy.Metadata = Metadata is null ? null : new Dictionary<string, string>(Metadata, StringComparer.Ordinal);
+        return copy;
+    }
+
     /// <summary>
     /// File name (without path).
     /// </summary>

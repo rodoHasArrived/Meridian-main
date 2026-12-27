@@ -190,6 +190,7 @@ public sealed partial class BacktestEngine
             return prepared.PriceEffects().Where(ForBenchmark).ToArray();
         }
 
+        SecurityMasterBacktestAssetEventSource.RequireBenchmarkCoverage(basis.ResolvedAssetEvents, symbol);
         var resolved = (basis.ResolvedAssetEvents ?? []).Where(ForBenchmark).ToArray();
         if (basis.Universe.Contains(symbol))
             return resolved;
@@ -198,12 +199,14 @@ public sealed partial class BacktestEngine
         {
             // The request already carries the universe's stored events merged with its explicit ones.
             var storedEvents = await stored.GetAssetEventsAsync([symbol], request.From, request.To, ct).ConfigureAwait(false);
+            SecurityMasterBacktestAssetEventSource.RequireBenchmarkCoverage(storedEvents, symbol);
             return SecurityMasterBacktestAssetEventSource.Merge(storedEvents.Where(ForBenchmark).ToArray(), resolved);
         }
 
         if (request.AssetEvents is null && request.PopulateAssetEventsFromSecurityMaster)
         {
             var populated = await ResolveAssetEventsAsync(request, [symbol], ct).ConfigureAwait(false);
+            SecurityMasterBacktestAssetEventSource.RequireBenchmarkCoverage(populated, symbol);
             return (populated ?? []).Where(ForBenchmark).ToArray();
         }
 

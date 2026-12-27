@@ -49,7 +49,8 @@ public sealed partial class StrategyRunReadService
         var missingAuthoritativeSource = run.RunType != RunType.Backtest && scope is not null;
         // A live or paper run's journal covers only its own capital and fills. An empty one (a run
         // retained before runs were journaled) does not attest an empty accounting book.
-        return new(run.RunType != RunType.Backtest && retained?.Journal.Count == 0 ? null : retained,
+        // Strategy Builder evidence keeps no journal at all.
+        return new((run.RunType != RunType.Backtest || run.IsStrategyBuilderEvidence) && retained?.Journal.Count == 0 ? null : retained,
             (retained as Meridian.Ledger.Ledger)?.Policy?.Chart,
             missingAuthoritativeSource ? "No authoritative posted accounting source established trusted run ownership; retained metrics journals are audit-only evidence." : null,
             HasAuthoritativeRunAttribution: !missingAuthoritativeSource);

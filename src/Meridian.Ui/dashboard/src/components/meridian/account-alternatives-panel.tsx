@@ -93,6 +93,20 @@ function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
         { id: "direction", label: "Effect", render: (measure) => measure.direction }
       ]}
     />)}
+    {row.fundingStressComparisons?.length ? <DenseDataTable
+      ariaLabel={`${name} funding stresses`} caption="Closing liquidity and first shortfall under the same funding stress"
+      emptyText="No stress results." rows={row.fundingStressComparisons}
+      getRowId={(item) => JSON.stringify([item.definition.name, item.currency])}
+      columns={[
+        { id: "scenario", label: "Stress", render: (item) => item.definition.name },
+        { id: "currency", label: "Currency", render: (item) => item.currency },
+        { id: "base", label: "Base close", align: "right", render: (item) => decimalText(item.baseClosing) },
+        { id: "after", label: "Alternative close", align: "right", render: (item) => decimalText(item.alternativeClosing) },
+        { id: "beforeDate", label: "Base first shortfall", render: (item) => item.baseFirstShortfall ?? (item.isComplete ? "None" : VALUE_STATE_LABELS.unavailable) },
+        { id: "afterDate", label: "Alternative first shortfall", render: (item) => item.alternativeFirstShortfall ?? (item.isComplete ? "None" : VALUE_STATE_LABELS.unavailable) },
+        { id: "coverage", label: "Evidence", render: (item) => item.issues.join(" ") || (item.isComplete ? "Complete" : VALUE_STATE_LABELS.unavailable) }
+      ]}
+    /> : null}
     {row.trades.length ? <DenseDataTable
       ariaLabel={`${name} trades`} caption="Hypothetical trades · not orders" emptyText="No trades." rows={row.trades} getRowId={(trade) => trade.securityId}
       columns={[
@@ -130,6 +144,10 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
   bookId: string; accountId: string;
 } & Api) {
   const id = useId();
+  function matchesScope(scope: AssetLiabilityAnalysisResult["scope"]) {
+    return scope?.accountId?.toLowerCase() === accountId.trim().toLowerCase()
+      && scope?.bookId?.toLowerCase() === bookId.trim().toLowerCase();
+  }
   const [baseId, setBaseId] = useState(""); const [base, setBase] = useState<AssetLiabilityAnalysisResult | null>(null);
   const [changes, setChanges] = useState<Change[]>([]); const [proposalId, setProposalId] = useState("");
   const [name, setName] = useState("Alternative 1"); const [kind, setKind] = useState<ChangeKind>("Buy"); const [security, setSecurity] = useState("");
@@ -154,7 +172,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
   const openBase = () => guarded(async (signal) => {
     if (!baseId.trim()) throw new Error("Enter the retained asset-liability run to start from.");
     const saved = await loadBase(bookId.trim(), accountId.trim(), baseId.trim(), { signal }); if (signal.aborted) return;
-    if (saved.result.runId !== baseId.trim()) throw new Error("The retained analysis returned a different run identity.");
+    if (!matchesScope(saved.result.scope) || saved.result.runId !== baseId.trim()) throw new Error("The retained analysis returned a different run identity.");
     setBase(saved.result);
   }, "Retained analysis unavailable.");
 
@@ -181,6 +199,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
     if (!base) throw new Error("Open the base run first.");
     const saved = await loadProposal(bookId.trim(), accountId.trim(), proposalId.trim(), { signal }); if (signal.aborted) return;
     const { request, result: proposal } = saved;
+    if (!matchesScope(proposal.scope) || proposal.runId !== proposalId.trim()) throw new Error("The proposal returned a different account, book or run.");
     if (proposal.status !== "Proposed") throw new Error("That proposal has no purchases or new money to test.");
     if (proposal.analysisStart !== base.analysisStart || proposal.liabilityProfileContentSha256 !== base.liabilityProfileContentSha256) throw new Error("That proposal was solved for another date or liability profile than the base run.");
     const alternative = `Proposal ${proposal.runId}`;
@@ -199,7 +218,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
     setResult(null); runId.current ??= crypto.randomUUID();
     const response = await evaluate(bookId.trim(), accountId.trim(), { baseRunId: base.runId, alternatives: toAlternatives(changes), runId: runId.current }, { signal });
     if (signal.aborted) return;
-    if (response.scope.accountId.toLowerCase() !== accountId.trim().toLowerCase() || response.baseRunId !== base.runId) throw new Error("The evaluation returned a different account or base run.");
+    if (response.runId !== runId.current || !matchesScope(response.scope) || response.baseRunId !== base.runId) throw new Error("The evaluation returned a different account, book or run identity.");
     setResult(response);
   }, "Portfolio alternatives unavailable.");
 
@@ -207,7 +226,7 @@ export function AccountAlternativesPanel({ bookId, accountId, evaluate = evaluat
   const reopen = (target: string) => guarded(async (signal) => {
     setResult(null);
     const saved = await load(bookId.trim(), accountId.trim(), target, { signal }); if (signal.aborted) return;
-    if (saved.result.runId !== target) throw new Error("The retained evaluation returned a different run identity.");
+    if (!matchesScope(saved.result.scope) || saved.result.runId !== target || saved.request.baseRunId !== saved.result.baseRunId) throw new Error("The retained evaluation returned a different run identity.");
     setResult(saved.result);
   }, "Retained evaluation unavailable.");
 

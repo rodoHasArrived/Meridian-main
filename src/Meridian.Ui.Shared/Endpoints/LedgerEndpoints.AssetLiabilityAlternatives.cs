@@ -67,11 +67,14 @@ public static partial class LedgerEndpoints
             await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
             {
                 var rows = await context.RequestServices.GetRequiredService<BondWorkspaceSnapshotStore>()
-                    .ListAsync<AssetLiabilityAlternativesSnapshotDto>(scope.ForecastScope, AssetLiabilityAlternativesSnapshotKind, context.RequestAborted)
-                    .ConfigureAwait(false);
-                return Results.Json(rows.Select(row => row.Value.Result)
-                    .Select(r => new AssetLiabilityAlternativesRunSummaryDto(r.RunId, r.GeneratedAt, r.BaseRunId, r.AnalysisStart,
-                        r.Alternatives.Select(a => a.Definition.Name).ToArray()))
+                    .ListProjectedAsync<AssetLiabilityAlternativesSnapshotDto, AssetLiabilityAlternativesRunSummaryDto>(
+                        scope.ForecastScope, AssetLiabilityAlternativesSnapshotKind, snapshot =>
+                        {
+                            var r = snapshot.Result;
+                            return new(r.RunId, r.GeneratedAt, r.BaseRunId, r.AnalysisStart,
+                                r.Alternatives.Select(a => a.Definition.Name).ToArray());
+                        }, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(rows.Select(row => row.Value)
                     .OrderByDescending(row => row.GeneratedAt).ThenBy(row => row.RunId, StringComparer.Ordinal).ToArray(), BondWorkflowEndpoints.Json);
             }).ConfigureAwait(false)).WithName("ListAccountAssetLiabilityAlternatives"));
 

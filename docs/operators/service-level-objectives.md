@@ -75,6 +75,16 @@ Alerts are kept in memory (the latest 1,000) and the list starts empty after a r
 sent by email, chat or pager; use Alertmanager for that. The provider registry's own warnings, such as
 a provider being disabled, now arrive in the same list.
 
+## Scheduled Work
+
+Settings → Diagnostics → **Scheduled work** lists backfills, reports, statement collection, archive
+maintenance, recurring journals, daily valuations, bond studies, discovery screens and the daily
+broker-to-ledger comparison, with the last success, last result and next run. You see only the
+schedules you could open on their own pages. A source that cannot be read is named, because an empty
+list would look like nothing is scheduled. The rule for calling a run missed is listed under the table.
+The list is read-only (`GET /api/diagnostics/automation`). **Backup and recovery** on the same page
+shows the [last recorded backup and restore drill](failover-and-recovery.md) (`GET /api/diagnostics/recovery`).
+
 ## Recovery Objectives
 
 These apply to the supported local-workstation topology defined in
@@ -304,7 +314,13 @@ threshold rather than on equality with `Open`. Per-symbol breaker counts are exp
 workstation or backfill modes, and not with `--simulate-feed`), and only failed depth-integrity
 resubscriptions drive it. A transport disconnect or provider outage that never produces a depth
 integrity event leaves the gauge at 0, so a quiet `MeridianProviderDisconnected` is not evidence
-that every provider is connected; use the connection-health and provider-status surfaces as well.
+that every provider is connected.
+
+**Transport outages.** `MeridianFeedDown` covers those. It fires when a started provider's connection
+has been down for two minutes: `mdc_provider_connection_expected` 1 and `mdc_provider_connection_up` 0,
+one series per provider. A provider that is configured but never started, a failover standby and a
+disabled provider have `expected` 0. See [Feed down](./operator-runbook.md#feed-down). It is an alert, not
+an objective of its own, so the in-app check of this objective does not read it.
 
 ## Reconciliation Plane
 

@@ -69,7 +69,7 @@ const accountingTaskModeDefinitions: Record<AccountingTaskModeId, AccountingTask
     id: "close-cockpit",
     label: "Accounting today",
     title: "Accounting today",
-    description: "Work accounting cases in the current scope, prepare the next period, or open Close to review its governed blockers and approvals.",
+    description: "Work accounting cases in the current scope, prepare the next period, or open Period close to review its governed blockers and approvals.",
     routeLabel: "Accounting today",
     href: WORKSTATION_ROUTE_CATALOG.accounting
   },

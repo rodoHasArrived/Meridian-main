@@ -180,6 +180,41 @@ public sealed partial class LedgerEventAuditPostgresTests
         }
     }
 
+    [LedgerDatabaseFact]
+    public async Task LedgerHistory_CannotBeRewritten()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync(ct);
+        var (book, period) = await CreatePeriodAsync(database, ct);
+        await GovernedStore(database).AppendAsync(Write(book, period, "poster"), ct);
+        await SqlAsync(database, $$"""
+            insert into {schema}.ledger_event_audit_genesis values ('journal', gen_random_uuid(), 1);
+            insert into {schema}.period_close_events
+                (event_id, period_id, prior_status, new_status, closed_by, recorded_at, period_version)
+            values (gen_random_uuid(), '{{period.PeriodId}}', 'Open', 'SoftClosed', 'closer', now(), 1);
+            """, ct);
+
+        foreach (var (table, column) in new[]
+        {
+            ("ledger_event_audit_events", "actor"),
+            ("ledger_event_audit_genesis", "subject_kind"),
+            ("period_close_events", "closed_by")
+        })
+        {
+            foreach (var change in new[]
+            {
+                $"update {{schema}}.{table} set {column} = {column}",
+                $"delete from {{schema}}.{table}",
+                $"truncate {{schema}}.{table} cascade"
+            })
+            {
+                var rewrite = () => SqlAsync(database, change, ct);
+                await rewrite.Should().ThrowAsync<PostgresException>(change).WithMessage("*append-only*");
+            }
+        }
+    }
+
     private static PostgresLedgerJournalStore NewestLinkStore(LedgerPostgresTestDatabase database) => new(new LedgerJournalStoreOptions
     {
         ConnectionString = database.Options.ConnectionString,

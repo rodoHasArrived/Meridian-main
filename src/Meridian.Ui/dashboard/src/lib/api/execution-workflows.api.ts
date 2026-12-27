@@ -35,7 +35,7 @@ export interface ServerOrderPreview {
 }
 export interface JournalEvent {
   eventId: string; kind: string; recordedAt: string; detail?: string;
-  report?: { gatewayOrderId?: string; replacesOrderId?: string; filledQuantity: number; fillPrice?: number; commission?: number; fees?: number; timestamp: string };
+  report?: { gatewayOrderId?: string; replacesOrderId?: string; rejectReason?: string | null; filledQuantity: number; fillPrice?: number; commission?: number; fees?: number; timestamp: string };
   activityFill?: { fillId: string; quantity: number; price: number; commission?: number; filledAt: string };
 }
 export interface JournalOrder {
@@ -157,14 +157,35 @@ export async function previewExecutionOrder(request: OrderSubmitRequest, signal?
   }
   return result;
 }
+/** A smaller size of a blocked ticket that passes the checks, or why none is offered. Grants no authority. */
+export interface OrderSizeSuggestion {
+  status: "Found" | "NoneFound" | "NotOffered" | string;
+  requestedQuantity: string;
+  quantity?: string | null;
+  /** True only when every larger size up to the requested one was checked and refused. */
+  isLargest: boolean;
+  sizesChecked: number;
+  detail: string;
+}
+export async function findPassingOrderSize(request: OrderSubmitRequest, signal?: AbortSignal): Promise<OrderSizeSuggestion> {
+  const result = await apiPostJson<OrderSizeSuggestion>(UI_API_ROUTES.ExecutionOrderPreviewSize, orderRequestBody(request),
+    { signal, allowDevelopmentFallback: false });
+  if (typeof result?.detail !== "string" || typeof result.requestedQuantity !== "string"
+    || !isPositiveOrderDecimal(result.requestedQuantity) || !equalExactDecimals(result.requestedQuantity, request.quantity)
+    || (result.status === "Found" && !isPositiveOrderDecimal(result.quantity))) {
+    throw new Error("The size check did not answer for this order. Try again.");
+  }
+  return result;
+}
 export function getJournal(accountId: string, filters: { symbol?: string; strategy?: string; tag?: string; from?: string; to?: string; status?: string } = {}, options: ApiRequestOptions = {}) {
   const query = new URLSearchParams({ accountId });
   Object.entries(filters).forEach(([key, value]) => { if (value) query.set(key, value); });
   return apiGetJson<JournalOrder[]>(`/api/execution/journal/orders?${query}`, { ...options, allowDevelopmentFallback: false });
 }
-/** One order's retained life, intent to booking; an unestablished broker outcome is "OutcomeUnknown". */
-export function getOrderTimeline(accountId: string, orderId: string, options: ApiRequestOptions = {}) {
+/** One order's retained life, intent to booking; an unestablished broker outcome is "OutcomeUnknown". An ID can be used more than once: name the attempt to read that one. */
+export function getOrderTimeline(accountId: string, orderId: string, options: ApiRequestOptions = {}, attemptId?: string) {
   const query = new URLSearchParams({ accountId });
+  if (attemptId) query.set("attemptId", attemptId);
   return apiGetJson<OrderTimeline>(
     `${UI_API_ROUTES.ExecutionJournalOrderTimeline.replace("{orderId}", encodeURIComponent(orderId))}?${query}`,
     { ...options, allowDevelopmentFallback: false });

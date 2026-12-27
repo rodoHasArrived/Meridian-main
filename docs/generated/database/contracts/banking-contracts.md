@@ -39,6 +39,10 @@ classDiagram
         +IReadOnlyList~Guid~ ProcessedEntityIds
         +int TransactionsSeeded
     }
+    class Meridian_Contracts_Banking_CompanyPendingPayments["CompanyPendingPayments"] {
+        +bool HasUnattributed
+        +IReadOnlyList~PendingPaymentDto~ Payments
+    }
     class Meridian_Contracts_Banking_ExternalFacilityKind["ExternalFacilityKind"] {
     }
     class Meridian_Contracts_Banking_ExternalLiabilityCurrencyTotalDto["ExternalLiabilityCurrencyTotalDto"] {
@@ -101,6 +105,7 @@ classDiagram
         +string? ExternalRef
         +Guid? LedgerBookId
         +string? Notes
+        +string? RequestKey
     }
     class Meridian_Contracts_Banking_PaymentApprovalStatus["PaymentApprovalStatus"] {
     }
@@ -161,6 +166,7 @@ classDiagram
         +string Reason
         +string? RemediatedBy
     }
+    Meridian_Contracts_Banking_CompanyPendingPayments --> Meridian_Contracts_Banking_PendingPaymentDto
     Meridian_Contracts_Banking_ExternalLiabilityFacilityDto --> Meridian_Contracts_Banking_ExternalLiabilityObservationDto
     Meridian_Contracts_Banking_ExternalLiabilityListDto --> Meridian_Contracts_Banking_ExternalLiabilityFacilityDto
     Meridian_Contracts_Banking_ExternalLiabilityObservationDto --> Meridian_Contracts_Banking_ExternalFacilityKind

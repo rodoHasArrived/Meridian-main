@@ -46,7 +46,8 @@ internal static class LegacyAttributionPeriodComparison
             return new PeriodComparisonDto(
                 PeriodComparisonStatus.Unavailable,
                 $"The run starts on {firstDay.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}, after the prior month ends, so there is no prior period to compare.",
-                subject, null, current, baseline, [], notes, generatedAt);
+                subject, null, current, baseline, [], notes, generatedAt)
+            { Basis = "Run results from retained daily snapshots" };
         }
 
         // Cumulative P&L per symbol at the close of each boundary day.
@@ -94,7 +95,8 @@ internal static class LegacyAttributionPeriodComparison
 
         notes.Add("Commissions, margin interest, short rebates and cash interest come from the run's fills and daily cash flows in each month.");
         notes.Add("Net P&L is the change in run equity over the month; Other is what the lines above do not explain, such as dividends and corporate-action cash.");
-        return new PeriodComparisonDto(PeriodComparisonStatus.Ready, null, subject, null, current, baseline, lines, notes, generatedAt);
+        return new PeriodComparisonDto(PeriodComparisonStatus.Ready, null, subject, null, current, baseline, lines, notes, generatedAt)
+        { Basis = "Run results from retained daily snapshots" };
     }
 
     private static void AddIfNonZero(List<PeriodComparisonLineDto> lines, string key, string label, decimal current, decimal prior)

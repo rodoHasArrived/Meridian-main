@@ -198,6 +198,21 @@ public sealed class HistoricalDataQueryServiceTests : IDisposable
         gz.Write(bytes, 0, bytes.Length);
     }
 
+    [Fact]
+    public async Task Queries_ReadAFileThatItsWriterStillHasOpen()
+    {
+        // Only Windows enforces this. There, a reader that does not allow writers is refused.
+        var directory = Path.Combine(_root, "AAPL");
+        Directory.CreateDirectory(directory);
+        await using var writer = new FileStream(
+            Path.Combine(directory, "2026-01-02.jsonl"), FileMode.Append, FileAccess.Write, FileShare.Read);
+        writer.Write("{\"timestamp\":\"2026-01-02T00:00:00Z\",\"symbol\":\"AAPL\",\"type\":\"Trade\",\"payload\":{\"price\":100,\"size\":2}}\n"u8);
+        await writer.FlushAsync();
+
+        (await _service.QueryAsync(new HistoricalDataQuery("AAPL"))).TotalRecords.Should().Be(1);
+        (await _service.GetBarsAsync(new HistoricalBarsQuery("AAPL", 5))).TotalBars.Should().Be(1);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -4,7 +4,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 public static partial class WorkstationEndpoints
 {
-    private static string WorkstationSubroute(string route)
+    internal static string WorkstationSubroute(string route)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(route);
         return route.StartsWith(WorkstationApiRoutePrefix, StringComparison.Ordinal)

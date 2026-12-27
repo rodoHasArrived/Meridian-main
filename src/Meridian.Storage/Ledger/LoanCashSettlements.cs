@@ -39,7 +39,7 @@ public static class LoanCashSettlements
         ArgumentNullException.ThrowIfNull(entry);
         return entry.Metadata.ActivityType is { } activity && CashEvents.Contains(activity) &&
             entry.Metadata.Tags?.TryGetValue("loanId", out var loanId) == true
-            ? entry.Lines.Select(line => line.Account).FirstOrDefault(account => IsCash(account) && account.FinancialAccountId == loanId)
+            ? entry.Lines.Select(line => line.Account).FirstOrDefault(account => LedgerCashAccounts.IsCash(account) && account.FinancialAccountId == loanId)
             : null;
     }
 
@@ -100,7 +100,7 @@ public static class LoanCashSettlements
 
         return FindHandEntries(journals).Where(entry => FindLoanJournalId(entry.Root.Entry) is null &&
                 entry.Dates.Any(date => Math.Abs(date.DayNumber - bookedOn.DayNumber) <= PossibleMoveDays) &&
-                entry.Net.Any(bank => IsCash(bank.Key) && !loans.Contains(bank.Key.FinancialAccountId) && bank.Value == signed &&
+                entry.Net.Any(bank => LedgerCashAccounts.IsCash(bank.Key) && !loans.Contains(bank.Key.FinancialAccountId) && bank.Value == signed &&
                     entry.Net.Any(loan => loan.Key != bank.Key && IsLoan(loan.Key) && Math.Sign(loan.Value) == -Math.Sign(signed))))
             .Select(entry => entry.Root).FirstOrDefault();
     }
@@ -115,9 +115,9 @@ public static class LoanCashSettlements
         ArgumentNullException.ThrowIfNull(posted);
         ArgumentNullException.ThrowIfNull(cash);
         return FindHandEntries(posted).Where(entry => entry.Dates.Any(date => date >= cash.RecordedOn) &&
-                entry.Net.Any(loan => loan.Key.Name == cash.Account.Name && IsCash(loan.Key) && string.IsNullOrWhiteSpace(loan.Key.FinancialAccountId) &&
+                entry.Net.Any(loan => loan.Key.Name == cash.Account.Name && LedgerCashAccounts.IsCash(loan.Key) && string.IsNullOrWhiteSpace(loan.Key.FinancialAccountId) &&
                     Math.Sign(loan.Value) == -Math.Sign(cash.OpenAmount) &&
-                    entry.Net.Any(bank => bank.Key != loan.Key && IsCash(bank.Key) && Math.Sign(bank.Value) == Math.Sign(cash.OpenAmount))))
+                    entry.Net.Any(bank => bank.Key != loan.Key && LedgerCashAccounts.IsCash(bank.Key) && Math.Sign(bank.Value) == Math.Sign(cash.OpenAmount))))
             .Select(entry => entry.Root).FirstOrDefault();
     }
 
@@ -133,13 +133,6 @@ public static class LoanCashSettlements
                 (FindLoanJournalId(family.Root.Entry) is not null || family.Root.Entry.Metadata.Tags?.ContainsKey(StatementLineTag) != true))
             .Select(family => (family.Root, family.Members.Select(EffectiveDate).ToArray(), family.Members.SelectMany(record => record.Entry.Lines).GroupBy(line => line.Account)
                 .ToDictionary(lines => lines.Key, lines => lines.Sum(line => line.Debit - line.Credit))));
-    }
-
-    /// <summary>Whether this is a cash account, as the ledger names them.</summary>
-    public static bool IsCash(LedgerAccount account)
-    {
-        ArgumentNullException.ThrowIfNull(account);
-        return account.AccountType == LedgerAccountType.Asset && account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Loan cash still to be moved, oldest first.</summary>

@@ -1,3 +1,4 @@
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
@@ -30,6 +31,7 @@ import type {
 import { CONFLICT_TITLE, RESEARCH_BACKTEST_NOTICE } from "./strategy-builder-screen.copy";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
 
+vi.mock("@/lib/request-confirmation", () => ({ requestConfirmation: vi.fn() }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/strategy-builder.api")>("@/lib/api/strategy-builder.api");
   return {
@@ -261,7 +263,7 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
   vi.mocked(getStrategyBuilderSavedScans).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validate(definition));
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(requestConfirmation).mockResolvedValue(true);
   vi.mocked(getResearchWorkingSets).mockResolvedValue({ complete: true, problems: [], workingSets: [] });
 });
 
@@ -641,17 +643,17 @@ describe("StrategyBuilderScreen", () => {
       validation: runnable
     }));
     renderScreen();
-    expect(await screen.findByTestId("strategy-builder-expression-semantics")).toHaveTextContent("aligned-v2");
-    expect(screen.queryByRole("button", { name: "Upgrade to aligned-v2" })).not.toBeInTheDocument();
+    expect(await screen.findByTestId("strategy-builder-expression-semantics")).toHaveTextContent("Designer rules (v2)");
+    expect(screen.queryByRole("button", { name: "Upgrade to Designer rules (v2)" })).not.toBeInTheDocument();
 
     await user.click(await screen.findByRole("button", { name: "Open Pair rotation" }));
     expect(await screen.findByText('Opened "Pair rotation".')).toBeInTheDocument();
-    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("builder-v1");
+    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("Original rules (v1)");
     expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Upgrade to aligned-v2" }));
-    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("aligned-v2");
-    expect(screen.queryByRole("button", { name: "Upgrade to aligned-v2" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Upgrade to Designer rules (v2)" }));
+    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("Designer rules (v2)");
+    expect(screen.queryByRole("button", { name: "Upgrade to Designer rules (v2)" })).not.toBeInTheDocument();
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
     await waitFor(() => expect(validateStrategyBuilderDefinition).toHaveBeenLastCalledWith(
       expect.objectContaining({ expressionSemantics: "aligned-v2" }), expect.anything()));
@@ -705,7 +707,7 @@ describe("StrategyBuilderScreen", () => {
     vi.mocked(deleteStrategyBuilderDefinition).mockResolvedValue(undefined);
     renderScreen();
 
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    vi.mocked(requestConfirmation).mockResolvedValueOnce(false);
     await user.click(await screen.findByRole("button", { name: "Delete Pair rotation" }));
     expect(deleteStrategyBuilderDefinition).not.toHaveBeenCalled();
 
@@ -719,16 +721,16 @@ describe("StrategyBuilderScreen", () => {
     const user = userEvent.setup();
     renderScreen();
     await loadExample(user);
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(requestConfirmation).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText("Description"), " Mine.");
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    vi.mocked(requestConfirmation).mockResolvedValueOnce(false);
     await user.click(screen.getByRole("button", { name: "Load example: Pair rotation" }));
-    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(requestConfirmation).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Description")).toHaveValue(`${exampleDefinition.description} Mine.`);
 
     await user.click(screen.getByRole("button", { name: "New blank definition" }));
-    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(requestConfirmation).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText("Description")).toHaveValue("");
   });
 

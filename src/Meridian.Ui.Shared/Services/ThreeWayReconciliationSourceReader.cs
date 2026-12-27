@@ -228,14 +228,14 @@ public sealed class ThreeWayReconciliationSourceReader(
             .Select(blocker => blocker.Reason)).ToList();
         if (selected.Length == 0)
             failures.Add("No posted opening state or account activity establishes this account's ledger coverage.");
-        var cashLines = selected.Where(row => IsCash(row.Line.Account)).ToArray();
+        var cashLines = selected.Where(row => LedgerCashAccounts.IsCash(row.Line.Account)).ToArray();
         if (cashLines.Length == 0)
             failures.Add("No authoritative opening cash account is present.");
         foreach (var row in selected)
             if (row.Line.Currency is not { TransactionCurrency: "USD", FunctionalCurrency: "USD", FxRateToFunctional: 1m }
                 && !(usesBrokerLots && row.Line.Currency is null && IsBrokerFillJournal(row.Journal.Entry)))
                 failures.Add("An account journal line lacks explicit supported currency evidence.");
-        var inventoryRows = selected.Where(row => !IsCash(row.Line.Account)).Select(row =>
+        var inventoryRows = selected.Where(row => !LedgerCashAccounts.IsCash(row.Line.Account)).Select(row =>
             (row.Journal, row.Line, Role: LedgerInventoryAccountRoleClassifier.Classify(row.Line,
                 row.Journal.Entry.Metadata, snapshot.OpenPositions.HistoricalLotAccounts))).ToArray();
         if (inventoryRows.Any(row => row.Role == LedgerInventoryAccountRole.UnknownInstrumentAsset))
@@ -303,7 +303,7 @@ public sealed class ThreeWayReconciliationSourceReader(
                 .Select(ExternalIdentity).Where(identity => identity is not null).Select(identity => identity!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             TransactionIdentityCoverageComplete = selected.Select(row => row.Journal.Entry).DistinctBy(entry => entry.JournalEntryId)
                 .Where(entry => entry.Metadata.ActivityType is not ("execution.trade-commission" or "trade-commission")
-                    && entry.Lines.Any(line => IsCash(line.Account) && line.Credit > 0m)
+                    && entry.Lines.Any(line => LedgerCashAccounts.IsCash(line.Account) && line.Credit > 0m)
                     && entry.Lines.Any(line => line.Account.AccountType == LedgerAccountType.Expense && line.Debit > 0m))
                 .All(entry => ExternalIdentity(entry) is not null)
         };
@@ -366,9 +366,6 @@ public sealed class ThreeWayReconciliationSourceReader(
 
     private static bool IsEquity(string? assetClass)
         => SecurityAssetClassCatalog.TryResolveLabel(assetClass, out var descriptor) && descriptor.SupportsEquityClassification;
-
-    private static bool IsCash(LedgerAccount account)
-        => account.AccountType == LedgerAccountType.Asset && account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase);
 
     private static ThreeWaySourceSnapshotDto Unavailable(string name, DateTimeOffset cutoff, string reason)
         => new(name, cutoff, "unavailable", null, [], "Unknown", [reason]);

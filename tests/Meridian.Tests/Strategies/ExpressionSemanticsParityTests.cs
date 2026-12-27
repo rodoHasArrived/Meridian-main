@@ -57,14 +57,27 @@ public sealed class ExpressionSemanticsParityTests
             ["VOLATILITY_20D"] = 0.25m,
             ["ZERO"] = 0m,
             ["TINY"] = 0.00000001m,
+            ["RATIO_BASE"] = 20m,
             ["NEAR"] = 20.00000001m,
             ["BIG"] = decimal.MaxValue,
         };
 
     private static readonly string[] FieldNames =
-        ["PRICE", "MOMENTUM_63D", "VOLATILITY_20D", "ZERO", "TINY", "NEAR", "BIG", "MISSING", "NAN"];
+        ["PRICE", "MOMENTUM_63D", "VOLATILITY_20D", "ZERO", "TINY", "RATIO_BASE", "NEAR", "BIG", "MISSING", "NAN"];
 
     private static readonly IReadOnlySet<string> DesignerFields = new HashSet<string>(FieldNames, StringComparer.OrdinalIgnoreCase);
+
+    // The numeric parity cases compare like units. The Designer also checks dimensions,
+    // whereas the parity harness supplies the Builder with untyped numeric series.
+    [Theory]
+    [InlineData("NEAR - PRICE > 0.00000001")]
+    [InlineData("NEAR - PRICE == TINY")]
+    [InlineData("PRICE - 20 == ZERO")]
+    public void Designer_RejectsCombiningPricesWithRatioFields(string source)
+    {
+        var error = Assert.Throws<DesignerExpressionException>(() => DesignerExpression.Parse(source, DesignerFields));
+        error.Message.Should().Contain("Incompatible financial units");
+    }
 
     public enum Role
     {
@@ -153,7 +166,7 @@ public sealed class ExpressionSemanticsParityTests
         Agree("arith-negated-group", "-(PRICE - 25)", Outcome.Of(5)),
         Agree("arith-nested-parentheses", "((((PRICE))))", Outcome.Of(20)),
         Agree("arith-before-comparison", "PRICE + 1 > PRICE * 1", Outcome.True),
-        Agree("arith-difference-equals-field", "PRICE - 20 == ZERO", Outcome.True),
+        Agree("arith-difference-equals-field", "RATIO_BASE - 20 == ZERO", Outcome.True),
 
         // Boolean precedence
         Agree("bool-and-before-or", "PRICE > 10 && MOMENTUM_63D < 0 || ZERO > 1", Outcome.True),
@@ -214,8 +227,8 @@ public sealed class ExpressionSemanticsParityTests
         Agree("edge-tiny-positive", "TINY > 0", Outcome.True),
         Agree("edge-tiny-literal-positive", "0.00000001 > 0", Outcome.True),
         Agree("edge-tiny-scaled", "TINY * 100000000 == 1", Outcome.True),
-        Differ("edge-near-threshold", "NEAR - PRICE > 0.00000001"),
-        Differ("edge-near-difference-equality", "NEAR - PRICE == TINY"),
+        Differ("edge-near-threshold", "NEAR - RATIO_BASE > 0.00000001"),
+        Differ("edge-near-difference-equality", "NEAR - RATIO_BASE == TINY"),
         Agree("edge-below-near", "PRICE - 20.00000001 < 0", Outcome.True),
         Differ("edge-overflow-product", "BIG * 2"),
         Differ("edge-overflow-sum-compare", "BIG + BIG > 0"),

@@ -55,7 +55,14 @@ public sealed record InitiatePaymentRequest(
     /// Provider account id of the linked external bank account the payment uses (for Plaid, the
     /// item's <c>account_id</c>). Never an account or routing number.
     /// </summary>
-    string? ExternalBankAccountId = null)
+    string? ExternalBankAccountId = null,
+    /// <summary>
+    /// Caller-chosen key for this one request, unique within the entity. Repeating the request with
+    /// the same key returns the payment it created, whatever has been decided since; the same key
+    /// with other details is refused. Without a key every request creates a payment.
+    /// Use a random value such as a UUID: every caller for the entity shares the same keys.
+    /// </summary>
+    string? RequestKey = null)
 {
     /// <summary>Authenticated tenant the server bound the intent to; never read from the request body.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -96,8 +103,10 @@ public sealed record PendingPaymentDto(
     /// <summary>When the legacy currency repair was retained.</summary>
     DateTimeOffset? CurrencyRemediatedAt = null,
     /// <summary>
-    /// Tenant, company and ledger book the intent is released from. All three are set together or
-    /// not at all; an unbound legacy intent cannot be checked against shadow-mode book status.
+    /// Tenant and company that own the intent, and the ledger book it is released from. Tenant and
+    /// company are set together or not at all; the book is set only with both. An intent without a
+    /// book cannot be checked against shadow-mode book status, and one without a company is of
+    /// unknown ownership.
     /// </summary>
     string? TenantId = null,
     string? CompanyId = null,
@@ -119,7 +128,15 @@ public sealed record PendingPaymentDto(
     /// </summary>
     PaymentDirection? Direction = null,
     /// <summary>Provider account id of the external bank account the approval covers.</summary>
-    string? ExternalBankAccountId = null);
+    string? ExternalBankAccountId = null,
+    /// <summary>The caller's key for the request that created this payment, when it sent one.</summary>
+    string? RequestKey = null);
+
+/// <summary>
+/// One company's pending payments, all of them, oldest first. <paramref name="HasUnattributed"/> says
+/// only that some pending payment records no company; whose it is, how many and how much stay unstated.
+/// </summary>
+public sealed record CompanyPendingPayments(IReadOnlyList<PendingPaymentDto> Payments, bool HasUnattributed);
 
 /// <summary>Whether the calling operator may approve a pending payment, and why not.</summary>
 public sealed record PaymentApproverSeparationDto(bool CanApprove, string? Reason, string Approver);

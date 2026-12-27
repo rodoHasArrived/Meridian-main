@@ -25,6 +25,32 @@ public sealed class HistoricalBarsReaderEquivalenceTests : IDisposable
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     [Fact]
+    public async Task RestartedChart_PreservesSourcesAndRejectsCorruptionAndSameStampCorrections()
+    {
+        var directory = Path.Combine(_root, "projections");
+        var path = Store("Trade/2024-06-03.jsonl", Trade("2024-06-03T14:36:00Z", 10m),
+            Trade("2024-06-03T14:30:00Z", 12m).Replace("\"X\"", "\"Y\"", StringComparison.Ordinal));
+        var query = new HistoricalBarsQuery("AAPL", 60);
+        HistoricalDataQueryService Open() => new(_root, null, projectionDirectory: directory);
+        var expected = (await Open().GetBarsAsync(query)).Bars;
+        expected.Should().ContainSingle();
+        var projection = Directory.GetFiles(directory, "*.minutes").Single();
+        var stamp = DateTime.UtcNow.AddDays(-1);
+        File.SetLastWriteTimeUtc(projection, stamp);
+        stamp = File.GetLastWriteTimeUtc(projection);
+        var service = Open();
+        (await service.GetBarsAsync(query)).Bars.Should().BeEquivalentTo(expected);
+        File.GetLastWriteTimeUtc(projection).Should().Be(stamp, "a verified projection is reused");
+        File.WriteAllText(projection, "damaged");
+        (await Open().GetBarsAsync(query)).Bars.Should().BeEquivalentTo(expected);
+        var modified = File.GetLastWriteTimeUtc(path);
+        File.WriteAllText(path, File.ReadAllText(path).Replace("12", "14", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(path, modified);
+        (await service.GetBarsAsync(query)).Bars.Single().Close.Should().Be(14m);
+        (await Open().GetBarsAsync(query)).Bars.Single().Close.Should().Be(14m);
+    }
+
+    [Fact]
     public async Task Bars_MatchTheLineReader_OverRandomizedFiles()
     {
         for (var seed = 0; seed < 150; seed++)

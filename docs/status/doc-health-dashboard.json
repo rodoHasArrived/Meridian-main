@@ -4,7 +4,7 @@
   "components": {
     "orphans": {
       "weight_points": 30,
-      "orphaned_percent": 26
+      "orphaned_percent": 25
     },
     "headings": {
       "weight_points": 25,

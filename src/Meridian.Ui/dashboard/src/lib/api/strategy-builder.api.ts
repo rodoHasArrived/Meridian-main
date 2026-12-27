@@ -1,6 +1,7 @@
 // Strategy Builder endpoints: vocabulary, validation, saved definitions and research backtests
 // for strategies described as data. Re-exported through @/lib/api.
 import type {
+  StrategyBuilderBarVersions,
   StrategyBuilderBacktestRequest,
   StrategyBuilderBacktestResponse,
   StrategyBuilderCatalog,
@@ -36,8 +37,11 @@ import type {
   StrategyBuilderPeriodResponse,
   StrategyBuilderPlaceboRequest,
   StrategyBuilderPlaceboResponse,
+  StrategyBuilderDecisiveDaysRequest,
+  StrategyBuilderDecisiveDaysResponse,
   StrategyBuilderProviderSensitivityRequest,
   StrategyBuilderProviderSensitivityResponse,
+  StrategyBuilderPublication,
   StrategyBuilderRecordEvidenceRequest,
   StrategyBuilderResearchFile,
   StrategyBuilderTrialSummary,
@@ -73,6 +77,7 @@ import {
   strategyBuilderPopulationEndpoint,
   strategyBuilderEvidenceEndpoint,
   strategyBuilderResearchEndpoint,
+  strategyBuilderBarVersionsEndpoint,
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint,
@@ -214,6 +219,14 @@ export function runStrategyBuilderProviderSensitivity(
   return postRun<StrategyBuilderProviderSensitivityResponse>(UI_API_ROUTES.WorkstationStrategyBuilderProviderSensitivity, request, options);
 }
 
+/** Reruns one source's backtest once per disputed day, reading that day from another source. */
+export function runStrategyBuilderDecisiveDays(
+  request: StrategyBuilderDecisiveDaysRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderDecisiveDaysResponse> {
+  return postRun<StrategyBuilderDecisiveDaysResponse>(STRATEGY_BUILDER_API_ENDPOINTS.decisiveDays, request, options);
+}
+
 export function runStrategyBuilderCostSensitivity(
   request: StrategyBuilderCostSensitivityRequest,
   options: ApiRequestOptions = {}
@@ -261,6 +274,13 @@ export async function runStrategyBuilderPairStatistics(
 /** Symbols with stored daily bars between two days (yyyy-MM-dd), in order. */
 export function getStrategyBuilderScanSymbols(from: string, to: string, options: ApiRequestOptions = {}) {
   return getJson<string[]>(strategyBuilderScanSymbolsEndpoint(from, to), options);
+}
+
+/** Sessions a source reported again with different values, and the version a run would read. */
+export function getStrategyBuilderBarVersions(
+  symbols: readonly string[], from: string, to: string, receivedThrough?: string, options: ApiRequestOptions = {}
+) {
+  return getJson<StrategyBuilderBarVersions>(strategyBuilderBarVersionsEndpoint(symbols, from, to, receivedThrough), options);
 }
 
 export function getStrategyBuilderSavedScans(options: ApiRequestOptions = {}) {
@@ -377,6 +397,24 @@ export function reproduceStrategyBuilderEvidence(
 ): Promise<StrategyBuilderEvidenceResult> {
   return evidenceWrite(() => postJson<StrategyBuilderEvidenceResult>(
     strategyBuilderEvidenceEndpoint(definitionId, evidenceId, "reproduce"), undefined, options));
+}
+
+/** Whether a recorded backtest is in strategy history or can be added, with the facts to weigh first. */
+export function getStrategyBuilderPublication(definitionId: string, evidenceId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderPublication>(strategyBuilderEvidenceEndpoint(definitionId, evidenceId, "strategy-run"), options);
+}
+
+/** Runs a recorded backtest again and, when it matches, adds it to strategy history. A refusal (404 or 409) is returned, not thrown. */
+export async function publishStrategyBuilderEvidence(
+  definitionId: string, evidenceId: string, options: ApiRequestOptions = {}
+): Promise<StrategyBuilderPublication> {
+  try {
+    return await postJson<StrategyBuilderPublication>(strategyBuilderEvidenceEndpoint(definitionId, evidenceId, "strategy-run"), undefined, options);
+  } catch (error) {
+    const body = isApiError(error) && (error.status === 404 || error.status === 409) ? parseObject(error.responseBody) : null;
+    if (body && (body.status === "Blocked" || body.status === "NotFound")) return body as unknown as StrategyBuilderPublication;
+    throw error;
+  }
 }
 
 async function evidenceWrite(send: () => Promise<StrategyBuilderEvidenceResult>): Promise<StrategyBuilderEvidenceResult> {

@@ -3,6 +3,7 @@
 // provider's history was read. Like the other studies it records nothing.
 import { SourceImpact, DatasetScope, SourceScope } from "@/screens/strategy-builder-source-impact";
 import { SourceEquityOverlay } from "@/screens/strategy-builder-source-overlay";
+import { DisputedDays, type DisputedDaysStudy } from "@/screens/strategy-builder-decisive-days";
 import { useId, useMemo, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Select } from "@/components/ui/select";
@@ -11,7 +12,7 @@ import { TextArea } from "@/components/ui/text-area";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { LocalDateText } from "@/components/ui/local-date-text";
-import { formatCount, formatNumber } from "@/lib/format";
+import { formatCount } from "@/lib/format";
 import type {
   StrategyBuilderProviderComparison,
   StrategyBuilderProviderEntryDifference,
@@ -29,13 +30,9 @@ import {
   describeRunStatus,
   MAX_PRICE_TOLERANCE_BASIS_POINTS,
   priceFindings,
+  signedExact,
   sourceStudyHeadline
 } from "@/screens/strategy-builder-source-study.view-model";
-
-const signed = (value: number | null | undefined) => formatNumber(value, {
-  signed: true, minimumFractionDigits: 2, maximumFractionDigits: 6,
-  notation: value && Math.abs(value) < 0.000001 ? "scientific" : "standard"
-});
 
 function SourceSelection({ studies }: { studies: StrategyBuilderStudiesState }) {
   const id = useId();
@@ -98,13 +95,18 @@ export function SourceComparisonStudy({ studies }: { studies: StrategyBuilderStu
       </StudyForm>
       <RequestError title="The source comparison could not be run" error={studies.providerSensitivity.error} />
       {studies.providerSensitivity.result
-        ? <SourceComparisonResults result={studies.providerSensitivity.result} stale={studies.providerSensitivity.stale} />
+        ? <SourceComparisonResults result={studies.providerSensitivity.result} stale={studies.providerSensitivity.stale} studies={studies} />
         : null}
     </div>
   );
 }
 
-export function SourceComparisonResults({ result, stale }: { result: StrategyBuilderProviderSensitivityResponse; stale: boolean }) {
+export function SourceComparisonResults({ result, stale, studies }: {
+  result: StrategyBuilderProviderSensitivityResponse;
+  stale: boolean;
+  /** Lets each pair test its disputed days; left out where the result is only being read. */
+  studies?: DisputedDaysStudy;
+}) {
   const runs = result.runs ?? null;
   const comparisons = result.comparisons ?? [];
   const completed = Array.isArray(runs);
@@ -114,9 +116,9 @@ export function SourceComparisonResults({ result, stale }: { result: StrategyBui
     { id: "source", label: "Source", rowHeader: true, sortValue: (row) => row.source, render: (row) => row.source },
     { id: "status", label: "Run", render: (row) => <span className="whitespace-normal">{describeRunStatus(row)}</span> },
     { id: "bars", label: "Bars held", render: (row) => row.coverage.length > 0 ? row.coverage.map((item) => `${item.symbol} ${formatCount(item.bars)}`).join(", ") : "None" },
-    { id: "netPnl", label: "Net P&L", numeric: true, sortValue: (row) => row.summary?.netPnl, render: (row) => row.summary ? signed(row.summary.netPnl) : NOT_AVAILABLE },
+    { id: "netPnl", label: "Net P&L", numeric: true, sortValue: (row) => row.summary?.netPnl, render: (row) => row.summary ? signedExact(row.summary.netPnl) : NOT_AVAILABLE },
     { id: "return", label: "Total return", numeric: true, sortValue: (row) => row.summary?.totalReturn, render: (row) => row.summary ? formatShare(row.summary.totalReturn) : NOT_AVAILABLE },
-    { id: "contribution", label: "Rule contribution", numeric: true, sortValue: (row) => row.ruleContribution, render: (row) => row.ruleContribution == null ? NOT_AVAILABLE : signed(row.ruleContribution) },
+    { id: "contribution", label: "Rule contribution", numeric: true, sortValue: (row) => row.ruleContribution, render: (row) => row.ruleContribution == null ? NOT_AVAILABLE : signedExact(row.ruleContribution) },
     { id: "entries", label: "Trades entered", numeric: true, sortValue: (row) => row.entries, render: (row) => row.entries == null ? NOT_AVAILABLE : formatCount(row.entries) }
   ], []);
 
@@ -142,14 +144,20 @@ export function SourceComparisonResults({ result, stale }: { result: StrategyBui
             emptyText="The stored bars carry no record of their source." />
           <SourceEquityOverlay result={result} />
           <DatasetScope identity={result.datasetIdentity} />
-          {comparisons.length > 0 && <PairInvestigation comparisons={comparisons} tolerance={result.priceToleranceBasisPoints} />}
+          {comparisons.length > 0 && <PairInvestigation comparisons={comparisons} tolerance={result.priceToleranceBasisPoints} stale={stale} studies={studies} />}
         </>
       ) : null}
     </div>
   );
 }
 
-function PairInvestigation({ comparisons, tolerance }: { comparisons: StrategyBuilderProviderComparison[]; tolerance: number }) {
+interface PairContext {
+  tolerance: number;
+  stale: boolean;
+  studies?: DisputedDaysStudy;
+}
+
+function PairInvestigation({ comparisons, ...context }: PairContext & { comparisons: StrategyBuilderProviderComparison[] }) {
   const [filter, setFilter] = useState("all");
   const matches = comparisons.filter(pair => {
     if (filter === "disputed") return priceFindings(pair).disputed;
@@ -172,11 +180,11 @@ function PairInvestigation({ comparisons, tolerance }: { comparisons: StrategyBu
       Showing {matches.length} of {comparisons.length} pairs. Filters affect detail only.
       A dispute requires a gap above tolerance relative to the absolute midpoint of both closes. The engine reports zero gap for a zero midpoint.
     </p>
-    {matches.map(pair => <ComparisonSection key={JSON.stringify([pair.first, pair.second])} comparison={pair} tolerance={tolerance} />)}
+    {matches.map(pair => <ComparisonSection key={JSON.stringify([pair.first, pair.second])} comparison={pair} {...context} />)}
   </div>;
 }
 
-function ComparisonSection({ comparison, tolerance }: { comparison: StrategyBuilderProviderComparison; tolerance: number }) {
+function ComparisonSection({ comparison, tolerance, stale, studies }: PairContext & { comparison: StrategyBuilderProviderComparison }) {
   const { first, second } = comparison;
   const summary = agreementSummary(comparison);
   const priceColumns = useMemo<DenseDataTableColumn<StrategyBuilderProviderPriceDifference>[]>(() => [
@@ -198,7 +206,7 @@ function ComparisonSection({ comparison, tolerance }: { comparison: StrategyBuil
     { id: "rule", label: "Rule", sortValue: (row) => row.rule, render: (row) => row.rule },
     { id: "takenBy", label: "Entered only on", sortValue: (row) => row.takenBy, render: (row) => row.takenBy },
     { id: "cause", label: "The sources that day", render: (row) => <span className="whitespace-normal">{CAUSE_LABELS[row.cause]}</span> },
-    { id: "pnl", label: "Trade result", numeric: true, sortValue: (row) => row.relativePnl, render: (row) => row.relativePnl == null ? NOT_AVAILABLE : signed(row.relativePnl) }
+    { id: "pnl", label: "Trade result", numeric: true, sortValue: (row) => row.relativePnl, render: (row) => row.relativePnl == null ? NOT_AVAILABLE : signedExact(row.relativePnl) }
   ], []);
   const listed = comparison.entryDifferences.length;
   const oneSided = comparison.onlyInFirst + comparison.onlyInSecond;
@@ -215,6 +223,9 @@ function ComparisonSection({ comparison, tolerance }: { comparison: StrategyBuil
       <SourceImpact pair={comparison} />
       <DenseDataTable ariaLabel={`Closes compared, ${first} against ${second}, at a tolerance of ${tolerance} bp`}
         columns={priceColumns} rows={comparison.prices} getRowId={(row) => row.alias} emptyText="No instrument to compare." />
+      {studies && priceFindings(comparison).disputed
+        ? <DisputedDays first={first} second={second} comparisonStale={stale} study={studies} />
+        : null}
       {oneSided > 0 ? (
         <>
           <DenseDataTable ariaLabel={`Trades only one of ${first} and ${second} entered`} columns={entryColumns} rows={comparison.entryDifferences}
