@@ -30,9 +30,7 @@ public sealed partial class OrderJournalDurabilityTests
     {
         var controls = CreateControls();
         IReadOnlyList<ExecutionJournalEntry>? atSweep = null;
-        var sweep = Substitute.For<ICircuitBreakerTripHandler>();
-        sweep.OnCircuitBreakerTrippedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(async _ => atSweep = await ReplayAsync());
+        var sweep = new HookTripHandler(async () => atSweep = await ReplayAsync());
         await ReplaceOmsAsync(() => CreateOms(new CompositeRiskValidator([new BreachedRule(RiskRuleSeverity.Critical)],
             NullLogger<CompositeRiskValidator>.Instance, controls, tripHandler: sweep), controls: controls));
         var flushes = WatchJournalFlushes(() => Holds(ControlsPath, "breached"));
@@ -412,6 +410,12 @@ public sealed partial class OrderJournalDurabilityTests
         var flushes = new List<bool>();
         Wal(_journal).FlushFault = () => flushes.Add(otherStoreHoldsTheOrder());
         return flushes;
+    }
+
+    // Not a substitute: that would intercept every overload, and the risk engine may call any of them.
+    private sealed class HookTripHandler(Func<Task> onTrip) : ICircuitBreakerTripHandler
+    {
+        public Task OnCircuitBreakerTrippedAsync(string reason, string trippedBy, CancellationToken ct) => onTrip();
     }
 
     private static bool Holds(string path, string text)
