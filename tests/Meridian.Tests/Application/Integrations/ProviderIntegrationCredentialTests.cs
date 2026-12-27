@@ -10,6 +10,7 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
 {
     private const string Secret = "synthetic-secret-value";
     private const string Owner = "tenant-a";
+    private const string EmptyPositions = """{"positions":[]}""";
     private readonly string _root = Directory.CreateTempSubdirectory("mdc_integration_credential_").FullName;
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
@@ -42,6 +43,24 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
         request.Headers.Values.Should().NotContain(value => value.Contains(Secret));
         issues.Should().Contain(issue => issue.Code == "http.status.failed"
             && issue.SuggestedFix!.StartsWith("No credential was sent.") && issue.SuggestedFix.Contains(reason));
+    }
+
+    [Theory]
+    [InlineData(401, "")]
+    [InlineData(403, "<html><body>Forbidden</body></html>")]
+    public async Task ARefusalWithoutAJsonBody_StillSaysWhyNoCredentialWasSent(int statusCode, string body)
+    {
+        var (_, issues) = await RunAsync(ProviderIntegrationAuthTypeDto.BearerToken, null, statusCode, body: body);
+
+        issues.Should().Contain(issue => issue.Code == "http.status.failed" && issue.SuggestedFix!.StartsWith("No credential was sent."));
+    }
+
+    [Fact]
+    public async Task ASuccessfulResponseThatIsNotJson_IsStillAnError()
+    {
+        var run = () => RunAsync(ProviderIntegrationAuthTypeDto.BearerToken, "https://api.example.com", 200, body: "<html></html>");
+
+        await run.Should().ThrowAsync<JsonException>();
     }
 
     [Theory]
@@ -104,7 +123,7 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
     }
 
     private async Task<(ProviderIntegrationHttpRequest Request, IReadOnlyList<ValidationIssueDto> Issues)> RunAsync(
-        ProviderIntegrationAuthTypeDto type, string? origin, int statusCode, string? caller = Owner)
+        ProviderIntegrationAuthTypeDto type, string? origin, int statusCode, string? caller = Owner, string body = EmptyPositions)
     {
         var template = new ProviderIntegrationTemplateCatalog().GetManifest("template-custodian-positions-v1")!;
         var endpoint = template.Endpoints.First(candidate => candidate.Capability == ProviderCapabilityKindDto.Positions) with { Path = "/positions" };
@@ -119,7 +138,7 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
         var at = new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
         await scoped.SaveConnectionAsync(new("connection", manifest.ProviderId, manifest.ManifestId, "Synthetic", "test",
             ProviderIntegrationActivationStateDto.Draft, "acme-key", [ProviderCapabilityKindDto.Positions], "tests", at, at, null));
-        var transport = new Transport(statusCode);
+        var transport = new Transport(statusCode, body);
         var service = new ProviderIntegrationRestDryRunService(store, transport, null, null, new Secrets(origin));
 
         var result = await service.RunRestDryRunAsync(caller, new ProviderIntegrationRestDryRunRequestDto(
@@ -136,14 +155,14 @@ public sealed class ProviderIntegrationCredentialTests : IDisposable
         public string Describe(string secretReference) => new EnvironmentProviderIntegrationSecretSource().Describe(secretReference);
     }
 
-    private sealed class Transport(int statusCode) : IProviderIntegrationHttpTransport
+    private sealed class Transport(int statusCode, string body) : IProviderIntegrationHttpTransport
     {
         public ProviderIntegrationHttpRequest? Request { get; private set; }
 
         public Task<ProviderIntegrationHttpResponse> SendAsync(ProviderIntegrationHttpRequest request, CancellationToken ct = default)
         {
             Request = request;
-            return Task.FromResult(new ProviderIntegrationHttpResponse(statusCode, new Dictionary<string, string>(), """{"positions":[]}"""));
+            return Task.FromResult(new ProviderIntegrationHttpResponse(statusCode, new Dictionary<string, string>(), body));
         }
     }
 }

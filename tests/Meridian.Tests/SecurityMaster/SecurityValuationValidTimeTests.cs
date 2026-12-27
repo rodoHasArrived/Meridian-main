@@ -2,6 +2,9 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
 using Meridian.Application.SecurityMaster.Valuation;
+using Meridian.Application.SecurityMaster.CashFlow;
+using Meridian.Contracts.CashFlows;
+using Microsoft.Extensions.Time.Testing;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -159,6 +162,46 @@ public sealed class SecurityValuationValidTimeTests
         result!.Inputs.Should().ContainSingle(input => input.Kind == "SecurityTerms" && input.Version == 1);
     }
 
+    [Theory]
+    [InlineData(1, 2, 1, 100_000)]
+    [InlineData(2, 2, 2, 80_000)]
+    [InlineData(2, 3, 3, 75_000)]
+    [InlineData(1, 3, 1, 100_000)]
+    public async Task ComparisonAndQuoteUseTheSameGoverningTermsAcrossAnAnnouncedAmendmentAndCorrection(
+        int economicMonth, int knowledgeMonth, long expectedVersion, int expectedMarketValue)
+    {
+        var reader = Reader(FactorEvent(1, 1m, January, January, datedHistory: true),
+            FactorEvent(2, .80m, January.AddMonths(2), January.AddMonths(1), datedHistory: true),
+            FactorEvent(3, .75m, January.AddMonths(2), January.AddMonths(3), datedHistory: true));
+        var asOf = January.AddMonths(economicMonth);
+        var knownAt = January.AddMonths(knowledgeMonth);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        pricing.GetGoldenCopyPriceAsOfAsync(BondId, "book-a", asOf, Arg.Any<CancellationToken>(), knownAt)
+            .Returns(new SecurityPriceGoldenCopyDto(BondId, 100m, SecurityPriceKind.MarketGoldenCopy,
+                "TEST", asOf, false, 0, [], SecurityPriceUnit.PercentOfPar, asOf, January, knownAt, PriceReceipt));
+        var result = await Service(reader, pricing).ValueAsync(Request(asOf, knownAt));
+
+        var store = Substitute.For<ISecurityMasterCashFlowStore>();
+        store.GetSourceAsync(BondId, Arg.Any<CancellationToken>()).Returns(
+            new SecurityCashFlowSourceDto(BondId, StructuredCashFlowSourceKind.CalculatedBullet, January, false, null, null));
+        var query = Substitute.For<SecurityQuery>();
+        var service = new SecurityMasterCashFlowService(store, [], query, NullLogger<SecurityMasterCashFlowService>.Instance);
+        var contractual = Substitute.For<IContractualCashFlowPreviewService>();
+        var row = await new CashFlowEngineShadowComparer(service, contractual, new FakeTimeProvider(knownAt), reader)
+            .CompareAsync(BondId, DateOnly.FromDateTime(asOf.UtcDateTime));
+
+        row.LegacyBlocker.Should().Contain("multiple terms periods");
+        row.Outcome.Should().Be(CashFlowShadowOutcome.BothBlocked);
+        contractual.ReceivedCalls().Should().BeEmpty("a single-revision forecast cannot prove the whole schedule");
+        query.ReceivedCalls().Should().BeEmpty("latest recorded terms cannot stand in for the governing period");
+        row.OpeningPrincipal.Should().NotBeNull();
+        var opening = row.OpeningPrincipal!;
+        opening.Input.Version.Should().Be(expectedVersion);
+        opening.OutstandingFace.Should().Be(expectedMarketValue);
+        result!.MarketValue.Should().Be(opening.OutstandingFace);
+        result.Inputs.Should().ContainSingle(input => input.Kind == "OpeningPrincipal" && input.ContentSha256 == opening.Input.ContentSha256);
+    }
+
     private static void AssertBlockedBeforePricing(SecurityValuationResult? result, string code, ISecurityMasterPricingService pricing)
     {
         result.Should().NotBeNull();
@@ -188,9 +231,27 @@ public sealed class SecurityValuationValidTimeTests
     }
 
     private static SecurityMasterEventEnvelope FactorEvent(long version, decimal factor, DateTimeOffset validFrom,
-        DateTimeOffset recordedAt, DateTimeOffset? effectiveTo = null)
+        DateTimeOffset recordedAt, DateTimeOffset? effectiveTo = null, bool datedHistory = false)
     {
         var bond = ValuationTestSecurities.PaidDownBond(factor, BondId);
+        if (datedHistory)
+        {
+            var issue = DateOnly.FromDateTime(January.UtcDateTime);
+            bond = bond with
+            {
+                AssetSpecificTerms = SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(new
+                {
+                    issueDate = issue,
+                    maturityDate = issue.AddYears(2),
+                    par = 100_000m,
+                    couponRate = 0m,
+                    paymentFrequency = "Annual",
+                    currentFactor = factor,
+                    factorDate = DateOnly.FromDateTime(validFrom.UtcDateTime),
+                    factorScheduleEntries = new[] { new { asOfDate = issue, factor = 1m } }
+                }))
+            };
+        }
         var empty = JsonSerializer.SerializeToElement(new { });
         var definition = new SecurityEconomicDefinitionRecord(BondId, "FixedIncome", null, "Bond", "Bond",
             null, null, bond.Status, bond.DisplayName, bond.Currency, empty, bond.CommonTerms, empty, empty,

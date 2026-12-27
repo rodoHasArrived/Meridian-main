@@ -118,6 +118,13 @@ public sealed record ReconciliationRunSummary(
     /// Kept outside the positional constructor so persisted legacy payloads remain readable.
     /// </summary>
     public Guid? BankEntityId { get; init; }
+    /// <summary>
+    /// True when the projection resolved the bank entity on every row using declared
+    /// check metadata. Older snapshots require the historical check ID mapping.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasExplicitCheckScopes { get; init; }
+
     public bool StrictHistoricalPreview { get; init; }
     public int UnsupportedHistoricalPreviewCount { get; init; }
 }
@@ -172,6 +179,13 @@ public sealed record ReconciliationBreakDto(
     /// when the current variance, category, or reason changes. Legacy records may omit it.
     /// </summary>
     public DateTimeOffset? FirstObservedAt { get; init; }
+
+    /// <summary>
+    /// Original observation when continuity carried an earlier time into this row.
+    /// A late match can separate the two episodes. Older rows preserve their recorded age.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? SourceFirstObservedAt { get; init; }
 
     /// <summary>
     /// Canonical identity used to carry first-observation continuity across retries. The identity
@@ -670,6 +684,14 @@ public sealed record ReconciliationBreakQueueItem(
     /// and init-only to preserve the established positional constructor and deconstruction ABI.
     /// </summary>
     public string? FundProfileId { get; init; }
+
+    /// <summary>
+    /// When the queue first stored this case. The queue sets it; a supplied value is ignored.
+    /// <see cref="DetectedAt"/> may instead be a business date or a source event time. Null means unknown:
+    /// the case was stored before this time was kept.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? RecordedAt { get; init; }
 
     /// <summary>Durable source comparison, distinct from case resolution and approval.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

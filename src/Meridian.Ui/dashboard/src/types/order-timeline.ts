@@ -2,7 +2,7 @@
 
 export type OrderTimelineStage = "Intent" | "Controls" | "Approval" | "Submission" | "BrokerAcknowledgement" | "Fills" | "Booking";
 
-export type OrderTimelineStepStatus = "Recorded" | "InProgress" | "Refused" | "Unknown" | "NotRecorded" | "NotApplicable" | "NotChecked";
+export type OrderTimelineStepStatus = "Recorded" | "InProgress" | "Refused" | "Failed" | "Unknown" | "NotRecorded" | "NotApplicable" | "NotChecked";
 
 export interface OrderTimelineStep {
   stage: OrderTimelineStage | string;
@@ -26,4 +26,25 @@ export interface OrderTimeline {
   steps: OrderTimelineStep[];
   unresolved: string[];
   asOf: string;
+  /** Null when nothing filled or the ledger was not read; the Booking stage says which. */
+  booking?: OrderBooking | null;
+}
+
+export type OrderFillBookingStatus = "Booked" | "HandedOff" | "Failed" | "NotBooked" | "NotChecked";
+
+export interface OrderBooking {
+  ledgerBookId: string;
+  bookedQuantity: string;
+  /** Null when it could not be established; never read as zero. */
+  unbookedQuantity?: string | null;
+  fills: OrderFillBooking[];
+}
+
+export interface OrderFillBooking {
+  /** Null for a remainder that cannot be tied to one fill. */
+  fillId?: string | null;
+  quantity: string;
+  status: OrderFillBookingStatus | string;
+  detail: string;
+  entries: Array<{ journalEntryId: string; periodId: string; postedAt: string; reversedBy?: string | null }>;
 }

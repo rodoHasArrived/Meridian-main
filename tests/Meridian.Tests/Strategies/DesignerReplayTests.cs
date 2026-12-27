@@ -1,7 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Workstation;
-using Meridian.Strategies.Live.Designer;
+using Meridian.Strategies.Research;
 using Meridian.Strategies.Services;
 
 namespace Meridian.Tests.Strategies;
@@ -12,7 +12,7 @@ public sealed class DesignerReplayTests
 
     private DesignerReplayRequest Fixture()
     {
-        var document = _service.GetTemplates().Single(t => t.TemplateId == "staged-rotation").Document;
+        var document = DesignerReplay.Template();
         int[] days = [5, 6, 7, 8, 9, 12, 13, 14, 15];
         decimal[] aaa = [100, 100, 100, 100, 100, 105, 100, 100, 100];
         decimal[] bbb = [50, 50, 50, 50, 50, 60, 55, 49, 48];
@@ -23,7 +23,7 @@ public sealed class DesignerReplayTests
     [Fact]
     public void Warmup_rank_next_mark_fill_hold_exit_and_pnl_are_causal()
     {
-        var result = DesignerReplay.Run(_service, Fixture());
+        var result = DesignerReplay.Run(Fixture());
         result.Error.Should().BeNull();
         var rows = result.Rows;
         rows.Take(5).SelectMany(r => r.Orders).Should().BeEmpty();
@@ -42,39 +42,39 @@ public sealed class DesignerReplayTests
     public void Roundtrip_and_variant_hashes_distinguish_inputs_from_rules()
     {
         var request = Fixture();
-        var baseline = DesignerReplay.Run(_service, request);
+        var baseline = DesignerReplay.Run(request);
         var restored = JsonSerializer.Deserialize<DesignerReplayRequest>(JsonSerializer.Serialize(request))!;
-        DesignerReplay.Run(_service, restored).Should().BeEquivalentTo(baseline);
-        var prefix = DesignerReplay.Run(_service, request with { Sessions = request.Sessions.Take(6).ToArray() });
+        DesignerReplay.Run(restored).Should().BeEquivalentTo(baseline);
+        var prefix = DesignerReplay.Run(request with { Sessions = request.Sessions.Take(6).ToArray() });
         prefix.Rows.Should().BeEquivalentTo(baseline.Rows.Take(6));
         prefix.Revision.Should().Be(baseline.Revision);
         prefix.InputHash.Should().NotBe(baseline.InputHash);
-        var variant = DesignerReplay.Run(_service, Replace(request, "cap", "PORTFOLIO_WEIGHT <= 0.10"));
+        var variant = DesignerReplay.Run(Replace(request, "cap", "PORTFOLIO_WEIGHT <= 0.10"));
         variant.Revision.Should().NotBe(baseline.Revision);
         variant.Rows[5].Decisions.Should().Contain(new DesignerDecision("BBB", "cap", "projected fail"));
         variant.Rows.SelectMany(r => r.Orders).Should().BeEmpty();
     }
 
     [Fact]
-    public void Rank_must_reduce_squared_price_to_a_supported_unit()
+    public void Rank_requires_valid_units_at_each_step()
     {
         var invalid = Replace(Fixture(), "strength", "PRICE * PRICE");
-        DesignerReplay.Run(_service, invalid).Error.Should().Contain("Squared prices");
-        var reduced = Replace(invalid, "strength", "PRICE * PRICE / PRIOR_CLOSE");
-        DesignerReplay.Run(_service, reduced).Error.Should().BeNull();
+        DesignerReplay.Run(invalid).Error.Should().Contain("financial units");
+        var reduced = Replace(invalid, "strength", "PRICE / PREVIOUS_CLOSE * PRICE");
+        DesignerReplay.Run(reduced).Error.Should().BeNull();
     }
 
     [Theory]
     [InlineData("PRICE > PORTFOLIO_WEIGHT")]
     [InlineData("PRICE + MOMENTUM_63D > 1")]
     [InlineData("PRICE * HIGH_5D > 1")]
-    [InlineData("PRICE / PRIOR_CLOSE > SMA_5D")]
+    [InlineData("PRICE / PREVIOUS_CLOSE > SMA_5D")]
     [InlineData("YIELD > 0")]
     public void Unsupported_units_and_sources_block_validation_and_replay(string source)
     {
         var request = Replace(Fixture(), "enter", source);
         _service.Validate(request.Document).IsValid.Should().BeFalse();
-        DesignerReplay.Run(_service, request).Rows.Should().BeEmpty();
+        DesignerReplay.Run(request).Rows.Should().BeEmpty();
     }
 
     [Fact]
@@ -91,15 +91,54 @@ public sealed class DesignerReplayTests
             request with { Sessions = [last with { Marks = new Dictionary<string, decimal> { ["BBB"] = 20 } }] }
         })
         {
-            var result = DesignerReplay.Run(_service, invalid);
+            var result = DesignerReplay.Run(invalid);
             result.Error.Should().NotBeNullOrEmpty();
             result.Rows.Should().BeEmpty();
         }
     }
 
+    [Fact]
+    public void ObservationTemplateNeverProducesAnOrdinaryStrategy()
+    {
+        var document = Fixture().Document;
+        _service.GetTemplates().Should().NotContain(t => t.TemplateId == document.DocumentId);
+        _service.Validate(document).IsValid.Should().BeFalse();
+        _service.TryCreateStrategy(document, out var plan, out _).Should().BeFalse();
+        plan.Should().BeNull();
+    }
+
+    [Fact]
+    public void SimultaneousMarksAreOrderIndependentAndAGapCannotBorrowCash()
+    {
+        var request = Fixture();
+        var reordered = request with { Document = request.Document with { Universe = ["BBB", "AAA"] } };
+        DesignerReplay.Run(reordered).Should().BeEquivalentTo(DesignerReplay.Run(request));
+        var sessions = request.Sessions.ToArray();
+        sessions[6] = sessions[6] with { Marks = new Dictionary<string, decimal> { ["AAA"] = 100, ["BBB"] = 500 } };
+        var gap = DesignerReplay.Run(request with { Sessions = sessions }).Rows[6];
+        gap.Orders.Should().Contain(new DesignerOrder("BBB", 33, null, "insufficient cash"));
+        gap.Cash.Should().Be(10000);
+        gap.Holdings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TerminalSignalRemainsPendingAndInvalidDatesOrSymbolsHaveNoTrace()
+    {
+        var request = Fixture();
+        var prefix = DesignerReplay.Run(request with { Sessions = request.Sessions.Take(6).ToArray() });
+        prefix.Rows.Last().Orders.Should().Equal(new DesignerOrder("BBB", 33, null, "pending"));
+        prefix.Rows.Last().Holdings.Should().BeEmpty();
+        var invalid = request with { Document = request.Document with { Universe = ["AAA", "aaa"] } };
+        DesignerReplay.Run(invalid).Rows.Should().BeEmpty();
+        DesignerReplay.Run(request with { Sessions = request.Sessions.Reverse().ToArray() }).Rows.Should().BeEmpty();
+    }
+
     private static DesignerReplayRequest Replace(DesignerReplayRequest request, string id, string source) =>
-        request with { Document = request.Document with
+        request with
         {
-            Cells = request.Document.Cells.Select(c => c.CellId == id ? c with { Source = source } : c).ToArray()
-        } };
+            Document = request.Document with
+            {
+                Cells = request.Document.Cells.Select(c => c.CellId == id ? c with { Source = source } : c).ToArray()
+            }
+        };
 }

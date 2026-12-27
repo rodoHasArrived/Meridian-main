@@ -43,6 +43,7 @@ import { StrategyBuilderScansPanel } from "@/screens/strategy-builder-scans";
 import { useStrategyBuilderScans } from "@/screens/strategy-builder-scans.state";
 import { StrategyBuilderStudiesPanel } from "@/screens/strategy-builder-studies";
 import { useStrategyBuilderStudies } from "@/screens/strategy-builder-studies.state";
+import { useStrategyBuilderStudyRuns } from "@/screens/strategy-builder-study-runs.state";
 import { StrategyBuilderVocabulary } from "@/screens/strategy-builder-vocabulary";
 import { pluralizeCount } from "@/lib/format";
 
@@ -75,10 +76,14 @@ function useBuilderEditorValue(builder: StrategyBuilderState): BuilderEditorCont
   ]);
 }
 
-export function StrategyBuilderScreen() {
+export function StrategyBuilderScreen({ onRunAdded }: {
+  /** Called when a backtest enters strategy history, so the strategy pages read their runs again. */
+  onRunAdded?: () => unknown;
+} = {}) {
   const builder = useStrategyBuilder();
   useLinkedDefinition(builder.openSaved);
   const studies = useStrategyBuilderStudies(builder);
+  const studyRuns = useStrategyBuilderStudyRuns();
   const scans = useStrategyBuilderScans(builder);
   const { updateUniverse } = scans;
   const listInUniverseScan = useCallback(
@@ -165,12 +170,12 @@ export function StrategyBuilderScreen() {
         definitionSymbols={definitionSymbols}
       />
 
-      <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} />
+      <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} background={studyRuns} />
 
       <StrategyBuilderDiscoveryPanel discovery={discovery} />
 
       <StrategyBuilderScansPanel scans={scans} definition={builder.definition} onUseInstruments={builder.applyInstrumentSymbols} />
-      <StrategyBuilderEvidencePanel evidence={evidence} />
+      <StrategyBuilderEvidencePanel evidence={evidence} onRunAdded={onRunAdded} />
 
       <StrategyBuilderDividendsPanel dividends={dividends} />
     </div>

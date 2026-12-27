@@ -40,7 +40,7 @@ runtime.
 `Meridian.Strategies` owns design validation and durability:
 
 - `StrategyDesignService` normalizes documents, validates fields and transitions, builds preview
-  rows, emits trace entries, and compiles QuantScript source.
+  rows, emits trace entries, and exports native rules or legacy QuantScript source.
 - `IStrategyDesignRepository` persists drafts.
 - `JsonlStrategyDesignRepository` appends draft versions to
   `data/strategies/designer/strategy-design-drafts.jsonl`, using `AtomicFileWriter`.
@@ -55,93 +55,107 @@ runtime.
 - `POST drafts`
 - `POST validate`
 - `POST preview`
-- `POST replay`
 - `POST run-backtest`
 
-Draft mutation and backtest execution require `ManageStrategies`. Backtest execution also requires
+Draft mutation and backtest execution require `ManageStrategies`. Legacy QuantScript execution also requires
 Quant Lab to be enabled; otherwise the endpoint returns `503`.
 
 ## Observation replay
 
-In Strategy Designer open **Historical replay · staged equity rotation**, load the template and
-select **Replay observations**. The editor is independent of the prototype canvas. It fetches
-`staged-rotation` from the server template catalog, edits that same document and posts it with
-cash and a matrix of observations. Pin a baseline, change the exposure limit to
-`PORTFOLIO_WEIGHT <= 0.10` and run again. The projected guard blocks the purchase and leaves
-$10,000 in cash. Download replay inputs to retain the exact request for another run.
+In Strategy Designer, open **Historical replay · staged equity rotation** and load the example.
+The research panel requests its template from `GET /api/workstation/strategy/designer/replay`.
+Submit [the sample](staged-rotation.json) to the same path with POST. Both require strategy
+view or management permission. A rejected input returns HTTP 400 without partial results.
 
-A client with ViewStrategies or ManageStrategies can send [this example request](staged-rotation.json) to
-`POST /api/workstation/strategy/designer/replay`. The C# equivalent uses the same contracts.
+This in-memory experiment is separate from executable Designer templates, saved drafts, paper
+orders, backtests and promotion records. It shares the typed expression parser only. It models
+one long equity position in USD with no costs, borrowing, partial fills or corporate actions.
+The first five sessions warm up the prior-close, five-close mean and five-close high. Each later
+session fills any pending sale before the purchase at the supplied price. A gap that breaks
+the cash or weight limit rejects the purchase. Decisions use all symbols at once. Highest score
+wins, with ordinal symbol order breaking ties. The final signal can remain pending.
 
-```csharp
-var request = JsonSerializer.Deserialize<DesignerReplayRequest>(json, JsonSerializerOptions.Web)!;
-var result = DesignerReplay.Run(new StrategyDesignService(), request, cancellationToken);
-```
+The example buys 33 BBB shares at $55 on January 13 and sells them at $48 on January 15,
+ending with $9,769. Pin the result, change the weight cap to 0.10 and replay to see the
+purchase blocked. Download the request to reproduce a result. The input hash includes the
+document revision, model version, starting cash and marks in date and symbol order.
 
-Check `Error` before using rows. A refusal returns HTTP 400 and no rows. The revision uses the
-existing Designer document hash. The input hash also binds the next-mark model version, initial
-cash, session dates and decimal prices in declared symbol order. Dictionary order and the wall
-clock have no effect. Preserve the request and code version for reproduction. A hash alone cannot
-reconstruct the data.
+## Executable rules
 
-### Choice of execution contract
+In Strategy Designer, open **Templates and backtest proof** and choose **New trend
+rotation draft**. Edit the tickers, conditions, rank, exposure limit and sizing. Saving
+checks the rules on the server. Reopen a saved revision or choose **New variant from
+saved rules** to create a separate strategy ID. Select a brokerage account, dates,
+starting USD cash, a next-bar cost preset, an acceptance criterion and a retained
+Evidence Vault manifest. Run the proof and inspect the submissions, JSON and retained
+run evidence. Changing inputs invalidates the displayed proof.
 
-The design document already carries ordered cells, field references, parameters and a universe.
-The Strategy Engine registry describes run prerequisites. It lacks per-event evaluation and
-position ownership. The generated QuantScript proof prints document metadata and cannot establish
-a trading result. Translating rules into a second script or a browser evaluator would duplicate
-the live compiler's short-circuit, cold-field, attribution and projected-risk semantics.
-Observation replay therefore drives the existing Designer strategy through the SDK context,
-supplying synchronized session observations and simulated fills. The same compiled rule tree
-also handles market events on the existing execution path. Live callbacks can arrive intraday
-and actual fills can differ. Replay grants no execution authority and stores no promotion evidence.
-The QuantScript proof endpoint refuses staged rules.
+The document version `rules-v1` selects the closed compiler. Unknown `rules-*` versions
+are refused. In this version `compiled.source` is the serialized design. SDK callers can
+build the same DTO or deserialize it with web JSON options, call
+`StrategyDesignService.TryCreateStrategy` and pass the fresh instance to
+`BacktestEngine.RunAsync`. Use a new instance per run.
 
-### Rule and fill semantics
+The hosted route reads the saved revision from tenant and company scope. Send the
+account and dates as top-level `fundAccountId`, `from` and `to` and starting cash as
+`parameters.initialCash`. Only `provider-bars/equities/daily` is supported. The replay
+accepts up to 50 active USD equities over at most 366 completed calendar days. Every
+symbol requires raw bars covering the exchange calendar and a window without corporate
+actions. Under one data read lease the host retains each input snapshot, then binds
+multiple symbols to an ordered manifest of their hashes. Single-symbol runs preserve
+the original snapshot format. The strategy artifact, cost assumptions, scoped revision,
+input hashes, simulated provenance and fill evidence remain on the native run. The
+preview dataset fingerprint alone does not identify the observations.
 
-- Visual and formula filters apply continuously. Add paired `entry-rule` and `hold-rule` cells
-  with purpose `filter`. All active gates must pass. A flat symbol needs the entry conditions.
-  An attributed fill activates holding conditions. A failed holding condition requests exit.
-  A partial entry still needs entry authorization for its unfilled remainder. Universe filters,
-  breadth, ranking and risk limits continue to apply in both phases.
-- `PRIOR_CLOSE`, `SMA_5D` and `HIGH_5D` use the last completed close, mean of five completed
-  closes and maximum of five completed closes. A new observation in the same live session
-  updates its provisional close. A missing window is indeterminate. An indeterminate candidate
-  suspends cross-sectional selection. Numeric constants can be thresholds or scalars. A price
-  divided by a price yields a ratio. Reject mixed price/ratio comparisons and sums, squared
-  prices and inverse prices. Returns, volatility and weights use fractions.
-- Provide strictly increasing dates and a complete positive mark for each declared symbol.
-  The caller owns the session calendar. Fill pending orders in submission order at the next
-  supplied marks, reject unaffordable purchases, mark holdings, then evaluate the whole row
-  once. Declared order breaks score ties. A pending exit occupies its slot until filled.
-  Fixed shares, fixed notional and fractional AUM size entries only. Projected risk uses the
-  decision price. A price gap can change actual exposure. Final pending orders stay unfilled.
-- The cash book models whole-share long US equity/ETF orders in one currency. It excludes fees,
-  slippage, dividends, splits, financing, short borrowing and external positions. Reference-data
-  rules, contractual cash flows and multiple trade legs need explicit data and settlement
-  semantics. Unsupported sources, conditional edges, code cells and equal-weight resizing fail
-  compilation. The replay caps sessions at 5,000, symbols at 100 and cells at 64 with a 100,000
-  combination budget for symbol × session × cell and expanded gates.
+### Semantics
 
-### Synthetic example
+- Visual and formula conditions use one expression tree. Literals can be price thresholds
+  or scaling factors. Prices add to prices and divide by prices to yield ratios. Weights,
+  returns and annualized volatility are fractions. Price plus weight, price squared and
+  inverse price are refused. Boolean operators short-circuit. Missing values and arithmetic
+  faults defer decisions. A failed condition removes a holding from the target set.
+- `PREVIOUS_CLOSE`, `SMA_5D` and `RETURN_1D` use one, five and two completed observed closes
+  respectively. Intraday observations update spot and restate the current close. Missing
+  sessions are not imputed. Ranked selections wait for aligned windows. Include and exclude
+  rules operate inside the declared universe, rank is descending and ties use declared order.
+- `POSITION_OPEN` is zero or one. `POSITION_RETURN` is sign(quantity) times
+  (spot / average cost − 1). It requires a filled position with positive cost. Use a
+  short-circuited holding branch. Neither field can be projected in a pre-trade risk guard.
+  Use `PORTFOLIO_WEIGHT` for exposure checks, including the projected order.
+- `VolatilityBudget` sets entry shares to floor(equity × min(1, budget / VOLATILITY_20D)
+  / spot). The budget is in (0, 1]. Cold or zero volatility yields no entry. This cap is
+  per holding. Set breadth and risk controls accordingly. Existing holdings are not resized.
+- Replay commits market orders to the next eligible observation. Live gateway timeout and
+  cancellation behavior stays live-only. The response shows up to 100 recent submissions,
+  separately from fills. An unfilled or expired order without a terminal callback leaves
+  the symbol blocked. Inspect unresolved orders before relying on the run. A run without
+  usable observations for each symbol or a complete selection is refused.
 
-The first five observations are AAA at 100 and BBB at 50. Both break out on January 12.
-BBB earns the single slot with 20% against AAA's 5%. A 20% allocation buys floor(2000 / 60)
-shares. The hold gate uses the mean of prior closes, allowing a retreat below the breakout.
+### Design choice and limits
 
-| 2026 session | AAA | BBB | Event | Cash | Equity |
-|---|---:|---:|---|---:|---:|
-| Jan 5–9 | 100 | 50 | Warm up | 10,000 | 10,000 |
-| Jan 12 | 105 | 60 | Submit buy 33 BBB | 10,000 | 10,000 |
-| Jan 13 | 100 | 55 | Fill buy, hold | 8,185 | 10,000 |
-| Jan 14 | 100 | 49 | Submit sell 33 BBB | 8,185 | 9,802 |
-| Jan 15 | 100 | 48 | Fill sale | 9,769 | 9,769 |
+The existing plan already handles composite gates, ranks, portfolio ownership and risk.
+The workstation and SDK share this plan. Designer uses the composed SDK's
+`StrategyUnit` for prices and ratios, with contextual literals and a narrower arithmetic
+grammar. The composed SDK also supports portfolio stages, economic inputs and other
+units. Translating those definitions to Designer would lose their semantics. The
+existing paper rehearsal remains limited to a single long equity, price filters and
+fixed shares. Simulated replay grants no permission to promote or place live orders.
+Emitting executable C# would require another implementation of those semantics and script
+isolation. A general state graph would also need transition ordering, concurrent actions
+and restart semantics. This batch uses filled inventory as state and session rolls as events.
+The compiler supports one equity or ETF trade intent. Hosted capture requires equities. Arbitrary code, state graphs, conditional
+edges, non-equity contracts, financing and ledger cash signals remain outside the plan.
+Those require authoritative schedules, marks, cash balances and routing conventions.
 
-See `DesignerReplayTests` for exact assertions, prefix invariance and variant checks.
+The synthetic endpoint test feeds two symbols with five flat sessions at 100, followed
+by TESTX prices of 110, 111, 90 and 89. The breakout submits 18 shares on 10,000 USD at
+20% sizing. A later observation fills the order. The loss triggers an exit for all 18.
+The test checks fills, timing, negative net P&L and refusal of a cold replay. It also
+checks that changing only the other symbol's bars changes the retained snapshot hash.
 
-## QuantScript proof flow
+## Legacy execution flow
 
-The designer does not execute the prototype JavaScript runner. A compatible proof document compiles into
+The designer does not execute the prototype JavaScript runner. A valid document compiles into
 QuantScript and flows through the existing `IScriptRunner` seam. Successful proof runs record a
 normal `StrategyRunEntry` with:
 

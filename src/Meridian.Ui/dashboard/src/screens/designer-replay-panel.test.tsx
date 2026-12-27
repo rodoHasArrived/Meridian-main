@@ -8,13 +8,10 @@ vi.mock("@/lib/api", () => ({ apiGetJson: vi.fn(), apiPostJson: vi.fn() }));
 
 it("edits the server document in place, inspects the trace and clears stale results", async () => {
   const user = userEvent.setup();
-  vi.mocked(apiGetJson).mockResolvedValue([{
-    templateId: "staged-rotation",
-    document: {
+  vi.mocked(apiGetJson).mockResolvedValue({
       documentId: "server-id", universe: ["AAA", "BBB"],
       cells: [{ cellId: "enter", kind: "entry-rule", label: "Breakout", source: "PRICE > HIGH_5D" }]
-    }
-  }]);
+  });
   vi.mocked(apiPostJson).mockResolvedValue({
     revision: "revision-1", inputHash: "hash-1",
     rows: [{ date: "2026-01-05", cash: 10000, equity: 10000, orders: [], holdings: {},

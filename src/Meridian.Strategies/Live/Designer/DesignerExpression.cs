@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Core.Exceptions;
 
 namespace Meridian.Strategies.Live.Designer;
@@ -74,13 +75,11 @@ internal abstract class DesignerExpression
     /// </summary>
     private const int MaxDepth = 32;
 
-    // A bare constant may be a price threshold or a scalar. Once combined with a
-    // field, retain its unit through the tree, including division of like prices.
-    protected enum Unit { Literal, Price, Ratio, PriceSquared }
-    private protected virtual Unit Dimension => Unit.Literal;
-
     /// <summary>The shape this expression evaluates to, known statically.</summary>
     public abstract DesignerResultKind ResultKind { get; }
+
+    // Literals acquire units in sums and comparisons, but act as scalars in products.
+    private protected virtual StrategyUnit? Dimension => null;
 
     /// <summary>Evaluates against one symbol's resolved field values.</summary>
     public abstract DesignerValue Evaluate(IReadOnlyDictionary<string, decimal> fields);
@@ -142,13 +141,6 @@ internal abstract class DesignerExpression
         try
         {
             var parsed = Parse(source, knownFields);
-            // The raw arithmetic evaluator supports products (and checks their
-            // overflow). Strategy outputs must have a supported financial unit.
-            if (parsed.Dimension == Unit.PriceSquared)
-            {
-                throw new DesignerExpressionException("Squared prices cannot be strategy outputs.");
-            }
-
             if (parsed.ResultKind != requiredKind)
             {
                 expression = null;
@@ -182,11 +174,13 @@ internal abstract class DesignerExpression
 
     private sealed class Field(string fieldId) : DesignerExpression
     {
-        private protected override Unit Dimension => fieldId.ToUpperInvariant() is
-            DesignerLiveFields.Price or DesignerLiveFields.PriorClose or DesignerLiveFields.High5 or DesignerLiveFields.Average5
-            ? Unit.Price : Unit.Ratio;
-
         public override DesignerResultKind ResultKind => DesignerResultKind.Number;
+
+        private protected override StrategyUnit? Dimension => fieldId.ToUpperInvariant() switch
+        {
+            DesignerLiveFields.Price or DesignerLiveFields.PreviousClose or DesignerLiveFields.Sma5D or "HIGH_5D" => StrategyUnit.Price,
+            _ => StrategyUnit.Ratio
+        };
 
         public override DesignerValue Evaluate(IReadOnlyDictionary<string, decimal> fields) =>
             fields.TryGetValue(fieldId, out var value)
@@ -211,9 +205,9 @@ internal abstract class DesignerExpression
 
     private sealed class Negate(DesignerExpression inner) : DesignerExpression
     {
-        private protected override Unit Dimension => inner.Dimension;
-
         public override DesignerResultKind ResultKind => DesignerResultKind.Number;
+
+        private protected override StrategyUnit? Dimension => inner.Dimension;
 
         public override DesignerValue Evaluate(IReadOnlyDictionary<string, decimal> fields) =>
             DesignerValue.FromNumber(Checked(() => -inner.Evaluate(fields).Number));
@@ -221,9 +215,9 @@ internal abstract class DesignerExpression
         public override IEnumerable<string> ReferencedFields() => inner.ReferencedFields();
     }
 
-    private sealed class Binary(string op, DesignerExpression left, DesignerExpression right, Unit dimension) : DesignerExpression
+    private sealed class Binary(string op, DesignerExpression left, DesignerExpression right, StrategyUnit? dimension) : DesignerExpression
     {
-        private protected override Unit Dimension => dimension;
+        private protected override StrategyUnit? Dimension => dimension;
 
         public override DesignerResultKind ResultKind => op is "+" or "-" or "*" or "/"
             ? DesignerResultKind.Number
@@ -603,21 +597,24 @@ internal abstract class DesignerExpression
 
             var a = left.Dimension;
             var b = right.Dimension;
-            var unit = op switch
+            StrategyUnit? dimension = op switch
             {
-                "/" when a == Unit.PriceSquared && b == Unit.Price => Unit.Price,
-                _ when a == Unit.PriceSquared || b == Unit.PriceSquared =>
-                    throw new DesignerExpressionException("Reduce a squared price to a price before combining it with other values."),
-                "*" when a == Unit.Price && b == Unit.Price => Unit.PriceSquared,
-                "*" when a == Unit.Price || b == Unit.Price => Unit.Price,
-                "/" when a == Unit.Price && b == Unit.Price => Unit.Ratio,
-                "/" when b == Unit.Price => throw new DesignerExpressionException("Inverse price is unsupported."),
-                "*" or "/" when a != Unit.Literal || b != Unit.Literal => a == Unit.Price ? Unit.Price : Unit.Ratio,
-                _ when required == DesignerResultKind.Number && a != b && a != Unit.Literal && b != Unit.Literal =>
-                    throw new DesignerExpressionException($"Cannot apply '{op}' to a price and a ratio."),
-                _ => a == Unit.Literal ? b : a
+                "&&" or "||" => null,
+                "*" when a == StrategyUnit.Price && b == StrategyUnit.Price => throw Incompatible(),
+                "*" when a == StrategyUnit.Price || b == StrategyUnit.Price => StrategyUnit.Price,
+                "/" when b == StrategyUnit.Price && a != StrategyUnit.Price => throw Incompatible(),
+                "/" when b == StrategyUnit.Price => StrategyUnit.Ratio,
+                "/" when a == StrategyUnit.Price => StrategyUnit.Price,
+                "*" or "/" when a != null || b != null => StrategyUnit.Ratio,
+                _ when a == null => b,
+                _ when b == null || a == b => a,
+                _ => throw Incompatible()
             };
-            return new Binary(op, left, right, unit);
+
+            return new Binary(op, left, right, op is "+" or "-" or "*" or "/" ? dimension : null);
+
+            DesignerExpressionException Incompatible() =>
+                new($"Incompatible financial units for '{op}': {a?.Name ?? "literal"} and {b?.Name ?? "literal"}.");
         }
 
         private static int Deepen(int depth) => depth < MaxDepth

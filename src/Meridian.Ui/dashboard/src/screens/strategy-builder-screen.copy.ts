@@ -7,7 +7,12 @@
 export const RESEARCH_BACKTEST_NOTICE =
   "This is a research backtest. It replays stored daily bars through the definition, records no run, and grants no authority to trade, paper trade, or promote the strategy.";
 
-export const DISCARD_CHANGES_PROMPT = "Discard the unsaved changes to this definition?";
+export const DISCARD_CHANGES_CONFIRMATION = {
+  title: "Discard the unsaved changes to this definition?",
+  consequence: "The editor will show the other definition. Changes you have not saved will be lost.",
+  confirmLabel: "Discard changes",
+  destructive: true
+} as const;
 
 export const CONFLICT_TITLE = "This definition changed elsewhere";
 
@@ -38,6 +43,15 @@ export const RESEARCH_STUDIES_NOTICE =
 export const STUDY_RUNNING_BLOCKER = "Wait for the study to finish. Studies run many backtests and can take a while.";
 
 export const STUDY_RUNNING_STATUS = "The study is running. It reruns the backtest many times, so it can take a while; the page can be left open.";
+
+export const BACKGROUND_START_HINT =
+  "Run in background: you can leave this page. The study keeps running while the host is running, and reads the stored bars from when it starts. Bars replaced while it runs can affect it unless you use a sealed working set.";
+
+export const BACKGROUND_RESULT_NOTICE =
+  "Kept here for reference. It is not recorded evidence and gives no authority to trade. Recording evidence runs the study again.";
+
+export const BACKGROUND_NOT_ACCEPTING =
+  "This host is not running background studies right now, so none can be started or cancelled here.";
 
 export const STUDY_SETTINGS_INVALID = "Fix the backtest settings above first: the study reuses them.";
 

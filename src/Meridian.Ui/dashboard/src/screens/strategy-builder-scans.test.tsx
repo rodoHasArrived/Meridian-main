@@ -1,3 +1,4 @@
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,6 +32,7 @@ import type {
 import { SAVED_SCAN_FIRST_RUN, SCAN_RUNNING_STATUS, SCAN_SETTINGS_INVALID, SCAN_STALE_TITLE } from "./strategy-builder-screen.copy";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
 
+vi.mock("@/lib/request-confirmation", () => ({ requestConfirmation: vi.fn() }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/strategy-builder.api")>("@/lib/api/strategy-builder.api");
   return {
@@ -179,7 +181,7 @@ function typeSymbols(label: string, value: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   window.localStorage.clear();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(requestConfirmation).mockResolvedValue(true);
   vi.mocked(getStrategyBuilderCatalog).mockResolvedValue({ functions: [], fields: [], variables: [], operators: [] });
   vi.mocked(getStrategyBuilderExamples).mockResolvedValue([{ exampleId: "pair", title: "Pair rotation", summary: "", definition }]);
   vi.mocked(getStrategyBuilderDefinitions).mockResolvedValue([]);
@@ -611,9 +613,9 @@ describe("Strategy Builder scans: saved scans", () => {
     render(<MemoryRouter><StrategyBuilderScreen /></MemoryRouter>);
     const remove = await savedSection().findByRole("button", { name: "Delete Pair signals" });
 
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    vi.mocked(requestConfirmation).mockResolvedValueOnce(false);
     await user.click(remove);
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Delete the saved scan "Pair signals"?'));
+    expect(requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delete the saved scan "Pair signals"?' }));
     expect(deleteStrategyBuilderSavedScan).not.toHaveBeenCalled();
 
     vi.mocked(runStrategyBuilderSavedScan).mockRejectedValueOnce(new ApiError({ path: "/x", status: 403 }));

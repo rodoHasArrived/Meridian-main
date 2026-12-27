@@ -60,6 +60,21 @@ public sealed class ProviderIntegrationSchemaDriftServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckAsync_RefusesARetainedErrorResponse_InsteadOfReportingDrift()
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        var manifest = new ProviderIntegrationTemplateCatalog().GetManifest("template-custodian-positions-v1")!;
+        var connection = CreateConnection(manifest);
+        await store.SaveManifestAsync(manifest);
+        await store.SaveConnectionAsync(connection);
+        await SaveRawPayloadAsync(store, manifest, connection, "\"<html>Unauthorized</html>\"", statusCode: "401");
+
+        var check = () => new ProviderIntegrationSchemaDriftService(store).CheckAsync(CreateRequest(manifest, connection));
+
+        await check.Should().ThrowAsync<InvalidOperationException>().WithMessage("*HTTP 401*");
+    }
+
+    [Fact]
     public async Task CheckAsync_PausesCapabilityWhenRecordsPathAndRequiredMappingsDisappear()
     {
         var store = new FileProviderIntegrationManifestStore(testRoot);
@@ -175,7 +190,8 @@ public sealed class ProviderIntegrationSchemaDriftServiceTests : IDisposable
         IProviderIntegrationManifestStore store,
         ProviderIntegrationManifestDto manifest,
         ProviderConnectionDto connection,
-        string json)
+        string json,
+        string statusCode = "200")
     {
         using var document = JsonDocument.Parse(json);
         await store.SaveRawPayloadAsync(
@@ -187,7 +203,7 @@ public sealed class ProviderIntegrationSchemaDriftServiceTests : IDisposable
                 "positions",
                 "sync-run-schema-1",
                 DateTimeOffset.Parse("2026-06-16T12:00:00Z"),
-                new Dictionary<string, string> { ["source"] = "schema-drift-test" },
+                new Dictionary<string, string> { ["source"] = "schema-drift-test", ["statusCode"] = statusCode },
                 document.RootElement.Clone(),
                 $"{manifest.ManifestId}:v{manifest.ManifestVersion}",
                 ProviderIntegrationProcessingStatusDto.Received)

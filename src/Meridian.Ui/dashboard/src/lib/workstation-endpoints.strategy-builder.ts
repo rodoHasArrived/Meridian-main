@@ -12,7 +12,12 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   runBacktest: UI_API_ROUTES.WorkstationStrategyBuilderRunBacktest,
   sweep: UI_API_ROUTES.WorkstationStrategyBuilderSweep,
   walkForward: UI_API_ROUTES.WorkstationStrategyBuilderWalkForward,
+  studyRuns: UI_API_ROUTES.WorkstationStrategyBuilderStudyRuns,
+  studyRunById: UI_API_ROUTES.WorkstationStrategyBuilderStudyRunById,
+  studyRunResult: UI_API_ROUTES.WorkstationStrategyBuilderStudyRunResult,
+  studyRunCancel: UI_API_ROUTES.WorkstationStrategyBuilderStudyRunCancel,
   costSensitivity: UI_API_ROUTES.WorkstationStrategyBuilderCostSensitivity,
+  decisiveDays: UI_API_ROUTES.WorkstationStrategyBuilderDecisiveDays,
   periods: UI_API_ROUTES.WorkstationStrategyBuilderPeriods,
   combination: UI_API_ROUTES.WorkstationStrategyBuilderCombination,
   placebo: UI_API_ROUTES.WorkstationStrategyBuilderPlacebo,
@@ -31,6 +36,7 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   evidence: UI_API_ROUTES.WorkstationStrategyBuilderEvidence,
   evidenceById: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceById,
   evidenceReproduce: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceReproduce,
+  evidenceHistory: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceHistory,
   trials: UI_API_ROUTES.WorkstationStrategyBuilderTrials,
   trialBacktest: UI_API_ROUTES.WorkstationStrategyBuilderTrialBacktest,
   trialSweep: UI_API_ROUTES.WorkstationStrategyBuilderTrialSweep,
@@ -65,11 +71,12 @@ export function strategyBuilderThesisEndpoint(definitionId: string): string {
   return STRATEGY_BUILDER_API_ENDPOINTS.thesis.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
 }
 
-/** The evidence collection of a definition, one record of it, or that record's re-run action. */
-export function strategyBuilderEvidenceEndpoint(definitionId: string, evidenceId?: string, action?: "reproduce"): string {
+/** The evidence collection of a definition, one record of it, that record's re-run action, or its run in strategy history. */
+export function strategyBuilderEvidenceEndpoint(definitionId: string, evidenceId?: string, action?: "reproduce" | "strategy-run"): string {
   const template = !evidenceId
     ? STRATEGY_BUILDER_API_ENDPOINTS.evidence
-    : action === "reproduce" ? STRATEGY_BUILDER_API_ENDPOINTS.evidenceReproduce : STRATEGY_BUILDER_API_ENDPOINTS.evidenceById;
+    : action === "reproduce" ? STRATEGY_BUILDER_API_ENDPOINTS.evidenceReproduce
+    : action === "strategy-run" ? STRATEGY_BUILDER_API_ENDPOINTS.evidenceHistory : STRATEGY_BUILDER_API_ENDPOINTS.evidenceById;
   const path = template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
   return evidenceId ? path.replace("{evidenceId}", pathSegment(evidenceId, "evidenceId")) : path;
 }
@@ -83,6 +90,14 @@ export function strategyBuilderTrialsEndpoint(definitionId: string, action?: "ba
     ? STRATEGY_BUILDER_API_ENDPOINTS.trialBacktest
     : action === "sweep" ? STRATEGY_BUILDER_API_ENDPOINTS.trialSweep : STRATEGY_BUILDER_API_ENDPOINTS.trials;
   return template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
+}
+
+/** One background walk-forward study, its result, or its cancel action. */
+export function strategyBuilderStudyRunEndpoint(runId: string, part?: "result" | "cancel"): string {
+  const template = part === "result" ? STRATEGY_BUILDER_API_ENDPOINTS.studyRunResult
+    : part === "cancel" ? STRATEGY_BUILDER_API_ENDPOINTS.studyRunCancel
+    : STRATEGY_BUILDER_API_ENDPOINTS.studyRunById;
+  return template.replace("{runId}", pathSegment(runId, "runId"));
 }
 
 /** The imported dividend history of one symbol. */

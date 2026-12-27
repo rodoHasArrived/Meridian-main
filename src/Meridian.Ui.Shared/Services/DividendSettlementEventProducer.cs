@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Application.SecurityMaster.CorporateActions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
@@ -32,10 +33,9 @@ public sealed record DividendSettlementRequest(
 /// </summary>
 public sealed class DividendSettlementEventProducer
 {
-    internal const string AccrualKeyPrefix = "corp-act-dividend|";
-    internal const string WithholdingAccrualKeyPrefix = "corp-act-dividend-wht|";
-    internal const string PaidKeyPrefix = "corp-act-dividend-paid|";
-    internal const string WithholdingSettledKeyPrefix = "corp-act-dividend-wht-settled|";
+    internal const string AccrualKeyPrefix = DividendJournalKeys.Accrual;
+    internal const string PaidKeyPrefix = DividendJournalKeys.Paid;
+    internal const string WithholdingSettledKeyPrefix = DividendJournalKeys.WithholdingSettled;
 
     private readonly IManualJournalEntryDraftStore _drafts;
     private readonly ISecurityMasterQueryService _securityMaster;
@@ -54,9 +54,13 @@ public sealed class DividendSettlementEventProducer
         ISecurityMasterQueryService? securityMaster)
         => securityMaster is null ? null : new DividendSettlementEventProducer(drafts, securityMaster);
 
-    public async Task<AutomatedJournalEventProduction> ProduceAsync(
+    public Task<AutomatedJournalEventProduction> ProduceAsync(
         DividendSettlementRequest request,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => EvaluateAsync(request, null, ct);
+
+    // Recheck one unposted draft without mistaking the draft itself for a prior settlement.
+    internal async Task<AutomatedJournalEventProduction> EvaluateAsync(
+        DividendSettlementRequest request, Guid? revalidatingDraftId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.FundProfileId);
@@ -69,7 +73,8 @@ public sealed class DividendSettlementEventProducer
             .ListAsync(request.FundProfileId, request.LedgerBookId, ct, request.TenantId, request.CompanyId)
             .ConfigureAwait(false);
         var byKey = new Dictionary<string, ManualJournalEntryDraftDto>(StringComparer.OrdinalIgnoreCase);
-        foreach (var draft in retained.Where(draft => InScope(draft, request)))
+        foreach (var draft in retained.Where(draft => InScope(draft, request) &&
+            (draft.JournalEntryId != revalidatingDraftId || IsPosted(draft))))
         {
             if (draft.TreasuryContext?.IdempotencyKey?.Trim() is { Length: > 0 } key)
                 byKey[key] = draft;
@@ -174,7 +179,7 @@ public sealed class DividendSettlementEventProducer
 
                 var gross = receivable.Amount;
                 var withholding = 0m;
-                if (byKey.TryGetValue(WithholdingAccrualKeyPrefix + identity, out var withholdingAccrual))
+                if (byKey.TryGetValue(AutomatedJournalEvent.DividendWithholdingAccrualKeyPrefix + identity, out var withholdingAccrual))
                 {
                     if (IsPosted(withholdingAccrual))
                     {

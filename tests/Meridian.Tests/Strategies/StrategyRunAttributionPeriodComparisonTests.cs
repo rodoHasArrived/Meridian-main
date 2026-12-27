@@ -37,6 +37,7 @@ public sealed class StrategyRunAttributionPeriodComparisonTests
 
         comparison.Should().NotBeNull();
         comparison!.Status.Should().Be(PeriodComparisonStatus.Ready);
+        comparison.Basis.Should().Be("Run results from retained daily snapshots");
         comparison.Current.Should().Be(new PeriodComparisonWindowDto("Nov 2026 (partial)", new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 20), true));
         comparison.Baseline.Should().Be(new PeriodComparisonWindowDto("Oct 2026", new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31), false));
         // AAPL: Nov 200 - 160 = 40; Oct 160 - 100 = 60. MSFT: Nov 0; Oct 100 - 50 = 50. The equity change
@@ -190,10 +191,12 @@ public sealed class StrategyRunAttributionPeriodComparisonTests
         var noSnapshots = await service.GetAttributionPeriodComparisonAsync("attr-period-3", null);
         noSnapshots!.Status.Should().Be(PeriodComparisonStatus.Unavailable);
         noSnapshots.Reason.Should().Contain("summary results only");
+        noSnapshots.Basis.Should().BeNull("the run retained no daily snapshots");
 
         var noPriorMonth = await service.GetAttributionPeriodComparisonAsync("attr-period-4", null);
         noPriorMonth!.Status.Should().Be(PeriodComparisonStatus.Unavailable);
         noPriorMonth.Reason.Should().Contain("after the prior month ends");
+        noPriorMonth.Basis.Should().Be("Run results from retained daily snapshots");
 
         (await service.GetAttributionPeriodComparisonAsync("missing-run", null)).Should().BeNull();
     }

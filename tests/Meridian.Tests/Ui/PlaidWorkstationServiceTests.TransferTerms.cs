@@ -71,6 +71,27 @@ public sealed partial class PlaidWorkstationServiceTests
         fixture.Client.AuthorizeCalls.Should().Be(0);
     }
 
+    [Fact]
+    public async Task CreateTransfer_CompanyPaymentWithoutALedgerBook_IsRefusedBeforeAuthorization()
+    {
+        var fixture = await LinkedTransferFixtureAsync();
+        var paymentId = await ApprovedPaymentAsync(fixture);
+        var owned = (await fixture.Banking.GetPaymentAsync(paymentId))! with { TenantId = "tenant-a", CompanyId = "company-a" };
+        var caller = new PlaidTransferCaller("tenant-a", "company-a");
+
+        // Its approval never checked a shadow book, so it must not reach Plaid.
+        var refused = await ServiceWithPayment(fixture, owned)
+            .CreateSandboxTransferAsync(TransferRequest(fixture, paymentId), caller);
+
+        refused.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        refused.Message.Should().Contain("names no ledger book");
+        fixture.Client.AuthorizeCalls.Should().Be(0);
+
+        var sent = await ServiceWithPayment(fixture, owned with { LedgerBookId = Guid.NewGuid() })
+            .CreateSandboxTransferAsync(TransferRequest(fixture, paymentId), caller);
+        sent.Status.Should().Be(PlaidTransferStatusDto.Created);
+    }
+
     /// <summary>A service that reads this payment, for retained payments initiation would not produce here.</summary>
     private static PlaidWorkstationService ServiceWithPayment(PlaidFixture fixture, PendingPaymentDto payment)
     {

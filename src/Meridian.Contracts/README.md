@@ -11,6 +11,20 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+`RequiresProductionCapabilityAttribute` lets a service require a stronger contract
+in production. The [run history contract](../../docs/architecture/modularity-persistence.md)
+also describes when to retain `SourceFirstObservedAt` on a reconciliation break.
+
+[Bond calculation inputs and scoped decision evidence](../../docs/architecture/modularity-economics.md)
+are documented with their replay and compatibility rules.
+
+The pricing contract adds a read-only preview. An adapter without preview support returns no price. The reconciliation summary can now explain why optional queue data is unavailable. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
+The extensibility catalog can include a `capabilities` list. Each record describes a
+host registration, its owning module, state, reason code and missing prerequisites.
+Older payloads read as an empty list. Discovery grants no permission or live readiness.
+See the [registration guide](../../docs/architecture/modularity-registration.md).
+
 `Workstation/MarginStressDtos.cs` optionally carries `SourceRunId` on run requests, retained runs
 and summaries; null is omitted so legacy JSON stays compatible. A source ID selects complete
 server-retained observations, never caller-supplied balances. `MarginStressComparisonDtos.cs`
@@ -798,7 +812,9 @@ return figure (W10-PERF-001): convention, status (`Reported`, `ProForma`, `Revie
 period, currency, source and reasons, with a null `Value` whenever no single number may be shown.
 `BrokeragePortfolioPerformanceDto` carries `ReturnFigures` alongside cash-adjusted change. Both
 require comparable amounts within one currency. `BrokerageCashFlowSummaryDto.CurrencyTotals`
-carries signed components and decimal-string amounts by currency. Read the nullable legacy
+carries signed components and decimal-string amounts by currency. `BrokerageValueBridgeDto` explains
+the change between two recorded balances; its opening value plus its lines equals its closing value,
+and no amount is given when an input is missing. Read the nullable legacy
 totals only when present. `FundAccountBrokerageBalanceSnapshotDto` distinguishes absent cash,
 equity and buying power from zero. See [brokerage sync](../../docs/operators/brokerage-account-sync.md)
 for link, discovery and activity coverage semantics.
@@ -2093,6 +2109,10 @@ carries `IssuerCallExercise`, `HolderPutExercise`, `IssuerCallNoticeDeadline` an
 then carries a `declaredExercise` object (`status` `Resolved` or `Blocked`, `blockers` with `code`
 and `reason`, `diagnostics`). `EngineVersion` is evidence to display, not a value to branch on.
 
+`Workstation/MarginLoanHistoryDtos.cs` carries the margin loan each broker last reported per recorded
+UTC day. A null loan means not reported, a missing day has no row, and amounts are exact JSON strings.
+It has no rate, average or cross-account total; clients must not derive one.
+
 Brokerage sync activity payloads are fund-account scoped under `Workstation/BrokerageSyncDtos.cs`.
 Keep readiness and work-item decisions on `WorkstationBrokerageSyncStatusDto` and reserve
 `FundAccountBrokerageSyncActivityDto` for durable account-level evidence, positions, orders, fills,
@@ -2839,7 +2859,11 @@ canonical content hash), the `ISecurityCurveStore` contract (including `GetVersi
 pinned version), and `SecurityCurveRules`, the pure
 rules and arithmetic every store and model shares (normalization, `ContentSha256`, `ValueAt`,
 `DiscountFactorAt`, and `ToForwardCurve`, which adapts a Forward version to `SecurityForwardCurve`
-with the key, version and hash prefix in its source). `SecurityValuation.cs` is the valuation seam:
+with the key, version and hash prefix in its source). `ValueAt` finds the same interpolation
+neighbours in one scan of stable array/list inputs, without sorting or allocating per payment.
+It preserves decimal operation order and raw duplicate-date behavior; it does not cache or mutate
+curve versions. See the [valuation measurements and regression evidence](../../docs/engineering/runtime-curve-performance-2026-12-25.md).
+`SecurityValuation.cs` is the valuation seam:
 `SecurityValuationRequest` (security, economic as-of, knowledge cutoff, account, quantity, pinned
 curves, model override), `SecurityValuationResult` (price with unit, present value, market value,
 observed as-of as the oldest market input, observability, inputs, diagnostics, blockers; blocked

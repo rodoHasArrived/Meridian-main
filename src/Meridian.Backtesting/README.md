@@ -44,7 +44,11 @@ Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
 The runs of one study share one reading of the stored daily bars (`StudyReplayInputs`), so every run
 sees the bars as the study first read them, and the next study reads the files again. Folders that
 also hold ticks, and studies over 500,000 bars, are read by each run. Create one instance per study
-and never keep it longer. Each run on a sealed working set still verifies the stored files itself.
+and never keep it longer. The built-in preflight retains the last archive coverage index within that
+study for the same absolute root, dates, normalized symbol sequence and parsing culture. Coverage
+warnings reflect that snapshot until a new study or incompatible request. Security Master and
+instrument validation still run each time. Order-book runs rescan live Level 2 coverage. Sealed runs
+bypass this index and still verify the stored files themselves.
 
 Canonical cash-dividend entitlement receipts retain versioned position evidence, the native unit
 and lot multiplier, and the ledger functional currency. Declaration and cash settlement leave
@@ -173,6 +177,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 ## Key folders and files
 
 - `Meridian.Backtesting.csproj` - backtesting runtime project boundary.
+- [Contractual income research](../../docs/examples/contractual-income/README.md) ranks verified security and loan projections and stresses the selected portfolio through `ContractualIncome/IncomeStrategy.cs`.
 - `BacktestStudioContracts.cs` - Backtest Studio request, handle, status, and engine contracts.
 - `BacktestStudioRunOrchestrator.cs` - validates and records accepted, terminal, cancelled, and
   failed Studio runs when invoked directly; it is not registered in the workstation host and is
@@ -516,6 +521,10 @@ definition model) to the workstation:
     `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
     sealed dataset identity when applicable, and the result with each test omitted. See
     [reading walk-forward evidence](../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence).
+    `StrategyBuilderStudyRunService` runs the same study in the background (`/study-runs`) and
+    `StrategyBuilderStudyRunStore` keeps its state and result. `AddMeridianStrategyBuilderStudyRuns`
+    starts the worker; only the workstation host calls it. See
+    [running a walk-forward study in the background](../../docs/engineering/strategy-builder-research-evidence.md#running-a-walk-forward-study-in-the-background).
   - **Cost sensitivity** (`/cost-sensitivity`): the same run at several slippage levels, with
     the interpolated level at which the rule contribution reaches zero.
   - **Data sources** (`/provider-sensitivity`): the same run once per stored source, each on that
@@ -537,6 +546,13 @@ definition model) to the workstation:
     the limit or names an absent source, the refusal also carries `storedSources`. Clients can
     offer those names for a new request. The service checks availability again on every run.
     An empty restriction remains invalid and omission requests all sources.
+  - **Which days mattered** (`/provider-sensitivity/days`): the run on `baseSource`, repeated once
+    per disputed day with only that day read from `otherSource`
+    (`StrategyBuilderResearchService.DecisiveDaysAsync`), and once with every disputed day replaced.
+    More than 30 disputed days are refused with a tolerance that leaves 30 or fewer. Days are
+    replaced at replay by `StudyReplayInputs.Substituting`, which reads no file twice and which no
+    API caller can set. See
+    [which disputed days mattered](../../docs/engineering/strategy-builder-research-evidence.md#which-disputed-days-mattered).
   - **Periods** (`/periods`): one run split by calendar month, quarter or year
     (`PortfolioStudyStatistics.SplitByPeriod`). Each period reports its change in value, the
     rules-off baseline's change, the difference (what the rules added), its return, the largest
@@ -620,10 +636,11 @@ Copies of a session with the same source, prices, volume and price basis (two ba
 days) are replayed once. Bars from a file named weekly, monthly or intraday are left out, and the run
 says how many. A run whose instrument has only such bars is refused.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,provider-sensitivity/days,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
-running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
-trade.
+running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run on its own and grants no authority to
+trade. A recorded one can be added to strategy history (`StrategyBuilderRunPublisher`) as a research-only
+run that promotion refuses.
 - `AddMeridianStrategyBuilder` registers the builder's services; the workstation host calls it
   with its data-root resolver.
 - `StrategyBuilderEvidenceService` and `StrategyBuilderEvidenceStore` keep research for a saved
@@ -690,7 +707,7 @@ trade.
   The review is a reading of retained research. It is not an approval, is not an input to
   promotion, and grants no authority to trade.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,provider-sensitivity/days,periods,combination,placebo,scan/*,saved-scans,dividends}`
 and `/api/workstation/strategy/builder/definitions/{definitionId}/research[/thesis|/evidence[/{evidenceId}[/reproduce]]]`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends,
 running backtests or studies, and recording a thesis, evidence or a re-run need

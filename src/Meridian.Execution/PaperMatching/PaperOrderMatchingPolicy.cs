@@ -54,7 +54,7 @@ public readonly record struct PaperMatchResult(
 /// (<see cref="PaperMarketObservation.EnvelopeLow"/> ..
 /// <see cref="PaperMarketObservation.EnvelopeHigh"/>) — a paper fill can never print
 /// outside the observed market data in effect.</description></item>
-/// <item><description>Partial fills are not modeled: an order fills in full or rests.</description></item>
+/// <item><description>This policy selects prices. The gateway allocates size when shared liquidity is enabled.</description></item>
 /// <item><description>Observations are matched as the feed cache holds them, however old, unless
 /// the host opts into <see cref="PaperObservationFreshnessPolicy"/>; then stale tick data is
 /// withheld before evaluation, a market order with only stale tick data is rejected, and
@@ -68,6 +68,8 @@ public static class PaperOrderMatchingPolicy
     /// by promotion evidence.
     /// </summary>
     public const string MatchingModelVersion = "paper-match/1";
+
+    public const string SharedMatchingModelVersion = "paper-match/shared-bbo/1";
 
     /// <summary>
     /// Evaluates one order against the current observation.

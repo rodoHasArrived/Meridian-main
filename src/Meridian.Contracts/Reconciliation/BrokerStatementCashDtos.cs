@@ -24,7 +24,16 @@ public sealed record BrokerStatementCashRowDto(
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? BrokerMinusStatement,
     string NextAction,
     string? Investigator = null,
-    DateTimeOffset? ClaimedAtUtc = null);
+    DateTimeOffset? ClaimedAtUtc = null)
+{
+    /// <summary>The reconciliation case opened from this finding. Read from the case queue, never kept with the review.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BrokerStatementCashCaseDto? Case { get; init; }
+}
+
+/// <summary>The reconciliation case opened for one entry, and where it stands now.</summary>
+/// <param name="FindingDiffers">True when the case was opened from another review's reading, so its amounts may not be the ones shown.</param>
+public sealed record BrokerStatementCashCaseDto(string CaseId, string Status, bool FindingDiffers = false);
 
 public sealed record BrokerStatementCashReviewSummaryDto(
     string ReviewId,
@@ -43,7 +52,10 @@ public sealed record BrokerStatementCashReviewDto(
     IReadOnlyList<string> Warnings,
     IReadOnlyList<BrokerStatementCashRowDto> Rows);
 
-/// <summary>Review snapshots stay separate from statement-to-book casework and journal authority.</summary>
+/// <summary>
+/// Review snapshots stay separate from statement-to-book casework and journal authority. A finding joins
+/// casework only when an operator opens a case from it.
+/// </summary>
 public sealed record BrokerStatementCashQueueDto(
     string RunId,
     Guid FundAccountId,
@@ -51,6 +63,13 @@ public sealed record BrokerStatementCashQueueDto(
     DateOnly PeriodEnd,
     IReadOnlyList<BrokerStatementCashReviewSummaryDto> Reviews,
     BrokerStatementCashReviewDto? Selected,
-    bool CanInvestigate);
+    bool CanInvestigate)
+{
+    /// <summary>True when this caller may open a reconciliation case from a finding on this host.</summary>
+    public bool CanCreateCase { get; init; }
+}
 
 public sealed record BrokerStatementCashInvestigationDto(string ReviewId, string RowId);
+
+/// <summary>Opens a case from one finding. The host builds the case from its own retained review.</summary>
+public sealed record BrokerStatementCashCaseRequestDto(string ReviewId, string RowId);

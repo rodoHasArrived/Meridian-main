@@ -19,6 +19,20 @@ public sealed partial class StorageCatalogServiceTests
     }
 
     [Fact]
+    public void DetachedSearchEntries_OwnEveryMutableProperty()
+    {
+        var entry = new IndexedFileEntry { Metadata = new() { ["source"] = "a" } };
+        var copy = entry.DetachedCopy();
+        copy.Should().BeEquivalentTo(entry);
+        copy.Metadata!["source"] = "b";
+        entry.Metadata!["source"].Should().Be("a");
+        typeof(IndexedFileEntry).GetProperties()
+            .Where(p => !p.PropertyType.IsValueType && p.PropertyType != typeof(string))
+            .Select(p => p.Name).Should().Equal(nameof(IndexedFileEntry.Metadata));
+        new IndexedFileEntry().DetachedCopy().Metadata.Should().BeNull();
+    }
+
+    [Fact]
     public async Task CurrentPublicationFails_RestartUsesCompleteLastGoodSnapshotAndPreservesCandidateHistory()
     {
         using var writer = new AtomicSnapshotTestWriter();

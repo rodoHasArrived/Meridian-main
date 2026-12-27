@@ -155,21 +155,6 @@ public partial class App : System.Windows.Application
     /// </summary>
     public static WpfServices.ThemeService Theme => WpfServices.ThemeService.Instance;
 
-    /// <summary>
-    /// Gets the offline tracking persistence service instance.
-    /// </summary>
-    public static WpfServices.OfflineTrackingPersistenceService OfflineTracking => WpfServices.OfflineTrackingPersistenceService.Instance;
-
-    /// <summary>
-    /// Gets the background task scheduler service instance.
-    /// </summary>
-    public static WpfServices.BackgroundTaskSchedulerService Scheduler => WpfServices.BackgroundTaskSchedulerService.Instance;
-
-    /// <summary>
-    /// Gets the pending operations queue service instance.
-    /// </summary>
-    public static WpfServices.PendingOperationsQueueService OperationsQueue => WpfServices.PendingOperationsQueueService.Instance;
-
     private async void OnStartup(object sender, StartupEventArgs e)
         => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => StartupCoreAsync(sender, e), nameof(OnStartup)).ConfigureAwait(true);
 
@@ -575,9 +560,6 @@ public partial class App : System.Windows.Application
         // Strategy workspace services register through StrategyFeatureModule.
 
         // ── Background / infrastructure services ────────────────────────────
-        services.AddSingleton<WpfServices.BackgroundTaskSchedulerService>(_ => WpfServices.BackgroundTaskSchedulerService.Instance);
-        services.AddSingleton<WpfServices.OfflineTrackingPersistenceService>(_ => WpfServices.OfflineTrackingPersistenceService.Instance);
-        services.AddSingleton<WpfServices.PendingOperationsQueueService>(_ => WpfServices.PendingOperationsQueueService.Instance);
         services.AddSingleton<WpfServices.ToastNotificationService>(_ => WpfServices.ToastNotificationService.Instance);
         services.AddSingleton<WpfServices.TaskbarProgressService>(_ => WpfServices.TaskbarProgressService.Instance);
         services.AddSingleton<WpfServices.TearOffPanelService>(_ => WpfServices.TearOffPanelService.Instance);
@@ -763,12 +745,6 @@ public partial class App : System.Windows.Application
             // Start connection monitoring
             WpfServices.ConnectionService.Instance.StartMonitoring();
 
-            // Initialize offline tracking persistence (handles recovery from crashes/restarts)
-            await InitializeOfflineTrackingAsync();
-
-            // Start background task scheduler
-            await InitializeBackgroundServicesAsync();
-
             // Notify if running in fixture/demo mode
             if (_isFixtureMode)
             {
@@ -874,42 +850,6 @@ public partial class App : System.Windows.Application
             WpfServices.LoggingService.Instance.LogWarning(
                 "WPF hosted services failed to start; continuing with reduced database-backed worker processing",
                 ("Error", ex.Message));
-        }
-    }
-
-    /// <summary>
-    /// Initializes offline tracking persistence and performs recovery if needed.
-    /// </summary>
-    private static async Task InitializeOfflineTrackingAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            await WpfServices.OfflineTrackingPersistenceService.Instance.InitializeAsync();
-        }
-        catch (Exception)
-        {
-            WpfServices.LoggingService.Instance.LogWarning(
-                "Offline tracking persistence failed to initialize; continuing without crash recovery persistence");
-        }
-    }
-
-    /// <summary>
-    /// Initializes background services for scheduled tasks and offline queue processing.
-    /// </summary>
-    private static async Task InitializeBackgroundServicesAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            // Initialize pending operations queue
-            await WpfServices.PendingOperationsQueueService.Instance.InitializeAsync();
-
-            // Start background task scheduler
-            await WpfServices.BackgroundTaskSchedulerService.Instance.StartAsync();
-        }
-        catch (Exception)
-        {
-            WpfServices.LoggingService.Instance.LogWarning(
-                "Background services failed to initialize; continuing with reduced background processing");
         }
     }
 
@@ -1106,9 +1046,6 @@ public partial class App : System.Windows.Application
             var shutdownTasks = new[]
             {
                 oauthShutdown,
-                ShutdownServiceAsync(() => WpfServices.BackgroundTaskSchedulerService.Instance.StopAsync(cts.Token), "BackgroundTaskScheduler", cts.Token),
-                ShutdownServiceAsync(() => WpfServices.PendingOperationsQueueService.Instance.ShutdownAsync(), "PendingOperationsQueue", cts.Token),
-                ShutdownServiceAsync(() => WpfServices.OfflineTrackingPersistenceService.Instance.ShutdownAsync(), "OfflineTrackingPersistence", cts.Token),
                 ShutdownServiceAsync(() => WpfServices.ConnectionService.Instance.StopMonitoring(), "ConnectionService", cts.Token)
             };
 
@@ -1180,33 +1117,6 @@ public partial class App : System.Windows.Application
         catch (Exception ex)
         {
             WpfServices.LoggingService.Instance.LogError("WPF host dispose failed", ex);
-        }
-    }
-
-    /// <summary>
-    /// Helper method to shutdown a service with proper error handling.
-    /// </summary>
-    private static async Task ShutdownServiceAsync(Func<Task> shutdownAction, string serviceName, CancellationToken ct)
-    {
-        try
-        {
-            await shutdownAction().WaitAsync(ct).ConfigureAwait(false);
-            WpfServices.LoggingService.Instance.LogInfo(
-                "WPF shutdown service completed",
-                ("Service", serviceName));
-        }
-        catch (OperationCanceledException ex)
-        {
-            WpfServices.LoggingService.Instance.LogWarning(
-                "WPF shutdown service timed out",
-                ("Service", serviceName),
-                ("Error", ex.Message));
-        }
-        catch (Exception ex)
-        {
-            WpfServices.LoggingService.Instance.LogError(
-                "WPF shutdown service failed: {Service}",
-                ex, ("Service", serviceName));
         }
     }
 

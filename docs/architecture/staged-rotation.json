@@ -49,7 +49,7 @@
         "label": "Session return",
         "kind": "formula",
         "purpose": "rank",
-        "source": "PRICE / PRIOR_CLOSE - 1",
+        "source": "PRICE / PREVIOUS_CLOSE - 1",
         "fieldRefs": [],
         "parameters": null,
         "disabledReason": null

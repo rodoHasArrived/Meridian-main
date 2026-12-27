@@ -607,7 +607,7 @@ items:
       - type: source
         path: src/Meridian.FinancialOperations/Reconciliation/Connectors/Alpaca/AlpacaActivityStatementConnector.cs
       - type: source
-        path: src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs
+        path: src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs
       - type: source
         path: src/Meridian.Ui.Shared/Services/MarginControlCenterReadService.cs
       - type: doc
@@ -723,7 +723,7 @@ items:
       - type: source
         path: src/Meridian.Ui.Shared/Evidence/ReportingStatementImportEvidenceRetainer.cs
       - type: source
-        path: src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs
+        path: src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs
       - type: source
         path: src/Meridian.Ui/dashboard/src/screens/statement-import-panel.tsx
       - type: test

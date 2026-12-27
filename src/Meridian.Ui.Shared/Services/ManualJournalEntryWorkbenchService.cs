@@ -6,6 +6,7 @@ using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Ledger;
@@ -64,7 +65,8 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         IConsolidationFxAuthority? intercompanyFxAuthority = null,
         FundUnitRegisterService? unitRegister = null,
         IAccountQueryService? accountQueries = null,
-        Func<IAccountQueryService?>? accountQueriesFactory = null)
+        Func<IAccountQueryService?>? accountQueriesFactory = null,
+        Func<IStatementClassificationDraftGuard?>? classificationGuard = null)
     {
         _draftStore = draftStore ?? throw new ArgumentNullException(nameof(draftStore));
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
@@ -84,6 +86,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         _recurringStore = recurringStore;
         _consolidationGuard = consolidationGuard;
         _assetEvidenceArtifacts = evidenceArtifacts;
+        _classificationGuard = classificationGuard;
         _accountQueries = new(() => accountQueries ?? accountQueriesFactory?.Invoke());
         _assetCandidatePosting = new(() => assetCandidatePosting ?? assetCandidatePostingFactory?.Invoke());
         _assetAccountingSource = new(() => assetAccountingSource ?? assetAccountingSourceFactory?.Invoke());
@@ -348,6 +351,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             throw new InvalidOperationException("Reconciliation fee evidence requires server-authorized preparation from retained source observations.");
         EnsureAssetAccountingSaveAuthority(request.Draft, existing, trustedAutomatedIntake);
         EnsureOpeningBalanceSaveAuthority(request.Draft, existing, trustedAutomatedIntake);
+        EnsureClassificationSaveAuthority(request, existing, trustedAutomatedIntake);
         // The case may link its rejected journal to another open item. The server then states the source facts again.
         var relinked = trustedAutomatedIntake && existing is { Status: ManualJournalEntryStatusDto.Rejected, BankMovement: { SettlementId: not null } rejected } &&
             request.Draft.BankMovement is { SettlementId: not null } movement && movement.FinancialAccountId == rejected.FinancialAccountId &&
@@ -451,6 +455,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             RequiresConsolidationEvidence = (existing is not null && IsConsolidationDraft(existing)) ||
                 IsConsolidationDraft(request.Draft)
         }, allowIncomplete: true, ct).ConfigureAwait(false);
+        await ValidateStatementAccountingAsync(normalizedDraft, ct).ConfigureAwait(false);
         normalizedDraft = await RetainIntercompanyFxForSaveAsync(normalizedDraft, ct).ConfigureAwait(false);
         EnsureRequestedLedgerBookMatchesDraft(request.LedgerBookId, normalizedDraft);
         if (existing is not null)
@@ -1342,7 +1347,9 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             SettlementReference: NormalizeOptional(postingCommand.TreasuryContext?.SettlementReference),
             Tags: tags,
             EvidenceReferences: recurringSources.Concat(evidenceLinks.Where(link => !recurringSources.Any(source => source.Uri == link))
-                .Select(link => new JournalEvidenceReference(
+                .Select(link => ClassificationEvidence.IsLink(link)
+                    ? ClassificationEvidence.Reference(link, recordedAtUtc, draft.PostedBy ?? "manual-journal-entry-workbench")
+                    : new JournalEvidenceReference(
                 EvidenceId: link,
                 Uri: link,
                 Kind: ClassifyManualPostingEvidence(link).ToString(),
@@ -1892,6 +1899,8 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 { IdempotencyKey = RecurringJournalEvidenceGuard.CorrectionKey(evidence.OccurrenceKey, correctionId) }
             };
         }
+        if (ClassificationEvidence.IsProtected(posted))
+            correction = CorrectStatementDraft(posted, correction);
         correction = await NormalizeAndValidateAsync(correction, allowIncomplete: false, ct,
             prospectiveOpeningCorrectionParent: openingCorrection ? corrected : null).ConfigureAwait(false);
         if (correction.ValidationIssues.Any(static issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Critical))

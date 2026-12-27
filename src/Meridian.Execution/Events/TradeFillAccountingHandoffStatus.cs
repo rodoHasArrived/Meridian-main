@@ -40,6 +40,18 @@ public sealed record TradeFillAccountingHandoffIssue(
     string LastFailure,
     DateTimeOffset? LastAttemptAtUtc);
 
+/// <summary>One fill the handoff still holds, failed or not. Until it leaves, its booking is not finished.</summary>
+/// <param name="Quantity">Filled quantity, always positive.</param>
+/// <param name="Failure">The last failure; null when the fill is waiting and nothing has failed.</param>
+public sealed record TradeFillAccountingHandoffFill(
+    Guid FillId,
+    string OrderId,
+    string? FinancialAccountId,
+    decimal Quantity,
+    TradeFillAccountingHandoffStage Stage,
+    DateTimeOffset RetainedAtUtc,
+    string? Failure);
+
 /// <summary>Point-in-time view of the fill-to-ledger handoff for operator surfaces.</summary>
 public sealed record TradeFillAccountingHandoffStatus(
     TradeFillAccountingHandoffState State,
@@ -48,6 +60,12 @@ public sealed record TradeFillAccountingHandoffStatus(
     int PendingPostingCount,
     IReadOnlyList<TradeFillAccountingHandoffIssue> Issues)
 {
+    /// <summary>
+    /// Every fill the handoff holds, including those with no failure. Null when this source does not
+    /// report them or could not read them, which is not the same as holding none.
+    /// </summary>
+    public IReadOnlyList<TradeFillAccountingHandoffFill>? HeldFills { get; init; }
+
     public int FailedPostingCount
         => Issues.Count(static issue => issue.Stage == TradeFillAccountingHandoffStage.LedgerPosting);
 
@@ -155,6 +173,25 @@ public sealed class TradeFillAccountingHandoffStatusSource : ITradeFillAccountin
                     failure.LastAttemptAtUtc)))
             .ToArray();
 
+        var held = pending
+            .Select(static posting => new TradeFillAccountingHandoffFill(
+                posting.TradeEvent.FillId,
+                posting.TradeEvent.OrderId,
+                posting.TradeEvent.FinancialAccountId,
+                posting.TradeEvent.FilledQuantity,
+                TradeFillAccountingHandoffStage.LedgerPosting,
+                posting.AcceptedAtUtc,
+                posting.FailureCount > 0 ? posting.LastFailure ?? "No failure reason was retained." : null))
+            .Concat(retained.Select(static failure => new TradeFillAccountingHandoffFill(
+                failure.TradeEvent.FillId,
+                failure.TradeEvent.OrderId,
+                failure.TradeEvent.FinancialAccountId,
+                failure.TradeEvent.FilledQuantity,
+                TradeFillAccountingHandoffStage.PublisherAcceptance,
+                failure.RetainedAtUtc,
+                failure.LastFailure)))
+            .ToArray();
+
         var failedPostings = issues.Count(static issue => issue.Stage == TradeFillAccountingHandoffStage.LedgerPosting);
         var retainedHandoffs = issues.Length - failedPostings;
         if (_consumer.ProcessingFailure is { } stopped)
@@ -165,7 +202,8 @@ public sealed class TradeFillAccountingHandoffStatusSource : ITradeFillAccountin
                 $"{pending.Count} accepted fill(s) remain durable and replay on restart.",
                 scope,
                 pending.Count,
-                issues);
+                issues)
+            { HeldFills = held };
         }
 
         if (issues.Length == 0)
@@ -177,7 +215,8 @@ public sealed class TradeFillAccountingHandoffStatusSource : ITradeFillAccountin
                     : $"{pending.Count} accepted fill(s) for scope '{scope}' are being posted.",
                 scope,
                 pending.Count,
-                issues);
+                issues)
+            { HeldFills = held };
         }
 
         var parts = new List<string>(2);
@@ -191,6 +230,7 @@ public sealed class TradeFillAccountingHandoffStatusSource : ITradeFillAccountin
             $"{string.Join("; ", parts)} (scope '{scope}'). First: fill {first.FillId:D} for {first.Symbol} — {first.LastFailure}",
             scope,
             pending.Count,
-            issues);
+            issues)
+        { HeldFills = held };
     }
 }

@@ -23,6 +23,7 @@ import {
   type StatementImportPanelViewModel,
   type UseStatementImportPanelOptions
 } from "@/screens/statement-import-panel.view-model";
+import { FinancialBatchPanel } from "@/screens/financial-batch-panel";
 import { StatementFetchPanel } from "@/screens/statement-fetch-panel";
 import type { StatementFetchPanelServices } from "@/screens/statement-fetch-panel.view-model";
 import { StatementImportPreviewDetails } from "@/screens/statement-import-preview";
@@ -37,10 +38,11 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
   const [search] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const sourceMode = search.get("sourceMode") === "scheduled" ? "scheduled" : "file";
+  const requestedMode = search.get("sourceMode");
+  const sourceMode = requestedMode === "scheduled" || requestedMode === "batches" ? requestedMode : "file";
   const setSourceMode = (mode: string) => {
     const next = new URLSearchParams(search);
-    if (mode === "file") next.delete("sourceMode"); else next.set("sourceMode", "scheduled");
+    if (mode === "file") next.delete("sourceMode"); else next.set("sourceMode", mode);
     navigate({ pathname: location.pathname, search: next.toString(), hash: location.hash });
   };
 
@@ -65,7 +67,8 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
         onValueChange={setSourceMode}
         tabs={[
           { id: "file", label: "File upload" },
-          { id: "scheduled", label: "Scheduled fetch" }
+          { id: "scheduled", label: "Scheduled fetch" },
+          { id: "batches", label: "Period batches" }
         ]}
       >
         <TabPanel>
@@ -107,6 +110,11 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
               services={options.fetchServices}
             />
           ) : null}
+        </TabPanel>
+        <TabPanel>
+          {sourceMode === "batches" && (viewModel.loading
+            ? <p role="status">Loading statement accounts and connectors…</p>
+            : <FinancialBatchPanel accounts={viewModel.accounts} connectors={viewModel.connectors} profiles={viewModel.profiles} />)}
         </TabPanel>
       </Tabs>
     </section>

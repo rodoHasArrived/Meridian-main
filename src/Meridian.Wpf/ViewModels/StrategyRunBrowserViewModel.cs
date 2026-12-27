@@ -142,7 +142,7 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
                 new ComparisonRow("Calmar",           FormatDouble(a.CalmarRatio, "F3"),                FormatDouble(b.CalmarRatio, "F3")),
                 new ComparisonRow("Max Drawdown",     FormatDecimal(a.MaxDrawdown, "C2"),               FormatDecimal(b.MaxDrawdown, "C2")),
                 new ComparisonRow("Max DD %",         FormatDecimal(a.MaxDrawdownPercent, "P2"),        FormatDecimal(b.MaxDrawdownPercent, "P2")),
-                new ComparisonRow("DD Recovery",      $"{a.MaxDrawdownRecoveryDays}d",                  $"{b.MaxDrawdownRecoveryDays}d"),
+                new ComparisonRow("DD Recovery",      FormatDays(a.MaxDrawdownRecoveryDays),             FormatDays(b.MaxDrawdownRecoveryDays)),
                 new ComparisonRow("Profit Factor",    FormatDouble(a.ProfitFactor, "F2"),               FormatDouble(b.ProfitFactor, "F2")),
                 new ComparisonRow("Win Rate",         FormatDouble(a.WinRate, "P1"),                    FormatDouble(b.WinRate, "P1")),
                 new ComparisonRow("Total Trades",     a.TotalTrades.ToString(),                         b.TotalTrades.ToString()),
@@ -153,6 +153,8 @@ public sealed class StrategyRunBrowserViewModel : BindableBase
             ];
         }
     }
+
+    private static string FormatDays(int? value) => value.HasValue ? $"{value.Value}d" : "—";
 
     private static string FormatDecimal(decimal? value, string format) =>
         value.HasValue ? value.Value.ToString(format) : "—";

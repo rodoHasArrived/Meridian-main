@@ -188,6 +188,12 @@ exclusively and refuse a writer they do not know. A file the live sink holds is 
 when opened, up to its last complete line. A backtest therefore runs beside live collection, and one whose
 range includes today sees the events stored so far.
 
+An ordinary market-data query takes no lease. It leaves out a last line the live sink is still writing. A
+last line cut short in a file no sink holds is damage: the query counts it in
+`mdc_store_read_malformed_lines_total` and a strict read refuses the file, however many readers use it at
+once and also while maintenance in the same process holds it. Maintenance in another process that keeps the
+writer lock for longer than about 20 ms is still taken for a sink.
+
 Going back to a version that gzips live files needs a conversion step first; see
 [Migration Rollback](../operators/failover-and-recovery.md#return-to-a-version-that-gzips-live-market-data).
 
@@ -584,7 +590,12 @@ Only `Eligible` files are deleted. Unknown is never read as absent.
   does not see them. A record that cannot be read or fails its integrity check makes the source
   unavailable. The count of variants tried on a saved definition
   (`strategies/builder-trials/`, one file per definition) holds hashes and times only, reads no
-  stored market data, and so is not a dependency source. Governed report runs and reconciliation casework have no source because they do not
+  stored market data, and so is not a dependency source. Background walk-forward studies
+  (`strategies/builder-study-runs/`, one record and at most one result file per study) are
+  operational state, not evidence: they are not a dependency source either, so they do not protect
+  the bars they read. One process per data root writes them while it holds
+  `builder-study-runs/.worker.lock`; others only read. The latest 50 finished studies per company are
+  kept. The lock needs a file system that supports locking. Governed report runs and reconciliation casework have no source because they do not
   read stored market-data partitions: reports are built from the ledger, Security Master and
   PostgreSQL, daily marks come from live provider APIs, and reconciliation compares custodian
   statements with the ledger.

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiGetJson, apiPostJson } from "@/lib/api";
@@ -74,10 +75,7 @@ export function DesignerReplayPanel() {
     setBusy(true);
     try {
       if (!design) {
-        const templates = await apiGetJson<{ templateId: string; document: Design }[]>(endpoints.templates, { allowDevelopmentFallback: false });
-        const template = templates.find(t => t.templateId === "staged-rotation");
-        if (!template) throw new Error("Staged rotation is unavailable on this host.");
-        setDesign(template.document);
+        setDesign(await apiGetJson<Design>(endpoints.replay, { allowDevelopmentFallback: false }));
       } else {
         const request = { document: design, initialCash: Number(cash), sessions: observations(prices, design.universe) };
         const response = await apiPostJson<Replay>(endpoints.replay, request, { allowDevelopmentFallback: false });
@@ -95,7 +93,7 @@ export function DesignerReplayPanel() {
       <summary className="cursor-pointer font-semibold text-foreground">Historical replay · staged equity rotation</summary>
       <p className="my-3 text-sm text-muted-foreground">
         Explore a separate template with editable synthetic closes. Orders fill at the next supplied mark, cash only, without fees.
-        This research run produces no promotion evidence.
+        This research-only replay cannot submit orders or produce promotion evidence.
       </p>
       {design && (
         <fieldset disabled={busy} className="mb-3 grid min-w-0 gap-4 text-sm lg:grid-cols-2" onChange={invalidate}>
@@ -123,7 +121,7 @@ export function DesignerReplayPanel() {
                 rows={9} value={prices} onChange={event => setPrices(event.target.value)} />
             </label>
             <p className="text-xs leading-5 text-muted-foreground">
-              HIGH_5D and SMA_5D use the previous five closes. The highest qualifying score wins one slot.
+              After five warm-up sessions, HIGH_5D and SMA_5D use the previous five closes. The highest qualifying score wins one slot.
               A holding must pass the hold rule, universe and risk checks, and remain selected.
             </p>
           </div>
@@ -147,23 +145,23 @@ export function DesignerReplayPanel() {
             </p>
           )}
           <div className="max-h-96 overflow-auto">
-            <table className="w-full text-left text-xs tabular-nums" aria-label="Historical replay results">
-              <thead className="sticky top-0 bg-background"><tr>
-                {["Session", "Cash", "Equity", "Shares", "Orders", "Decisions"].map(label => <th className="p-2" key={label}>{label}</th>)}
-              </tr></thead>
-              <tbody>{result.rows.map(row => (
-                <tr key={row.date} className="border-t border-border align-top">
-                  <td className="whitespace-nowrap p-2">{row.date}</td>
-                  <td className="p-2">{usd(row.cash)}</td>
-                  <td className="p-2">{usd(row.equity)}</td>
-                  <td className="p-2">{Object.entries(row.holdings).map(([s, n]) => s + " " + n).join(", ") || "Flat"}</td>
-                  <td className="p-2">{row.orders.map(o => [o.symbol, o.quantity, o.status, o.fillPrice].join(" ")).join(", ") || "—"}</td>
-                  <td className="p-2"><details><summary className="cursor-pointer">Trace ({row.decisions.length})</summary>
-                    {row.decisions.map((d, i) => <p key={i}>{d.symbol} · {d.cellId} · {d.outcome}</p>)}
-                  </details></td>
-                </tr>
-              ))}</tbody>
-            </table>
+            <DenseDataTable
+              ariaLabel="Historical replay results"
+              caption="Historical replay results"
+              rows={result.rows}
+              getRowId={row => row.date}
+              emptyText="No observations."
+              columns={[
+                { id: "date", label: "Session", render: row => row.date },
+                { id: "cash", label: "Cash", render: row => usd(row.cash) },
+                { id: "equity", label: "Equity", render: row => usd(row.equity) },
+                { id: "shares", label: "Shares", render: row => Object.entries(row.holdings).map(([s, n]) => s + " " + n).join(", ") || "Flat" },
+                { id: "orders", label: "Orders", render: row => row.orders.map(o => [o.symbol, o.quantity, o.status, o.fillPrice == null ? null : usd(o.fillPrice)].join(" ")).join(", ") || "—" },
+                { id: "trace", label: "Decisions", render: row => <details><summary className="cursor-pointer">Trace ({row.decisions.length})</summary>
+                  {row.decisions.map((d, i) => <p key={i}>{d.symbol} · {d.cellId} · {d.outcome}</p>)}
+                </details> }
+              ]}
+            />
           </div>
           <p className="break-all font-mono text-xs text-muted-foreground">Revision {result.revision}<br />Inputs {result.inputHash}</p>
         </div>

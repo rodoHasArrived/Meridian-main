@@ -1,16 +1,19 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { formatTimestamp } from "@/lib/format";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Link, MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import {
   getStrategyDesignerDraft,
   getStrategyDesignerDrafts,
   getStrategyDesignerTemplates,
   getStrategyRuns,
   listEvidenceVaultDocuments,
+  validateStrategyDesignerDocument,
   runStrategyDesignerBacktest,
   saveStrategyDesignerDraft
 } from "@/lib/api";
+import { ConfirmationHost } from "@/components/meridian/confirmation-host";
 import { ApiError } from "@/lib/api-errors";
 import type { StrategyDesignDocument, StrategyDesignRunBacktestResponse, StrategyRunSummaryApiRecord } from "@/types";
 
@@ -20,6 +23,7 @@ vi.mock("@/lib/api", () => ({
   getStrategyDesignerTemplates: vi.fn(),
   getStrategyRuns: vi.fn(),
   listEvidenceVaultDocuments: vi.fn(),
+  validateStrategyDesignerDocument: vi.fn(),
   runStrategyDesignerBacktest: vi.fn(),
   saveStrategyDesignerDraft: vi.fn()
 }));
@@ -148,6 +152,7 @@ describe("StrategyDesignerScreen", () => {
     const run = screen.getByRole("button", { name: "Run backtest proof" });
     expect(run).toBeDisabled();
     expect(run).toHaveAccessibleDescription("Load the equity price filter template for this backtest.");
+    expect(within(screen.getByTestId("strategy-builder-backtest-proof")).getByText(/Promotion refuses simulated results/)).toBeInTheDocument();
   });
 
   it("saves and reopens the exact revision, blocks stale saves, and opens evidence from a retained run", async () => {
@@ -340,6 +345,54 @@ describe("StrategyDesignerScreen", () => {
     expect(runStrategyDesignerBacktest).not.toHaveBeenCalled();
   });
 
+  it("keeps edits when a replacement equity draft is cancelled", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyDesignerTemplates).mockResolvedValue([{
+      templateId: "equity-price-filter", name: template.name, description: template.description,
+      category: "Equity", sourcePrototype: "Designer", tags: [], document: template
+    }]);
+    render(<MemoryRouter><StrategyDesignerScreen /><ConfirmationHost /></MemoryRouter>);
+    await user.click(screen.getByText("Templates and backtest proof"));
+    const create = await screen.findByRole("button", { name: "New equity price filter draft" });
+    await user.click(create);
+    fireEvent.change(screen.getByLabelText("Share quantity"), { target: { value: "77" } });
+    await user.click(create);
+    const dialog = await screen.findByRole("dialog", { name: "Discard unsaved changes to this draft?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByLabelText("Share quantity")).toHaveValue("77");
+    await user.click(create);
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.getByLabelText("Share quantity")).not.toHaveValue("77"));
+  });
+
+  it("asks before another draft link replaces unsaved edits, and keeps the open draft on Cancel", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyDesignerDraft).mockImplementation(async (documentId) => ({ ...template, documentId, revision: "revision-1" }));
+    function Address() { return <output data-testid="address">{useLocation().search}</output>; }
+    render(
+      <MemoryRouter initialEntries={["/strategy/designer?draft=first"]}>
+        <Link to="/strategy/designer?draft=second">Open another design</Link>
+        <StrategyDesignerScreen /><Address /><ConfirmationHost />
+      </MemoryRouter>
+    );
+    await user.click(screen.getByText("Templates and backtest proof"));
+    await screen.findByText("Saved draft opened.");
+    fireEvent.change(screen.getByLabelText("Share quantity"), { target: { value: "77" } });
+
+    await user.click(screen.getByRole("link", { name: "Open another design" }));
+    await screen.findByRole("dialog", { name: "Discard unsaved changes to this draft?" });
+    expect(getStrategyDesignerDraft).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent("?draft=first"));
+    expect(screen.getByLabelText("Share quantity")).toHaveValue("77");
+
+    await user.click(screen.getByRole("link", { name: "Open another design" }));
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(getStrategyDesignerDraft).toHaveBeenLastCalledWith("second"));
+    await waitFor(() => expect(screen.getByTestId("address")).toHaveTextContent("?draft=second"));
+    expect(screen.getByLabelText("Share quantity")).not.toHaveValue("77");
+  });
+
   it("keeps the requested draft id when the linked draft cannot be opened", async () => {
     vi.mocked(getStrategyDesignerDraft).mockRejectedValue(new ApiError({
       path: "/api/workstation/strategy/designer/drafts/missing-design", status: 404, detail: "Draft not found."
@@ -387,4 +440,52 @@ describe("StrategyDesignerScreen", () => {
       .toHaveAttribute("href", "/strategy/promotions?compare=newer-run%2Colder-run");
     expect(runStrategyDesignerBacktest).not.toHaveBeenCalled();
   });
+});
+
+it("checks edited rotation rules before saving and scopes the next-bar proof to the starting cash", async () => {
+  const user = userEvent.setup();
+  const account = "da6b82e6-2dd9-4733-8e77-a079e25be637";
+  const rules = { ...template, version: "rules-v1", name: "Trend rotation", universe: ["AAA", "BBB"] };
+  vi.mocked(getStrategyDesignerTemplates).mockResolvedValue([{
+    templateId: "trend-rotation", name: rules.name, description: rules.description,
+    category: "Equity", sourcePrototype: "Designer", tags: [], document: rules
+  }]);
+  vi.mocked(validateStrategyDesignerDocument).mockResolvedValue(validation);
+  vi.mocked(saveStrategyDesignerDraft).mockImplementation(async ({ document }) => {
+    const saved = { ...document, revision: "rules-revision" };
+    return { document: saved, summary: { ...saved, cellCount: 2, transitionCount: 0, validationSummary: "Valid" }, validation, trace: [] };
+  });
+  const occurredAt = "2024-01-03T14:03:21.456Z";
+  vi.mocked(runStrategyDesignerBacktest).mockImplementation(async ({ document }) => ({
+    ...retainedRun(document, "rules-run"),
+    trace: [
+      { stepId: "a", status: "submitted", label: "Submit AAA", detail: "First", occurredAt },
+      { stepId: "b", status: "submitted", label: "Submit BBB", detail: "Second", occurredAt: null }
+    ]
+  }));
+  render(<MemoryRouter><StrategyDesignerScreen fundAccountId={account} /></MemoryRouter>);
+  await user.click(screen.getByText("Templates and backtest proof"));
+  await user.click(await screen.findByRole("button", { name: "New trend rotation draft" }));
+  fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "PRICE > SMA_5D" } });
+  await user.click(screen.getByRole("button", { name: "Save strategy design draft" }));
+  await screen.findByText("Draft saved.");
+  expect(validateStrategyDesignerDocument).toHaveBeenCalledWith(expect.objectContaining({
+    cells: expect.arrayContaining([expect.objectContaining({ source: "PRICE > SMA_5D", fieldRefs: [] })])
+  }));
+  fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2024-01-02" } });
+  fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2024-01-16" } });
+  fireEvent.change(screen.getByLabelText("Acceptance criterion"), { target: { value: "Verify the breakout." } });
+  fireEvent.change(screen.getByLabelText("Evidence Vault reference"), { target: { value: "evidence://evidence-vault/ev-0123456789abcdef01234567" } });
+  await user.click(screen.getByRole("button", { name: "Run backtest proof" }));
+  await screen.findByText("Retained native replay");
+  expect(runStrategyDesignerBacktest).toHaveBeenLastCalledWith(expect.objectContaining({
+    fundAccountId: account, parameters: { initialCash: "10000" },
+    document: expect.objectContaining({ version: "rules-v1", revision: "rules-revision", universe: ["AAA", "BBB"] })
+  }));
+  await user.click(screen.getByText("Recent order submissions and executable JSON"));
+  const time = screen.getByText(formatTimestamp(occurredAt, { precision: "millisecond" }));
+  expect(time.getAttribute("datetime")).toBe(occurredAt);
+  expect(screen.getByText(/Submission time unavailable · Submit BBB/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Initial cash (USD)"), { target: { value: "20000" } });
+  expect(screen.queryByText("Retained native replay")).toBeNull();
 });

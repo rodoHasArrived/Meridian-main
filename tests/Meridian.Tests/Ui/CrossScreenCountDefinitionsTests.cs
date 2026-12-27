@@ -20,13 +20,22 @@ public sealed class CrossScreenCountDefinitionsTests
     {
         foreach (var testCase in Fixture.RootElement.GetProperty("providerHealth").EnumerateArray())
         {
-            var statuses = testCase.GetProperty("statuses").EnumerateArray().Select(static item => item.GetString());
-            var (healthy, total) = CrossScreenCountDefinitions.CountProviderHealth(statuses);
+            var notStarted = testCase.TryGetProperty("setupNotStarted", out var flags)
+                ? flags.EnumerateArray().Select(static item => item.GetBoolean()).ToArray()
+                : [];
+            var providers = testCase.GetProperty("statuses").EnumerateArray().Select((item, index) => Provider(item.GetString()!, notStarted.ElementAtOrDefault(index)));
+            var (healthy, total) = CrossScreenCountDefinitions.CountProviderHealth(providers);
 
             healthy.Should().Be(testCase.GetProperty("healthy").GetInt32(), testCase.GetProperty("name").GetString());
             total.Should().Be(testCase.GetProperty("total").GetInt32(), testCase.GetProperty("name").GetString());
         }
     }
+
+    private static WorkstationDataProviderRecord Provider(string status, bool setupNotStarted) => new(
+        "provider", "Provider", status, "Data", "", "", "", "", "", "", "", null, null, [])
+    {
+        SetupNotStarted = setupNotStarted
+    };
 
     [Fact]
     public void ResolveProviderStatus_MatchesEveryFixtureCase()

@@ -176,6 +176,12 @@ public sealed class PostgresBankingService : IBankingService
         return SelectPending(all, entityId);
     }
 
+    public Task<CompanyPendingPayments> GetPendingPaymentsForCompanyAsync(
+        string tenantId,
+        string companyId,
+        CancellationToken ct = default)
+        => _store.GetPendingPaymentsForCompanyAsync(tenantId, companyId, ct);
+
     // ── Bank transaction records ─────────────────────────────────────────────
 
     public Task<IReadOnlyList<BankTransactionDto>> GetBankTransactionsAsync(

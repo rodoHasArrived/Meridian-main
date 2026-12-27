@@ -191,7 +191,7 @@ public sealed partial class SecurityMasterViewModel
             }
 
             if (snapshot is not null &&
-                (snapshot.SecurityId != securityId || snapshot.Security.SecurityId != securityId))
+                !SecurityMasterConflictSectionViewModel.MatchesSelection(snapshot, securityId, fundProfileId))
             {
                 await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
                 {
@@ -200,6 +200,7 @@ public sealed partial class SecurityMasterViewModel
                         return;
                     }
 
+                    ClearSelectedSecurityAssuranceState();
                     TrustSnapshotErrorText = "Selected security trust snapshot identity did not match the current selection.";
                     StatusText = "Selected security trust snapshot identity did not match the current selection.";
                 });
@@ -262,6 +263,7 @@ public sealed partial class SecurityMasterViewModel
                     return;
                 }
 
+                ClearSelectedSecurityAssuranceState();
                 TrustSnapshotErrorText = "Failed to load selected security trust snapshot.";
                 StatusText = "Failed to load selected security trust snapshot.";
                 _notificationService.ShowNotification("Security Master", "Trust snapshot load failed.", NotificationType.Error);

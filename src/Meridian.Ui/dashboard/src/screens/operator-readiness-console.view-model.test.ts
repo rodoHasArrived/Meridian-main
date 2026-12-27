@@ -425,12 +425,12 @@ describe("operator readiness console view model", () => {
       "Session active",
       "Replay verified",
       "Risk state explainable",
-      "Promotion review trace complete",
-      "Live operation gate",
+      "Promotion checklist",
+      "Not ready for live operation",
       "Brokerage sync healthy",
-      "Reconciliation clear",
+      "Reconciliation not clear",
       "Report pack approval ready",
-      "Operator work items settled"
+      "Operator work items still open"
     ]);
     expect(state.checkpointGates.find((gate) => gate.id === "live-operation-ready")).toEqual(expect.objectContaining({
       value: "Review required",
@@ -459,11 +459,11 @@ describe("operator readiness console view model", () => {
     ]));
     expect(state.selectedWorkItemDetail?.ariaLabel).toBe("Selected operator work item: Cash break open");
     expect(state.nextAction).toEqual(expect.objectContaining({
-      title: "Reconciliation clear",
+      title: "Reconciliation not clear",
       label: "Open break queue",
       route: "/accounting/reconciliation",
       level: "blocked",
-      actionAriaLabel: "Open break queue: Reconciliation clear"
+      actionAriaLabel: "Open break queue: Reconciliation not clear"
     }));
     expect(state.workItems.find((item) => item.id === "promotion-review-run-1")?.action).toEqual({
       label: "Open promotion review",
@@ -585,7 +585,7 @@ describe("operator readiness console view model", () => {
 
     expect(state.overallLevel).toBe("blocked");
     expect(state.checkpointGates.find((gate) => gate.id === "broker-execution-reconciliation")).toEqual(expect.objectContaining({
-      label: "Broker execution reconciliation",
+      label: "Broker order check blocked",
       value: "Blocked",
       detail: "1 broker/OMS open-order reconciliation break requires review before live operation.",
       meta: "alpaca",
@@ -629,7 +629,7 @@ describe("operator readiness console view model", () => {
     });
 
     expect(state.checkpointGates.find((gate) => gate.id === "live-operation-ready")).toEqual(expect.objectContaining({
-      label: "Live operation gate",
+      label: "Not ready for live operation",
       value: "2 blockers",
       detail: "Live operation remains blocked by promotion:approved-live-trace, brokerageSync:account-scope-required.",
       meta: "promotion:approved-live-trace",
@@ -1047,7 +1047,7 @@ describe("operator readiness console view model", () => {
       level: "blocked"
     }));
     expect(mismatchState.nextAction).toEqual(expect.objectContaining({
-      title: "Replay verified",
+      title: "Replay confidence",
       label: "Open replay evidence",
       level: "blocked"
     }));

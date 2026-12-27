@@ -451,14 +451,8 @@ public sealed class ProviderReadinessEndpointTests
         configStore.Load().DataSources!.Sources!.Should().ContainSingle().Subject.Id.Should().Be(connectionId);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GetProviderReadiness_ComposesCredentialAndPlaidEvidenceWithoutSecrets(bool incomplete)
+    private static async Task VerifyPlaidCredentialsAsync(WebApplication app)
     {
-        using var env = ProviderConnectionEnvironmentScope.Clear();
-        await using var app = await CreateAppAsync();
-        ((FakePlaidConnectionRepository)app.Services.GetRequiredService<IPlaidConnectionRepository>()).Incomplete = incomplete;
         var store = app.Services.GetRequiredService<IProviderCredentialStore>();
         await store.SaveAsync(new ProviderCredentialSaveRequest(
             "plaid",
@@ -474,6 +468,41 @@ public sealed class ProviderReadinessEndpointTests
             Success: true,
             ExternalAccountId: "item-1",
             Actor: "test"));
+    }
+
+    [Theory]
+    [InlineData(PlaidItemStatusDto.PendingMapping, "Plaid mapping required", "mapping")]
+    [InlineData(PlaidItemStatusDto.ExchangeIncomplete, "Plaid exchange incomplete", "exchange")]
+    public async Task GetProviderReadiness_VerifiedCredentialsAloneCannotMakeTheFirstItemReady(
+        PlaidItemStatusDto status, string label, string action)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        var ingestion = Substitute.For<IPlaidIngestionService>();
+        ingestion.ListItemsAsync(Arg.Any<CancellationToken>()).Returns(new PlaidItemDto[]
+        {
+            new("new-item", "ins_1", "Bank", PlaidEnvironmentDto.Sandbox, status,
+                "AccessToken:new-item", null, DateTimeOffset.UtcNow, null, null, null, null, null)
+        });
+        ingestion.ListAccountsAsync(null, Arg.Any<CancellationToken>()).Returns(Array.Empty<PlaidAccountDto>());
+        await using var app = await CreateAppAsync(services => services.AddSingleton(ingestion));
+        await VerifyPlaidCredentialsAsync(app);
+
+        var readiness = await app.GetTestClient().GetFromJsonAsync<ProviderReadinessSummaryDto>(UiApiRoutes.ProviderReadiness, JsonOptions);
+        var plaid = readiness!.Providers.Single(row => row.ProviderId == "plaid");
+        plaid.Status.Should().Be(ProviderReadinessStatusDto.Review);
+        plaid.RecommendedAction.Should().Contain(action);
+        plaid.Evidence.Should().Contain(evidence => evidence.Label == label && evidence.Status == ProviderReadinessStatusDto.Review);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetProviderReadiness_ComposesCredentialAndPlaidEvidenceWithoutSecrets(bool incomplete)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        await using var app = await CreateAppAsync();
+        ((FakePlaidConnectionRepository)app.Services.GetRequiredService<IPlaidConnectionRepository>()).Incomplete = incomplete;
+        await VerifyPlaidCredentialsAsync(app);
 
         var response = await app.GetTestClient().GetAsync(UiApiRoutes.ProviderReadiness);
 
@@ -502,7 +531,9 @@ public sealed class ProviderReadinessEndpointTests
         plaid.EnvironmentOptions.Should().Contain(option => option.Value == "production");
         plaid.Evidence.Should().Contain(evidence =>
             evidence.Kind == ProviderReadinessEvidenceKindDto.Plaid &&
-            evidence.Detail.Contains("1 linked item", StringComparison.OrdinalIgnoreCase));
+            evidence.Detail.Contains("1 linked item(s), 1 account(s)", StringComparison.OrdinalIgnoreCase));
+        plaid.Evidence.Should().Contain(evidence =>
+            evidence.Label == "Plaid mapping required" && evidence.Status == ProviderReadinessStatusDto.Review);
 
         var alpaca = readiness.Providers.Should().ContainSingle(row => row.ProviderId == "alpaca").Subject;
         alpaca.CredentialFields.Should().Contain(field =>
@@ -620,7 +651,9 @@ public sealed class ProviderReadinessEndpointTests
                     LastWebhookType: null,
                     LastWebhookCode: null,
                     LastError: null,
-                    TransactionsSyncIncomplete: Incomplete)
+                    TransactionsSyncIncomplete: Incomplete),
+                new("pending", "ins_2", "Pending bank", PlaidEnvironmentDto.Sandbox, PlaidItemStatusDto.PendingMapping,
+                    "AccessToken:pending", null, DateTimeOffset.UtcNow, null, null, null, null, null)
             ]);
 
         public Task<PlaidItemDto?> GetItemAsync(string itemId, CancellationToken ct = default)
@@ -640,11 +673,24 @@ public sealed class ProviderReadinessEndpointTests
                     PersistentAccountId: null,
                     MeridianAccountId: null,
                     EntityId: null,
-                    VerificationStatus: "verified")
+                    VerificationStatus: "verified"),
+                new("pending-account", "pending", "Checking", null, null, "depository", null, null, null, null, null)
             ]);
+
+        public Task<Guid> BeginLinkAttemptAsync(string tenantId, string companyId, string connectionId, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task RetainExchangedItemAsync(Guid attemptId, PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct)
+            => throw new NotSupportedException();
 
         public Task UpsertItemAsync(PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
             => Task.CompletedTask;
+
+        public Task UpdateConsentExpiryAsync(string itemId, DateTimeOffset expiresAt, CancellationToken ct = default)
+            => Task.CompletedTask;
+
+        public Task RestoreItemAccessAsync(string itemId, DateTimeOffset? consentExpiresAt, CancellationToken ct = default)
+            => throw new NotSupportedException();
 
         public Task<PlaidTransferResult?> AppendTransferAsync(Guid pendingPaymentId, Func<IReadOnlyList<PlaidTransferResult>, PlaidTransferResult?> next, CancellationToken ct = default)
             => throw new NotSupportedException();

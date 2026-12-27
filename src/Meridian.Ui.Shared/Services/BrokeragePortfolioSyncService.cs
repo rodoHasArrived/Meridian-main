@@ -337,8 +337,9 @@ public sealed partial class BrokeragePortfolioSyncService
             activityMissing: activity is null);
 
         var retainedCash = MapCashTransactions(retainedActivity);
+        var holdingTransfers = MapHoldingTransfers(activity, retainedActivity);
         if (coveredIntervals.Count > 0)
-            projection = projection with { CashHistoryChecksum = CashHistoryChecksum(retainedCash, coveredIntervals) };
+            projection = projection with { CashHistoryChecksum = CashHistoryChecksum(retainedCash, coveredIntervals, holdingTransfers) };
 
         await PersistProjectionAsync(projection, ct).ConfigureAwait(false);
         if (portfolio is not null)
@@ -346,6 +347,7 @@ public sealed partial class BrokeragePortfolioSyncService
             // Only an account report read in this attempt is a new observation; one carried
             // forward from an earlier sync has already been compared.
             await AppendAccountConditionAsync(projection.AccountState, ct).ConfigureAwait(false);
+            await AppendMarginLoanObservationAsync(projection.AccountState, rawPath, ct).ConfigureAwait(false);
         }
 
         if (retainedActivity is not null)
@@ -354,7 +356,7 @@ public sealed partial class BrokeragePortfolioSyncService
             {
                 Fills = MapFills(retainedActivity.Fills),
                 CashTransactions = retainedCash
-            }, MapCorporateActions(activity, retainedActivity), coveredIntervals, ct).ConfigureAwait(false);
+            }, MapCorporateActions(activity, retainedActivity), coveredIntervals, holdingTransfers, ct).ConfigureAwait(false);
         }
 
         if (portfolio is not null &&
@@ -955,7 +957,8 @@ public sealed partial class BrokeragePortfolioSyncService
     /// </summary>
     private async Task AppendActivityHistoryAsync(FundAccountBrokerageSyncActivityDto projection,
         IReadOnlyList<FundAccountBrokerageCorporateActionDto>? corporateActions,
-        IReadOnlyList<BrokerageActivityCoverageDto> coveredIntervals, CancellationToken ct)
+        IReadOnlyList<BrokerageActivityCoverageDto> coveredIntervals,
+        IReadOnlyList<RetainedHoldingTransfer>? holdingTransfers, CancellationToken ct)
     {
         try
         {
@@ -997,7 +1000,8 @@ public sealed partial class BrokeragePortfolioSyncService
                     projection.Link.Environment,
                     projection.Link.LinkId,
                     coveredIntervals,
-                    MergeCorporateActions(sameAccount ? existing!.CorporateActions : null, corporateActions)),
+                    MergeCorporateActions(sameAccount ? existing!.CorporateActions : null, corporateActions),
+                    holdingTransfers),
                 ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1024,7 +1028,8 @@ public sealed partial class BrokeragePortfolioSyncService
                 .ConfigureAwait(false);
             if (history?.CashTransactions is null || history.Fills is null
                 || history.CashTransactions.Any(static row => row is null || string.IsNullOrWhiteSpace(row.TransactionId))
-                || history.Fills.Any(static row => row is null || string.IsNullOrWhiteSpace(row.FillId)))
+                || history.Fills.Any(static row => row is null || string.IsNullOrWhiteSpace(row.FillId))
+                || history.HoldingTransfers?.Any(static row => row is null) == true)
                 return (null, false);
             return (history, true);
         }
@@ -1385,11 +1390,15 @@ public sealed partial class BrokeragePortfolioSyncService
                 return "Interest";
             case "FEE" or "COMMISSION":
                 return "Fee";
-            case "TRADE" or "FILL":
+            // Without these, "BUY" of a dividend fund would be read as a dividend from its name.
+            case "TRADE" or "FILL" or "BUY" or "SELL":
                 return "Trade";
             case "OPTION" or "PREMIUM":
                 return "Option Premium";
         }
+
+        if (NamedDistribution(transactionType) is { } named)
+            return named;
 
         var value = $"{transactionType} {description}".ToUpperInvariant();
         if (value.Contains("DIV", StringComparison.Ordinal) || value.Contains("DIVIDEND", StringComparison.Ordinal))
@@ -1931,7 +1940,8 @@ public sealed partial class BrokeragePortfolioSyncService
         string? Environment = null,
         Guid? LinkId = null,
         IReadOnlyList<BrokerageActivityCoverageDto>? CoveredIntervals = null,
-        IReadOnlyList<FundAccountBrokerageCorporateActionDto>? CorporateActions = null);
+        IReadOnlyList<FundAccountBrokerageCorporateActionDto>? CorporateActions = null,
+        IReadOnlyList<RetainedHoldingTransfer>? HoldingTransfers = null);
 
     private sealed record BrokerageSyncCursor(
         Guid FundAccountId,

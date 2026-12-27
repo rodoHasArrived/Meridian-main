@@ -11,6 +11,9 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Storage
 
+[Verification of retained pricing decisions](../../docs/architecture/modularity-economics.md)
+uses the recorded source hierarchy and evaluation time.
+
 Asset Operations compatibility writes share economic-state version admission rules across
 in-memory and PostgreSQL stores; locking and transactional persistence remain backend-specific.
 Both require a nonempty subject security ID and reject reuse of a projection run ID with a changed
@@ -233,6 +236,9 @@ query, export, retention, quota and tier services on day files only, so a day fi
 newest rows by up to about an hour; JSONL remains the real-time copy. Historical bars are backfill
 batches rather than a streaming flush, so they append to their day file directly, where the v2 bar
 schema's legacy-file handling applies.
+Typed quote and order-book files are named `*_bboquote_v3_*` and `*_l2snapshot_v3_*`. Their `Spread`,
+`BestBid` and `BestAsk` are empty when the market had none. Files without a version in the name store
+those as zero; they stay readable beside the new ones and are never rewritten.
 Only a damaged or incompatible Parquet file is quarantined as `.corrupt-*`. A file that cannot be read
 at the moment (locked, access denied, device error) stays in place; the write fails and is retried.
 
@@ -1609,7 +1615,10 @@ lookup paths, and evidence trails those layers rely on.
   records, and fund-structure persistence. Banking transaction persistence keeps bank-side evidence
   amounts, dates, external references, void posture, and retaining operator identity durable for
   cash-reconciliation audit packages. Banking migration `004_payment_book_binding.sql` adds nullable
-  `tenant_id`, `company_id` and `ledger_book_id` to pending payments (all set or all null). `FundStructure` owns the local JSON and in-memory
+  `tenant_id`, `company_id` and `ledger_book_id` to pending payments. `007_payment_company_scope.sql` lets a
+  payment record its tenant and company without a book (a book still needs both) and indexes pending rows
+  by company; earlier rows are not backfilled. `GetPendingPaymentsForCompanyAsync` returns one company's
+  pending rows and refuses a blank or `all` id. `FundStructure` owns the local JSON and in-memory
   fund-structure state stores, while PostgreSQL fund-structure service persistence stays in the
   storage-backed rows and migrations.
 - `Reporting/` - tenant-bound PostgreSQL storage for immutable report bytes and catalogs, governed
@@ -2178,6 +2187,7 @@ authority.
 - **Portable packages.** `PortableDataPackager` writes through `AtomicFileWriter.WriteStreamAsync`, so a cancelled or failed run never leaves a truncated `.zip` under the final name. The package checksum and size are recorded only on the returned manifest and `PackageResult`, and they match the file on disk. The manifest embedded in the zip leaves them empty, because a file cannot contain its own hash; `ListPackageContentsAsync` reports the size from the file on disk. The embedded manifest is written as the last entry, so it includes the supplementary-file inventory.
 - **Package verification and format compatibility.** `ValidatePackageAsync` hashes every declared data file in place, without extracting it, and compares it with the manifest size and SHA-256 digest. A package is valid only when no file is missing, corrupt or carries a malformed digest, and when no entry would make import refuse the package. Such entries are undeclared, escape the destination or are repeated. Files with no recorded digest leave the package valid but are listed in `UnverifiedFiles`, and `ContentVerified` stays false. Validation and import both call `PackageFormatCompatibility.Assess` first. They refuse a manifest with format major version other than 1, a malformed version, or a `minRequiredVersion` newer than this build's reader version (`1.6.1`). Refusal happens before any ledger or data entry is read, and import leaves the destination untouched. Manifests that omit the version fields are read as format 1, the original baseline. Validation does not assess provider licensing, dataset completeness or financial reconstruction.
 - **Parquet conversion.** `ParquetConversionService` writes atomically and throws on cancellation, so a partial output can never be mistaken for a completed conversion.
+  A plain file and its `.gz` are one archive and one Parquet copy. If the two differ, the conversion counts an error and writes nothing. Every stored compression format is converted. Prices are stored as exact decimals, a number too long for that as a double, and a missing value stays empty. Each copy records the converter version in its footer, and a copy without the current version is converted again while its source is within the age limit.
 - **Defragmentation.** `FileMaintenanceService` records each merge under `_lifecycle/merge-plans` before it publishes the merged file, then deletes the sources and removes the plan last. After a crash or a failed delete, the next defragmentation run checks the merged file against the plan and removes the leftover sources, so no event stays stored twice. Records that arrived in a source meanwhile are kept. Compression, tier migration and lifecycle rules skip the files of an unfinished merge. The scheduled task reports failed merges as failures.
 - **ETL audit and reject logs.** `EtlAuditStore` and `EtlRejectSink` append through `DurableLineAppender`. Appends to one file are serialized by striped locks, hashed case-insensitively on Windows and macOS, and each line is flushed to disk. When a log file or job directory is newly created, its directory entry is fsynced before the append is acknowledged.
 

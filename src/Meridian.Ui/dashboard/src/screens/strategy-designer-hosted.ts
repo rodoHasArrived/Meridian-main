@@ -5,8 +5,10 @@ import {
   getStrategyDesignerTemplates,
   listEvidenceVaultDocuments,
   runStrategyDesignerBacktest,
+  validateStrategyDesignerDocument,
   saveStrategyDesignerDraft
 } from "@/lib/api";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { ApiError } from "@/lib/api-errors";
 import { getCostAndFillPresetCatalog } from "@/lib/api/cost-and-fill-presets.api";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
@@ -77,6 +79,13 @@ function hasConflictingResponseAccount(outcome: StrategyDesignRunBacktestRespons
     || normalizeFundAccountGuid(retained)?.toLowerCase() !== submittedAccount.toLowerCase();
 }
 
+export const DISCARD_DRAFT_CONFIRMATION = {
+  title: "Discard unsaved changes to this draft?",
+  consequence: "The editor will show the other draft. Changes you have not saved will be lost.",
+  confirmLabel: "Discard changes",
+  destructive: true
+} as const;
+
 export function useHostedDesigner(
   document: StrategyBuilderDocument,
   applyDocument: (value: StrategyBuilderDocument) => void,
@@ -84,6 +93,9 @@ export function useHostedDesigner(
 ) {
   const account = normalizeFundAccountGuid(fundAccountId);
   const [drafts, setDrafts] = useState<StrategyDesignDraftSummary[]>([]);
+  const [rotation, setRotation] = useState<StrategyDesignDocument | null>(null);
+  const [initialCash, setInitialCash] = useState("10000");
+  const rules = document.version === "rules-v1";
   const [template, setTemplate] = useState<StrategyDesignDocument | null>(null);
   const [evidence, setEvidence] = useState<EvidenceVaultDocumentEntry[]>([]);
   const [vaultReference, setVaultReference] = useState("");
@@ -103,10 +115,11 @@ export function useHostedDesigner(
   const [runReceipt, setRunReceipt] = useState<DesignerRunReceipt | null>(null);
   const priceFilter = document.cells.find(cell => cell.cellId === "price-filter");
   const fixedShares = document.cells.find(cell => cell.cellId === "fixed-shares");
-  const supportedTemplate = Boolean(priceFilter && fixedShares);
+  const supportedTemplate = rules || Boolean(priceFilter && fixedShares);
   const request: StrategyDesignRunBacktestRequest = {
     document: toStrategyDesignDocument(document),
     fundAccountId: account,
+    ...(rules ? { parameters: { initialCash } } : {}),
     from,
     to,
     costPresetId: costPresetId || null,
@@ -139,8 +152,10 @@ export function useHostedDesigner(
       }
     }).catch(() => undefined);
     void getStrategyDesignerTemplates(options).then(value => {
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted) {
+        setRotation(value.find(item => item.templateId === "trend-rotation")?.document ?? null);
         setTemplate(value.find(item => item.templateId === "equity-price-filter")?.document ?? null);
+      }
     }).catch(() => undefined);
     void getCostAndFillPresetCatalog(options).then(value => {
       if (!controller.signal.aborted) setCostPresets(value);
@@ -156,6 +171,7 @@ export function useHostedDesigner(
     : !document.revision || document.dirty ? "Save the current design before running."
     : !account ? "Select a brokerage account in the workspace scope."
     : !from || !to || from > to ? "Select a valid historical date range."
+    : rules && (!/^\d+(?:\.\d+)?$/.test(initialCash) || Number(initialCash) <= 0) ? "Enter positive starting cash in USD."
     : !criteria.trim() ? "Enter an acceptance criterion."
     : !/^evidence:\/\/evidence-vault\/ev-[0-9a-f]{24}$/i.test(vaultReference.trim())
       ? "Select or enter a retained Evidence Vault reference."
@@ -189,16 +205,24 @@ export function useHostedDesigner(
     setRunReceipt(null);
   }
 
-  function newEquityDraft() {
-    if (!template || busy) return;
-    if (document.dirty && !window.confirm("Discard unsaved changes to this draft?")) return;
+  async function newDraft(source: StrategyDesignDocument | null) {
+    if (!source || busy) return;
+    if (document.dirty && !await requestConfirmation(DISCARD_DRAFT_CONFIRMATION)) return;
+    if (pending.current || !mounted.current) return;
     replaceDraft(fromStrategyDesignDocument({
-      ...template,
+      ...source,
       documentId: "strategy-design-" + crypto.randomUUID(),
       revision: null
     }));
     setError("");
     setMessage("");
+  }
+
+  function editRules(changes: Partial<Pick<StrategyBuilderDocument, "cells" | "name" | "universe">>) {
+    if (!rules || busy) return;
+    replaceDraft({ ...document, ...changes, dirty: true });
+    setMessage("");
+    setError("");
   }
 
   function edit(field: "symbol" | "condition" | "shares", value: string) {
@@ -216,8 +240,14 @@ export function useHostedDesigner(
     });
   }
 
-  function openDraft(documentId: string) {
-    if (!documentId || pending.current || (document.dirty && !window.confirm("Discard unsaved changes to this draft?"))) return false;
+  /** Whether the draft is being opened. A promise means the operator is deciding about unsaved changes. */
+  function openDraft(documentId: string): boolean | Promise<boolean> {
+    if (!documentId || pending.current) return false;
+    if (!document.dirty) return readDraft(documentId);
+    return requestConfirmation(DISCARD_DRAFT_CONFIRMATION).then(confirmed => confirmed && !pending.current && readDraft(documentId));
+  }
+
+  function readDraft(documentId: string) {
     void command("opening", async () => {
       const saved = await getStrategyDesignerDraft(documentId);
       if (saved.documentId !== documentId) throw new Error("The host returned a different draft.");
@@ -229,6 +259,10 @@ export function useHostedDesigner(
 
   function save() {
     void command("saving", async () => {
+      if (rules) {
+        const validation = await validateStrategyDesignerDocument(toStrategyDesignDocument(document));
+        if (!validation.isValid) throw new Error(validation.messages.map(item => item.message).join(" "));
+      }
       const saved = await saveStrategyDesignerDraft({
         document: toStrategyDesignDocument(document),
         expectedRevision: document.revision ?? null
@@ -262,7 +296,9 @@ export function useHostedDesigner(
     supportedTemplate, priceFilter, fixedShares,
     from, to, setFrom, setTo, criteria, setCriteria, vaultReference, setVaultReference,
     costPresetId, setCostPresetId, costPresets,
-    edit, newEquityDraft, openDraft, replaceDraft, save, runBacktest
+    rules, initialCash, setInitialCash, rotation, editRules,
+    newRotationDraft: () => newDraft(rotation), saveVariant: () => newDraft(toStrategyDesignDocument(document)),
+    edit, newEquityDraft: () => newDraft(template), openDraft, replaceDraft, save, runBacktest
   };
 }
 

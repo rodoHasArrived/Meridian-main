@@ -14,6 +14,8 @@ for every strategy or order-management capability.
 
 ## What a Stakeholder Should Read Here
 
+[Run investigation and WPF consistency audit](run-investigation.md) covers research, attribution, execution evidence and deployment handoffs.
+
 | Your question | Start here |
 | --- | --- |
 | What is Meridian for, and who does it serve? | [Meridian Design Document](meridian-design-document.md) |

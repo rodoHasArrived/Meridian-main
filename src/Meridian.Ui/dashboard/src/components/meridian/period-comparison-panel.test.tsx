@@ -37,6 +37,7 @@ function comparison(overrides: Partial<PeriodComparison> = {}): PeriodComparison
     ],
     notes: ["NAV is rebuilt from the posted ledger as of each date."],
     generatedAt: "2026-11-17T12:00:00Z",
+    basis: "Posted ledger",
     ...overrides
   } as Parameters<typeof normalizePeriodComparison>[0]);
 }
@@ -53,7 +54,8 @@ describe("PeriodComparisonPanel", () => {
   it("shows both windows, flags material variances, keeps counts whole and lists the notes", () => {
     renderWithRouter(<PeriodComparisonPanel title="NAV comparison" workbenchId="test-comparison" state={{ loading: false, error: null, result: comparison() }}
       policy={defaultMaterialityPolicyForClass("Portfolio")} currentLabel="Now" countKeys={["breaches"]} />);
-    expect(screen.getByText(/Current: As of Nov 17, 2026\. Prior: As of Oct 31, 2026\./)).toBeInTheDocument();
+    const frame = screen.getByRole("group", { name: "What is compared" });
+    expect(frame).toHaveTextContent("ScopeAlpha FundCurrencyUSDBasisPosted ledgerNowAs of Nov 17, 2026 · not finalPriorAs of Oct 31, 2026VarianceNow minus prior");
     const table = screen.getByRole("table", { name: "NAV comparison" });
     const total = within(table).getByRole("row", { name: /Total NAV/ });
     expect(total).toHaveTextContent("1,450,000.00");
@@ -113,6 +115,33 @@ describe("prior-period surfaces", () => {
     await userEvent.click(picker);
     await userEvent.click(await screen.findByRole("option", { name: "Alpha Master Book, Alpha Tax Book · alpha-income" }));
     await waitFor(() => expect(service).toHaveBeenCalledWith(expect.objectContaining({ fundProfileId: "alpha-income" }), expect.anything()));
+  });
+
+  const book = (ledgerBookId: string, displayName: string, fundStructureNodeKind = "Entity") =>
+    ({ ledgerBookId, displayName, fundStructureNodeKind, fundProfileId: "fund-alpha", baseCurrency: "USD" }) as unknown as LedgerBook;
+  const renderMovement = (books: () => Promise<LedgerBook[]>) => renderWithRouter(
+    <NavComparisonScreen defaultFundProfileId="fund-alpha" service={async () => comparison()} booksService={books}
+      trendService={async () => trend([["2026-10-31", 1_250_000], ["2026-11-17", 1_450_000]])} />, { initialEntries: ["/portfolio/nav"] });
+
+  it("NAV explains the change in the fund's one entity book over the compared dates", async () => {
+    renderMovement(async () => [book("b1", "Alpha Book"), book("b2", "Alpha Account Book", "Account")]);
+    const section = await screen.findByRole("region", { name: "Why NAV changed" });
+    await waitFor(() => expect(within(section).getByLabelText("From the close of")).toHaveValue("2026-10-31"));
+    expect(within(section).getByLabelText("To the close of")).toHaveValue("2026-11-17");
+    expect(within(section).getByText(/the change in Alpha Book/)).toBeVisible();
+    expect(within(section).getByRole("button", { name: "Explain the movement" })).toBeEnabled();
+  });
+
+  it.each([
+    ["two books", async () => [book("b1", "Alpha Book"), book("b2", "Alpha Tax Book")], /2 ledger books: Alpha Book, Alpha Tax Book/],
+    ["no entity book", async () => [book("b1", "Alpha Book", "Account")], /No ledger book owned by a legal entity/],
+    ["unreadable books", () => Promise.reject(new Error("offline")), /could not be read/]
+  ])("NAV does not guess a book with %s and links to the register", async (_case, books, reason) => {
+    renderMovement(books);
+    const section = await screen.findByRole("region", { name: "Why NAV changed" });
+    expect(await within(section).findByText(reason)).toBeVisible();
+    expect(within(section).queryByRole("button", { name: "Explain the movement" })).toBeNull();
+    expect(within(section).getByRole("link")).toHaveAttribute("href", "/accounting/capital-accounts");
   });
 
   it("NAV keeps typed entry when the ledger books cannot be read", async () => {
@@ -281,7 +310,7 @@ describe("NAV review", () => {
     const chart = screen.getByRole("region", { name: "NAV trend" });
     expect(panel.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel).toHaveTextContent("retained strategy-run journals");
-    expect(panel).toHaveTextContent("Current period partial");
+    expect(panel).toHaveTextContent("Not final: Now");
     expect(screen.getByRole("region", { name: "Observed account cash and securities" })).toHaveTextContent("0.00 USD");
     expect(screen.getByText("1 paper or test account(s) are left out of the totals: PAPER.")).toBeVisible();
     await user.click(screen.getByText("Account snapshot sources"));
@@ -302,7 +331,7 @@ describe("NAV review", () => {
     const result = comparison({ status: "Incompatible", reason: "Prior date must be earlier.", notes: ["Source: Primary ledger"] });
     renderWithRouter(<PeriodComparisonPanel title="NAV" workbenchId="nav" state={{ result, loading: false, error: null }} />);
     expect(screen.getByText("Incompatible periods")).toBeVisible();
-    expect(screen.getByText(/Prior: As of Oct 31/)).toBeVisible();
+    expect(within(screen.getByRole("group", { name: "What is compared" })).getByText("As of Oct 31, 2026")).toBeVisible();
     expect(screen.getByText("Primary ledger")).toBeVisible();
     expect(screen.getByText("Prior date must be earlier.")).toBeVisible();
     expect(screen.queryByRole("table")).toBeNull();

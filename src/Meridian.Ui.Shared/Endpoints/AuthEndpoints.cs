@@ -199,7 +199,11 @@ public static class AuthEndpoints
                 companyId = profile.CompanyId,
                 passwordResetRequired = profile.PasswordResetRequired,
                 permissions = profile.Permissions.ToString(),
-                permissionNames = RolePermissions.GetPermissionNames(profile.Permissions).ToArray()
+                permissionNames = RolePermissions.GetPermissionNames(profile.Permissions).ToArray(),
+                // No one signed in: this host lets a local operator work without an account. Clients
+                // keep that operator's preferences in the browser, since the host saves them only for
+                // a signed-in one.
+                isLocalOperator = EndpointAuthorization.IsNonSessionPrincipal(context)
             });
         }).WithName("GetCurrentUser")
           .DeclareOpenRead("The caller's own profile, role and permissions; it discloses nothing the caller does not already carry, answers 401 without a session, and is how each shell learns its own authority.")
@@ -210,13 +214,14 @@ public static class AuthEndpoints
         // LoginSessionMiddleware exempts the whole /api/auth prefix before it validates a cookie, so
         // this route has to establish the session itself the way /api/auth/me does -- a declaration
         // alone enforces nothing here, and the catalog names the deployment's custom roles and the
-        // permissions each one grants.
+        // permissions each one grants. The seeded demo's local operator may read it too: that host has
+        // no accounts or custom roles of its own, and Settings opens on this catalog.
         app.MapGet(UiApiRoutes.AuthApiRoles, async (
                 HttpContext context,
                 LoginSessionService sessionService,
                 IRolePermissionProfileStore roleProfileStore,
                 CancellationToken ct) =>
-                EndpointAuthorization.IsNonSessionPrincipal(context) ||
+                (EndpointAuthorization.IsNonSessionPrincipal(context) && !EndpointAuthorization.IsDemoLocalOperator(context)) ||
                 ResolveCurrentProfile(context, sessionService) is null
                     ? Results.Json(new { error = "Not authenticated." }, statusCode: StatusCodes.Status401Unauthorized)
                     : Results.Ok(await roleProfileStore.GetCatalogAsync(ct).ConfigureAwait(false)))
