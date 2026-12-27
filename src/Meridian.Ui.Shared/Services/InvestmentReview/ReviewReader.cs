@@ -18,9 +18,12 @@ public sealed class ReviewReader(IEnumerable<ReviewGrant> grants)
         // Trusted, read-only, atomically replaced files. Never construct paths from request values.
         await using var file = new FileStream(matches[0].Path, FileMode.Open, FileAccess.Read,
             FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        Review.Require(file.Length is > 0 and <= 8388608);
-        var history = await JsonSerializer.DeserializeAsync<ReviewSnapshot[]>(file, Review.Json, ct)
-            .ConfigureAwait(false);
+        var size = file.Length;
+        Review.Require(size is > 0 and <= 8388608);
+        var buffer = new byte[(int)size];
+        await file.ReadExactlyAsync(buffer, ct).ConfigureAwait(false);
+        Review.Require(file.Length == buffer.Length);
+        var history = JsonSerializer.Deserialize<ReviewSnapshot[]>(buffer, Review.Json);
         var snapshot = Review.Select(history ?? [], scope, date, cutoff);
         return new(snapshot, cutoff, Review.Calculate(snapshot, ct, cutoff).Lines);
     }

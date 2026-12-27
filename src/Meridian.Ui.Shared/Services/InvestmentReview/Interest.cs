@@ -67,6 +67,8 @@ public sealed record Interest(string Investor, string Vehicle, int Vintage, stri
             if (c.Consumes)
                 open += outstanding;
         }
+        r.Add("Amended commitment", AmendedCommitment, source: Agreement);
+        r.Add("Distributions", distributions);
         r.Add("Bank movement", bank);
         r.Add("Open", open);
         r.Add("Due including fees", totalDue);

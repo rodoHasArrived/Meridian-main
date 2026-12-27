@@ -63,11 +63,17 @@ public sealed record Mortgage(string Property, bool SoleFirstLien, DateOnly Firs
             applied += x.Interest + x.Principal;
             cash += x.Cash;
             r.Add("Receipt", x.Cash, source: x.Id);
+            r.Add("Applied interest", x.Interest, source: x.Id);
+            r.Add("Applied principal", x.Principal, source: x.Id);
+            r.Add("Escrow deposit", x.Escrow, source: x.Id);
+            r.Add("Applied fee", x.Fee, source: x.Id);
             r.Add("Suspense", x.Suspense, source: x.Id);
         }
         Require(Receipts.Distinct().Count() == Receipts.Select(x => x.Id).Distinct().Count() && actual >= 0);
         r.Add("Received", cash);
         r.Add("Principal", actual);
+        r.Add("Property tax", -Tax);
+        r.Add("Insurance", -Insurance);
         r.Add("Escrow", escrow);
         foreach (var row in due)
         {
@@ -90,6 +96,8 @@ public sealed record Mortgage(string Property, bool SoleFirstLien, DateOnly Firs
         if (coverage.HasValue)
             r.State("Modeled coverage", coverage >= MinimumCoverage ? "Pass" : "Breach", Property);
         var penalty = PenaltyRate.HasValue ? Money(actual * PenaltyRate.Value) : (decimal?)null;
+        r.Add("Accrued at payoff", Accrued);
+        r.Add("Payoff fees", Fees);
         r.Add("Penalty", penalty);
         r.Add("Payoff", actual + penalty + Accrued + Fees);
         r.Add("Separate refund", Refund);

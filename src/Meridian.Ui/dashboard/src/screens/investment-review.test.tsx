@@ -11,7 +11,7 @@ it.each(["F", "E", "G", "H", "K"])("%s replays, cancels and discards late eviden
       revision: 1, policy: "test", source: "source", asOf: "2024-02-29" },
     lines: [{ label: "Reviewed balance", value: "965", unit: "money", evidence: "source" }]
   };
-  const response = { ok: true, json: async () => result };
+  const response = { ok: true, status: 200, json: async () => result };
   let release = () => {};
   const late = () => new Promise(resolve => { release = () => resolve(response); });
   const request = vi.fn().mockResolvedValueOnce(response).mockImplementationOnce(late)
@@ -41,6 +41,7 @@ it.each(["F", "E", "G", "H", "K"])("%s replays, cancels and discards late eviden
   expect(screen.queryByText("Export full review")).toBeNull();
   for (const [url, options] of request.mock.calls) {
     expect(url).toContain("family=" + family);
-    expect(options.method).toBe("GET");
+    expect(options.cache).toBe("no-store");
+    expect(options.method ?? "GET").toBe("GET");
   }
 });

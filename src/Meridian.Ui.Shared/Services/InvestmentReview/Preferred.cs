@@ -61,6 +61,8 @@ public sealed record Preferred(decimal Preference, decimal UnitsPerShare, decima
             gross += cash;
             withheld += p.Withheld;
             r.Add("Declared", p.DeclaredPerShare, "per share", p.Id);
+            r.Add("Entitled shares", p.EntitledShares, "shares", p.Id);
+            r.Add("Holder declaration", p.DeclaredPerShare * p.EntitledShares, source: p.Id);
             r.Add("Allocated gross", cash, source: p.Allocation ?? p.Id);
         }
         r.Add("Undeclared", undeclared, "per share");
@@ -78,6 +80,8 @@ public sealed record Preferred(decimal Preference, decimal UnitsPerShare, decima
         var remaining = shares - (CallState == "approved" ? CalledShares : 0);
         Require(remaining >= 0);
         r.State("Retirement", CallState, "notice");
+        r.Add("Included arrears", CalledShares * IncludedArrears);
+        r.Add("Additional arrears", CalledShares * AdditionalArrears);
         r.Add("Call principal", CalledShares * (Price - IncludedArrears));
         r.Add("Consideration", CalledShares * (Price + AdditionalArrears));
         r.Add("Remaining", remaining, "shares");

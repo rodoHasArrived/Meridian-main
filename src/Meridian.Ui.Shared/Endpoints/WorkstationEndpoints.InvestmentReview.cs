@@ -33,7 +33,14 @@ public static partial class WorkstationEndpoints
                 var reader = context.RequestServices.GetService<ReviewReader>() ?? new ReviewReader(grants);
                 var result = await reader.ReadAsync(user.Actor, scope, asOf, cutoff, ct)
                     .ConfigureAwait(false);
-                return result is null ? Results.NotFound() : Results.Json(result, JsonSerializerOptions.Web);
+                if (result is null)
+                    return Results.NotFound();
+                // Keep native decimal literals intact through browser display and JSON re-export.
+                var snapshot = result.Snapshot;
+                return Results.Json(result with
+                {
+                    Snapshot = snapshot with { Facts = JsonSerializer.SerializeToElement(snapshot.Facts.GetRawText()) }
+                }, JsonSerializerOptions.Web);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException
                 or InvalidOperationException or ArithmeticException or ArgumentException or UnauthorizedAccessException)

@@ -41,7 +41,10 @@ public sealed class Review
     // Each replacement is a complete attested population for the same date.
     public static ReviewSnapshot Select(ReviewSnapshot[] history, ReviewScope scope, DateOnly date, DateTimeOffset cutoff)
     {
-        Require(history.All(x => x.Scope == scope));
+        Require(history.Length <= 4096 && history.All(x => x != null && x.Scope == scope));
+        Require(scope.Currency is "USD" or "CAD" && !string.IsNullOrWhiteSpace(scope.Population) &&
+            !string.IsNullOrWhiteSpace(scope.InstrumentRevision) && !string.IsNullOrWhiteSpace(scope.Account) &&
+            !string.IsNullOrWhiteSpace(scope.Entity));
         ReviewSnapshot? prior = null;
         foreach (var group in history.Where(x => x.AsOf == date && x.Known <= cutoff)
                      .GroupBy(x => x.Revision).OrderBy(g => g.Key))
@@ -59,6 +62,13 @@ public sealed class Review
     public static Review Calculate(ReviewSnapshot item, CancellationToken ct, DateTimeOffset? cutoff = null)
     {
         ct.ThrowIfCancellationRequested();
+        Require(item.Facts.ValueKind == JsonValueKind.Object);
+        foreach (var field in item.Facts.EnumerateObject())
+        {
+            if (field.Value.ValueKind == JsonValueKind.Array)
+                Require(field.Value.GetArrayLength() <= 10000 &&
+                    field.Value.EnumerateArray().All(x => x.ValueKind != JsonValueKind.Null));
+        }
         var report = new Review();
         switch (item.Scope.Family)
         {

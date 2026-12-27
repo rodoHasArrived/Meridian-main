@@ -61,6 +61,13 @@ public sealed record Inventory(string Owner, string Custody, string Location, st
             cutoff >= ValidUntil || Permissions.Length != 6 || Permissions.Any(x => x is not ("allowed" or "conditional"))
                 ? "Unverified" : Permissions.Contains("conditional") ? "Conditional" : "Supported";
         r.State("Permission evidence", permission, Custody);
+        r.State("Preview expiry", ValidUntil.ToString("O"), Custody);
+        string[] checks = ["Account", "Instrument", "Broker", "Market", "Mandate", "Freshness"];
+        if (Permissions.Length == checks.Length)
+        {
+            for (int i = 0; i < checks.Length; i++)
+                r.State(checks[i], Permissions[i], Custody);
+        }
         foreach (var action in new[] { "sale", "pledge", "cover" })
         {
             var unavailable = Union(current.Where(x => x.Blocks.Contains(action)));

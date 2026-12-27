@@ -11,9 +11,9 @@ public sealed record Bullet(string CostBook, string FairBook, decimal? ApprovedC
 {
     public void Project(Review r)
     {
-        Require(CostBook != FairBook && Units > 0 && Sold >= 0 && Sold <= Units &&
+        Require(!string.IsNullOrWhiteSpace(CostBook) && !string.IsNullOrWhiteSpace(FairBook) && CostBook != FairBook && Units > 0 && Sold >= 0 && Sold <= Units &&
             Term is > 0 and <= 100 && Elapsed >= 0 && Elapsed <= Term && AnnualYield > -1 &&
-            Coupon >= 0 && Redemption > 0 && PurchasedAccrued >= 0 && Fees >= 0 &&
+            Proceeds >= 0 && SoldAccrued >= 0 && Coupon >= 0 && Redemption > 0 && PurchasedAccrued >= 0 && Fees >= 0 &&
             BasisReduction >= 0 && Impairment >= 0 && RemainingCleanMark is not < 0 &&
             (!Redeemed || Elapsed == Term) && (Sold > 0 || (Proceeds == 0 && Fees == 0 && SoldAccrued == 0)));
         r.Add("Approved opening", ApprovedCleanOpening);
@@ -63,5 +63,10 @@ public sealed record Bullet(string CostBook, string FairBook, decimal? ApprovedC
         r.Add("Cost unexplained", RecordedCost - cost, source: CostBook);
         r.Add("Fair unexplained", RecordedFair - fair, source: FairBook);
         r.Add("Observed spread", RecordedFair - RecordedCost);
+        r.Add("Spread unexplained", RecordedFair - RecordedCost - (fair - cost));
+        r.Add("Gross breaks", (RecordedCost.HasValue && RecordedCost != cost ? 1 : 0) +
+            (RecordedFair.HasValue && fair.HasValue && RecordedFair != fair ? 1 : 0), "observed exceptions");
+        r.Add("Comparable books", (RecordedCost.HasValue ? 1 : 0) +
+            (RecordedFair.HasValue && fair.HasValue ? 1 : 0), "of 2");
     }
 }
