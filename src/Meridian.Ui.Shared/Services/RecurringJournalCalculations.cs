@@ -200,12 +200,6 @@ internal static class RecurringJournalCalculationMath
 {
     public static DateTimeOffset EndOfDay(DateOnly date) => new(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
 
-    public static decimal NetAssets(IReadOnlyLedger ledger, DateOnly asOf)
-    {
-        var statements = LedgerFinancialStatementBuilder.BuildAsOf(ledger, EndOfDay(asOf));
-        return statements.TotalAssets - statements.TotalLiabilities;
-    }
-
     /// <summary>
     /// A fund-level accrual has no investor capital account. The approval flow treats a fund-event
     /// identity as private-capital context that must name one, so the draft is identified by its
@@ -239,7 +233,7 @@ public sealed class ManagementFeeAccrualCalculation(IRecurringJournalCalculation
         var yearBasisDays = context.RequireYearBasisDays();
         var navDate = context.RequireWindowStart().AddDays(-1);
         var ledger = await inputs.HydrateLedgerAsOfAsync(context.Scope, navDate, ct).ConfigureAwait(false);
-        var netAssets = RecurringJournalCalculationMath.NetAssets(ledger, navDate);
+        var netAssets = LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, RecurringJournalCalculationMath.EndOfDay(navDate));
         if (netAssets <= 0m)
             return RecurringJournalCalculationResult.NothingDue(
                 $"Net assets were {RecurringJournalCalculationMath.Money(netAssets)} at {navDate:yyyy-MM-dd}; no management fee accrues.");
