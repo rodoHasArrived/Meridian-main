@@ -1155,6 +1155,7 @@ public static class UiApiRoutes
 
     /// <summary>The signed-in operator's last visit to a workstation surface, for "since last visit" markers (C3).</summary>
     public const string WorkstationOperatorSurfaceVisit = "/api/workstation/operator/visits/{surface}";
+    public const string WorkstationOperatorBooksBrief = "/api/workstation/operator/books-brief"; // Breaks and corrections since a visit the caller holds
     public const string WorkstationEvidenceSubjects = "/api/workstation/evidence/subjects";
     public const string WorkstationEvidenceSubjectPacket = "/api/workstation/evidence/subjects/{subjectKind}/{subjectId}/packet";
     public const string WorkstationAmountPassport = "/api/workstation/evidence/subjects/{subjectKind}/{subjectId}/amount-passport";

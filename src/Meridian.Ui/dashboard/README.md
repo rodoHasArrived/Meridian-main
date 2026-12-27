@@ -2194,6 +2194,9 @@ occurrence can be replaced safely. The existing `rawSelects` ratchet also covers
   keeps the baseline with the visit it recorded; because session storage outlives a sign-out, a
   later page load first reads the operator's last visit (`GET`, which records nothing) and reuses
   the cache only when that is still this tab's visit.
+- **What changed in your books.** Below Today's "since your last visit" line, `today-books-brief.tsx` shows a
+  closed section when there is an earlier visit. It reads `GET /api/workstation/operator/books-brief` on first
+  open, so a normal load of Today makes no extra request. Its rows are links and never count as attention.
 - **Queue keys.** `lib/queue-keyboard-map.ts` holds the break queue's key map; the handler, the
   `?` shortcut sheet and this table come from it, and `lib/queue-keyboard-map.test.ts` checks the
   table against the map. Keys work while focus is in the queue and not in a text field. The queue

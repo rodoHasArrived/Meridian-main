@@ -415,7 +415,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         public string Root { get; set; } = string.Empty;
         public IServiceProvider Services { get; set; } = null!;
         public BrokerageActivityCoverageDto? Window { get; set; } = new(CashEnd.AddDays(-30), CashEnd);
-        public DateTimeOffset RetrievedAt { get; init; } = CashEnd;
+        public DateTimeOffset RetrievedAt { get; set; } = CashEnd;
         public bool? CashSupported { get; set; } = true;
         public IReadOnlyList<BrokerageCashTransactionDto> Rows { get; set; } = [];
         public IReadOnlyList<BrokerageFillSnapshotDto> Fills { get; set; } = [];
