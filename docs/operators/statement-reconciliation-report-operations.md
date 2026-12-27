@@ -265,7 +265,7 @@ flowchart LR
 | [Recover](#recover-a-retained-bank-statement) | **Load bank statement history**; `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications` and its `/{runId}/retry` route | A retry against the retained plan, file bytes and mapping, after rechecking account ownership and binding | A newer mapping or a fresh provider read |
 | [Compare](#reconcile-bank-activity-to-the-ledger) | **Accounting → Reconciliation** statement run | Matches to posted activity in the exact account, currency, book and period, and the breaks that remain | Missing ledger entries. The bank feed never adds cash to a journal |
 | [Classify](#review-a-proposed-bank-category) | Case detail, **Bank activity at reconciliation** | A suggested category, its rule and an explanation | A booking, approval or resolution |
-| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee, interest or [transfer](#record-a-transfer-between-two-of-the-funds-accounts) movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
+| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line proposal for a verified, uniquely identified fee, interest, [transfer](#record-a-transfer-between-two-of-the-funds-accounts), [capital-call deposit](#link-a-deposit-to-a-capital-call) [accrual payment](#link-a-payment-to-an-accrual) or [loan cash](#link-a-bank-line-to-loan-activity) movement. **Save linked draft** records it as a draft journal linked to the case | A posting or a cleared case. Submission, approval and posting stay in the journal workflow |
 | [Resume](#resume-a-bank-comparison-after-a-correction) | **Resume statement report** | A new comparison against the same receipt when evidence changed, or reuse of the existing run | Closure of casework from earlier comparisons |
 
 Bank statement import, history and retry require `AdminMaintenance` or `ManageDirectLending`.
@@ -443,7 +443,7 @@ submission. If the bank terms are wrong, reject the draft.
 Submit, approve and post the draft in **Journal Entries**. The case stays open
 and cannot be resolved until the journal is posted or rejected. After posting,
 resume the statement report. The new comparison can match the entry by its bank
-transaction ID. Dividends, deposits and payments still need manual
+transaction ID. Dividends and other deposits still need manual
 review. The Windows workstation shows the proposal but cannot save it.
 
 ### Record a transfer between two of the fund's accounts
@@ -481,6 +481,162 @@ The checks described above for a posted or repeated bank transaction apply to
 both sides. A transfer draft keeps exactly two lines. Record a wire fee from its
 own case. Neither case can be resolved until the journal is posted or rejected.
 After posting, resume both statement reports.
+
+### Link a deposit to a capital call
+
+A deposit shows that cash arrived, not why. The case suggests a journal only
+when a posted capital call can explain it, and you choose the call.
+
+The proposal lists each investor's call when all of these are true:
+
+- The statement and the independent bank feed agree on the deposit.
+- The bank's own code says it is a deposit. A wire coded as a transfer, or a
+  line coded only as a credit, is not covered.
+- The call was posted on this ledger book, in this currency and accounting
+  period, with a notice date on or before the booking date.
+- The investor still owes at least the deposit amount.
+- The bank account and ledger book belong to the same legal entity.
+- The chart has one **Cash** account and one **Capital Call Receivable** account.
+
+Compare the payer and reference on the statement with the call. Select it under
+**Capital call**, even if only one is listed, enter an **Adjustment rationale**
+and select **Save linked draft**. The draft debits cash on this bank account and
+credits the investor's receivable. A smaller deposit leaves the rest of the call
+open. You need `AdminMaintenance` or `ManageDirectLending`.
+
+Saving keeps the confirmed bank line as the evidence of receipt, so you do not
+upload a separate bank observation. It moves no money and does not fund the
+call. The call's open balance changes when another person approves the journal
+and it is posted. Posting reads the bank evidence and the call again. One bank
+transaction can fund only one call.
+
+If you linked the wrong call, submit the draft and have it rejected. The case
+then lists the open calls again, and saving prepares the same journal with your
+new choice. The journal keeps the earlier rejection and attachments. A different
+call cannot be saved while the draft is still active.
+
+If the call is funded another way first, the draft can no longer be submitted or
+posted. Another person can reject it as it stands, and you can choose again.
+
+If funding with the same amount and date was already posted from an uploaded
+bank observation, the case is blocked because it may be the same cash. The
+reverse is blocked too. Check the posted funding first. If the deposits really
+are separate, record the second one the same way as the first. Only equal
+amounts are compared, so a deposit already uploaded as two smaller observations
+is not detected. Check the posted funding for the call before you save.
+
+If the call and the deposit fall in different accounting periods, or one deposit
+covers several investors, record it manually. A posted funding journal cannot
+yet be reversed, so check the investor before approving.
+
+### Link a payment to an accrual
+
+A payment shows that cash left, not why. The case suggests a journal only when a
+posted accrual can explain it, and you choose the accrual. The entry clears the
+liability, so the expense is not recorded twice.
+
+The proposal lists each accrual when all of these are true:
+
+- The statement and the independent bank feed agree on the payment, and the
+  bank's own code says it is a payment, direct debit or check.
+- The accrual is posted on this ledger book, dated on or before the booking date,
+  to **Accrued Expenses Payable**, **Management Fee Payable** or **Performance Fee
+  Payable**. It can be in an earlier accounting period.
+- At least the payment amount is still unpaid.
+- The accrual belongs to the same legal entity as the bank account. If neither
+  the accrual nor its ledger book names an entity, it is listed, so check it.
+- The chart has one cash account and one account for that payable.
+
+Compare the payee and reference on the statement with the accrual. Select it under
+**Accrued payable**, even if only one is listed, enter an **Adjustment rationale**
+and select **Save linked draft**. A smaller payment leaves the rest open.
+
+The unpaid amount comes from posted journals: the accrual, its linked payments and
+any reversals. A payment journal that names no accrual, such as one entered by
+hand, reduces the oldest accrual on that account first. A hand entry often leaves
+the fund off the payable account. It then counts against any accrual with the
+same account name. If the entry and an accrual name the same legal entity, it
+counts against that entity's accruals first. It never counts against an accrual
+with a different entity ID. A typed name cannot be compared with an ID, so it may
+be any entity. After a rebook, the corrected entity and description apply.
+
+Posting checks the unpaid amount again, also when you reverse a reversal or rebook
+a payment, and refuses to pay more than is owed. If a draft can no longer be posted
+for that reason, another person can reject it as it stands, and you can choose
+again.
+
+If a posted cash payment names no accrual and is dated within 25 days of the bank
+booking date, the case is blocked when its cash or the payable it cleared equals
+the bank amount. It may be the same cash, such as a check that cleared late. If it
+is the same payment, do not record it again. If it is a different one, record the
+second payment by hand. A different settlement reference does not unblock the
+case, because Meridian fills one in on some hand entries. An entry whose payable
+line holds another legal entity's ID is not compared. A typed entity name does not
+unblock the case. If the payment was rebooked, both its first and its corrected
+date count.
+
+If you linked the wrong accrual, submit the draft and have it rejected. The case
+then lists the open accruals again.
+
+If you reverse an accrual that was already paid, the overpayment reduces the
+other accruals on that account until you record its refund or correct the payment.
+
+Record a payment by hand if it covers several accruals, has no accrual, or pays a
+tax, commission, distribution or redemption. For a loan drawdown, see the next
+section.
+
+### Link a bank line to loan activity
+
+The loan book posts each drawdown, repayment and refund in full when it is
+recorded, and holds the cash under the loan. The bank line shows which account
+paid or received that cash. The case moves it there. The journal has two cash
+lines and does not change principal, interest, fees or any other loan balance.
+
+Record the drawdown or repayment in the loan book first. The case then lists each
+loan activity when all of these are true:
+
+- The statement and the independent bank feed agree on the line. The bank's own
+  code says it is a deposit for a repayment, or a payment, direct debit or check
+  for a drawdown or a refund of unapplied cash.
+- The activity is posted on this ledger book, in this currency, and dated on the
+  booking date or up to 90 days before it.
+- At least the bank amount of its cash has not been moved yet.
+- The bank account belongs to the same legal entity as the ledger book. If the
+  book names no entity, the activity is listed, so check it.
+- The chart has one cash account for the bank account and one for the loan's cash.
+  They can be the same account. Each line keeps its own bank account or loan.
+
+Compare the borrower and reference on the statement with the loan. Select it under
+**Loan activity**, even if only one is listed, enter an **Adjustment rationale**
+and select **Save linked draft**. Equal amounts are listed first. If the deposit
+could also fund a capital call, or the payment could also settle an accrual, one
+list shows both under **What this cash was for**. You need `AdminMaintenance` or
+`ManageDirectLending`. Without either, a payment case still lists accruals.
+
+A smaller bank line leaves the rest of the cash to be moved. A journal that moves
+the loan's own cash account without naming an activity reduces the oldest activity
+in that direction first. Posting checks the remaining cash again, also when you
+reverse a reversal or rebook a move. If a draft can no longer
+be posted, or names the wrong activity, have it rejected and choose again.
+
+A cash journal entered on the Journal Entries page cannot name the loan. Two rules
+stop its cash from being moved twice:
+
+- If it moves the bank amount in the same direction, uses the loan's accounts and
+  is dated within 25 days of the booking date, the case is blocked because it may
+  be the same cash. If it is, do not record it again.
+- If it moves any amount between the loan's cash account and another cash account,
+  activity recorded on or before the journal's date is not offered, because what is
+  left of it is not known. That has no time limit. To use the case, reverse that
+  journal first.
+
+If the journal was rebooked, both its first and its corrected date count. The same
+rules apply when you undo the reversal of a linked move, or rebook one.
+
+Record the line by hand if it covers several loan activities, the activity is
+dated after the booking date, or it is more than 90 days old. The case does not
+split a bank line. If the bank kept a fee, the bank line can be smaller than the
+recorded cash. Correct that difference separately.
 
 ### Resume a bank comparison after a correction
 
@@ -593,28 +749,51 @@ close stays blocked.
 
 ### Continue the browser close handoff
 
-After a successful file import, the browser shows a **Trusted close handoff** only when the server
-returned both the exact `accountingScope` and `operationsWorkflowId`. The handoff displays the
-fund profile, ledger book, accounting period, and as-of date retained by the intake authority, then
-opens Operations Continuity with the workflow, book, and period identifiers in the route. Operations Continuity filters the
-workflow list to the retained book and period and selects that exact workflow; it does not fall
-back to the newest unrelated workflow when the requested workflow is missing or inaccessible.
+After a file import, **Continue trusted close** opens Close for the exact workflow, fund,
+account, entity, ledger book, period and as-of date when the intake authority has verified active
+account membership in the book. The receipt records the Operations workflow version observed at
+intake. The browser retrieves current workflow details on arrival. A saved link never grants
+permission to publish or lock a period.
 
-Use that selected workflow to assign and resolve the projected statement cases, retain correction
-and approval evidence, and complete the close checklist. Publishing the governed close package
-also requires current shared readiness for the complete fund, account, entity, book, and period
-scope. The import handoff currently retains only the workflow, book, and period in its route;
-publication remains blocked until that complete scope is supplied and verified by the server.
-Continue to the Accounting close cockpit for the controller-gated ledger period lock: an Operations
-close package is proof of the workflow transition, not by itself proof that the ledger period is
-`HardClosed`. If the import result lacks either exact scope or the Operations workflow identity, the
-browser keeps the handoff blocked and directs the operator back to reconciliation rather than
-displaying a generic close action.
+For earlier imports and accounts without verified entity membership the link opens the exact
+Operations casework. Resolve account membership and select the full scope in Close before
+publication. If either the workflow or the retained accounting period is missing, return to the
+statement workflow and review its status. Do not choose an unrelated workflow to clear the warning.
+
+Resolve the projected cases, retain correction and approval evidence, then complete the close
+checklist. The Operations package records the workflow decision. Confirm the separate controller
+lock in the Accounting close cockpit before treating the ledger period as `HardClosed`.
 
 Legacy schedules without retained tenant/company, exact period, or accounting scope cannot run.
 Re-create or re-save the known schedule with the same connector/account identity and exact period
 so the server can bind current authority; do not edit the schedule file or infer a period from the
 last-run timestamp.
+
+### Review period controls and return from a blocker
+
+1. In **Accounting → Close**, confirm the account, book, period end and workflow version.
+   **Change account or period** clears the previous selection. If a saved link has a different
+   date or workflow version, review the current details before choosing **Use verified account and period**.
+2. Review source completeness, reconciliation cases, outstanding journals, readiness, ledger
+   status and report certification separately. A missing control is unverified. A journal can
+   block the period by its accounting date even when its period reference is missing.
+3. Open the blocker link to review its underlying record. Review each pending journal, resolve
+   its validation issues, and follow the existing approval and posting workflow. Reject an
+   invalid draft with a reason. Do not post a balancing plug to remove a discrepancy.
+4. Choose **Return to period close and refresh evidence**. After a workflow mutation, review
+   the new version. Compare total debits and credits with the gross totals of the period trial
+   balance, including when temporary account balances are zero. Use the ledger's soft close
+   before requesting the governed lock.
+5. Hard close checks the retained control revisions again after the reconciliation freeze.
+   If the population changed, the uncommitted freeze is released. Refresh the controls and
+   repeat affected reviews. If the ledger already shows **Hard closed** and report evidence
+   retention failed, retry the original command to recover the receipt. Do not reopen the
+   book solely to reproduce a receipt.
+
+The Operations package retains a server-calculated `close-controls:` reference. It identifies
+the reviewed financial evidence for the selected scope. Package publication, hard close,
+report certification, release and delivery have separate authorities. Inspect **Check report
+release history** to confirm the actual release and delivery status.
 
 ## Interpret status
 

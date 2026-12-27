@@ -834,18 +834,24 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
 
         execution.LogMessages.Add($"Defragmentation: processed {result.FilesProcessed} files, created {result.FilesCreated} merged files");
         execution.LogMessages.Add($"Compression improvement: {result.CompressionImprovement:F1}%");
+        var errors = result.Errors ?? [];
+        execution.LogMessages.AddRange(errors.Take(10).Select(error => $"Error: {error}"));
+        // A dry run attempts groups without completing any, so only a real run can fall short.
+        var failedGroups = options.DryRun ? 0 : Math.Max(0, result.MergeGroupsAttempted - result.MergeGroupsSucceeded);
+        var succeeded = errors.Count == 0 && failedGroups == 0;
 
         return new MaintenanceResult
         {
-            Success = true,
-            Summary = $"Defrag: merged {result.FilesProcessed} files into {result.FilesCreated}, saved {(result.BytesBefore - result.BytesAfter) / 1024.0 / 1024.0:F2} MB",
+            Success = succeeded,
+            Summary = $"Defrag: merged {result.FilesProcessed} files into {result.FilesCreated}, saved {(result.BytesBefore - result.BytesAfter) / 1024.0 / 1024.0:F2} MB"
+                + (succeeded ? string.Empty : $"; {failedGroups} merge group(s) failed, {errors.Count} error(s)"),
             TotalFiles = result.FilesProcessed,
             FilesProcessed = result.FilesProcessed,
             FilesSkipped = 0,
-            FilesFailed = 0,
+            FilesFailed = Math.Max(failedGroups, errors.Count),
             TotalBytesScanned = result.BytesBefore,
             BytesSaved = result.BytesBefore - result.BytesAfter,
-            IssuesFound = 0,
+            IssuesFound = errors.Count,
             IssuesResolved = 0,
             Metrics = new Dictionary<string, object>
             {

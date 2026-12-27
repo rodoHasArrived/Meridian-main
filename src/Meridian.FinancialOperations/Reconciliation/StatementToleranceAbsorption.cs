@@ -147,14 +147,16 @@ public static class StatementToleranceAbsorption
     /// <paramref name="currency"/> means the limit's currency is not known, so no difference can be judged.
     /// </summary>
     public static string? BreakCodeFor(StatementToleranceAbsorptionSummary summary, decimal? cap, string? currency)
+        => BreakCodeFor(cap, currency is null ? 0m : summary.In(currency).Total,
+            currency is null ? summary.Count > 0 : summary.OutsideOf(currency).Count > 0);
+
+    internal static string? BreakCodeFor(decimal? cap, decimal comparable, bool missingCurrency)
     {
         if (cap is not { } limit)
             return null;
-        if (currency is null)
-            return summary.Count > 0 ? AggregateNotComparableBreakCode : null;
-        if (summary.In(currency).Total > limit)
+        if (comparable > limit)
             return AggregateExceededBreakCode;
-        return summary.OutsideOf(currency).Count > 0 ? AggregateNotComparableBreakCode : null;
+        return missingCurrency ? AggregateNotComparableBreakCode : null;
     }
 
     public static string Describe(StatementToleranceAbsorptionSummary summary, decimal cap, string? currency,

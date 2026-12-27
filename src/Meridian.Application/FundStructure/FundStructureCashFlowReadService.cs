@@ -3,6 +3,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Entities.FundStructure;
 using Meridian.FSharp.CashFlowInterop;
+using Meridian.Storage.FundAccounts;
 using static Meridian.Application.FundStructure.FundStructureProjector;
 
 namespace Meridian.Application.FundStructure;
@@ -188,9 +189,11 @@ internal sealed partial class FundStructureCashFlowReadService
             historicalStartDate,
             asOfDate,
             ct);
-        var bankLinesTask = _fundAccountService.GetBankStatementLinesAsync(
+        var projectionEndDate = DateOnly.FromDateTime(projectionWindowEnd.AddTicks(-1).UtcDateTime);
+        var bankLinesTask = _fundAccountService.GetBankStatementEvidenceAsync(
             account.AccountId,
-            ct: ct);
+            new BankStatementEvidenceScope.Valued(historicalStartDate, projectionEndDate, asOfDate),
+            ct);
 
         await Task.WhenAll(balanceHistoryTask, bankLinesTask).ConfigureAwait(false);
 
@@ -205,10 +208,10 @@ internal sealed partial class FundStructureCashFlowReadService
             .FirstOrDefault();
         // Statement headers establish their effective date. Feed rows retain their own
         // value dates even when another transaction moves the delivery's header forward.
-        var retainedBankLines = (await bankLinesTask.ConfigureAwait(false))
+        var retainedBankLines = (await bankLinesTask.ConfigureAwait(false)).Lines
             .Where(line => (line.IsTransactionFeed == true ? line.ValueDate : line.StatementDate) <= asOfDate).ToArray();
         var authoritativeBankLines = BankStatementClosingBalanceAuthority.SelectAuthoritativeLines(retainedBankLines,
-            currency, historicalStartDate, DateOnly.FromDateTime(projectionWindowEnd.AddTicks(-1).UtcDateTime))
+            currency, historicalStartDate, projectionEndDate)
             ?? throw new BankStatementEvidenceUnavailableException();
         var bankLines = authoritativeBankLines
             .Where(line => MatchesCurrency(line.Currency, currency))

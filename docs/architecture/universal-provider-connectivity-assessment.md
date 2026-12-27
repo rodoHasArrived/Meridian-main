@@ -113,7 +113,7 @@ developer productivity 15, reliability 10, scalability 10, security 5, feasibili
 | 36 | Capability-only definitions | A provider without daily bars could not be described at all | 4.3 | P1 | **Implemented** for exchange-rate fixings (batch 7); corporate actions still need bars |
 | 37 | Explicit exchange-rate quotation direction and quoted units | Only foreign-per-base publishers could be represented | 4.2 | P1 | **Implemented** (batch 7) |
 | 38 | Publisher choice in operator workflows instead of vendor literals | Accounting screen named one publisher in code | 3.9 | P1 | **Implemented** for FX rate sets (batch 7) |
-| 39 | Interest-rate fixings and curves through configuration (`ISecurityRateObservationProvider`) | Loan indices limited to compiled publishers | 4.1 | P2 | Roadmap |
+| 39 | Interest-rate fixings and curves through configuration (`ISecurityRateObservationProvider`) | Loan indices limited to compiled publishers | 4.1 | P2 | Partly implemented: daily fixings through `rateFixings`; curves remain Roadmap |
 | 40 | Capability-neutral acquisition receipts, so fixings and corporate actions feed instance health | Receipts are shaped for daily bars | 3.8 | P2 | Roadmap |
 | 41 | Compare two publishers' fixings of one date before a rate set is approved | A single wrong fixing is not visible | 3.6 | P3 | Roadmap |
 

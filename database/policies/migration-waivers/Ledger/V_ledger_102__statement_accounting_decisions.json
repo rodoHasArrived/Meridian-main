@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_102__statement_accounting_decisions.sql",
+      "reason": "The only TRUNCATE keyword is in the BEFORE UPDATE OR DELETE OR TRUNCATE trigger on the new statement_accounting_decisions table. The trigger raises an exception to protect immutable decisions and journal reservations. No statements remove records. AccountingRuleBookTests verifies that PostgreSQL refuses each of the three operations and retains the accounting history.",
+      "review_after": "2027-06-26",
+      "rule_id": "migration-truncate"
+    }
+  ],
+  "version": 1
+}

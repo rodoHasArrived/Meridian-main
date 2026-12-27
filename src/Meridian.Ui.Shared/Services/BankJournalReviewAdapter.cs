@@ -3,20 +3,28 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation;
+using Meridian.Ledger;
 using Meridian.PortfolioRecords.Accounts;
+using Meridian.Storage.Banking;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>Read through the existing statement and accounting authorities on every review.
 /// A case is a pointer to a comparison, never a source of client-editable journal amounts.</summary>
-internal sealed class BankJournalReviewAdapter(
+internal sealed partial class BankJournalReviewAdapter(
     IStatementRunWorkflowService? runs,
     IStatementReconciliationIntakeAuthority? authority,
     IAccountingConfigurationService? configuration,
     IReconciliationBreakQueueRepository? cases = null,
-    IAccountQueryService? accounts = null)
+    IAccountQueryService? accounts = null,
+    IPrivateCapitalStore? capital = null,
+    IBankingStore? banking = null,
+    TimeProvider? timeProvider = null,
+    ILedgerJournalStore? journals = null)
 {
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private const string Unavailable = "Bank evidence or the current accounting setup is unavailable. Refresh the case before preparing an adjustment.";
 
     /// <summary>The same review in the shape the adjustment service uses to confirm a proposal at save time.</summary>
@@ -44,6 +52,10 @@ internal sealed class BankJournalReviewAdapter(
 
             var chart = await configuration.GetWorkspaceAsync(item.FundProfileId!, item.LedgerBookId!.Value, ct,
                 item.TenantId, item.CompanyId).ConfigureAwait(false);
+            if (BankJournalProposalPolicy.IsDeposit(item))
+                return await WithLoanCashAsync(await ReviewDepositAsync(item, run, chart, ct).ConfigureAwait(false), item, run, chart, ct).ConfigureAwait(false);
+            if (BankJournalProposalPolicy.IsPayment(item))
+                return await WithLoanCashAsync(await ReviewPaymentAsync(item, run, chart, ct).ConfigureAwait(false), item, run, chart, ct).ConfigureAwait(false);
             return BankJournalProposalPolicy.IsTransfer(item)
                 ? await ReviewTransferAsync(item, run, chart, ct).ConfigureAwait(false)
                 : BankJournalProposalPolicy.Evaluate(item, run, chart);
@@ -53,7 +65,7 @@ internal sealed class BankJournalReviewAdapter(
             return BankJournalReview.Block("Check the account, primary ledger book and open accounting period before preparing a journal.");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException
-            or System.Data.Common.DbException or UnauthorizedAccessException or JsonException)
+            or NotSupportedException or System.Data.Common.DbException or UnauthorizedAccessException or JsonException)
         {
             return BankJournalReview.Block(Unavailable);
         }

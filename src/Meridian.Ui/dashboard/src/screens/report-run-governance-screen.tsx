@@ -40,6 +40,10 @@ import { secureReportingArtifactDownloadPath } from "@/lib/reporting-governance-
 import { ApprovedReviewEvidencePanel, ReportReviewPanel } from "@/screens/report-review-panel";
 import { ReportRunReleaseReview, type ReportRunReleaseResult } from "@/screens/report-run-release-review";
 import { describeApprovedMateriality, type ReportRunReview } from "@/lib/report-run-review-api";
+import { FinancialMovementPanel } from "@/screens/reporting-financial-movement";
+import { FinancialImpactRegisterPanel } from "@/screens/reporting-financial-register";
+import { FinancialTracePanel } from "@/screens/reporting-financial-trace";
+import { EvidenceDisclosure } from "@/screens/reporting-financial-evidence";
 import { ReportingIncomeComparisonPanel } from "@/screens/reporting-income-comparison";
 import { ReportingRetainedAmountsPanel } from "@/screens/reporting-retained-amounts";
 import { projectParameterEntries } from "@/screens/report-run-governance-parameters";
@@ -618,6 +622,14 @@ export function ReportRunGovernanceScreen() {
       <div id="run-audit" tabIndex={-1}>
         <AuditPanel run={run} />
       </div>
+
+      {run.templateId === "financial-statement-control-pack" ? (
+        <FinancialMovementPanel key={`movements:${run.runId}:${run.snapshot.snapshotHash}`} runId={run.runId} />
+      ) : null}
+      <EvidenceDisclosure key={`trace:${run.runId}:${run.snapshot.snapshotHash}`} label="Trace a financial source across reporting periods">
+        <FinancialTracePanel runId={run.runId} />
+      </EvidenceDisclosure>
+      <FinancialImpactRegisterPanel key={`impacts:${run.runId}:${run.snapshot.snapshotHash}:${run.version}`} run={run} />
 
       <ReportingIncomeComparisonPanel key={`income-comparison:${run.runId}`} currentRunId={run.runId} />
 

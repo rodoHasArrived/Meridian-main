@@ -83,7 +83,8 @@ broker-to-ledger comparison, with the last success, last result and next run. Yo
 schedules you could open on their own pages. A source that cannot be read is named, because an empty
 list would look like nothing is scheduled. The rule for calling a run missed is listed under the table.
 The list is read-only (`GET /api/diagnostics/automation`). **Backup and recovery** on the same page
-shows the [last recorded backup and restore drill](failover-and-recovery.md) (`GET /api/diagnostics/recovery`).
+shows the [last recorded backup, restore drill and nightly restore check](failover-and-recovery.md)
+(`GET /api/diagnostics/recovery`).
 
 ## Recovery Objectives
 
@@ -95,6 +96,12 @@ by `build/scripts/recovery/invoke-production-recovery.ps1`.
 | --- | --- | --- |
 | RPO (Recovery Point Objective) | 1 hour — at most one hour of committed work may be lost. | **Evidence-gated:** no accepted release-commit recovery evidence recorded. |
 | RTO (Recovery Time Objective) | 2 hours — from declared loss to a verified, reconciled, operator-accepted restore. | **Evidence-gated:** no accepted release-commit recovery evidence recorded. |
+
+The one-hour RPO covers the whole recovery unit (database and data root). Going live adds a tighter
+requirement for the database alone: its write-ahead log must be archived off-host continuously, with
+`archive_timeout` at most 300 seconds, so losing the server loses at most about five minutes of
+committed database work. This is a release blocker (`PRD-021`), not yet met. See
+[Continuous archiving before go-live](failover-and-recovery.md#continuous-archiving-before-go-live).
 
 ### Recovery receipt measurements
 

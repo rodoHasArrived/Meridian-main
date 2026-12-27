@@ -1,6 +1,10 @@
 import type { ProviderKindMeta } from "@/types";
 import type { ProviderSetupFormState } from "./data-screen.provider-setup.types";
 
+/**
+ * Only kinds the host can finish setting up. A setup handler alone is not enough: a data provider
+ * also needs a data-source kind (`ProviderSetupHandlers.cs`), or the submit is refused.
+ */
 export const PROVIDER_KIND_CATALOG: ProviderKindMeta[] = [
   {
     kind: "polygon",
@@ -12,15 +16,6 @@ export const PROVIDER_KIND_CATALOG: ProviderKindMeta[] = [
     defaultCapabilities: ["streaming", "backfill", "reference"]
   },
   {
-    kind: "databento",
-    label: "Databento",
-    description: "High-quality historical bars and tick data across asset classes.",
-    needsApiKey: true,
-    needsApiSecret: false,
-    needsEndpoint: false,
-    defaultCapabilities: ["backfill", "reference"]
-  },
-  {
     kind: "alpaca",
     label: "Alpaca",
     description: "Commission-free US equities broker with market data and paper trading.",
@@ -28,15 +23,6 @@ export const PROVIDER_KIND_CATALOG: ProviderKindMeta[] = [
     needsApiSecret: true,
     needsEndpoint: false,
     defaultCapabilities: ["streaming", "backfill", "brokerage"]
-  },
-  {
-    kind: "interactivebrokers",
-    label: "Interactive Brokers",
-    description: "Full-service brokerage with live order routing and market data.",
-    needsApiKey: false,
-    needsApiSecret: false,
-    needsEndpoint: true,
-    defaultCapabilities: ["streaming", "brokerage"]
   },
   {
     kind: "plaid",
@@ -61,13 +47,27 @@ export const PROVIDER_KIND_CATALOG: ProviderKindMeta[] = [
     defaultCapabilities: ["backfill"]
   },
   {
-    kind: "custom",
-    label: "Custom data connection",
-    description: "Connect a custom or internal data provider using its service URL.",
-    needsApiKey: true,
+    kind: "synthetic",
+    label: "Synthetic sample data",
+    description: "Generated sample prices for trying Meridian. These are not market data.",
+    needsApiKey: false,
     needsApiSecret: false,
-    needsEndpoint: true,
-    defaultCapabilities: []
+    needsEndpoint: false,
+    defaultCapabilities: ["streaming", "backfill"]
+  }
+];
+
+/** Where to set up sources this form cannot configure. */
+export const PROVIDER_SETUP_ELSEWHERE: ReadonlyArray<{ id: string; label: string; detail: string }> = [
+  {
+    id: "interactive-brokers",
+    label: "Interactive Brokers",
+    detail: "Uses the host's IB settings and a running TWS or IB Gateway. Follow docs/operators/provider-onboarding-interactive-brokers.md."
+  },
+  {
+    id: "other-vendor",
+    label: "Another vendor",
+    detail: "Open Declarative source resolution on this page to define and test a daily-bar connector. See docs/development/declarative-connectors.md."
   }
 ];
 

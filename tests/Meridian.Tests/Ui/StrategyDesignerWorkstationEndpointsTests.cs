@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using FluentAssertions;
 using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Extensibility;
 using Meridian.Contracts.StrategyEngine;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.Workstation;
@@ -14,6 +16,7 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Endpoints;
+using Meridian.Ui.Shared.Extensibility;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
@@ -34,6 +37,18 @@ public sealed class StrategyDesignerWorkstationEndpointsTests
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Converters = { new JsonStringEnumConverter() }
     };
+
+    [Fact]
+    public async Task PaperReplay_UsesSyntheticDataAndRejectsInvalidAssumptions()
+    {
+        await using var app = await CreateAppAsync();
+        var client = app.GetTestClient();
+        const string path = "/api/workstation/strategy/paper-replay?scenario=depth&latencyMs=0&participationPercent=";
+        var pair = await client.GetFromJsonAsync<Meridian.Execution.Sdk.PaperReplayComparison>(path + "100", ServerJsonOptions);
+        pair!.PnlDifference.Should().Be(-300.60m);
+        var invalid = await client.GetAsync(path + "101");
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
 
     [Fact]
     public async Task MapWorkstationEndpoints_StrategyDesignerCatalog_ShouldExposeTemplatesAndDisabledAmxFields()
@@ -87,6 +102,34 @@ public sealed class StrategyDesignerWorkstationEndpointsTests
         validation!.IsValid.Should().BeFalse();
         validation.Messages.Should().Contain(message => message.Code == "LoopGuardRequired");
         validation.Messages.Should().Contain(message => message.Code == "LoopRationaleRequired");
+    }
+
+    [Theory]
+    [InlineData(UserPermission.ViewConfig, HttpStatusCode.Forbidden)]
+    [InlineData(UserPermission.ViewConfig | UserPermission.ViewStrategies, HttpStatusCode.BadRequest)]
+    public async Task SeeingValidationInTheCatalog_CannotGrantValidationAccess(
+        UserPermission permissions, HttpStatusCode expected)
+    {
+        await using var app = await CreateAppAsync(services => services.AddExtensibilityCatalog(), permissions);
+        var client = app.GetTestClient();
+        var catalog = await client.GetFromJsonAsync<ExtensibilityCatalogDto>(
+            UiApiRoutes.WorkstationExtensibilityCatalog, ServerJsonOptions);
+        catalog!.Capabilities.Should().Contain(feature => feature.CapabilityId == "strategy-validation"
+            && feature.State == ExtensionCapabilityState.Available);
+
+        var response = await client.PostAsJsonAsync(UiApiRoutes.WorkstationStrategyEngineValidateRun, new
+        {
+            runRequest = new StrategyEngineRunRequest("covered-call", "1", new Dictionary<string, string>(), ["SYNTH"],
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddDays(1), "fixture", StrategyEngineRunMode.Backtest),
+            dataAvailability = Array.Empty<StrategyEngineDataAvailability>()
+        }, ServerJsonOptions);
+
+        response.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.BadRequest)
+        {
+            var result = await response.Content.ReadFromJsonAsync<StrategyEngineValidationResult>(ServerJsonOptions);
+            result!.Findings.Should().Contain(finding => finding.Code == "dependency-missing");
+        }
     }
 
     [Fact]

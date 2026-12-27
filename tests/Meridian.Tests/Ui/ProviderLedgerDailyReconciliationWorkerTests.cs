@@ -59,6 +59,18 @@ public sealed class ProviderLedgerDailyReconciliationWorkerTests
         ids[0].Should().Be(ids[1]);
     }
 
+    [Theory]
+    [InlineData("06:00:00", 15, true)]
+    [InlineData("23:42:59", 15, true)]
+    [InlineData("23:44:30", 15, false)] // Due 23:59:30: a tick a few milliseconds early leaves none before midnight.
+    [InlineData("23:45:00", 15, false)]
+    [InlineData("23:56:59", 1, true)]
+    [InlineData("23:58:00", 1, false)]
+    public void Retry_IsPromisedOnlyWhenATickWillStillReachItThatDay(string utcTime, int retryMinutes, bool expected)
+        => ProviderLedgerDailyReconciliationWorker.CanRetryToday(
+            new DateTimeOffset(2026, 11, 12, 0, 0, 0, TimeSpan.Zero) + TimeSpan.Parse(utcTime, System.Globalization.CultureInfo.InvariantCulture),
+            retryMinutes).Should().Be(expected);
+
     [Fact]
     public async Task BlockedResult_WarnsBecauseTheAccountIsNotComparedAgainThatDay()
     {

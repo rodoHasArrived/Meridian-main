@@ -1,3 +1,5 @@
+using Meridian.Execution.Events;
+
 namespace Meridian.Strategies.Live.Designer;
 
 /// <summary>
@@ -20,32 +22,16 @@ namespace Meridian.Strategies.Live.Designer;
 /// <para>
 /// This is correct for exactly what <see cref="DesignerStrategyPlan"/> admits: Equity and ETF
 /// instruments on the US session. A venue on another calendar would need a per-instrument session
-/// map, which is why the boundary is named here rather than assumed away. The zone is resolved
-/// locally rather than by taking a dependency on <c>Meridian.Platform</c>'s trading calendar,
-/// which would cross a layer boundary for one time-zone lookup.
+/// map, which is why the boundary is named here rather than assumed away. The zone belongs to
+/// <see cref="ExchangeTradeDate"/>. <see cref="ExchangeTradeDate.For"/> is not the session date: it
+/// moves a fill at or after 20:00 Eastern, or on a closed day, to the next trading day.
 /// </para>
 /// </remarks>
 internal static class DesignerSessionClock
 {
-    private static readonly TimeZoneInfo ExchangeZone = ResolveExchangeZone();
-
     /// <summary>
     /// The trading date <paramref name="timestamp"/> falls in, in exchange-local terms.
     /// </summary>
     public static DateOnly SessionDate(DateTimeOffset timestamp) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(timestamp, ExchangeZone).DateTime);
-
-    private static TimeZoneInfo ResolveExchangeZone()
-    {
-        // The IANA id is available on Linux and, through ICU, on current Windows builds; the
-        // Windows registry id is the fallback for hosts without it.
-        try
-        {
-            return TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
-        }
-        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            return TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
-        }
-    }
+        ExchangeTradeDate.CalendarDate(timestamp);
 }

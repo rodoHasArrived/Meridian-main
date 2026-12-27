@@ -21,6 +21,7 @@ are plain Python in the existing tooling; nothing new to install.
 | See all task worktrees | `python build/python/cli/buildctl.py worktrees [--sizes]` | Read-only; never rewrites another worktree's index |
 | Start a task in its own worktree | `python build/python/cli/buildctl.py worktrees add ledger-fix` | Creates `claude/ledger-fix` and a worktree beside the checkout; current checkout untouched |
 | Reclaim build output | `python build/python/cli/buildctl.py clean [--execute]` | Preview by default; `--execute` deletes regenerable output only |
+| Which open PRs can land, and what blocks the rest | `python build/python/cli/buildctl.py landing [--pr N]` | GitHub GET requests; fetches Git objects without creating refs |
 | Failing tests of a red CI run | `python build/python/cli/buildctl.py ci-failures [--pr N\|--run ID] [--compare] [--run-local] [--find-prs]` | GitHub GET requests only; caches the failed jobs' artifacts and logs under `artifacts/ci-failures/<run>/`; `--run-local` runs `buildctl test` or Vitest |
 
 Make wrappers: `make dev-db-up`, `make dev-db-down`, `make dev-db-status`, `make fixtures Q="..."`,
@@ -433,4 +434,5 @@ lane or `bash scripts/ci.sh` before pushing the fix, and `Meridian CI / quality-
 Git hook installation, the read-only `push-readiness` check (with `--merge-preview` for breaks that
 exist only after merging `main`), and `pr-overlap` (open pull requests
 touching the same `src/<Project>/` directories, and new uses of types or packages a branch removes)
-are documented in [git-hooks.md](git-hooks.md).
+are documented in [git-hooks.md](git-hooks.md), as is `landing` (every open pull request merged in
+memory with `main` and with the others).

@@ -1182,6 +1182,8 @@ export interface WorkstationBrokerageSyncStatus {
   portfolioComplete?: boolean | null;
   activityReceived?: boolean | null;
   activityComplete?: boolean | null;
+  /** False when the broker's activity feed carries no cash transactions, so a zero count says nothing. */
+  cashTransactionsSupported?: boolean | null;
   fundAccountId: string;
   providerId: string | null;
   externalAccountId: string | null;

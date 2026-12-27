@@ -3,6 +3,7 @@ import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import { getProviderConnectionCapabilities, getProviderConnectionEntitlements } from "@/lib/api/provider-ownership.api";
+import { capabilityLabel } from "@/lib/provider-capability-label";
 import type { ProviderRoutingConnection } from "@/types";
 import { BrokerReportedAccounts } from "./settings-broker-reported-accounts";
 import type { getBrokerReportedAccountStates } from "@/lib/api/provider-ownership.api";
@@ -22,6 +23,8 @@ export interface ConnectionCapabilitiesPanelProps {
   displayName: string;
   /** The owned connection selected in the credential editor; null until the operator selects one. */
   connection: ProviderRoutingConnection | null;
+  /** Changes when the connection's routing changed, so an open report is read again. */
+  revision?: number;
   api?: {
     load?: typeof getProviderConnectionCapabilities;
     loadBrokerReports?: typeof getBrokerReportedAccountStates;
@@ -61,6 +64,9 @@ export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
   ReportedMixed: "Reported blocked on some accounts",
   Reported: "Reported by broker",
   ReportedForSome: "Reported by broker for some accounts",
+  VendorAnswered: "Vendor last answered",
+  VendorRefused: "Vendor last refused",
+  VendorRefusedSome: "Vendor refused some requests",
   NotOffered: "Not offered"
 };
 
@@ -93,13 +99,6 @@ const runtimeColumns: DenseDataTableColumn<ProviderConnectionRuntimePath>[] = [
 /** Why the institution column has nothing to show, when the entitlement report is not on screen. */
 type EntitlementLoad = "loading" | "loaded" | "unavailable";
 
-/** Capability names arrive as PascalCase kinds; the operator reads them as words. */
-export function capabilityLabel(capability: string): string {
-  if (capability === "PnLStream") return "P&L stream";
-  const words = capability.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 function bindingsLabel(row: ProviderConnectionCapabilityRow): string {
   if (row.enabledBindingCount === 0) return "None";
   return row.accountScopedBindingCount === row.enabledBindingCount
@@ -114,6 +113,9 @@ function certificationLabel(report: ProviderConnectionCapabilityReport): string 
   if (certification.expired) return `${certification.status}, expired ${expiry ?? ""}`.trim();
   return expiry ? `${certification.status}, expires ${expiry}` : certification.status;
 }
+
+const vendorRefused = (match: ProviderConnectionCapabilityEntitlement) =>
+  match.entitlement === "VendorRefused" || match.entitlement === "VendorRefusedSome";
 
 /** The verdict, with the broker's own time when the verdict is that it reported the figures. */
 function entitlementText(match: ProviderConnectionCapabilityEntitlement): string {
@@ -165,7 +167,7 @@ const buildColumns = (
  * What the selected connection is configured to do, capability by capability, read from the same
  * rule the router applies, and whether the running host uses the connection. It changes nothing.
  */
-export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} }: ConnectionCapabilitiesPanelProps) {
+export function ConnectionCapabilitiesPanel({ displayName, connection, revision = 0, api = {} }: ConnectionCapabilitiesPanelProps) {
   const load = api.load ?? getProviderConnectionCapabilities;
   const loadEntitlements = api.loadEntitlements ?? getProviderConnectionEntitlements;
   const connectionId = connection?.connectionId ?? "";
@@ -215,7 +217,7 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
         setState("failed");
       });
     return () => controller.abort();
-  }, [open, connectionId, load, loadEntitlements]);
+  }, [open, connectionId, revision, load, loadEntitlements]);
 
   const conflicts = entitlements?.capabilities.filter(capability => capability.conflict) ?? [];
 
@@ -246,8 +248,11 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, api = {} 
             : <p className="text-muted-foreground">This host does not report whether it is using this connection.</p>}
           {conflicts.map(conflict => (
             <StatusBanner key={conflict.capability} tone="danger" role="alert"
-              title={`${capabilityLabel(conflict.capability)} is set up here, but the institution reports it blocked`}
-              detail={`${conflict.entitlementReason} The configuration is unchanged; this is the institution's last retained report.`} />
+              title={`${capabilityLabel(conflict.capability)} is set up here, but ${vendorRefused(conflict)
+                ? "the vendor last refused it" : "the institution reports it blocked"}`}
+              detail={vendorRefused(conflict)
+                ? `${conflict.entitlementReason} The configuration is unchanged. Check the plan and the key with the vendor.`
+                : `${conflict.entitlementReason} The configuration is unchanged; this is the institution's last retained report.`} />
           ))}
           {entitlementLoad === "unavailable"
             ? <p className="text-muted-foreground">What the institution reported could not be loaded for this view. It needs trade viewing as well as credential administration, and a host with brokerage sync.</p>

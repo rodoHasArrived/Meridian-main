@@ -1,0 +1,14 @@
+using Meridian.Strategies.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Meridian.Ui.Shared.Services;
+
+public static class @NAME@StrategyRegistration
+{
+    public static IServiceCollection Add@NAME@Strategy(this IServiceCollection services)
+    {
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IStrategyEngineDefinitionProvider, @NAME@StrategyDefinitionProvider>());
+        return services;
+    }
+}
