@@ -22,9 +22,18 @@ internal static class AccountingProviderJson
     {
         if (blankIsZero && string.IsNullOrWhiteSpace(value))
             return 0m;
-        return decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture, out var amount)
-            ? amount : throw new InvalidOperationException("Provider response contains an invalid amount.");
+        // Decimal.TryParse rounds excess precision and may turn a real difference into zero.
+        var unsigned = value.StartsWith('-') || value.StartsWith('+') ? value[1..] : value;
+        var parts = unsigned.Split('.');
+        if (parts.Length > 2 || parts.Any(part => part.Length == 0 || !part.All(char.IsAsciiDigit)))
+            throw new InvalidOperationException("Provider response contains an invalid amount.");
+        var whole = parts[0].TrimStart('0');
+        var fraction = parts.Length == 2 ? parts[1].TrimEnd('0') : "";
+        var canonical = (whole.Length == 0 ? "0" : whole) + (fraction.Length == 0 ? "" : "." + fraction);
+        if (!decimal.TryParse(canonical, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+            || amount.ToString(CultureInfo.InvariantCulture) != canonical)
+            throw new InvalidOperationException("Provider amount cannot be represented exactly.");
+        return value.StartsWith('-') ? -amount : amount;
     }
 
     public static DateOnly Date(string value)

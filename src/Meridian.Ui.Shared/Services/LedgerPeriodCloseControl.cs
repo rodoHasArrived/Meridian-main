@@ -14,6 +14,7 @@ public sealed class LedgerPeriodCloseControl(
 {
     public string ContributorId => "journal-population";
     public string Owner => "Fund accounting";
+    public bool AppliesToWholeBook => true;
 
     public async Task<FinancialCloseCheckDto?> EvaluateAsync(CloseReadinessScopeDto scope,
         string? tenantId, string? companyId, CancellationToken ct)

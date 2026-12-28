@@ -969,6 +969,7 @@ public static partial class WorkstationServiceCollectionExtensions
             services.TryAddSingleton<IFinancialSecurityReportLookup, FinancialSecurityReportLookup>();
             services.TryAddSingleton<IFinancialCorrectionAuthority, ReportingFinancialCorrectionAuthority>();
             services.TryAddSingleton<ReportingFinancialImpactService>();
+            services.TryAddSingleton<IFinancialCorrectionProofSource, ReportingFinancialCorrectionProofSource>();
             services.TryAddSingleton<IReportingReviewMaterialityPolicyProvider, ConfiguredReportingReviewMaterialityPolicyProvider>();
             services.TryAddSingleton<ReportingRunReviewService>();
             services.TryAddSingleton<PostgresReportingReleaseConsistencyGate>(sp =>
@@ -1176,7 +1177,8 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IOperationsContinuityWorkflowService>(),
             sp.GetRequiredService<ILedgerBookService>(),
             sp.GetRequiredService<ILedgerJournalStore>(),
-            new StorageOptions { RootPath = ResolveWorkstationDataDirectory(sp) }));
+            new StorageOptions { RootPath = ResolveWorkstationDataDirectory(sp) },
+            bookMembers: sp.GetService<ICloseReadinessSubjectSource>() as ISharedBookCloseSource));
         services.TryAddSingleton<IAccountingReportPackageService, AccountingReportPackageService>();
         services.TryAddSingleton<IAutomatedJournalCapitalAccountReconciliationResolver>(sp =>
             new LedgerCapitalAccountReconciliationResolver(
@@ -1510,7 +1512,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IReconciliationBreakQueueRepository>(),
                 sp.GetService<IOperationsContinuityWorkflowService>(),
                 sp.GetService<IReportingReleaseConsistencyGate>(),
-                sp.GetService<IExternalGlConfirmationGate>()));
+                sp.GetService<IExternalGlConfirmationGate>(),
+                sp.GetService<ICloseReadinessSubjectSource>() as ISharedBookCloseSource));
         services.TryAddSingleton<DailyValuationScheduledWorker>();
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, DailyValuationSchedulerHostedService>());
@@ -1580,6 +1583,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IAutomatedJournalScheduleStatusSource>(),
                 sp.GetService<IRecurringJournalQueueSource>(),
                 sp.GetService<IntercompanyBalanceScheduleService>()));
+        services.TryAddSingleton<Func<IOperationsReportPackAuthority?>>(sp => () => sp.GetService<IOperationsReportPackAuthority>());
         services.AddCloseReadinessReadServices();
         services.TryAddSingleton<SecurityMasterExceptionSlaConfig>();
         services.TryAddSingleton<IReconciliationSlaPolicyProvider>(sp =>
