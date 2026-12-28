@@ -33,7 +33,7 @@ namespace Meridian.FinancialOperations.Reconciliation;
 /// The F# <see cref="SnapshotMatching"/> kernel decides which rows match; this class supplies the
 /// rows and calendar and records matches, breaks and evidence.
 /// </summary>
-public sealed class ReconciliationMatchingEngine
+public sealed partial class ReconciliationMatchingEngine
 {
     private const string ExactPositionRuleId = "exact-position-v1";
     private const string PositionSplitRuleId = "position-split-v1";
@@ -283,6 +283,20 @@ public sealed class ReconciliationMatchingEngine
 
     private void MatchCash(ReconciliationRun run, StatementToleranceProfile profile, MatchAccumulator accumulator)
     {
+        foreach (var entries in CashBuckets(run))
+        {
+            var consumed = new HashSet<string>(StringComparer.Ordinal);
+
+            MatchExactCash(entries, consumed, accumulator);
+            MatchScoredCashPairs(entries, consumed, profile, accumulator);
+            MatchCashSplits(entries, consumed, profile, accumulator);
+            MatchFuzzyCashReferences(entries, consumed, accumulator);
+            EmitCashBreaks(entries, consumed, accumulator);
+        }
+    }
+
+    private IEnumerable<SidedCash[]> CashBuckets(ReconciliationRun run)
+    {
         var sided = new List<SidedCash>();
         for (var order = 0; order < run.SourceSnapshots.Count; order++)
         {
@@ -303,17 +317,10 @@ public sealed class ReconciliationMatchingEngine
             .OrderBy(static g => g.Key.Account, StringComparer.Ordinal)
             .ThenBy(static g => g.Key.Currency, StringComparer.Ordinal))
         {
-            var entries = bucket
+            yield return bucket
                 .OrderBy(static c => c.Entry.AmountBase)
                 .ThenBy(static c => c.Entry.CashEntryId, StringComparer.Ordinal)
                 .ToArray();
-            var consumed = new HashSet<string>(StringComparer.Ordinal);
-
-            MatchExactCash(entries, consumed, accumulator);
-            MatchScoredCashPairs(entries, consumed, profile, accumulator);
-            MatchCashSplits(entries, consumed, profile, accumulator);
-            MatchFuzzyCashReferences(entries, consumed, accumulator);
-            EmitCashBreaks(entries, consumed, accumulator);
         }
     }
 

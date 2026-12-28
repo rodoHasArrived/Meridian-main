@@ -133,6 +133,10 @@ public sealed record AlmFundingStressCurrencyDto(string Currency, bool IsComplet
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<AlmReserveBreachEpisodeDto>? ReserveBreachEpisodes { get; init; }
+
+    /// <summary>Absent on incomplete ladders and historical results without dated requirements.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AlmRetainedFundingDto? RetainedFunding { get; init; }
 }
 
 /// <summary>
@@ -256,6 +260,10 @@ public sealed record AlmCurrencyLadderDto(string Currency, decimal? OpeningLiqui
     /// <summary>Absent on legacy runs. Empty means no observed breach, subject to IsComplete.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<AlmReserveBreachEpisodeDto>? ReserveBreachEpisodes { get; init; }
+
+    /// <summary>Absent on incomplete ladders and historical results without dated requirements.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AlmRetainedFundingDto? RetainedFunding { get; init; }
 
     /// <summary>Present only when a reinvestment rate was declared for this currency.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

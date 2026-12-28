@@ -1,3 +1,4 @@
+import { RetainedFunding } from "./retained-funding";
 import { stressLevers } from "@/lib/alm-funding-stress";
 import { StressEvidence } from "./funding-stress-evidence";
 import { useEffect, useId, useRef, useState } from "react";
@@ -328,6 +329,7 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
           ] : [])
         ]}
       />
+        <RetainedFunding row={ladder} scenario="Base" />
         <FundingBreachEvidence key={result.runId} result={result} ladder={ladder} />
         {ladder.reinvestment ? <p className="text-xs text-muted-foreground">{reinvestmentSummary(ladder)}</p> : null}{ladder.issues.length ? <ul className="text-xs text-warning">{ladder.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}</div>)}
       {result.fundingStresses?.length ? <div className="space-y-1"><DenseDataTable
@@ -360,7 +362,10 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
           { id: "moved", label: "Flows affected", render: (row) => `${row.liabilityFlowsStressed} liability · ${row.receiptsRemoved} receipts removed · ${row.receiptsPushedBeyondHorizon} past horizon` }
         ]}
       />{result.fundingStresses.flatMap((s) => s.currencies.map((row) =>
-        <StressEvidence key={JSON.stringify([result.runId, s.definition.name, row.currency])} scenario={s.definition.name} row={row} />
+        <div key={JSON.stringify([result.runId, s.definition.name, row.currency])}>
+          <RetainedFunding row={row} scenario={s.definition.name} />
+          <StressEvidence scenario={s.definition.name} row={row} />
+        </div>
       ))}{result.fundingStresses.flatMap((s) => s.notes.map((note) => `${s.definition.name}: ${note}`)).map((note, index) => <p key={index} className="text-xs text-muted-foreground">{note}</p>)}</div> : null}
       <div><p className="mb-2 text-left text-xs">Immunization checks · meeting every check is not a guarantee</p><DenseDataTable
         ariaLabel="Immunization checks · meeting every check is not a guarantee"

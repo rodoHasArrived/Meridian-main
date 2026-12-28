@@ -114,6 +114,12 @@ function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
           <div className="text-xs">Base {item.baseFirstShortfall ?? (item.comparison ? "None" : VALUE_STATE_LABELS.unavailable)}</div>
           <div className="text-xs">Alternative {item.alternativeFirstShortfall ?? (item.comparison ? "None" : VALUE_STATE_LABELS.unavailable)}</div>
         </> },
+        { id: "funding", label: "Retained funding change", align: "right", className: "font-mono", render: (item) =>
+          item.comparison && item.baseRequiredFunding != null && item.alternativeRequiredFunding != null ? <>
+            <div>{decimalText(item.requiredFundingChange)}</div>
+            <div className="text-xs">Base {decimalText(item.baseRequiredFunding)}</div>
+            <div className="text-xs">Alternative {decimalText(item.alternativeRequiredFunding)}</div>
+          </> : VALUE_STATE_LABELS.unavailable },
         { id: "close", label: "Closing change", align: "right", className: "font-mono", render: (item) => <>
           <div>{decimalText(item.comparison?.change)}</div>
           <div className="text-xs">Base {decimalText(item.baseClosing)}</div>
