@@ -5102,7 +5102,7 @@ items:
     health: green
     priority: critical
     evidence_posture: planned_evidence
-    status_note: "Registered 2026-12-28. The household balance sheet, ownership graph, brokerage sync and statement import exist. Read-only brokerage comparisons stay outside household totals, so an account can be connected and still missing from the total."
+    status_note: "Delivery plan drafted 2026-12-28. The household balance sheet, brokerage sync and statement import exist, but an imported brokerage statement does not reach the total, and read-only comparisons stay outside it. First slice: account coverage."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5122,6 +5122,8 @@ items:
       - SRC-DESIGN-FINANCIAL-OPERATIONS
       - SRC-CONTRACTS
     evidence:
+      - type: reference
+        path: docs/engineering/plans/reconciled-holdings-plan.md
       - type: source
         path: src/Meridian.Ui.Shared/Services/FamilyOfficeReadService.cs
       - type: source

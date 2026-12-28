@@ -4362,12 +4362,13 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 
 ### Current Summary
 
-W15-HOLDINGS-001: planned; health green; evidence planned_evidence. Registered 2026-12-28. The household balance sheet, ownership graph, brokerage sync and statement import exist. Read-only brokerage comparisons stay outside household totals, so an account can be connected and still missing from the total.
+W15-HOLDINGS-001: planned; health green; evidence planned_evidence. Delivery plan drafted 2026-12-28. The household balance sheet, brokerage sync and statement import exist, but an imported brokerage statement does not reach the total, and read-only comparisons stay outside it. First slice: account coverage.
 
 ### Status References
 
 - Decisions: DEC-PRINCIPAL-OFFICE-001
 - PR references (not inferred acceptance): none recorded
+- Evidence: [docs/engineering/plans/reconciled-holdings-plan.md](../../engineering/plans/reconciled-holdings-plan.md)
 - Evidence: [src/Meridian.Ui.Shared/Services/FamilyOfficeReadService.cs](../../../src/Meridian.Ui.Shared/Services/FamilyOfficeReadService.cs)
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/family-office-screen.tsx](../../../src/Meridian.Ui/dashboard/src/screens/family-office-screen.tsx)
 

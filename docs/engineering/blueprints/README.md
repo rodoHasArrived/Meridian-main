@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-28
+**Reviewed:** 2026-12-28
 
 This README is the **single register for every planning document in the repository**: code-ready
 blueprints, working delivery plans, prioritization inputs, and domain-owned backlogs. Each plan has
@@ -78,7 +78,8 @@ the dated decisions in one place.
 | [Security Master Integrity and Traceability](../plans/security-master-integrity-implementation-plan.md) | `docs/engineering/plans/` | Security Master / audit | Draft; phased slices from the 2026-11-18 review; six owner decisions (D-XCCY, D-DUP, D-LIN, D-PERM, D-FIX, D-VT) gate later phases |
 | [Delivery plans and slates](../../product/plans/README.md#delivery-plans-and-slates) | `docs/product/plans/` | Program and readiness | W9 close-out, July priorities, W10 depth, adversarial review and production readiness |
 | [Next-Work Determinations](../../product/plans/README.md#next-work-determinations) | `docs/product/plans/` | Program | The owning index identifies the latest prioritization input and retained superseded determinations; no duplicate latest-date pointer is maintained here |
-| [WPF / Web-UI Alignment Plan](../plans/wpf-web-ui-alignment-plan.md) | `docs/engineering/plans/` | Desktop workstation | Active; drives `W8-WPF-PARITY-001` |
+| [Reconciled Holdings](../plans/reconciled-holdings-plan.md) | `docs/engineering/plans/` | Accounting and Ledger / Portfolio | Draft; eight slices for `W15-HOLDINGS-001`, starting with account coverage and statement promotion |
+| [WPF / Web-UI Alignment Plan](../plans/wpf-web-ui-alignment-plan.md) | `docs/engineering/plans/` | Desktop workstation | Paused with `W8-WPF-PARITY-001` (`DEC-UI-LANE-004`) |
 | [Desktop Workstation Screen Checklist Reference](../plans/desktop-workstation-screen-blueprint.md) | `docs/engineering/plans/` | Desktop validation | Active compatibility reference; preserves twenty tracked screen scopes without re-certifying readiness |
 | [Ui.Shared Decomposition Plan](../plans/ui-shared-decomposition-plan.md) | `docs/engineering/plans/` | Shared services | Extract domain services into projects without ASP.NET dependencies |
 | [Ui.Shared Decomposition Inventory](../plans/ui-shared-decomposition-inventory.md) | `docs/engineering/plans/` | Shared services | Dependency snapshot supporting the decomposition plan |

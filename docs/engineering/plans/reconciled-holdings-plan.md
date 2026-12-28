@@ -1,0 +1,161 @@
+# Reconciled Holdings Delivery Plan
+
+**Status:** draft
+**Owner:** Accounting and Ledger
+**Reviewed:** 2026-12-28 (source read at `6ec1c0fff`; nothing here is implemented yet)
+**Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
+
+This plan delivers `W15-HOLDINGS-001`: every account and entity in one view that matches its statements,
+with true returns. The [roadmap registry](../../roadmap/README.md) owns status and exit criteria.
+Connector facts below come from source. They say what the code can do, not which institutions anyone uses.
+
+## 1. The main finding
+
+Most of the parts exist, but they do not meet. **A brokerage statement can be imported, checked and
+reconciled today and still never reach the total.**
+
+The consolidated view (`FamilyOfficeReadService`) values an account from its latest balance snapshot, or
+from a strategy run when there is no snapshot. Only three paths write a snapshot:
+
+| Path | Source | Limit |
+| --- | --- | --- |
+| Live brokerage sync | `BrokeragePortfolioSyncService.EnrichSharedReadServicesAsync` | Skipped for read-only comparison connections |
+| Bank balance read | `PlaidWorkstationService.Balances` | Bank accounts only |
+| Manual entry | `POST /api/fund-accounts/{accountId}/balance-snapshots` | No source document is required |
+
+`StatementImportService` is not one of them. Its publication step accepts bank statements only and refuses
+position rows (`StatementPublicationPlanBuilder`).
+
+## 2. What exists and what is missing
+
+| Exit criterion | Exists | Missing |
+| --- | --- | --- |
+| Every account appears, or is listed as missing | Warnings count accounts with no balance or no securities value | Warnings are counts, not a list. An account outside the selected client is never mentioned |
+| Statement import can feed totals | Connectors that yield positions and cash; retained, hash-bound evidence; custodian position storage | The step from a committed import to a snapshot and position lines |
+| Read-only connection can feed totals after review | Comparison observations, kept out of totals by design | A recorded promotion |
+| Positions and cash agree with the statement | Account reconciliation, breaks, custodian positions | Household status rests on the latest run of any date, not on a declared statement date |
+| Inter-entity balances not counted twice | Intercompany agreements and confirmations in the ledger | The consolidated view does not read them and shows no unresolved state |
+| Returns per account, entity and total | Tested return kernel (`ReturnMeasurement`); per-account brokerage returns | Entity and total levels |
+| Dated private valuations | Private-asset rows | Every value is a hard-coded zero from an assignment reference; there is no valuation store |
+| Position detail | Positions from strategy runs; positions in the sync projection | Synced and imported accounts collapse to one "marketable securities" line |
+
+Three hazards to design around:
+
+1. **Two consolidated totals.** `GetHouseholdAsync` in the brokerage sync service totals sync projections
+   by currency and flags duplicate links. `FamilyOfficeReadService` totals snapshots and does not check
+   for duplicates. Two fund accounts linked to one external account would be counted twice.
+2. **Zero in place of missing.** The Flex connector's account snapshot sets equity and cash to `0` when
+   the report omits them. Promotion must read the canonical position and cash rows, not that snapshot.
+3. **Client type.** The view selects only clients whose segment is `FamilyOffice`. `IndividualInvestor`
+   exists in the contract and is ignored.
+
+## 3. Design
+
+### 3.1 One total
+
+`FamilyOfficeReadService` is the only consolidated total. The brokerage household view stays as a
+connection view and is labeled that way. Its duplicate-link check moves to a shared helper that both use.
+
+### 3.2 Every account has an inclusion state
+
+The overview gains an additive `AccountCoverage` list with one row per account the caller may see:
+
+| State | Meaning | In total |
+| --- | --- | --- |
+| `Included` | Current balance in the base currency | Yes |
+| `CashOnly` | Securities value was not reported | Cash only |
+| `Stale` | Balance is older than the declared age | Yes, flagged |
+| `Missing` | No retained balance | No |
+| `OtherCurrency` | Listed in its own currency | No |
+| `ComparisonOnly` | A read-only observation exists and is not promoted | No |
+| `DuplicateLink` | Shares an external account with another row | Neither, until resolved |
+| `OutsideHousehold` | Visible to the caller but not linked to the selected client | No |
+
+Each row carries the owner entity, source, as-of date, reconciliation state and the next action. The
+screen states "7 of 9 accounts included" beside the total. A total is never shown without that count.
+
+### 3.3 Statement promotion
+
+A new `StatementHoldingPromotionService` in `src/Meridian.Application/Integrations/` turns one committed
+statement import into account state. Preview first, then accept.
+
+1. **Preview** reads the import through `StatementCanonicalEvidenceReader`. It shows closing cash, each
+   position, the securities total, the change from the current snapshot, and every refusal.
+2. **Accept** binds to the preview hash, the import's source hash and the current snapshot. If any of
+   them changed, the operator previews again.
+3. **Write** records position lines through `IngestCustodianStatementAsync` with
+   `CustodianStatementAuthorityDto` as a full snapshot, then one balance snapshot. The snapshot's source is
+   `statement:<connector>` and its external reference is the import id. Both identities derive from the
+   import, so a retry after an interruption completes the pair and never duplicates it.
+
+It refuses, and names the reason, when:
+
+- the statement account does not match the fund account,
+- closing cash or a position value is absent (never treated as zero),
+- a position or cash row uses a currency other than the account's (first release),
+- rows were excluded or quarantined, so the statement is not complete,
+- the report states an ending equity and the parts do not add up to it.
+
+A statement never replaces a newer balance: the store already orders by as-of date. On the same date the
+later record wins, so preview shows what it would replace. Promotion changes no lot, journal or period.
+
+The same service later accepts a read-only comparison observation in place of a statement. Each
+observation is promoted separately; there is no standing approval in this plan.
+
+### 3.4 Returns above the account
+
+Entity and total figures reuse `ReturnMeasurement`; no second calculator. Valuations are summed only on
+dates where every included account has one. A transfer between two included accounts is not an external
+flow, but only when both sides are found; one side alone makes the figure review-required. Missing
+history is named with its account and dates. No partial figure is presented as the return.
+
+### 3.5 Balances between entities
+
+Start with display, not elimination. A balance tagged to an in-scope counterparty is listed as
+unresolved, excluded from both sides' totals, and shown with its amount. Confirmed agreements can clear it.
+Consolidation (`W10-CONSOL-001`) stays paused and is not needed for this.
+
+## 4. Delivery slices
+
+Each slice is one pull request with synthetic fixtures. Slices 1 to 4 make the first usable release.
+
+| Slice | Delivers | Main files | Proof |
+| --- | --- | --- | --- |
+| **1. Coverage** | Inclusion states, shared duplicate check, `IndividualInvestor` support, "n of m" beside the total | `FamilyOfficeReadService`, `FamilyOfficeContracts`, `family-office-screen` | A test per state; a duplicate link no longer counts twice; existing totals unchanged otherwise |
+| **2. Statement promotion** | Preview and accept for a statement with positions and cash | New service, endpoint, import screen action | Each refusal; retry after a failure between the two writes; tenant and account scope; file and PostgreSQL stores |
+| **3. Position detail** | Real positions for synced and imported accounts | `FamilyOfficeReadService.BuildPublicAssets` | Positions plus cash equal the account total, or the difference is shown as its own line |
+| **4. Statement tie-out** | A declared statement date per account; differences are open breaks | Reconciliation read, coverage row | Matching, differing and missing statement cases |
+| **5. Returns** | Entity and total returns | `PerformanceReturnFigures`, overview | Worked examples: transfers between accounts, one-sided transfer, missing history |
+| **6. Read-only promotion** | Reviewed promotion of a comparison observation | Promotion service, comparison screen | Unpromoted stays excluded; stale observation refused |
+| **7. Private valuations** | Value, date, method and document per asset; age flag | New store and contract | No value without a document; an aged value is flagged |
+| **8. Options, then bonds** | Contract multiplier, short positions, accrued interest, percent-of-par | Promotion and position detail | Separate acceptance per asset type |
+
+Slice 5 needs balances over time, so it is useful only after slices 1 to 4 have been running. Promoting older
+statements supplies that history sooner. Inter-entity display (Section 3.5) joins whichever slice first has an account
+with a tagged counterparty.
+
+## 5. Risks
+
+| Risk | Handling |
+| --- | --- |
+| Changing totals people already rely on | Slice 1 changes a total only for duplicate links; the change is listed in the pull request |
+| Two writes in slice 2 are not one transaction | Import-derived identities make a retry safe; coverage shows a half-finished promotion |
+| Multi-currency accounts | Refused by name in slice 2; per-currency balances need their own design |
+| Real statements reaching the public repository | Synthetic fixtures only (`RISK-PRIVATE-DATA-001`); the data root stays outside the checkout |
+| Read-only connection behavior is unproven against live accounts | Slice 6 comes after statements, which can check it |
+| Overlap with open work on statement files (#5027) | It changes the evidence reader and close checks; rebase slice 2 on it |
+
+## 6. Owner decisions
+
+Work can start on slice 1 with none of these settled.
+
+| Decision | Recommendation | Needed by |
+| --- | --- | --- |
+| D1. Who may promote a statement when one person runs the office? | The same person, labeled self-attested and not independently reviewed (`W14-ATTEST-001`) | Slice 2 |
+| D2. How old may a balance be before it is flagged? | 2 days for synced accounts (today's rule), 35 days for statement accounts, 100 days for private assets | Slice 1 uses today's rule; the rest by slice 2 |
+| D3. Should a stale balance stay in the total? | Yes, flagged. Removing it would make net worth jump for no real reason | Slice 1 |
+
+## 7. Not in this plan
+
+Tax lots and entity closes (`W15-BOOKS-001`), decision records (`W15-DECIDE-001`), any order routing, new
+broker connections, currency conversion, WPF screens and consolidation accounting.
