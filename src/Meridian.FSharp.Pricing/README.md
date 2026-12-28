@@ -6,7 +6,7 @@ module_id: SRC-FSHARP-PRICING
 path: src/Meridian.FSharp.Pricing
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-28
 ---
 
 # src/Meridian.FSharp.Pricing
@@ -28,6 +28,8 @@ The library has no service, broker, clock or persistence dependencies.
 - OptionModels.fs contains American exercise, strategy values and a volatility surface.
 - FixedIncome.fs values scheduled bond flows, applies yield and spread shocks, and discounts
   signed payments using the same stored curve version as the valuation service.
+- RateLattice.fs values fixed payments with call, put and prepayment rights on a Hull-White
+  lattice, and solves the option-adjusted spread.
 
 ## Important workflows
 
@@ -69,6 +71,13 @@ equals dirty price less accrued interest. Rate and spread changes are in basis p
 apply a parallel shift. A twist interpolates the shift between valuation and the final
 pillar, then applies continuous Actual/365 discounting. Missing coverage returns the
 first uncovered payment date and no present value.
+
+`RateLattice` fits a trinomial short-rate tree to the discount factors it is given. Days are
+counted from valuation. Every payment, decision and settlement day must be passed to the
+constructor. `Value` elects each right for its owner. Its settlement cash holds every payment from
+the decision day onward. An issuer's `ExerciseCost` delays its call and is never paid to the investor.
+`SolveSpread` returns the widest spread that reproduces a price, or a status when none does.
+Volatility is an input. Coupons and redemption prices must not depend on rates.
 
 ## Diagrams
 

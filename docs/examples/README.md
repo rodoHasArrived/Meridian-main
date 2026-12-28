@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-05
+**Reviewed:** 2026-12-28
 
 This directory contains code scaffolds and templates used as starting points for implementing new Meridian components.
 
@@ -14,6 +14,7 @@ This directory contains code scaffolds and templates used as starting points for
 | [QuantScript](quant-script/README.md) | Synthetic expected-shortfall and whole-unit allocation using the existing optional HiGHS runtime |
 | [`agent-improvement-loop/`](agent-improvement-loop/README.md) | Runnable notebook for tracing an Agents SDK analyst, generating Promptfoo evals, and producing a HALO-backed Codex handoff |
 | [`contractual-income/`](contractual-income/README.md) | Run a funded bond and loan portfolio under selected cash-flow and discount scenarios |
+| [`embedded-options/`](embedded-options/README.md) | Rank callable, putable and prepayable debt by option-adjusted spread, then test it across rate paths with financing and a hedge |
 | [`provider-template/`](provider-template/README.md) | Skeleton files for implementing a new market data provider |
 
 ## Choose a starting point
