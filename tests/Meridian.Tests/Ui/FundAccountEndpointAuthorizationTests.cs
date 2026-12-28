@@ -22,7 +22,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class FundAccountEndpointAuthorizationTests
+public sealed partial class FundAccountEndpointAuthorizationTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 

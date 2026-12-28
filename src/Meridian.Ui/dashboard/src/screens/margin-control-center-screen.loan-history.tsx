@@ -10,6 +10,8 @@ import { currencyMinorUnitPrecision, formatTimestamp, pluralizeCount } from "@/l
 import type { MarginLoanAccountHistory, MarginLoanDay, MarginLoanHistory } from "@/types/margin-loan-history.types";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { MarginRateComparison } from "./margin-rate-comparison";
+
 const DAY_MS = 86_400_000;
 
 /** One calendar day of one account. `report` is null when no report was recorded that day. */
@@ -218,6 +220,11 @@ export function MarginLoanHistoryPanel({ api = {} }: MarginLoanHistoryPanelProps
                 emptyText="No broker account is linked, or none is within your access."
               />
             </div>
+            {opened?.linkId && opened.environment.toLowerCase() === "live" && !loading && !error ? (
+              <MarginRateComparison key={JSON.stringify([opened.fundAccountId, opened.linkId, data.generatedAt])}
+                fundAccountId={opened.fundAccountId} linkId={opened.linkId} name={accountName(opened)}
+                today={data.generatedAt.slice(0, 10)} />
+            ) : null}
             <div id={daysId} className="overflow-x-auto">
               {opened ? (
                 <TableWorkbench<LoanDayRow>

@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
+using Meridian.Core.ReferenceData;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -39,7 +41,7 @@ internal sealed record MarginLoanHistorySource(
 internal static class MarginLoanHistory
 {
     public const string RateUnavailableReason =
-        "No borrowing rate is shown. The broker's charge does not say which days it covers, and a rate needs a loan balance for each of those days.";
+        "No borrowing rate is shown. A charge needs confirmed dates and a loan report for each day. Open the days of a live account to compare one USD debit with SOFR.";
 
     public static MarginLoanHistoryDto Build(
         IReadOnlyList<MarginLoanHistorySource> sources, DateOnly from, DateOnly to, DateTimeOffset generatedAt)
@@ -72,7 +74,7 @@ internal static class MarginLoanHistory
             days.Length == 0 ? null : days[0].Date, days.Length == 0 ? null : days[^1].Date,
             DaysRecorded: days.Length, DaysWithLoanFigure: days.Count(static day => day.Loan is not null),
             DaysInWindow: inWindow, LongestGapDays: longestGap, source.EarlierRecordsExist,
-            source.Readable, source.UnreadableLineCount, days);
+            source.Readable, source.UnreadableLineCount, days, source.Account.LinkId);
     }
 
     // The last report stands for the day even when it has no loan figure: an earlier figure may no longer hold.
@@ -101,7 +103,9 @@ internal static class MarginLoanHistory
             notes.Add("An earlier report that day used another currency.");
         if (!last.IsComplete)
             notes.Add("The broker did not certify this report as complete.");
-        return new MarginLoanDayDto(date, loan, currency, last.ReportedAt, reports.Count, last.IsComplete, notes);
+        return new MarginLoanDayDto(date, loan, currency, last.ReportedAt, reports.Count, last.IsComplete, notes,
+            CompleteUsdLoanBasis: last.IsComplete && loan >= 0m && last.ShortMarketValue == 0m &&
+                reports.All(static report => Currency(report) == "USD"));
     }
 
     private static (int DaysInWindow, int LongestGap) Coverage(MarginLoanDayDto[] days, DateOnly? knownStart, DateOnly end)
@@ -127,7 +131,8 @@ internal static class MarginLoanHistory
     }
 
     private static string? Currency(MarginLoanObservation line)
-        => string.IsNullOrWhiteSpace(line.Currency) ? null : line.Currency.Trim().ToUpperInvariant();
+        => ProviderCurrencyCodes.TryNormalizeMajorUnit(line.Currency, out var code, out _) &&
+            CurrencyCodeCatalog.IsRecognized(code) ? code : null;
 
     internal static DateOnly UtcDate(DateTimeOffset value) => DateOnly.FromDateTime(value.UtcDateTime);
 }

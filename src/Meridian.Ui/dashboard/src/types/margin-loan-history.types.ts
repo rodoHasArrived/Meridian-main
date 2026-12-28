@@ -7,6 +7,7 @@ export interface MarginLoanDay {
   reportedAt: string;
   reportCount: number;
   isComplete: boolean;
+  completeUsdLoanBasis?: boolean;
   notes: string[];
 }
 
@@ -15,6 +16,7 @@ export interface MarginLoanAccountHistory {
   providerId: string;
   externalAccountId: string;
   environment: string;
+  linkId?: string | null;
   firstRecordedDate: string | null;
   lastRecordedDate: string | null;
   daysRecorded: number;

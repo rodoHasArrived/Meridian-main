@@ -16,6 +16,7 @@ public static partial class FundAccountEndpoints
 
     private static void MapMarginLoanHistory(WebApplication app, JsonSerializerOptions jsonOptions)
     {
+        MapMarginRateComparison(app, jsonOptions);
         app.MapGet(UiApiRoutes.PortfolioMarginLoanHistory, async (HttpContext context) =>
         {
             if (!HasBrokerageSyncAccess(context))

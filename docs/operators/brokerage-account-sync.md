@@ -307,8 +307,11 @@ figures. Optional `from` and `to` are `yyyy-MM-dd`; the default is the last 92 d
 
 Read it with these rules:
 
-- **There is no borrowing rate.** The broker's charge does not say which days it covers, and a rate
-  needs a loan balance for each of those days.
+- **Check the unit beside the amount.** Meridian withholds loan amounts in unknown or
+  ambiguous units. For example, a report in pence (`GBp`) cannot establish an amount in
+  pounds. Check the source statement if a financing charge or collateral amount was withheld.
+- **History alone cannot establish a rate.** A charge needs a confirmed billing period and a
+  loan report for every day of that period.
 - **A figure is the last report that day, not a closing balance.** Days are UTC dates, so an evening
   sync can fall on the next date.
 - **Only syncs add days.** This record starts no sync of its own. An account that is not synced has a gap.
@@ -328,6 +331,37 @@ reports are still added, and the page says that part of the record is unknown. W
 link across all months. A late report for an earlier month cannot backfill the history after a newer
 report has been recorded. Replacing a link starts
 a new record; the old one stays on disk and is not shown.
+
+### Compare one margin charge with SOFR
+
+In **Recorded loan balances**, choose **Show** for a live account. This read requires
+trade viewing, permission to view or modify Security Master, the tenant and company scope, and
+access to the active fund account. The external identifier must also belong to that fund account.
+
+1. Enter the charge date in UTC and choose **Find statement charges**. This searches committed
+   broker imports for the current link. A bounded Alpaca activity statement can qualify without a
+   balance section when its canonical rows identify one account. A sidecar alone is insufficient.
+2. Check the event ID, signed USD debit and retained statement reference. Confirm that the statement
+   belongs to this live account. Enter the first and last UTC calendar days covered by this **one**
+   debit, including both ends. Check the lender's day-count convention before confirming ACT/360.
+   Leave the comparison unused if the charge includes other costs or the period is uncertain.
+3. Choose **Compare with SOFR**. Only the first date and the day after the last date go to the
+   New York Fed's public SOFR Index endpoint. No account identifier or amount leaves Meridian.
+4. Open **Calculation and sources** to review the exact index levels, retrieval times and loan
+   reports. The maximum period is 366 completed days. A missing date, a changed link or charge,
+   an incomplete report, uncertain short exposure or mixed currencies can block the comparison.
+   A weekend or holiday can lack a boundary level. Never shift a date to obtain a result.
+
+The annualized charge in percent is the absolute USD debit times 36,000 divided by the sum of
+daily loans. The benchmark in percent is the closing index divided by the opening index, less
+one, times 36,000 divided by calendar days. The displayed difference in basis points uses the
+unrounded rates. The benchmark assumes constant principal while the charge uses the observed
+daily balances. Those balances can differ from billable amounts. Use the result to investigate
+a discrepancy. It establishes no contractual term and creates no journal.
+
+The read-only endpoints under `/api/portfolio/margin-loan-history` are `GET /interest-events`
+and `POST /rate-comparison`. The latter accepts a charge version and confirmations. The server
+loads the debit and balances itself, then rechecks them after the index lookup.
 
 ### Review the selected account
 

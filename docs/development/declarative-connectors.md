@@ -803,6 +803,25 @@ Not supported: pagination, CSV, a publication timestamp per row, vintages and re
 value is simply what the publisher now states), several series in one response, yield curves, and
 acquisition receipts. Because no receipt is written, instance health does not cover fixings.
 
+### Bank of Canada CORRA
+
+The [CORRA definition](../../config/connectors/bank-of-canada-corra.json) reads the Bank of
+Canada Valet observations for the Canadian Overnight Repo Rate Average. Use series `CORRA`
+and a window of at most 93 days. The rate is a CAD percentage. The observation date is the
+effective date, and publication normally follows on the next business day. Source access,
+registration and fixing approval remain separate.
+
+Preview with a synthetic response before enabling an instance.
+
+```json
+{"observations":[{"d":"2026-12-04","CORRA":{"v":"2.4100"}},{"d":"2026-12-07","CORRA":{"v":"2.4300"}}]}
+```
+
+Check the two dates and the original value strings. Leave the weekend absent. A missing or
+invalid rate must never turn into a zero fixing. Confirm the current
+[Valet response format and terms](https://www.bankofcanada.ca/valet/docs) before any live use.
+The USD margin comparison uses a separate SOFR Index source.
+
 ## Conformance kit for daily-bar providers
 
 `tests/Meridian.Tests/Infrastructure/Providers/Conformance/HistoricalDailyBarConformanceSuite.cs`
