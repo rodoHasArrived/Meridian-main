@@ -1,16 +1,22 @@
 # Distribution analytics measurements
 
-These are local, synthetic Release measurements. See the [statistical method](distribution-analytics.md)
-for inference limits. All revisions are on the same branch.
+These local Release measurements use synthetic inputs. See the [statistical method](distribution-analytics.md)
+for inference limits. No equivalent of the kernel or streamed comparator existed on main.
 
-- The baseline at `dc011d3bd4abd7c7dcfbe88b340bf43fe94fff02` adds the probe alone
-  to `91c5c83011423de7d8a47c63e92be2ed2dcf65eb`. The service, contracts, F# and
-  presentation binaries in that run matched the original Release binaries byte for byte.
-- A and the original service comparison use `9d586ac34afa309a3927ecb07464f88ad121b71a`.
-  The fixture and service timing code are identical on the two revisions.
-- C and the isolated service measurements use `f228903a8fb6b617adf0de27137a4779d1d9770c`.
-  Only probes and tests changed after the first measurements. No prior equivalent of
-  the kernel or streamed comparator existed.
+| Measurement | Git revision |
+|---|---|
+| Original checkout | `91c5c83011423de7d8a47c63e92be2ed2dcf65eb` |
+| Updated main used for the comparison | `a571afaf48beec45dbb32ca700770b81b0247e85` |
+| Updated main with only the measurement probe | Tree `86182da833479192613051b18ee00011e30c9f77` |
+| Implementation for all three tables | `308b95ecb8687c7e7262eafccdf3a08b55583fb3` |
+
+While the work was in progress, #4933 added benchmark commands, renamed the pipeline
+build symbol and set GC adaptation mode to zero. The tables compare builds after those changes.
+The baseline added just the original probe and two switches. The baseline export matched
+all 20,714 Git blobs. We checked the application assemblies in each benchmark output
+against that revision’s own Release assemblies before timing. We also compared the
+original baseline’s service, contract, F# and presentation binaries with and without
+the probe. They were byte-identical.
 
 Measurements on 2026-12-28 used Debian 13 x64 on a Xeon Platinum 8573C, five visible processors with a
 four-CPU quota and 16 GiB memory. SDK 10.0.100, .NET 10.0.0, workstation GC and tiering
@@ -22,10 +28,23 @@ span the nine batches. A callback result stays live through the end of each invo
 
 ## Reproduction
 
-Use an isolated export or checkout for each commit. Run the following from its root.
-The baseline supports the first two probes. Use the last revision for all commands.
-Rerun individual service workloads by appending one or more `--case=20x252-full-pair` style
-arguments to the holdings command.
+From the task branch, reproduce the baseline in a fresh directory. Adapt only the context
+line for the renamed preprocessor symbol. The same patch applied to a temporary index over
+the updated main produced the tree above.
+
+```bash
+base=a571afaf48beec45dbb32ca700770b81b0247e85
+probe_commit=dc011d3bd4abd7c7dcfbe88b340bf43fe94fff02
+scratch=$(mktemp -d)
+git archive "$base" | tar -xf - -C "$scratch"
+git diff "$probe_commit^" "$probe_commit" |
+  sed '/^ /s/!PIPELINE_ONLY$/!PIPELINE_BUDGET_ONLY/' |
+  git -C "$scratch" apply -
+```
+
+Run the build and first two probes from that directory and the full list from a clean
+export of the implementation commit. For the reverse pass, run the service with diagnostics
+first. Append one or more `--case=20x252-full-pair` arguments to repeat individual workloads.
 
 ```bash
 dotnet build benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -p:EnableWindowsTargeting=true -m:3
@@ -58,29 +77,30 @@ Time in µs per distribution (median and median absolute deviation). Throughput 
 
 | N | Input | µs (MAD) | M/s | B/op | GC 0/1/2 | Absolute error | Decimal µs (MAD) |
 |---:|---|---:|---:|---:|---|---|---:|
-| 252 | ordinary | 8.36 (1.18) | 30.14 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 41.05 (7.45) |
-| 252 | offset | 7.48 (0.74) | 33.67 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 39.86 (6.39) |
-| 252 | tail | 9.16 (1.89) | 27.52 | 1,360 | 0/0/0 | 0, 9.095E-13, 0, 1.907E-06 | 190.90 (15.11) |
-| 252 | weighted | 11.35 (0.41) | 22.21 | 1,360 | 0/0/0 | 0, 4.441E-16, 1.388E-17, 3.553E-15 | 188.53 (24.43) |
-| 2,520 | ordinary | 69.80 (7.57) | 36.11 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 390.30 (59.50) |
-| 2,520 | offset | 70.01 (14.06) | 35.99 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 356.80 (16.37) |
-| 2,520 | tail | 65.43 (9.85) | 38.51 | 1,360 | 0/0/0 | 0, 0, 9.313E-10, 9.537E-07 | 1,908.80 (138.43) |
-| 2,520 | weighted | 100.14 (19.62) | 25.17 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 471.07 (119.47) |
-| 100,000 | ordinary | 2,746.40 (495.80) | 36.41 | 1,360 | 0/0/0 | 0, 4.441E-16, 3.902E-16, 1.066E-14 | 21,720.20 (774.20) |
-| 100,000 | offset | 2,572.10 (374.00) | 38.88 | 1,360 | 0/0/0 | 0, 4.441E-16, 1.008E-15, 1.066E-14 | 21,998.10 (588.50) |
-| 100,000 | tail | 2,799.90 (546.60) | 35.72 | 1,360 | 0/0/0 | 0, 9.095E-13, 0, 1.907E-06 | 26,560.90 (1,684.80) |
-| 100,000 | weighted | 4,081.40 (411.30) | 24.50 | 1,360 | 0/0/0 | 0, 0, 1.808E-16, 1.066E-14 | 84,490.10 (1,249.80) |
-| 1,000,000 | ordinary | 30,693.10 (1,496.10) | 32.58 | 1,360 | 0/0/0 | 0, 0, 1.037E-16, 7.105E-15 | 271,407.40 (4,608.00) |
-| 1,000,000 | offset | 31,119.30 (510.70) | 32.13 | 1,360 | 0/0/0 | 0, 0, 1.933E-16, 7.105E-15 | 271,857.70 (12,107.90) |
-| 1,000,000 | tail | 31,338.10 (714.40) | 31.91 | 1,360 | 0/0/0 | 0, 9.095E-13, 9.313E-10, 9.537E-07 | 319,968.70 (9,612.30) |
-| 1,000,000 | weighted | 36,105.60 (824.60) | 27.70 | 1,360 | 0/0/0 | 0, 0, 2.301E-16, 1.066E-14 | 837,216.90 (13,398.10) |
+| 252 | ordinary | 19.54 (4.57) | 12.89 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 46.96 (6.01) |
+| 252 | offset | 15.69 (2.41) | 16.06 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 48.45 (4.44) |
+| 252 | tail | 18.82 (2.46) | 13.39 | 1,360 | 0/0/0 | 0, 9.095E-13, 0, 1.907E-06 | 205.56 (31.40) |
+| 252 | weighted | 33.16 (7.03) | 7.60 | 1,360 | 0/0/0 | 0, 4.441E-16, 1.388E-17, 3.553E-15 | 193.36 (33.98) |
+| 2,520 | ordinary | 92.48 (21.37) | 27.25 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 453.73 (50.87) |
+| 2,520 | offset | 66.33 (3.39) | 37.99 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 394.23 (24.40) |
+| 2,520 | tail | 67.24 (4.76) | 37.48 | 1,360 | 0/0/0 | 0, 0, 9.313E-10, 9.537E-07 | 1,678.07 (198.70) |
+| 2,520 | weighted | 97.24 (17.64) | 25.91 | 1,360 | 0/0/0 | 0, 0, 0, 0 | 380.20 (17.93) |
+| 100,000 | ordinary | 2,421.60 (148.90) | 41.30 | 1,360 | 0/0/0 | 0, 4.441E-16, 3.902E-16, 3.553E-15 | 18,393.10 (748.80) |
+| 100,000 | offset | 2,356.90 (107.90) | 42.43 | 1,360 | 0/0/0 | 0, 4.441E-16, 1.008E-15, 3.553E-15 | 17,930.10 (1,305.40) |
+| 100,000 | tail | 2,510.40 (198.50) | 39.83 | 1,360 | 0/0/0 | 0, 9.095E-13, 0, 1.907E-06 | 23,771.70 (845.90) |
+| 100,000 | weighted | 2,719.00 (141.60) | 36.78 | 1,360 | 0/0/0 | 0, 0, 1.808E-16, 0 | 73,111.90 (8,467.90) |
+| 1,000,000 | ordinary | 26,862.90 (2,907.60) | 37.23 | 1,360 | 0/0/0 | 0, 0, 1.037E-16, 0 | 239,720.60 (13,528.20) |
+| 1,000,000 | offset | 28,562.60 (3,238.50) | 35.01 | 1,360 | 0/0/0 | 0, 0, 1.933E-16, 0 | 231,980.90 (5,904.30) |
+| 1,000,000 | tail | 26,117.50 (1,220.60) | 38.29 | 1,360 | 0/0/0 | 0, 9.095E-13, 9.313E-10, 9.537E-07 | 277,982.60 (8,963.70) |
+| 1,000,000 | weighted | 32,799.00 (1,926.10) | 30.49 | 1,360 | 0/0/0 | 0, 0, 2.301E-16, 3.553E-15 | 714,073.50 (54,981.00) |
 
 The allocated 1,360 bytes include the result and its fixed-size arrays. No collections
-occurred in the kernel batches. At one million rows the four medians are 30.7–36.1 ms.
-For the heavy-tail input, an absolute fourth-order difference of 1.907 × 10⁻⁶ is against a
-cumulant near 7.5 × 10⁹. All components met 10⁻¹¹ + 10⁻¹² × |reference|. The reference
+occurred in the kernel batches. Across all four inputs, median time grew by a factor of
+10.4–12.1 as the row count grew from 100,000 to one million. Each pass
+visits every row once. The slowest million-row median was 32.80 ms. For the heavy-tail
+input, an absolute fourth-order difference of 1.907 × 10⁻⁶ is against a cumulant near
+7.5 × 10⁹. All components met 10⁻¹¹ + 10⁻¹² × |reference|. The independent calculation
 subtracts a known fixture origin before converting small integers to decimal.
-
 
 ### B. Stored-close service and presentation
 
@@ -88,76 +108,83 @@ The product caps are 200 holdings and 1,000 sessions. Sparse cases omit one inte
 
 | Holdings × requested sessions | Base ms (MAD) | With diagnostics ms (MAD) | Δ ms | Base B/op | Δ B/op | Response B / Δ | Presentation µs (MAD) | View Δ B/op |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 20x252-full-now | 164.85 (18.43) | 151.11 (20.31) | -13.74 (-8.3%) | 36,433,192 | +7,056 (+0.019%) | 28,880 / +540 | 135.45 (39.08) → 69.22 (10.02) | +1,544 |
-| 20x252-full-pair | 155.97 (10.19) | 136.73 (2.60) | -19.24 (-12.3%) | 36,457,016 | +5,368 (+0.015%) | 32,904 / +1,030 | 116.31 (15.39) → 122.79 (14.71) | +2,200 |
-| 20x252-sparse-now | 153.38 (10.89) | 143.38 (4.59) | -10.00 (-6.5%) | 36,428,432 | +1,512 (+0.004%) | 28,732 / +540 | 83.21 (4.03) → 69.08 (24.00) | +1,544 |
-| 20x252-sparse-pair | 170.89 (31.42) | 144.98 (10.97) | -25.91 (-15.2%) | 36,443,408 | +4,920 (+0.014%) | 32,726 / +1,027 | 104.57 (7.39) → 129.17 (13.27) | +2,200 |
-| 20x1000-full-now | 604.21 (33.79) | 540.39 (15.13) | -63.82 (-10.6%) | 128,145,696 | +5,080 (+0.004%) | 82,178 / +540 | 75.81 (11.55) → 80.90 (24.21) | +1,552 |
-| 20x1000-full-pair | 586.33 (16.81) | 564.35 (38.59) | -21.97 (-3.7%) | 128,198,736 | +4,696 (+0.004%) | 96,450 / +1,031 | 100.43 (15.98) → 101.55 (13.75) | +2,208 |
-| 20x1000-sparse-now | 636.35 (36.54) | 560.59 (37.93) | -75.76 (-11.9%) | 128,138,520 | -560 (-0.000%) | 82,033 / +540 | 76.61 (26.12) → 83.49 (15.66) | +1,544 |
-| 20x1000-sparse-pair | 568.74 (23.85) | 553.94 (32.10) | -14.80 (-2.6%) | 128,190,168 | +3,544 (+0.003%) | 96,283 / +1,029 | 119.20 (31.13) → 77.05 (18.81) | +2,200 |
-| 200x252-full-now | 1,572.52 (80.25) | 1,491.70 (106.75) | -80.82 (-5.1%) | 363,192,824 | -7,312 (-0.002%) | 87,145 / +541 | 267.21 (34.47) → 260.79 (14.19) | +1,544 |
-| 200x252-full-pair | 1,546.29 (50.55) | 1,504.59 (57.64) | -41.70 (-2.7%) | 364,195,792 | +14,672 (+0.004%) | 93,682 / +1,031 | 411.41 (26.59) → 508.80 (78.73) | +2,200 |
-| 200x252-sparse-now | 1,457.31 (38.53) | 1,441.56 (27.11) | -15.76 (-1.1%) | 363,160,560 | -4,496 (-0.001%) | 86,973 / +541 | 252.19 (24.72) → 293.50 (27.89) | +1,544 |
-| 200x252-sparse-pair | 1,567.75 (78.45) | 1,466.08 (108.70) | -101.67 (-6.5%) | 364,141,568 | +176 (+0.000%) | 93,472 / +1,036 | 441.71 (31.77) → 455.37 (86.66) | +2,200 |
-| 200x1000-full-now | 6,553.68 (173.31) | 6,010.65 (296.05) | -543.03 (-8.3%) | 1,274,848,768 | +14,976 (+0.001%) | 140,478 / +541 | 253.75 (28.11) → 247.58 (31.47) | +1,552 |
-| 200x1000-full-pair | 6,365.47 (200.87) | 6,098.07 (267.90) | -267.40 (-4.2%) | 1,275,848,608 | +113,784 (+0.009%) | 157,046 / +1,035 | 447.21 (28.58) → 340.74 (25.76) | +2,208 |
-| 200x1000-sparse-now | 6,348.45 (215.91) | 6,279.03 (131.67) | -69.42 (-1.1%) | 1,274,785,720 | +664 (+0.000%) | 140,383 / +538 | 272.74 (9.61) → 247.98 (41.80) | +1,544 |
-| 200x1000-sparse-pair | 6,417.42 (199.87) | 6,402.13 (316.70) | -15.30 (-0.2%) | 1,275,823,784 | -8,600 (-0.001%) | 156,971 / +1,030 | 372.13 (11.80) → 369.78 (21.09) | +2,200 |
+| 20x252-full-now | 78.63 (5.56) | 84.41 (1.49) | +5.78 (+7.3%) | 36,435,208 | +2,336 (+0.006%) | 28,880 / +540 | 44.12 (3.07) → 45.62 (3.00) | +1,544 |
+| 20x252-full-pair | 82.91 (6.30) | 83.11 (3.30) | +0.20 (+0.2%) | 36,453,744 | +8,464 (+0.023%) | 32,904 / +1,030 | 61.67 (3.24) → 64.09 (7.05) | +2,200 |
+| 20x252-sparse-now | 82.16 (4.70) | 80.03 (2.46) | -2.13 (-2.6%) | 36,424,976 | +3,288 (+0.009%) | 28,732 / +540 | 52.77 (9.69) → 48.86 (5.94) | +1,544 |
+| 20x252-sparse-pair | 85.96 (7.92) | 73.26 (2.16) | -12.70 (-14.8%) | 36,448,536 | -552 (-0.002%) | 32,726 / +1,027 | 57.36 (2.35) → 67.80 (6.03) | +2,200 |
+| 20x1000-full-now | 310.84 (17.00) | 337.61 (16.78) | +26.77 (+8.6%) | 128,142,296 | +928 (+0.001%) | 82,178 / +540 | 39.68 (1.28) → 51.64 (5.20) | +1,552 |
+| 20x1000-full-pair | 344.69 (14.38) | 329.15 (27.64) | -15.54 (-4.5%) | 128,202,080 | -9,376 (-0.007%) | 96,450 / +1,031 | 66.80 (3.57) → 107.14 (7.52) | +2,208 |
+| 20x1000-sparse-now | 317.77 (25.23) | 328.18 (17.44) | +10.41 (+3.3%) | 128,134,960 | +5,088 (+0.004%) | 82,033 / +540 | 42.19 (1.48) → 60.29 (4.35) | +1,544 |
+| 20x1000-sparse-pair | 359.37 (31.25) | 294.39 (15.08) | -64.97 (-18.1%) | 128,188,120 | +5,056 (+0.004%) | 96,283 / +1,029 | 66.10 (9.15) → 66.61 (3.38) | +2,200 |
+| 200x252-full-now | 840.67 (104.08) | 849.42 (75.09) | +8.75 (+1.0%) | 363,194,904 | -20,744 (-0.006%) | 87,145 / +541 | 186.25 (19.11) → 174.18 (8.14) | +1,544 |
+| 200x252-full-pair | 881.37 (24.57) | 835.12 (28.63) | -46.26 (-5.2%) | 364,175,376 | +10,248 (+0.003%) | 93,682 / +1,031 | 323.96 (48.76) → 339.02 (44.36) | +2,200 |
+| 200x252-sparse-now | 786.40 (48.69) | 818.91 (47.22) | +32.51 (+4.1%) | 363,137,416 | +14,192 (+0.004%) | 86,973 / +541 | 187.17 (15.86) → 206.92 (20.07) | +1,544 |
+| 200x252-sparse-pair | 798.39 (29.87) | 883.60 (35.12) | +85.21 (+10.7%) | 364,139,808 | +5,408 (+0.001%) | 93,472 / +1,036 | 299.83 (18.71) → 289.45 (14.55) | +2,200 |
+| 200x1000-full-now | 3,505.08 (142.73) | 3,532.65 (61.06) | +27.57 (+0.8%) | 1,274,833,344 | +568 (+0.000%) | 140,478 / +542 | 170.43 (3.58) → 173.12 (8.75) | +1,552 |
+| 200x1000-full-pair | 3,654.63 (151.98) | 4,054.55 (500.25) | +399.91 (+10.9%) | 1,275,858,752 | +16,384 (+0.001%) | 157,046 / +1,035 | 286.91 (10.96) → 387.01 (13.64) | +2,208 |
+| 200x1000-sparse-now | 3,523.21 (163.12) | 3,669.67 (112.17) | +146.46 (+4.2%) | 1,274,831,432 | -39,640 (-0.003%) | 140,383 / +538 | 168.93 (5.05) → 173.17 (8.43) | +1,544 |
+| 200x1000-sparse-pair | 3,738.70 (57.75) | 3,625.21 (86.03) | -113.49 (-3.0%) | 1,275,791,680 | +1,632 (+0.000%) | 156,971 / +1,030 | 309.57 (46.03) → 332.80 (28.10) | +2,200 |
 
 #### Reverse run and isolated cost
 
-All first-run service medians favored the candidate. We repeated **every** case with the candidate
-first. Each reported run uses the same three warm-ups and nine measured batches. The combined
-timing delta is the difference between the two revisions’ average medians across both orders.
-The percentage uses the average baseline median. It is descriptive and has no confidence bound.
+Every service case ran again with the candidate first. Both orders use the same
+three warm-ups and nine measurements. The combined delta is the difference between
+average medians, relative to the average original median for the percentage. These
+descriptive measurements on a shared VM cannot resolve a small performance change.
 
-The isolated probe first checks the whole new block against the service on the unformatted
-Series values. It times validation, summary and DTO attachment with the input arrays prepared.
-This excludes the existing storage, valuation and tail calculations. The two full service passes
-both added 538–1,036 response bytes and 1,544–2,208 bytes per presentation. Allocation noise in
-the asynchronous service exceeds the direct cost of the new block in several cases.
+The isolated probe first checks the complete new block against the service on the
+unformatted Series values. It times alignment checks, summary and DTO attachment with
+the arrays ready. File reads, valuation and tail calculations are excluded. Both passes
+added 538–1,036 response bytes and 1,544–2,208 bytes per presentation. Direct costs
+were 9.80–91.76 µs. The largest observed increase in whole-service allocation was
+0.024% or less, well below the 10% investigation threshold.
 
 | Case | Reverse original ms (MAD) | Reverse candidate ms (MAD) | Reverse Δ ms | Reverse Δ B/op | Combined Δ ms | Isolated µs (MAD) | Isolated B/op |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 20x252-full-now | 136.84 (17.83) | 151.19 (13.63) | +14.35 (+10.5%) | +720 | +0.30 (+0.2%) | 14.45 (4.74) | 1,928 |
-| 20x252-full-pair | 127.25 (3.22) | 147.15 (9.43) | +19.90 (+15.6%) | +2,864 | +0.33 (+0.2%) | 52.44 (4.87) | 3,704 |
-| 20x252-sparse-now | 138.26 (8.56) | 136.83 (1.65) | -1.42 (-1.0%) | +144 | -5.71 (-3.9%) | 12.78 (2.40) | 1,928 |
-| 20x252-sparse-pair | 171.52 (30.69) | 158.59 (3.59) | -12.92 (-7.5%) | -2,272 | -19.42 (-11.3%) | 27.44 (3.89) | 3,704 |
-| 20x1000-full-now | 653.74 (25.70) | 567.92 (44.38) | -85.82 (-13.1%) | -296 | -74.82 (-11.9%) | 60.35 (7.21) | 1,928 |
-| 20x1000-full-pair | 644.32 (37.52) | 550.25 (21.20) | -94.07 (-14.6%) | +3,160 | -58.02 (-9.4%) | 89.32 (15.29) | 3,704 |
-| 20x1000-sparse-now | 674.35 (103.22) | 603.95 (18.39) | -70.40 (-10.4%) | -3,776 | -73.08 (-11.2%) | 61.66 (4.54) | 1,928 |
-| 20x1000-sparse-pair | 592.05 (39.31) | 598.22 (21.55) | +6.17 (+1.0%) | +8,256 | -4.31 (-0.7%) | 88.09 (11.39) | 3,704 |
-| 200x252-full-now | 1,629.16 (16.43) | 1,468.82 (38.61) | -160.33 (-9.8%) | -18,312 | -120.58 (-7.5%) | 25.65 (4.40) | 1,928 |
-| 200x252-full-pair | 1,530.32 (37.74) | 1,654.70 (80.92) | +124.38 (+8.1%) | +6,904 | +41.34 (+2.7%) | 24.07 (5.13) | 3,704 |
-| 200x252-sparse-now | 1,430.65 (54.90) | 1,639.81 (122.97) | +209.16 (+14.6%) | +6,136 | +96.70 (+6.7%) | 16.34 (6.65) | 1,928 |
-| 200x252-sparse-pair | 1,481.88 (70.63) | 1,570.15 (84.50) | +88.28 (+6.0%) | -6,256 | -6.69 (-0.4%) | 25.57 (6.94) | 3,704 |
-| 200x1000-full-now | 6,212.44 (287.55) | 6,795.72 (598.93) | +583.28 (+9.4%) | -1,208 | +20.13 (+0.3%) | 73.52 (8.18) | 1,928 |
-| 200x1000-full-pair | 6,242.69 (409.08) | 6,296.66 (263.78) | +53.97 (+0.9%) | +26,352 | -106.71 (-1.7%) | 107.47 (14.81) | 3,704 |
-| 200x1000-sparse-now | 6,026.93 (270.21) | 5,906.81 (140.19) | -120.12 (-2.0%) | -100,200 | -94.77 (-1.5%) | 65.85 (3.37) | 1,928 |
-| 200x1000-sparse-pair | 6,423.28 (359.25) | 6,546.33 (92.34) | +123.05 (+1.9%) | +16,656 | +53.88 (+0.8%) | 107.37 (6.62) | 3,704 |
+| 20x252-full-now | 86.00 (3.23) | 82.36 (5.50) | -3.64 (-4.2%) | +4,672 | +1.07 (+1.3%) | 9.80 (0.38) | 1,928 |
+| 20x252-full-pair | 82.80 (1.73) | 88.89 (9.98) | +6.09 (+7.4%) | +480 | +3.14 (+3.8%) | 17.56 (0.76) | 3,704 |
+| 20x252-sparse-now | 85.19 (1.72) | 79.15 (4.92) | -6.03 (-7.1%) | +6,664 | -4.08 (-4.9%) | 21.09 (10.93) | 1,928 |
+| 20x252-sparse-pair | 85.45 (4.87) | 91.11 (8.48) | +5.66 (+6.6%) | +3,136 | -3.52 (-4.1%) | 18.72 (1.61) | 3,704 |
+| 20x1000-full-now | 413.24 (40.06) | 328.34 (15.02) | -84.90 (-20.5%) | +2,696 | -29.06 (-8.0%) | 41.12 (6.48) | 1,928 |
+| 20x1000-full-pair | 396.80 (58.52) | 336.30 (42.35) | -60.50 (-15.2%) | +3,216 | -38.02 (-10.3%) | 75.61 (7.14) | 3,704 |
+| 20x1000-sparse-now | 336.66 (21.15) | 325.00 (16.39) | -11.66 (-3.5%) | +4,224 | -0.63 (-0.2%) | 37.22 (2.09) | 1,928 |
+| 20x1000-sparse-pair | 376.63 (12.39) | 323.33 (31.57) | -53.30 (-14.2%) | +1,552 | -59.14 (-16.1%) | 65.82 (2.91) | 3,704 |
+| 200x252-full-now | 885.77 (42.80) | 849.71 (57.97) | -36.07 (-4.1%) | +4,392 | -13.66 (-1.6%) | 48.98 (18.34) | 1,928 |
+| 200x252-full-pair | 935.56 (47.37) | 869.42 (30.13) | -66.14 (-7.1%) | +14,120 | -56.20 (-6.2%) | 51.19 (15.86) | 3,704 |
+| 200x252-sparse-now | 946.61 (70.25) | 849.40 (63.65) | -97.21 (-10.3%) | -10,168 | -32.35 (-3.7%) | 47.89 (30.46) | 1,928 |
+| 200x252-sparse-pair | 973.38 (51.14) | 798.40 (52.07) | -174.99 (-18.0%) | -11,848 | -44.89 (-5.1%) | 57.68 (25.36) | 3,704 |
+| 200x1000-full-now | 4,185.09 (250.68) | 3,899.70 (251.81) | -285.39 (-6.8%) | -23,536 | -128.91 (-3.4%) | 91.76 (13.43) | 1,928 |
+| 200x1000-full-pair | 4,256.67 (285.11) | 3,828.80 (252.68) | -427.87 (-10.1%) | +43,616 | -13.98 (-0.4%) | 67.16 (3.16) | 3,704 |
+| 200x1000-sparse-now | 4,033.05 (248.19) | 3,649.02 (56.19) | -384.03 (-9.5%) | -107,640 | -118.79 (-3.1%) | 36.42 (1.63) | 1,928 |
+| 200x1000-sparse-pair | 4,193.63 (290.01) | 3,586.07 (120.60) | -607.55 (-14.5%) | +72,784 | -360.52 (-9.1%) | 65.68 (4.10) | 3,704 |
 
-Three reverse medians crossed the task’s +10% latency trigger. We timed the same cases twice
-more, original first and then candidate first. Each argument was of the form
-`--case=20x252-full-now`. Each pair below shows original → candidate ms (MAD).
-None of the allocation increases approached 10%.
+The two paired cases that exceeded +10% in the first pass both changed direction in
+the reverse pass. Each then ran twice more, once per order. Times are original →
+candidate ms (MAD).
 
-| Case | Original first | Δ ms | Candidate first | Δ ms |
-|---|---|---:|---|---:|
-| 20x252-full-now | 138.62 (12.63) → 162.03 (37.45) | +23.41 (+16.9%) | 143.84 (6.36) → 170.18 (5.47) | +26.34 (+18.3%) |
-| 20x252-full-pair | 148.87 (11.16) → 136.32 (12.74) | -12.55 (-8.4%) | 142.59 (1.69) → 149.56 (3.22) | +6.97 (+4.9%) |
-| 200x252-sparse-now | 1,359.33 (16.13) → 1,462.72 (74.39) | +103.39 (+7.6%) | 1,487.77 (87.87) → 1,480.80 (68.63) | -6.97 (-0.5%) |
+| Case | Original first | Δ ms | Candidate first | Δ ms | Combined Δ ms |
+|---|---|---:|---|---:|---:|
+| 200x252-sparse-pair | 827.39 (28.01) → 1,177.27 (233.05) | +349.88 (+42.3%) | 790.08 (21.69) → 942.58 (71.29) | +152.50 (+19.3%) | +251.19 (+31.1%) |
+| 200x1000-full-pair | 3,793.66 (230.77) → 3,811.31 (169.26) | +17.65 (+0.5%) | 3,763.48 (204.79) → 3,668.73 (241.41) | -94.75 (-2.5%) | -38.55 (-1.0%) |
 
-The 20 × 252 full current-only case increased 17.6% across these two repeats. We then ran
-eight fresh process pairs for just this case, alternating which executable went first.
-Median paired change was −7.51 ms (−5.2%), range −29.5% to +17.1%. One of eight exceeded
-+10%. Median allocation difference was +580 B/op. Linux process CPU across the three warm-ups
-and nine timed calls changed by a median −4.9% per pair (−20.6% to +20.1%). CPU here is
-the change in total user and system ticks from the wire result to the service timing line,
-divided by twelve. It includes multiple threads. Isolating the new work gave 14.45 µs and
-1,928 B/op. There is substantial run-to-run variation and no stable direction. The earlier
-slowdowns remain visible. These measurements cannot resolve a small end-to-end change.
+The sparse 200 × 252 pair increased 31.1% across these repeats. Eight fresh process
+pairs, alternating the first executable, gave a median paired change of +21.30 ms
+(MAD 37.59 ms), or +2.6% (range −3.3% to +11.5%). Two of eight exceeded +10%.
+Median paired allocation increased 7,852 bytes (0.0022%). Medians of the collection
+counts across the eight processes were the same on both builds, 118 / 103.5 / 96
+for generations 0 / 1 / 2 across nine measured calls.
 
+For the same eight pairs, process CPU time per call changed by a median −0.8%
+(range −4.6% to +11.8%). We divided the increase in Linux user and system ticks
+between the serialized result and service timing line by the tick frequency and
+twelve calls, including warm-ups. This counts all threads. The isolated addition
+was 57.68 µs and 3,704 bytes. The end-to-end increase above 10% did not persist.
+The occasional slow runs remain unexplained.
+
+An earlier run on the original main with the probe alone (`dc011d3bd4`) against
+`9d586ac34a` also showed scheduling variation. For 20 × 252 current only, a +17.6%
+increase on two reruns became −7.51 ms (−5.2%) across eight more alternating pairs.
+No speedup is inferred from either experiment.
 
 ### C. IID sampling, comparison and end-to-end streaming
 
@@ -165,15 +192,15 @@ Each time is ms (MAD), followed by throughput in millions of draws/s. The compar
 
 | Family | N | Generate | Compare | Stream | B/op | Peak managed / resident MiB | Smoke | Max. error |
 |---|---:|---:|---:|---:|---|---:|---|---:|
-| Normal | 10,000 | 0.441 (0.054) / 22.67 | 0.086 (0.000) / 115.74 | 0.546 (0.089) / 18.30 | 192 / 1600 / 1736 | 0.18 / 38.52 | Inconclusive | 9.77E-15 |
-| Normal | 100,000 | 6.126 (0.400) / 16.32 | 1.238 (0.143) / 80.78 | 6.547 (0.608) / 15.27 | 192 / 1600 / 1736 | 0.19 / 38.80 | Discrepancy | 1.039E-13 |
-| Normal | 1,000,000 | 60.001 (4.047) / 16.67 | 12.595 (0.832) / 79.40 | 67.236 (1.533) / 14.87 | 192 / 1600 / 1736 | 0.28 / 38.91 | WithinBounds | 1.164E-13 |
-| Binomial | 10,000 | 0.959 (0.238) / 10.43 | 0.095 (0.001) / 105.37 | 0.730 (0.037) / 13.69 | 192 / 1600 / 1736 | 0.19 / 39.05 | WithinBounds | 4.49E-13 |
-| Binomial | 100,000 | 10.051 (0.897) / 9.95 | 1.057 (0.089) / 94.59 | 10.617 (0.533) / 9.42 | 192 / 1600 / 1736 | 0.19 / 39.05 | WithinBounds | 4.495E-12 |
-| Binomial | 1,000,000 | 89.709 (0.715) / 11.15 | 13.801 (0.787) / 72.46 | 112.730 (13.595) / 8.87 | 192 / 1600 / 1736 | 0.30 / 39.05 | WithinBounds | 1.031E-11 |
-| Compound Poisson | 10,000 | 0.580 (0.011) / 17.24 | 0.093 (0.001) / 107.64 | 0.650 (0.018) / 15.38 | 192 / 1600 / 1736 | 0.19 / 39.26 | WithinBounds | 4.556E-13 |
-| Compound Poisson | 100,000 | 7.633 (0.483) / 13.10 | 1.280 (0.277) / 78.11 | 9.690 (0.537) / 10.32 | 192 / 1600 / 1736 | 0.18 / 39.30 | WithinBounds | 1.927E-11 |
-| Compound Poisson | 1,000,000 | 80.073 (0.752) / 12.49 | 19.698 (3.647) / 50.77 | 88.258 (3.939) / 11.33 | 192 / 1600 / 1736 | 0.30 / 39.38 | WithinBounds | 1.049E-11 |
+| Normal | 10,000 | 0.416 (0.024) / 24.06 | 0.104 (0.018) / 95.88 | 0.542 (0.050) / 18.46 | 192 / 1632 / 1768 | 0.18 / 41.05 | Inconclusive | 9.77E-15 |
+| Normal | 100,000 | 4.631 (0.394) / 21.59 | 0.921 (0.051) / 108.62 | 5.093 (0.140) / 19.63 | 192 / 1632 / 1768 | 0.19 / 41.32 | Discrepancy | 1.039E-13 |
+| Normal | 1,000,000 | 48.592 (1.588) / 20.58 | 10.364 (0.557) / 96.49 | 64.814 (8.933) / 15.43 | 192 / 1632 / 1768 | 0.23 / 41.41 | WithinBounds | 1.164E-13 |
+| Binomial | 10,000 | 0.853 (0.084) / 11.73 | 0.094 (0.001) / 106.38 | 0.910 (0.176) / 10.99 | 192 / 1632 / 1768 | 0.19 / 41.58 | WithinBounds | 4.49E-13 |
+| Binomial | 100,000 | 7.586 (0.724) / 13.18 | 1.112 (0.099) / 89.95 | 8.733 (0.329) / 11.45 | 192 / 1632 / 1768 | 0.19 / 41.58 | WithinBounds | 4.495E-12 |
+| Binomial | 1,000,000 | 79.386 (0.941) / 12.60 | 11.495 (0.585) / 87.00 | 85.903 (0.900) / 11.64 | 192 / 1632 / 1768 | 0.29 / 41.58 | WithinBounds | 1.031E-11 |
+| Compound Poisson | 10,000 | 0.667 (0.024) / 14.98 | 0.095 (0.002) / 105.37 | 0.632 (0.016) / 15.82 | 192 / 1632 / 1768 | 0.19 / 41.86 | WithinBounds | 4.556E-13 |
+| Compound Poisson | 100,000 | 6.660 (0.248) / 15.01 | 1.231 (0.254) / 81.21 | 7.681 (0.412) / 13.02 | 192 / 1632 / 1768 | 0.19 / 41.85 | WithinBounds | 1.927E-11 |
+| Compound Poisson | 1,000,000 | 68.869 (0.636) / 14.52 | 11.503 (0.931) / 86.93 | 77.109 (2.447) / 12.97 | 192 / 1632 / 1768 | 0.28 / 41.85 | WithinBounds | 1.049E-11 |
 
 “Max. error” is the largest absolute difference between the streamed estimates and the
 two-pass calculation in the respective native units. Each metric is checked individually
@@ -181,10 +208,12 @@ against 2 × 10⁻¹⁰ × (1 + |reference|) before timing. This is a numerical 
 Generation alone consumes the sequence with a sum, which has its own cost. Timings in
 separate columns need not add up.
 
-The comparison performs a fixed number of updates per draw and allocates 1,600 bytes
-per run at all three sizes. End-to-end allocation was 1,736 bytes. A second process
-reproduced all nine streams’ status and error summaries. Its one-million-draw times were
-69.18 (4.25), 104.03 (5.38) and 96.84 (8.22) ms in table order. Both JSON exports were
+The comparison performs a fixed number of updates per draw. For the 100-fold increase
+from 10,000 to one million draws, comparison time grew by 99.4–122.3 times. It allocated 1,632 bytes
+per run at all three sizes. There were no collections in the measured batches. End-to-end
+allocation was 1,768 bytes. A second process reproduced all nine streams’ statuses and
+error summaries. Its one-million-draw times were
+70.27 (7.15), 87.04 (1.72) and 81.34 (4.27) ms in table order. Both JSON exports were
 byte-identical, including the normal mean discrepancy at 100,000 draws. Export exit 1
 is expected. The credit-only command exited 0. See [the intervals](distribution-analytics.md)
 for the separate holdout decision on the 10,000-draw normal case.
@@ -192,9 +221,10 @@ for the separate holdout decision on the 10,000-draw normal case.
 The first memory probe used a growing temporary buffer that left pool segments behind,
 with a measured process managed peak of 8.32 MiB. The reported run allocates the comparison
 input at its exact length in a separate method, collects it, then samples a fresh streaming
-run. Managed peaks were 0.18–0.30 MiB across the two processes. Longer runs include more
-sampler activity. Process residency includes framework memory. The offline calibration
-intentionally uses a reusable reference buffer and is outside these streaming measurements.
+run. Managed peaks were 0.18–0.30 MiB across the two processes. Resident peaks were
+41.05–42.35 MiB. Longer runs include more sampler activity. Process residency includes
+framework memory. The offline calibration intentionally uses a reusable reference buffer
+and is outside these streaming measurements.
 
 ## Review map
 
@@ -217,13 +247,17 @@ The numbers below count cases per focused invocation. The filters can overlap.
 
 | Area | Original behavior | Implementation check |
 |---|---|---|
-| Legacy estimates, holdings and replay | 80 Backtesting tests plus 4 fixture checks against the original code | 124 passed on the service, replay and compatibility filters. All 16 legacy response hashes matched. |
-| Risk, kernel and HTTP | 8 scenario tests and 2 HTTP tests | 22 passed after the numerical fixes, including 11 kernel, 8 scenario and 3 HTTP tests. The USD request left sample cash and quantity unchanged. |
+| Legacy estimates, holdings and replay | 80 Backtesting cases and a four-case characterization run on the original code. These share the tied-loss fixture. | 124 passed on the service, replay and compatibility filters. All 16 legacy response hashes matched. |
+| Risk, kernel and HTTP | 8 scenario tests and 2 HTTP tests | 26 passed after the numerical fixes, including 15 kernel, 8 scenario and 3 HTTP tests. The USD request left sample cash and quantity unchanged. |
 | Synthetic laws | No equivalent comparator | 25 passed, including the nine fixed streams, seeded smoke and injected errors. The offline holdout counts match in both implementations. |
 | QuantScript | 22 passed, including the characterization fixture | Estimator preserved. See the final run for the repeated filter. |
 | Shared presentation | 13 passed | 14 passed, including old payloads, mismatched metadata and missing statistics. |
-| Browser panel | 11 passed | 19 passed. Chromium read the 60-session service response at 1,024 and 1,440 px. Each run used one intercepted POST, exercised keyboard focus and had no horizontal page overflow. |
-| Windows desktop | No Windows runtime on this host | Full Windows-targeted application and tests cross-compiled. Execution aborted before any test ran because Linux lacks Microsoft.WindowsDesktop.App 10.0. No runtime pass claimed. |
+| Browser panel | 11 passed | 19 passed. Chromium read the 60-session service response in four light and dark views. Keyboard focus, HTTP 403 cleanup, legacy results, mismatched evidence and recovery passed. Axe reported no violations or incomplete results in the new section. |
+| Windows desktop | No Windows runtime on this host | Full Windows-targeted application and tests cross-compiled. Execution aborted before any test ran because Linux lacks Microsoft.WindowsDesktop.App 10.0. A supplemental Linux CoreCLR probe invoked all six compiled view-model test methods directly. All six passed. The probe cannot verify XAML, native keyboard behavior or Windows accessibility. |
+
+On the updated main, a second baseline run passed 101 Backtesting cases, including
+the new upstream strategy study suite, 30 QuantScript and alignment cases, and 11 tests
+of the browser panel. The 16 service hashes matched both baselines.
 
 The original 30-session tied-loss fixture used 1.5 tail sessions at 95%. VaR and expected
 shortfall were USD 50, proposed shortfall USD 25 and annual volatility 1,210.941497490621
@@ -234,11 +268,28 @@ The 60-session paired example retained its 25 original fields and input digest
 Both VaR and shortfall decreased from USD 3 to USD 1.50. Decimal close construction
 and binary64 returns introduce noise below 10⁻⁹ USD in these daily moves.
 
+Additional numerical checks on the Release assembly included 24,000 identity or zero-addition
+cases and 196,122 cases checking the powers. An earlier version of the kernel could reject valid laws when
+the fourth power rounded to a subnormal. For equal masses at ±1.375 × 2⁻²⁶⁹, 1,024 independent
+copies now give excess −2/1,024 and κ₄ rounded to −1,830 binary64 quanta. The C# regression
+also checks every intermediate doubling.
+
+A separate Python decimal calculation enumerated 6,144 weighted Cartesian products and
+affine changes (seeds 35252971 and 817219, precision 330). Across 147,456 metric checks,
+135,250 normal or exact-zero results met 3 × 10⁻¹² scaled by the relevant absolute moment,
+3,053 subnormals were within four binary64 steps, and 9,153 results below range were
+unavailable. Another 2,048 weighted laws with three to sixteen atoms (seed 923224031,
+precision 540) met the same bound on 24,398 normal or exact-zero checks. The remaining
+26 subnormals met the four-step bound and 152 overflow or underflow cases were unavailable.
+These were offline stress checks. The automated C# cases include the smallest counterexamples
+and a separate rational calculation of a weighted fourth cumulant.
+
 A separate agent reviewed estimator direction, underflow, incomplete evidence, paired
 alignment, provenance, as-of dates, dependence and calibration. Defects fixed and retested
 included rare-mass centering, sign cancellation, Pearson overflow, underflow reported as
 zero, credit support, interval range and display of signed zero. The agent reproduced rare-event
-identities and invalid-tuple rejection on the rebuilt F# assembly. This was an AI review.
+identities and invalid-tuple rejection on the rebuilt F# assembly. A final review checked
+284 cases covering subnormals, repeated convolution and scaled laws. This was an AI review.
 Independent human review and the owner's merge decision remain open.
 
 The recommended PostgreSQL rehearsal ran against a new disposable PostgreSQL 17 container
@@ -251,10 +302,12 @@ related invariants only. There is no new store or change to the schema.
 
 ### Limits of local evidence
 
-The broader `check:design-system:browser` run failed on **both** trees after the same 27
+The initial `check:design-system:browser` comparison failed on **both** trees after the same 27
 cases, before expanded cases. Both received two HTTP 501 responses for the fixture
 `/api/workstation/runs/history?limit=500`. Only the original run also received two search
 fixture errors. Three accessibility scans on each tree reported zero violations before
 the failure. The default launcher attempted to start two dev servers in one directory,
 which Vite locked. Both comparisons used the supported `--backend-url` with a second
-isolated copy of the matching dashboard and design assets. Neither used a live service.
+isolated copy of the matching dashboard and design assets. The refreshed comparison
+baseline reproduced those same four HTTP 501 responses after 27 cases. All runs used
+local synthetic fixtures.

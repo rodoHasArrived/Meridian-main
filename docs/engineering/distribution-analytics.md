@@ -37,11 +37,20 @@ the kernel divides significands and combines the exponents with the requested un
 No large raw powers are subtracted to estimate small empirical variance. A power outside range
 can be missing even when a dimensionless ratio is usable. Inputs that lose mass or observations
 in normalization are refused. Finite precision cannot recover lost input digits, resolve every
-near cancellation or distinguish tiny absolute differences from rounding noise. Supplied
-moments use the triangular Bell recurrence with m₀ = 1. To recover raw moment r, sum
+near cancellation or distinguish tiny absolute differences from rounding noise.
+
+Near the binary64 lower limit, a dimensional fourth power may have very few significant
+digits. If the spread scale is 2ᵉ and 4e − 52 < −1,022, fused multiply-add keeps the
+first-order rounding errors in the center and products. Derived laws can align powers
+using the retained shape and deviation and then round after rescaling. Supplied tuples
+have no such extra information. A subnormal source deviation cannot safely be magnified.
+The transformed deviation then carries a reason. There is no variance clamp.
+
+Supplied moments use the triangular Bell recurrence with m₀ = 1. To recover raw moment r, sum
 C(r−1,j−1)κⱼmᵣ₋ⱼ for j = 1 through r. For the inverse, subtract just the terms through
-r−1 from mᵣ. Supply every order through r and use well-conditioned tuples only. Variance, degeneracy and Pearson checks catch obvious
-inconsistencies, with a 64 × 2⁻⁵² relative or absolute comparison allowance on Pearson’s bound.
+r−1 from mᵣ. Supply every order through r and use well-conditioned tuples only. Variance,
+degeneracy and Pearson checks catch obvious inconsistencies. The comparison allowance on
+Pearson’s bound is 64 × 2⁻⁵² times the larger of one and the absolute bound.
 When both standardized sides overflow, the equivalent dimensional comparison
 |κ₃|/√v ≤ √(κ₄ + 2v²) avoids squaring an enormous skew. Here 2v² is below one ulp of κ₄.
 These checks neither prove realizability nor identify a unique law. An affine change scales κᵣ by aʳ
