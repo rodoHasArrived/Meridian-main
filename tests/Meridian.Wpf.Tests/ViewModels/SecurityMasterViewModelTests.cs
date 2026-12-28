@@ -2564,8 +2564,8 @@ public sealed partial class SecurityMasterViewModelTests
         public Task<ApiResponse<SecurityMasterEditResultDto>> ApproveRevisionAsync(Guid securityId, ApproveSecurityMasterRevisionRequest request, CancellationToken ct = default)
             => Task.FromResult(ApiResponse<SecurityMasterEditResultDto>.Fail("not supported in stub", 501));
 
-        public Task<ApiResponse<SecurityMasterPublishResultDto>> PublishRevisionAsync(Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default)
-            => Task.FromResult(ApiResponse<SecurityMasterPublishResultDto>.Fail("not supported in stub", 501));
+        public Task<ApiResponse<SecurityPublicationReceipt>> PublishRevisionAsync(Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default)
+            => Task.FromResult(ApiResponse<SecurityPublicationReceipt>.Fail("not supported in stub", 501));
     }
 
     private sealed class StubSecurityMasterRuntimeStatus : ISecurityMasterRuntimeStatus
