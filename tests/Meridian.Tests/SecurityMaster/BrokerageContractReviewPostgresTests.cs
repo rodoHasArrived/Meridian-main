@@ -80,10 +80,35 @@ public sealed class BrokerageContractReviewPostgresTests(SecurityMasterDatabaseF
                 [], [adapter], [], services, NullLogger<BrokeragePortfolioSyncService>.Instance);
             (await sync.ReviewContractMultipliersAsync(accountId, master, terms, default)).Should().BeNull();
             adapter.GetPortfolioSnapshotAsync(external, Arg.Any<CancellationToken>()).Returns(
-                portfolio with { Positions = [bad with { Currency = "EUR" }] }, portfolio);
+                portfolio with { Positions = [bad with { Currency = "EUR" }] },
+                portfolio with
+                {
+                    Positions =
+                    [
+                        bad with { Gaps = BrokeragePositionGaps.MarketPrice },
+                        bad with { Gaps = BrokeragePositionGaps.MarketValue }
+                    ]
+                }, portfolio);
             var invalid = await sync.RunSyncAsync(accountId, new(provider, external, "tests"));
             invalid.PortfolioReceived.Should().NotBeTrue();
             (await sync.ReviewContractMultipliersAsync(accountId, master, terms, default)).Should().BeNull();
+
+            var partial = await sync.RunSyncAsync(accountId, new(provider, external, "tests"));
+            partial.PortfolioComplete.Should().BeFalse();
+            (await sync.ReviewContractMultipliersAsync(accountId, master, terms, default)).Should().BeNull();
+            var missing = await sync.GetActivityForActiveLinkAsync(accountId);
+            missing!.Positions.Should().HaveCount(2);
+            missing.Positions.Should().ContainSingle(p => p.MarketPrice == null && p.MarketValue == bad.MarketValue);
+            missing.Positions.Should().ContainSingle(p => p.MarketPrice == bad.MarketPrice && p.MarketValue == null);
+            foreach (var incomplete in missing.Positions)
+            {
+                var skipped = await BrokeragePortfolioSyncService.CompareContractMultipliersAsync(
+                    missing with { Positions = [incomplete] }, retrievedAt, master, terms, default);
+                skipped.PositionsScanned.Should().Be(1);
+                skipped.ContractsCompared.Should().Be(0);
+                skipped.ContractsSkipped.Should().Be(1);
+                skipped.Differences.Should().BeEmpty();
+            }
 
             var status = await sync.RunSyncAsync(accountId, new(provider, external, "tests"));
             status.PortfolioReceived.Should().BeTrue(status.LastError);

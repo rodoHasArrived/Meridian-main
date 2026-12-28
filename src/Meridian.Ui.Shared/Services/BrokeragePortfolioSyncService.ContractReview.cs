@@ -36,7 +36,8 @@ public sealed partial class BrokeragePortfolioSyncService
     {
         var contracts = 0;
         var compared = 0;
-        var candidates = new List<(FundAccountBrokeragePositionDto Position, string AssetClass, RecordedIdentifierLookup Lookup)>();
+        var candidates = new List<(FundAccountBrokeragePositionDto Position, string AssetClass,
+            RecordedIdentifierLookup Lookup, decimal Price, decimal Value)>();
         foreach (var position in snapshot.Positions)
         {
             if (!ProviderAssetClassCodeCatalog.TryResolveCodeIgnoreCase(snapshot.Link.ProviderId, position.AssetClass, out var code)
@@ -47,14 +48,15 @@ public sealed partial class BrokeragePortfolioSyncService
             if (position.ValuationBasis != nameof(BrokeragePositionValuationBasis.ProviderReported)
                 || position.MarkFreshness is { Status: not "Current" }
                 || string.IsNullOrWhiteSpace(position.Symbol) || position.Symbol.Length > 256
-                || string.IsNullOrWhiteSpace(position.Currency) || position.MarketPrice <= 0m
-                || position.Quantity == 0m || Math.Sign(position.Quantity) != Math.Sign(position.MarketValue))
+                || string.IsNullOrWhiteSpace(position.Currency)
+                || position.MarketPrice is not { } price || price <= 0m || position.MarketValue is not { } value
+                || position.Quantity == 0m || Math.Sign(position.Quantity) != Math.Sign(value))
                 continue;
 
             var kind = code.CatalogAssetClass == SecurityAssetClassNames.Option
                 ? SecurityIdentifierKind.OccOptionSymbol : SecurityIdentifierKind.Ticker;
             if (SecurityIdentifierNormalizer.NormalizeValue(kind, position.Symbol).Length != 0)
-                candidates.Add((position, code.CatalogAssetClass, new(kind, position.Symbol)));
+                candidates.Add((position, code.CatalogAssetClass, new(kind, position.Symbol), price, value));
         }
 
         var differences = new List<BrokerageContractDifferenceDto>();
@@ -91,7 +93,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 if (SecurityTermReader.ReadDecimal(upgraded, key) is not decimal multiplier || multiplier <= 0m)
                     continue;
 
-                foreach (var (position, assetClass, _) in group)
+                foreach (var (position, assetClass, _, price, value) in group)
                 {
                     if (assetClass != security.AssetClass || assetClass != (definition.LegacyAssetClass ?? definition.AssetClass)
                         || !string.Equals(position.Currency, definition.Currency, StringComparison.OrdinalIgnoreCase)
@@ -99,12 +101,12 @@ public sealed partial class BrokeragePortfolioSyncService
                             || bound.CoverageStatus != WorkstationSecurityCoverageStatus.Resolved))
                         continue;
 
-                    if (!TryCompareContract(position, multiplier, out var implied))
+                    if (!TryCompareContract(position.Quantity, price, value, definition.Currency, multiplier, out var implied))
                         continue;
                     compared++;
                     if (implied.HasValue)
                         differences.Add(new(security.SecurityId, segment.StreamVersion, position.Symbol, assetClass,
-                            definition.Currency, position.Quantity, position.MarketPrice, position.MarketValue, multiplier, implied.Value));
+                            definition.Currency, position.Quantity, price, value, multiplier, implied.Value));
                 }
             }
         }
@@ -113,17 +115,18 @@ public sealed partial class BrokeragePortfolioSyncService
             at, snapshot.Positions.Count, compared, contracts - compared, differences);
     }
 
-    private static bool TryCompareContract(FundAccountBrokeragePositionDto position, decimal multiplier, out decimal? difference)
+    private static bool TryCompareContract(
+        decimal quantity, decimal price, decimal value, string currency, decimal multiplier, out decimal? difference)
     {
         difference = null;
         try
         {
-            var units = position.Quantity * multiplier;
-            var denominator = position.Quantity * position.MarketPrice;
+            var units = quantity * multiplier;
+            var denominator = quantity * price;
             if (units == 0m || denominator == 0m)
                 return false;
             // Allow half a currency minor unit of rounding in both the mark and the reported total.
-            var halfUnit = CurrencyMinorUnits.GetPrecision(position.Currency) switch
+            var halfUnit = CurrencyMinorUnits.GetPrecision(currency) switch
             {
                 0 => 0.5m,
                 3 => 0.0005m,
@@ -131,8 +134,8 @@ public sealed partial class BrokeragePortfolioSyncService
                 _ => 0.005m
             };
             var tolerance = (Math.Abs(units) + 1m) * halfUnit;
-            if (Math.Abs(position.MarketValue - units * position.MarketPrice) > tolerance)
-                difference = position.MarketValue / denominator;
+            if (Math.Abs(value - units * price) > tolerance)
+                difference = value / denominator;
             return true;
         }
         catch (OverflowException)
