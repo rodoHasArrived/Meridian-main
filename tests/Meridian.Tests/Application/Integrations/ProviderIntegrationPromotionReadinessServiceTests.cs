@@ -56,6 +56,24 @@ public sealed class ProviderIntegrationPromotionReadinessServiceTests : IDisposa
     }
 
     [Fact]
+    public async Task PreviewAsync_UnsupportedCapabilityNamesNoConsumerAndRejectsHandoff()
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        await SeedStagingAsync(store);
+        var ready = (await store.ListStagingRecordsAsync("sync-run-promotion-1")).Single(row => row.StagingRecordId == "staging-ready");
+        await store.SaveStagingRecordAsync(ready with { Capability = ProviderCapabilityKindDto.Accounts });
+        var service = new ProviderIntegrationPromotionReadinessService(new(store));
+        var preview = await service.PreviewAsync("connection-alpha");
+        var unsupported = preview.Rows.Single(row => row.StagingRecordId == ready.StagingRecordId);
+        unsupported.Status.Should().Be(ProviderIntegrationPromotionReadinessStatusDto.Blocked);
+        unsupported.Issues.Should().Contain(issue => issue.Code == "handoff.destination.unsupported");
+        var result = await new ProviderIntegrationReconciliationHandoffService(store, service)
+            .HandoffAsync(new("connection-alpha", [ready.StagingRecordId], "operator", DateTimeOffset.UtcNow, "review-1", null, null));
+        result.Accepted.Should().BeFalse();
+        (await store.ListReconciliationHandoffRecordsAsync("connection-alpha")).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task PreviewAsync_ObservesCancellationBeforeResolvingRows()
     {
         var store = new FileProviderIntegrationManifestStore(testRoot);

@@ -45,6 +45,7 @@ export interface StatementImportAccount {
   accountCode: string;
   institution: string;
   supportsBankPublication?: boolean;
+  supportsInbox?: boolean;
 }
 
 export interface StatementImportPreview {
@@ -198,10 +199,19 @@ export interface StatementReconciliationAccountingScope {
 export type StatementImportSourceKind = "broker" | "custodian";
 export type StatementFetchDatasets = "activity" | "positions" | "all";
 
+export interface StatementRecovery {
+  reviewId: string;
+  periodStart: string;
+  periodEnd: string;
+  toleranceProfileId?: string | null;
+  rowDispositions: StatementImportRowDisposition[];
+}
+export type StatementInput = File | { deliveryId: string; name: string; recovery?: StatementRecovery | null };
+
 export interface StatementImportPreviewRequest {
   retryReviewId?: string | null;
   toleranceProfileId?: string | null;
-  file: File;
+  file: StatementInput;
   connectorId?: string | null;
   mappingProfileId?: string | null;
   externalAccountId: string;

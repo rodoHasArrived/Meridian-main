@@ -22,6 +22,27 @@ public sealed class SftpInfrastructureTests : IDisposable
     }
 
     [Fact]
+    public async Task StageFileAsync_AbortsIfTheRemoteFileGrewAfterListing()
+    {
+        var client = new RecordingSftpClient { DownloadPayload = "0123456789" };
+        var reader = new SftpFileSourceReader(new EtlStagingStore(_root), new RecordingSftpClientFactory(client),
+            new EnvironmentSftpCredentialResolver(), ReadySftp);
+        var file = new EtlRemoteFile
+        {
+            Name = "transfer.tmp",
+            Path = "/inbound/positions.csv",
+            SizeBytes = 6,
+            ByteLimit = 6,
+            LastModifiedUtc = DateTimeOffset.UtcNow
+        };
+        var download = () => reader.StageFileAsync("inbox", CreateSource(), file);
+        await download.Should().ThrowAsync<InvalidDataException>();
+        client.DisconnectCalls.Should().Be(1);
+        client.DeletedPaths.Should().BeEmpty();
+        client.RenameCalls.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ListFilesAsync_WithoutPinnedHostKey_ShouldFailClosedBeforeConnecting()
     {
         var factory = new RecordingSftpClientFactory(new RecordingSftpClient());

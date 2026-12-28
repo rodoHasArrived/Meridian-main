@@ -23,6 +23,7 @@ public sealed class ProviderIntegrationTemplateCatalog
         CreateManualCsvUploadTemplate(),
         CreateCustodianPositionsTemplate(),
         CreateBrokerageTransactionsTemplate(),
+        CreateBankStatementTemplate(),
         CreateFixedIncomeSecurityMasterTemplate(),
         CreateFixedIncomeWorkflowTemplate()
     ];
@@ -198,6 +199,36 @@ public sealed class ProviderIntegrationTemplateCatalog
             null,
             null,
             "REST template for account-first custodian position feeds with cursor-friendly dependency mapping.");
+
+    private static ProviderIntegrationManifestDto CreateBankStatementTemplate()
+    {
+        const ProviderCapabilityKindDto cash = ProviderCapabilityKindDto.Transactions;
+        FieldMappingDto[] fields =
+        [
+            Mapping(cash, "$.account_id", "providerAccountId", "trim", required: true),
+            Mapping(cash, "$.meridian_account_id", "internalAccountId", "trim", required: true),
+            Mapping(cash, "$.institution", "institution", "trim", required: true),
+            Mapping(cash, "$.transaction_id", "providerTransactionId", "trim", required: true),
+            Mapping(cash, "$.type", "transactionType", "lowercase", required: true),
+            Mapping(cash, "$.status", "status", "lowercase", required: true),
+            Mapping(cash, "$.posting_date", "postingDate", required: true),
+            Mapping(cash, "$.statement_date", "statementDate", required: true),
+            Mapping(cash, "$.signed_amount", "amount.amount", required: true),
+            Mapping(cash, "$.currency", "amount.currency", "uppercase", required: true),
+            Mapping(cash, "$.description", "description", "trim", required: true)
+        ];
+        var required = fields.Select(f => f.TargetField).ToArray();
+        return new("template-booked-bank-statement-v1", 1, "booked-bank-statement", "Booked bank statement",
+            IntegrationTypeDto.Rest, "template", new ProviderIntegrationAuthConfigDto(
+                ProviderIntegrationAuthTypeDto.BearerToken, null, ["transactions.read"],
+                new Dictionary<string, string> { ["baseUrl"] = "https://bank.example.com" }), [Capability(cash, required)],
+            [Endpoint("statement", cash, "/v1/statement",
+                new EndpointResponseShapeDto("$.transactions", null, ["$.transactions[*].transaction_id"]))],
+            fields, new SyncScheduleDto("full", "daily", null, "UTC", ProviderIntegrationCursorTypeDto.None, null, null),
+            [RequiredRule(cash, required)], ApiActivationPolicy(),
+            ProviderIntegrationActivationStateDto.Draft, SeedAuthor, SeededAt, null, null,
+            "One bank account and statement date per run. Map signed, booked cash rows for statement review.");
+    }
 
     private static ProviderIntegrationManifestDto CreateBrokerageTransactionsTemplate()
         => new(

@@ -22,7 +22,8 @@ public sealed class StatementFetchSchedulerService(
     {
         var runner = serviceProvider.GetService<StatementFetchScheduleRunner>();
         var threeWay = serviceProvider.GetService<ThreeWayReconciliationScheduleRunner>();
-        if (runner is null && threeWay is null)
+        var pickups = serviceProvider.GetService<StatementPickup[]>() ?? [];
+        if (runner is null && threeWay is null && pickups.Length == 0)
         {
             logger.LogDebug("Statement fetch scheduler idle: connector services are not registered in this host.");
             return;
@@ -60,6 +61,22 @@ public sealed class StatementFetchSchedulerService(
             catch (Exception ex)
             {
                 logger.LogWarning("Three-way scheduler tick failed ({FailureType}); retrying on the next interval.", ex.GetType().Name);
+            }
+
+            try
+            {
+                if (pickups.Length > 0)
+                    await serviceProvider.GetRequiredService<BankFeedTransportService>().RunPickupsAsync(
+                        serviceProvider.GetRequiredService<StatementInbox>(), pickups, DateTimeOffset.UtcNow, logger, stoppingToken)
+                        .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("Statement pickup unavailable ({FailureType}).", ex.GetType().Name);
             }
 
             try

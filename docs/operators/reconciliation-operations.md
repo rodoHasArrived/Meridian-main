@@ -296,6 +296,120 @@ before producing statement rows. If blocked, obtain a UTF-8 export from the inst
 does not convert legacy non-ASCII encodings automatically. ASCII-only OFX 1.x exports declaring
 `USASCII` and `1252` remain supported.
 
+### Review a scheduled file or a REST delivery
+
+Open **Accounting → Reconciliation → Import statement → File upload**. In **Statement inbox**,
+choose the account and check the last pickup, its owner and any missing or changed files.
+Select **Review**, enter the reporting period that covers every row and verify the account,
+dates, currency, signs and totals before you commit. Meridian binds the original bytes and
+account to that review. A pickup or REST handoff alone creates no run, portfolio change or
+journal. You need access to the active account and its company. Bank accounts also require
+the bank statement publication service.
+
+After a commit, **Open receipt** shows the run, evidence and any breaks. If the browser lost a response, refresh
+the inbox first. Use **Recover submission** to restore the original period and decisions.
+Verify them again before confirming the retry.
+A second period or excluding part of a retained delivery is refused. Ask for a revision if a
+source row needs correction. Keep earlier runs and their evidence. For publication or
+accounting conflicts follow the [statement recovery guide](statement-reconciliation-report-operations.md).
+
+#### REST statements and positions
+
+In provider integration settings, select a source run and check the destination before
+handing it off. **Delivery results** lists the operator, source run, approval and reviewed
+rows. Ordinary positions are read-only observations. A bond still needs the separate bond
+import. Historical approvals without a named destination cannot prove consumption.
+An unsupported kind or an incomplete cash statement cannot be handed off.
+
+Use **Booked bank statement** for a complete, single-account REST run. Set the HTTPS
+origin in the manifest's `auth.metadata.baseUrl` and configure a [scoped bearer token](provider-credentials.md#signing-in-to-a-custom-rest-source)
+for the same tenant and origin. Activate the connection and mapping through normal approval.
+Choose **Run due sync** to read the current statement under that version. The template is
+eligible once a day and expects the whole statement, with no rows from earlier statements. Its example endpoint
+is `GET /v1/statement` and its array is `transactions`. Each row must supply the account code,
+Meridian account ID, institution, unique transaction ID, type, booked or posted status,
+posting date, statement date, signed amount, currency and description. Use the account's base
+currency and one statement date. No inferred currency, partial pages, pending items or
+quarantined rows qualify. Deposits are positive, withdrawals and fees negative. Transfers
+and interest retain their signed amount.
+
+```json
+{
+  "transactions": [{
+    "account_id": "OPERATING",
+    "meridian_account_id": "764b85f7-df40-42a7-860d-00bd7dbdca8e",
+    "institution": "Example Bank",
+    "transaction_id": "D502",
+    "type": "deposit",
+    "status": "posted",
+    "posting_date": "2026-06-29",
+    "statement_date": "2026-06-30",
+    "signed_amount": "25.00",
+    "currency": "USD",
+    "description": "June deposit"
+  }]
+}
+```
+
+After approval, choose **Open bank statement review** to open the exact account and delivery.
+
+#### Configure file pickup on the host
+
+File pickup starts disabled. Configure a dedicated, read-only drop directory for each feed.
+Use the registered account code as `ExternalAccountId`. Verify the company owns the fund
+and name the responsible operator. For example, the following host configuration checks a
+local directory every 30 minutes and expects one named file per UTC day.
+
+```json
+{
+  "StatementPickup": {
+    "daily-bank": {
+      "Enabled": true,
+      "Owner": "treasury-operations",
+      "TenantId": "example",
+      "CompanyId": "sample-fund",
+      "AccountId": "764b85f7-df40-42a7-860d-00bd7dbdca8e",
+      "ExternalAccountId": "OPERATING",
+      "Institution": "Example Bank",
+      "Kind": "Local",
+      "Location": "/srv/bank/drop",
+      "ExpectedName": "closing-{yyyyMMdd}",
+      "IntervalMinutes": 30
+    }
+  }
+}
+```
+
+For SFTP, use a build with SFTP enabled. Set `Kind` to `Sftp`, `Location` to a URI such as
+`sftp://files.example.com/incoming`, `Username` to the reader, `SecretRef` to an environment
+variable reference such as `env:MERIDIAN_PICKUP_PASSWORD` and `HostKeySha256Fingerprint`
+to the independently verified host key fingerprint. Never put credentials in a URL. Restart
+the host after configuration changes. Check host logs if ownership cannot be established.
+
+Use the bank CSV profile for cash and the canonical CSV profile for custody positions.
+Include the account code and currency on every row. For example, a custody file can contain
+
+```csv
+account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency
+CUSTODY01,TEST,4,15,0,position,2026-06-30,USD
+```
+
+Have the sender write to a temporary file and only publish the completed bytes. Name the
+file `<label>.<lowercase SHA-256 of the file>.csv`. On the sending host, run
+
+```bash
+digest=$(sha256sum closing.part | cut -d' ' -f1)
+mv -- closing.part "closing-$(date -u +%Y%m%d).$digest.csv"
+```
+
+Omit `ExpectedName` to accept any completed label. Identical content appears once per
+account. A different digest for a used label is flagged. Use a new label for a revision,
+updating the expected name if necessary. A checksum verifies completeness, so still secure
+the directory and verify the sender. Meridian never moves or deletes source files.
+Archive them at the source after review to limit subsequent reads. Retained files, status
+and receipts live under the workstation data directory in `statement-inbox`. Apply the
+same restricted access, backup and retention rules as for uploaded statements.
+
 ### Selecting one statement from a camt.053 delivery
 
 Split mixed-account files by account at the source. For a delivery containing multiple statements

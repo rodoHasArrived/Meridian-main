@@ -1887,6 +1887,7 @@ describe("SettingsScreen", () => {
           capability: "Positions",
           promotionTarget: "reconciliation-staging",
           status: "ReadyForReconciliation",
+          destination: { name: "Position review", sourceDigest: "digest-1", quantity: "0" },
           providerAccountId: "acct-1",
           internalAccountId: "internal-account-1",
           internalSecurityId: "security-1",
@@ -2102,6 +2103,7 @@ describe("SettingsScreen", () => {
       expect(apiMocks.createProviderIntegrationReconciliationHandoff).toHaveBeenCalledWith(expect.objectContaining({
         connectionId: "provider-reference",
         stagingRecordIds: ["stage-position-1"],
+        reviewed: { "stage-position-1": { sourceDigest: "digest-1", accountId: "internal-account-1", securityId: "security-1" } },
         requestedAt: expect.any(String),
         approvalEvidenceId: expect.stringMatching(/^settings-provider-handoff-provider-reference-/),
         note: "Approved from the Settings Provider Connection Center promotion readiness panel.",
