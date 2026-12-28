@@ -150,7 +150,7 @@ public interface ITradeFillPostingStore : IAsyncDisposable
 /// WAL append outage still leaves a fail-closed retained handoff that can replay after restart.
 /// Periodic WAL commit/truncation bounds completed history while pending fills remain lossless.
 /// </summary>
-public sealed class WalTradeFillPostingStore : ITradeFillPostingStore
+public sealed partial class WalTradeFillPostingStore : ITradeFillPostingStore
 {
     private const int LegacySnapshotVersion = 1;
     private const int SnapshotVersion = 2;

@@ -682,8 +682,18 @@ The list below is kept as written for that change. Item 1 is addressed by [What 
 
 [Run accounting evidence](../operators/strategy-run-evidence.md#investigate-accounting-evidence)
 retains the distinction between an observation cut and current journal references.
-It never uses an activation counter as the population of obligations. The posting
-queue reader can initialize storage and its held rows lack scoped attempt identity.
-This read path stops before that boundary. Statement allocation, effective cash and
-fully booked quantity remain unverified. Do not use this view to authorize retirement
-or resumption.
+It never uses an activation counter as the population of obligations. The normal
+posting queue reader can initialize storage. The investigation instead inspects an
+already initialized v2 store and the publisher’s existing snapshot without acquiring
+the file creation lock. It compares two observations of the handoff around a bounded
+read of authorized journals, atomic batch fingerprints and retained accounting
+intents. It never invokes the recovery or write-authorized receipt readers.
+
+The attempt requires a unique client order and canonical fill across retained account
+history, typed admission, local paper gateway, synthetic event, matching economics
+and exact tenant, book, period, account and security. Compacted events cannot certify
+attempt ownership. Missing acknowledgements, corrected families, historical booking
+and statement allocations remain open evidence boundaries. Statement discovery
+currently enumerates imports across accounts before filtering. A scoped lookup with
+a retained allocation is needed before this investigation can include it safely.
+Do not use this view to authorize retirement or resumption.

@@ -5,7 +5,18 @@ public sealed record StrategyAccountingEvidenceDto(
     string RunId, string StrategyId, string RunMode, Guid AccountId, string? ArtifactId,
     string? AsOf, string? ObservationId, string? ActivationId, int? Sequence,
     IReadOnlyList<StrategyEvidenceCoverage> Coverage, IReadOnlyList<StrategyAttemptEvidence> Orders,
-    IReadOnlyList<StrategyJournalReference> CurrentRunJournals, string? NextCursor);
+    IReadOnlyList<StrategyJournalReference> CurrentRunJournals, string? NextCursor)
+{
+    public IReadOnlyList<StrategyCommissionEvidence> CurrentCommissions { get; init; } = [];
+}
+
+/// <summary>Current, uncorrected synthetic USD share postings. Null attempt means run context only.</summary>
+public sealed record StrategyCommissionEvidence(
+    Guid FillId, Guid BookId, Guid PeriodId, Guid TradeJournalId, Guid? CommissionJournalId,
+    string? OrderId, string? AttemptId, string Handoff, DateTimeOffset? LastAttempt,
+    string TradeShares, string? FullyBookedShares, string Currency,
+    string ExpectedCommission, string PostedCommission, string OutstandingCommission,
+    string? ExpectedCash, string JournalCash);
 
 public sealed record StrategyEvidenceCoverage(
     string Source, string Status, string Reason, DateTimeOffset Started, DateTimeOffset Ended);

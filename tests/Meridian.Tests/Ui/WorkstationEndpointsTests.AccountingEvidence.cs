@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.Events;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Identity;
@@ -28,6 +29,9 @@ public sealed partial class WorkstationEndpointsTests
             services.AddSingleton<IScopedAuthorizationService>(new StubScopedAuthorizationService(account, grant));
             services.AddSingleton<IAccountQueryService>(new StubAccountQueryService(account));
             services.AddSingleton<ExecutionJournalView>();
+            services.AddSingleton<ITradeFillPostingStore>(_ => throw new InvalidOperationException("Posting WAL opened"));
+            services.AddSingleton<ITradeFillHandoffFailureStore>(_ => throw new InvalidOperationException("Publisher opened"));
+            services.AddSingleton<TradeFillInvestigation>();
             services.AddSingleton<ExecutionJournal>(_ => throw new InvalidOperationException("WAL opened"));
             services.AddSingleton<IOrderManager>(_ => throw new InvalidOperationException("OMS constructed"));
         }, currentUserPermissions: UserPermission.ViewStrategies | UserPermission.ViewTrades);
@@ -49,6 +53,7 @@ public sealed partial class WorkstationEndpointsTests
         var result = (await response.Content.ReadFromJsonAsync<StrategyAccountingEvidenceDto>())!;
         result.AsOf.Should().Be(cut);
         result.Orders.Should().BeEmpty();
+        result.CurrentCommissions.Should().BeEmpty();
         result.Coverage.Should().OnlyContain(c => c.Status == "NotChecked");
         (await client.GetAsync(route + "?cursor=1.invalid")).StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
@@ -70,6 +75,7 @@ public sealed partial class WorkstationEndpointsTests
                 services.AddSingleton<IScopedAuthorizationService>(new StubScopedAuthorizationService(account, true));
                 services.AddSingleton<IAccountQueryService>(new StubAccountQueryService(account));
                 services.AddSingleton(view);
+                services.AddSingleton<TradeFillInvestigation>(_ => throw new InvalidOperationException("Unauthorized handoff"));
             }, currentUserPermissions: UserPermission.ViewStrategies | UserPermission.ViewTrades);
             await app.Services.GetRequiredService<IStrategyRepository>().RecordRunAsync(run);
             using var client = app.GetTestClient();
@@ -118,6 +124,7 @@ public sealed partial class WorkstationEndpointsTests
                 await Append(i);
             var first = (await client.GetFromJsonAsync<StrategyAccountingEvidenceDto>(route))!;
             first.Orders.Should().HaveCount(50);
+            first.CurrentCommissions.Should().BeEmpty();
             first.Orders.Should().OnlyContain(o => o.Executed == "70" && o.PotentiallyWorking == "30");
             var next = route + "?cursor=" + first.NextCursor;
             var second = (await client.GetFromJsonAsync<StrategyAccountingEvidenceDto>(next))!;

@@ -128,6 +128,35 @@ accounting verdict is available. Treat all gaps as outstanding investigation wor
 Refresh after a stale page. No action in this panel posts, retries, reconciles or
 approves anything. The WPF client does not yet display this panel.
 
+### Current commission evidence
+
+Choose **Current orders** to inspect a synthetic USD equity trade posted through the
+canonical v2 paper path. The receipt lists the effective original trade, expected
+commission, posted commission and the unpaid difference. A failed handoff describes
+the last retained posting attempt. A charge can already have reached the journal
+while acknowledgement remains outstanding. Do not submit a second charge.
+
+For example, consider a 100-share buy with fills of 40 at $10 and 30 at $11. With
+commissions of $2 and $1.50, the expected cash movement is −$733.50. If only the
+second commission is missing, the journals show −$732 and the outstanding commission
+is $1.50. With the first acknowledgement and explicit zero other costs, the attempt
+shows 70 trade shares, 40 fully booked and 30 incomplete. The other 30 shares are
+still potentially executable. A strategy restart reporting zero fills changes none
+of those receipts.
+
+After a posting store restart a failed fill can still have its durable event. The
+store can discard old acknowledgements during compaction. In that case **Run journal
+only** preserves the journal amount without assigning it to an attempt or treating
+the fill as acknowledged. A missing publisher snapshot also prevents confirmation
+of fully booked shares. Normal accounting startup may block the host while posting
+failures remain. The investigation cannot bypass startup or start a store.
+
+Only current, uncorrected receipts for a unique retained paper attempt qualify for
+attempt totals. Reused IDs, other fees, a different posting scope, corrections,
+unreadable sources or a changing snapshot can leave gaps. An absent row gives no
+assurance that a charge was paid. Paper receipts provide no evidence of a provider
+statement allocation or settlement.
+
 ### Read API
 
 `GET /api/workstation/runs/{runId}/accounting-evidence` accepts `asOf` with an explicit
@@ -137,3 +166,9 @@ a fresh read. Pages contain at most 500 fills. More than 50 reports per attempt 
 150,000 account events produces an explicit gap. Values are decimal strings. No
 complete-population totals are implied. Access requires a signed-in strategy reader
 with trade access to the run account. Ledger references require separate book access.
+
+
+The `currentCommissions` array is limited to current selections with at most 50
+distinct fills on the page. Narrow the page with `take` when necessary. A null
+attempt or null fully booked quantity means that proof was unavailable. Signed
+cash uses debit minus credit. Amounts remain decimal strings in USD.

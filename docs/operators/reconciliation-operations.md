@@ -1498,3 +1498,7 @@ The [strategy investigation](strategy-run-evidence.md#investigate-accounting-evi
 cannot certify a statement residual. Require a verified allocation to an immutable
 statement row in the same account, book, period and currency. A three-way diagnostic
 match or a closed case alone does not establish settlement.
+
+The outstanding commission in a paper run measures an expected charge against its
+effective posting. It is independent of any statement variance. Keep the retained
+statement exception open for investigation until allocation evidence is available.

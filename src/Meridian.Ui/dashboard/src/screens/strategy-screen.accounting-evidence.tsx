@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { equalExactDecimals, subtractExactDecimals, sumExactDecimals } from "@/lib/exact-financial-value";
 import { formatTimestamp } from "@/lib/format";
 import { apiGetJson } from "@/lib/api";
 import { workstationAccountingEvidenceEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
@@ -20,7 +21,31 @@ interface Page {
       price: string | null; commission: string | null; fees: string | null;
     }[];
   }[];
+  currentCommissions: {
+    fillId: string; bookId: string; periodId: string; tradeJournalId: string; commissionJournalId: string | null;
+    orderId: string | null; attemptId: string | null; handoff: string; lastAttempt: string | null;
+    tradeShares: string; fullyBookedShares: string | null; currency: string; expectedCommission: string;
+    postedCommission: string; outstandingCommission: string; expectedCash: string | null; journalCash: string;
+  }[];
   currentRunJournals: { bookId: string; periodId: string; journalId: string; activity: string | null; createdAt: string }[];
+}
+
+function AttemptAmounts({ order, page }: { order: Page["orders"][number]; page: Page }) {
+  const rows = page.currentCommissions.filter(row => row.attemptId === order.attemptId && row.orderId === order.orderId);
+  if (!rows.length || rows.length !== order.fills.length || !order.executed ||
+      new Set(rows.map(row => row.tradeJournalId)).size !== rows.length ||
+      rows.some(row => row.currency !== "USD" || row.bookId !== rows[0].bookId || row.periodId !== rows[0].periodId) ||
+      order.fills.some(fill => rows.filter(row => row.fillId === fill.fillId && equalExactDecimals(row.tradeShares, fill.quantity)).length !== 1)) return null;
+
+  const shares = sumExactDecimals(rows.map(row => row.tradeShares));
+  if (!equalExactDecimals(shares, order.executed)) return null;
+  const booked = rows.every(row => row.fullyBookedShares != null) ? sumExactDecimals(rows.map(row => row.fullyBookedShares!)) : null;
+  const expected = rows.every(row => row.expectedCash != null) ? sumExactDecimals(rows.map(row => row.expectedCash!)) : null;
+  return <>
+    <p>Effective trade shares {shares} · Fully booked {booked ?? "unknown"} · Posting incomplete {subtractExactDecimals(shares, booked) ?? "unknown"}</p>
+    <p>Expected cash {expected ?? "unknown"} · Journal cash {sumExactDecimals(rows.map(row => row.journalCash)) ?? "unknown"} USD</p>
+    <p>Outstanding commission {sumExactDecimals(rows.map(row => row.outstandingCommission)) ?? "unknown"} USD</p>
+  </>;
 }
 
 export function AccountingEvidence({ run }: { run: StrategyRunMonitoring }) {
@@ -42,6 +67,7 @@ export function AccountingEvidence({ run }: { run: StrategyRunMonitoring }) {
       if (result.runId !== run.runId || result.strategyId !== run.strategyId || result.runMode !== run.runMode ||
           result.asOf !== cut || result.observationId !== observationId ||
           result.activationId !== (observation?.activationId ?? null) || result.sequence !== (observation?.sequence ?? null) ||
+          !Array.isArray(result.currentCommissions) || (cut !== null && result.currentCommissions.length > 0) ||
           !Array.isArray(result.orders) || !Array.isArray(result.coverage) || !Array.isArray(result.currentRunJournals)) {
         fail(true);
         return;
@@ -72,13 +98,30 @@ export function AccountingEvidence({ run }: { run: StrategyRunMonitoring }) {
       : request && !page ? <p role="status">Reading retained orders…</p> : null}
     {page && <>
       <p>{page.runMode} · {page.runId} · Account {page.accountId} · {cut ? "Orders recorded through " + cut : "Current orders"}</p>
-      <p>Findings provide context only. The activation of each order is unknown. Booking and settlement remain unverified.</p>
+      <p>Findings provide context only. The activation of each order is unknown. Only listed receipts have component evidence. Settlement remains unverified.</p>
       <ul>{page.coverage.map(c => <li key={c.source}><strong>{c.source} · {c.status}</strong> {c.reason} Read at <time dateTime={c.ended} title={c.ended}>{formatTimestamp(c.ended)}</time></li>)}</ul>
+      {page.currentCommissions.length > 0 && <section aria-label="Current commission evidence">
+        <h6 className="font-semibold">Current commission evidence</h6>
+        {page.currentCommissions.map(c => <details key={c.tradeJournalId} className="break-words py-1">
+          <summary className="cursor-pointer">
+            {c.orderId ?? "Run journal only"} · Outstanding commission {c.outstandingCommission} {c.currency} · Ledger handoff {c.handoff}
+          </summary>
+          <p>Attempt {c.attemptId ?? "unverified"} · Fill {c.fillId}</p>
+          <p>Trade shares {c.tradeShares} · Fully booked shares {c.fullyBookedShares ?? "unknown"}</p>
+          <p>Commission expected {c.expectedCommission} {c.currency} · Posted {c.postedCommission} {c.currency}</p>
+          <p>Expected cash {c.expectedCash ?? "unknown"} · Journal cash {c.journalCash} {c.currency}</p>
+          {c.lastAttempt && <p>Last posting attempt <time dateTime={c.lastAttempt}>{formatTimestamp(c.lastAttempt)}</time></p>}
+          {c.handoff !== "Acknowledged" && c.commissionJournalId && <p>Commission posted. Acknowledgement unverified.</p>}
+          <p>Book {c.bookId} · Period {c.periodId} · Trade journal {c.tradeJournalId}</p>
+          {c.commissionJournalId && <p>Commission journal {c.commissionJournalId}</p>}
+        </details>)}
+      </section>}
       <p>{page.orders.length} admitted attempts on this page</p>
       {page.orders.map(o => <details key={o.attemptId + "/" + o.orderId} className="break-words border-t border-border py-1">
         <summary className="cursor-pointer">{o.environment} · {o.orderId} · {o.side} {o.ordered} {o.symbol} · {o.status}</summary>
         <p>Attempt {o.attemptId} · Admission {o.admissionEventId} · <time dateTime={o.recordedAt} title={o.recordedAt}>{formatTimestamp(o.recordedAt)}</time></p>
         <p>Executed {o.executed ?? "unknown"} · Potentially working {o.potentiallyWorking ?? "unknown"} · Cancelled {o.cancelled ?? "unknown"}</p>
+        <AttemptAmounts order={o} page={page} />
         <ul>{o.obligations.map(flag => <li key={flag}>{flag}</li>)}</ul>
         {o.fills.map(f => <details key={f.eventId} className="pl-3">
           <summary className="cursor-pointer">{f.quantity} {f.unit ?? "units unknown"} · Price {f.price ?? "unknown"} · <time dateTime={f.recordedAt} title={f.recordedAt}>{formatTimestamp(f.recordedAt)}</time></summary>

@@ -119,3 +119,46 @@ it("preserves the observation offset and ticks and rejects a different activatio
   expect(String(get.mock.calls[0][0])).toBe("/api/workstation/runs/paper-1/accounting-evidence?asOf=2026-11-03T13%3A00%3A00.1234567-07%3A00&observationId=a1-2");
   expect(screen.getByText("Engine running it")).toBeInTheDocument();
 });
+
+it("shows a retained failed commission independently of a zero-fill restart", async () => {
+  respondWith(monitoring({ observations: [observation({ resumesRun: true, fillCount: 0 })] }));
+  render(<StrategyRunMonitoringPanel runId="paper-1" />);
+  const read = await screen.findByRole("button", { name: "Read evidence" });
+  const get = respondWith({
+    runId: "paper-1", strategyId: "s-1", runMode: "Paper", asOf: null, observationId: null,
+    activationId: null, sequence: null, orders: [], currentRunJournals: [], coverage: [],
+    currentCommissions: [{ orderId: "O1", attemptId: "A1", fillId: "F2", tradeJournalId: "J2",
+      tradeShares: "30", fullyBookedShares: "0", currency: "USD", expectedCommission: "1.50",
+      postedCommission: "0", outstandingCommission: "1.50", handoff: "Failed", journalCash: "-330", expectedCash: "-331.50" }]
+  });
+  await userEvent.click(read);
+  await userEvent.click(await screen.findByText(/Outstanding commission 1.50 USD/));
+  expect(screen.getByText(/Expected cash -331.50/)).toHaveTextContent("Journal cash -330 USD");
+  expect(screen.getByText(/Trade shares 30/)).toHaveTextContent("Fully booked shares 0");
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the unposted 30 shares distinct from the working remainder", async () => {
+  respondWith(monitoring());
+  render(<StrategyRunMonitoringPanel runId="paper-1" />);
+  const read = await screen.findByRole("button", { name: "Read evidence" });
+  const binding = { orderId: "O1", attemptId: "A1", bookId: "book", periodId: "p", currency: "USD" };
+  const recordedAt = "2026-11-03T13:00:00Z";
+  respondWith({
+    runId: "paper-1", strategyId: "s-1", runMode: "Paper", asOf: null, observationId: null,
+    activationId: null, sequence: null, currentRunJournals: [], coverage: [],
+    orders: [{ ...binding, ordered: "100", executed: "70", potentiallyWorking: "30", obligations: [],
+      recordedAt, symbol: "ABC", fills: [{ eventId: "e1", fillId: "F1", quantity: "40", recordedAt },
+        { eventId: "e2", fillId: "F2", quantity: "30", recordedAt }] }],
+    currentCommissions: [
+      { ...binding, fillId: "F1", tradeJournalId: "J1", tradeShares: "40", fullyBookedShares: "40",
+        outstandingCommission: "0", handoff: "Acknowledged", journalCash: "-402", expectedCash: "-402" },
+      { ...binding, fillId: "F2", tradeJournalId: "J2", tradeShares: "30", fullyBookedShares: "0",
+        outstandingCommission: "1.50", handoff: "Failed", journalCash: "-330", expectedCash: "-331.50" }]
+  });
+  await userEvent.click(read);
+  await userEvent.click(await screen.findByText(/100 ABC/));
+  expect(screen.getByText(/Effective trade shares 70/)).toHaveTextContent("Fully booked 40 · Posting incomplete 30");
+  expect(screen.getByText(/Executed 70/)).toHaveTextContent("Potentially working 30");
+  expect(screen.getByText(/Expected cash -733.50/)).toHaveTextContent("Journal cash -732 USD");
+});

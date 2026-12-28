@@ -41,7 +41,7 @@ public interface IAutomatedTradeFillAccountingService
 /// Application adapter for synthetic, long USD fills. Its retained intent owns lot selection;
 /// accounting receipts, never OMS P&amp;L, prove completion. This is not a human-approved Asset Spine event.
 /// </summary>
-public sealed class AutomatedTradeFillAccountingService(
+public sealed partial class AutomatedTradeFillAccountingService(
     AutomatedTradeFillAccountingOptions options, string intentRoot,
     ILedgerJournalStore journals, IAtomicTaxLotJournalStore atomicLots,
     IGovernedLedgerPostingTarget journalTarget, IConfiguredLedgerAccountResolver accounts,

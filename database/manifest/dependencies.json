@@ -31822,6 +31822,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyDeploymentDraftApprovalDto"
     },
     {
@@ -80482,6 +80488,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyEvidenceCoverage"
     },
     {
@@ -127952,6 +127964,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyBriefingWorkspaceSummary",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyBriefingWorkspaceSummary"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyCommissionEvidence"
     },
     {
       "classification": "dto",
