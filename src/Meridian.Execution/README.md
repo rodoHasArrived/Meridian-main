@@ -708,6 +708,63 @@ study. Exclude intervals with those events. The paper portfolio and its financin
 bond-settlement services remain responsible for actual paper postings. Neither this
 comparison nor a successful paper fill establishes live execution quality.
 
+### Historical execution quality and unfilled orders
+
+Use `journal.ExecutionStudyAsync(accountId, scope, window, quotes, from, runId, ct: ct)`
+for retained USD equity dispatches or `comparison.Study(window, quotes)` for a
+single-symbol [depth replay](PaperMatching/ExecutionComparison.cs). Both return an
+[ExecutionStudy](Services/ExecutionStudy.cs). Neither method submits an order, reads
+live prices or writes a journal entry. Supply quotes in the same units and currency
+as the orders. Each source must identify the quote or revision used.
+
+```csharp
+var window = new ExecutionStudyWindow(account.Horizon, TimeSpan.FromSeconds(1),
+    [TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1)]);
+var study = ExecutionComparison.Run(account, fast, tape, frames).Study(window, quotes);
+var outcomes = study.Completion.LastOrDefault();
+```
+
+- Select one account and scope, optionally one run. The dispatch lower bound and
+  evidence cutoff are inclusive. Elapsed time starts at dispatch for journal orders
+  and submission for replay decisions. Compare like cohorts. Inspect `Excluded` for
+  amendments, unsupported instruments or conflicting execution evidence.
+- The study uses retained order-management reports. Reconciled activity fills and
+  legacy imports can carry economic time without receipt time. The study never
+  uses them to infer fills. Inspect `History.OmittedActivityFills` before interpreting
+  an open order as unfilled. Unmatched linked activity suppresses that order’s
+  cost with the gap `unconfirmed-broker-activity`. It cannot create a fill event.
+  Effective trade corrections and busts retract linked orders. Missing lineage suppresses affected symbols or the entire scope.
+  A later backdated correction can therefore retract a previously published result.
+  For reproducibility, supply the original `History.AccountRevision` as
+  `throughRevision` on the same append-only account journal with the same quotes.
+  An unpinned historical cutoff cannot establish what a broker knew at the time.
+- Positive costs reduce performance. With buy sign +1 and sell sign −1, multiply
+  signed filled units by dispatch minus decision, then fill minus dispatch. These
+  sum to the filled price cost. Add commissions, fees and separately charged slippage
+  once. A replay has only the decision benchmark. Unfilled units use the signed
+  difference between the horizon mark and decision. A negative cost means an avoided
+  loss. For a buy of ten at a 100 decision, four at 102, a 108 horizon mark and
+  0.55 charges, shortfall is 8 + 48 + 0.55 = 56.55.
+- A positive markout favors the trader. Compute the change from fill to future
+  midpoint and multiply by signed filled units. The execution edge and subsequent move split this
+  amount at the dispatch benchmark. Keep markouts separate from shortfall.
+  For each target use the latest observed, strictly subsequent, fresh, uncrossed
+  and unlocked quote available by then with matching symbol and security ID.
+  A later correction cannot change an earlier mark. Replay uses its scenario mark
+  for missed units. Journal orders require a fresh post-dispatch quote at the cutoff.
+- Check `Gaps`, measured and eligible counts and `CostedOrders`. Missing charges or
+  required prices leave costs unknown. `CoveredShortfall` sums complete orders only.
+  `TotalShortfall` requires a nonempty, fully covered cohort. A cumulative snapshot
+  alone cannot time individual fills.
+- `FirstFill` and `Completion` estimate separate Aalen–Johansen cumulative incidence
+  curves. Cancellation, rejection and expiry compete with the event of interest.
+  An IOC partial counts as a first fill and a cancellation before completion.
+  Open orders and unavailable or inadmissible replay observations are right-censored.
+  Events precede censoring at tied elapsed times. `ObservedCompletionRate` is the
+  raw fraction. Informative censoring, missing data or changing market conditions
+  can bias the estimates. They describe historical cohorts and do not predict
+  passive queue position or authorize a routing policy.
+
 ### Resting orders and interruptions in Strategy Lab
 
 Open **Strategy → Strategy Lab → Paper execution comparison**. The synthetic examples and
