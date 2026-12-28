@@ -58,6 +58,27 @@ public sealed class StudyReplayInputsTests : IDisposable
     }
 
     [Fact]
+    public async Task StrategyStudy_AttributesTheDifferenceBetweenTwoRetainedNativeReplays()
+    {
+        var inputs = new StudyReplayInputs(From, To);
+        var request = Request(From, To);
+        async Task<StrategyStudyRun> Replay(int size) => new($"size-{size}", "stored-bars", "dip-buyer-v1", "USD",
+            await Engine().RunAsync(request, new DipBuyer(size), progress: null, inputs, CancellationToken.None));
+        var small = await Replay(3);
+        var large = await Replay(7);
+        Assert.NotEmpty(large.Result.Fills);
+
+        var report = StrategyStudy.Attribute(["order size"], [new(small, []), new(large, ["order size"])]);
+        var comparison = StrategyStudy.Compare(small, [large], new(BlockLength: 7, Replications: 499));
+        var difference = large.Result.Snapshots[^1].TotalEquity - small.Result.Snapshots[^1].TotalEquity;
+        Assert.NotEqual(0m, difference);
+        Assert.Equal(difference, Assert.Single(report.Shares).Shapley.Net);
+        Assert.Equal(difference, Assert.Single(comparison.Comparisons).Change.Net);
+        Assert.Equal(small.Result.Metrics.TotalCommissions - large.Result.Metrics.TotalCommissions, report.Change.Commissions);
+        Assert.Equal(2, inputs.CaptureAttempts);
+    }
+
+    [Fact]
     public async Task ALaterRunOfAStudy_RecordsWhenTheStudyReadItsBars()
     {
         var inputs = new StudyReplayInputs(From, To);
