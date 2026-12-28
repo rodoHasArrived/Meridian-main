@@ -105,7 +105,7 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
         string provider, string? servingProvider, string feed, string instrument, string granularity,
         DateOnly? from, DateOnly? to, string? calendar, IReadOnlyList<DateOnly>? expected,
         IEnumerable<DateOnly> received, IEnumerable<string> rowHashes,
-        BackfillIntradayCoverage? intradayCoverage = null)
+        BackfillIntradayCoverage? intradayCoverage = null, BackfillTickerWindow? tickerWindow = null)
     {
         var receivedDates = received.Distinct().Order().ToArray();
         var expectedDates = expected?.Distinct().Order().ToArray();
@@ -117,6 +117,7 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
             feed.Trim().ToLowerInvariant(), instrument.Trim().ToUpperInvariant(), granularity,
             from, to, status, hashes.Length, HashRows(hashes), calendar, expectedDates, receivedDates)
         {
+            TickerWindow = tickerWindow,
             IntradayCoverage = intradayCoverage is null ? null : intradayCoverage with
             {
                 CompleteSessions = intradayCoverage.CompleteSessions.Distinct().Order().ToArray()

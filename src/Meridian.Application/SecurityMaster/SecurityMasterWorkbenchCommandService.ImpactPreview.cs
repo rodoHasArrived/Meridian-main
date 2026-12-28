@@ -105,14 +105,16 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         return receipt.Books.BookIds;
     }
 
-    private async Task LockImpactSourceAsync(Guid securityId, bool lockCanonical, CancellationToken ct)
+    private async Task LockImpactSourceAsync(Guid securityId, bool lockCanonical, CancellationToken ct, bool lockSource = true)
     {
         if (_revisions is not ISecurityMasterMutationParticipant participant)
             throw new SecurityMasterImpactPreviewException("ImpactMutationGuardUnavailable", "Impact finalization requires durable revision and canonical version guards.");
         await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(participant.MutationOptions, ct).ConfigureAwait(false);
         var schema = '"' + participant.MutationOptions.Schema.ToLowerInvariant().Replace("\"", "\"\"") + '"';
         await using var command = lease.Connection.CreateCommand();
-        command.CommandText = $"set local lock_timeout = '5s'; lock table {schema}.security_cashflow_source_assignments in share mode;";
+        command.CommandText = "set local lock_timeout = '5s';";
+        if (lockSource)
+            command.CommandText += $" lock table {schema}.security_cashflow_source_assignments in share mode;";
         if (lockCanonical)
         {
             command.CommandText += $" select pg_advisory_xact_lock(hashtext(@security::text)); select version from {schema}.securities where security_id = @security for share;";

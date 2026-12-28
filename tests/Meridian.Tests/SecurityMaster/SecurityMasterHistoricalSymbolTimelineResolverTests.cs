@@ -68,6 +68,14 @@ public sealed class SecurityMasterHistoricalSymbolTimelineResolverTests
         ticker.Should().Be("ZZZQ");
     }
 
+    [Fact]
+    public async Task WindowSpanningARename_RefusesRatherThanSelectingTheFirstTicker()
+    {
+        var resolver = CreateResolver(Guid.NewGuid());
+        var resolve = () => resolver.ResolveWindowAsync("META", new(2022, 6, 8), new(2022, 6, 10));
+        await resolve.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ticker window*");
+    }
+
     private static SecurityMasterHistoricalSymbolTimelineResolver CreateResolver(Guid securityId)
     {
         // Identifier timeline: FB valid [listed, rename), META valid [rename, open).

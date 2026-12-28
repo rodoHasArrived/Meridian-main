@@ -4372,6 +4372,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillTickerWindow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Backfill.BackfillUncoveredRange"
     },
     {
@@ -20669,6 +20675,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.IHistoricalSymbolTimelineResolver"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.IHistoricalTickerWindowResolver"
     },
     {
       "kind": "contract-set-member",
@@ -44368,6 +44380,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.IHistoricalTickerWindowResolver"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ILivePositionCorporateActionAdjuster"
     },
     {
@@ -51929,6 +51947,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt",
       "target": "contract:Meridian.Contracts.Backfill.BackfillIntradayCoverage"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Backfill.BackfillBatchReceipt",
+      "target": "contract:Meridian.Contracts.Backfill.BackfillTickerWindow"
     },
     {
       "kind": "contract-reference",
@@ -68849,6 +68873,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.FundUnitLot",
       "target": "contract:Meridian.Contracts.SecurityMaster.IUnitizedLot"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.IHistoricalTickerWindowResolver",
+      "target": "contract:Meridian.Contracts.SecurityMaster.IHistoricalSymbolTimelineResolver"
     },
     {
       "kind": "contract-reference",
@@ -100787,6 +100817,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Backfill.BackfillTickerWindow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Backfill.BackfillTickerWindow"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Backfill.BackfillUncoveredRange",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Backfill.BackfillUncoveredRange"
@@ -117086,6 +117122,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.IHistoricalSymbolTimelineResolver",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.IHistoricalSymbolTimelineResolver"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.SecurityMaster.IHistoricalTickerWindowResolver",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.IHistoricalTickerWindowResolver"
     },
     {
       "classification": "service_contract",

@@ -375,10 +375,43 @@ public sealed class HistoricalBackfillService : IDisposable
                 // Daily bars by source, to record that this run fetched a whole adjusted series again.
                 var fetchedDaily = new ConcurrentQueue<MarketEvent>();
 
-                foreach (var (rangeFrom, rangeTo) in fetchRanges)
+                // Resolve all daily chunks before the first provider call. A later ambiguous
+                // partition must not leave a partial acquisition behind.
+                var plans = fetchRanges.Select(range => (range.From, range.To,
+                    Partitions: BuildExecutionPartitions(provider, request.Granularity, range.From, range.To))).ToArray();
+                var identities = new Dictionary<(DateOnly?, DateOnly?), BackfillTickerWindow?>();
+                if (!request.Granularity.IsIntraday()
+                    && _symbolTimelineResolver is Meridian.Contracts.SecurityMaster.IHistoricalTickerWindowResolver resolver)
+                {
+                    async Task Preflight(DateOnly? from, DateOnly? to)
+                    {
+                        var start = from ?? DateOnly.MinValue;
+                        var window = await resolver.ResolveWindowAsync(symbol, start,
+                            to ?? DateOnly.FromDateTime(DateTime.UtcNow), ct).ConfigureAwait(false);
+                        if (identities.Values.Any(other => other?.SecurityId != window?.SecurityId
+                            || other?.SecurityVersion != window?.SecurityVersion))
+                            throw new InvalidOperationException("Ticker ownership or revision changed across the acquisition.");
+                        identities[(from, to)] = window;
+                    }
+                    foreach (var plan in plans)
+                    {
+                        if (plan.Partitions is { Count: > 0 })
+                        {
+                            foreach (var partition in plan.Partitions)
+                                await Preflight(partition.From, BackfillPartitionPlanner.ToInclusiveEnd(partition)).ConfigureAwait(false);
+                        }
+                        else
+                            await Preflight(plan.From, plan.To).ConfigureAwait(false);
+                    }
+                }
+
+                async Task<string> Ticker(DateOnly from, DateOnly? to) =>
+                    identities.TryGetValue((from, to), out var window) ? window?.Ticker ?? symbol
+                        : await ResolveEraSymbolAsync(symbol, from, ct).ConfigureAwait(false);
+
+                foreach (var (rangeFrom, rangeTo, executionPartitions) in plans)
                 {
                     rangeSessions.Clear();
-                    var executionPartitions = BuildExecutionPartitions(provider, request.Granularity, rangeFrom, rangeTo);
                     if (request.Granularity.IsIntraday())
                     {
                         if (aggregateProvider is null)
@@ -411,7 +444,7 @@ public sealed class HistoricalBackfillService : IDisposable
                             {
                                 // A range spanning a ticker rename must query the provider with the
                                 // era-correct symbol per chunk, then land under the requested symbol.
-                                var eraSymbol = await ResolveEraSymbolAsync(symbol, partition.From, ct).ConfigureAwait(false);
+                                var eraSymbol = await Ticker(partition.From, BackfillPartitionPlanner.ToInclusiveEnd(partition)).ConfigureAwait(false);
                                 var bars = await FetchDailyAsync(eraSymbol, partition.From, BackfillPartitionPlanner.ToInclusiveEnd(partition))
                                     .ConfigureAwait(false);
 
@@ -422,8 +455,8 @@ public sealed class HistoricalBackfillService : IDisposable
                         else
                         {
                             var eraSymbol = rangeFrom.HasValue
-                                ? await ResolveEraSymbolAsync(symbol, rangeFrom.Value, ct).ConfigureAwait(false)
-                                : symbol;
+                                ? await Ticker(rangeFrom.Value, rangeTo).ConfigureAwait(false)
+                                : identities.GetValueOrDefault((rangeFrom, rangeTo))?.Ticker ?? symbol;
                             var bars = await FetchDailyAsync(eraSymbol, rangeFrom, rangeTo).ConfigureAwait(false);
                             await PublishHistoricalBarsAsync(RetagBars(bars, symbol, eraSymbol), rangeFrom, rangeTo).ConfigureAwait(false);
                         }
@@ -652,7 +685,7 @@ public sealed class HistoricalBackfillService : IDisposable
                                 batch = BackfillBatchRevision.Create(provider.Name, servingProvider, coverageFeed, symbol,
                                     request.Granularity.ToUiValue(), from, to, schedule?.Calendar, expected,
                                     observed.Keys, batchRows.Select(static row => BackfillBatchRevision.HashRow(row.Event)),
-                                    intervalEvidence);
+                                    intervalEvidence, identities.GetValueOrDefault((from, to)));
                                 var sourceEvidence = CaptureInputEvidence?.Invoke(symbol);
                                 if (!string.IsNullOrWhiteSpace(request.GapRepairReference))
                                     sourceEvidence = (sourceEvidence ?? new MarketDataInputEvidence()) with

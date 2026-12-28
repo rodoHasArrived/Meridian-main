@@ -82,6 +82,8 @@ public sealed record StrategyBuilderInstrumentCard(
 
     /// <summary>Legacy single dividend label of a preferred share (Cumulative when known to accumulate, else Fixed or Floating); see <c>is_cumulative</c>.</summary>
     public string? DividendType { get; init; }
+    public string? DividendCalculation { get; init; }
+    public string? DividendAccumulation { get; init; }
 
     /// <summary>Recorded dividend frequency.</summary>
     public string? DividendFrequency { get; init; }
@@ -302,7 +304,7 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
                 source.ToString("G29", System.Globalization.CultureInfo.InvariantCulture), operand));
         }
 
-        string? dividendType = null;
+        string? dividendType = null, dividendCalculation = null, dividendAccumulation = null;
         if (await securityMaster!.GetPreferredEquityTermsAsync(detail.SecurityId, ct).ConfigureAwait(false) is { } preferred)
         {
             VersionedConstant(StrategyBuilderSecurityTermField.DividendRate, preferred.SecurityId, preferred.Version, preferred.DividendRate);
@@ -313,6 +315,8 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
             Date("call", preferred.CallableDate);
             Date("redemption", preferred.RedemptionDate);
             dividendType = preferred.DividendType;
+            dividendCalculation = preferred.DividendCalculation;
+            dividendAccumulation = preferred.DividendAccumulation;
         }
 
         if (await securityMaster.GetConvertibleEquityTermsAsync(detail.SecurityId, ct).ConfigureAwait(false) is { } convertible)
@@ -398,6 +402,8 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
             Exchange = hasCommon ? SecurityTermReader.ReadString(common, "exchange", "primaryListingMic") : null,
             Country = hasCommon ? SecurityTermReader.ReadString(common, "countryOfRisk") : null,
             DividendType = dividendType,
+            DividendCalculation = dividendCalculation,
+            DividendAccumulation = dividendAccumulation,
             DividendFrequency = dividendFrequency,
             CreditRating = creditRating,
             Identifiers =

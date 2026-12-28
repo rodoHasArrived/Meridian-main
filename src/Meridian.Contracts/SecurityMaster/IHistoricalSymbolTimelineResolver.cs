@@ -15,3 +15,10 @@ public interface IHistoricalSymbolTimelineResolver
     /// </summary>
     Task<string> ResolveTickerForDateAsync(string symbol, DateOnly date, CancellationToken ct = default);
 }
+
+/// <summary>Resolves a whole provider request before any bars are downloaded.</summary>
+public interface IHistoricalTickerWindowResolver : IHistoricalSymbolTimelineResolver
+{
+    Task<Meridian.Contracts.Backfill.BackfillTickerWindow?> ResolveWindowAsync(
+        string symbol, DateOnly from, DateOnly through, CancellationToken ct = default);
+}

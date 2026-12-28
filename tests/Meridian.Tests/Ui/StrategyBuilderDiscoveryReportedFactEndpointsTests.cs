@@ -225,7 +225,45 @@ public sealed partial class StrategyBuilderDiscoveryReportedFactEndpointsTests :
     }
 
     [Fact]
-    public async Task SavedScreen_AfterRestartAndRestatement_ExplainsWhichFilingMovedTheCandidate_WhileTheFrozenPopulationStays()
+    public async Task FixedCutoff_BackdatedIssuerLinkReportsNewInputsWithoutChangingOriginalPopulation()
+    {
+        await WriteUniverseAsync();
+        var screen = ProfitableScreen(threshold: -100d) with { Symbols = ["ALFA"] };
+        string screenId;
+        StrategyBuilderResearchPopulation frozen;
+        await using (var app = await CreateAppAsync(UserPermission.ManageStrategies))
+        {
+            var client = app.GetTestClient();
+            var save = await client.PostAsJsonAsync($"{Base}/discovery/saved-screens",
+                new StrategyBuilderDiscoverySaveRequest("Link correction", screen), Json);
+            screenId = (await save.Content.ReadFromJsonAsync<StrategyBuilderDiscoverySavedScreen>(Json))!.ScreenId;
+            await RunSavedAsync(client, screenId, _sessions[^1]);
+            var create = await client.PostAsJsonAsync($"{Base}/discovery/populations",
+                new StrategyBuilderPopulationCreateRequest("Original link", screen), Json);
+            frozen = (await create.Content.ReadFromJsonAsync<StrategyBuilderResearchPopulation>(Json))!;
+        }
+
+        var replacement = (await _entities.FindByCikAsync(BetaCik))!;
+        await _entities.LinkIssuerAsync(_ids["ALFA"], replacement.EntityId, new(2016, 1, 1), "correction");
+        await using var restarted = await CreateAppAsync(UserPermission.ManageStrategies);
+        var again = restarted.GetTestClient();
+        var result = await RunSavedAsync(again, screenId, _sessions[^1]);
+        result.Entered.Should().BeEmpty();
+        result.Left.Should().BeEmpty();
+        var change = result.ChangedInputs.Should().ContainSingle().Which;
+        change.Before.Single(m => m.Fact!.Concept == "NetIncomeLoss").Reported!.Cik.Should().Be(AlfaCik);
+        change.After.Single(m => m.Fact!.Concept == "NetIncomeLoss").Reported!.Cik.Should().Be(BetaCik);
+        change.After.Single(m => m.Fact!.Concept == "NetIncomeLoss").IssuerLink!.IssuerEntityId.Should().Be(replacement.EntityId);
+        var original = await again.GetFromJsonAsync<StrategyBuilderResearchPopulation>(
+            $"{Base}/discovery/populations/{frozen.PopulationId}", Json);
+        original!.ContentHash.Should().Be(frozen.ContentHash);
+        original.Members.Should().BeEquivalentTo(frozen.Members);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavedScreen_AfterRestartAndRestatement_ExplainsWhichFilingMovedTheCandidate_WhileTheFrozenPopulationStays(bool fixedCutoff)
     {
         await WriteUniverseAsync();
         var screen = ProfitableScreen(threshold: 100d) with { Symbols = ["ALFA", "BETA"], AsOf = null };
@@ -237,11 +275,11 @@ public sealed partial class StrategyBuilderDiscoveryReportedFactEndpointsTests :
             var save = await client.PostAsJsonAsync($"{Base}/discovery/saved-screens", new StrategyBuilderDiscoverySaveRequest("Profitable", screen), Json);
             save.StatusCode.Should().Be(HttpStatusCode.OK);
             screenId = (await save.Content.ReadFromJsonAsync<StrategyBuilderDiscoverySavedScreen>(Json))!.ScreenId;
-            var firstRun = await RunSavedAsync(client, screenId, new DateOnly(2016, 3, 31));
+            var firstRun = await RunSavedAsync(client, screenId, fixedCutoff ? _sessions[^1] : new DateOnly(2016, 3, 31));
             firstRun.Entered.Should().ContainSingle().Which.Symbol.Should().Be("ALFA");
 
             var create = await client.PostAsJsonAsync($"{Base}/discovery/populations",
-                new StrategyBuilderPopulationCreateRequest("Profitable at quarter end", screen with { AsOf = new DateOnly(2016, 3, 31) }), Json);
+                new StrategyBuilderPopulationCreateRequest("Profitable at quarter end", screen with { AsOf = fixedCutoff ? _sessions[^1] : new DateOnly(2016, 3, 31) }), Json);
             create.StatusCode.Should().Be(HttpStatusCode.OK);
             population = (await create.Content.ReadFromJsonAsync<StrategyBuilderResearchPopulation>(Json))!;
         }
@@ -260,6 +298,10 @@ public sealed partial class StrategyBuilderDiscoveryReportedFactEndpointsTests :
 
         var rerun = await RunSavedAsync(again, screenId, _sessions[^1]);
 
+        var change = rerun.ChangedInputs.Single(c => c.Symbol == "ALFA");
+        change.Before.Single(m => m.Fact!.Concept == "NetIncomeLoss").Value.Should().Be(120);
+        change.After.Single(m => m.Fact!.Concept == "NetIncomeLoss").Value.Should().Be(80);
+        change.After.Single(m => m.Fact!.Concept == "NetIncomeLoss").Reported!.DatasetId.Should().NotBe(change.Before.Single(m => m.Fact!.Concept == "NetIncomeLoss").Reported!.DatasetId);
         var left = rerun.Left.Should().ContainSingle().Subject;
         left.Symbol.Should().Be("ALFA");
         left.Explanation.Should().ContainSingle().Which.Should()
@@ -270,6 +312,8 @@ public sealed partial class StrategyBuilderDiscoveryReportedFactEndpointsTests :
         var reread = await again.GetFromJsonAsync<StrategyBuilderResearchPopulation>($"{Base}/discovery/populations/{population.PopulationId}", Json);
         reread!.ContentHash.Should().Be(population.ContentHash);
         var member = reread.Members.Should().ContainSingle().Subject;
+        member.Metrics.Should().BeEquivalentTo(population.Members.Single().Metrics);
+        member.Metrics.Single(m => m.Fact!.Concept == "NetIncomeLoss").IssuerLink.Should().NotBeNull();
         member.Symbol.Should().Be("ALFA");
         member.Metrics.Single(m => m.Fact!.Concept == "NetIncomeLoss").Should().BeEquivalentTo(new { Value = 120d },
             "the population keeps the value and filing that selected it");

@@ -9,6 +9,35 @@ namespace Meridian.Tests.SecurityMaster;
 
 public sealed class SecurityMasterQueryServiceEquityTermsTests
 {
+    [Theory]
+    [InlineData("Fixed", null, null, null, true)]
+    [InlineData("Fixed", null, "NonCumulative", false, true)]
+    [InlineData("Fixed", null, "Cumulative", true, true)]
+    [InlineData("Fixed", "Floating", null, null, false)]
+    [InlineData("Cumulative", "Fixed", "NonCumulative", false, false)]
+    [InlineData("Fixed", null, "Cumulative", false, false)]
+    public async Task PreferredRights_PreserveIndependentDimensionsOrRefuseConflict(
+        string dividendType, string? dividendCalculation, string? dividendAccumulation, bool? isCumulative, bool valid)
+    {
+        var id = Guid.NewGuid();
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.GetProjectionAsync(id, Arg.Any<CancellationToken>()).Returns(CreateEquityProjection(id,
+            JsonSerializer.SerializeToElement(new
+            {
+                classification = "Preferred",
+                preferredTerms = new { dividendType, dividendCalculation, dividendAccumulation, isCumulative }
+            })));
+        var terms = await CreateQueryService(store).GetPreferredEquityTermsAsync(id);
+        if (!valid)
+        {
+            terms.Should().BeNull();
+            return;
+        }
+        terms!.DividendCalculation.Should().Be("Fixed");
+        terms.DividendAccumulation.Should().Be(dividendAccumulation);
+        terms.IsCumulative.Should().Be(isCumulative);
+    }
+
     [Fact]
     public async Task GetPreferredEquityTermsAsync_ReturnsPreferredTerms_ForConvertiblePreferredProjection()
     {

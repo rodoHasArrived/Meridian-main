@@ -804,6 +804,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             CorrelationId: request.CorrelationId);
 
         var result = await _approvalWorkflow.ApproveWorkflowAsync(request.WorkflowId, dto, ct).ConfigureAwait(false);
+        var decisionRationale = request.Rationale;
         var decisionReviewer = string.IsNullOrWhiteSpace(request.Reviewer) ? request.Actor : request.Reviewer;
         if (!result.Success)
         {
@@ -828,52 +829,72 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             // attribute the override decision to someone who never reviewed it; the publish-time
             // lookup cannot repair this later because the overlay is already Approved. Only when
             // the workflow retained no reviewer name does the retrying caller stand in.
-            var recordedReviewer = workflow.Approvals
-                .Select(static approval => approval.Reviewer)
-                .LastOrDefault(static reviewer => !string.IsNullOrWhiteSpace(reviewer));
-            if (!string.IsNullOrWhiteSpace(recordedReviewer))
-            {
-                decisionReviewer = recordedReviewer!;
-            }
+            var recorded = workflow.Approvals.LastOrDefault(a => a.Status == OperationsApprovalStateDto.Approved);
+            if (revision.ReviewedImpactReceiptId is { } digest
+                && recorded?.Rationale?.TrimEnd().EndsWith($"[security-master-impact:{digest}]", StringComparison.Ordinal) != true)
+                throw new SecurityMasterImpactPreviewException("ImpactApprovalMismatch",
+                    "The recorded approval did not review the bound impact receipt.");
+            if (!string.IsNullOrWhiteSpace(recorded?.Reviewer))
+                decisionReviewer = recorded.Reviewer;
+            decisionRationale = recorded?.Rationale ?? "Reconciled retained workflow approval.";
 
             _logger.LogWarning(
                 "Approval gate workflow {WorkflowId} is already Approved while revision {RevisionId} for {SecurityId} is still Submitted; reconciling the stranded revision transition.",
                 request.WorkflowId, request.RevisionId, request.SecurityId);
         }
 
-        // Advance the durable revision lifecycle only after the gate records the approval.
-        await _revisions.TransitionAsync(
-            request.RevisionId,
-            SecurityMasterRevisionStateDto.Submitted,
-            SecurityMasterRevisionStateDto.Approved,
-            request.Actor,
-            ct: ct).ConfigureAwait(false);
-
-        // The browser workflow exposes ONE approval step: approving the revision IS approving the
-        // staged override carrying its value, so the override decision lands with the same gate
-        // approval. This runs AFTER the (irreversible) gate approval and revision transition, so a
-        // failure here never strands the flow: it is logged and PUBLISH — which fails closed and
-        // is fully retryable before its own transition — converges the decision. The decision is
-        // also deferred while OTHER revisions for this security are still staged: the override
-        // decision is security-level and would co-approve their unreviewed values. Everything past
-        // the transition runs on CancellationToken.None with a catch-all: the approval is already
-        // durable, so a caller's canceled token must neither skip the best-effort convergence nor
-        // surface the committed approval as a canceled request.
-        try
+        var actor = result.Success ? request.Actor : decisionReviewer;
+        async Task AdvanceAsync()
         {
-            await TryRecordOverrideApprovalDecisionAsync(
-                request.SecurityId,
-                request.RevisionId,
-                decisionReviewer,
-                request.Rationale,
-                CancellationToken.None).ConfigureAwait(false);
+            // A canonical edit may have committed while the gate was deciding.
+            await EnsureRevisionBaseIsCurrentAsync(revision, ct).ConfigureAwait(false);
+            await _revisions.TransitionAsync(request.RevisionId, SecurityMasterRevisionStateDto.Submitted,
+                SecurityMasterRevisionStateDto.Approved, actor, ct: ct).ConfigureAwait(false);
         }
-        catch (Exception ex)
+
+        if (revision.FieldBaseRecorded && revision.ReviewedImpactReceiptId is null
+            && _overrides is ISecurityMasterMutationParticipant)
         {
-            _logger.LogError(
-                ex,
-                "Revision {RevisionId} for {SecurityId} approved, but recording the operator-override approval decision failed; publish records the decision (fail-closed) before the revision transitions to Published.",
-                request.RevisionId, request.SecurityId);
+            // Without an impact receipt there is no outer canonical lock. Take the field gate
+            // before the mutation, as discard does, and commit the two decisions together.
+            using var fieldGate = await AcquireFieldEditGateAsync(request.SecurityId, ct).ConfigureAwait(false);
+            await ExecuteMutationAsync(request.SecurityId, async () =>
+            {
+                await LockImpactSourceAsync(request.SecurityId, lockCanonical: true, ct, lockSource: false).ConfigureAwait(false);
+                await AdvanceAsync().ConfigureAwait(false);
+                return await RecordOverrideApprovalDecisionUnderGateAsync(
+                    request.SecurityId, request.RevisionId, decisionReviewer, decisionRationale, ct).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await AdvanceAsync().ConfigureAwait(false);
+            // The browser workflow exposes ONE approval step: approving the revision IS approving the
+            // staged override carrying its value, so the override decision lands with the same gate
+            // approval. This runs AFTER the (irreversible) gate approval and revision transition, so a
+            // failure here never strands the flow: it is logged and PUBLISH — which fails closed and
+            // is fully retryable before its own transition — converges the decision. The decision is
+            // also deferred while OTHER revisions for this security are still staged: the override
+            // decision is security-level and would co-approve their unreviewed values. Everything past
+            // the transition runs on CancellationToken.None with a catch-all: the approval is already
+            // durable, so a caller's canceled token must neither skip the best-effort convergence nor
+            // surface the committed approval as a canceled request.
+            try
+            {
+                await TryRecordOverrideApprovalDecisionAsync(
+                    request.SecurityId,
+                    request.RevisionId,
+                    decisionReviewer,
+                    decisionRationale,
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(
+                    ex,
+                    "Revision {RevisionId} for {SecurityId} approved, but recording the operator-override approval decision failed; publish records the decision (fail-closed) before the revision transitions to Published.",
+                    request.RevisionId, request.SecurityId);
+            }
         }
 
         var currentVersion = await GetCurrentVersionAsync(request.SecurityId, CancellationToken.None).ConfigureAwait(false);
@@ -883,7 +904,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             request.RevisionId, request.SecurityId, request.WorkflowId, request.Actor);
 
         return BuildLifecycleResult(request.SecurityId, request.RevisionId, result.NewVersion ?? currentVersion,
-            SecurityMasterRevisionStateDto.Approved, request.Actor, request.Rationale, "security-master-field-edit-approved",
+            SecurityMasterRevisionStateDto.Approved, actor, decisionRationale, "security-master-field-edit-approved",
             "Revision approved through the operations-continuity gate.");
     }
 

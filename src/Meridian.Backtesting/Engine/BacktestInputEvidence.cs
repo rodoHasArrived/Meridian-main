@@ -186,8 +186,14 @@ internal sealed class BacktestInputEvidence(
                         selected.Add(key, item);
                         order.Add((item, key));
                     }
-                    else if (StringComparer.Ordinal.Compare(item.BackfillRevisionId, previous.BackfillRevisionId) < 0)
-                        selected[key] = item;
+                    else
+                    {
+                        var earlier = await ReadBatchAsync(previous.BackfillRevisionId!, ct).ConfigureAwait(false);
+                        if (earlier?.Receipt.TickerWindow != retained.Receipt.TickerWindow)
+                            throw new InvalidDataException($"Conflicting ticker windows for {item.Symbol}. Replay requires the original acquisition revision.");
+                        if (StringComparer.Ordinal.Compare(item.BackfillRevisionId, previous.BackfillRevisionId) < 0)
+                            selected[key] = item;
+                    }
                     continue;
                 }
             }

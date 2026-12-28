@@ -38,6 +38,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         // state precondition.
         if (revision.State is not (SecurityMasterRevisionStateDto.Draft
             or SecurityMasterRevisionStateDto.Submitted
+            or SecurityMasterRevisionStateDto.Approved
             or SecurityMasterRevisionStateDto.Rejected))
         {
             throw new SecurityMasterRevisionStateException(
@@ -50,18 +51,13 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         // submission must not leave its workflow approvable, or the generic operations-continuity
         // approval endpoint (which does not consult the revision) could later record approval
         // evidence for an abandoned change. Fail closed — a workflow that cannot be retired keeps
-        // the revision Submitted. An already-Approved workflow refuses the discard outright: that
-        // is the stranded half-approval, and its remedy is the approve-side reconciliation.
+        // the revision Submitted. A durable approval cannot be reversed. Only a proven stale,
+        // unpublished field edit can be abandoned after the decision.
+        var approved = revision.State == SecurityMasterRevisionStateDto.Approved;
         if (revision.State == SecurityMasterRevisionStateDto.Submitted && revision.WorkflowId is Guid boundWorkflowId)
         {
             var boundWorkflow = await _approvalWorkflow.GetAsync(boundWorkflowId, ct).ConfigureAwait(false);
-            if (boundWorkflow is { ApprovalState: OperationsApprovalStateDto.Approved })
-            {
-                throw new SecurityMasterRevisionStateException(
-                    request.RevisionId,
-                    "its bound approval workflow is already Approved; retry the approval to reconcile the revision " +
-                    "instead of discarding it.");
-            }
+            approved = boundWorkflow?.ApprovalState == OperationsApprovalStateDto.Approved;
 
             if (boundWorkflow is { ApprovalState: OperationsApprovalStateDto.Submitted or OperationsApprovalStateDto.ReviewerAssigned })
             {
@@ -117,6 +113,34 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                     && !SecurityMasterHistoricalIdentifierWindow.IsWindowRevision(revision)
                     && !SecurityMasterIdentifierChange.IsChangeRevision(revision)
                     && !SecurityMasterSecurityCreation.IsCreationRevision(revision);
+
+                if (approved)
+                {
+                    if (!governsOverlayValue || revision.WorkflowId is not Guid workflowId
+                        || await _approvalWorkflow.GetAsync(workflowId, ct).ConfigureAwait(false) is not
+                        { ApprovalState: OperationsApprovalStateDto.Approved } workflow
+                        || !workflow.Approvals.Any(a => a.Status == OperationsApprovalStateDto.Approved
+                            && !string.IsNullOrWhiteSpace(a.Reviewer)))
+                        throw new SecurityMasterRevisionStateException(request.RevisionId,
+                            "an already Approved revision needs a bound, reviewed field edit for stale withdrawal.");
+
+                    await EnsureRevisionWorkflowPurposeAsync(revision, workflowId, ct).ConfigureAwait(false);
+                    try
+                    {
+                        await EnsureRevisionBaseIsCurrentAsync(revision, ct).ConfigureAwait(false);
+                        throw new SecurityMasterRevisionStateException(request.RevisionId,
+                            "its bound approval workflow is already Approved; retry approval or publication.");
+                    }
+                    catch (StaleFieldProposalException)
+                    {
+                        // A prior successful canonical merge also moves the field. Preserve its
+                        // recovery path even when publication stopped before routing completed.
+                        var history = await _eventStore.LoadAsync(request.SecurityId, ct).ConfigureAwait(false);
+                        if (history.Any(e => SecurityMasterWriteAuthority.BelongsToRevision(e, revision.RevisionId)))
+                            throw new SecurityMasterRevisionStateException(request.RevisionId,
+                                "the canonical amendment has committed; resume publication.");
+                    }
+                }
 
                 // Overlay ownership resolves BEFORE any transition so sibling preconditions can fail
                 // the discard closed while the revision is still untouched. Ownership follows staging
@@ -201,7 +225,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                     }
                 }
 
-                if (revision.State is SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted)
+                if (revision.State is SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved)
                 {
                     await _revisions.TransitionAsync(
                         request.RevisionId,
