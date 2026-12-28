@@ -5,6 +5,16 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 ## Timing baseline
 
+### 2026-12-27 · main bb3e0b48af3079e156bf5febc229180e8e8eb69b · week 4
+
+UTC Dec 14 05 to Dec 28 05, 23,054 runs, 85 partitions max 972. Sampled 692 runs / 2,396 jobs.
+Dec 25 06 onward Meridian CI PR n=280, 14,802 raw runner-min (1,354 cancelled, 9.1%). Full green
+attempt-one n=179 both gates median/max 1,450/21,217s, p90 14,152. .NET 1,182/1,646, browser
+898/1,214, docs 657/1,060, integration 969/1,359, quality 3/6. Job creation to start 17–21s,
+quality tail 9s p90 2,367. Prior Dec 24 run 3 median 2,525s, very different queue mix.
+Golden Path latest 100 completed, 64 first-attempt green PRs, gate 576.5/1,774s, pilot 397.5/537,
+browser 29/35. Classic protection 403. No manual WPF sample.
+
 ### 2026-12-24 run 3 (Dec 25 05:40Z) · main 9f501e3da25f4f4d4d665ffff365c6221c44af4a · week 4
 
 - UTC [Dec 11 05:41, Dec 25 05:32], 84 four-hour partitions, 23,002 runs. Jobs read for completed Meridian
@@ -23,24 +33,11 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
   e9abbc721), 16 stale generated files, 29 two dashboard governance findings that were on main 14:34Z (14
   browser, 15 .NET). 23 of 71 runs failed more than one lane.
 
-### 2026-12-24 run 2 (Dec 25 01:20Z) · main a6823f5406b925bd2868a5072007fba32c7df6e6 · week 4
+### 2026-12-24 run 2 · main a6823f54 · week 4 (compressed)
 
-- UTC [Dec 11 01:20, Dec 25 01:20), 84 four-hour partitions (one reached the cap at 1,144, re-read hourly),
-  22,391 runs listed. Jobs read for all completed Meridian CI runs since Dec 22 and every workflow on Dec 24.
-- Attempt-one full green Meridian CI since Dec 22. PR n=289: both gates median 2,303s, p90 11,561, max
-  17,302; .NET 1,153 (max 1,489), browser 884 (1,277), docs/workflows 745 (1,004), integration 1,010
-  (1,330), quality 3. .NET last 144/289, integration 73, browser 43. Job created to started: 443 to 505s
-  median, p90 ~4,700. Runner 3,793s per run. Push n=52: both gates 2,078s, .NET 1,128, integration 948.
-- **Hosted concurrency is capped at 20 jobs.** Dec 24 01:20Z to Dec 25 01:20Z used ~23,800 runner-min
-  (3,225 jobs) and averaged 19 to 20 running in 05-10Z and from 14Z on. Share: Meridian CI 59%, CodeQL 15,
-  Windows build 8.5, pipeline benchmark 5, golden path 3, demo smoke 3. Raw execution, not billed.
-- PR Meridian CI since Dec 22: 27,300 runner-min, 3,800 on cancelled runs (14%). Count only jobs with a
-  runner and steps: a job cancelled while queued reports its wait as execution.
-- Versus the entry below (both gates 1,788s): same window start and lane times within 2%. The rise is
-  queueing from the Dec 24 afternoon, not slower lanes.
-- Lane steps, six runs of Dec 24 (artifact steps.tsv): .NET tests 698s incl. ~145 build, web build 218,
-  assets 78, format 49; browser tests 672, bundle 63, strict typecheck 58; docs generation 233 (faster since
-  4115a2058); script tests 354 (test_production_recovery alone 365 to 413s).
+Dec 11–25 01:20Z 22,391 runs. Since Dec 22 PR n=289 both median 2,303s, p90 11,561, max 17,302.
+.NET 1,153, browser 884, docs 745, integration 1,010, quality 3. Lane delay 443–505s, runner 3,793s/run.
+PR cancelled share 14%. Last day ~23,800 runner-min and up to 20 concurrent jobs.
 
 ### 2026-12-23 and 24 (13:40Z) · main 198c2c43 and ba8e244a · week 4 (compressed)
 
@@ -74,6 +71,22 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
   two-pass replacement 10m16s.
 
 ## Recommendations
+
+#### 2026-12-27 status updates
+
+- **cicd-optimization-030** New. Golden Path pilot DK1 tests median 19.5s, browser finished >25s
+  earlier 62/64. Move both to browser with pwsh required. Estimate 15–20s specialist gain, slight
+  runner overhead. No Meridian gate savings. Measure 30 ready PRs over >=7 days, target >=10s net.
+- **cicd-optimization-031** New. Synthetic push accepted with WPF skipped. Require known events,
+  both filtered suites' passing TRX and four regular nonempty pilot reports. Baseline 52222308482
+  ten pilot passes, five files. Verify next manual WPF. Reliability only, no hosted false pass proven.
+- Both raised/reviewed Dec 27. in draft [#4962](https://github.com/rodoHasArrived/Meridian-main/pull/4962) at 4ea1a90cea. Human CI governance review required. Unverified on main.
+- 023 verified 8.5s median, 026 #4849 merged Dec 25, contracts through test start 96s (proxy),
+  024 integration script 514.5s. Latest 30 full PR logs e.g. 52220555660. No causal comparison.
+  #4596, #4741 merged. 012 weekly still pending. 014 green twice then four findings 52208265100,
+  owner triage required. 025 dotnet benchmark 52170086409 is not Vitest. 003/004 remain open.
+  015/016/018/021/022/028/029 remain owner decisions. 027 stays rejected. Commit 6a5adc778a
+  used 028 for browser annotations separately. ci-health-031 still 65 cancelled pushes since Dec 25 06.
 
 #### 2026-12-24 run 3 status updates (newest)
 
@@ -188,23 +201,11 @@ New findings therefore start at 011. Search both places before numbering.
   "Script worker exited before returning a result", 50952132018); other nights passed. Cause unknown.
 - **cicd-optimization-014, 015, 016, 003, 004, 008, ci-health-031** Still open, unchanged.
 
-#### 2026-12-15 status updates (compressed)
+#### 2026-12-12 and 15 updates (compressed)
 
-- **cicd-optimization-006** Verified: PR checkout 73s (401) to 11.5s (34) after #4167.
-- **ci-health-016** #4405 reuses terminal listings; **007** #4315 removed blocked triggers. Both verified.
+006 verified #4167 PR checkout 73 to 11.5s. 007 #4315, ci-health-016 #3933/#4405 verified.
+001 CodeQL instrumented-build benchmark superseded by #4051 no-build analysis.
 
-#### 2026-12-12 status updates (compressed)
-
-- **cicd-optimization-002** Verified (#3947): integration 1,134s (206) to 855s (249).
-  **005 / ci-health-014** Verified timeout recovery. **001** Superseded by #4051 no-build C# analysis.
-
-- **ci-health-016** — Batch retry verification in the CI metrics collector. ci-metrics.yml. First
-  raised by ci-health; implemented via PR #3933 (merged). Status: implemented on main, awaiting
-  measurement (compare daily GET counts normalized for volume). Last reviewed 2026-12-06.
-- **cicd-optimization-001** — Benchmark C# CodeQL instrumented build and analysis at a fixed SHA.
-  codeql.yml. Evidence: run 47224208614 (19m10 build + 14m53 analysis). Expected saving unknown.
-  First raised 2026-12-05; last reviewed 2026-12-06. Status: open, owner review required for any
-  security-validation change. Not a required merge-gate path today.
 - **cicd-optimization-002** — Third concurrent integration lane on its own database. First raised
   2026-12-06. Verified improvement (#3947, e340704d): integration median 1,134s (206 PRs) to 855s
   (249 PRs), no isolation regression. Shared with Production Certification.
@@ -229,35 +230,20 @@ New findings therefore start at 011. Search both places before numbering.
 
 ## Run log
 
-### 2026-12-24 run 3 · week 4 · time to failure and script-test balance (manual firing)
+### 2026-12-27 · week 4 · platform and evidence
 
-Draft [#4849](https://github.com/rodoHasArrived/Meridian-main/pull/4849): 026 (027 tried and dropped). Examined meridian-ci (all lanes, failures by step), codeql, pipeline-benchmark,
-maintained generation, docs automation. Compared the entries below; ci-health, slow-tests, flaky-fix,
-generated-repair read; dev-pace.md absent. Validation: verify-workflows lane exit 0
-(3,686 tests, script step 223s locally), browser lane 1/16 exit 0, a deliberate type error failed it in 106s with
-both findings annotated and no tests started; regen converged. Not run: full browser roster, .NET, docs lane,
-PostgreSQL. Hosted: all lanes and both gates passed on
-d42bd35e7d; 027 was then reverted. Lesson: take a baseline from many runs, and A/B a split before publishing.
-An independent automated review found two defects before publication (non-atomic contract writes under overlap;
-`ci-failures` misreading overlapped failures); both fixed. Rejected: dropping the non-strict tsc (not provably
-redundant), ubuntu-slim, more than two parts, changing the recovery script. PowerShell 7.6.1 from its GitHub
-release runs the recovery tests here. Next run: measure 023, 024, 026, 012 (Dec 28), 014.
+Reviewed 37 workflows, especially Golden Path, Windows, Meridian, repair, docs, release and certification.
+Compared Dec 24 runs and neighboring ledgers (dev-pace absent). All 32 prior referenced PRs merged.
+030/031 in draft [#4962](https://github.com/rodoHasArrived/Meridian-main/pull/4962) at 4ea1a90cea. 119 targeted tests passed, actionlint and hygiene clean. Docs regen exit 1 only for LFS-equivalent PNGs and Graphviz comments, excluded.
+No full local CI, Windows, PostgreSQL, release or dispatch. Hosted 52229785803 queued at PR creation, Golden Path skipped as draft.
+Defer binary reuse, benchmark scope and capacity. Next verify 030/031, 012 and nightly findings.
 
-### 2026-12-24 run 2 · week 4 · lane step costs and hosted capacity (manual firing)
+### 2026-12-24 runs 2–3 · week 4 (compressed)
 
-Draft [#4818](https://github.com/rodoHasArrived/Meridian-main/pull/4818): 023, 024, 008, 025. Examined meridian-ci and its four lanes, the
-integration action, demo-smoke, codeql, ci-concurrency-benchmark, plus job costs of all others.
-Compared Dec 5 to 24 entries; ci-health, slow-tests, flaky-fix, generated-repair read; dev-pace.md absent.
-Validation: byte comparison of both bundles, 144 related script tests (140 passed; 4 need pwsh),
-13 node tests, actionlint, hygiene, regen converged. Rejected: preparing assets beside the restore in
-ci.sh (removing tsc gets most of it without job control). Not run: full local lanes, PostgreSQL suites.
-Hosted run 51704487590: browser and integration passed. .NET failed on CompositeSinkOutageTests, a
-main defect fixed by #4785. Docs/workflows failed on this task's own test: TemporaryDirectory without
-ignore_cleanup_errors=True (fixed on main in 854e804044). Lesson: run the whole script suite before pushing.
-Main failures since Dec 22 (17 of 69 finished pushes) are mostly merge skew and flaky tests; for flaky-fix:
-CompositeSinkOutageTests.ParquetOutageAcrossCommitTruncationAndRestart (51672085551, two PRs),
-MarginStressRunStoreConcurrencyTests (three pushes), EventPipelineTracePropagationTests (51646536949).
-Next run: week 5 or week 1; measure 023 and 024 if merged, then 012.
+#4818 and #4849 merged. 008/023–026 implemented, 027 rejected. Bundles byte identical. Workflow lane
+3,686 tests, browser 1/16 and intentional type failure checked. Automated review caught contract write
+race and overlapped failure parsing. Run whole script suite with pwsh and TempDirectory cleanup tolerance.
+Earlier CompositeSinkOutageTests fixed #4785. See recommendations for remaining owner experiments.
 
 ### 2026-12-24 · week 4 · secret-scan completeness (compressed)
 
