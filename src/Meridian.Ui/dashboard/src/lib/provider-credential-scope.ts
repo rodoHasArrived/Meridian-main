@@ -96,23 +96,25 @@ export function supportsAccountLookup(providerId: string) {
   return canonicalCredentialProviderFamily(providerId) === "alpaca";
 }
 
-/** Only these three connections use the read-only portfolio comparison flow. */
-export function snapshotBroker(providerId: string) {
-  switch (canonicalCredentialProviderFamily(providerId)) {
-    case "snaptrade": return {
-      environment: "live", identity: "SnapTrade investment account UUID",
-      access: "Use an externally issued, read-only SnapTrade OAuth access token. Replace the token when it expires."
-    };
-    case "schwab": return {
-      environment: "live", identity: "Schwab account number",
-      access: "Use a Schwab Trader API access token. Confirm the account is denominated in USD before entering USD as the account currency. Replace expired tokens here."
-    };
-    case "ibkr-web": return {
-      environment: "gateway", identity: "Assigned IBKR account ID",
-      access: "Ask the host administrator to assign this connection to the local Client Portal Gateway. Sign in through the gateway, then verify the account here."
-    };
-    default: return null;
+/** The picker, account setup and portfolio labels use the same comparison providers. */
+export const SNAPSHOT_BROKERS = [
+  {
+    id: "snaptrade", name: "SnapTrade", environment: "live", identity: "SnapTrade investment account UUID",
+    access: "Use an externally issued, read-only SnapTrade OAuth access token. Replace the token when it expires."
+  },
+  {
+    id: "schwab", name: "Charles Schwab", environment: "live", identity: "Schwab account number",
+    access: "Use a Schwab Trader API access token. Confirm the account is denominated in USD before entering USD as the account currency. Replace expired tokens here."
+  },
+  {
+    id: "ibkr-web", name: "IBKR Client Portal", environment: "gateway", identity: "Assigned IBKR account ID",
+    access: "Ask the host administrator to assign this connection to the local Client Portal Gateway. Sign in through the gateway, then verify the account here."
   }
+] as const;
+
+export function snapshotBroker(providerId: string) {
+  const family = canonicalCredentialProviderFamily(providerId);
+  return SNAPSHOT_BROKERS.find(broker => broker.id === family) ?? null;
 }
 
 /** Providers Meridian reads brokerage accounts from. */

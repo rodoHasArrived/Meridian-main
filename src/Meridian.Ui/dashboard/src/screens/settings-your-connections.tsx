@@ -12,6 +12,7 @@ import { getProviderConnectionCapabilities, getProviderConnectionEntitlements } 
 import { refreshFirstSyncProgress } from "@/lib/first-run/activation";
 import { BrokerageRefresh } from "./brokerage-refresh";
 import { formatCount, formatTimestamp } from "@/lib/format";
+import { SNAPSHOT_BROKERS } from "@/lib/provider-credential-scope";
 import { settingsProviderSetupRoute } from "@/lib/workspace";
 import { PlaidInvestmentReviews } from "./plaid-investment-review";
 import { PendingBankLinks } from "./pending-bank-links";
@@ -46,11 +47,10 @@ const connectChoices = [
     { label: "Interactive Brokers", to: settingsProviderSetupRoute("ibkr") },
     { label: "Robinhood", to: settingsProviderSetupRoute("robinhood") }
   ] },
-  { kind: "Broker comparison · read only", links: [
-    { label: "SnapTrade", to: settingsProviderSetupRoute("snaptrade") },
-    { label: "Charles Schwab", to: settingsProviderSetupRoute("schwab") },
-    { label: "IBKR Client Portal", to: settingsProviderSetupRoute("ibkr-web") }
-  ] },
+  {
+    kind: "Broker comparison · read only",
+    links: SNAPSHOT_BROKERS.map(broker => ({ label: broker.name, to: settingsProviderSetupRoute(broker.id) }))
+  },
   { kind: "Bank", links: [{ label: "Link a bank", to: BANK_SETUP_ROUTE }] },
   { kind: "Market data", links: [{ label: "Add market data", to: settingsProviderSetupRoute("data") }] },
   { kind: "Accounting system", links: [

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import {
   buildLinkedRunEvidenceLabel,
   buildPortfolioRunComparisonSummary,
@@ -1351,10 +1352,10 @@ describe("buildPortfolioScreenViewModel", () => {
       ] }
     });
     expect(vm.brokerageAccountRows[0].label).toContain("Comparison only");
-    expect(vm.brokeragePositionRows[0].accountLabel).toContain("Comparison · snaptrade");
+    expect(vm.brokeragePositionRows[0].accountLabel).toContain("Comparison · SnapTrade");
     expect(vm.brokeragePositionsTableLabel).toContain("read-only comparisons");
     expect(vm.selectedBrokerageAccount.statusDetail).toMatch(/Comparison as of .*Excluded from household totals/);
-    expect(vm.selectedBrokerageAccount.fields.find(field => field.label === "Cash activity")?.value).toBe("Unavailable");
+    expect(vm.selectedBrokerageAccount.fields.find(field => field.label === "Cash activity")?.value).toBe(VALUE_STATE_LABELS.unavailable);
   });
 
   it("derives provider-aware account selector and filtered brokerage positions", () => {

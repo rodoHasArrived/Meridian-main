@@ -1,3 +1,4 @@
+import { snapshotBroker } from "@/lib/provider-credential-scope";
 import { humanizeIdentifiersInText } from "@/lib/display-labels";
 import { useState } from "react";
 import { compareExactDecimals, strategyPerformance } from "@/lib/strategy-performance";
@@ -1579,7 +1580,7 @@ function buildSelectedBrokerageAccountDetail(
       { label: "Cash", value: amounts.cash, tone: "default" },
       { label: "Buying power", value: amounts.buyingPower, tone: "default" },
       { label: "Positions", value: formatCountLabel(account.positionCount, "position"), tone: "muted" },
-      { label: "Cash activity", value: account.comparisonAsOf ? "Unavailable" : formatCountLabel(account.cashTransactionCount, "cash transaction"), tone: "muted" },
+      { label: "Cash activity", value: account.comparisonAsOf ? VALUE_STATE_LABELS.unavailable : formatCountLabel(account.cashTransactionCount, "cash transaction"), tone: "muted" },
       { label: "Synced", value: formatDateTime(account.syncedAt), tone: "muted" }
     ]
   };
@@ -1647,7 +1648,7 @@ function toBrokeragePositionRow(
   const amounts = formatBrokeragePositionAmounts(position);
   const id = brokeragePositionId(position);
   const accountKind = accountKindLabel(position.accountKind);
-  const accountLabel = position.comparisonAsOf ? `Comparison · ${position.providerId} · ${formatDateTime(position.comparisonAsOf)} · ${account?.displayName ?? accountKind}` : account?.displayName ?? accountKind;
+  const accountLabel = position.comparisonAsOf ? `Comparison · ${humanizeProviderId(position.providerId)} · ${formatDateTime(position.comparisonAsOf)} · ${account?.displayName ?? accountKind}` : account?.displayName ?? accountKind;
   return {
     id,
     amountPassports: position.amountPassports,
@@ -1681,7 +1682,7 @@ function buildSelectedBrokeragePositionDetail(
   const mark = presentMarkFreshness(position.markFreshness);
   const account = accounts.find((candidate) => candidate.fundAccountId === position.fundAccountId);
   const accountKind = accountKindLabel(position.accountKind);
-  const accountLabel = position.comparisonAsOf ? `Comparison · ${position.providerId} · ${formatDateTime(position.comparisonAsOf)} · ${account?.displayName ?? accountKind}` : account?.displayName ?? accountKind;
+  const accountLabel = position.comparisonAsOf ? `Comparison · ${humanizeProviderId(position.providerId)} · ${formatDateTime(position.comparisonAsOf)} · ${account?.displayName ?? accountKind}` : account?.displayName ?? accountKind;
   const amounts = formatBrokeragePositionAmounts(position);
   const pnlStatusTone = pnlTone(amounts.unrealizedPnl);
   const coverageTone: PortfolioBrokeragePositionDetail["statusTone"] = position.security ? "success" : "warning";
@@ -1840,7 +1841,7 @@ function brokerageProviderLabel(
 function humanizeProviderId(providerId: string): string {
   if (providerId.toLowerCase() === "alpaca") return "Alpaca";
   if (providerId.toLowerCase() === "robinhood") return "Robinhood";
-  return providerId;
+  return snapshotBroker(providerId)?.name ?? providerId;
 }
 
 function accountKindLabel(kind: BrokerageHouseholdAccount["accountKind"]): string {
