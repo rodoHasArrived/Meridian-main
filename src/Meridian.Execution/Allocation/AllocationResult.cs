@@ -8,7 +8,7 @@ namespace Meridian.Execution.Allocation;
 ///     Identifier of the destination (e.g., sleeve ID, entity ID).
 /// </param>
 /// <param name="AllocatedQuantity">Number of shares/contracts allocated to this slice.</param>
-/// <param name="AllocatedWeight">Normalized weight used for this slice (0–1).</param>
+/// <param name="AllocatedWeight">Display ratio (0–1), rounded independently of the quantity decision.</param>
 /// <param name="ProRataValue">
 ///     Dollar value of the allocation (allocated quantity × fill price).
 /// </param>
@@ -16,7 +16,14 @@ public sealed record AllocationSlice(
     string DestinationId,
     long AllocatedQuantity,
     decimal AllocatedWeight,
-    decimal ProRataValue);
+    decimal ProRataValue)
+{
+    /// <summary>True if the destination received one unit above its floor quota.</summary>
+    public bool ReceivedResidualUnit { get; init; }
+
+    /// <summary>One-based rank in the explicit tie order, or null for ordinal fallback.</summary>
+    public int? RemainderPriority { get; init; }
+}
 
 /// <summary>
 /// The full result of distributing a block trade across destinations using an
@@ -45,10 +52,10 @@ public sealed record AllocationResult(
 
     /// <summary>
     /// Validates that all slice quantities sum to the block total.
-    /// Rounding residuals of up to ±1 share are acceptable.
     /// </summary>
     public bool IsBalanced =>
-        Math.Abs(Slices.Sum(s => s.AllocatedQuantity) - TotalQuantity) <= 1;
+        TotalQuantity > 0 && Slices.All(s => s.AllocatedQuantity >= 0)
+        && Slices.Sum(s => (decimal)s.AllocatedQuantity) == TotalQuantity;
 
     /// <summary>Total gross value of the block trade.</summary>
     public decimal TotalGrossValue => TotalQuantity * FillPrice;
