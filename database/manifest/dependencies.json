@@ -8176,6 +8176,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteSelection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.QuoteSizeUnit"
     },
     {
@@ -50044,6 +50050,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderReadinessRowDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderStreamStatusResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderReadinessRowDto",
       "target": "contract:Meridian.Contracts.Configuration.ProviderConnectionCapabilityDto"
     },
     {
@@ -55931,6 +55943,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin",
       "target": "contract:Meridian.Contracts.Domain.Models.QuoteSizeUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.QuoteSelection",
+      "target": "contract:Meridian.Contracts.Domain.Models.BboQuotePayload"
     },
     {
       "kind": "contract-reference",
@@ -104696,6 +104714,12 @@
       "id": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Domain.Models.QuoteSelection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.QuoteSelection"
     },
     {
       "classification": "enum",

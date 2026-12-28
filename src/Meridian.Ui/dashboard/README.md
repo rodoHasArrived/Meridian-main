@@ -226,6 +226,16 @@ The browser provides read-only investigation views alongside existing records an
   has arrived for five seconds: heartbeats alone do not vouch for a price. Pop-out
   panes receive quotes alone and keep polling. `live-quotes-screen.market.ts` builds each market panel
   separately, and `reuseUnchanged` keeps unchanged data identical so memoized panels are not redrawn.
+  The quote matrix and watchlist identify delayed feeds even when the response just arrived.
+  Quote age measures time since the source timestamp. The dashboard can respond with an older
+  quote while the underlying subscription is still unconfirmed.
+  Live Quotes preserves pair separators and displays fractional base-asset sizes or contract
+  counts when supplied. A fractional quote can have a whole-unit projection of zero.
+  Session statistics use the observed trades for the displayed trading date. The last sale can
+  predate that session. Historical charts apply known corrections and cancellations to stored
+  trades. Provider bars can use different populations for prices and volume. For example,
+  [Alpaca counts odd lots toward volume](https://docs.alpaca.markets/us/docs/market-data-faq)
+  while excluding them from stock minute prices and VWAP.
 - Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
   drilldown. This display aggregation is not an amortization or cash-repayment forecast. Bond
   analytics visualizes supplied exercise yields, notice dates and per-100 projected payments;

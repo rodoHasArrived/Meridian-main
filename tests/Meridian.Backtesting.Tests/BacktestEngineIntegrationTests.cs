@@ -1424,6 +1424,37 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task ReceiptOrder_ClockTieRedeliveryCannotRestoreAnEarlierMidpoint()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var first = BboQuotePayload.FromUpdate(at, "PREF", 24, 100, 26, 100, 1) with
+        {
+            Origin = new("sip", QuoteSizeUnit.RoundLots, null, null, null, null, null, null)
+        };
+        var changed = first with { BidPrice = 25m, MidPrice = 25.5m, Spread = 1m, SequenceNumber = 2 };
+        var quotes = new[] { first, changed, first with { SequenceNumber = 3 } };
+        var directory = Directory.CreateDirectory(Path.Combine(_dataRoot, "PREF"));
+        var events = quotes.Select((item, i) => MarketEvent.BboQuote(at, "PREF", item, "ALPACA") with
+        { ReceivedAtUtc = at.AddSeconds(i + 1) });
+        File.WriteAllLines(Path.Combine(directory.FullName, "PREF_trade_2026-12-07.jsonl"),
+            events.Select(e => JsonSerializer.Serialize(e, MarketDataJsonContext.HighPerformanceOptions)));
+        var checkTime = at.AddSeconds(4);
+        var probe = MarketEvent.BboQuote(checkTime, "CLOCK",
+            BboQuotePayload.FromUpdate(checkTime, "CLOCK", 1, 1, 2, 1, 1), "test") with
+        { ReceivedAtUtc = checkTime };
+        var clock = Directory.CreateDirectory(Path.Combine(_dataRoot, "CLOCK"));
+        File.WriteAllText(Path.Combine(clock.FullName, "CLOCK_trade_2026-12-07.jsonl"),
+            JsonSerializer.Serialize(probe, MarketDataJsonContext.HighPerformanceOptions) + Environment.NewLine);
+
+        var strategy = new ReceiptStrategy();
+        var result = await _engine.RunAsync(new BacktestRequest(From: day, To: day, DataRoot: _dataRoot,
+            Symbols: ["PREF", "CLOCK"]), strategy);
+        strategy.Observed.Should().Equal(25.5m);
+        result.TotalEventsProcessed.Should().Be(3);
+    }
+
+    [Fact]
     public async Task SealedBacktest_DoesNotAdmitARotationCreatedByStrategyInitialization()
     {
         var day = new DateOnly(2026, 12, 7);

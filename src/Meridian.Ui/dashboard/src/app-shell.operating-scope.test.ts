@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { normalizeLinkedContextSymbol } from "@/app-shell.linked-context";
 import { accountA, accountB, integrityTrading, integrityPortfolio } from "@/test/financial-integrity-fixtures";
 import type { StrategyWorkspaceResponse } from "@/types";
 import {
@@ -21,6 +22,17 @@ import {
 } from "@/app-shell.operating-scope";
 
 describe("operatingScopeDimensionsForRoute", () => {
+  it("carries complete pair and option symbols between the shell and market data", () => {
+    for (const symbol of ["SYN/USD", "ABCDEF261218C00025000"]) {
+      const encoded = encodeURIComponent(symbol);
+      const scope = buildOperatingScopeFromSearch(`?symbol=${encoded}`);
+      expect(scope.subjectSymbol).toBe(symbol);
+      expect(normalizeLinkedContextSymbol(symbol.toLowerCase())).toBe(symbol);
+      expect(appendOperatingScopeToRoute("/data/quotes", scope)).toBe(`/data/quotes?symbol=${encoded}`);
+    }
+    expect(normalizeLinkedContextSymbol("../SYN")).toBeNull();
+  });
+
   it("distinguishes quote detail, local data controls, ledger book/period and report parameters", () => {
     const search = "?symbol=MSFT&provider=atlas&asOf=2026-04-28&runId=run-a&fundAccountId=" + accountA;
     const scope = readOperatingScopeFromSearch(search);

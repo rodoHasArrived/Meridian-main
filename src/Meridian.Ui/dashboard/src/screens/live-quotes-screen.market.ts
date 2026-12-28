@@ -1,12 +1,13 @@
 // Market panels for the live quotes screen: the quote, order-book, and trade sections, each built
 // from its own input so a change to one does not rebuild the others.
 import { formatDecimal, formatFixed, formatNumber, formatTimestamp } from "@/lib/format";
-import { isNewerPublication, isOlderSnapshot } from "@/lib/quote-publication";
+import { sumAmounts } from "@/lib/exact-decimal";
+import { isNewerPublication, isOlderSnapshot, sameQuoteFeed } from "@/lib/quote-publication";
 import {
   buildBboPanels, buildQuoteMetrics, formatMarketPrice, formatMarketSize,
   LIVE_QUOTES_EMPTY_VALUE, quoteVenue
 } from "./live-quotes-screen.bbo";
-import { liveQuoteTradeId, liveTradeChartEvidence } from "./live-quotes-screen.trade-evidence";
+import { liveQuoteTradeId, liveTradeChartEvidence, tradeQuantityUnit, tradeVenueLabel } from "./live-quotes-screen.trade-evidence";
 import type {
   IntradayMetrics,
   LiveQuotesDepthLevelDetailViewModel,
@@ -33,7 +34,7 @@ import type {
 
 export type LiveQuotesQuoteSection = Pick<
   LiveQuotesMarketDataViewModel,
-  "quoteRow" | "bboPanels" | "quoteMetrics" | "sessionStats" | "quoteState"
+  "quoteRow" | "preferPolledQuote" | "bboPanels" | "quoteMetrics" | "sessionStats" | "quoteState"
 >;
 
 export type LiveQuotesDepthSection = Pick<
@@ -53,31 +54,63 @@ const NO_TRADES: TradeDataResponse[] = [];
 
 const panelSymbol = (activeSymbol: string | null) => activeSymbol ?? "selected symbol";
 
+export function tradeCaptureTime(symbol: string | null, trades: LiveQuotesLoadState<TradesResponse>): string | undefined {
+  const tape = trades.data;
+  return !trades.error && tape && tape.symbol === symbol && Number.isFinite(Date.parse(tape.timestamp))
+    ? tape.timestamp
+    : undefined;
+}
+
 export function buildLiveQuotesQuoteSection({
   activeSymbol,
   quote,
   snapshotQuote,
   snapshotAt,
+  emptyTapeAt,
+  currentFrame,
   refreshing
 }: {
   activeSymbol: string | null;
   quote: LiveQuotesLoadState<QuotesResponse>;
   snapshotQuote?: QuotesSnapshotItem;
   snapshotAt?: string;
+  emptyTapeAt?: string;
+  currentFrame?: boolean;
   refreshing: boolean;
 }): LiveQuotesQuoteSection {
   const symbol = panelSymbol(activeSymbol);
-  const polled = quote.data?.quote ?? null;
+  const poll = quote.data?.symbol === activeSymbol ? quote.data : null;
+  const polled = poll?.quote?.symbol === activeSymbol ? poll.quote : null;
   const pushed = snapshotQuote?.symbol === activeSymbol ? snapshotQuote : null;
-  const book = polled && pushed && isNewerPublication(pushed, polled) ? pushed : polled;
+  const pushLater = Boolean(snapshotAt && isOlderSnapshot(poll?.timestamp, snapshotAt));
+  const pollLater = Boolean(poll && snapshotAt && isOlderSnapshot(snapshotAt, poll.timestamp));
+  let book = polled;
+  if (pushed && !polled) {
+    // A current stream frame can beat the first request. A background matrix
+    // poll cannot certify the selected panel while its own request is pending.
+    if (poll ? pushLater : currentFrame) book = pushed;
+  } else if (pushed && polled) {
+    // Unsequenced changes in price or venue can share the same exchange clock.
+    // Break that tie by capture time only if no withdrawn side would reopen.
+    const tie = pushLater && sameQuoteFeed(pushed, polled)
+      && (pushed.bidPrice > 0) === (polled.bidPrice > 0)
+      && (pushed.askPrice > 0) === (polled.askPrice > 0)
+      && !isNewerPublication(polled, pushed);
+    if (isNewerPublication(pushed, polled) || tie) book = pushed;
+  }
   // The session changes on a trade correction even if the book is unchanged.
   // A null session from the later capture explicitly retires the earlier totals.
-  const quoteRow = book && pushed && polled && snapshotAt
-    ? { ...book, session: isOlderSnapshot(snapshotAt, quote.data?.timestamp) ? polled.session : pushed.session }
+  const withSession = book && pushed && polled && snapshotAt && sameQuoteFeed(pushed, polled)
+    ? { ...book, session: pollLater ? polled.session : pushed.session }
     : book;
+  const quoteRow = withSession && emptyTapeAt && isOlderSnapshot(poll?.timestamp, emptyTapeAt)
+      && isOlderSnapshot(snapshotAt, emptyTapeAt)
+    ? { ...withSession, session: null }
+    : withSession;
 
   return {
     quoteRow,
+    preferPolledQuote: pollLater && book === polled,
     bboPanels: buildBboPanels(symbol, quoteRow),
     quoteMetrics: buildQuoteMetrics(quoteRow),
     sessionStats: buildLiveQuotesSessionStatsViewModel(symbol, quoteRow?.session ?? null),
@@ -211,10 +244,12 @@ export function composeLiveQuotesMarketViewModel(
   activeSymbol: string | null,
   quote: LiveQuotesQuoteSection,
   depth: LiveQuotesDepthSection,
-  trades: LiveQuotesTradesSection
+  trades: LiveQuotesTradesSection,
+  tradeHistoryAt?: string
 ): LiveQuotesMarketDataViewModel {
   return {
     activeSymbol,
+    tradeHistoryAt,
     ...quote,
     ...depth,
     ...trades,
@@ -228,6 +263,7 @@ export function buildLiveQuotesMarketViewModel({
   quote,
   snapshotQuote,
   snapshotAt,
+  currentFrame,
   trades,
   orderbook,
   refreshing,
@@ -241,6 +277,7 @@ export function buildLiveQuotesMarketViewModel({
   quote: LiveQuotesLoadState<QuotesResponse>;
   snapshotQuote?: QuotesSnapshotItem;
   snapshotAt?: string;
+  currentFrame?: boolean;
   trades: LiveQuotesLoadState<TradesResponse>;
   orderbook: LiveQuotesLoadState<OrderBookResponse>;
   refreshing: boolean;
@@ -250,15 +287,20 @@ export function buildLiveQuotesMarketViewModel({
   selectDepthLevel?: (id: string) => void;
   tradeTableLimit: number;
 }): LiveQuotesMarketDataViewModel {
+  const tradeHistoryAt = tradeCaptureTime(activeSymbol, trades);
   return composeLiveQuotesMarketViewModel(
     activeSymbol,
-    buildLiveQuotesQuoteSection({ activeSymbol, quote, snapshotQuote, snapshotAt, refreshing }),
+    buildLiveQuotesQuoteSection({
+      activeSymbol, quote, snapshotQuote, snapshotAt, currentFrame, refreshing,
+      emptyTapeAt: trades.data?.trades.length === 0 ? tradeHistoryAt : undefined
+    }),
     buildLiveQuotesDepthSection({
       activeSymbol, book: orderbook.data, error: orderbook.error, refreshing, selectedDepthLevelId, selectDepthLevel
     }),
     buildLiveQuotesTradesSection({
       activeSymbol, tradeHistory: trades.data?.trades ?? null, error: trades.error, refreshing, selectedTradeId, selectTrade, tradeTableLimit
-    })
+    }),
+    tradeHistoryAt
   );
 }
 
@@ -284,7 +326,7 @@ export function computeIntradayMetrics(trades: readonly TradeDataResponse[]): In
   const series: IntradayMetrics["series"] = [];
   let high = -Infinity;
   let low = Infinity;
-  let volume = 0;
+  const sizes: number[] = [];
   let pxVolume = 0;
   for (const trade of chronological) {
     const price = Number(trade.price);
@@ -297,7 +339,7 @@ export function computeIntradayMetrics(trades: readonly TradeDataResponse[]): In
     if (price > high) high = price;
     if (price < low) low = price;
     if (Number.isFinite(size) && size > 0) {
-      volume += size;
+      sizes.push(size);
       pxVolume += size * price;
     }
   }
@@ -306,6 +348,7 @@ export function computeIntradayMetrics(trades: readonly TradeDataResponse[]): In
   const last = series[series.length - 1]?.price ?? null;
   const change = open !== null && last !== null ? last - open : null;
   const changePct = change !== null && open !== null && open !== 0 ? (change / open) * 100 : null;
+  const volume = sumAmounts(sizes);
   const vwap = volume > 0 ? pxVolume / volume : null;
 
   return {
@@ -345,24 +388,24 @@ export function buildLiveQuotesSessionStatsViewModel(
     : session.change < 0
       ? "negative"
       : "default";
-  const changeLabel = `${formatChange(session.change)} (${formatChangePct(session.changePercent)})`;
+  const changeLabel = `${formatChange(session.change, symbol)} (${formatChangePct(session.changePercent)})`;
   const volumeLabel = formatVolume(session.volume);
 
   return {
     id: "live-quotes-session-stats",
     ariaLabel: `${symbol} session statistics`,
     descriptionId: "live-quotes-session-stats-description",
-    description: `Session ${session.sessionDate} quote evidence from ${formatMarketTime(session.firstTradeAt)} to ${formatMarketTime(session.lastTradeAt)}.`,
-    periodLabel: "Today",
+    description: `Session ${session.sessionDate} trades from ${formatMarketTime(session.firstTradeAt)} to ${formatMarketTime(session.lastTradeAt)}. Provider bars may use different trades for prices and VWAP.`,
+    periodLabel: "Observed trades",
     dateLabel: `Session ${session.sessionDate}`,
     changeLabel,
-    changeAriaLabel: `Day change ${changeLabel}`,
+    changeAriaLabel: `Session change ${changeLabel}`,
     changeTone,
     stats: [
-      { id: "open", label: "Open", value: formatMarketPrice(session.open) },
-      { id: "high", label: "High", value: formatMarketPrice(session.high) },
-      { id: "low", label: "Low", value: formatMarketPrice(session.low) },
-      { id: "vwap", label: "VWAP", value: formatMarketPrice(session.vwap) },
+      { id: "open", label: "Open", value: formatMarketPrice(session.open, symbol) },
+      { id: "high", label: "High", value: formatMarketPrice(session.high, symbol) },
+      { id: "low", label: "Low", value: formatMarketPrice(session.low, symbol) },
+      { id: "vwap", label: "VWAP", value: formatMarketPrice(session.vwap, symbol) },
       { id: "volume", label: "Volume", value: volumeLabel }
     ]
   };
@@ -375,7 +418,7 @@ function buildDepthLevel(
   seedSide: "Buy" | "Sell",
   detailPanelId: string
 ): LiveQuotesDepthLevelViewModel {
-  const priceLabel = formatMarketPrice(level.price);
+  const priceLabel = formatMarketPrice(level.price, symbol);
   const side = level.side.toLowerCase() === "ask" ? "ask" : "bid";
   const sideLabel = side === "ask" ? "Ask" : "Bid";
   return {
@@ -407,7 +450,7 @@ function buildDepthLevelDetail(
   const imbalanceLabel = orderbook?.imbalance === null || orderbook?.imbalance === undefined
     ? LIVE_QUOTES_EMPTY_VALUE
     : formatChange(orderbook.imbalance);
-  const midLabel = formatMarketPrice(orderbook?.midPrice);
+  const midLabel = formatMarketPrice(orderbook?.midPrice, orderbook?.symbol);
 
   return {
     id: level.id,
@@ -435,10 +478,10 @@ function buildDepthLevelDetail(
 function buildTradeRow(trade: TradeDataResponse, detailPanelId: string): LiveQuotesTradeRowViewModel {
   const aggressor = trade.aggressor?.toLowerCase();
   const id = liveQuoteTradeId(trade);
-  const priceLabel = formatMarketPrice(trade.price);
+  const priceLabel = formatMarketPrice(trade.price, trade.symbol);
   const sizeLabel = formatMarketSize(trade.exactSize ?? trade.size);
   const aggressorLabel = trade.aggressor || "Unreported";
-  const venueLabel = trade.venue ?? "Unreported";
+  const venueLabel = tradeVenueLabel(trade);
   return {
     id,
     timeLabel: formatMarketTime(trade.timestamp),
@@ -449,7 +492,7 @@ function buildTradeRow(trade: TradeDataResponse, detailPanelId: string): LiveQuo
     venueLabel,
     detailPanelId,
     expanded: false,
-    ariaLabel: `${trade.symbol} trade ${trade.sequenceNumber}: ${sizeLabel} shares at ${priceLabel}, ${aggressorLabel} aggressor, venue ${venueLabel}`,
+    ariaLabel: `${trade.symbol} trade ${trade.sequenceNumber}: ${sizeLabel} ${tradeQuantityUnit(trade)} at ${priceLabel}, ${aggressorLabel} aggressor, venue ${venueLabel}`,
     selectAriaLabel: `Inspect ${trade.symbol} trade ${trade.sequenceNumber} at ${priceLabel}`
   };
 }
@@ -457,9 +500,9 @@ function buildTradeRow(trade: TradeDataResponse, detailPanelId: string): LiveQuo
 function buildTradeDetail(trade: TradeDataResponse): LiveQuotesTradeDetailViewModel {
   const aggressor = trade.aggressor?.toLowerCase();
   const aggressorLabel = trade.aggressor || "Unreported";
-  const venueLabel = trade.venue ?? "Unreported";
+  const venueLabel = tradeVenueLabel(trade);
   const streamLabel = trade.streamId ?? "Unreported";
-  const priceLabel = formatMarketPrice(trade.price);
+  const priceLabel = formatMarketPrice(trade.price, trade.symbol);
   const sizeLabel = formatMarketSize(trade.exactSize ?? trade.size);
   const statusBadgeVariant: LiveQuotesTradeDetailViewModel["statusBadgeVariant"] =
     aggressor === "buy"
@@ -473,7 +516,7 @@ function buildTradeDetail(trade: TradeDataResponse): LiveQuotesTradeDetailViewMo
     eyebrow: "Selected trade",
     title: `${trade.symbol} print ${trade.sequenceNumber}`,
     subtitle: `${formatMarketTime(trade.timestamp)} · ${venueLabel}`,
-    description: `${sizeLabel} shares printed at ${priceLabel}. Aggressor: ${aggressorLabel}.`,
+    description: `${sizeLabel} ${tradeQuantityUnit(trade)} printed at ${priceLabel}. Aggressor: ${aggressorLabel}.`,
     statusLabel: aggressorLabel,
     statusBadgeVariant,
     ariaLabel: `${trade.symbol} trade ${trade.sequenceNumber} detail`,
@@ -510,24 +553,31 @@ function buildPriceChartViewModel(
         ? `Waiting for prints from ${symbol}…`
         : `No recent prints available for ${symbol}.`
       : null;
-  const ariaLabel = `Recent ${symbol} trade prices, ranging from ${formatMarketPrice(metrics.low)} to ${formatMarketPrice(metrics.high)}.`;
+  const ariaLabel = `Recent ${symbol} trade prices, ranging from ${formatMarketPrice(metrics.low, symbol)} to ${formatMarketPrice(metrics.high, symbol)}.`;
   const strokeToken = chartStrokeTokenForTone(changeTone);
+  // The selected book can switch feeds before its first corresponding trade.
+  // Identify the tape by its own prints, never by the current quote.
+  const feeds = new Set(metrics.series.map(({ trade }) => trade.origin?.feed));
+  const feed = feeds.size > 1 ? "Multiple feeds" : metrics.series[0]?.trade.origin?.feed;
+  const tape = feed === "delayed_sip" ? "Delayed SIP"
+    : feed?.endsWith(":delayed") ? `Delayed ${feed.split(":")[0]}`
+      : feed;
 
   return {
     title: `${symbol} prints ${formatWindowSpan(metrics.windowStart, metrics.windowEnd)}`,
-    description: `Last ${metrics.count} trades streamed from the live pipeline. Chart shows trade-by-trade price; not a fixed-interval candle.`,
-    lastPriceLabel: formatMarketPrice(metrics.last),
-    changeLabel: `${formatChange(metrics.change)} (${formatChangePct(metrics.changePct)})`,
+    description: `${tape ? `${tape} · ` : ""}Last ${metrics.count} prints. Prices and VWAP use the observed trades. Provider bars may apply different filters.`,
+    lastPriceLabel: formatMarketPrice(metrics.last, symbol),
+    changeLabel: `${formatChange(metrics.change, symbol)} (${formatChangePct(metrics.changePct)})`,
     changeTone,
     strokeTone: changeTone,
     strokeToken,
     statusMessage,
     statusRole: error && metrics.count === 0 ? "alert" : "status",
     stats: [
-      { id: "open", label: "Open", value: formatMarketPrice(metrics.open) },
-      { id: "high", label: "High", value: formatMarketPrice(metrics.high) },
-      { id: "low", label: "Low", value: formatMarketPrice(metrics.low) },
-      { id: "vwap", label: "VWAP", value: formatMarketPrice(metrics.vwap) },
+      { id: "open", label: "Open", value: formatMarketPrice(metrics.open, symbol) },
+      { id: "high", label: "High", value: formatMarketPrice(metrics.high, symbol) },
+      { id: "low", label: "Low", value: formatMarketPrice(metrics.low, symbol) },
+      { id: "vwap", label: "VWAP", value: formatMarketPrice(metrics.vwap, symbol) },
       { id: "volume", label: "Volume", value: formatVolume(metrics.volume) }
     ],
     ariaLabel,
@@ -555,7 +605,10 @@ export function buildPriceSparklineViewModel(
   const minTs = series[0]!.ts;
   const maxTs = series[series.length - 1]!.ts;
   const tsSpan = Math.max(1, maxTs - minTs);
-  const priceSpan = Math.max(high - low, Math.max(high * 0.0005, 0.01));
+  const symbol = series[0]!.trade.symbol;
+  const priceSpan = symbol.includes("/")
+    ? Math.max(high - low, high * 0.000001, Number.MIN_VALUE)
+    : Math.max(high - low, high * 0.0005, 0.01);
   const xFor = (ts: number) => padX + ((ts - minTs) / tsSpan) * (width - padX * 2);
   const yFor = (price: number) => padY + (1 - (price - low) / priceSpan) * (height - padY * 2);
   const pointFor = (point: { ts: number; price: number }): LiveQuotesSparklinePointViewModel => ({
@@ -588,8 +641,8 @@ export function buildPriceSparklineViewModel(
     labelX: formatFixed(width - padX, 2),
     highLabelY: formatFixed(Math.max(yFor(high) - 4, 12), 2),
     lowLabelY: formatFixed(Math.min(yFor(low) + 12, height - 4), 2),
-    highLabel: formatMarketPrice(high),
-    lowLabel: formatMarketPrice(low),
+    highLabel: formatMarketPrice(high, symbol),
+    lowLabel: formatMarketPrice(low, symbol),
     strokeToken,
     ariaLabel,
     observations: [
@@ -684,10 +737,10 @@ export function buildPanelState({
   };
 }
 
-export function formatChange(value: number | null): string {
+export function formatChange(value: number | null, symbol?: string): string {
   if (value === null || !Number.isFinite(value)) return LIVE_QUOTES_EMPTY_VALUE;
   const sign = value > 0 ? "+" : value < 0 ? "" : "";
-  return `${sign}${formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+  return `${sign}${formatMarketPrice(value, symbol)}`;
 }
 
 export function formatChangePct(value: number | null): string {

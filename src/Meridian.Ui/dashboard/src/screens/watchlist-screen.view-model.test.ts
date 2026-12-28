@@ -75,6 +75,32 @@ const quote: QuotesSnapshotItem = {
 };
 
 describe("watchlist-screen view model", () => {
+  it("preserves small base-asset sizes, missing quantity and source delay in accessible labels", () => {
+    const record = { ...symbols[0], symbol: "SYN/USD" };
+    const origin = { feed: "us", sizeUnit: 3 as const, bidExchange: null, askExchange: null,
+      participantTime: null, condition: null, indicators: null, tape: null };
+    const snapshot = { ...quote, symbol: record.symbol, bidSize: 0, askSize: 0, origin: { ...origin, exactBidSize: 0.000000009 } };
+    const [row] = buildWatchlistRows([record], {}, { [record.symbol]: snapshot });
+    expect(row.bidLabel).toBe("188.05 x 0.000000009");
+    expect(row.askLabel).toBe(WATCHLIST_EMPTY_VALUE);
+    expect(row.ariaLabel).toContain(row.bidLabel);
+    const delayed = { ...quote, origin: { ...origin, sizeUnit: 1 as const, feed: "delayed_sip" } };
+    const [sip] = buildWatchlistRows(symbols, {}, { AAPL: delayed }, {}, Date.parse(quote.timestamp));
+    expect(sip.quoteStale).toBe(true);
+    expect(sip.quoteAgeLabel).toContain("Delayed");
+    const forex = { ...snapshot, origin: { ...origin, feed: "forex:live", sizeUnit: 0 as const, sizesUnavailable: true } };
+    const [prices] = buildWatchlistRows([record], {}, { [record.symbol]: forex });
+    expect(prices.bidLabel).toBe("188.05");
+    expect(prices.askLabel).toBe("188.07");
+    const fx = { ...forex, bidPrice: 1.08421, askPrice: 1.08423, midPrice: 1.08422, spread: 0.00002 };
+    const [pips] = buildWatchlistRows([record], {}, { [record.symbol]: fx });
+    expect(pips.bidLabel).toBe("1.08421");
+    expect(pips.askLabel).toBe("1.08423");
+    expect(pips.spreadLabel).toBe("0.00002 (0.2 bps)");
+    expect(pips.ariaLabel).toContain("1.08421");
+    expect(pips.ariaLabel).toContain("1.08423");
+  });
+
   it("sorts rows and derives table-facing symbol state", () => {
     const rows = buildWatchlistRows(symbols, { AAPL: true });
 
