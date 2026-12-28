@@ -38,7 +38,8 @@ public sealed partial class BrokeragePortfolioSyncService
         var digest = Sha256Digest.ComputeUtf8(json);
         var path = BuildPassportSnapshotPath(Guid.Parse(accountId), raw.CapturedAt.UtcTicks, digest);
         await AtomicFileWriter.WriteAsync(path, json, ct).ConfigureAwait(false);
-        return (path, new(scope, raw.CapturedAt, raw.Portfolio.RetrievedAt, digest, raw.Portfolio.IsComplete));
+        return (path, new BrokerageAmountPassportSnapshotDto(scope, raw.CapturedAt, raw.Portfolio.RetrievedAt, digest, raw.Portfolio.IsComplete)
+        { ComparisonOnly = raw.Portfolio.ComparisonOnly });
     }
 
     private string BuildPassportSnapshotPath(Guid accountId, long ticks, string digest)
@@ -80,10 +81,10 @@ public sealed partial class BrokeragePortfolioSyncService
     }
 
     private static AmountPassportReferenceDto PositionReference(BrokerageAmountPassportSnapshotDto snapshot, int row,
-        string field, string providerId, string? currency, string? valuationBasis, decimal value, string freshness)
+        string field, string providerId, string? currency, string? valuationBasis, decimal? value, string freshness)
     {
         var valuation = field is "mark" or "market-value" or "unrealized-pnl";
-        var missing = (value == 0m && !snapshot.IsComplete)
+        var missing = value is null || (value == 0m && !snapshot.IsComplete && !snapshot.ComparisonOnly)
             || AmbiguousPositionZero(providerId, value)
             || (field == "unrealized-pnl" && AmbiguousUnrealizedZero(providerId, value));
         var origin = missing ? "unavailable" : !valuation ? "sourced" : valuationBasis switch
@@ -98,7 +99,7 @@ public sealed partial class BrokeragePortfolioSyncService
             Timestamp(snapshot.AsOf), snapshot.ContentHash);
         return new(identity, field == "quantity" ? null : currency,
             field == "quantity" ? "position units" : field is "mark" or "average-price" ? "currency per position unit" : CurrencyUnit,
-            origin, origin != "unavailable" && value == 0m, freshness, origin == "unavailable" ? null : Exact(value));
+            origin, origin != "unavailable" && value == 0m, freshness, origin == "unavailable" || value is null ? null : Exact(value.Value));
     }
 
     internal async Task<AmountPassportDto?> GetPositionPassportAsync(AmountPassportIdentityDto identity, CancellationToken ct)
@@ -116,12 +117,13 @@ public sealed partial class BrokeragePortfolioSyncService
         var value = field switch
         {
             "quantity" => position.Quantity,
-            "average-price" => position.AverageEntryPrice,
-            "mark" => position.MarketPrice,
-            "market-value" => position.MarketValue,
-            _ => position.UnrealizedPnl
+            "average-price" => position.ReportedAverageEntryPrice,
+            "mark" => position.ReportedMarketPrice,
+            "market-value" => position.ReportedMarketValue,
+            _ => position.ReportedUnrealizedPnl
         };
-        var snapshot = new BrokerageAmountPassportSnapshotDto(scope, raw.CapturedAt, portfolio.RetrievedAt, identity.Revision, portfolio.IsComplete);
+        var snapshot = new BrokerageAmountPassportSnapshotDto(scope, raw.CapturedAt, portfolio.RetrievedAt, identity.Revision, portfolio.IsComplete)
+        { ComparisonOnly = portfolio.ComparisonOnly };
         var freshness = SnapshotFreshness(portfolio.RetrievedAt, _timeProvider.GetUtcNow());
         var reference = PositionReference(snapshot, row, field, raw.ProviderId, position.Currency,
             position.ValuationBasis.ToString(), value, freshness.Status);
@@ -139,7 +141,9 @@ public sealed partial class BrokeragePortfolioSyncService
         if (missingMark is not null && freshness.Status == "current")
             freshness = freshness with { Status = "review-required", Detail = missingMark };
         var warnings = new List<string>();
-        if (!portfolio.IsComplete)
+        if (portfolio.ComparisonOnly)
+            warnings.Add("Read-only comparison. This amount is excluded from totals, accounting and trading decisions.");
+        else if (!portfolio.IsComplete)
             warnings.Add("The provider reported an incomplete snapshot. Field presence could not be verified for zero placeholders.");
         if (field != "quantity" && string.IsNullOrWhiteSpace(reference.Currency))
             warnings.Add("The provider did not declare the position currency.");
@@ -179,7 +183,7 @@ public sealed partial class BrokeragePortfolioSyncService
         Guid accountId, string field, CancellationToken ct)
     {
         var history = new List<AmountPassportRecordDto> { new("original", identity.SubjectId, "Original snapshot observation", ContentHash: identity.Revision) };
-        var current = (await TryLoadPriorProjectionAsync(accountId, ct).ConfigureAwait(false))?.AmountPassportSnapshot;
+        var current = (await TryLoadPriorProjectionAsync(accountId, ct, snapshot.Scope).ConfigureAwait(false))?.AmountPassportSnapshot;
         if (current is null || current.Scope != snapshot.Scope || current.CapturedAt <= snapshot.CapturedAt)
             return history;
 

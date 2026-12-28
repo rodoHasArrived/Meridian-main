@@ -250,7 +250,11 @@ public sealed record IBClientPortalOptions(
     // (localhost/127.0.0.1/::1); a non-loopback gateway must present a valid certificate.
     // </summary>
     bool AllowSelfSignedCertificates = true
-);
+)
+{
+    /// <summary>Explicit host assignment for read-only sync through the trusted local gateway.</summary>
+    public ProviderRuntimeCredentialBinding? AccountSyncBinding { get; init; }
+}
 
 /// <summary>
 /// Collection of data source configurations.

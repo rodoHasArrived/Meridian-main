@@ -163,6 +163,8 @@ public static class ProviderCapabilityDescriptorCatalog
         new("NasdaqTrader", "Reference-data Security Master ingest from the public symbol directories; no market-data provider capability."),
         new("NewYorkFed", "Reference-rate publisher implementing the Contracts rate observation port, not market-data provider capabilities."),
         new("Plaid", "Runtime financial-connectivity adapters implement Plaid-specific Contracts ports, not market-data provider capabilities."),
+        new("Schwab", "Read-only portfolio comparison through a scoped account reader. No market data or execution gateway."),
+        new("SnapTrade", "Read-only portfolio comparison through a scoped account reader. No market data or execution gateway."),
         new("Templates", "Copy-only provider and brokerage scaffolds are not runtime registrations."),
         new("TradeStation", "Mapper-only brokerage assets; no concrete shared-contract runtime adapter exists."),
         new("Tradier", "Mapper-only brokerage assets; no concrete shared-contract runtime adapter exists.")

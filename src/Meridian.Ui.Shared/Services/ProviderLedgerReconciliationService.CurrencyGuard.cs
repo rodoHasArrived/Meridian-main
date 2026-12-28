@@ -91,6 +91,18 @@ public sealed partial class ProviderLedgerReconciliationService
                 null,
                 $"Provider position market values are not summed across currencies: {positionCurrencyConflict}");
         }
+        else if (positions.Any(static position => position.MarketValue is null))
+        {
+            AddBreak(
+                runId, lifecycle, checks, breaks,
+                "securities-market-value", "Securities market value",
+                ProviderLedgerReconciliationCheckStatusDto.Blocked,
+                "PROVIDER_POSITION_VALUE_MISSING",
+                ReconciliationBreakCategory.MissingPortfolioCoverage,
+                ReconciliationBreakSeverity.High, "internal-ledger", "provider-sync",
+                internalSnapshot.SecuritiesMarketValue, null,
+                "At least one broker position has no market value. A partial sum cannot be reconciled.");
+        }
         else if (internalSnapshot.SecuritiesMarketValue is null)
         {
             AddBreak(
@@ -107,7 +119,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 "internal-ledger",
                 "provider-sync",
                 null,
-                positions.Sum(static position => position.MarketValue),
+                positions.Sum(static position => position.MarketValue!.Value),
                 "Internal account snapshot does not include securities market value.");
         }
         else
@@ -122,7 +134,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 ReconciliationBreakCategory.AmountMismatch,
                 "SECURITIES_MARKET_VALUE_MISMATCH",
                 internalSnapshot.SecuritiesMarketValue.Value,
-                positions.Sum(static position => position.MarketValue),
+                positions.Sum(static position => position.MarketValue!.Value),
                 tolerance,
                 ReconciliationBreakSeverity.High,
                 "internal-ledger",

@@ -266,11 +266,12 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
+            var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             var accounts = await sync.DiscoverAccountsAsync(
                     (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
                     includeUnlinkedAccounts: EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance),
                     ct: context.RequestAborted,
-                    tenantId: HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId)
+                    tenantId: owner.TenantId, companyId: owner.CompanyId)
                 .ConfigureAwait(false);
             return Results.Json(accounts, jsonOptions);
         })
@@ -290,10 +291,11 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
+            var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             var discovery = await sync.DiscoverAccountDiagnosticsAsync(
                     (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
                     ct: context.RequestAborted,
-                    tenantId: HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId)
+                    tenantId: owner.TenantId, companyId: owner.CompanyId)
                 .ConfigureAwait(false);
             return Results.Json(discovery, jsonOptions);
         })
@@ -436,7 +438,8 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
-            var status = await sync.GetStatusAsync(accountId, context.RequestAborted).ConfigureAwait(false);
+            var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var status = await sync.GetStatusAsync(accountId, context.RequestAborted, owner.TenantId, owner.CompanyId).ConfigureAwait(false);
             return Results.Json(status, jsonOptions);
         })
         .WithName("GetAccountBrokerageSyncStatus").WithTags("Fund Accounts").RequirePermission(UserPermission.ViewTrades)
@@ -456,8 +459,9 @@ public static partial class FundAccountEndpoints
             if (request is null)
                 return Results.Problem("Request body is required.", statusCode: StatusCodes.Status400BadRequest);
 
+            var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             var link = await sync.LinkAccountAsync(accountId, request, context.RequestAborted,
-                HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId).ConfigureAwait(false);
+                owner.TenantId, owner.CompanyId).ConfigureAwait(false);
             return link is null
                 ? Results.Problem("Fund account or brokerage account link is invalid.", statusCode: StatusCodes.Status400BadRequest)
                 : Results.Json(link, jsonOptions, statusCode: StatusCodes.Status201Created);
@@ -477,7 +481,8 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
-            var history = await sync.GetLinkHistoryAsync(accountId, context.RequestAborted).ConfigureAwait(false);
+            var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var history = await sync.GetLinkHistoryAsync(accountId, context.RequestAborted, owner.TenantId, owner.CompanyId).ConfigureAwait(false);
             return history is null
                 ? Results.NotFound()
                 : Results.Json(history, jsonOptions);
@@ -517,7 +522,8 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
-            var positions = await sync.GetPositionsAsync(accountId, context.RequestAborted).ConfigureAwait(false);
+            var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var positions = await sync.GetPositionsAsync(accountId, context.RequestAborted, owner.TenantId, owner.CompanyId).ConfigureAwait(false);
             return Results.Json(positions, jsonOptions);
         })
         .WithName("GetAccountBrokerageSyncPositions").WithTags("Fund Accounts").RequirePermission(UserPermission.ViewTrades)
@@ -533,7 +539,8 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
-            var view = await sync.GetActivityAsync(accountId, context.RequestAborted).ConfigureAwait(false);
+            var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var view = await sync.GetActivityAsync(accountId, context.RequestAborted, owner.TenantId, owner.CompanyId).ConfigureAwait(false);
             return view is null
                 ? Results.NotFound()
                 : Results.Json(view with { AccountAliasDigests = null, CashHistoryChecksum = null }, jsonOptions);

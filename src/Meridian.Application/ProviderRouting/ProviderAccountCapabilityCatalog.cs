@@ -5,6 +5,9 @@ using Meridian.FinancialOperations.Reconciliation.Connectors.IbFlex;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Plaid;
 using Meridian.Infrastructure.Adapters.Robinhood;
+using Meridian.Infrastructure.Adapters.Schwab;
+using Meridian.Infrastructure.Adapters.SnapTrade;
+using Meridian.Infrastructure.Adapters.InteractiveBrokers;
 using Meridian.ProviderSdk;
 
 namespace Meridian.Application.ProviderRouting;
@@ -192,6 +195,18 @@ public static class ProviderAccountCapabilityCatalog
                     !NotDelivered.Contains((descriptor.ProviderId.ToLowerInvariant(), rule.Capability)))
                     declarations.Add(new(descriptor.ProviderId, rule.Capability, implementation, rule.Contract, rule.Meaning));
             }
+        }
+
+        // These readers have no execution gateway. Declare only what their snapshots carry.
+        AddPortfolioReader<SnapTradeSnapshotReader>("snaptrade");
+        AddPortfolioReader<SchwabSnapshotReader>("schwab");
+        AddPortfolioReader<ClientPortalSnapshotReader>("ibkr-web");
+
+        void AddPortfolioReader<T>(string id) where T : IBrokeragePortfolioSync, IBrokerageAccountCatalog
+        {
+            foreach (var rule in BrokerageContractRules.Where(static rule => rule.Capability is
+                ProviderCapabilityKind.AccountBalances or ProviderCapabilityKind.AccountPositions))
+                declarations.Add(new(id, rule.Capability, typeof(T), rule.Contract, rule.Meaning));
         }
 
         declarations.AddRange(NonBrokerageDeclarations);

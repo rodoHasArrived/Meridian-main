@@ -367,6 +367,27 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                     }
                     _entries[fundAccountId] = pendingEntry;
                 }
+                // Check every observation, including the one made before order recovery. A clean
+                // follow-up must not replace the previous verified snapshot after an incomplete read.
+                bool BlockedObservation(BrokeragePortfolioSnapshotDto read)
+                {
+                    if (!read.ComparisonOnly)
+                        RetainDenial(read);
+                    if (!read.ComparisonOnly && !HasAmountGap(read))
+                        return false;
+                    _entries[fundAccountId] = pendingEntry with
+                    {
+                        Status = pending with
+                        {
+                            IsConsistent = false,
+                            BlockingReasons = read.ComparisonOnly
+                                ? ["A comparison snapshot cannot establish live trading readiness."]
+                                : ["Broker cash, equity, buying power, currency or a position amount is missing. Refresh the portfolio and reconcile again."]
+                        }
+                    };
+                    return true;
+                }
+
                 if (oms is null)
                     throw new InvalidOperationException("The retained order manager is unavailable.");
                 // Two names for one broker account must not bind it to two local accounts.
@@ -385,7 +406,8 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                     || !string.Equals(before.Account.ProviderId, gateway.GatewayId, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Broker evidence does not prove the linked account identity.");
                 RequireCurrentSession();
-                RetainDenial(before);
+                if (BlockedObservation(before))
+                    return GetStatus(fundAccountId);
                 var firstAccount = before.AccountSnapshot;
                 if (oms is OrderManagementSystem recovering)
                 {
@@ -393,7 +415,8 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                     beforeOrders = Fingerprint(oms, fundAccountId);
                     before = await portfolioSync.GetPortfolioSnapshotAsync(externalAccountId, ct).ConfigureAwait(false);
                     RequireCurrentSession();
-                    RetainDenial(before);
+                    if (BlockedObservation(before))
+                        return GetStatus(fundAccountId);
                 }
                 RequireCurrentSession();
                 var initialReport = await _reconciliation.ReconcileOpenOrdersAsync(gateway, oms, fundAccountId, ct).ConfigureAwait(false);
@@ -403,26 +426,12 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                 // portfolio is being read. Bracket that read with the same reconciliation
                 // service and require the entire observed broker order book to remain stable.
                 RequireCurrentSession();
-                RetainDenial(snapshot);
+                if (BlockedObservation(snapshot))
+                    return GetStatus(fundAccountId);
                 var report = await _reconciliation.ReconcileOpenOrdersAsync(gateway, oms, fundAccountId, ct).ConfigureAwait(false);
                 RequireCurrentSession();
                 var brokerOrdersUnchanged = initialReport.BrokerOrderSnapshotFingerprint is { } initialBrokerOrders
                     && string.Equals(initialBrokerOrders, report.BrokerOrderSnapshotFingerprint, StringComparison.Ordinal);
-                // Neither the host portfolio nor the exposure snapshot can represent an absent
-                // balance. Keep the prior observation for display and revoke readiness on a gap
-                // in either read, even if compatibility defaults agree and appear to reconcile.
-                if (HasBalanceGap(before) || HasBalanceGap(snapshot))
-                {
-                    _entries[fundAccountId] = pendingEntry with
-                    {
-                        Status = pending with
-                        {
-                            IsConsistent = false,
-                            BlockingReasons = ["Broker cash, equity, buying power or currency is missing. Refresh the portfolio and reconcile again."]
-                        }
-                    };
-                    return GetStatus(fundAccountId);
-                }
                 var observedContracts = await ResolveContractMultipliersAsync(snapshot, contract, ct).ConfigureAwait(false);
                 var initialContracts = await ResolveContractMultipliersAsync(before, contract, ct).ConfigureAwait(false);
                 var capturedOrders = ReadOrders(oms).Where(o => o.FundAccountId == fundAccountId).ToArray();
@@ -563,9 +572,10 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
         return issues;
     }
 
-    private static bool HasBalanceGap(BrokeragePortfolioSnapshotDto snapshot) =>
+    private static bool HasAmountGap(BrokeragePortfolioSnapshotDto snapshot) =>
         snapshot.Balance is not { Gaps: BrokerageBalanceGaps.None, ReportedCurrency: not null }
-        || snapshot.AccountSnapshot is { Gaps: not BrokerageBalanceGaps.None };
+        || snapshot.AccountSnapshot is { Gaps: not BrokerageBalanceGaps.None }
+        || snapshot.Positions.Any(static position => position.Gaps != BrokeragePositionGaps.None);
 
     private bool IsFresh(BrokeragePortfolioSnapshotDto snapshot)
     {

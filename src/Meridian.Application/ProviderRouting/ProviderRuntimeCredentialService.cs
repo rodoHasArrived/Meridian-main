@@ -194,7 +194,10 @@ public sealed class ProviderRuntimeCredentialService(ConfigStore configStore, IP
     {
         var scope = RequireScope(config, providerId, connectionId, tenantId);
         var template = config.ProviderConnections!.Connections!.Single(connection => connection.ConnectionId == scope.ConnectionId).SetupTemplate;
-        var capability = ProviderCredentialCatalog.Find(providerId)!.Capability;
+        var descriptor = ProviderCredentialCatalog.Find(providerId)!;
+        if (descriptor.SnapshotOnly)
+            throw new InvalidOperationException("This provider only supports connection-scoped portfolio reads.");
+        var capability = descriptor.Capability;
         if (template is not null && (template.AllowedScope != "Tenant" ||
             capability is ProviderConnectionCapabilityDto.Brokerage or ProviderConnectionCapabilityDto.DataAndBrokerage &&
             !template.RequestedCapabilities.Any(request => request.Capability == "OrderExecution")))
