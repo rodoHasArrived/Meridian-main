@@ -91,6 +91,11 @@ for the selected connection.
 
 ### Explicit connection ownership and host selection
 
+For [read-only comparisons](brokerage-account-sync.md#read-only-brokerage-comparisons), SnapTrade and Schwab
+require a separate scoped access token on each connection. IBKR Client Portal requires an explicit local
+gateway assignment and manual sign-in. The host selection and migration commands below do not apply
+to those readers.
+
 Ownership administration requires `ManageCredentials`, `ManageProviders`, and `ModifyConfig`, an
 authenticated operator, and a server-resolved tenant. Requests cannot supply their tenant or actor.
 These shared commands are exposed by the workstation HTTP API and surfaced in both workstations:

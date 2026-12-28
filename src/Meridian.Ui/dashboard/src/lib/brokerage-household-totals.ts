@@ -10,6 +10,7 @@ import type {
 function groupByCurrency(accounts: readonly BrokerageHouseholdAccount[]) {
   const groups = new Map<string, BrokerageHouseholdAccount[]>();
   for (const account of accounts) {
+    if (account?.comparisonAsOf != null) continue;
     const currency = account?.currency?.trim().toUpperCase();
     if (!currency) continue;
     const group = groups.get(currency);
@@ -68,7 +69,7 @@ export function brokerageAccountAmounts(account: BrokerageHouseholdAccount) {
 }
 
 function missingCurrencyLabel(portfolio: BrokerageHouseholdPortfolio): string {
-  const count = portfolio.accounts.filter(account => !account?.currency?.trim()).length;
+  const count = portfolio.accounts.filter(account => account?.comparisonAsOf == null && !account?.currency?.trim()).length;
   return count ? `Currency unavailable for ${count} account${count === 1 ? "" : "s"}` : "";
 }
 

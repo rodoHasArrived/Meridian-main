@@ -177,7 +177,56 @@ public sealed class PortfolioImportReliabilityTests : IDisposable
         (await Service(client).ImportFromAlpacaAsync(new())).Success.Should().BeFalse();
     }
 
-    private PortfolioImportService Service(HttpClient client)
+    [Theory]
+    [InlineData("U1")]
+    [InlineData("U2")]
+    [InlineData(null)]
+    public async Task AssignedComparisonSession_IsUnavailableToEveryLegacyImport(string? accountId)
+    {
+        var calls = 0;
+        using var client = Client((_, _) =>
+        {
+            calls++;
+            throw new InvalidOperationException("An assigned gateway cannot be queried.");
+        });
+        var service = Service(client, assigned: true);
+
+        service.GetAvailableBrokers().Should().NotContain("interactivebrokers");
+        (await service.GetPortfolioSummaryAsync("ib", accountId)).Should().BeNull();
+        (await service.GetPortfolioSummaryAsync("interactivebrokers", accountId)).Should().BeNull();
+        var result = await service.ImportFromInteractiveBrokersAsync(new(BrokerAccountId: accountId));
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("gateway assignment");
+        calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GatewayAssignedDuringAccountDiscovery_DoesNotReadPositionsOrCreateAnImport()
+    {
+        var calls = 0;
+        using var client = Client(async (_, ct) =>
+        {
+            calls++;
+            var store = new ConfigStore(Path.Combine(_root, "appsettings.json"));
+            await store.UpdateRequiredAsync(config => (config with
+            {
+                IBClientPortal = config.IBClientPortal! with { AccountSyncBinding = GatewayOwner }
+            }, true));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""[{"accountId":"U1"}]""")
+            };
+        });
+        var result = await Service(client).ImportFromInteractiveBrokersAsync(new(BrokerAccountId: "U1"));
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("gateway assignment");
+        calls.Should().Be(1);
+    }
+
+    private static ProviderRuntimeCredentialBinding GatewayOwner => new("ibkr-web", "tenant", "connection", "U1", "gateway", "revision");
+
+    private PortfolioImportService Service(HttpClient client, bool assigned = false)
     {
         Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, "appsettings.json");
@@ -186,6 +235,9 @@ public sealed class PortfolioImportReliabilityTests : IDisposable
             Alpaca = new AlpacaOptions("test-key", "test-secret"),
             IB = new(),
             IBClientPortal = new(Enabled: true, BaseUrl: "https://ib.invalid", AllowSelfSignedCertificates: false)
+            {
+                AccountSyncBinding = assigned ? GatewayOwner : null
+            }
         }));
         var store = new ConfigStore(path);
         return new PortfolioImportService(store, new WatchlistService(store), client);

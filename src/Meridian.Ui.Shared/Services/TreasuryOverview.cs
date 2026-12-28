@@ -147,7 +147,7 @@ internal static partial class TreasuryOverview
             omitted ??= InstitutionCashExclusion(balance, state?.Environment, evidence.VerifiedOrigins.Contains(id));
             var unique = uniqueLinks.Contains(id);
             var active = allow && counted && unique && state?.LinkId is { } verified && verified != Guid.Empty
-                ? await sync!.GetActivityForActiveLinkAsync(id, ct).ConfigureAwait(false) : null;
+                ? await sync!.GetAccountingEvidenceAsync(id, ct).ConfigureAwait(false) : null;
             if (active is not null && sync is not null)
             {
                 var time = active.PortfolioRetrievedAt ?? active.SyncedAt;
