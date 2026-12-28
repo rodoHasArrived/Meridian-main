@@ -999,6 +999,15 @@ a fill before the acknowledgement throws, and replacing that with a rejected sta
 original request would erase a confirmed execution, make the client order id terminal and reusable,
 and contradict an accounting handoff that already happened. An order that executed stays executed.
 
+When a submission is ambiguous, the OMS also retains `SubmissionOutcomeUnconfirmed` in the execution
+journal under the original dispatch scope and attempt, even if the caller cancelled or the broker
+disconnected. The alert scan retains one warning per account, scope, client order ID and attempt
+when the original scope is connected. A local failure processing a validated broker response can
+still require recovery without raising a lost-response warning.
+The warning tells the operator to reconcile and check for fills without resubmitting. A proven
+non-send follows the refusal path. Journal write failure closes admission and leaves the outcome
+unknown. The warning records what happened at submission time and does not settle recovery.
+
 Broker-backed dispatches also retain their client identity and account-scoped order state through
 `FileBrokerageOrderRecoveryStore` before the broker call. Persistence failure prevents submission;
 corrupt recovery records fail startup closed. The store binds to the gateway's verified account and
