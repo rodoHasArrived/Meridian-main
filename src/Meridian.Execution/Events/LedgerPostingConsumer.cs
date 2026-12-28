@@ -732,7 +732,10 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
 
             // Acknowledgement is intentionally not cancellable after ledger mutation. If it
             // fails, the pending record survives and replay detects the existing fill journals.
-            await _postingStore.MarkPostedAsync(evt.FillId, CancellationToken.None).ConfigureAwait(false);
+            if (evt.Origin is not null && _postingStore is WalTradeFillPostingStore)
+                await _postingStore.MarkPostedWithEvidenceAsync(evt.FillId, result.Components, CancellationToken.None).ConfigureAwait(false);
+            else
+                await _postingStore.MarkPostedAsync(evt.FillId, CancellationToken.None).ConfigureAwait(false);
             _failedFillIds.TryRemove(evt.FillId, out _);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -785,7 +788,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         {
             foreach (var entry in recovered)
                 UpdateProjection(entry, evt.FillId);
-            return LedgerPostingAttempt.Success;
+            return LedgerPostingAttempt.Success(recovered);
         }
 
         // A broker fill arrives without lot evidence because the live portfolio is read-only. The
@@ -829,7 +832,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
                 .ConfigureAwait(false);
             foreach (var entry in committed)
                 UpdateProjection(entry, evt.FillId);
-            return LedgerPostingAttempt.Success;
+            return LedgerPostingAttempt.Success(committed);
         }
 
         if (lotEvidence is not null)
@@ -840,6 +843,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         }
 
         var expectedJournals = BuildCanonicalJournals(evt, securityGate);
+        var confirmedJournals = new List<JournalEntry>();
         foreach (var expectedJournal in expectedJournals)
         {
             lock (_postingBoundarySync)
@@ -890,13 +894,14 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
                 if (_postingDisabled || ct.IsCancellationRequested)
                     throw new OperationCanceledException("Ledger posting consumer is shutting down.", ct);
                 UpdateProjection(confirmation.RetainedRecord.Entry, evt.FillId);
+                confirmedJournals.Add(confirmation.RetainedRecord.Entry);
             }
         }
 
         _logger.LogDebug(
             "Posted ledger entries for fill {FillId}: {Side} {Quantity} {Symbol} @ {Price}",
             evt.FillId, evt.Side, evt.FilledQuantity, evt.Symbol, evt.FillPrice);
-        return LedgerPostingAttempt.Success;
+        return LedgerPostingAttempt.Success(confirmedJournals);
     }
 
     private IReadOnlyList<JournalEntry> BuildCanonicalJournals(
@@ -1403,6 +1408,13 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
                 lines)
         };
 
+        if (evt.Origin is { } origin && origin.Matches(evt))
+        {
+            tags["source.executionScope"] = origin.ExecutionScope;
+            tags["source.attemptId"] = origin.AttemptId.ToString("N");
+            tags["source.reportHash"] = origin.ReportHash;
+            tags["source.orderId"] = origin.OrderId;
+        }
         if (evt.AccountingEvidenceVersion == 1)
         {
             tags["tradeFill.accountingEvidenceVersion"] = "1";
@@ -1741,10 +1753,10 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             => new(false, null, "SecurityMasterResolution", [], reason);
     }
 
-    private sealed record LedgerPostingAttempt(bool Posted, string? Failure)
+    private sealed record LedgerPostingAttempt(bool Posted, string? Failure, IReadOnlyList<TradeFillConfirmedComponent> Components)
     {
-        public static LedgerPostingAttempt Success { get; } = new(true, null);
+        public static LedgerPostingAttempt Success(IEnumerable<JournalEntry> entries) => new(true, null, entries.Select(TradeFillConfirmedComponent.From).ToArray());
 
-        public static LedgerPostingAttempt Failed(string failure) => new(false, failure);
+        public static LedgerPostingAttempt Failed(string failure) => new(false, failure, []);
     }
 }

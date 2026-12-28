@@ -119,3 +119,25 @@ it("preserves the observation offset and ticks and rejects a different activatio
   expect(String(get.mock.calls[0][0])).toBe("/api/workstation/runs/paper-1/accounting-evidence?asOf=2026-11-03T13%3A00%3A00.1234567-07%3A00&observationId=a1-2");
   expect(screen.getByText("Engine running it")).toBeInTheDocument();
 });
+
+it("keeps a scoped pending commission separate from booking and historical evidence", async () => {
+  respondWith(monitoring());
+  render(<StrategyRunMonitoringPanel runId="paper-1" />);
+  const read = await screen.findByRole("button", { name: "Read evidence" });
+  respondWith({
+    runId: "paper-1", strategyId: "s-1", runMode: "Paper", accountId: "account", asOf: null,
+    observationId: null, activationId: null, sequence: null, currentRunJournals: [], coverage: [],
+    orders: [{ orderId: "O1", attemptId: "attempt", environment: "local-paper", symbol: "ABC", side: "Buy",
+      status: "PartiallyFilled", ordered: "100", executed: "70", potentiallyWorking: "30", cancelled: null,
+      admissionEventId: "admission", recordedAt: "2026-11-03T13:00:00Z", obligations: [],
+      fills: [{ fillId: "F2", eventId: "F2", recordedAt: "2026-11-03T13:00:00Z", quantity: "30",
+        unit: "shares", price: "11", commission: "1.50", fees: null,
+        currentHandoff: { status: "Pending", bookId: "book", periodId: "period", acceptedAt: "2026-11-03T13:00:00Z",
+          acknowledgedAt: null, confirmedJournalIds: [], outstandingCommission: "1.50", currency: "USD" } }] }]
+  });
+  await userEvent.click(read);
+  expect(await screen.findByText(/Observed outstanding commission: USD 1\.50/)).toBeInTheDocument();
+  expect(screen.getByText(/Current handoff · Pending/)).toBeInTheDocument();
+  expect(screen.getByText(/Booking and settlement remain unverified/)).toBeInTheDocument();
+  expect(screen.queryByText(/Historically acknowledged/)).not.toBeInTheDocument();
+});

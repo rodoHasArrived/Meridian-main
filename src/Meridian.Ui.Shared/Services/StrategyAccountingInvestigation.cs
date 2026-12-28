@@ -1,6 +1,9 @@
 using System.Globalization;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.OrderManagement;
+using Meridian.Execution.Events;
+using Meridian.Storage.Ledger;
+using Meridian.Ledger;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Strategies.Models;
@@ -116,6 +119,89 @@ public static class StrategyAccountingInvestigation
         return new(order.OrderId, order.AttemptId!, order.Scope.Split(':')[0], order.Symbol, order.Side, order.Status,
             admission.State!.RoutedNotional is null ? Exact(order.Quantity)! : "unknown", known ? Exact(order.FilledQuantity) : null, Exact(cancelled && remaining.HasValue ? 0m : remaining),
             cancelled ? Exact(remaining) : null, admission.EventId, admission.RecordedAt, fills, flags);
+    }
+
+    // A matching scope, attempt, account, run and exact retained report are required even when a
+    // fill GUID is identical. This never equates historical acknowledgement with current booking.
+    internal static StrategyCurrentHandoffEvidence? CurrentHandoff(JournalOrder order, StrategyRunEntry run,
+        StrategyExecutionEvidence fill, TradeFillHandoffEvidence handoff, LedgerBookRecord book,
+        IReadOnlyList<LedgerExecutionPosting> postings)
+    {
+        if (fill.FillId is not { } id || !Guid.TryParseExact(order.AttemptId, "N", out var attempt)
+            || handoff.Scope.LedgerBookId != book.LedgerBookId || handoff.Scope.PeriodId is not { } period
+            || handoff.Scope.AccountingPolicyId != book.AccountingPolicyId
+            || handoff.Scope.AccountingPolicyVersion != book.AccountingPolicyVersion
+            || order.Events.SingleOrDefault(e => e.EventId == fill.EventId)?.Report is not { } report)
+            return null;
+        bool Matches(ExecutionFillOrigin? origin) => origin is not null && origin.ExecutionScope == order.Scope
+            && origin.OrderId == order.OrderId && origin.AttemptId == attempt && origin.AccountId == order.AccountId
+            && origin.AccountId == run.FundAccountId && origin.RunId == run.RunId && origin.StrategyId == run.StrategyId
+            && origin.ArtifactId == run.StrategyArtifactId
+            && origin.ReportHash == PaperSessionFillRecord.ComputeCanonicalHash(report);
+        var pending = handoff.Pending.SingleOrDefault(p => p.TradeEvent.FillId == id);
+        if (pending is not null)
+        {
+            var evt = pending.TradeEvent;
+            if (!Matches(evt.Origin) || evt.OrderId != order.OrderId || evt.StrategyId != run.StrategyId
+                || evt.AccountingRunId != run.RunId || !Guid.TryParse(evt.FinancialAccountId, out var eventAccount)
+                || eventAccount != order.AccountId || evt.Symbol != order.Symbol || evt.Side.ToString() != order.Side
+                || !decimal.TryParse(fill.Quantity, NumberStyles.Number, CultureInfo.InvariantCulture, out var quantity)
+                || quantity != evt.FilledQuantity || !decimal.TryParse(fill.Price, NumberStyles.Number, CultureInfo.InvariantCulture, out var price)
+                || price != evt.FillPrice)
+                return null;
+            // The supported exact amount slice is canonical synthetic USD long cash equity.
+            // A positive trade journal and exact charge identity are necessary; ambiguous
+            // corrections, native units, incomplete reports or legacy journals stay unknown.
+            decimal? outstanding = null;
+            var related = postings.Where(p => p.Record.Entry.Metadata.FillId == id).ToArray();
+            var prefix = $"execution:{handoff.Scope.PostingScope}:{id:D}:";
+            var trade = related.Where(p => p.Record.Entry.Metadata.IdempotencyKey == prefix + "trade"
+                && p.Record.Entry.Metadata.ActivityType == "execution.trade-fill").ToArray();
+            bool ExactTradeCash()
+            {
+                if (trade.Length != 1 || trade[0].Record.Entry.Metadata.Tags?.GetValueOrDefault("execution.cash-account") is not { } cashName)
+                    return false;
+                var cash = trade[0].Record.Entry.Lines.Where(l => l.Account.Name == cashName
+                    && l.Account.Symbol is null && l.Account.AccountType == LedgerAccountType.Asset).ToArray();
+                return cash.Length == 1 && cash[0].Currency is { TransactionCurrency: "USD", FunctionalCurrency: "USD" } currency
+                    && currency.TransactionDebit - currency.TransactionCredit == (evt.Side == OrderSide.Buy ? -evt.GrossValue : evt.GrossValue)
+                    && evt.Side is OrderSide.Buy or OrderSide.Sell;
+            }
+            if (handoff.Scope.AccountingProtocolVersion == 2 && book.BaseCurrency == "USD"
+                && evt.SourceMode == "Synthetic" && evt.SettlementCurrency is null or "USD"
+                && evt.ContractMultiplier == 1m && !evt.UsesFaceValuePercentageOfPar
+                && evt.Origin!.ReportedCommission == evt.Commission && evt.Commission > 0m
+                && related.All(p => p.Record.PeriodId == period && p.ReversedBy is null
+                    && p.Record.AggregateId == handoff.Scope.AggregateId
+                    && p.Record.AccountingPolicyId == book.AccountingPolicyId
+                    && p.Record.AccountingPolicyVersion == book.AccountingPolicyVersion
+                    && p.Record.AccountingBasis == book.AccountingBasis
+                    && p.Record.Entry.Metadata.StrategyId == run.StrategyId
+                    && LedgerRunAttribution.TryGetTrustedRunId(p.Record.Entry.Metadata, out var trustedRun) && trustedRun == run.RunId
+                    && p.Record.Entry.Metadata.Tags is { } tags
+                    && tags.GetValueOrDefault("source.executionScope") == order.Scope
+                    && tags.GetValueOrDefault("source.attemptId") == attempt.ToString("N")
+                    && tags.GetValueOrDefault("source.reportHash") == evt.Origin.ReportHash
+                    && tags.GetValueOrDefault("source.orderId") == order.OrderId
+                    && tags.GetValueOrDefault("ledgerPosting.scope") == handoff.Scope.PostingScope
+                    && fill.SecurityId is not null && p.Record.Entry.Metadata.SecurityId == fill.SecurityId
+                    && Guid.TryParse(p.Record.Entry.Metadata.LedgerBook, out var ledgerBook) && ledgerBook == book.LedgerBookId
+                    && Guid.TryParse(p.Record.Entry.Metadata.FinancialAccountId, out var owner) && owner == order.AccountId
+                    && p.Record.Entry.Metadata.IdempotencyKey?.StartsWith(prefix, StringComparison.Ordinal) == true
+                    && p.Record.Entry.Lines.All(l => l.Currency is { TransactionCurrency: "USD", FunctionalCurrency: "USD" }
+                        && Guid.TryParse(l.Account.FinancialAccountId, out var lineOwner) && lineOwner == order.AccountId))
+                && ExactTradeCash()
+                && related.All(p => p.Record.Entry.Metadata.IdempotencyKey != prefix + "commission"
+                    && p.Record.Entry.Metadata.ActivityType != "execution.trade-commission"))
+                outstanding = evt.Commission;
+            return new("Pending", book.LedgerBookId, period, pending.AcceptedAtUtc, null, [],
+                Exact(outstanding), outstanding.HasValue ? "USD" : null);
+        }
+        var ack = handoff.Acknowledged.SingleOrDefault(a => a.FillId == id);
+        return ack is not null && Matches(ack.Origin)
+            ? new("Acknowledged", book.LedgerBookId, period, ack.AcceptedAt, ack.AcknowledgedAt,
+                ack.Components.Select(c => c.JournalId).ToArray(), null, null)
+            : null;
     }
 
     private static string? Exact(decimal? value) => value?.ToString("G29", CultureInfo.InvariantCulture);

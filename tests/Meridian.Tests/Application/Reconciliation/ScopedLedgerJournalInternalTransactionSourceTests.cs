@@ -204,6 +204,40 @@ public sealed class ScopedLedgerJournalInternalTransactionSourceTests
         capturedQuery.AccountingScope.FundProfileId.Should().Be(FundId.ToString("D"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExactNativeCashOperandRequiresExplicitBookAndLineCurrency(bool explicitBook)
+    {
+        var book = Guid.NewGuid();
+        var period = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var journal = Guid.NewGuid();
+        var cash = Guid.NewGuid();
+        var at = new DateTimeOffset(2026, 5, 20, 12, 0, 0, TimeSpan.Zero);
+        var entry = new JournalEntry(journal, at, "commission", [
+            new(cash, journal, at, LedgerAccounts.CashAccount(owner.ToString("D")), 0m, 1.50m,
+                "commission", currency: new("USD", "USD", 0m, 1.50m, 1m)),
+            new(Guid.NewGuid(), journal, at, new("Commission", LedgerAccountType.Expense, FinancialAccountId: owner.ToString("D")),
+                1.50m, 0m, "commission", currency: new("USD", "USD", 1.50m, 0m, 1m))
+        ], new(ActivityType: "execution.trade-commission", FinancialAccountId: owner.ToString("D"),
+            LedgerBook: explicitBook ? book.ToString("D") : null, EffectiveDate: PeriodEnd));
+        var store = Store([Record(entry, period)]);
+        ConfigureScope(store, book, period);
+        var transactions = await new LedgerJournalInternalTransactionSource(store)
+            .GetTransactionsAsync(Query(book, period) with { FundAccountId = owner, AccountAliases = [owner.ToString("D")] });
+        var operand = transactions.Should().ContainSingle().Which;
+        operand.NetAmount.Should().Be(-1.50m);
+        if (explicitBook)
+        {
+            operand.LedgerOperand!.CashLineIds.Should().Equal(cash);
+            operand.LedgerOperand.NativeAmount.Should().Be("-1.50");
+            operand.LedgerOperand.AccountId.Should().Be(owner);
+        }
+        else
+            operand.LedgerOperand.Should().BeNull();
+    }
+
     private static ILedgerJournalStore Store(
         IReadOnlyList<LedgerJournalEntryRecord> records,
         Action<LedgerJournalEntryQuery>? capture = null)
