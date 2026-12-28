@@ -22,6 +22,7 @@ erDiagram
         timestamp_with_time_zone recorded_at
         numeric_24_8_ pik_interest_amount
         boolean pik_capitalization_deferred
+        jsonb period_totals
     }
     security_master_bond_accrual_convention_projection {
         uuid security_id PK,FK
@@ -855,6 +856,8 @@ erDiagram
         numeric_18_8_ prepayment_penalty_rate
         jsonb pik_capitalization_json
         jsonb rate_reset_schedule_json
+        integer projection_version
+        integer accrual_formula_version
     }
     security_master_money_market_fund_projection {
         uuid security_id PK

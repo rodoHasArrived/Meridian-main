@@ -414,7 +414,12 @@ public sealed partial class DirectLendingEventRebuilder
                             annualRateApplied,
                             entry.RecordedAt,
                             pikInterestAmount,
-                            pikDeferred);
+                            pikDeferred)
+                        {
+                            PeriodTotals = root.TryGetProperty("periodTotals", out var totals)
+                                ? totals.Deserialize<AccrualPeriodTotals>(JsonOptions)
+                                : null
+                        };
 
                         servicing = servicing! with
                         {

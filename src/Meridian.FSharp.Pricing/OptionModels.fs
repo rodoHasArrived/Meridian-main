@@ -81,6 +81,15 @@ module BinomialTree =
             let struct (value, _, _, _, _) = roll spec steps (Array.zeroCreate (steps + 1))
             value
 
+    /// One traversal for strategies that mark and hedge without vega or rho bumps.
+    let internal mark spec steps =
+        BlackScholes.validate spec
+        if steps < 2 || steps > 2048 then invalidArg (nameof steps) "Use 2 to 2048 tree steps."
+        let struct (value, delta, _, _, immediate) = roll spec steps (Array.zeroCreate (steps + 1))
+        if not (Double.IsFinite value && Double.IsFinite delta) then
+            raise (ArithmeticException("Option mark outside numerical range."))
+        struct (value, if immediate then BlackScholes.direction spec.Kind else delta)
+
     /// Volatilities at or below this leave the tree without risk-neutral probabilities.
     [<CompiledName("LowestVolatility")>]
     let lowestVolatility rate dividendYield years steps =
@@ -119,6 +128,38 @@ module BinomialTree =
                         else low <- middle
                     answer
 
+/// Resolve exercise once for calibration, marking, scenario prices and sensitivities.
+[<RequireQualifiedAccess>]
+module OptionPricing =
+    [<CompiledName("Steps")>]
+    let steps (style: Meridian.Contracts.Domain.Enums.OptionStyle) americanSteps =
+        if americanSteps <> 0 && (americanSteps < 2 || americanSteps > 2048) then
+            invalidArg (nameof americanSteps) "Use zero for analytic pricing or 2 to 2048 tree steps."
+        match style with
+        | Meridian.Contracts.Domain.Enums.OptionStyle.European -> 0
+        | Meridian.Contracts.Domain.Enums.OptionStyle.American -> americanSteps
+        | _ -> invalidArg (nameof style) "Unknown exercise style."
+
+    [<CompiledName("Value")>]
+    let value terms steps =
+        if steps = 0 then BlackScholes.european terms else BinomialTree.american terms steps
+
+    [<CompiledName("Price")>]
+    let price terms steps =
+        if steps = 0 then (BlackScholes.european terms).Price else BinomialTree.price terms steps
+
+    [<CompiledName("Mark")>]
+    let mark terms steps =
+        if steps = 0 || terms.Years = 0.0 then
+            let v = value terms steps
+            struct (v.Price, v.Delta)
+        else BinomialTree.mark terms steps
+
+    [<CompiledName("Calibrate")>]
+    let calibrate kind market spot strike rate dividendYield years steps tolerance =
+        if steps = 0 then BlackScholes.impliedVolatility kind market spot strike rate dividendYield years tolerance 200
+        else BinomialTree.impliedVolatility kind market spot strike rate dividendYield years steps tolerance
+
 /// Zero steps selects European exercise. Each strategy refers to one underlying and currency.
 [<Struct>]
 type OptionLeg =
@@ -134,9 +175,7 @@ module OptionStrategies =
         if not (Double.IsFinite leg.SignedQuantity && Double.IsFinite leg.Multiplier) || leg.Multiplier <= 0.0 then
             invalidArg (nameof leg) "Expected a finite signed quantity and positive multiplier."
         let units = leg.SignedQuantity * leg.Multiplier
-        let v =
-            if leg.AmericanSteps = 0 then BlackScholes.european leg.Terms
-            else BinomialTree.american leg.Terms leg.AmericanSteps
+        let v = OptionPricing.value leg.Terms leg.AmericanSteps
         BlackScholes.checkValue
             { Price = units * v.Price; Delta = units * v.Delta; Gamma = units * v.Gamma
               Theta = units * v.Theta; Vega = units * v.Vega; Rho = units * v.Rho }

@@ -18,6 +18,16 @@ public sealed class DailyAccrualWorkerServicingScheduleTests
     private static readonly DateOnly Origination = new(2026, 1, 15);
 
     [Fact]
+    public async Task ContractualCatchUp_SettlesAtMaturityWithoutChargingAnotherDay()
+    {
+        var terms = FixedPikTerms() with { AccrualFormulaVersion = 2 };
+        var servicing = Servicing(lastAccrual: terms.MaturityDate.AddDays(-2), currentReset: null);
+        var (commands, calls) = RecordingCommandService(servicing);
+        await CreateWorker(terms, servicing, commands).RunAccrualBatchAsync(terms.MaturityDate.AddDays(3), CancellationToken.None);
+        calls.Should().Equal($"accrue:{terms.MaturityDate.AddDays(-1):yyyy-MM-dd}", $"capitalize:{terms.MaturityDate:yyyy-MM-dd}");
+    }
+
+    [Fact]
     public async Task RunAccrualBatchAsync_AppliesTheDueResetBeforeThatDaysAccrual()
     {
         var terms = FloatingTerms();

@@ -123,7 +123,27 @@ public sealed class DailyAccrualWorker : BackgroundService
                     ? lastAccrualDate.AddDays(1)
                     : accrualDate;
 
+                // The full aggregate carries the opt-in schedule terms; the projections do not need to.
+                var aggregate = await _queryService.LoadAggregateAsync(loanId, ct).ConfigureAwait(false);
+                var terms = aggregate?.Contract.CurrentTerms;
+                var currentServicing = aggregate?.Servicing;
+                var hasSchedules = terms is not null && currentServicing is not null
+                    && (terms.RateResetSchedule is not null || terms.PikCapitalization is not null);
+
                 var endDate = accrualDate;
+                if (terms?.AccrualFormulaVersion == 2)
+                {
+                    if (startDate < terms.OriginationDate)
+                        startDate = terms.OriginationDate;
+                    // Maturity settles the last PIK balance but does not accrue another day.
+                    if (endDate >= terms.MaturityDate)
+                        endDate = terms.PikCapitalization is null ? terms.MaturityDate.AddDays(-1) : terms.MaturityDate;
+                    if (startDate > endDate)
+                    {
+                        skipped++;
+                        continue;
+                    }
+                }
                 var gapDays = endDate.DayNumber - startDate.DayNumber + 1;
                 if (gapDays > MaxCatchUpDays)
                 {
@@ -138,13 +158,6 @@ public sealed class DailyAccrualWorker : BackgroundService
                         "DailyAccrualWorker: loan {LoanId} is missing {GapDays} accrual days; catching up from {StartDate} through {EndDate} in order.",
                         loanId, gapDays, startDate, endDate);
                 }
-
-                // The full aggregate carries the opt-in schedule terms; the projections do not need to.
-                var aggregate = await _queryService.LoadAggregateAsync(loanId, ct).ConfigureAwait(false);
-                var terms = aggregate?.Contract.CurrentTerms;
-                var currentServicing = aggregate?.Servicing;
-                var hasSchedules = terms is not null && currentServicing is not null
-                    && (terms.RateResetSchedule is not null || terms.PikCapitalization is not null);
 
                 for (var date = startDate; date <= endDate; date = date.AddDays(1))
                 {
@@ -165,50 +178,53 @@ public sealed class DailyAccrualWorker : BackgroundService
                         break;
                     }
 
-                    // Scheduled reset first, so the day accrues at the rate that governs it.
-                    if (hasSchedules &&
-                        DirectLendingServicingScheduleSupport.DueResetDate(terms!, currentServicing!, date) is { } dueResetDate)
+                    if (terms?.AccrualFormulaVersion != 2 || date < terms.MaturityDate)
                     {
-                        var resetResult = await _commandService.ApplyScheduledRateResetAsync(
-                            loanId,
-                            new ApplyScheduledRateResetRequest(dueResetDate),
-                            ct: ct).ConfigureAwait(false);
-                        if (!resetResult.IsSuccess)
+                        // Scheduled reset first, so the day accrues at the rate that governs it.
+                        if (hasSchedules &&
+                            DirectLendingServicingScheduleSupport.DueResetDate(terms!, currentServicing!, date) is { } dueResetDate)
                         {
-                            if (resetResult.Error?.Code == DirectLendingErrorCode.FixingMissing)
+                            var resetResult = await _commandService.ApplyScheduledRateResetAsync(
+                                loanId,
+                                new ApplyScheduledRateResetRequest(dueResetDate),
+                                ct: ct).ConfigureAwait(false);
+                            if (!resetResult.IsSuccess)
                             {
-                                await RouteFixingMissingAsync(loanId, dueResetDate, resetResult.Error.Message, ct).ConfigureAwait(false);
-                            }
-                            else
-                            {
-                                _logger.LogWarning(
-                                    "DailyAccrualWorker: scheduled rate reset {ResetDate} rejected for loan {LoanId}: {Error}; halting catch-up for this loan until the next cycle.",
-                                    dueResetDate, loanId, resetResult.Error?.Message);
+                                if (resetResult.Error?.Code == DirectLendingErrorCode.FixingMissing)
+                                {
+                                    await RouteFixingMissingAsync(loanId, dueResetDate, resetResult.Error.Message, ct).ConfigureAwait(false);
+                                }
+                                else
+                                {
+                                    _logger.LogWarning(
+                                        "DailyAccrualWorker: scheduled rate reset {ResetDate} rejected for loan {LoanId}: {Error}; halting catch-up for this loan until the next cycle.",
+                                        dueResetDate, loanId, resetResult.Error?.Message);
+                                }
+
+                                failed++;
+                                break;
                             }
 
+                            currentServicing = resetResult.Value;
+                        }
+
+                        var result = await _commandService.PostDailyAccrualAsync(
+                            loanId,
+                            new PostDailyAccrualRequest(date),
+                            ct: ct).ConfigureAwait(false);
+
+                        if (result.IsSuccess)
+                        {
+                            posted++;
+                        }
+                        else
+                        {
+                            _logger.LogWarning(
+                                "DailyAccrualWorker: accrual rejected for loan {LoanId} on {Date}: {Error}; halting catch-up for this loan until the next cycle.",
+                                loanId, date, result.Error?.Message);
                             failed++;
                             break;
                         }
-
-                        currentServicing = resetResult.Value;
-                    }
-
-                    var result = await _commandService.PostDailyAccrualAsync(
-                        loanId,
-                        new PostDailyAccrualRequest(date),
-                        ct: ct).ConfigureAwait(false);
-
-                    if (result.IsSuccess)
-                    {
-                        posted++;
-                    }
-                    else
-                    {
-                        _logger.LogWarning(
-                            "DailyAccrualWorker: accrual rejected for loan {LoanId} on {Date}: {Error}; halting catch-up for this loan until the next cycle.",
-                            loanId, date, result.Error?.Message);
-                        failed++;
-                        break;
                     }
 
                     // Capitalize after the day's accrual, so capitalized PIK compounds from tomorrow.
