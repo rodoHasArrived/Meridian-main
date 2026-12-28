@@ -69,6 +69,16 @@ Extracts and local directory deliveries are staged before guarded replacement, s
 remove stale files and failed copies retain the previous output. Source/destination overlap is rejected;
 replacing an existing local extract requires `OverwriteIfExists`.
 
+## Account activity sources
+
+`IFinancialActivitySource` represents one authorized account feed. A reader declares
+its exact scope, renews before provider reads, stages each page including the terminal
+one and restarts pagination from the committed cursor when necessary.
+`PlaidActivitySource` adapts Plaid without exposing its client or access token to the
+durable orchestration path. A second source must provide its own consent and identity
+checks. The common store retains the run, verification and publication evidence.
+
+
 ## External GL providers
 
 `QuickBooksOnlinePostingProvider` creates and queries journals through the provider-neutral
@@ -256,7 +266,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `Historical/TradeMinuteScanner.cs`, `Historical/TradeMinuteCache.cs` - the trades of a stored file as
   minutes, from which every bar interval is built. Files the `{symbol}/{type}` layout names as another
   event type are not opened. Files dated two or more UTC days ago are kept in memory until their length or
-  write time changes. To reuse minutes across restarts, set `MERIDIAN_CHART_PROJECTION_DIRECTORY`
+  write time changes. By default, disposable minute files and closed-range views in the archive
+  allow reuse across restarts. To verify corrections that preserve both length and modification
+  time, set `MERIDIAN_CHART_PROJECTION_DIRECTORY`
   to a private, trusted local directory outside the archive. This opt-in mode hashes the stored bytes
   on every read, including memory hits. See the [workflow probe](../../docs/engineering/workflow-performance.md)
   for the rebuild cost, retention and correction checks.

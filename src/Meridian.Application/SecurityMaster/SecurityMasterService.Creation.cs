@@ -143,14 +143,14 @@ public sealed partial class SecurityMasterService
             await _eventStore.AppendAsync(request.SecurityId, expectedVersion: 0, [envelope], ct).ConfigureAwait(false);
             await _store.UpsertProjectionAsync(projection, ct).ConfigureAwait(false);
             persistedProjection = await OnProjectionCommittedAsync(projection.SecurityId).ConfigureAwait(false);
-            await TryRecordCanonicalFieldAttributionAsync(seededGovernedFields, projection, _serviceCts.Token).ConfigureAwait(false);
+            await TryRecordCanonicalFieldAttributionAsync(seededGovernedFields, projection, _serviceToken).ConfigureAwait(false);
         }
-        await SaveSnapshotIfNeededAsync(economic, _serviceCts.Token).ConfigureAwait(false);
+        await SaveSnapshotIfNeededAsync(economic, _serviceToken).ConfigureAwait(false);
 
         IReadOnlyList<Guid>? conflictIds = null;
         if (persistedProjection is not null)
         {
-            var opened = await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceCts.Token).ConfigureAwait(false);
+            var opened = await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceToken).ConfigureAwait(false);
             // A racing amendment may already have replaced the accepted revision.
             if (persistedProjection.Version == projection.Version)
                 conflictIds = opened;

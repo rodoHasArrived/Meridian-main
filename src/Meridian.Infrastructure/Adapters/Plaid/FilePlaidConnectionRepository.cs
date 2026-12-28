@@ -86,6 +86,7 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         if (!state.UnresolvedLinkAttempts.Remove(attemptId) || item.Status != PlaidItemStatusDto.ExchangeIncomplete ||
             item.FinancialOwnerKey is null || item.PendingExternalAccountId is null ||
             state.Items.Keys.Contains(item.ItemId, StringComparer.OrdinalIgnoreCase) ||
+            state.Removals.Keys.Contains(item.ItemId, StringComparer.OrdinalIgnoreCase) ||
             accounts.Any(a => a.EntityId.HasValue || a.MeridianAccountId.HasValue))
             throw new InvalidOperationException("The Plaid exchange could not be retained. Review unresolved link attempts.");
         state.Items.Add(item.ItemId, item);
@@ -97,6 +98,11 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         ArgumentNullException.ThrowIfNull(item);
         return MutateStateAsync(state =>
         {
+            if (item.InvestmentBindingKey is not null || item.Status == PlaidItemStatusDto.InvestmentOnly ||
+                state.Items.GetValueOrDefault(item.ItemId)?.InvestmentBindingKey is not null)
+                throw new InvalidOperationException("Change an investment mapping through the investment review.");
+            if (state.Removals.Keys.Contains(item.ItemId, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException("This Plaid item has a removal record.");
             if (state.Items.TryGetValue(item.ItemId, out var prior))
             {
                 if (prior.FinancialOwnerKey is not null && prior.FinancialOwnerKey != item.FinancialOwnerKey)
@@ -131,7 +137,8 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
     public Task UpdateAccountsAsync(string itemId, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
         => MutateStateAsync(state =>
         {
-            RequireItem(state, itemId);
+            if (RequireItem(state, itemId).InvestmentBindingKey is not null)
+                throw new UnauthorizedAccessException("Investment mappings are read-only.");
             StoreAccounts(state, itemId, accounts);
         }, ct);
 
@@ -146,7 +153,7 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         => MutateStateAsync(state =>
         {
             var item = RequireItem(state, itemId);
-            if (item.PendingExternalAccountId is not null)
+            if (item.PendingExternalAccountId is not null || item.InvestmentBindingKey is not null)
                 throw new UnauthorizedAccessException("Approve the account mapping before renewing access.");
             state.Items[itemId] = item with
             {
@@ -224,6 +231,14 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         {
             if (state.Items.TryGetValue(itemId, out var item))
             {
+                if (state.Removals.ContainsKey(itemId))
+                    return;
+                if (item.InvestmentBindingKey is not null)
+                {
+                    if (status is not (PlaidItemStatusDto.Revoked or PlaidItemStatusDto.RequiresUpdate or PlaidItemStatusDto.Error))
+                        return;
+                    state.Investments.Remove(itemId);
+                }
                 if (item.PendingExternalAccountId is not null && status is not (PlaidItemStatusDto.Revoked or PlaidItemStatusDto.RequiresUpdate))
                     return;
                 state.Items[itemId] = item with
@@ -265,7 +280,9 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
             ct).ConfigureAwait(false);
         await MutateStateAsync(state =>
         {
-            if (state.Items.TryGetValue(webhook.ItemId, out var item) && IsNewAccessLoss(item, webhook))
+            if (!state.Removals.ContainsKey(webhook.ItemId) && state.Items.TryGetValue(webhook.ItemId, out var item) && IsNewAccessLoss(item, webhook))
+            {
+                state.Investments.Remove(webhook.ItemId);
                 state.Items[webhook.ItemId] = item with
                 {
                     Status = webhook.WebhookCode == "ERROR" ? PlaidItemStatusDto.Error : LossStatus(webhook.WebhookCode),
@@ -273,6 +290,7 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
                     LastWebhookCode = webhook.WebhookCode,
                     LastError = null
                 };
+            }
         }, ct).ConfigureAwait(false);
         return true;
     }
@@ -417,6 +435,8 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
 
     private sealed class PlaidRepositoryState
     {
+        public Dictionary<string, PlaidInvestmentCapture> Investments { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, RemovalRecord> Removals { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<Guid, LinkAttempt> UnresolvedLinkAttempts { get; set; } = new();
         public Dictionary<string, WindowPointer> PendingTransactions { get; set; } = new();
         public Dictionary<string, string> CompletedTransactions { get; set; } = new();

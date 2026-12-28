@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import {
   buildLinkedRunEvidenceLabel,
   buildPortfolioRunComparisonSummary,
@@ -1340,6 +1341,21 @@ describe("buildPortfolioScreenViewModel", () => {
     expect(vm.selectedRunChip).toEqual({ label: "Selected run", value: "None" });
     expect(vm.positionDetailEmptyTitle).toBe("No holding selected");
     expect(vm.runDetailEmptyTitle).toBe("No run selected");
+  });
+
+  it("labels the comparison date and unavailable activity without treating the snapshot as household cash", () => {
+    const comparison = { ...brokeragePortfolio.accounts[0], providerId: "snaptrade", comparisonAsOf: "2026-06-02T14:00:00Z" };
+    const vm = buildPortfolioScreenViewModel({
+      trading: null, strategy: null, accounting: null, selectedBrokerageAccountKey: comparison.fundAccountId,
+      brokeragePortfolio: { ...brokeragePortfolio, providerId: "snaptrade", accounts: [comparison], currencyTotals: [], positions: [
+        { ...brokeragePortfolio.positions[0], fundAccountId: comparison.fundAccountId, providerId: comparison.providerId, comparisonAsOf: comparison.comparisonAsOf }
+      ] }
+    });
+    expect(vm.brokerageAccountRows[0].label).toContain("Comparison only");
+    expect(vm.brokeragePositionRows[0].accountLabel).toContain("Comparison · SnapTrade");
+    expect(vm.brokeragePositionsTableLabel).toContain("read-only comparisons");
+    expect(vm.selectedBrokerageAccount.statusDetail).toMatch(/Comparison as of .*Excluded from household totals/);
+    expect(vm.selectedBrokerageAccount.fields.find(field => field.label === "Cash activity")?.value).toBe(VALUE_STATE_LABELS.unavailable);
   });
 
   it("derives provider-aware account selector and filtered brokerage positions", () => {

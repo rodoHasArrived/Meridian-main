@@ -77,6 +77,15 @@ public sealed class ProviderIntegrationPromotionReadinessService
         ApplyAccountGate(row, issues, ref status);
         ApplySecurityGate(row, issues, ref status);
         ApplyExistingIssueGate(row, ref status);
+        if (row.Destination is null)
+        {
+            status = ProviderIntegrationPromotionReadinessStatusDto.Blocked;
+            var cash = row.Capability == ProviderCapabilityKindDto.Transactions;
+            issues.Add(new("handoff.destination.unsupported", ProviderIntegrationIssueSeverityDto.Critical,
+                cash ? "Bank statement review requires booked cash, signed amount, currency, transaction ID, bank, account, description and dates."
+                    : $"No reconciliation consumer is available for {row.Capability}.",
+                "capability", cash ? "Map a complete booked bank statement." : "Keep this record in staging."));
+        }
 
         return new ProviderIntegrationPromotionReadinessRowDto(
             row.StagingRecordId,
@@ -89,7 +98,8 @@ public sealed class ProviderIntegrationPromotionReadinessService
             row.InternalSecurityId,
             row.SecurityDisplayName,
             row.SecurityRoute,
-            issues);
+            issues)
+        { Destination = row.Destination };
     }
 
     private static void ApplyAccountGate(
@@ -127,6 +137,9 @@ public sealed class ProviderIntegrationPromotionReadinessService
         ICollection<ValidationIssueDto> issues,
         ref ProviderIntegrationPromotionReadinessStatusDto status)
     {
+        if (row.SecurityStatus == ProviderIntegrationIdentityResolutionStatusDto.NotApplicable &&
+            row.Destination?.Name == ProviderStatementDelivery.CashReview)
+            return;
         switch (row.SecurityStatus)
         {
             case ProviderIntegrationIdentityResolutionStatusDto.Resolved:

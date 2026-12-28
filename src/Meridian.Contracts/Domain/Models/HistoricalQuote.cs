@@ -130,14 +130,14 @@ public sealed record HistoricalQuote : MarketEventPayload
     }
 
     /// <summary>
-    /// Calculated spread (Ask - Bid).
+    /// Spread on a priced, uncrossed book. A missing side has no spread.
     /// </summary>
-    public decimal Spread => AskPrice - BidPrice;
+    public decimal? Spread => BidPrice > 0 && AskPrice >= BidPrice ? AskPrice - BidPrice : null;
 
     /// <summary>
-    /// Calculated mid-price ((Ask + Bid) / 2).
+    /// Mid-price on a priced, uncrossed book.
     /// </summary>
-    public decimal MidPrice => (AskPrice + BidPrice) / 2m;
+    public decimal? MidPrice => Spread is { } spread ? BidPrice + spread / 2m : null;
 
     /// <summary>
     /// Spread as a percentage of the mid-price in basis points.

@@ -71,7 +71,7 @@ public sealed partial class SecurityMasterService
         await PostgresSecurityMasterMutation.AfterCommitAsync(request.SecurityId, async () =>
         {
             await OnProjectionCommittedAsync(projection.SecurityId).ConfigureAwait(false);
-            await SaveSnapshotIfNeededAsync(economic, _serviceCts.Token).ConfigureAwait(false);
+            await SaveSnapshotIfNeededAsync(economic, _serviceToken).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 
@@ -132,7 +132,7 @@ public sealed partial class SecurityMasterService
         await PostgresSecurityMasterMutation.AfterCommitAsync(request.SecurityId, async () =>
         {
             await OnProjectionCommittedAsync(request.SecurityId).ConfigureAwait(false);
-            await SaveSnapshotIfNeededAsync(restored, _serviceCts.Token).ConfigureAwait(false);
+            await SaveSnapshotIfNeededAsync(restored, _serviceToken).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 }

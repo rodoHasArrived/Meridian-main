@@ -266,16 +266,20 @@ function routedConnection(report: ProviderConnectionCapabilityReport, sources: C
   };
 }
 
-const BANK_STATUS = ["Linked", "RequiresUpdate", "Revoked", "Error"];
+const BANK_STATUS = ["Linked", "RequiresUpdate", "Revoked", "Error", "PendingMapping", "ExchangeIncomplete", "RemovalUncertain", "RemovedAtProvider"];
 
 function bankConnection(item: BankConnectionItem, accounts: BankConnectionAccount[] | null, now: Date): YourConnection {
-  const status = typeof item.status === "number" ? BANK_STATUS[item.status] : item.status;
+  const status = item.statusName ?? (typeof item.status === "number" ? BANK_STATUS[item.status] : item.status);
+  const pending = item.mappingPending || ["PendingMapping", "ExchangeIncomplete", "RemovalUncertain", "RemovedAtProvider"].includes(status);
+  const pendingText = status === "PendingMapping" ? "Review account mapping" : status === "RemovalUncertain"
+    ? "Removal unconfirmed" : status === "RemovedAtProvider" ? "Finish local cleanup" : "Check pending link";
   const expiry = expiryOf("Consent ends", item.consentExpiresAt, now);
-  const linked = status === "Linked";
+  const linked = !pending && status === "Linked";
   const usable = linked && expiry?.state !== "past";
   const syncedAt = item.lastSyncedAt ? Date.parse(item.lastSyncedAt) : null;
   const own = accounts?.filter(account => account.itemId === item.itemId);
   const condition = first(
+    pending ? { status: pendingText, tone: status === "PendingMapping" ? "warning" : "danger" } : null,
     accessEnded(expiry),
     status === "Revoked" ? { status: "The bank withdrew access", tone: "danger" } : null,
     status === "RequiresUpdate" ? { status: "The bank needs you to sign in again", tone: "danger" } : null,
@@ -288,12 +292,12 @@ function bankConnection(item: BankConnectionItem, accounts: BankConnectionAccoun
   return {
     id: `bank:${item.itemId}`, name: item.institutionName, kind: "Bank",
     accounts: own?.length ? own.map(account => account.mask ? `${account.name} …${account.mask.slice(-4)}` : account.name).join(", ") : NOT_REPORTED,
-    read: { can: "Can read bank balances, transactions", allowed: usable ? "Yes, with the bank's consent" : "No, access must be restored" },
+    read: { can: "Can read bank balances, transactions", allowed: pending ? "Blocked pending review" : usable ? "Yes, with the bank's consent" : "No, access must be restored" },
     trade: NO_TRADING,
     lastGoodSync: item.lastSyncedAt, syncNote: !item.lastSyncedAt ? "None recorded" : item.transactionsSyncIncomplete ? "The latest sync has not finished" : null,
     expiry, ifItLapses: "Stops: new bank balances and transactions. Saved records stay.", ...condition,
     editHref: WORKSTATION_ROUTE_CATALOG.dataProviders, editLabel: "Edit",
-    renewItemId: usable && expiry?.state !== "soon" ? undefined : item.itemId
+    renewItemId: pending || (usable && expiry?.state !== "soon") ? undefined : item.itemId
   };
 }
 

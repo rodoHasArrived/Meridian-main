@@ -348,15 +348,11 @@ public sealed partial class ProviderFactory
         if (!EnabledByDefault(cfg?.Enabled))
             return null;
 
-        var configuredOptions = ApplyAlpacaModuleSettings(new AlpacaOptions(
-            KeyId: FirstNonBlank(cfg?.KeyId, _config.Alpaca?.KeyId) ?? string.Empty,
-            SecretKey: FirstNonBlank(cfg?.SecretKey, _config.Alpaca?.SecretKey) ?? string.Empty,
-            Feed: FirstNonBlank(cfg?.Feed, _config.Alpaca?.Feed) ?? "iex",
-            UseSandbox: _config.Alpaca?.UseSandbox ?? false,
-            SubscribeQuotes: _config.Alpaca?.SubscribeQuotes ?? false));
+        var feed = AlpacaBackfillConfig.ResolveFeed(
+            _moduleContexts?.GetValueOrDefault("alpaca")?.GetSetting("feed"), cfg?.Feed, _config.Alpaca?.Feed);
         var credentials = CreateCredentialContext<AlpacaHistoricalDataProvider>(
-            ("ALPACA_KEY_ID", configuredOptions.KeyId),
-            ("ALPACA_SECRET_KEY", configuredOptions.SecretKey));
+            ("ALPACA_KEY_ID", FirstNonBlank(cfg?.KeyId, _config.Alpaca?.KeyId) ?? string.Empty),
+            ("ALPACA_SECRET_KEY", FirstNonBlank(cfg?.SecretKey, _config.Alpaca?.SecretKey) ?? string.Empty));
         // Resolution owns the complete record. A missing field must stay missing, including
         // after a vault deletion; resolving environment/config here would mix account owners.
         var keyId = credentials.Get("ALPACA_KEY_ID");
@@ -367,7 +363,7 @@ public sealed partial class ProviderFactory
         return ProviderRuntimeProvenance.Attach(new AlpacaHistoricalDataProvider(
             keyId: keyId,
             secretKey: secretKey,
-            feed: configuredOptions.Feed,
+            feed: feed,
             adjustment: cfg?.Adjustment ?? "all",
             priority: cfg?.Priority ?? 5,
             rateLimitPerMinute: cfg?.RateLimitPerMinute ?? 200,

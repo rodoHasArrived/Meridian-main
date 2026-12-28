@@ -135,4 +135,29 @@ public sealed class StatisticsEngineTests
         var r = BuildReturns(Enumerable.Range(0, 20).Select(i => 0.001 * i - 0.01).ToList());
         r.DrawdownSeries().Count.Should().Be(20);
     }
+
+    [Theory]
+    [InlineData(1292)]
+    [InlineData(1293)]
+    [InlineData(46342)]
+    [InlineData(46343)]
+    public void SingleOutlier_HasKnownAdjustedMoments(int count)
+    {
+        var values = new double[count];
+        values[^1] = 1;
+        var returns = BuildReturns(values);
+        returns.Skewness().Should().BeApproximately(Math.Sqrt(count), 1e-8);
+        returns.Kurtosis().Should().BeApproximately(count, 1e-6);
+    }
+
+    [Theory]
+    [InlineData(0.01)]
+    [InlineData(1e-200)]
+    [InlineData(1e200)]
+    public void BalancedReturns_HaveScaleIndependentExcessKurtosis(double size)
+    {
+        var returns = BuildReturns(Enumerable.Range(0, 2520).Select(i => i % 2 == 0 ? -size : size).ToArray());
+        returns.Skewness().Should().BeApproximately(0, 1e-12);
+        returns.Kurtosis().Should().BeApproximately(-2.001589193484307, 1e-12);
+    }
 }

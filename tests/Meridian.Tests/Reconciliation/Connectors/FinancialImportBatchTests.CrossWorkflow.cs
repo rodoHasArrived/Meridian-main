@@ -148,6 +148,13 @@ public sealed partial class FinancialImportBatchTests
         (await Execute(prepare)).Outcomes.Single().JournalEntryId.Should().Be(outcome.JournalEntryId);
         var draft = (await drafts.ListAsync(book.FundProfileId, book.LedgerBookId, default, owner.TenantId, owner.CompanyId)).Single();
         (await db.JournalStore.GetByPeriodAsync(periodId)).Should().BeEmpty();
+        // An identical delivery after reservation must neither strand the draft nor rewrite its provenance.
+        var duplicate = await intake.CreateAsync(owner, Guid.NewGuid(), published.BatchId, "operator");
+        var restaged = await intake.StageAsync(owner, duplicate.BatchId, duplicate.Version, segment, null,
+            owner.Start, owner.End, null, "operator");
+        var repeated = await Publish(await Validate(intake, restaged, [Cash(115m, 1)]));
+        repeated.Receipt.Should().Be(published.Receipt);
+        _attempts.Should().ContainSingle();
         var submitted = await workbench.SubmitApprovalAsync(new(draft.JournalEntryId, book.FundProfileId, draft.PreparedBy,
             draft.Version, LedgerBookId: book.LedgerBookId, TenantId: owner.TenantId, CompanyId: owner.CompanyId));
         async Task<ManualJournalEntryDraftDto> Act(ManualJournalEntryDraftDto current, JournalEntryLifecycleActionDto action, string actor)
@@ -174,7 +181,7 @@ public sealed partial class FinancialImportBatchTests
         (await db.JournalStore.GetByPeriodAsync(periodId)).Should().ContainSingle()
             .Which.Entry.JournalEntryId.Should().Be(journal.Entry.JournalEntryId);
         (await Status(external)).Should().Be("Ready");
-        var replacement = await intake.CreateAsync(owner, Guid.NewGuid(), created.BatchId, "operator");
+        var replacement = await intake.CreateAsync(owner, Guid.NewGuid(), repeated.BatchId, "operator");
         (await Status(batches)).Should().Be("Blocked");
         await intake.CancelAsync(owner, replacement.BatchId, replacement.Version, "operator");
         (await Status(batches)).Should().Be("Ready");

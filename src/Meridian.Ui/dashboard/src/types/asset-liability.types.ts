@@ -43,7 +43,14 @@ export interface AlmStressMovement {
   paymentDate: string; originalEffectiveDate: string; stressedEffectiveDate: string | null;
   originalAmount: BondDecimal | null; stressedAmount: BondDecimal | null; reason: string;
 }
+export interface AlmRetainedFunding {
+  currency: string; minimumReserve: BondDecimal; requiredFunding: BondDecimal; assumptions: string;
+  observations: Array<{ date: string; reserveRelativeBalance: BondDecimal; increment: BondDecimal; requiredToDate: BondDecimal }>;
+  receipts: Array<{ securityId: string; paymentDate: string; amount: BondDecimal; isForecast: boolean;
+    requiredWithoutReceipt: BondDecimal; additionalRequirement: BondDecimal }>;
+}
 export interface AlmFundingStressCurrency {
+  retainedFunding?: AlmRetainedFunding | null;
   movements?: AlmStressMovement[] | null;
   reserveBreachEpisodes?: AlmReserveBreachEpisode[] | null;
   currency: string; isComplete: boolean; closingLiquidity: BondDecimal | null; firstShortfallDate: string | null; largestShortfall: BondDecimal | null;
@@ -74,7 +81,7 @@ export interface AlmReserveBreachEpisode {
   status: "Recovered" | "Open" | "Indeterminate";
 }
 
-export interface AlmCurrencyLadder { reserveBreachEpisodes?: AlmReserveBreachEpisode[] | null; currency: string; openingLiquidity: BondDecimal | null; buckets: AlmLadderBucket[]; firstShortfallDate?: string | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null; closingLiquidity: BondDecimal | null; liabilityFlowsBeyondHorizon: number; isComplete: boolean; issues: string[]; reinvestment?: AlmReinvestmentOutcome | null }
+export interface AlmCurrencyLadder { retainedFunding?: AlmRetainedFunding | null; reserveBreachEpisodes?: AlmReserveBreachEpisode[] | null; currency: string; openingLiquidity: BondDecimal | null; buckets: AlmLadderBucket[]; firstShortfallDate?: string | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null; closingLiquidity: BondDecimal | null; liabilityFlowsBeyondHorizon: number; isComplete: boolean; issues: string[]; reinvestment?: AlmReinvestmentOutcome | null }
 export interface AlmScenario { scenario: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; surplusChange: BondDecimal | null }
 export interface AlmEconomicPosition {
   currency: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; fundingRatio: BondDecimal | null;
@@ -162,6 +169,7 @@ export interface AlmAlternativeCurrency {
 export interface AlmAlternativeResult {
   fundingStressComparisons?: Array<{
     methodologyVersion: string; definition: AlmFundingStress; currency: string; isComplete: boolean;
+    baseRequiredFunding?: BondDecimal | null; alternativeRequiredFunding?: BondDecimal | null; requiredFundingChange?: BondDecimal | null;
     baseClosing: BondDecimal | null; alternativeClosing: BondDecimal | null;
     baseFirstShortfall: string | null; alternativeFirstShortfall: string | null; issues: string[];
   }> | null;

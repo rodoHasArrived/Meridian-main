@@ -477,6 +477,10 @@ public sealed record OrderState
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? JournalAttemptId { get; init; }
 
+    /// <summary>Exact execution-journal scope retained at admission, not the current gateway scope.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AdmittedJournalScope { get; init; }
+
     /// <summary>The paper session bound to this in-process order instance.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     internal string? PaperSessionId { get; init; }

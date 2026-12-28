@@ -54,6 +54,8 @@ public sealed class AccountingPositionSnapshotCaptureService : IAccountingPositi
     {
         ArgumentNullException.ThrowIfNull(projection);
         ct.ThrowIfCancellationRequested();
+        if (BrokeragePortfolioSyncService.IsComparisonEvidence(projection))
+            throw new InvalidOperationException("Comparison-only observations cannot become accounting history.");
         if (sourceAsOfUtc == default)
         {
             throw new ArgumentException(
@@ -303,11 +305,15 @@ public sealed class AccountingPositionSnapshotCaptureService : IAccountingPositi
                     "Brokerage positions require a symbol before accounting history can be captured.");
             }
 
+            if (position.AverageEntryPrice is not { } cost || position.UnrealizedPnl is not { } pnl)
+                throw new InvalidOperationException(
+                    "Brokerage positions require a reported average price and unrealized profit or loss before accounting history can be captured.");
+
             positions.Add(new PositionRecord(
                 position.Symbol.Trim().ToUpperInvariant(),
                 position.Quantity,
-                position.AverageEntryPrice,
-                position.UnrealizedPnl,
+                cost,
+                pnl,
                 RealisedPnl: 0m)
             {
                 AccruedInterest = position.AccruedInterest,

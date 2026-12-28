@@ -140,6 +140,8 @@ describe("impact evidence inspection", () => {
     const rate = await screen.findByRole("row", { name: /Dividend rate/ });
     expect(rate).toHaveTextContent(/Changed.*0.050000000000000001.*0.050000000000000002/);
     expect(screen.getByLabelText("Proposed terms")).toHaveTextContent(/"dividendRate": 0.050000000000000002/);
+    // onInspected runs in a passive effect, which React may flush after the row is committed.
+    await waitFor(() => expect(inspected).toHaveBeenCalledOnce());
     expect(inspected.mock.calls[0][0].proposedTerms.assetSpecificTerms.preferredTerms.dividendRate).toBe(0.05);
     expect(fetch).toHaveBeenCalledExactlyOnceWith(`/api/security-master/impact-previews/${correction.contentSha256}`, expect.objectContaining({ cache: "no-store" }));
   });

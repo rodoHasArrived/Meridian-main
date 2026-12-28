@@ -45,7 +45,8 @@ public sealed partial class AccountingClosePreparationService(
     ILedgerBookService? books,
     ILedgerJournalStore? journalStore,
     StorageOptions? storageOptions = null,
-    TimeProvider? timeProvider = null) : IAccountingClosePreparationService
+    TimeProvider? timeProvider = null,
+    ISharedBookCloseSource? bookMembers = null) : IAccountingClosePreparationService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {

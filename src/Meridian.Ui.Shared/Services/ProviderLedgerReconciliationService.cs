@@ -265,7 +265,7 @@ public sealed partial class ProviderLedgerReconciliationService
             PreviousBreaksByKey: BuildPreviousBreakMap(previousLatest),
             RoutingTenantId: accessScope?.TenantId);
 
-        var providerProjection = await _brokerageSync.GetActivityAsync(accountId, ct).ConfigureAwait(false);
+        var providerProjection = await _brokerageSync.GetAccountingEvidenceAsync(accountId, ct).ConfigureAwait(false);
         var (internalSnapshot, asOfDate, missingBalanceReason) = await SelectInternalBalanceAsync(accountId, ct).ConfigureAwait(false);
         ProviderLedgerScope? ledgerScope = null;
         string? ledgerScopeError = null;
@@ -753,18 +753,16 @@ public sealed partial class ProviderLedgerReconciliationService
             ?? providerProjection?.Balance?.Currency
             ?? providerProjection?.Positions.FirstOrDefault()?.Currency
             ?? "USD";
-        var providerMarketValue = providerProjection?.Positions.Sum(static position => position.MarketValue);
-        var providerUnrealizedPnl = providerProjection?.Positions.Sum(static position => position.UnrealizedPnl);
+        var providerMarketValue = providerProjection is null ? null :
+            PostedLedgerAccountReconciliationSource.KnownPositionTotal(providerProjection.Positions.Select(static position => position.MarketValue));
+        var providerUnrealizedPnl = providerProjection is null ? null :
+            PostedLedgerAccountReconciliationSource.KnownPositionTotal(providerProjection.Positions.Select(static position => position.UnrealizedPnl));
         decimal? providerRealizedPnl = providerProjection is null
             ? null
             : providerProjection.Fills.Any(static fill => fill.RealizedPnl.HasValue)
-                ? providerProjection.Fills.Sum(static fill => fill.RealizedPnl ?? 0m)
+                ? PostedLedgerAccountReconciliationSource.KnownPositionTotal(providerProjection.Fills.Select(static fill => fill.RealizedPnl))
                 : null;
-        decimal? providerIncomeCashFlow = providerProjection is null
-            ? (decimal?)null
-            : providerProjection.CashTransactions
-                .Where(static transaction => IsIncomeTransaction(transaction.TransactionType))
-                .Sum(static transaction => transaction.Amount);
+        var providerIncomeCashFlow = ReportedIncome(providerProjection);
         decimal? internalEquity = internalSnapshot is null
             ? null
             : InternalEquity(internalSnapshot, providerProjection is { Positions.Count: 0 });
@@ -882,8 +880,8 @@ public sealed partial class ProviderLedgerReconciliationService
                 static group => new PositionComparisonAmount(
                     group.First().Symbol.Trim(),
                     group.Sum(static position => position.Quantity),
-                    group.Sum(static position => position.MarketValue),
-                    group.Sum(static position => Math.Abs(position.Quantity) * position.AverageEntryPrice)),
+                    PostedLedgerAccountReconciliationSource.KnownPositionTotal(group.Select(static position => position.MarketValue)),
+                    PostedLedgerAccountReconciliationSource.KnownPositionTotal(group.Select(static position => Math.Abs(position.Quantity) * position.AverageEntryPrice))),
                 StringComparer.OrdinalIgnoreCase) ?? [];
         var custodianByIdentifier = custodianPositions
             .Where(static position => !string.IsNullOrWhiteSpace(position.Identifier))
@@ -961,11 +959,7 @@ public sealed partial class ProviderLedgerReconciliationService
             .Where(line => IsIncomeTransaction(line.TransactionType)
                 && (internalSnapshot is null || string.Equals(line.Currency, internalSnapshot.Currency, StringComparison.OrdinalIgnoreCase)))
             .Sum(static line => line.Amount);
-        decimal? providerIncomeCashFlow = providerProjection is null
-            ? null
-            : providerProjection.CashTransactions
-                .Where(static transaction => IsIncomeTransaction(transaction.TransactionType))
-                .Sum(static transaction => transaction.Amount);
+        var providerIncomeCashFlow = ReportedIncome(providerProjection);
 
         return
         [
@@ -1174,10 +1168,16 @@ public sealed partial class ProviderLedgerReconciliationService
     private static string NormalizePositionKey(string value)
         => value.Trim().ToUpperInvariant();
 
+    private static decimal? ReportedIncome(FundAccountBrokerageSyncActivityDto? snapshot)
+        => snapshot is null || snapshot.Status.ActivityReceived is false || snapshot.Status.ActivityComplete is false
+            || snapshot.Status.CashTransactionsSupported is false ? null : snapshot.CashTransactions
+                .Where(static transaction => IsIncomeTransaction(transaction.TransactionType))
+                .Sum(static transaction => transaction.Amount);
+
     private sealed record PositionComparisonAmount(
         string DisplayName,
         decimal Quantity,
-        decimal MarketValue,
+        decimal? MarketValue,
         decimal? CostBasis);
 
     private async Task<ProviderCaseworkPersistenceResult> SeedBreakQueueCasesAsync(

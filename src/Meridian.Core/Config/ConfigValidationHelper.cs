@@ -136,8 +136,8 @@ public sealed class AlpacaOptionsValidator : AbstractValidator<AlpacaOptions>
         RuleFor(x => x.Feed)
             .NotEmpty()
             .WithMessage("Alpaca Feed must be specified (e.g., 'iex', 'sip')")
-            .Must(feed => feed == "iex" || feed == "sip")
-            .WithMessage("Alpaca Feed must be either 'iex' or 'sip'");
+            .Must(AlpacaOptions.IsEquityMarketFeed)
+            .WithMessage("Alpaca Feed must be 'iex', 'sip', 'delayed_sip', 'boats' or 'overnight'");
 
         RuleFor(x => x.OptionsFeed)
             .Must(feed => feed is null or "indicative" or "opra")

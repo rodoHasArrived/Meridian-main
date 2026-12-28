@@ -45,7 +45,7 @@ public static class TaxLotSelectors
 
         public TaxLotReliefResult Relieve(
             IReadOnlyList<TaxLot> openLots,
-            long quantityToClose,
+            decimal quantityToClose,
             decimal closePrice)
         {
             ArgumentNullException.ThrowIfNull(openLots);
@@ -72,7 +72,7 @@ public static class TaxLotSelectors
                     && consumption.Slices[sliceIndex].Lot.LotId == lot.LotId)
                 {
                     var slice = consumption.Slices[sliceIndex++];
-                    var take = (long)slice.Quantity;
+                    var take = slice.Quantity;
                     relieved.Add(new RelievedLot(lot, take, closePrice));
                     if (!slice.ClosesLot)
                         remaining.Add(lot.WithReducedQuantity(take));
@@ -93,7 +93,7 @@ public static class TaxLotSelectors
 
         public TaxLotReliefResult Relieve(
             IReadOnlyList<TaxLot> openLots,
-            long quantityToClose,
+            decimal quantityToClose,
             decimal closePrice)
         {
             ArgumentNullException.ThrowIfNull(openLots);
@@ -116,7 +116,7 @@ public static class TaxLotSelectors
             var remaining = openLots.ToDictionary(l => l.LotId);
             foreach (var slice in consumption.Slices)
             {
-                var take = (long)slice.Quantity;
+                var take = slice.Quantity;
                 relieved.Add(new RelievedLot(slice.Lot, take, closePrice));
 
                 if (slice.ClosesLot)

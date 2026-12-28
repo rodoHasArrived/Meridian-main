@@ -4,6 +4,8 @@ export interface BankConnectionItem {
   institutionName: string;
   /** The host may send the name or its number. */
   status: string | number;
+  statusName?: string;
+  mappingPending?: boolean;
   linkedAt: string;
   /** When transactions last arrived in full; null when no sync has finished. */
   lastSyncedAt: string | null;

@@ -22,6 +22,12 @@ public sealed record FinancialSyncScope(
         }
     }
 
+    /// <summary>Display label derived by the publisher and independently verified at the storage boundary.</summary>
+    [JsonIgnore]
+    public string SourceName => string.IsNullOrWhiteSpace(ProviderId)
+        ? throw new ArgumentException("A financial activity provider is required.")
+        : char.ToUpperInvariant(ProviderId[0]) + ProviderId[1..];
+
     public string SourceKey(string externalAccountId, string transactionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(externalAccountId);

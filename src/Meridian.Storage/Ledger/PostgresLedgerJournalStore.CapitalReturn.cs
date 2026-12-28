@@ -57,7 +57,7 @@ public sealed partial class PostgresLedgerJournalStore
                 || line.Currency is not { } currency || currency.FunctionalCurrency != lot.Acquisition.FunctionalCurrency
                 || currency.TransactionCurrency != lot.Acquisition.FunctionalCurrency || currency.FxRateToFunctional != 1m
                 || currency.TransactionDebit != line.Debit || currency.TransactionCredit != line.Credit)
-            || decimal.Round(amount, 10) != amount)
+            || !LedgerDecimal.FitsJournal(amount))
             throw new LedgerValidationException("Capital return requires the reviewed functional cash debit and carrying-account credit at durable precision.");
     }
 

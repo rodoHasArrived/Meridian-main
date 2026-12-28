@@ -178,6 +178,8 @@ public static class UiApiRoutes
     public const string PortfolioBrokerFinancingCapacity = "/api/portfolio/broker-financing-capacity";
     public const string PortfolioBrokerAccountChanges = "/api/portfolio/broker-account-changes";
     public const string PortfolioMarginLoanHistory = "/api/portfolio/margin-loan-history";
+    public const string PortfolioMarginInterestEvents = "/api/portfolio/margin-loan-history/interest-events";
+    public const string PortfolioMarginRateComparison = "/api/portfolio/margin-loan-history/rate-comparison";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
@@ -194,6 +196,12 @@ public static class UiApiRoutes
     public const string PlaidInstitutionSearch = "/api/plaid/institutions/search";
     public const string PlaidLinkToken = "/api/plaid/link-token";
     public const string PlaidPublicTokenExchange = "/api/plaid/public-token/exchange";
+    public const string PlaidInvestmentReviews = "/api/plaid/investment-reviews";
+    public const string PlaidInvestmentReview = "/api/plaid/items/{itemId}/investment-review";
+    public const string PlaidForgetInvestmentReview = "/api/plaid/items/{itemId}/forget-investment-review";
+    public const string PlaidPendingLinks = "/api/plaid/pending-links";
+    public const string PlaidRecoverPending = "/api/plaid/items/{itemId}/recover-pending";
+    public const string PlaidRemovePending = "/api/plaid/items/{itemId}/remove-pending";
     public const string PlaidApproveMapping = "/api/plaid/items/{itemId}/approve-mapping";
     public const string PlaidItemSync = "/api/plaid/items/{itemId}/sync";
     public const string PlaidItemRestoreAccess = "/api/plaid/items/{itemId}/restore-access";
@@ -618,6 +626,12 @@ public static class UiApiRoutes
     public const string FinancialArrangementEvidenceReplay = "/api/financial-arrangements/evidence/replay";
     public const string FinancialArrangementPeriodComparison = "/api/financial-arrangements/compare/periods";
     public const string FinancialArrangementObligationLadder = "/api/financial-arrangements/obligation-ladder";
+    public const string FinancialArrangementStudyExport = "/api/financial-arrangements/study/export";
+    public const string FinancialArrangementStudyReplay = "/api/financial-arrangements/study/replay";
+    public const string FinancialArrangementValuationExport = "/api/financial-arrangements/value/export";
+    public const string FinancialArrangementValuationReplay = "/api/financial-arrangements/value/replay";
+    public const string FinancialArrangementInterim = "/api/financial-arrangements/interim";
+    public const string FinancialArrangementCoverage = "/api/financial-arrangements/coverage";
     public const string FinancialArrangementCallScenarios = "/api/financial-arrangements/call-scenarios";
     public const string FinancialArrangementFixingRequirements = "/api/financial-arrangements/fixing-requirements";
     public const string FinancialArrangementPrepaymentScenario = "/api/financial-arrangements/prepayment-scenario";
@@ -1240,6 +1254,7 @@ public static class UiApiRoutes
     public const string ReconciliationStatementMappingProfiles = "/api/workstation/reconciliation/statement-mapping-profiles";
     public const string ReconciliationStatementMappingProfileById = "/api/workstation/reconciliation/statement-mapping-profiles/{profileId}";
     public const string ReconciliationStatementImportAccounts = "/api/workstation/reconciliation/statement-imports/accounts";
+    public const string ReconciliationStatementInbox = "/api/workstation/reconciliation/statement-imports/inbox/{accountId:guid}";
     public const string ReconciliationStatementImportPreview = "/api/workstation/reconciliation/statement-imports/preview";
     public const string ReconciliationStatementImportCommit = "/api/workstation/reconciliation/statement-imports/commit";
     public const string ReconciliationStatementImportLineage = "/api/workstation/reconciliation/statement-imports/lineage";
@@ -1355,6 +1370,7 @@ public static class UiApiRoutes
     public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
     /// <summary>What a paper or live run has done so far, beside its research and its loss tolerance. Read-only.</summary>
     public const string RunsMonitoring = "/api/workstation/runs/{runId}/monitoring";
+    public const string RunsAccountingEvidence = "/api/workstation/runs/{runId}/accounting-evidence";
     /// <summary>The paper and live runs that need a reviewer, most pressing first. Read-only.</summary>
     public const string RunReviewQueue = "/api/workstation/run-reviews/queue";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";
@@ -1762,8 +1778,17 @@ public static class UiApiRoutes
     public const string FundAccountTreasuryEvidence = "/api/fund-accounts/treasury-evidence";
     public const string FundAccountExternalLiabilities = "/api/fund-accounts/external-liabilities";
     public const string FundAccountExternalLiabilityTotals = "/api/fund-accounts/external-liabilities/totals";
+    public const string FundAccountLenderStatementPreview = "/api/fund-accounts/external-liabilities/statement-preview";
+    public const string FundAccountCashTrace = "/api/fund-accounts/treasury-overview/cash/{accountId}";
+    public const string FundAccountTreasuryOverview = "/api/fund-accounts/treasury-overview";
+    public const string FundAccountTreasuryInstitution = "/api/fund-accounts/treasury-overview/institution";
+    public const string FundAccountTreasuryPledge = "/api/fund-accounts/treasury-overview/pledge";
+    public const string FundAccountTreasuryFunding = "/api/fund-accounts/treasury-overview/funding";
+    public const string FundAccountTreasuryLedger = "/api/fund-accounts/treasury-overview/ledger";
     public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
+    public const string FundAccountBrokerageReview = "/api/fund-accounts/brokerage-sync/review";
+    public const string FundAccountBrokerageRefresh = "/api/fund-accounts/{accountId}/brokerage-sync/refresh-schedule";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";
     public const string FundAccountBrokerageSyncLink = "/api/fund-accounts/{accountId}/brokerage-sync/link";
     public const string FundAccountBrokerageSyncRun = "/api/fund-accounts/{accountId}/brokerage-sync/run";

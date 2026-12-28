@@ -41,7 +41,11 @@ public sealed partial class PostgresFinancialSyncStoreTests
             var vault = new FileProviderCredentialStore(root, _ => null);
             await vault.SaveScopedAsync(new("plaid", new Dictionary<string, string?> { ["ClientId"] = "synthetic", ["Secret"] = "synthetic" },
                 "sandbox", "operator"), new("tenant", "connection", "institution", "sandbox"));
-            var provider = Substitute.For<IPlaidClient>();
+            var provider = Substitute.For<IPlaidClient, IPlaidBankAccountVerifier>();
+            ((IPlaidBankAccountVerifier)provider).VerifyDepositsAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access",
+                Arg.Any<string>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(
+                    Task.FromCanceled<PlaidDepositVerification>(new CancellationToken(canceled: true)),
+                    Task.FromResult(new PlaidDepositVerification(true, null)));
             provider.ExchangePublicTokenAsync(Arg.Any<PlaidClientCredentials>(), "public", Arg.Any<CancellationToken>())
                 .Returns(_ => (Guid.NewGuid().ToString("N"), "synthetic-access", (string?)"request"));
             var store = Store();
@@ -110,7 +114,21 @@ public sealed partial class PostgresFinancialSyncStoreTests
             permissions = UserPermission.ViewTrades;
             (await manager.PostAsync(path, null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
             permissions = UserPermission.ManageCredentials | UserPermission.AdminMaintenance;
-            (await manager.PostAsync(path, null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await manager.PostAsync(path, null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            using var pending = await manager.GetAsync(UiApiRoutes.PlaidPendingLinks);
+            pending.StatusCode.Should().Be(HttpStatusCode.OK);
+            pending.Headers.CacheControl.Should().NotBeNull();
+            pending.Headers.CacheControl!.NoStore.Should().BeTrue();
+            var review = await pending.Content.ReadFromJsonAsync<PlaidPendingLinks>();
+            var version = review!.Items.Single().MappingVersion;
+            version.Should().NotBeNullOrWhiteSpace();
+            (await manager.PostAsync(path + "?mappingVersion=stale", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            // The provider timed out while the browser was still connected. Keep the mapping pending.
+            using var timeout = await manager.PostAsync(path + "?mappingVersion=" + version, null);
+            timeout.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var current = await manager.GetFromJsonAsync<PlaidPendingLinks>(UiApiRoutes.PlaidPendingLinks);
+            current!.Items.Single().MappingVersion.Should().Be(version);
+            (await manager.PostAsync(path + "?mappingVersion=" + version, null)).StatusCode.Should().Be(HttpStatusCode.OK);
             provider.GetBalancesForItemAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access", itemId, Arg.Any<CancellationToken>())
                 .Returns(new PlaidBalanceDto[] { new("deposit", 20, 20, "USD", DateTimeOffset.UtcNow, true) { AccountType = "depository" } });
             var result = await manager.PostAsJsonAsync(UiApiRoutes.PlaidItemSync.Replace("{itemId}", itemId),

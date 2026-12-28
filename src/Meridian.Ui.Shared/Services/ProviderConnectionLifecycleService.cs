@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using Meridian.Core.Config;
 using Meridian.Application.Config.Credentials;
+using Meridian.Application.ProviderRouting;
 using Meridian.DataIntegration.Credentials;
 using Meridian.DataIntegration.AccountingSystem;
 using Meridian.DataIntegration.Monitoring;
@@ -22,6 +23,7 @@ public sealed partial class ProviderConnectionLifecycleService
     private const string ScopedVerificationUnavailable = "Connection-scoped live verification is not available for this provider.";
 
     private readonly IProviderCredentialStore _credentialStore;
+    private readonly IConnectionBrokerageSyncSource? _accountReaders;
     private readonly IProviderCredentialStore _rootCredentialStore;
     private readonly ConfigStore _configStore;
     private readonly IHttpClientFactory? _httpClientFactory;
@@ -43,10 +45,12 @@ public sealed partial class ProviderConnectionLifecycleService
         IProviderSetupRegistry? setupRegistry = null,
         ProviderCredentialScope? ownershipScope = null,
         Meridian.Application.ProviderRouting.ProviderCredentialOwnershipPolicy? ownershipPolicy = null,
-        Meridian.Application.ProviderRouting.ProviderRuntimeCredentialMutationGuard? mutationGuard = null)
+        Meridian.Application.ProviderRouting.ProviderRuntimeCredentialMutationGuard? mutationGuard = null,
+        IConnectionBrokerageSyncSource? accountReaders = null)
     {
         ArgumentNullException.ThrowIfNull(credentialStore);
         _ownershipScope = ownershipScope;
+        _accountReaders = accountReaders;
         _ownershipPolicy = ownershipPolicy ?? Meridian.Application.ProviderRouting.ProviderCredentialOwnershipPolicy.ForCurrentEnvironment();
         _rootCredentialStore = credentialStore;
         var selectedStore = ownershipScope is null ? credentialStore : new ScopedCredentialStore(
@@ -64,7 +68,7 @@ public sealed partial class ProviderConnectionLifecycleService
     private ProviderConnectionLifecycleService(ProviderConnectionLifecycleService owner, ProviderCredentialScope scope,
         (Guid SetupId, string Actor)? templateSetup = null)
         : this(owner._rootCredentialStore, owner._configStore, owner._logger, owner._httpClientFactory,
-            owner._accountingSystemProviders, owner._setupRegistry, scope, owner._ownershipPolicy, owner._mutationGuard)
+            owner._accountingSystemProviders, owner._setupRegistry, scope, owner._ownershipPolicy, owner._mutationGuard, owner._accountReaders)
     {
         // ForConnection creates a lifecycle per request. Retain adapter instances across those
         // requests so each connection's refresh-token gate continues to serialize exchanges.
@@ -219,6 +223,15 @@ public sealed partial class ProviderConnectionLifecycleService
         ArgumentNullException.ThrowIfNull(request);
         var descriptor = RequireDescriptor(providerId);
         var credentials = NormalizeCredentialFields(descriptor, request.Credentials ?? new Dictionary<string, string?>());
+        if (descriptor.SnapshotOnly)
+        {
+            if (_ownershipScope is null)
+                throw new ProviderCredentialOwnershipRequiredException();
+            if (!descriptor.RequiresCredentials || _ownershipScope.Environment != descriptor.DefaultEnvironment
+                || string.IsNullOrWhiteSpace(credentials.GetValueOrDefault("AccessToken"))
+                || descriptor.ProviderId == "schwab" && credentials.GetValueOrDefault("AccountCurrency") != "USD")
+                throw new ProviderCredentialValidationException(descriptor.ProviderId, []);
+        }
 
         await _credentialStore.SaveAsync(
             new ProviderCredentialSaveRequest(
@@ -238,6 +251,8 @@ public sealed partial class ProviderConnectionLifecycleService
         string? actor = null)
     {
         var descriptor = RequireDescriptor(providerId);
+        if (descriptor.SnapshotOnly)
+            return await VerifySnapshotAccountAsync(descriptor, actor, ct).ConfigureAwait(false);
         var read = await _credentialStore.ReadForProviderAsync(descriptor.ProviderId, ct).ConfigureAwait(false);
 
         if (!descriptor.RequiresCredentials)
@@ -512,6 +527,14 @@ public sealed partial class ProviderConnectionLifecycleService
         ProviderCredentialStoreStatus status,
         ProviderMetrics? metrics)
     {
+        // A local gateway needs no vault entry. Only an explicit check can attest to its current session.
+        if (descriptor.SnapshotOnly)
+        {
+            metrics = null;
+            if (!descriptor.RequiresCredentials)
+                status = status with { VerificationState = ProviderVerificationStateDto.NotVerified };
+        }
+
         var health = ResolveHealth(status, metrics);
         var lastSuccessfulAt = status.LastSuccessfulAt ?? (metrics?.IsConnected == true ? metrics.Timestamp : null);
         var lastFailureAt = status.LastFailureAt ?? (metrics is { IsConnected: false, ConnectionFailures: > 0 } ? metrics.Timestamp : null);
@@ -583,6 +606,9 @@ public sealed partial class ProviderConnectionLifecycleService
         ProviderCredentialStoreStatus status,
         ProviderContinuityHealthDto health)
     {
+        if (descriptor is { SnapshotOnly: true, RequiresCredentials: false })
+            return descriptor.RecommendedActionWhenMissing;
+
         if (status.CredentialSource == ProviderCredentialSourceDto.Environment)
         {
             return "Migrate this legacy environment credential into the encrypted Meridian store.";

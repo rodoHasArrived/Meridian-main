@@ -324,7 +324,11 @@ public sealed class SetupAssistantService
         var schemas = receipt is null
             ? null
             : new SetupSchemaEvidence(receipt.LedgerReady, receipt.FundAccountsReady, receipt.FundStructureReady,
-                receipt.DirectLendingReady, receipt.BankingReady, receipt.MoneyMarketReady, receipt.AssetOperationsReady);
+                receipt.DirectLendingReady, receipt.BankingReady, receipt.MoneyMarketReady, receipt.AssetOperationsReady)
+            {
+                SecurityMasterSchemaReady = receipt.SecurityMasterSchemaReady,
+                SecurityMasterTermsVerified = receipt.SecurityMasterTermsVerified
+            };
 
         SetupBrokerageEvidence? brokerage;
         try

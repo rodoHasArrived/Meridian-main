@@ -40,7 +40,11 @@ describe("SecurityPassportEditorLauncher", () => {
     expect(screen.queryByTestId("security-passport-editor")).not.toBeInTheDocument();
   });
 
-  it("shows a conflict that already waits on a Use B draft after reload, and continues that draft", async () => {
+  it.each([
+    [true, "Restatement required."],
+    [false, "No restatement required."],
+    [null, "Restatement status unavailable."]
+  ] as const)("continues a conflict draft and shows the publish decision (%s)", async (required, message) => {
     const user = userEvent.setup();
     const loadPassport = vi.fn().mockResolvedValue({
       version: 7,
@@ -57,6 +61,13 @@ describe("SecurityPassportEditorLauncher", () => {
       ]
     });
     const approve = vi.fn().mockResolvedValue({ securityId: SECURITY_ID, revisionId: "rev-staged-1", newVersion: 2, state: "Approved", changeEntry: {} });
+    let finishPublish!: () => void;
+    const pending = new Promise<void>((resolve) => { finishPublish = resolve; });
+    const publish = vi.fn(async () => {
+      await pending;
+      return { securityId: SECURITY_ID, revisionId: "rev-staged-1", newVersion: 8,
+        restatementRequired: required, restatementCandidates: [], invalidatedProjections: [] };
+    });
 
     const receipt: SecurityImpactPreviewReceipt = {
       contentSha256: "d".repeat(64), dependencyFingerprint: "e".repeat(64), securityId: SECURITY_ID, revisionId: "rev-staged-1", canonicalVersion: 7,
@@ -67,7 +78,8 @@ describe("SecurityPassportEditorLauncher", () => {
     vi.mocked(createSecurityImpactPreview).mockResolvedValue(receipt);
     vi.mocked(getSecurityImpactPreview).mockResolvedValue(receipt);
 
-    render(<SecurityPassportEditorLauncher securityId={SECURITY_ID} symbol="ACME" fundProfileId="reviewed-fund" loadPassport={loadPassport} service={{ approve }} />);
+    const { rerender } = render(<SecurityPassportEditorLauncher securityId={SECURITY_ID} symbol="ACME" fundProfileId="reviewed-fund"
+      loadPassport={loadPassport} service={{ approve, publish }} />);
 
     expect(await screen.findByText("Awaiting draft rev-staged-1 — resolves when it is published")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^accept$/i })).toBeDisabled();
@@ -83,6 +95,24 @@ describe("SecurityPassportEditorLauncher", () => {
     await user.click(screen.getByRole("button", { name: /^approve/i }));
     await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
     expect(approve.mock.calls[0][1]).toMatchObject({ revisionId: "rev-staged-1", impactReceiptId: receipt.contentSha256 });
+    const publishButton = screen.getByRole("button", { name: /^publish/i });
+    await waitFor(() => expect(publishButton).toBeEnabled());
+    publish.mockRejectedValueOnce(new Error("Publication refused"));
+    await user.click(publishButton);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Publication refused");
+    expect(screen.queryByText(/restatement required|Published as version/i)).not.toBeInTheDocument();
+    await user.click(publishButton);
+    expect(screen.getByRole("button", { name: "Start a fresh governed draft" })).toBeDisabled();
+    await act(async () => { finishPublish(); });
+    const status = (await screen.findByText(message)).closest('[role="status"]');
+    expect(status).toHaveFocus();
+    expect(status).toHaveTextContent("Published as version 8.");
+    expect(status).not.toHaveTextContent("0 report");
+    expect(publish).toHaveBeenLastCalledWith(SECURITY_ID, { revisionId: "rev-staged-1", impactReceiptId: receipt.contentSha256 });
+    expect(publishButton).toBeDisabled();
+    rerender(<SecurityPassportEditorLauncher securityId="22222222-2222-2222-2222-222222222222" symbol="BETA" loadVersion={async () => 4} />);
+    expect(await screen.findByText("v4")).toBeInTheDocument();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
   });
 
   it("discards delayed evidence on a failed refresh and when the economic date changes", async () => {

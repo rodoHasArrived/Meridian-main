@@ -38,6 +38,10 @@ public sealed record StatementMatchAllocation(
     string? TransactionType = null,
     string? ExternalTransactionId = null)
 {
+    /// <summary>Exact native cash operand supplied by the authorized ledger projection; absent on legacy artifacts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StatementLedgerOperand? LedgerOperand { get; init; }
+
     /// <summary>How the amount was converted; null when the record was already in the comparison currency.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public StatementFxConversion? FxConversion { get; init; }
@@ -50,6 +54,10 @@ public sealed record StatementMatchAllocation(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ComparedAs { get; init; }
 }
+
+/// <summary>Native ledger contribution before any comparison FX. This is group membership, not a per-fill allocation.</summary>
+public sealed record StatementLedgerOperand(Guid BookId, Guid PeriodId, Guid AccountId, Guid JournalId,
+    IReadOnlyList<Guid> CashLineIds, string NativeCurrency, string NativeAmount);
 
 /// <summary>
 /// The conversion behind an allocation amount: <paramref name="SourceAmount"/> times <paramref name="Rate"/>,

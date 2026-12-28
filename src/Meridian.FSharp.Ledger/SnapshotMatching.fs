@@ -458,11 +458,11 @@ type SnapshotMatching private () =
             |> Seq.map (fun (struct (left, right, _, _)) -> struct (left, right))
             |> Seq.toArray }
 
-    /// Best pairs within tolerance: lowest score, then smallest amount difference, then closest
+    /// All candidate pairs within tolerance: lowest score, then smallest amount difference, then closest
     /// posting times, then lowest ids. The score weighs amount 70% and time 30%, each as a share of
     /// tolerance, less 0.2 for a shared reference. A window of a day or longer also admits rows that
     /// many business days apart. Lines must be sorted by amount.
-    static member CashPairs(lines: CashLine array, tolerances: CashTolerance array, businessDays: Func<DateOnly, DateOnly, int>) =
+    static member CashCandidates(lines: CashLine array, tolerances: CashTolerance array, businessDays: Func<DateOnly, DateOnly, int>) =
         let candidates = List<CashPair>()
 
         // No tolerance can allow a larger difference than this, so later rows need not be tried.
@@ -537,8 +537,12 @@ type SnapshotMatching private () =
                 | order -> order
             | order -> order
 
+        candidates |> Seq.sortWith better |> Seq.toArray
+
+    /// The canonical best-first assignment remains unchanged. Diagnostics inspect the same ranking.
+    static member CashPairs(lines: CashLine array, tolerances: CashTolerance array, businessDays: Func<DateOnly, DateOnly, int>) =
         ReconciliationMatching.SelectAssignment(
-            Seq.sortWith better candidates,
+            SnapshotMatching.CashCandidates(lines, tolerances, businessDays),
             fun pair -> [| lines[pair.Left].Key; lines[pair.Right].Key |]
         )
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Contracts.Banking;
 using Meridian.Contracts.PrivateCapital;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.ReferenceData;
 using Meridian.Storage.FundAccounts;
 
@@ -15,7 +16,7 @@ namespace Meridian.FinancialOperations.Banking;
 /// which serializes writers, never replaces a row, and is durable on PostgreSQL and on local files.
 /// A correction is a new observation that names the one it supersedes.
 /// </remarks>
-public sealed class ExternalLiabilityService(IPrivateCapitalRecordStore store, TimeProvider? timeProvider = null)
+public sealed partial class ExternalLiabilityService(IPrivateCapitalRecordStore store, TimeProvider? timeProvider = null)
 {
     internal const string RecordKind = "external-liability-observation";
     private const int MaximumNameLength = 200;
@@ -114,11 +115,8 @@ public sealed class ExternalLiabilityService(IPrivateCapitalRecordStore store, T
             .ToArray();
     }
 
-    private static decimal? SumKnown(IEnumerable<decimal?> amounts)
-    {
-        var known = amounts.OfType<decimal>().ToArray();
-        return known.Length == 0 ? null : known.Sum();
-    }
+    private static decimal? SumKnown(IEnumerable<decimal?> amounts) =>
+        TreasuryAmount.SumExact(amounts.OfType<decimal>());
 
     private static ExternalLiabilityObservationDto[] Decode(IReadOnlyList<PrivateCapitalStoredRecord> records)
         => records.Where(static record => record.Kind == RecordKind)
@@ -151,6 +149,12 @@ public sealed class ExternalLiabilityService(IPrivateCapitalRecordStore store, T
             .Select(static item => item.SupersedesObservationId!.Value)
             .Append(candidate.SupersedesObservationId ?? Guid.Empty)
             .ToHashSet();
+        var current = facility.Where(item => !corrected.Contains(item.ObservationId))
+            .OrderByDescending(item => item.AsOfDate).ThenByDescending(item => item.RecordedAt).FirstOrDefault();
+        if (candidate.SupersedesObservationId is null && current is not null &&
+            (current.FacilityKind != candidate.FacilityKind ||
+                !string.Equals(current.LenderName, candidate.LenderName, StringComparison.OrdinalIgnoreCase)))
+            throw new BankingException("The lender or facility kind changed. Correct the original observation explicitly or start a new facility.");
         if (facility.Any(item => !corrected.Contains(item.ObservationId) && item.Currency != candidate.Currency))
             throw new BankingException("A facility is owed in one currency. Record another currency as a separate facility.");
     }
@@ -165,7 +169,8 @@ public sealed class ExternalLiabilityService(IPrivateCapitalRecordStore store, T
             throw new BankingException("The source must be Manual or Statement.");
         if (request.RateBasis is { } basis && !Enum.IsDefined(basis))
             throw new BankingException("The rate basis must be Fixed or Floating.");
-        if (!CurrencyCodeCatalog.TryNormalizeCurrent(request.Currency, out var currency))
+        if (!ProviderCurrencyCodes.TryNormalizeMajorUnit(request.Currency, out var stated, out _) ||
+            !CurrencyCodeCatalog.TryNormalizeCurrent(stated, out var currency))
             throw new BankingException("Currency must be a current three-letter currency code.");
         // One day of tolerance: the lender's date can be ahead of UTC.
         if (request.AsOfDate == default || request.AsOfDate > DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime).AddDays(1))
@@ -186,6 +191,10 @@ public sealed class ExternalLiabilityService(IPrivateCapitalRecordStore store, T
             throw new BankingException("An index or spread needs a floating rate basis.");
         if (Math.Abs(request.FixedRatePercent ?? 0m) > MaximumRatePercent || Math.Abs(request.SpreadPercent ?? 0m) > MaximumRatePercent)
             throw new BankingException($"Rates are annual percentages and cannot exceed {MaximumRatePercent}.");
+
+        if (request.NextRateResetDate is { } reset && (request.RateBasis != ExternalRateBasis.Floating ||
+            reset < request.AsOfDate || reset > request.MaturityDate))
+            throw new BankingException("A next reset needs a floating rate and must fall between the observation and maturity.");
 
         var evidence = Text(request.EvidenceReference, "Evidence reference", MaximumTextLength);
         if (request.Source == ExternalLiabilitySource.Statement && evidence is null)
@@ -217,7 +226,7 @@ public sealed class ExternalLiabilityService(IPrivateCapitalRecordStore store, T
             note,
             recordedBy,
             _time.GetUtcNow(),
-            request.SupersedesObservationId);
+            request.SupersedesObservationId, NextRateResetDate: request.NextRateResetDate);
     }
 
     private static void RequireNotNegative(decimal? amount, string field)

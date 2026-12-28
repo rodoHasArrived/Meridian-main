@@ -112,7 +112,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
         if (!functionalOnly && !acquisitionCurrency)
             throw new LedgerValidationException("Successor journal currency must retain either exact functional amounts or allocated transaction basis at acquisition FX.");
         if (new[] { line.Debit, line.Credit, currency.TransactionDebit, currency.TransactionCredit, currency.FxRateToFunctional }
-            .Any(value => decimal.Round(value, 10) != value))
+            .Any(value => !LedgerDecimal.FitsJournal(value)))
             throw new LedgerValidationException("Successor journal amounts and FX must be exactly representable at durable ten-decimal precision.");
     }
 
@@ -289,11 +289,11 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
         var quantity = target.OriginalQuantity / (face ? LedgerTaxLotFaceValueTerms.LedgerLotParBasis : 1m);
         var unitCost = target.Acquisition.FunctionalCostBasis / quantity;
         if (!face)
-            unitCost = decimal.Round(unitCost, 12, MidpointRounding.ToEven);
-        if (decimal.Round(quantity, 12) != quantity || decimal.Round(unitCost, 12) != unitCost
+            unitCost = decimal.Round(unitCost, LedgerDecimal.LotScale, MidpointRounding.ToEven);
+        if (!LedgerDecimal.FitsLot(quantity) || !LedgerDecimal.FitsLot(unitCost)
             || (face && quantity * unitCost != target.Acquisition.FunctionalCostBasis)
-            || decimal.Round(target.OpenTransactionCostBasis, 12) != target.OpenTransactionCostBasis
-            || decimal.Round(target.OpenFunctionalCostBasis, 12) != target.OpenFunctionalCostBasis)
+            || !LedgerDecimal.FitsLot(target.OpenTransactionCostBasis)
+            || !LedgerDecimal.FitsLot(target.OpenFunctionalCostBasis))
             throw new LedgerValidationException("Successor quantity and basis must be exactly representable at durable twelve-decimal precision.");
         var adjustment = new OpenLotBasisAdjustmentDto(command.MutationBatchId,
             OpenLotBasisAdjustmentReasons.CorporateActionSuccessor, quantity,

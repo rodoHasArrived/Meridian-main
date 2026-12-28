@@ -1415,6 +1415,8 @@ public sealed partial class AlpacaBrokerageGatewayTests
             account.ProviderId == "alpaca" &&
             account.AccountId == "TEST123" &&
             account.Currency == "USD");
+        new Conformance.BrokerageAccountSyncConformance("alpaca", "TEST123")
+            .Portfolio(portfolio, 50000m, 100000m, 90000m, "USD");
         portfolio.Balance.Equity.Should().Be(100000m);
         portfolio.AccountSnapshot.Should().NotBeNull();
         portfolio.AccountSnapshot!.MarginRegime.Should().Be(BrokerageMarginRegime.RegulationT);
@@ -1695,6 +1697,8 @@ public sealed partial class AlpacaBrokerageGatewayTests
             since,
             untilExclusive);
 
+        new Conformance.BrokerageAccountSyncConformance("alpaca", "TEST123")
+            .Activity(activity, true, new("activity-000", since.AddMinutes(100), 2, 101, true), new(since, untilExclusive));
         activity.CashTransactions.Should().HaveCount(101);
         activity.Cursor.Should().NotBeNull();
         activity.Cursor!.IsComplete.Should().BeTrue();

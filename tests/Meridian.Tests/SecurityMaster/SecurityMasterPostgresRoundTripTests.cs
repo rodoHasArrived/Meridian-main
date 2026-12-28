@@ -5,6 +5,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -1294,6 +1295,57 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         return rows;
     }
 
+    [SecurityMasterDatabaseFact]
+    public async Task ShutdownDuringSnapshot_InsideCanonicalMutation_RollsBackProjectionAndEvents()
+    {
+        var id = Guid.NewGuid();
+        var events = new PostgresSecurityMasterEventStore(_fixture.Options);
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var snapshots = Substitute.For<ISecurityMasterSnapshotStore>();
+        var cache = new SecurityMasterProjectionCache();
+        using var service = new SecurityMasterService(
+            events, snapshots, store, new SecurityMasterAggregateRebuilder(events, snapshots),
+            _fixture.Options, NullLogger<SecurityMasterService>.Instance, projectionCache: cache);
+        snapshots.SaveAsync(Arg.Any<SecuritySnapshotRecord>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                service.Dispose();
+                return Task.FromCanceled(call.Arg<CancellationToken>());
+            });
+
+        var create = () => PostgresSecurityMasterMutation.ExecuteCanonicalAsync(_fixture.Options, id,
+            () => service.CreateAsync(MinimalSecurityRequest(id, DateTimeOffset.UtcNow)));
+
+        await create.Should().ThrowAsync<OperationCanceledException>();
+        await snapshots.Received(1).SaveAsync(Arg.Any<SecuritySnapshotRecord>(), Arg.Any<CancellationToken>());
+        (await store.GetProjectionAsync(id)).Should().BeNull();
+        (await events.LoadAsync(id)).Should().BeEmpty();
+        cache.Get(id).Should().BeNull("an uncommitted projection cannot be published to the host");
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task OuterMutation_PublishesTheProjectionOnlyAfterCommit()
+    {
+        var id = Guid.NewGuid();
+        var events = new PostgresSecurityMasterEventStore(_fixture.Options);
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var snapshots = new PostgresSecurityMasterSnapshotStore(_fixture.Options);
+        var cache = new SecurityMasterProjectionCache();
+        using var service = new SecurityMasterService(
+            events, snapshots, store, new SecurityMasterAggregateRebuilder(events, snapshots),
+            _fixture.Options, NullLogger<SecurityMasterService>.Instance, projectionCache: cache);
+
+        await PostgresSecurityMasterMutation.ExecuteCanonicalAsync(_fixture.Options, id, async () =>
+        {
+            var created = await service.CreateAsync(MinimalSecurityRequest(id, DateTimeOffset.UtcNow));
+            (await store.GetProjectionAsync(id)).Should().NotBeNull();
+            cache.Get(id).Should().BeNull("only the transaction can see the new security");
+            return created;
+        });
+
+        cache.Get(id)!.SecurityId.Should().Be(id);
+    }
+
     private Task<SecurityDetailDto> CreateMinimalSecurityAsync(
         PostgresSecurityMasterStore store,
         Guid securityId,
@@ -1309,7 +1361,11 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             _fixture.Options,
             NullLogger<SecurityMasterService>.Instance);
 
-        return service.CreateAsync(new CreateSecurityRequest(
+        return service.CreateAsync(MinimalSecurityRequest(securityId, effectiveFrom));
+    }
+
+    private static CreateSecurityRequest MinimalSecurityRequest(Guid securityId, DateTimeOffset effectiveFrom)
+        => new(
             securityId,
             "Equity",
             JsonSerializer.SerializeToElement(new
@@ -1331,8 +1387,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
             "test",
             "codex",
             null,
-            "alias history fixture"));
-    }
+            "alias history fixture");
 
     private async Task<object?> ReadAliasColumnAsync(Guid aliasId, string column)
     {

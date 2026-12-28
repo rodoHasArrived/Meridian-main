@@ -1306,7 +1306,7 @@ function AppShell({
                   <Route path="/accounting/reconciliation/trial-balance-file" element={<AccountingTrialBalanceFileScreen />} />
                   <Route path="/accounting/statement-import" element={<StatementImportScreen />} />
                   <Route path="/accounting/capital-calls" element={<CapitalCallIssuanceScreen session={session} />} />
-                  <Route path="/accounting/margin-control" element={<MarginControlCenterScreen />} />
+                  <Route path="/accounting/margin-control" element={<MarginControlCenterScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />
                   <Route path="/accounting/close-calendar" element={<CloseCalendarScreen data={accounting} />} />
                   <Route path="/accounting/approvals/inbox" element={<ApprovalInboxScreen data={accounting} />} />
                   <Route path="/accounting/security-master/detail" element={<AssetDetailScreen />} />

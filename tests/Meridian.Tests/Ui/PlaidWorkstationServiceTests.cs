@@ -1064,8 +1064,24 @@ public sealed partial class PlaidWorkstationServiceTests
         (await client.PostAsync(UiApiRoutes.PlaidWebhook, new StringContent("{}"))).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
     }
 
+    [Theory]
+    [InlineData(UserPermission.ViewTrades, true)]
+    [InlineData(UserPermission.ManageCredentials, false)]
+    public async Task ReviewListsRequireLinkManagementAndCompanyBeforeResolvingServices(UserPermission permission, bool company)
+    {
+        await using var app = await CreateEndpointAppAsync(await PlaidFixture.CreateAsync(), true,
+            permission: permission, includeCompany: company);
+        using var http = app.GetTestClient();
+        foreach (var route in new[] { UiApiRoutes.PlaidPendingLinks, UiApiRoutes.PlaidInvestmentReviews })
+        {
+            using var response = await http.GetAsync(route);
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+    }
+
     private static async Task<WebApplication> CreateEndpointAppAsync(
-        PlaidFixture fixture, bool includeActor, IPlaidIngestionService? ingestionService = null, IPlaidTransferService? transferService = null)
+        PlaidFixture fixture, bool includeActor, IPlaidIngestionService? ingestionService = null, IPlaidTransferService? transferService = null,
+        UserPermission permission = UserPermission.ManageCredentials | UserPermission.ManageDirectLending, bool includeCompany = true)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -1076,9 +1092,10 @@ public sealed partial class PlaidWorkstationServiceTests
         var app = builder.Build();
         app.Use(async (context, next) =>
         {
-            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = UserPermission.ManageCredentials | UserPermission.ManageDirectLending;
+            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permission;
             context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "plaid-test-tenant";
-            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "plaid-test-company";
+            if (includeCompany)
+                context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "plaid-test-company";
             if (includeActor)
                 context.Items[LoginSessionMiddleware.CurrentUserKey] = "plaid-http-operator";
             await next();

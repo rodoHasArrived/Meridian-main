@@ -142,9 +142,17 @@ public sealed class SessionStatsCollector
                     _high = price;
                 if (price < _low)
                     _low = price;
-                _last = price;
+                if (timestamp < _firstTradeAt)
+                {
+                    _firstTradeAt = timestamp;
+                    _open = price;
+                }
+                if (timestamp >= _lastTradeAt)
+                {
+                    _lastTradeAt = timestamp;
+                    _last = price;
+                }
                 _tradeCount++;
-                _lastTradeAt = timestamp;
 
                 if (size > 0)
                 {

@@ -11,6 +11,17 @@ namespace Meridian.Contracts.SecurityMaster;
 /// </summary>
 public static class SecurityIdentifierNormalizer
 {
+    /// <summary>Two ASCII asset codes with one literal separator, for example EUR/USD.</summary>
+    public static bool IsMarketPair(string? symbol)
+    {
+        if (string.IsNullOrEmpty(symbol))
+            return false;
+        var split = symbol.IndexOf('/');
+        return split is > 0 and <= 15 && symbol.Length - split - 1 is > 0 and <= 15 &&
+            symbol[..split].All(char.IsAsciiLetterOrDigit) &&
+            symbol[(split + 1)..].All(char.IsAsciiLetterOrDigit);
+    }
+
     private static readonly SearchValues<char> AsciiAlphaNumeric = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
 
     /// <summary>

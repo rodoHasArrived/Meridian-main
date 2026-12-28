@@ -133,6 +133,12 @@ function ActivityCoverage({ coverage, label }: { coverage?: BrokerageActivityCov
 }
 
 export function BrokerageAccountReview({ account }: { account: BrokerageHouseholdAccount }) {
+  if (account.comparisonAsOf) {
+    return <p className="text-sm text-muted-foreground">
+      Comparison as of <time dateTime={account.comparisonAsOf}>{formatTimestamp(account.comparisonAsOf)}</time>. This connection
+      supplies balances and positions only. Cash flow and performance history are unavailable.
+    </p>;
+  }
   const scope = [account.fundAccountId, account.providerId, account.externalAccountId, account.environment, account.linkId, account.syncedAt];
   return <AccountReviewPeriod key={JSON.stringify(scope)} account={account} />;
 }

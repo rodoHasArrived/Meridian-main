@@ -92,7 +92,13 @@ public sealed class SftpFileSourceReader : IEtlSourceReader
             await using (var temp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose))
             {
                 ct.ThrowIfCancellationRequested();
-                client.DownloadFile(file.Path, temp);
+                if (file.ByteLimit is { } limit)
+                {
+                    using var bounded = new DownloadBudget(temp, limit, ct);
+                    client.DownloadFile(file.Path, bounded);
+                }
+                else
+                    client.DownloadFile(file.Path, temp);
                 ct.ThrowIfCancellationRequested();
                 temp.Position = 0;
                 return await _stagingStore.StageAsync(jobId, file, temp, ct).ConfigureAwait(false);
@@ -103,6 +109,26 @@ public sealed class SftpFileSourceReader : IEtlSourceReader
             client.Disconnect();
             if (File.Exists(tempPath))
                 File.Delete(tempPath);
+        }
+    }
+
+    private sealed class DownloadBudget(Stream destination, long limit, CancellationToken ct) : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => destination.Length;
+        public override long Position { get => destination.Position; set => throw new NotSupportedException(); }
+        public override void Flush() => destination.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (count > limit - destination.Position)
+                throw new InvalidDataException("The remote file exceeded the scheduled transfer size.");
+            destination.Write(buffer, offset, count);
         }
     }
 

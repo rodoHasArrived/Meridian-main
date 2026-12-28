@@ -1,5 +1,6 @@
 #if WINDOWS
 using System;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -394,20 +395,20 @@ public sealed class SecurityPassportEditorViewModelTests
     public async Task Publish_ClearsCompletedSession_SoItIsNotPreservedOnReuse()
     {
         var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        var revisionId = Guid.NewGuid();
         client.PublishRevisionAsync(SecurityId, Arg.Any<PublishSecurityMasterRevisionRequest>(), Arg.Any<CancellationToken>())
-            .Returns(ApiResponse<SecurityMasterPublishResultDto>.Ok(new SecurityMasterPublishResultDto(
+            .Returns(ApiResponse<SecurityPublicationReceipt>.Ok(new SecurityPublicationReceipt(
                 SecurityId: SecurityId,
-                RevisionId: Guid.NewGuid(),
+                RevisionId: revisionId,
                 NewVersion: 9,
                 RestatementRequired: false,
-                RestatementCandidates: Array.Empty<RestatementCandidateDto>(),
-                InvalidatedProjections: Array.Empty<string>())));
+                RestatementCandidates: Array.Empty<RestatementCandidateDto>())));
 
         var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
-            RevisionId = Guid.NewGuid(),
+            RevisionId = revisionId,
             RevisionState = SecurityMasterRevisionStateDto.Approved,
             FieldPath = "EconomicDefinition.Coupon",
             Justification = "vendor confirmation"
@@ -420,10 +421,113 @@ public sealed class SecurityPassportEditorViewModelTests
         // A published session is terminal: the working revision and inputs are cleared so a reused editor
         // re-hydrates to the new version instead of re-staging the just-published edit.
         viewModel.RevisionState.Should().Be(SecurityMasterRevisionStateDto.Published);
+        viewModel.StatusText.Should().Be("Published at v9. No restatement required.");
         viewModel.Version.Should().Be(9);
         viewModel.HasUnsavedWork.Should().BeFalse();
         viewModel.FieldPath.Should().BeEmpty();
         viewModel.SaveDraftCommand.CanExecute(null).Should().BeFalse("the published edit must not be re-stageable");
+    }
+
+    [Theory]
+    [InlineData(0, "Review the affected period in Reporting.")]
+    [InlineData(1, "1 report pack proposed for review.")]
+    [InlineData(2, "2 report packs proposed for review.")]
+    public async Task Publish_RequiredDecisionDoesNotDependOnTheCandidateCount(int count, string expected)
+    {
+        var revisionId = Guid.NewGuid();
+        var reports = Enumerable.Range(0, count)
+            .Select(_ => new RestatementCandidateDto(Guid.NewGuid(), Guid.NewGuid(), "2026-Q1", "Coupon", []))
+            .ToArray();
+        var result = new SecurityPublicationReceipt(SecurityId, revisionId, 9, true, reports);
+        var editor = ApprovedEditor(revisionId, Task.FromResult(ApiResponse<SecurityPublicationReceipt>.Ok(result)));
+
+        await editor.PublishCommand.ExecuteAsync(null);
+
+        editor.StatusText.Should().StartWith("Published at v9. Restatement required.")
+            .And.Contain(expected).And.NotContain("0 report");
+        editor.PublishCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Publish_RequiresAnExplicitVersionIncludingZero()
+    {
+        var revisionId = Guid.NewGuid();
+        var json = JsonSerializer.Serialize(new { securityId = SecurityId, revisionId, restatementRequired = false });
+        Action read = () => JsonSerializer.Deserialize<SecurityPublicationReceipt>(json, Meridian.Ui.Services.DesktopJsonOptions.Api);
+        read.Should().Throw<JsonException>();
+
+        var result = new SecurityMasterPublishResultDto(SecurityId, revisionId, 0, false, [], []);
+        var wire = JsonSerializer.Serialize(result, JsonSerializerOptions.Web);
+        var receipt = JsonSerializer.Deserialize<SecurityPublicationReceipt>(wire, Meridian.Ui.Services.DesktopJsonOptions.Api)!;
+        receipt.NewVersion.Should().Be(0);
+        receipt.RestatementRequired.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Publish_MissingDecisionIsNotInterpretedAsFalse()
+    {
+        var revisionId = Guid.NewGuid();
+        var json = JsonSerializer.Serialize(new { securityId = SecurityId, revisionId, newVersion = 9, restatementCandidates = Array.Empty<object>() });
+        var result = JsonSerializer.Deserialize<SecurityPublicationReceipt>(json, Meridian.Ui.Services.DesktopJsonOptions.Api)!;
+        var editor = ApprovedEditor(revisionId, Task.FromResult(ApiResponse<SecurityPublicationReceipt>.Ok(result)));
+
+        await editor.PublishCommand.ExecuteAsync(null);
+
+        editor.StatusText.Should().Contain("Published at v9. Restatement status unavailable.");
+        editor.StatusText.Should().NotContain("No restatement required");
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("accepted")]
+    [InlineData("refused")]
+    [InlineData("wrong revision")]
+    public async Task Publish_WithoutMatchingReceiptDoesNotConsumeTheRevision(string outcome)
+    {
+        var revisionId = Guid.NewGuid();
+        var response = outcome switch
+        {
+            "refused" => ApiResponse<SecurityPublicationReceipt>.Fail("forbidden", 403),
+            "empty" => ApiResponse<SecurityPublicationReceipt>.Ok(null!),
+            "accepted" => ApiResponse<SecurityPublicationReceipt>.Ok(new(SecurityId, revisionId, 9, false, []), 202),
+            _ => ApiResponse<SecurityPublicationReceipt>.Ok(new(SecurityId, Guid.NewGuid(), 9, false, []))
+        };
+        var editor = ApprovedEditor(revisionId, Task.FromResult(response));
+
+        await editor.PublishCommand.ExecuteAsync(null);
+
+        editor.BannerIsError.Should().BeTrue();
+        editor.StatusText.Should().BeEmpty();
+        editor.Version.Should().Be(7);
+        editor.RevisionId.Should().Be(revisionId);
+        editor.RevisionState.Should().Be(SecurityMasterRevisionStateDto.Approved);
+    }
+
+    [Fact]
+    public async Task Publish_LateReceiptDoesNotReplaceAnotherPassport()
+    {
+        var pending = new TaskCompletionSource<ApiResponse<SecurityPublicationReceipt>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var revisionId = Guid.NewGuid();
+        var editor = ApprovedEditor(revisionId, pending.Task);
+        var publish = editor.PublishCommand.ExecuteAsync(null);
+        editor.Parameter = new SecurityPassportEditorParameter(Guid.NewGuid(), 12, "NEXT");
+        pending.SetResult(ApiResponse<SecurityPublicationReceipt>.Ok(new(SecurityId, revisionId, 9, true, [])));
+        await publish;
+
+        editor.StatusText.Should().Contain("NEXT").And.NotContain("Published");
+        editor.Version.Should().Be(12);
+        editor.BannerIsError.Should().BeFalse();
+    }
+
+    private static SecurityPassportEditorViewModel ApprovedEditor(Guid revisionId, Task<ApiResponse<SecurityPublicationReceipt>> reply)
+    {
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.PublishRevisionAsync(SecurityId, Arg.Any<PublishSecurityMasterRevisionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(reply);
+        return new SecurityPassportEditorViewModel(client)
+        {
+            SecurityId = SecurityId, Version = 7, RevisionId = revisionId, RevisionState = SecurityMasterRevisionStateDto.Approved
+        };
     }
 
     [Fact]

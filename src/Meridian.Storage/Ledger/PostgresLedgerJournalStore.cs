@@ -472,6 +472,8 @@ public sealed partial class PostgresLedgerJournalStore :
             command.Parameters.AddWithValue(name, value);
         }
 
+        if (query.ExecutionOrders is not null || query.CorrectionParents is not null)
+            command.CommandText += " limit 1001";
         command.CommandText += ") order by je.occurred_at, je.global_sequence, jl.line_no;";
         return await ReadJournalEntriesAsync(command, ct).ConfigureAwait(false);
     }

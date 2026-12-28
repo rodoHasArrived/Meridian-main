@@ -247,7 +247,8 @@ function StatementKindSummarySection({
             { id: "tradeDate", label: "Trade date", className: "font-mono", render: ({ record }) => record.tradeDate },
             { id: "quantity", label: "Quantity", numeric: true, className: "font-mono", render: ({ record }) => record.quantity },
             { id: "price", label: "Price", numeric: true, className: "font-mono", render: ({ record }) => record.price },
-            { id: "cash", label: "Cash", numeric: true, className: "font-mono", render: ({ record }) => record.cashAmount }
+            { id: "cash", label: "Cash", numeric: true, className: "font-mono", render: ({ record }) =>
+              record.cashAmount == null ? "Not reported" : [record.cashAmount, record.currency || "currency unknown"].join(" ") }
           ]}
         />
       ) : null}

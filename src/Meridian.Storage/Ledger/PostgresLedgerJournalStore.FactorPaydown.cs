@@ -66,7 +66,7 @@ public sealed partial class PostgresLedgerJournalStore
         if (lines.Any(line => line.Dimensions?.InstrumentId != scope.SecurityId || line.Dimensions?.PositionId != scope.BookPositionId
                 || line.Dimensions?.TaxLotId is { } label && label != singleLotId
                 || (line.Debit == 0m) == (line.Credit == 0m) || line.Debit < 0m || line.Credit < 0m
-                || decimal.Round(line.Debit, 10) != line.Debit || decimal.Round(line.Credit, 10) != line.Credit
+                || !LedgerDecimal.FitsJournal(line.Debit) || !LedgerDecimal.FitsJournal(line.Credit)
                 || line.Currency is not { } currency || currency.FunctionalCurrency != instruction.Currency
                 || currency.TransactionCurrency != instruction.Currency || currency.FxRateToFunctional != 1m
                 || currency.TransactionDebit != line.Debit || currency.TransactionCredit != line.Credit))

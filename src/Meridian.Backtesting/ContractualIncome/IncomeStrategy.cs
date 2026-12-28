@@ -8,7 +8,7 @@ namespace Meridian.Backtesting.ContractualIncome;
 /// A single entry, long-only study. Invalid evidence fails the study rather than silently changing
 /// the universe. Both scenarios evaluate the same whole-unit portfolio.
 /// </summary>
-public static class IncomeStrategy
+public static partial class IncomeStrategy
 {
     public static IncomeStudyResult Evaluate(IncomeStudy study, IReadOnlyList<IncomeCandidate> universe)
     {
@@ -19,7 +19,15 @@ public static class IncomeStrategy
         var ranked = universe.Select(candidate => Score(study, candidate))
             .OrderByDescending(d => d.Score)
             .ThenBy(d => d.Candidate.BaseRun.SubjectId)
-            .ThenBy(d => d.Candidate.BaseRun.SubjectKind, StringComparer.Ordinal);
+            .ThenBy(d => d.Candidate.BaseRun.SubjectKind, StringComparer.Ordinal)
+            .ToArray();
+        var greedy = AllocateGreedy(study, ranked);
+        return study.AllocationMethod == IncomeAllocationMethod.GreedyV1
+            ? greedy : Optimize(study, ranked, greedy);
+    }
+
+    private static IncomeStudyResult AllocateGreedy(IncomeStudy study, IncomeDecision[] ranked)
+    {
         var decisions = new List<IncomeDecision>();
         var cash = study.Budget;
         var positions = 0;
@@ -29,10 +37,9 @@ public static class IncomeStrategy
             var candidate = decision.Candidate;
             var allocation = Math.Min(cash, study.Budget * study.MaxWeight);
             var units = (int)Math.Min(candidate.AvailableUnits, decimal.Floor(allocation / candidate.UnitCost));
-            var reason = decision.Score <= study.MinimumScore ? "BelowHurdle"
-                : positions >= study.MaxPositions ? "PositionLimit"
+            var reason = decision.Exclusion(study) ?? (positions >= study.MaxPositions ? "PositionLimit"
                 : candidate.AvailableUnits == 0 ? "NoLiquidity"
-                : units == 0 ? "InsufficientAllocation" : "Selected";
+                : units == 0 ? "InsufficientAllocation" : "Selected");
             if (reason == "Selected")
             {
                 units = reserve.Allocate(units, candidate.UnitCost, candidate.BaseRun,
@@ -50,7 +57,11 @@ public static class IncomeStrategy
             decisions.Add(decision with { Units = units, Reason = reason });
         }
         return new(study, decisions, cash, Aggregate(study, decisions, false), Aggregate(study, decisions, true))
-        { Coverage = reserve.Coverage };
+        {
+            Coverage = reserve.Coverage,
+            AdditionalScenarios = study.AdditionalPaths.ToDictionary(path => path.Name,
+                path => Aggregate(study, decisions, true, path))
+        };
     }
 
     private static IncomeDecision Score(IncomeStudy study, IncomeCandidate candidate)
@@ -59,14 +70,27 @@ public static class IncomeStrategy
         var baseline = Project(study, candidate, candidate.BaseRun, 0, 0);
         var stress = Project(study, candidate, candidate.StressRun ?? candidate.BaseRun,
             study.StressRateShiftBps, candidate.StressSpreadShiftBps);
+        var additional = new Dictionary<string, IncomeAttribution>();
+        var lowest = Math.Min(baseline.Profit, stress.Profit);
+        foreach (var path in study.AdditionalPaths)
+        {
+            var change = path.Overrides.GetValueOrDefault(candidate.BaseRun.RunId);
+            if (change?.Run is { } run)
+                IncomeEvidence.ValidateCandidate(study, candidate with { StressRun = run });
+            var attribution = Project(study, candidate, change?.Run ?? candidate.BaseRun,
+                path.RateShiftBps, change?.SpreadShiftBps ?? 0);
+            additional.Add(path.Name, attribution);
+            lowest = Math.Min(lowest, attribution.Profit);
+        }
         var profit = study.Objective switch
         {
             IncomeObjective.NetCashIncome => baseline.NetCashIncome,
             IncomeObjective.CarryAndRoll => baseline.Profit,
-            IncomeObjective.LowerScenarioReturn => Math.Min(baseline.Profit, stress.Profit),
+            IncomeObjective.LowerScenarioReturn => lowest,
             _ => throw new ArgumentOutOfRangeException(nameof(study))
         };
-        return new(candidate, profit / candidate.UnitCost, 0, "Unallocated", baseline, stress, comparison);
+        return new(candidate, profit / candidate.UnitCost, 0, "Unallocated", baseline, stress, comparison)
+        { AdditionalPerUnit = additional };
     }
 
     private static IncomeAttribution Project(IncomeStudy study, IncomeCandidate candidate,
@@ -92,6 +116,19 @@ public static class IncomeStrategy
         }
         capitalDays += deployed * (study.Horizon.DayNumber - previous.DayNumber);
 
+        // Some existing studies cover only remaining tenors. Never extrapolate an entry mark.
+        decimal? entry = 0;
+        foreach (var e in events)
+        {
+            var factor = SecurityCurveRules.DiscountFactorAt(study.DiscountCurve.Version, study.AsOf, e.Date);
+            if (factor is null)
+            {
+                entry = null;
+                break;
+            }
+            entry += e.NetCash * factor.Value * AlmEconomics.ShiftMultiplier(candidate.SpreadBps / 10_000m, study.AsOf, e.Date);
+        }
+
         // Hold today's curve fixed by remaining tenor. Shock risk-free zeros first, then credit.
         decimal rolled = 0, rates = 0, spreads = 0;
         foreach (var e in events.Skip(receipts.Length))
@@ -111,27 +148,45 @@ public static class IncomeStrategy
             receipts.Sum(e => e.ScheduledPrincipal), receipts.Sum(e => e.ForecastPrepayment),
             receipts.Sum(e => e.RedeemedPrincipal), receipts.Sum(e => e.RedemptionPremium),
             receipts.Sum(e => e.PrepaymentPenalty), capitalDays * study.FundingRate / 365,
-            rolled, rates, spreads);
+            rolled, rates, spreads)
+        { EntryModelValue = entry, ExitCost = (rolled + rates + spreads) * (candidate.ExitCostBps / 10000m) };
     }
 
-    private static IncomeScenario Aggregate(IncomeStudy study, List<IncomeDecision> decisions, bool stress)
+    private static IncomeScenario Aggregate(IncomeStudy study, List<IncomeDecision> decisions, bool stress, IncomeStressPath? path = null)
     {
         var held = decisions.Where(d => d.Units > 0).ToArray();
-        decimal Sum(Func<IncomeAttribution, decimal> amount) =>
-            held.Sum(d => d.Units * amount(stress ? d.StressPerUnit : d.BasePerUnit));
+        IncomeAttribution Unit(IncomeDecision d) => path is not null ? d.AdditionalPerUnit[path.Name]
+            : stress ? d.StressPerUnit : d.BasePerUnit;
+        decimal Sum(Func<IncomeAttribution, decimal> amount) => held.Sum(d => d.Units * amount(Unit(d)));
         var totals = new IncomeAttribution(Sum(a => a.DirtyCost), Sum(a => a.EntryCost),
             Sum(a => a.CashInterest), Sum(a => a.CapitalizedInterest), Sum(a => a.ScheduledPrincipal),
             Sum(a => a.Prepayment), Sum(a => a.Redemption), Sum(a => a.RedemptionPremium),
             Sum(a => a.PrepaymentPenalty), Sum(a => a.FundingCost), Sum(a => a.RolledValue),
-            Sum(a => a.RateImpact), Sum(a => a.SpreadImpact));
+            Sum(a => a.RateImpact), Sum(a => a.SpreadImpact))
+        {
+            EntryModelValue = held.All(d => Unit(d).EntryModelValue.HasValue)
+                ? Sum(a => a.EntryModelValue!.Value) : null,
+            ExitCost = Sum(a => a.ExitCost)
+        };
         var ladder = new SortedDictionary<DateOnly, decimal>();
+        var payments = new SortedDictionary<DateOnly, IncomePayment>();
         foreach (var d in held)
         {
-            var run = stress ? d.Candidate.StressRun ?? d.Candidate.BaseRun : d.Candidate.BaseRun;
+            var run = path is not null
+                ? path.Overrides.GetValueOrDefault(d.Candidate.BaseRun.RunId)?.Run ?? d.Candidate.BaseRun
+                : stress ? d.Candidate.StressRun ?? d.Candidate.BaseRun : d.Candidate.BaseRun;
             foreach (var e in run.Result.Events.Where(e => e.Date > study.AsOf && e.Date <= study.Horizon && e.NetCash != 0))
+            {
                 ladder[e.Date] = ladder.GetValueOrDefault(e.Date) + d.Units * e.NetCash;
+                var row = payments.GetValueOrDefault(e.Date) ?? new IncomePayment(0, 0, 0, 0);
+                payments[e.Date] = new(row.Interest + d.Units * e.CashInterest,
+                    row.Principal + d.Units * (e.ScheduledPrincipal + e.ForecastPrepayment + e.RedeemedPrincipal),
+                    row.RedemptionPremium + d.Units * e.RedemptionPremium,
+                    row.PrepaymentPenalty + d.Units * e.PrepaymentPenalty);
+            }
         }
         var cash = study.Budget - totals.DirtyCost - totals.EntryCost + ladder.Values.Sum() - totals.FundingCost;
-        return new(totals, cash, cash + totals.TerminalValue, totals.Profit / study.Budget, ladder);
+        return new(totals, cash, cash + totals.TerminalValue, totals.Profit / study.Budget, ladder)
+        { Payments = payments };
     }
 }

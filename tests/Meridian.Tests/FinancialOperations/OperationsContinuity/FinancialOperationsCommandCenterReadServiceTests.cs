@@ -977,6 +977,9 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
     private static ILedgerBookService CreateBookService()
     {
         var mock = Substitute.For<ILedgerBookService>();
+        mock.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns(
+            new LedgerPeriodDto[] { new(Guid.NewGuid(), BookId, 2026, 6, "2026-06", new(2026, 6, 1), new(2026, 6, 30),
+                LedgerPeriodStatusDto.SoftClosed, DateTimeOffset.UtcNow, null, 1) });
         mock.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(BookId, "fund-alpha", Guid.NewGuid(), default, "Book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         mock.GetBookAsOfAsync(BookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(BookId, "fund-alpha", Guid.NewGuid(), default, "Book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         return mock;

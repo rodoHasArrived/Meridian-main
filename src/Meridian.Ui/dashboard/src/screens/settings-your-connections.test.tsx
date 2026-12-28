@@ -207,6 +207,23 @@ describe("SettingsYourConnections", () => {
     expect(screen.getByRole("button", { name: "Retry loading your connections" })).toBeEnabled();
   });
 
+  it("filters the overview by the reported problem without another read", async () => {
+    const load = vi.fn(async () => sources({ bankItems: ok([
+      bank({ consentExpiresAt: "2026-12-20T00:00:00Z" }),
+      bank({ itemId: "item-2", institutionName: "Second Bank" })
+    ]) }));
+    render(<MemoryRouter><SettingsYourConnections load={load} now={() => NOW} /></MemoryRouter>);
+    const selector = await screen.findByRole("combobox", { name: "Filter connections by status" });
+    const table = screen.getByRole("table", { name: "Your connections" });
+    expect(within(table).getByText("Second Bank")).toBeVisible();
+    fireEvent.change(selector, { target: { value: "Access has ended" } });
+    expect(within(table).queryByText("Second Bank")).not.toBeInTheDocument();
+    expect(within(table).getByRole("button", { name: "Sign in to bank again: First Bank" })).toBeEnabled();
+    fireEvent.change(selector, { target: { value: "" } });
+    expect(within(table).getByText("Second Bank")).toBeVisible();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
   it("offers to renew a bank whose consent has ended", async () => {
     const lapsed = sources({ bankItems: ok([bank({ consentExpiresAt: "2026-12-20T00:00:00Z" }), bank({ itemId: "item-2", institutionName: "Second Bank" }),
       bank({ itemId: "item-3", institutionName: "Third Bank", status: "RequiresUpdate", transactionsSyncIncomplete: true })]) });
@@ -228,6 +245,8 @@ describe("SettingsYourConnections", () => {
     connect.open = true;
     fireEvent(connect, new Event("toggle"));
     for (const [name, href] of [["Alpaca", "/settings/providers/alpaca/setup"], ["Link a bank", "/data/providers?setup=bank"],
+      ["SnapTrade", "/settings/providers/snaptrade/setup"], ["Charles Schwab", "/settings/providers/schwab/setup"],
+      ["IBKR Client Portal", "/settings/providers/ibkr-web/setup"],
       ["Add market data", "/settings/providers/data/setup"], ["QuickBooks Online", "/settings/providers/quickbooks/setup"]]) {
       expect(container.querySelector(`a[href="${href}"]`)).toHaveTextContent(name);
     }

@@ -27,7 +27,8 @@ public interface IConnectionBrokerageSync : IAsyncDisposable
 {
     IBrokerageAccountCatalog Catalog { get; }
     IBrokeragePortfolioSync Portfolio { get; }
-    IBrokerageActivitySync Activity { get; }
+    /// <summary>Absent for providers that offer a portfolio snapshot without activity.</summary>
+    IBrokerageActivitySync? Activity { get; }
 
     /// <summary>The vault's id for the saved credentials these adapters sign in with. It is not a secret.</summary>
     string CredentialGeneration { get; }
@@ -55,6 +56,14 @@ public static class ConnectionBrokerageSyncRules
     {
         var scope = ProviderRuntimeCredentialService.RequireScope(config, providerFamilyId, connectionId, tenantId!);
         var connection = config.ProviderConnections!.Connections!.Single(candidate => candidate.ConnectionId == scope.ConnectionId);
+        if (ProviderCredentialCatalog.Find(providerFamilyId) is { SnapshotOnly: true } reader)
+        {
+            ValidateSnapshotConnection(connection);
+            if (IsHostSelected(config, providerFamilyId, connectionId))
+                throw new InvalidOperationException("An enabled read-only connection in the provider's own environment is required.");
+            if (reader.ProviderId == "ibkr-web")
+                RequireGateway(config, scope);
+        }
         if (connection.ConnectionType is not ProviderConnectionType.Brokerage
             || connection.SetupTemplate is { } template && !template.RequestedCapabilities.Any(request =>
                 request.Capability is nameof(ProviderCapabilityKind.AccountBalances) or nameof(ProviderCapabilityKind.AccountPositions)))
@@ -63,6 +72,31 @@ public static class ConnectionBrokerageSyncRules
         }
 
         return scope;
+    }
+
+    // Validate at both the write boundary and the read boundary. Host files can change outside the UI.
+    internal static void ValidateSnapshotConnection(ProviderConnectionConfig connection)
+    {
+        if (ProviderCredentialCatalog.Find(connection.ProviderFamilyId) is not { SnapshotOnly: true } reader)
+            return;
+        if (string.IsNullOrWhiteSpace(connection.TenantId) || string.IsNullOrWhiteSpace(connection.ExternalAccountId)
+            || connection.ConnectionType != ProviderConnectionType.Brokerage
+            || connection.ConnectionMode != ProviderConnectionMode.ReadOnly || connection.CredentialEnvironment != reader.DefaultEnvironment)
+            throw new InvalidOperationException("Portfolio comparison requires an owned read-only brokerage account in its supported environment.");
+        if (reader.ProviderId is "schwab" or "ibkr-web" && connection.Accounts is { } accounts
+            && (accounts.Length != 1 || accounts[0]?.ExternalAccountId != connection.ExternalAccountId))
+            throw new InvalidOperationException("Each account requires a separate connection for this provider.");
+    }
+
+    private static void RequireGateway(AppConfig config, ProviderCredentialScope scope)
+    {
+        if (config.IBClientPortal is not
+            {
+                Enabled: true, AllowSelfSignedCertificates: false, BaseUrl: ApiEndpointDefaults.IbClientPortalBaseUrl,
+                AccountSyncBinding: { ProviderId: "ibkr-web" } binding
+            })
+            throw new InvalidOperationException("The host must assign a trusted local Client Portal Gateway to this connection.");
+        ProviderRuntimeCredentialService.RequireBoundScope(binding, scope);
     }
 
     /// <summary>

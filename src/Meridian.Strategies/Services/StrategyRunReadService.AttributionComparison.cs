@@ -1,3 +1,4 @@
+using Meridian.Strategies.Live;
 using System.Globalization;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
@@ -67,6 +68,18 @@ public sealed partial class StrategyRunReadService
         var baselineStart = new DateOnly(baselineEnd.Year, baselineEnd.Month, 1);
         var current = MonthWindow(currentStart, end, isPartial: end < currentStart.AddMonths(1).AddDays(-1));
         var baseline = MonthWindow(baselineStart, baselineEnd, isPartial: firstDay > baselineStart);
+
+        // A restarted run whose book was continued has the capital it began with and no snapshots from
+        // before its latest activation, so neither says where an earlier month ended.
+        if (firstDay > baselineStart.AddDays(-1) &&
+            run.Metrics?.EngineMetadata?.CoverageWarnings?.Contains(LiveRunCoverage.ContinuedBookWarning, StringComparer.Ordinal) == true)
+        {
+            return new PeriodComparisonDto(
+                PeriodComparisonStatus.Unavailable,
+                $"The run was restarted, and its daily positions are retained from {firstDay.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)} only, so P&L cannot be split over these months.",
+                subject, null, current, baseline, [], notes, generatedAt)
+            { Basis = AttributionBasis };
+        }
 
         if (firstDay > baselineEnd)
         {

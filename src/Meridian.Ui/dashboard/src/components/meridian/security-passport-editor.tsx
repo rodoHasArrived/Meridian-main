@@ -16,12 +16,12 @@ import {
   updateSecurityField as defaultUpdateField,
   type SecurityCorrectionWindow,
   type SecurityMasterEditResult,
-  type SecurityMasterPublishResult,
   type SecurityMasterRevisionState
 } from "@/lib/api/security-master-workbench.api";
 import {
   buildConflictRows,
   classifyConflictResolution,
+  readSecurityPublication,
   buildPassportActions,
   buildPassportStateBadge,
   buildTrustPosture,
@@ -31,7 +31,8 @@ import {
   type PassportConflictInput,
   type PassportLifecycleAction,
   type PassportSeverityTone,
-  type PassportStateTone
+  type PassportStateTone,
+  type SecurityPublication
 } from "./security-passport-editor.view-model";
 import {
   getSecurityAssetClassDefinition as defaultGetAssetClassDefinition,
@@ -51,6 +52,7 @@ import {
 
 import { createSecurityImpactPreview } from "@/lib/api/security-impact-preview.api";
 import { SecurityPublishedImpacts } from "./security-published-impacts";
+import { SecurityPublicationNotice } from "./security-publication-notice";
 import { SecurityCorrectionWindowNotice } from "./security-correction-window";
 import { SecurityImpactPreview } from "./security-impact-preview";
 
@@ -110,6 +112,7 @@ interface WorkingRevision {
   state: SecurityMasterRevisionState;
   version: number;
   fundProfileId: string;
+  publication?: SecurityPublication;
 }
 
 const STATE_BADGE_VARIANT: Record<PassportStateTone, "default" | "outline" | "success" | "warning" | "danger"> = {
@@ -126,7 +129,12 @@ const BANNER_CLASS: Record<PassportBannerViewModel["tone"], string> = {
   info: "border-border text-foreground"
 };
 
-export function SecurityPassportEditor({
+export function SecurityPassportEditor(props: SecurityPassportEditorProps) {
+  // A response to a write in an earlier passport must stay with that editor, even if it arrives late.
+  return <PassportEditor key={JSON.stringify([props.securityId, props.version, props.initialFieldPath])} {...props} />;
+}
+
+function PassportEditor({
   securityId,
   symbol,
   assetClass,
@@ -246,23 +254,6 @@ export function SecurityPassportEditor({
     reviewer: ""
   });
 
-  // Switching the active passport (or its loaded version) must not leak a draft, banner, or resolved
-  // conflicts from the previously-viewed security.
-  useEffect(() => {
-    setRevision(null);
-    setLiveVersion(version);
-    setBanner(null);
-    setResolvedConflictIds([]);
-    setPendingDraftByConflict({});
-    setOverrideConflictId(null);
-    // A finding link may name the term to fix; every other passport opens with no term selected.
-    setFieldPath(initialFieldPath?.trim() ?? "");
-    setNewValue("");
-    setEffectiveFrom("");
-    setJustification("");
-    setApproval({ workflowId: "", expectedWorkflowVersion: 0, reviewer: "" });
-  }, [securityId, version, initialFieldPath]);
-
   const draftFundProfileId = revision?.fundProfileId ?? selectedFundProfileId.trim();
   const hasPendingEdit = draftFundProfileId.length > 0 && fieldPath.trim().length > 0 && justification.trim().length > 0 && valueError === null;
   const stateBadge = buildPassportStateBadge(revision?.state ?? null);
@@ -362,12 +353,13 @@ export function SecurityPassportEditor({
   const handlePublish = useCallback(() => {
     if (!revision || !impactReceiptId || inspectedReceiptId !== impactReceiptId) return;
     void run(async () => {
-      const result: SecurityMasterPublishResult = await client.publish(securityId, {
+      const result = await client.publish(securityId, {
         revisionId: revision.revisionId,
         ...(impactReceiptId ? { impactReceiptId } : {}),
         ...(acknowledgedEnd ? { acknowledgedGovernsUntil: acknowledgedEnd } : {})
       });
-      setRevision({ revisionId: result.revisionId, state: "Published", version: result.newVersion, fundProfileId: revision.fundProfileId });
+      const publication = readSecurityPublication(result, securityId, revision.revisionId);
+      setRevision({ ...revision, state: "Published", version: publication.version, publication });
     });
   }, [run, client, securityId, revision, impactReceiptId, inspectedReceiptId, acknowledgedEnd]);
 
@@ -624,7 +616,7 @@ export function SecurityPassportEditor({
               setImpactReceiptId(receipt.contentSha256);
             });
           }}>Refresh impact preview</Button>
-          {revision.state === "Approved" ? <Button type="button" variant="outline" onClick={() => {
+          {revision.state === "Approved" ? <Button type="button" variant="outline" disabled={isBusy} onClick={() => {
             setRevision(null); setApproval({ workflowId: "", expectedWorkflowVersion: 0, reviewer: "" });
             onReloadRequested?.(null);
           }}>Start a fresh governed draft</Button> : null}
@@ -741,6 +733,7 @@ export function SecurityPassportEditor({
           </section>
         ) : null}
 
+        {revision?.publication && <SecurityPublicationNotice publication={revision.publication} />}
         <div className="flex flex-wrap gap-2">
           {actions.map((action) => (
             <Button

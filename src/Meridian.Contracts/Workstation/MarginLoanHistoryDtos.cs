@@ -13,6 +13,7 @@ namespace Meridian.Contracts.Workstation;
 /// <param name="ReportCount">How many different reports were recorded that day.</param>
 /// <param name="IsComplete">Whether the broker certified the report as complete.</param>
 /// <param name="Notes">What limits this day's figure, for example short sales that can hide part of a loan.</param>
+/// <param name="CompleteUsdLoanBasis">Whether the day has a complete USD report with known zero short exposure.</param>
 public sealed record MarginLoanDayDto(
     DateOnly Date,
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
@@ -21,7 +22,8 @@ public sealed record MarginLoanDayDto(
     DateTimeOffset ReportedAt,
     int ReportCount,
     bool IsComplete,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    bool CompleteUsdLoanBasis = false);
 
 /// <summary>
 /// The recorded loan reports of one linked broker account. Only its current link is read.
@@ -38,6 +40,7 @@ public sealed record MarginLoanDayDto(
 /// False when any part of the record could not be read. The days without a row are then unknown.
 /// </param>
 /// <param name="UnreadableLineCount">Records that could not be used. Zero when a whole file could not be opened.</param>
+/// <param name="LinkId">The exact current brokerage link, if recorded.</param>
 public sealed record MarginLoanAccountHistoryDto(
     Guid FundAccountId,
     string ProviderId,
@@ -52,7 +55,8 @@ public sealed record MarginLoanAccountHistoryDto(
     bool EarlierRecordsExist,
     bool HistoryReadable,
     int UnreadableLineCount,
-    IReadOnlyList<MarginLoanDayDto> Days);
+    IReadOnlyList<MarginLoanDayDto> Days,
+    Guid? LinkId = null);
 
 /// <summary>
 /// Loan balances brokers reported, as each account sync recorded them. It gives no borrowing rate, no

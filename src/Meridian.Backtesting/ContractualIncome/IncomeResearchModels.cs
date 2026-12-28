@@ -1,6 +1,13 @@
+using Meridian.Optimization;
 using Meridian.Contracts.CashFlows;
 
 namespace Meridian.Backtesting.ContractualIncome;
+
+public enum IncomeAllocationMethod
+{
+    GreedyV1,
+    ScenarioOptimizedV1
+}
 
 public enum IncomeObjective
 {
@@ -23,9 +30,22 @@ public sealed record IncomeStudy(
     decimal StressRateShiftBps = 0,
     decimal MinimumScore = 0)
 {
+    public IncomeAllocationMethod AllocationMethod { get; init; } = IncomeAllocationMethod.GreedyV1;
+
+    /// <summary>Inclusive per-unit profit return floor, independent of the strict score hurdle.</summary>
+    public decimal? MinimumReturn { get; init; }
+
+    public IReadOnlyList<IncomeStressPath> AdditionalPaths { get; init; } = [];
+
     /// <summary>Positive cash needs after AsOf through Horizon, in study currency.</summary>
     public IReadOnlyDictionary<DateOnly, decimal>? Withdrawals { get; init; }
 }
+
+/// <summary>Overrides keyed by base run ID. Omitted exposures retain their base flows and spread.</summary>
+public sealed record IncomeStressPath(string Name, decimal RateShiftBps,
+    IReadOnlyDictionary<Guid, IncomePathOverride> Overrides);
+
+public sealed record IncomePathOverride(ContractualCashFlowRun? Run = null, decimal SpreadShiftBps = 0);
 
 /// <summary>
 /// One unit buys the entire projected stream for DirtyCost, including accrued interest.
@@ -42,6 +62,8 @@ public sealed record IncomeCandidate(
     decimal StressSpreadShiftBps = 0,
     ContractualCashFlowRun? StressRun = null)
 {
+    /// <summary>Valuation haircut on the positive residual mark after rate and spread shocks.</summary>
+    public decimal ExitCostBps { get; init; }
     public decimal UnitCost => DirtyCost * (1 + EntryCostBps / 10000m);
 }
 
@@ -61,7 +83,14 @@ public sealed record IncomeAttribution(
     decimal RateImpact,
     decimal SpreadImpact)
 {
-    public decimal TerminalValue => RolledValue + RateImpact + SpreadImpact;
+    /// <summary>Unavailable when the curve covers remaining tenors only.</summary>
+    public decimal? EntryModelValue { get; init; }
+    public decimal? EntryEdge => EntryModelValue - DirtyCost - EntryCost;
+    public decimal? CarryAndRoll => CashInterest + PrincipalReturned + RedemptionPremium + PrepaymentPenalty
+        + RolledValue - EntryModelValue;
+    public decimal ExitCost { get; init; }
+    public decimal GrossTerminalValue => RolledValue + RateImpact + SpreadImpact;
+    public decimal TerminalValue => GrossTerminalValue - ExitCost;
     public decimal PrincipalReturned => ScheduledPrincipal + Prepayment + Redemption;
     public decimal NetCashIncome => CashInterest - FundingCost - EntryCost;
     public decimal Profit => NetCashIncome + PrincipalReturned + RedemptionPremium + PrepaymentPenalty
@@ -77,7 +106,23 @@ public sealed record IncomeDecision(
     IncomeAttribution StressPerUnit,
     ContractualCashFlowRunComparison? LifetimeComparison)
 {
+    public IReadOnlyDictionary<string, IncomeAttribution> AdditionalPerUnit { get; init; } =
+        new Dictionary<string, IncomeAttribution>();
+
+    internal string? Exclusion(IncomeStudy study)
+    {
+        if (Score <= study.MinimumScore)
+            return "BelowHurdle";
+        var totalReturn = study.Objective == IncomeObjective.LowerScenarioReturn ? Score : BasePerUnit.Profit / Candidate.UnitCost;
+        return totalReturn < study.MinimumReturn ? "BelowReturnFloor" : null;
+    }
+
     public decimal Invested => Units * Candidate.UnitCost;
+}
+
+public sealed record IncomePayment(decimal Interest, decimal Principal, decimal RedemptionPremium, decimal PrepaymentPenalty)
+{
+    public decimal Cash => Interest + Principal + RedemptionPremium + PrepaymentPenalty;
 }
 
 public sealed record IncomeScenario(
@@ -85,7 +130,19 @@ public sealed record IncomeScenario(
     decimal EndingCash,
     decimal EndingValue,
     decimal Return,
-    IReadOnlyDictionary<DateOnly, decimal> GrossReceipts);
+    IReadOnlyDictionary<DateOnly, decimal> GrossReceipts)
+{
+    public IReadOnlyDictionary<DateOnly, IncomePayment> Payments { get; init; } =
+        new Dictionary<DateOnly, IncomePayment>();
+}
+
+/// <summary>Objective is in study currency, before external withdrawals.</summary>
+public sealed record IncomeOptimizationEvidence(
+    SolverIdentity Solver,
+    OptimizationStatus Status,
+    OptimizationTolerances Tolerances,
+    decimal Objective,
+    string VerificationScope);
 
 /// <summary>Research evidence only. Rejected candidates remain visible even when no capital is deployed.</summary>
 public sealed record IncomeStudyResult(
@@ -95,6 +152,9 @@ public sealed record IncomeStudyResult(
     IncomeScenario Base,
     IncomeScenario Stress)
 {
+    public IReadOnlyDictionary<string, IncomeScenario> AdditionalScenarios { get; init; } =
+        new Dictionary<string, IncomeScenario>();
     public IReadOnlyList<IncomeCoverage> Coverage { get; init; } = [];
+    public IncomeOptimizationEvidence? Optimization { get; init; }
     public bool IsPostable => false;
 }

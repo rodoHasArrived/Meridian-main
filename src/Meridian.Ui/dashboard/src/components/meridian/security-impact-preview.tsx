@@ -92,7 +92,7 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
     {issues.length > 0 && <ul aria-label="Coverage and calculation limitations" className="list-inside list-disc space-y-1">
       {issues.map((issue, index) => <li key={`${issue.code}:${index}`} className="break-words">{issue.reason}</li>)}
     </ul>}
-    <SecurityResearchLineage key={receipt.contentSha256} receipt={receipt} />
+    <SecurityResearchLineage key={`lineage:${receipt.contentSha256}`} receipt={receipt} />
     <p className="border-t border-border pt-3">Projected cash flows use retained terms and inputs. Actual receipts, settlement and ledger postings remain unverified.</p>
     <SecurityCashFlowDiff receiptId={receipt.contentSha256} />
     <div className="grid gap-3 sm:grid-cols-2"><Projection label="Before" value={receipt.before} /><Projection label="Proposed" value={receipt.after} /></div>

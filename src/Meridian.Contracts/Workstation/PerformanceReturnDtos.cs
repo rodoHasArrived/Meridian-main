@@ -36,4 +36,8 @@ public sealed record PerformanceReturnFigureDto(
     int SubPeriodCount,
     IReadOnlyList<decimal> CandidateRates,
     string Source,
-    IReadOnlyList<string> Reasons);
+    IReadOnlyList<string> Reasons)
+{
+    /// <summary>Unique, MultipleRoots, NoRoot or Unresolved for money-weighted returns.</summary>
+    public string? XirrStatus { get; init; }
+}

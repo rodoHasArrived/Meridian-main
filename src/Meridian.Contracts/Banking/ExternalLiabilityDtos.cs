@@ -38,6 +38,7 @@ public enum ExternalLiabilitySource
 /// <param name="FloatingIndex">Reference rate name, such as SOFR; only with a floating basis.</param>
 /// <param name="SpreadPercent">Annual spread over the index in percent; only with a floating basis.</param>
 /// <param name="EvidenceReference">Where the figures come from; required for a statement.</param>
+/// <param name="NextRateResetDate">Next rate reset reported for a floating facility. Omit when unknown.</param>
 public sealed record RecordExternalLiabilityRequest(
     string LenderName,
     ExternalFacilityKind FacilityKind,
@@ -46,22 +47,24 @@ public sealed record RecordExternalLiabilityRequest(
     ExternalLiabilitySource Source,
     Guid? FacilityId = null,
     Guid? ObservationId = null,
-    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? PrincipalOutstanding = null,
-    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? CommittedLimit = null,
+    [property: JsonConverter(typeof(OptionalTreasuryDecimalConverter))] decimal? PrincipalOutstanding = null,
+    [property: JsonConverter(typeof(OptionalTreasuryDecimalConverter))] decimal? CommittedLimit = null,
     ExternalRateBasis? RateBasis = null,
-    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? FixedRatePercent = null,
+    [property: JsonConverter(typeof(OptionalTreasuryDecimalConverter))] decimal? FixedRatePercent = null,
     string? FloatingIndex = null,
-    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? SpreadPercent = null,
+    [property: JsonConverter(typeof(OptionalTreasuryDecimalConverter))] decimal? SpreadPercent = null,
     DateOnly? MaturityDate = null,
-    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? AccruedInterest = null,
+    [property: JsonConverter(typeof(OptionalTreasuryDecimalConverter))] decimal? AccruedInterest = null,
     string? CollateralDescription = null,
-    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? CollateralValue = null,
+    [property: JsonConverter(typeof(OptionalTreasuryDecimalConverter))] decimal? CollateralValue = null,
     string? EvidenceReference = null,
     string? Note = null,
-    Guid? SupersedesObservationId = null);
+    Guid? SupersedesObservationId = null,
+    DateOnly? NextRateResetDate = null);
 
 /// <summary>One retained, dated statement of what is owed on one facility. It is never edited.</summary>
 /// <param name="SupersededByObservationId">The correction that replaced this observation, if any.</param>
+/// <param name="NextRateResetDate">Reported reset date for this observation, if known.</param>
 public sealed record ExternalLiabilityObservationDto(
     Guid ObservationId,
     Guid FacilityId,
@@ -86,7 +89,13 @@ public sealed record ExternalLiabilityObservationDto(
     string RecordedBy,
     DateTimeOffset RecordedAt,
     Guid? SupersedesObservationId,
-    Guid? SupersededByObservationId = null);
+    Guid? SupersededByObservationId = null,
+    DateOnly? NextRateResetDate = null);
+
+/// <summary>A one-observation lender statement. Preview never records an observation.</summary>
+public sealed record LenderStatementPreviewRequest(string Csv);
+
+public sealed record LenderStatementPreviewDto(RecordExternalLiabilityRequest Observation, bool AlreadyRecorded);
 
 /// <summary>One outside facility: its latest uncorrected observation, and everything recorded for it.</summary>
 /// <param name="History">Newest as-of date first, including corrected observations.</param>
@@ -112,7 +121,12 @@ public sealed record ExternalLiabilityCurrencyTotalDto(
     [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? AccruedInterest,
     int FacilitiesWithUnknownAccruedInterest,
     DateOnly OldestAsOfDate,
-    DateOnly LatestAsOfDate);
+    DateOnly LatestAsOfDate)
+{
+    public bool TotalUnavailable =>
+        (PrincipalOutstanding is null && FacilitiesWithUnknownPrincipal < FacilityCount) ||
+        (AccruedInterest is null && FacilitiesWithUnknownAccruedInterest < FacilityCount);
+}
 
 /// <summary>
 /// Outside borrowing beside broker margin borrowing for one fund. The two are never added together.

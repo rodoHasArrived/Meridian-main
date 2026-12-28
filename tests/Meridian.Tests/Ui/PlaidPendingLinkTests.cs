@@ -17,11 +17,12 @@ using CoreConfigStore = Meridian.Application.UI.ConfigStore;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class PlaidPendingLinkTests : IDisposable
+public sealed partial class PlaidPendingLinkTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("pending-link-").FullName;
     private readonly PlaidLinkTarget _target = new("tenant", "company", "connection", "institution", "sandbox");
-    private readonly IPlaidClient _client = Substitute.For<IPlaidClient>();
+    public interface ITestClient : IPlaidClient, IPlaidItemRemovalClient, IPlaidHoldingReader, IPlaidBankAccountVerifier { }
+    private readonly ITestClient _client = Substitute.For<ITestClient>();
     private readonly ProviderCredentialScope _scope = new("tenant", "connection", "institution", "sandbox");
     private readonly FileProviderCredentialStore _vault;
     private readonly IFinancialSyncCaller _caller = Substitute.For<IFinancialSyncCaller>();
@@ -35,6 +36,9 @@ public sealed class PlaidPendingLinkTests : IDisposable
     {
         _config = new CoreConfigStore(Path.Combine(_root, "appsettings.json"));
         _caller.CanManageLinks.Returns(true);
+        _client.VerifyDepositsAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access", Arg.Any<string>(),
+            Arg.Is<IReadOnlySet<string>>(ids => ids.SetEquals(new[] { "deposit" })), Arg.Any<CancellationToken>())
+            .Returns(new PlaidDepositVerification(true, DateTimeOffset.UtcNow.AddDays(20)));
         _caller.RequireIdentity().Returns(("tenant", "company", "operator"));
         _vault = new FileProviderCredentialStore(_root, _ => null);
         _client.CreateLinkTokenAsync(Arg.Any<PlaidClientCredentials>(), Arg.Any<PlaidLinkTokenRequest>(), Arg.Any<CancellationToken>())
@@ -66,11 +70,12 @@ public sealed class PlaidPendingLinkTests : IDisposable
         ["Plaid:FinancialSync:LinkTargets:0:Environment"] = "sandbox"
     }).Build();
 
-    private PlaidWorkstationService Open(PlaidConnectionBinding[]? bindings = null, PlaidLinkTarget[]? targets = null)
+    private PlaidWorkstationService Open(PlaidConnectionBinding[]? bindings = null, PlaidLinkTarget[]? targets = null,
+        PlaidConfirmedRemoval[]? confirmations = null)
     {
         var settings = Settings();
         var resolver = new PlaidSyncScopeResolver(_config, _vault, _caller, _accounts, PlaidOptions.Default,
-            bindings ?? PlaidConnectionBinding.Read(settings), new(true), targets ?? PlaidLinkTarget.Read(settings));
+            bindings ?? PlaidConnectionBinding.Read(settings), new(true), targets ?? PlaidLinkTarget.Read(settings), confirmations, _tenancy);
         return new(_client, new FilePlaidConnectionRepository(_root, new AtomicFileWriterAdapter()), _vault,
             PlaidOptions.Default, NullLogger<PlaidWorkstationService>.Instance, _accounts, scopes: resolver, syncStore: _sync);
     }
@@ -177,6 +182,9 @@ public sealed class PlaidPendingLinkTests : IDisposable
         await Assert.ThrowsAsync<TimeoutException>(() => Open().ExchangePublicTokenAsync(_request with { PublicToken = "one-use-secret" }));
         var json = await File.ReadAllTextAsync(Path.Combine(_root, "plaid", "connections.json"));
         json.Should().NotContain("one-use-secret");
+        (await Open().ListPendingAsync(default)).Attempts.Should().ContainSingle().Which.ConnectionId.Should().Be("connection");
+        _caller.RequireIdentity().Returns(("tenant", "other", "operator"));
+        (await Open().ListPendingAsync(default)).Attempts.Should().BeEmpty();
         using var document = JsonDocument.Parse(json);
         document.RootElement.GetProperty("unresolvedLinkAttempts").EnumerateObject().Single()
             .Value.GetProperty("connectionId").GetString().Should().Be("connection");
@@ -237,10 +245,15 @@ public sealed class PlaidPendingLinkTests : IDisposable
         _caller.CanAccessAsync(id, Arg.Any<CancellationToken>(), false).Returns(false);
         (await service.ListItemsAsync()).Should().BeEmpty();
         _caller.CanAccessAsync(id, Arg.Any<CancellationToken>(), Arg.Any<bool>()).Returns(true);
-        (await service.ApproveMappingAsync(itemId)).Status.Should().Be(PlaidItemStatusDto.Linked);
         _client.ReceivedCalls().Should().BeEmpty();
+        var approvedItem = await service.ApproveMappingAsync(itemId);
+        approvedItem.Status.Should().Be(PlaidItemStatusDto.Linked);
+        approvedItem.ConsentExpiresAt.Should().NotBeNull();
+        await _client.Received(1).VerifyDepositsAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access", itemId,
+            Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>());
         var reopened = Open([binding], []);
         (await reopened.ListAccountsAsync()).Single().MeridianAccountId.Should().Be(id);
+        (await reopened.ListItemsAsync()).Single().ConsentExpiresAt.Should().Be(approvedItem.ConsentExpiresAt);
         await reopened.SyncItemAsync(new(itemId, SyncTransactions: false, SyncInvestments: false, SyncIdentity: false));
         await _client.Received(1).GetBalancesForItemAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access", itemId, Arg.Any<CancellationToken>());
     }

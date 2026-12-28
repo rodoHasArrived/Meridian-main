@@ -135,6 +135,24 @@ public sealed partial class PostgresLedgerJournalStore
     {
         var sql = string.Empty;
         var parameters = new List<(string Name, object Value)>();
+        if (query.ExecutionOrders is { } orders && query.ExecutionFills is { } fills)
+        {
+            sql += " and (je_filter.metadata ->> 'fillId' = any(@fills)"
+                + " or je_filter.metadata -> 'tags' ->> 'source.orderId' = any(@orders)"
+                + " or je_filter.metadata ->> 'orderId' = any(@order_guids))";
+            parameters.Add(("fills", fills.Select(id => id.ToString("D")).ToArray()));
+            parameters.Add(("orders", orders));
+            parameters.Add(("order_guids", orders.Where(id => Guid.TryParse(id, out _))
+                .Select(id => Guid.Parse(id).ToString("D")).ToArray()));
+        }
+        if (query.CorrectionParents is { } parents)
+        {
+            sql += " and (je_filter.source_journal_entry_id = any(@parents)"
+                + " or lower(je_filter.metadata -> 'tags' ->> 'reversal.of') = any(@tags)"
+                + " or lower(je_filter.metadata -> 'tags' ->> 'reversalOfJournalEntryId') = any(@tags))";
+            parameters.Add(("parents", parents));
+            parameters.Add(("tags", parents.SelectMany(id => new[] { id.ToString("D"), id.ToString("N") }).ToArray()));
+        }
         if (query.FillId is { } fillId)
         {
             sql += " and je_filter.metadata ->> 'fillId' = @execution_fill_id";

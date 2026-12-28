@@ -405,3 +405,10 @@ unless it was built with the vendor SDK. Expanded order management is still in p
   `src/Meridian.Execution/OrderManagementSystem.KillSwitch.cs`.
 - [Provider capability matrix: live execution manual override routes](../reference/provider-capability-matrix.md#live-execution-manual-override-routes).
 - [Operator Runbook](operator-runbook.md) for alerts and incidents.
+
+## Strategy attempts
+
+[Accounting evidence](strategy-run-evidence.md#investigate-accounting-evidence) uses
+the already initialized execution journal. A missing reader, unverified attempt or
+incomplete fill history leaves coverage incomplete. Compare the original account,
+environment and attempt before reviewing a timeline. A broker execution ID can recur.

@@ -1,3 +1,4 @@
+import type { StatementInput, StatementRecovery } from "@/types/statement-import.types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   commitStatementImport,
@@ -72,7 +73,7 @@ const STATEMENT_IMPORT_PREVIEW_DEBOUNCE_MS = 200;
 
 export function validateStatementImportCommitForm(
   form: StatementImportCommitFormState,
-  file: File | null
+  file: StatementInput | null
 ): StatementImportCommitFormErrors {
   const errors: StatementImportCommitFormErrors = {};
   if (!file) {
@@ -149,7 +150,7 @@ export interface StatementImportPreviewRequirements {
  */
 export function buildStatementImportPreviewRequirements(
   form: StatementImportCommitFormState,
-  file: File | null
+  file: StatementInput | null
 ): StatementImportPreviewRequirements {
   const errors = validateStatementImportCommitForm(form, file);
   const missingFields = STATEMENT_IMPORT_COMMIT_FIELD_ORDER.filter((field) => field in errors);
@@ -331,7 +332,7 @@ export interface StatementImportPanelViewModel {
   quarantineConfirmed: boolean;
   confirmQuarantine: (confirmed: boolean) => void;
   profiles: StatementMappingProfile[];
-  selectedFile: File | null;
+  selectedFile: StatementInput | null;
   selectedConnectorId: string;
   selectedProfileId: string;
   selectedConnector: StatementConnectorDescriptor | null;
@@ -349,7 +350,8 @@ export interface StatementImportPanelViewModel {
   selectKind: (kind: string) => void;
   /** Why a selected file has not been previewed yet; blocked is false once nothing is missing. */
   previewRequirements: StatementImportPreviewRequirements;
-  selectFile: (file: File | null) => void;
+  selectFile: (file: StatementInput | null) => void;
+  selectDelivery: (account: StatementImportAccount, id: string, name: string, recovery?: StatementRecovery | null) => void;
   selectConnector: (connectorId: string) => void;
   selectProfile: (profileId: string) => void;
   applyProfileSuggestion: (profileId: string) => void;
@@ -401,14 +403,14 @@ export function useStatementImportPanelViewModel(
   const [accountsError, setAccountsError] = useState<ApiErrorDisplay | null>(null);
   const [quarantineConfirmed, confirmQuarantine] = useState(false);
   const [profiles, setProfiles] = useState<StatementMappingProfile[]>([]);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFile, setSelectedFile] = useState<StatementInput | null>(null);
   const [selectedConnectorId, setSelectedConnectorId] = useState("");
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [preview, setPreview] = useState<StatementImportPreview | null>(null);
   const [previewEpoch, setPreviewEpoch] = useState(0);
   const commitBusyRef = useRef(false);
   const [rowDispositions, setRowDispositions] = useState<Record<string, StatementImportRowDisposition>>({});
-  const [previewBinding, setPreviewBinding] = useState<{ file: File; connectorId: string; profileId: string; form: string } | null>(null);
+  const [previewBinding, setPreviewBinding] = useState<{ file: StatementInput; connectorId: string; profileId: string; form: string } | null>(null);
   const setRowDisposition = useCallback((decision: StatementImportRowDisposition | null, rowId: string) => {
     if (commitBusyRef.current) return;
     setRowDispositions((current) => {
@@ -485,7 +487,7 @@ export function useStatementImportPanelViewModel(
     };
   }, [services]);
 
-  const runPreview = useCallback(async (args: { file: File; connectorId: string; profileId: string }) => {
+  const runPreview = useCallback(async (args: { file: StatementInput; connectorId: string; profileId: string }) => {
     if (Object.keys(validateStatementImportCommitForm(commitFormRef.current, args.file)).length > 0) {
       previewRevisionRef.current += 1;
       setPreview(null);
@@ -521,6 +523,11 @@ export function useStatementImportPanelViewModel(
         return;
       }
 
+      if ("deliveryId" in args.file && args.file.recovery) {
+        const recovery = args.file.recovery;
+        if (next.reviewId !== recovery.reviewId) throw new Error("The original statement review no longer matches the current accounting scope.");
+        setRowDispositions(Object.fromEntries(recovery.rowDispositions.map(d => [d.rowId, d])));
+      }
       setPreview(next);
       setPreviewBinding(binding);
       setSelectedKind((current) => {
@@ -577,12 +584,25 @@ export function useStatementImportPanelViewModel(
     };
   }, [commitForm, runPreview, selectedConnectorId, selectedFile, selectedProfileId, previewEpoch]);
 
-  const selectFile = useCallback((file: File | null) => {
+  const selectFile = useCallback((file: StatementInput | null) => {
     if (commitBusyRef.current) return;
     setSelectedFile(file);
     setCommitResult(null);
     setCommitError(null);
   }, []);
+
+  const selectDelivery = useCallback((account: StatementImportAccount, id: string, name: string, recovery?: StatementRecovery | null) => {
+    if (commitBusyRef.current) return;
+    setSelectedConnectorId("");
+    setSelectedProfileId("");
+    setProfileDraft(null);
+    setCommitForm({ ...DEFAULT_STATEMENT_IMPORT_COMMIT_FORM, sourceKind: "custodian",
+      sourceInstitution: account.institution, fundAccountId: account.accountId, externalAccountId: account.accountCode,
+      periodStart: recovery?.periodStart ?? "", periodEnd: recovery?.periodEnd ?? "",
+      toleranceProfileId: recovery?.toleranceProfileId ?? "" });
+    setCommitFormErrors({});
+    selectFile({ deliveryId: id, name, recovery });
+  }, [selectFile]);
 
   const selectConnector = useCallback((connectorId: string) => {
     if (commitBusyRef.current) return;
@@ -961,6 +981,7 @@ export function useStatementImportPanelViewModel(
     selectKind: setSelectedKind,
     previewRequirements,
     selectFile,
+    selectDelivery,
     selectConnector,
     selectProfile,
     applyProfileSuggestion,

@@ -183,7 +183,7 @@ public sealed partial class PostgresFundAccountStore
             throw new InvalidDataException("The publication does not match the financial account scope.");
         foreach (var (batch, lines) in deliveries)
         {
-            if (batch.BankName != "Plaid" || batch.IsTransactionFeed != true || batch.FeedDelivery is null ||
+            if (batch.BankName != lease.Request.Scope.SourceName || batch.IsTransactionFeed != true || batch.FeedDelivery is null ||
                 batch.LineCount != lines.Count || !targets.ContainsKey(batch.AccountId) || batch.LoadedBy != lease.Request.Actor)
                 throw new InvalidDataException("Invalid feed delivery.");
             foreach (var line in lines)

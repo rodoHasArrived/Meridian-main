@@ -91,6 +91,15 @@ describe("Brokerage access and retained account evidence", () => {
     expect(screen.queryByText(/No differences/)).toBeNull();
   });
 
+  it("shows the observation date without offering cash flow or return calculations for comparisons", () => {
+    const comparisonAsOf = "2026-06-03T15:00:00Z";
+    render(<BrokerageAccountReview account={{ ...account, comparisonAsOf, providerId: "snaptrade" }} />);
+    expect(screen.getByText(/Cash flow and performance history are unavailable/)).toBeVisible();
+    expect(screen.getByText(/Comparison as of/).querySelector("time")).toHaveAttribute("datetime", comparisonAsOf);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cash flow and performance dates/)).not.toBeInTheDocument();
+  });
+
   it("checks discovery only on request and distinguishes a failed read from zero visible matches", async () => {
     const request = serve({
       "/api/fund-accounts/brokerage-sync/discovery": {

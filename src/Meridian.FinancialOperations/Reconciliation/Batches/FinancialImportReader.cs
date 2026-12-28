@@ -14,13 +14,28 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
     public async Task<IReadOnlyList<AcceptedFinancialTransaction>> ReadAcceptedAsync(string tenantId, string companyId,
         CloseReadinessScopeDto scope, CancellationToken ct = default)
     {
-        var (batches, _) = await ReadAsync(tenantId, companyId, scope, ct).ConfigureAwait(false);
+        var (batches, journal) = await ReadAsync(tenantId, companyId, scope, ct).ConfigureAwait(false);
         var results = new List<AcceptedFinancialTransaction>();
         foreach (var batch in batches.Where(b => b.Status == FinancialBatchStatus.Accepted))
         {
             var selection = await ReadAcceptedSelectionAsync(batch, ct).ConfigureAwait(false);
+            var identical = new HashSet<Guid>();
+            var prior = batch.Supersedes;
+            while (prior is { } id)
+            {
+                var predecessor = journal.Batches.SingleOrDefault(b => b.BatchId == id);
+                if (predecessor is not { Status: FinancialBatchStatus.Superseded, Receipt: not null } ||
+                    predecessor.Subject != batch.Subject || predecessor.Assessment?.PopulationId != batch.Assessment!.PopulationId ||
+                    FinancialImportJournal.Hash(predecessor.Receipt) != FinancialImportJournal.Hash(batch.Receipt))
+                    break;
+                if (!identical.Add(id))
+                    throw new InvalidDataException("The accepted import replacement history contains a cycle.");
+                await FinancialImportBatchService.ReadSelectionAsync(store, predecessor, ct).ConfigureAwait(false);
+                prior = predecessor.Supersedes;
+            }
             foreach (var item in selection.Rows.Where(r => StatementTransactionLineage.IsActivity(r.Record.Kind)))
-                results.Add(new(item.EconomicId, item.RevisionId, batch.Receipt!.RunId, batch.Subject.Institution, batch.BatchId, item.Record));
+                results.Add(new(item.EconomicId, item.RevisionId, batch.Receipt!.RunId, batch.Subject.Institution, batch.BatchId, item.Record)
+                { ReconciledImports = item.ReconciledImports ?? [], IdenticalPredecessors = identical });
         }
         return results;
     }
@@ -92,8 +107,41 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
             || batch.Assessment.Totals.Any(t => t.Issue != null || t.Residual != 0)
             || batch.Receipt == null || string.IsNullOrWhiteSpace(batch.Receipt.RunId) || batch.Receipt.OperationsWorkflowId == Guid.Empty)
             throw new InvalidDataException("Accepted batch has an incomplete or unbalanced receipt.");
-        await FinancialImportBatchService.ReadSegmentsAsync(store, batch, ct).ConfigureAwait(false);
-        return await FinancialImportBatchService.ReadSelectionAsync(store, batch, ct).ConfigureAwait(false);
+        var segments = await FinancialImportBatchService.ReadSegmentsAsync(store, batch, ct).ConfigureAwait(false);
+        var selection = await FinancialImportBatchService.ReadSelectionAsync(store, batch, ct).ConfigureAwait(false);
+        var issues = FinancialImportBatchService.ValidateCoverage(batch.Subject, segments).ToList();
+        var opening = segments.Where(s => s.Segment.Start == batch.Subject.Start)
+            .SelectMany(s => s.Evidence.OpeningBalances ?? [])
+            .Select(r => new FinancialOpening(r.Currency!, null, r.CashAmount));
+        var totals = FinancialImportControls.Compare(selection, opening, batch.Assessment.Controls, issues);
+        FinancialImportControls.CompareInterim(batch.Subject, segments, selection, batch.Assessment.Controls, issues);
+        if (issues.Count != 0 || !totals.Select(t => t with { ReportedOpening = null })
+            .SequenceEqual(batch.Assessment.Totals.Select(t => t with { ReportedOpening = null })))
+            throw new InvalidDataException("Replace the accepted selection. Its cash or segment controls no longer reconcile.");
+
+        // Old selections could mark a second provider code as a repeat using only
+        // amount and date. Never certify one of those silently after an upgrade.
+        if (selection.Exclusions.Any(e => e.Reason == "Repeat"))
+        {
+            var excluded = selection.Exclusions.ToDictionary(e => (e.SegmentId, e.Number), e => e.Reason);
+            var first = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (segment, evidence) in segments)
+                for (var i = 0; i < evidence.Parse.Records.Count; i++)
+                {
+                    var row = evidence.Parse.Records[i];
+                    var id = FinancialEventIdentity.ProviderKey(batch.Subject.TenantId, batch.Subject.CompanyId,
+                        batch.Subject.Scope.FundAccountId!.Value, batch.Subject.Institution, row);
+                    if (id is null)
+                        continue;
+                    var revision = FinancialEventIdentity.Revision(row);
+                    var reason = excluded.GetValueOrDefault((segment.Id, evidence.SourceRows[i]));
+                    if (reason == "Repeat" && first.GetValueOrDefault(id) != revision)
+                        throw new InvalidDataException("Replace the accepted selection. A repeat has different accounting evidence.");
+                    if (reason is null or "Replaced")
+                        first[id] = revision;
+                }
+        }
+        return selection;
     }
 
     private async Task<(FinancialImportBatch[] Batches, FinancialImportJournal Journal)> ReadAsync(string tenantId, string companyId,

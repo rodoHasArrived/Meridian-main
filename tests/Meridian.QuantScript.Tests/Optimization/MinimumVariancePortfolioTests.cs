@@ -46,7 +46,7 @@ public sealed class MinimumVariancePortfolioTests
     }
 
     [Fact]
-    public void QuantScriptMinimumVariance_IsNoWorseThanLegacyApproximation()
+    public void QuantScriptMinimumVariance_NegativeInfinityFrontierUsesSameVerifiedOptimum()
     {
         var a = Wavy("A", 120, 0.010, 7);
         var b = Wavy("B", 120, 0.004, 3);
@@ -58,8 +58,10 @@ public sealed class MinimumVariancePortfolioTests
         report.IsUsable.Should().BeTrue(report.ToString());
         report.Portfolio!.Weights.Values.Sum().Should().BeApproximately(1.0, 1e-9);
         var exact = SampleVariance(report.Portfolio.Returns());
-        var approximate = SampleVariance(legacy.Returns());
-        exact.Should().BeLessThanOrEqualTo(approximate + 1e-12);
+        var feasibleAlternative = SampleVariance(PortfolioBuilder.EqualWeight(a, b, c).Returns());
+        exact.Should().BeLessThanOrEqualTo(feasibleAlternative + 1e-12);
+        SampleVariance(legacy.Returns()).Should().BeApproximately(exact, 1e-14);
+        legacy.Weights.Should().BeEquivalentTo(report.Portfolio.Weights);
         report.ToString().Should().Contain("HiGHS").And.Contain("independently verified");
     }
 

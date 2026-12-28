@@ -17,7 +17,7 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>
 /// Coordinates Plaid linking, institution search, item discovery, and account synchronization.
 /// </summary>
-public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IPlaidTransferService
+public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IPlaidPendingLinkService, IPlaidTransferService
 {
     private const string ProviderId = "plaid";
 
@@ -52,20 +52,28 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         _bankingService = bankingService;
     }
 
+    private PlaidProductDto[] LinkProducts(IReadOnlyList<PlaidProductDto>? requested, bool hasLinkTarget)
+    {
+        var products = (requested is { Count: > 0 }
+            ? requested
+            : _options.DefaultProducts ?? PlaidOptions.Default.DefaultProducts!).Distinct().ToArray();
+        if (products is [PlaidProductDto.Investments] && (!hasLinkTarget || !_options.EnableInvestments))
+            throw new InvalidOperationException("Holdings require an enabled investment link target.");
+        if (products.Length > 1)
+            products = products.Where(static product => product != PlaidProductDto.Investments).ToArray();
+        // An empty selection would cause the HTTP client to request additional products.
+        if (products.Length == 0 || products.Any(product => !Enum.IsDefined(product)))
+            throw new InvalidOperationException("Select a supported bank product.");
+        return products;
+    }
+
     public async Task<PlaidLinkTokenResponse> CreateLinkTokenAsync(PlaidLinkTokenRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.UpdateItemId is { } updateItemId)
             return await CreateRenewalLinkTokenAsync(updateItemId, request, ct).ConfigureAwait(false);
         var (credentials, pending, _) = await ResolveLinkAsync(request.ConnectionId, request.MeridianAccountId, institutionSearch: false, ct).ConfigureAwait(false);
-        var products = request.Products is { Count: > 0 }
-            ? request.Products
-            : _options.DefaultProducts ?? PlaidOptions.Default.DefaultProducts!;
-        if (!_options.EnableInvestments)
-        {
-            products = products.Where(static product => product != PlaidProductDto.Investments).ToArray();
-        }
-
+        var products = LinkProducts(request.Products, pending is not null);
         var webhookUrl = pending is null ? request.WebhookUrl ?? BuildWebhookUrl() : BuildWebhookUrl();
         var result = await _client.CreateLinkTokenAsync(
                 credentials,
@@ -96,15 +104,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             return new PlaidInstitutionSearchResult(query ?? string.Empty, Array.Empty<PlaidInstitutionDto>(), RequestId: null);
         }
 
-        var (credentials, _, _) = await ResolveLinkAsync(connectionId, null, institutionSearch: true, ct).ConfigureAwait(false);
-        var requestedProducts = products is { Count: > 0 }
-            ? products
-            : _options.DefaultProducts ?? PlaidOptions.Default.DefaultProducts!;
-        if (!_options.EnableInvestments)
-        {
-            requestedProducts = requestedProducts.Where(static product => product != PlaidProductDto.Investments).ToArray();
-        }
-
+        var (credentials, pending, _) = await ResolveLinkAsync(connectionId, null, institutionSearch: true, ct).ConfigureAwait(false);
+        var requestedProducts = LinkProducts(products, pending is not null);
         return await _client.SearchInstitutionsAsync(
                 credentials,
                 query.Trim(),
@@ -163,7 +164,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             && string.Equals(item.ItemId, exchange.ItemId, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("A different Plaid item already owns this credential key.");
         var previous = items.FirstOrDefault(item => item.ItemId == exchange.ItemId);
-        if (previous?.PendingExternalAccountId is not null ||
+        if (previous?.PendingExternalAccountId is not null || previous?.InvestmentBindingKey is not null ||
             (pending is not null && (previous is not null || _scopes!.Bindings.Any(b =>
                 b.ItemId.Equals(exchange.ItemId, StringComparison.OrdinalIgnoreCase)))))
             throw PlaidSyncScopeResolver.Denied();
@@ -256,6 +257,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         {
             try
             {
+                if (item.InvestmentBindingKey is not null)
+                    continue;
                 if (item.PendingExternalAccountId is not null)
                 {
                     if (await _scopes.CanSeePendingAsync(item, ct).ConfigureAwait(false))
@@ -309,7 +312,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         }
         catch (PlaidProviderException ex) when (ex.ItemAccessLost)
         {
-            await RecordAccessLostAsync(request.ItemId, ct).ConfigureAwait(false);
+            await RecordAccessLostAsync(request.ItemId).ConfigureAwait(false);
             throw;
         }
     }
@@ -350,16 +353,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
                 .ConfigureAwait(false);
         }
 
-        if (request.SyncInvestments && _options.EnableInvestments)
-        {
-            var investments = await _client.GetInvestmentsAsync(credentials, accessToken, ct).ConfigureAwait(false);
-            investmentHoldingCount = investments.Holdings.Count;
-            investmentTransactionCount = investments.Transactions.Count;
-        }
-        else if (request.SyncInvestments)
-        {
-            warnings.Add("Plaid investment sync is disabled by Meridian configuration.");
-        }
+        if (request.SyncInvestments)
+            warnings.Add("Use a separately approved investment review to read holdings.");
 
         if (request.SyncIdentity)
         {
@@ -369,8 +364,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
 
         var syncedAt = DateTimeOffset.UtcNow;
         var balanceCount = balanceOutcomes.Count(outcome => outcome.Status == PlaidBalanceOutcomeStatusDto.Recorded);
-        if (!request.SyncTransactions && (!request.SyncBalances || balanceCount > 0 || request.SyncIdentity
-            || (request.SyncInvestments && _options.EnableInvestments)))
+        if (!request.SyncTransactions && (balanceCount > 0 || request.SyncIdentity))
             await _repository.TouchLastSyncAsync(item.ItemId, syncedAt, ct).ConfigureAwait(false);
         _logger.LogInformation(
             "Plaid item {ItemId} synced with {BalanceCount} balance snapshots and {BankLineCount} bank lines",
@@ -409,7 +403,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
                 if (_syncStore is null)
                     throw new InvalidOperationException("Durable synchronization storage is unavailable.");
                 var retainedItem = await _repository.GetItemAsync(binding.ItemId, ct).ConfigureAwait(false);
-                if (retainedItem?.PendingExternalAccountId is not null)
+                if (retainedItem?.PendingExternalAccountId is not null || retainedItem?.InvestmentBindingKey is not null)
                     throw PlaidSyncScopeResolver.Denied();
                 var queued = await _syncStore.EnqueueVerifiedWebhookAsync(binding.Scope, webhook.EventId, ct).ConfigureAwait(false);
                 return webhook with { Duplicate = !queued };
@@ -423,7 +417,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             }
             await using var lease = await _repository.AcquireItemSyncLeaseAsync(webhook.ItemId, ct).ConfigureAwait(false);
             var item = await _repository.GetItemAsync(webhook.ItemId, ct).ConfigureAwait(false);
-            if (item?.PendingExternalAccountId is null)
+            if (item?.PendingExternalAccountId is null && item?.InvestmentBindingKey is null)
                 _ = _scopes.RequireBinding(webhook.ItemId);
             if (item is null || !FilePlaidConnectionRepository.IsNewAccessLoss(item, webhook))
                 return webhook with { Duplicate = true };
@@ -554,7 +548,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
                 environment);
         }
 
-        if (item.PendingExternalAccountId is not null || item.Status != PlaidItemStatusDto.Linked)
+        if (item.PendingExternalAccountId is not null || item.InvestmentBindingKey is not null || item.Status != PlaidItemStatusDto.Linked)
         {
             return Blocked($"Plaid item '{item.ItemId}' is {item.Status}; repair the link before requesting a transfer.", request, environment);
         }

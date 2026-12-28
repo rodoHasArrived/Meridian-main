@@ -15,14 +15,19 @@ public sealed partial class AccountingSystemIntegrationService
         if (provider is not IAccountingSystemConnectionMetadataProvider source)
             return provider.Capabilities.RequiresCredentials ? null : LocalSourceId(provider.ProviderId);
         var metadata = await source.GetConnectionMetadataAsync(ct).ConfigureAwait(false);
-        if (metadata is null || !SameId(metadata.ProviderId, provider.ProviderId) || string.IsNullOrWhiteSpace(metadata.CompanyId))
+        if (metadata is null || !SameId(metadata.ProviderId, provider.ProviderId) || string.IsNullOrWhiteSpace(metadata.CompanyId)
+            || provider.Capabilities.RequiresCredentials && (!metadata.HasLocalConfig || !metadata.HasRefreshToken ||
+                metadata.MissingFields.Count > 0 || string.IsNullOrWhiteSpace(metadata.Environment)))
             return null;
-        return Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new
+        var companyKey = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new
         {
             provider = NormalizeProviderId(provider.ProviderId),
             environment = metadata.Environment?.Trim(),
             company = metadata.CompanyId.Trim()
         }));
+        return metadata.LedgerPartitionId is { } partition
+            ? Sha256Digest.ComputeUtf8(companyKey + ":" + partition)
+            : companyKey;
     }
 
     internal static string LocalSourceId(string providerId)

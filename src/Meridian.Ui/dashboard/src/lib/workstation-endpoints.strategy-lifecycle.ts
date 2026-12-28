@@ -83,3 +83,7 @@ export function deploymentDraftRevisionsEndpoint(draftId: string): string {
 export function deploymentDraftWithdrawalsEndpoint(draftId: string): string {
   return routeWithParam(UI_API_ROUTES.DeploymentDraftWithdrawals, "draftId", draftId);
 }
+
+export function workstationAccountingEvidenceEndpoint(runId: string, asOf: string | null, observationId: string | null, cursor: string | null): string {
+  return routeWithParam(UI_API_ROUTES.RunsAccountingEvidence, "runId", runId) + queryString({ asOf, observationId, cursor });
+}

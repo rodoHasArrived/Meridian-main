@@ -306,9 +306,10 @@ public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyR
             // may already hold positions, and so may one whose retained history cannot rule it out.
             // Its latest event is not enough to tell: a deferred or interrupted restart replaces
             // the event that said the run was active. Its journal retains the fills it was told about, but not
-            // any the broker made while the host was down, so it cannot rebuild the book; a new book
-            // would show it holding nothing it bought and it could buy again. It keeps the shared
-            // portfolio view, and its metrics book starts at this activation.
+            // any the broker made while the host was down, so its strategy does not trade against a
+            // rebuilt book; a new book would show it holding nothing it bought and it could buy again.
+            // It keeps the shared portfolio view. Its session continues its metrics book when the
+            // retained evidence rules such fills out.
             StrategyRunActivationHistory activationHistory;
             try
             {

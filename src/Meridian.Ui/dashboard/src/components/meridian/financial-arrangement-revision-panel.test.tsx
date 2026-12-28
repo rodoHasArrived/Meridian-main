@@ -1,3 +1,6 @@
+import { apiPostJson } from "@/lib/api";
+import { ArrangementStudyReplay } from "./financial-arrangement-study";
+vi.mock("@/lib/api", () => ({ apiPostJson: vi.fn(), apiPostBlob: vi.fn(), apiGetJson: async () => [] }));
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
@@ -58,6 +61,45 @@ function fillRevision() {
 }
 
 describe("FinancialArrangementRevisionPanel", () => {
+  it("binds funding to the original submitted history and discards it after an amendment edit", async () => {
+    api.reconstructFinancialArrangementRevisions.mockResolvedValue(history);
+    const original = { ...bullet, perspective: "Borrower" as const };
+    vi.mocked(apiPostJson).mockResolvedValue({ content: { coverage: {
+      isComplete: true, diagnostics: [], ladder: { isComplete: true }, currencies: [], methodology: "Gross payments"
+    } } });
+    render(<FinancialArrangementRevisionPanel definition={original} />);
+    fillRevision();
+    fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+    fireEvent.change(await screen.findByLabelText("USD opening cash"), { target: { value: "115000.00000001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check coverage" }));
+    expect(await screen.findByText("Save funding study")).toBeEnabled();
+    expect(apiPostJson).toHaveBeenCalledWith("/api/financial-arrangements/study/export", {
+      history: api.reconstructFinancialArrangementRevisions.mock.calls[0][0],
+      funding: [{ currency: "USD", date: "2026-01-01", amount: "115000.00000001" }]
+    }, expect.objectContaining({ allowDevelopmentFallback: false }));
+    fireEvent.change(screen.getByLabelText("Revision 1 new rate"), { target: { value: "7" } });
+    expect(screen.queryByText("Save funding study")).toBeNull();
+    expect(screen.queryByText("Save revision history")).toBeNull();
+  });
+
+  it("sends the unmodified file and withdraws an accepted replay when a changed file is refused", async () => {
+    const raw = '{"example":9007199254740993.125}';
+    const load = () => {
+      const file = new File([raw], "study.json");
+      Object.defineProperty(file, "text", { value: async () => raw });
+      fireEvent.change(screen.getByLabelText("Replay a revision or funding study"), { target: { files: [file] } });
+    };
+    vi.mocked(apiPostJson).mockResolvedValueOnce({ content: { history, coverage: null }, contentHash: "verified" })
+      .mockRejectedValueOnce(new Error("Invalid study"));
+    render(<ArrangementStudyReplay />);
+    load();
+    expect(await screen.findByText(/rev-1 \(in force\)/)).toHaveTextContent("117,000 USD");
+    expect(apiPostJson).toHaveBeenCalledWith("/api/financial-arrangements/study/replay", { packageJson: raw }, expect.anything());
+    load();
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByText(/rev-1 \(in force\)/)).toBeNull();
+  });
+
   it("refuses an amendment without a reason before calling the API", () => {
     render(<FinancialArrangementRevisionPanel definition={bullet} />);
     fillRevision();

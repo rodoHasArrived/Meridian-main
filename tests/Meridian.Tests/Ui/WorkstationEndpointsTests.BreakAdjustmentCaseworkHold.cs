@@ -27,6 +27,54 @@ public sealed partial class WorkstationEndpointsTests
     private static readonly Guid AdjustmentLedgerBookId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
 
     [Fact]
+    public async Task ResolveAndSignOff_UnverifiedCashEffect_PreserveOpenBreak()
+    {
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterBulkCaseworkHandoff(services);
+            journals.Register(services);
+        });
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        var client = app.GetTestClient();
+        var scope = TestReconciliationQueueScope;
+        var item = await SeedInvestigatingBreakAsync(repository, "cash-proof", withLedgerBook: true, cashMismatch: true);
+        var prepared = await app.Services.GetRequiredService<ReconciliationBreakAdjustmentService>().PrepareAsync(
+            scope, AdjustmentRequest(item) with { CreditAccountPath = "Liabilities:Suspense" }, "controller-1");
+        journals.SetStatus(prepared.Draft.JournalEntryId, ManualJournalEntryStatusDto.Posted);
+        var linked = (await repository.GetByIdAsync(scope, item.BreakId))!;
+        var resolve = new ResolveReconciliationBreakRequest(item.BreakId, ReconciliationBreakQueueStatus.Resolved,
+            "ops-user", linked.EvidenceLinks!.Single(), "Bank fee correction")
+        {
+            ExpectedVersion = linked.Version,
+            RootCauseCode = "LedgerClassification",
+            ResolutionCode = "LedgerAdjusted"
+        };
+
+        var response = await client.PostAsJsonAsync(
+            UiApiRoutes.ReconciliationBreakResolve.Replace("{breakId}", item.BreakId), resolve, ServerJsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("cash effect");
+        (await repository.GetByIdAsync(scope, item.BreakId)).Should().BeEquivalentTo(linked);
+
+        // Reproduce a case resolved before the posting control was enforced.
+        var early = await repository.ApplyCaseworkCommandAsync(scope, new ReconciliationCaseworkCommand(
+            linked.BreakId, ReconciliationCaseworkAction.Resolve, "controller-a", "early:resolve", "early:resolve",
+            "unit-test", linked.Version, Reason: "Bank fee correction", RootCauseCode: "LedgerClassification",
+            ResolutionCode: "LedgerAdjusted", Note: "Bank fee correction", EvidenceLinks: linked.EvidenceLinks));
+        early.Status.Should().Be(ReconciliationBreakQueueTransitionStatus.Success, early.Error);
+        var resolved = (await repository.GetByIdAsync(scope, item.BreakId))!;
+
+        var signOff = await client.PostAsJsonAsync(
+            SignOffRoute(item.BreakId), SignOffCommand(resolved, "cash-proof:signoff"), ServerJsonOptions);
+
+        signOff.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await signOff.Content.ReadAsStringAsync()).Should().Contain("cash effect");
+        (await repository.GetByIdAsync(scope, item.BreakId)).Should().BeEquivalentTo(resolved);
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_BulkResolve_RefusesTheWholeBatchWhileOneBreaksAdjustingJournalIsUnposted()
     {
         var journals = new AdjustmentJournalFixture();
@@ -441,7 +489,8 @@ public sealed partial class WorkstationEndpointsTests
     private static async Task<ReconciliationBreakQueueItem> SeedInvestigatingBreakAsync(
         IReconciliationBreakQueueRepository repository,
         string breakId,
-        bool withLedgerBook)
+        bool withLedgerBook,
+        bool cashMismatch = false)
     {
         var seeded = (withLedgerBook ? BuildBankFeeBreak(breakId) : BuildBreakQueueItem(breakId, null)) with
         {
@@ -451,6 +500,16 @@ public sealed partial class WorkstationEndpointsTests
             ResolutionCode = withLedgerBook ? "LedgerAdjusted" : "EvidenceAccepted",
             EvidenceLinks = withLedgerBook ? null : ["evidence:timing-confirmation"]
         };
+        if (cashMismatch)
+        {
+            seeded = seeded with
+            {
+                Category = ReconciliationBreakCategory.CashMismatch,
+                SourceType = "statement",
+                AccountingPeriodId = "2026-06",
+                AsOfDate = new DateOnly(2026, 6, 30)
+            };
+        }
         (await repository.CreateIfMissingAsync(TestReconciliationQueueScope, seeded)).Should().BeTrue();
         var current = (await repository.GetByIdAsync(TestReconciliationQueueScope, breakId))!;
         var investigating = await repository.ApplyCaseworkCommandAsync(TestReconciliationQueueScope, new ReconciliationCaseworkCommand(

@@ -151,6 +151,7 @@ export interface ProviderSetupInstitutionSearchResultState {
 }
 
 export interface ProviderSetupInstitutionSearchState {
+  connectionKind: "bank" | "investment";
   id: string;
   label: string;
   ariaLabel: string;

@@ -69,7 +69,7 @@ public sealed record BankFeedTransportRunResult(
 /// <summary>
 /// Runs scheduled bank-feed transport and parses received statements into import batches.
 /// </summary>
-public sealed class BankFeedTransportService
+public sealed partial class BankFeedTransportService
 {
     private readonly IFundAccountService _fundAccountService;
     private readonly IReadOnlyList<IEtlSourceReader> _sourceReaders;

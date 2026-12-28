@@ -208,7 +208,7 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
 
             var balances = account.Balances;
             var currency = StatedCurrency(balances?.IsoCurrencyCode, balances?.UnofficialCurrencyCode);
-            return new PlaidBalanceDto(account.AccountId, ExactBalance(balances?.Available), ExactBalance(balances?.Current), currency, asOf, IsFresh: true)
+            return new PlaidBalanceDto(account.AccountId, ExactAmount(balances?.Available), ExactAmount(balances?.Current), currency, asOf, IsFresh: true)
             {
                 AccountType = account.Type,
                 ProviderUpdatedAt = balances?.LastUpdated,
@@ -311,7 +311,7 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
                     security?.Name,
                     holding.Quantity,
                     holding.InstitutionValue,
-                    holding.IsoCurrencyCode ?? "USD",
+                    StatedCurrency(holding.IsoCurrencyCode, holding.UnofficialCurrencyCode),
                     asOf);
             }).ToArray(),
             transactions.InvestmentTransactions.Select(transaction => new PlaidInvestmentTransactionDto(
@@ -323,7 +323,7 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
                 transaction.Type,
                 transaction.Quantity ?? 0m,
                 transaction.Amount,
-                transaction.IsoCurrencyCode ?? "USD")).ToArray(),
+                StatedCurrency(transaction.IsoCurrencyCode, transaction.UnofficialCurrencyCode))).ToArray(),
             holdings.RequestId ?? transactions.RequestId);
     }
 
@@ -566,13 +566,13 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
         [property: JsonPropertyName("balances")] PlaidBalanceResponse? Balances,
         [property: JsonPropertyName("owners")] PlaidOwnerResponse[] Owners);
 
-    private static decimal? ExactBalance(JsonElement? field)
+    private static decimal? ExactAmount(JsonElement? field)
     {
         if (field is null || field.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             return null;
         if (field.Value.ValueKind == JsonValueKind.Number && SecurityScheduleDecimal.TryRead(field.Value, out var amount))
             return amount;
-        throw new InvalidDataException("Plaid returned a balance outside the exact decimal range.");
+        throw new InvalidDataException("Plaid returned a number outside the exact decimal range.");
     }
 
     private sealed record PlaidBalanceResponse(
@@ -620,7 +620,8 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
         [property: JsonPropertyName("security_id")] string SecurityId,
         [property: JsonPropertyName("quantity")] decimal Quantity,
         [property: JsonPropertyName("institution_value")] decimal? InstitutionValue,
-        [property: JsonPropertyName("iso_currency_code")] string? IsoCurrencyCode);
+        [property: JsonPropertyName("iso_currency_code")] string? IsoCurrencyCode,
+        [property: JsonPropertyName("unofficial_currency_code")] string? UnofficialCurrencyCode);
 
     private sealed record PlaidSecurity(
         [property: JsonPropertyName("security_id")] string SecurityId,
@@ -640,7 +641,8 @@ public sealed partial class PlaidHttpClient : IPlaidClient, IPlaidFinancialRead
         [property: JsonPropertyName("type")] string Type,
         [property: JsonPropertyName("quantity")] decimal? Quantity,
         [property: JsonPropertyName("amount")] decimal Amount,
-        [property: JsonPropertyName("iso_currency_code")] string? IsoCurrencyCode);
+        [property: JsonPropertyName("iso_currency_code")] string? IsoCurrencyCode,
+        [property: JsonPropertyName("unofficial_currency_code")] string? UnofficialCurrencyCode);
 
     private sealed record IdentityGetResponse(
         [property: JsonPropertyName("accounts")] PlaidAccountResponse[] Accounts);

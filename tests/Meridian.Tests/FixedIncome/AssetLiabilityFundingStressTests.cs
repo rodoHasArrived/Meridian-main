@@ -19,6 +19,64 @@ public sealed class AssetLiabilityFundingStressTests
     private static readonly AccountCashForecastScopeDto Scope = new("synthetic-tenant", "synthetic-company",
         Guid.Parse("11111111-1111-1111-1111-111111111111").ToString("D"), Guid.Parse("22222222-2222-2222-2222-222222222222").ToString("D"), "USD");
 
+    [Theory]
+    [InlineData(7)]
+    [InlineData(20)]
+    public void RetainedCash_TracksNewLowsAcrossRecoveriesWithinOneBucket(int peak)
+    {
+        // Relative to a 10 reserve: -5, +3, -peak, +1.
+        var inputs = Inputs(Profile(Flow("payment", Start.AddDays(2), "USD", peak + 3)),
+            [Asset(HeldA, "USD", [Receipt(HeldA, Start.AddDays(1), 8m, false), Receipt(HeldA, Start.AddDays(3), peak + 1, false)])],
+            [new("USD", 5m, "statement", 10m)]);
+        var result = AssetLiabilityEngine.Build(inputs);
+        var ladder = result.Ladders.Single();
+        var funding = ladder.RetainedFunding!;
+        funding.Currency.Should().Be("USD");
+        funding.RequiredFunding.Should().Be(peak);
+        funding.Observations.Select(x => x.ReserveRelativeBalance).Should().Equal(-5m, 3m, -peak, 1m);
+        funding.Observations.Select(x => x.Increment).Should().Equal(5m, 0m, peak - 5m, 0m);
+        funding.Observations.Select(x => x.RequiredToDate).Should().Equal(5m, 5m, peak, peak);
+        funding.Observations.Should().OnlyContain(x => x.ReserveRelativeBalance + x.RequiredToDate >= 0);
+        funding.Receipts.Select(r => r.AdditionalRequirement).Should().Equal(8m, 0m);
+        ladder.ReserveBreachEpisodes!.Select(x => x.RecoveryDate).Should().Equal(Start.AddDays(1), Start.AddDays(3));
+        ladder.ClosingLiquidity.Should().Be(11m);
+        result.FundingResilience!.Single().Headroom.Should().Be(-peak);
+    }
+
+    [Theory]
+    [InlineData(0, 10, 10, 0)]
+    [InlineData(3, 10, 13, 3)]
+    [InlineData(8, 10, 18, 8)]
+    public void RetainedFunding_ReceiptAfterEarlierDeficit_OnlyAddsIncrementalNeed(
+        int payment, int required, int withoutReceipt, int additional)
+    {
+        var profile = Profile(Flow("payment", Start.AddDays(2), "USD", payment));
+        AlmOpeningLiquidityDto[] opening = [new("USD", 0m, "statement", 10m)];
+        var asset = Asset(HeldA, "USD", [Receipt(HeldA, Start.AddDays(1), 8m, false)]);
+        var funding = AssetLiabilityEngine.Build(Inputs(profile, [asset], opening)).Ladders.Single().RetainedFunding!;
+        var receipt = funding.Receipts.Single();
+
+        funding.RequiredFunding.Should().Be(required);
+        receipt.RequiredWithoutReceipt.Should().Be(withoutReceipt);
+        receipt.AdditionalRequirement.Should().Be(additional);
+
+        var rebuilt = AssetLiabilityEngine.Build(Inputs(profile, [], opening)).Ladders.Single().RetainedFunding!;
+        rebuilt.RequiredFunding.Should().Be(receipt.RequiredWithoutReceipt);
+    }
+
+    [Fact]
+    public void RetainedCash_RoundsUpCumulativeNeedsAndWithholdsIncompleteCurrencies()
+    {
+        var inputs = Inputs(Profile(Flow("first", Start, "USD", 0.001m), Flow("second", Start.AddDays(1), "USD", 0.004m),
+            Flow("unknown", Start.AddDays(1), "EUR", null)), [],
+            [new("USD", 0m, "statement"), new("EUR", 0m, "statement")]);
+        var ladders = AssetLiabilityEngine.Build(inputs).Ladders;
+        var usd = ladders.Single(x => x.Currency == "USD").RetainedFunding!;
+        usd.Observations.Select(x => x.Increment).Should().Equal(0.01m, 0m);
+        usd.RequiredFunding.Should().Be(0.01m);
+        ladders.Single(x => x.Currency == "EUR").RetainedFunding.Should().BeNull();
+    }
+
     [Fact]
     public void DelayedReceipts_DeepenTheInterimDeficitWithoutChangingTheFinalBalance()
     {
@@ -30,6 +88,8 @@ public sealed class AssetLiabilityFundingStressTests
         var row = result.FundingStresses.Should().ContainSingle().Which.Currencies.Should().ContainSingle().Which;
         row.FirstShortfallDate.Should().Be(new DateOnly(2027, 1, 20));
         row.LargestShortfall.Should().Be(60_000m);
+        row.RetainedFunding!.RequiredFunding.Should().Be(60_000m);
+        row.RetainedFunding.Observations.Sum(x => x.Increment).Should().Be(60_000m);
         row.ClosingLiquidity.Should().Be(20_000m);
         row.ClosingLiquidityChange.Should().Be(0m);
         row.NewShortfall.Should().BeFalse("the base ladder already breaches the reserve in January");
@@ -53,6 +113,8 @@ public sealed class AssetLiabilityFundingStressTests
         row.ClosingLiquidity.Should().Be(-60_000m);
         row.ClosingLiquidityChange.Should().Be(-80_000m);
         row.LargestShortfall.Should().Be(60_000m);
+        row.RetainedFunding!.RequiredFunding.Should().Be(60_000m);
+        row.RetainedFunding.Observations.Sum(x => x.Increment).Should().Be(60_000m);
     }
 
     [Fact]

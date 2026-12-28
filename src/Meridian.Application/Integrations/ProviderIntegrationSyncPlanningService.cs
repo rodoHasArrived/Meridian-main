@@ -97,8 +97,15 @@ public sealed class ProviderIntegrationSyncPlanningService
         var endpoint = manifest.Endpoints.FirstOrDefault(candidate => candidate.Capability == capability);
         var manifestCapability = manifest.Capabilities.FirstOrDefault(candidate => candidate.Capability == capability);
         var schedule = manifest.Sync;
+        // A pre-activation test read cannot satisfy the first scheduled, authenticated bank statement.
+        var statement = capability == ProviderCapabilityKindDto.Transactions &&
+            manifest.FieldMappings.Any(m => m.Capability == capability &&
+                string.Equals(m.TargetField, "statementDate", StringComparison.OrdinalIgnoreCase))
+            ? ProviderIntegrationManifestIdentity.Create(manifest) : null;
         var lastSuccessfulSyncAt = syncRuns
             .Where(syncRun => syncRun.Capability == capability &&
+                (statement is null || (syncRun.AuthenticatedStatementSource &&
+                    ProviderIntegrationManifestIdentity.Matches(syncRun.ManifestReference, statement))) &&
                 syncRun.CompletedAt.HasValue &&
                 SuccessfulSyncStatuses.Contains(syncRun.Status))
             .OrderByDescending(syncRun => syncRun.CompletedAt)

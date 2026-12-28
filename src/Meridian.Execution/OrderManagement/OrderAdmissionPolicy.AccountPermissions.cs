@@ -1,4 +1,3 @@
-using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 
@@ -45,9 +44,15 @@ internal sealed partial class OrderAdmissionPolicy
             return Issue("account snapshot not reported", missing: true);
         if (snapshot.TradingBlocked == true)
             return Issue("TradingBlocked is true");
-        var option = IsOption(request);
+        if (snapshot.HasUnresolvedRestrictions)
+            return Issue("broker account restrictions require review");
+        var required = OptionsEntitlement.RequiredLevel(request);
+        var option = required.HasValue;
         if (option && snapshot.OptionsApprovedLevel <= 0)
             return Issue($"OptionsApprovedLevel {snapshot.OptionsApprovedLevel}");
+        if (required is int minimum && OptionsEntitlement.EffectiveLevel(snapshot.OptionsApprovedLevel,
+                snapshot.OptionsTradingLevel) is int effective && effective < minimum)
+            return Issue($"Options level {minimum} required, effective level {effective}");
         // A dollar-sized sell has no confirmed unit quantity. Only confirmed available
         // units can establish that a sell is covered when shorting permission is absent.
         var quantityKnown = snapshot.AvailableUnits.HasValue &&
@@ -70,20 +75,4 @@ internal sealed partial class OrderAdmissionPolicy
             return Issue("ShortingEnabled is false and covered quantity is unknown", missing: true);
         return default;
     }
-
-    private static bool IsOption(OrderRequest request) =>
-        request.OptionContract is not null || request.PositionIntent.HasValue || request.Legs is { Count: > 0 } ||
-        SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, request.Symbol, out _) ||
-        request.Metadata?.Any(pair => pair.Key.ToLowerInvariant() switch
-        {
-            "asset_class" or "assetclass" or "alpaca:asset_class" =>
-                ProviderAssetClassCodeCatalog.NormalizeInput(ProviderAssetClassCodeProviders.Alpaca, pair.Value ?? "") ==
-                    AlpacaAssetClassCodes.UsOption,
-            "sec_type" or "security_type" => ProviderAssetClassCodeCatalog.IsCodeIgnoreCase(
-                pair.Value?.Trim(), SecurityAssetClassNames.Option, ProviderAssetClassCodeProviders.InteractiveBrokers),
-            "option_instrument_url" => !string.IsNullOrWhiteSpace(pair.Value),
-            "order_class" or "orderclass" or "alpaca:order_class" =>
-                string.Equals(pair.Value?.Trim(), "mleg", StringComparison.OrdinalIgnoreCase),
-            _ => false
-        }) == true;
 }

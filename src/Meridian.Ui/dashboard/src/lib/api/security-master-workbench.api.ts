@@ -148,7 +148,8 @@ export interface SecurityMasterPublishResult {
   securityId: string;
   revisionId: string;
   newVersion: number;
-  restatementRequired: boolean;
+  /** A missing decision is unknown, even when the candidate list is empty. */
+  restatementRequired?: boolean | null;
   restatementCandidates: RestatementCandidate[];
   invalidatedProjections: string[];
   /** Null when no publish handler reported a canonical-merge outcome. */
@@ -345,7 +346,8 @@ export function publishSecurityMasterRevision(
   input: PublishSecurityMasterRevisionInput,
   signal?: AbortSignal
 ): Promise<SecurityMasterPublishResult> {
-  return apiPostJson<SecurityMasterPublishResult>(securityMasterWorkbenchPublishEndpoint(securityId), input, { signal });
+  return apiPostJson<SecurityMasterPublishResult>(securityMasterWorkbenchPublishEndpoint(securityId), input,
+    { signal, requireCompleteResponse: true });
 }
 
 /** How long the proposed correction would govern; read before approval and again before publication. */

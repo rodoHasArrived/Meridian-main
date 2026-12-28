@@ -104,3 +104,53 @@ Check the [route constants](../../src/Meridian.Contracts/Api/UiApiRoutes.cs),
 [handlers](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs),
 [curve calculation](../../src/Meridian.Strategies/Services/StrategyRunReadService.cs) and
 [focused browser tests](../engineering/README.md#browser-workstation-slices) when these reads change.
+
+## Investigate accounting evidence
+
+In a paper or live run, open **Accounting evidence** under monitoring. Select current
+orders, a finding or a dated observation and choose **Read evidence**. A finding narrows
+the investigation by date when available. It does not establish why an order occurred.
+An undated finding opens current orders. An observation preserves its identifier,
+activation and exact offset timestamp.
+
+The order list covers typed admissions for the run across retained activations.
+A restart with zero fills does not release an outstanding order. Expand an attempt
+to see its retained state and individual increments. For example, cumulative reports
+of 40 and 70 on a 100-share order give increments of 40 and 30, leaving 30 potentially
+executable. A confirmed cancellation affects the working remainder only.
+Missing charges are unknown. Never infer booked quantity from execution quantity.
+
+The selected time filters durable order records inclusively before grouping. Provider
+activity is excluded. Journal references are a separate current read. They identify
+the authorized run, book and period. For newly retained exact-origin fills, the
+already initialized posting writer may supply a current pending record or a durable
+historical acknowledgement. Receipt IDs are confirmation references, not a current
+effective booking verdict. For supported synthetic USD cash-equity fills, an exact
+pending charge and an independently read trade journal can show a missing commission
+during that ledger read. A historical cut does not turn this into historical accounting
+evidence; pending and ledger observations are not an atomic snapshot.
+Legacy or conflicting evidence remains unknown. New statement comparisons retain
+exact native ledger cash-line membership when available, but the strategy panel does
+not allocate a statement row to a fill: the existing statement discovery paths are
+unbounded. No historical or restated accounting verdict is available. Treat all gaps
+as outstanding investigation work.
+Refresh after a stale page. No action in this panel posts, retries, reconciles or
+approves anything. The WPF client does not yet display this panel.
+
+### Read API
+
+`GET /api/workstation/runs/{runId}/accounting-evidence` accepts `asOf` with an explicit
+offset, optional `observationId` at that exact cut, `take` (1–100, default 50) and
+the returned `cursor`. Preserve all other parameters between pages. A 409 requires
+a fresh read. Pages contain at most 500 fills. More than 50 reports per attempt or
+150,000 account events produces an explicit gap. Values are decimal strings. No
+complete-population totals are implied. Access requires a signed-in strategy reader
+with trade access to the run account. Ledger references require separate book access.
+
+The optional current handoff field is returned only under the existing authorized
+book and admitted-attempt identity. Opening the panel does not initialize a posting
+writer. The positive acknowledgement format is forward-only: version-three snapshots
+carry unpublished receipts until the immutable per-fill file is durable. Older
+binaries cannot interpret that snapshot version; retain all WAL, snapshot and receipt
+files and roll forward rather than rewriting evidence. A completed receipt does not
+prove the fill is still effective after correction or reversal.

@@ -9,12 +9,24 @@ internal static class IncomeEvidence
     {
         if (study.AsOf == default || study.Horizon <= study.AsOf || UtcDate(study.KnowledgeCutoff) != study.AsOf
             || study.MaxPositions < 1 || study.Budget <= 0 || study.MaxWeight is <= 0 or > 1
-            || study.FundingRate < 0 || !Enum.IsDefined(study.Objective) || universe.Count == 0)
+            || study.FundingRate < 0 || !Enum.IsDefined(study.Objective) || !Enum.IsDefined(study.AllocationMethod) || universe.Count == 0)
             throw new ArgumentException("Require a dated, funded study with a positive horizon, valid limits and a nonempty universe.");
 
         ValidateCurve(study, study.DiscountCurve);
         if (study.DiscountCurve.Definition.Kind != SecurityCurveKind.Discount || study.DiscountCurve.Version.AsOf != study.AsOf)
             throw new ArgumentException("Roll-down requires a same-day discount curve.");
+
+        if (study.AdditionalPaths.Count > 0)
+        {
+            if (study.AllocationMethod != IncomeAllocationMethod.GreedyV1 || study.Withdrawals is { Count: > 0 })
+                throw new ArgumentException("Optimization and withdrawal coverage support only base and stress.");
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Base", "Stress" };
+            var ids = universe.Select(c => c.BaseRun.RunId).ToHashSet();
+            if (ids.Count != universe.Count || study.AdditionalPaths.Any(path =>
+                string.IsNullOrWhiteSpace(path.Name) || !names.Add(path.Name) ||
+                path.Overrides.Any(pair => !ids.Contains(pair.Key) || pair.Value is null)))
+                throw new ArgumentException("Additional paths require distinct names and unambiguous base run IDs.");
+        }
 
         var seen = new HashSet<(string, Guid)>();
         foreach (var candidate in universe)
@@ -29,7 +41,7 @@ internal static class IncomeEvidence
     {
         var run = candidate.BaseRun;
         if (candidate.DirtyCost <= 0 || candidate.UnitCost <= 0 || candidate.AvailableUnits < 0
-            || candidate.EntryCostBps < 0 || string.IsNullOrWhiteSpace(candidate.QuoteSource)
+            || candidate.ExitCostBps is < 0 or >= 10000 || candidate.EntryCostBps < 0 || string.IsNullOrWhiteSpace(candidate.QuoteSource)
             || candidate.QuotedAt > study.KnowledgeCutoff || UtcDate(candidate.QuotedAt) != study.AsOf)
             throw new ArgumentException($"Invalid cost, liquidity or quote evidence for {run.SubjectId}.");
         ValidateRun(study, run);
@@ -112,7 +124,9 @@ internal static class IncomeEvidence
             Require(pins.Any(p => p.BenchmarkKey == stream.IndexName), "Forward index must be explicitly pinned.");
         var future = run.Result.Events.Where(e => e.Date > study.AsOf).ToArray();
         Require(future.Length > 0 && future[0].OpeningBalance > 0 && future[^1].ClosingBalance == 0
-            && future.All(e => e.NetCash >= 0 && e.ScheduledPrincipal >= 0),
+            && future.All(e => e.NetCash >= 0 && e.ScheduledPrincipal >= 0 && e.AdvancedPrincipal == 0
+                && e.Direction == CashFlowLegDirection.Receive
+                && (e.Currency is null || string.Equals(e.Currency, run.Contract.Currency, StringComparison.OrdinalIgnoreCase))),
             "Require a positive opening balance, nonnegative receipts and full projected payoff.");
     }
 

@@ -133,6 +133,7 @@ describe("AccountAlternativesPanel", () => {
 describe("Retained stress comparisons", () => {
   it("distinguishes missing stress evidence from a funded ladder", async () => {
     const sample = { methodologyVersion: "alm-funding-stress-v1", definition: { name: "Delayed", assetReceiptDelayDays: 10, defaultedSecurityIds: ["bond-c", "bond-c"] }, currency: "USD",
+      baseRequiredFunding: "40", alternativeRequiredFunding: "0", requiredFundingChange: "-40",
       baseClosing: "1060", alternativeClosing: "1050", baseFirstShortfall: "2027-01-01", alternativeFirstShortfall: null, isComplete: true, issues: [] };
     const evaluate = vi.fn(async (_book: string, _account: string, request: { runId?: string }) => ({ ...evaluated, runId: request.runId!, alternatives: [{ ...evaluated.alternatives[0], fundingStressComparisons: [
       sample, { ...sample, definition: { name: "Incomplete" }, alternativeClosing: null, isComplete: false, issues: ["Missing ladder"] }
@@ -149,6 +150,7 @@ describe("Retained stress comparisons", () => {
     expect(table.getByText(/receipts 10 days late.*1 security ID/)).toBeTruthy();
     expect(table.getByText("bond-c")).toBeTruthy();
     expect(table.getByText("-10")).toBeTruthy();
+    expect(table.getByText("-40")).toBeTruthy();
   });
 
   it("reopens the same stress by currency without evaluating or pooling the two closes", async () => {
