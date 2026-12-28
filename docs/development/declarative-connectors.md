@@ -93,9 +93,11 @@ Meridian does not infer what a provider's numbers mean. The definition must say:
 
 ### Mapping rules
 
-Paths are a constrained subset: `$` then `.name` or `[index]` segments (at most 16). There are no
-wildcards, filters, recursion or scripts. `fields.symbol` is optional but recommended: when mapped,
-rows for another instrument are rejected.
+Start a path with `$` and use up to 16 property or index segments. Use `.name` for a property,
+`[0]` for an array element, and `["literal.name"]` for one property whose name contains a period.
+Names contain ASCII letters, digits, underscores or hyphens. Within quotes, periods separate
+nonempty parts of the same name. Escapes, wildcards, filters, recursion and scripts are unsupported.
+Map `fields.symbol` when available to reject rows for another instrument.
 
 ### CSV responses
 
@@ -807,20 +809,29 @@ acquisition receipts. Because no receipt is written, instance health does not co
 
 The [CORRA definition](../../config/connectors/bank-of-canada-corra.json) reads the Bank of
 Canada Valet observations for the Canadian Overnight Repo Rate Average. Use series `CORRA`
-and a window of at most 93 days. The rate is a CAD percentage. The observation date is the
+and a window of at most 93 days. The connector requests Valet series
+[`AVG.INTWO`](https://www.bankofcanada.ca/valet/observations/AVG.INTWO/json?recent=1).
+The path `$["AVG.INTWO"].v` reads its literal key. The rate is a CAD percentage. The observation date is the
 effective date, and publication normally follows on the next business day. Source access,
 registration and fixing approval remain separate.
 
 Preview with a synthetic response before enabling an instance.
 
 ```json
-{"observations":[{"d":"2026-12-04","CORRA":{"v":"2.4100"}},{"d":"2026-12-07","CORRA":{"v":"2.4300"}}]}
+{"observations":[{"d":"2026-12-04","AVG.INTWO":{"v":"2.4100"}},{"d":"2026-12-07","AVG.INTWO":{"v":"2.4300"}}]}
 ```
 
 Check the two dates and the original value strings. Leave the weekend absent. A missing or
 invalid rate must never turn into a zero fixing. Confirm the current
 [Valet response format and terms](https://www.bankofcanada.ca/valet/docs) before any live use.
 The USD margin comparison uses a separate SOFR Index source.
+
+To verify both public feeds through Meridian, run the following checks with network access.
+They request 1–5 June 2026, require no credentials and write no observations.
+
+```sh
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter 'Category=LiveProvider&FullyQualifiedName~PublicReferenceRateLiveTests'
+```
 
 ## Conformance kit for daily-bar providers
 
