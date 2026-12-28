@@ -8,6 +8,8 @@
 
     <!-- Optimize for benchmarking -->
     <Optimize>true</Optimize>
+    <!-- Match the live host. Adaptive server heap sizing caused long pauses during paced WAL writes. -->
+    <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>
     <DefineConstants Condition="'$(MeridianPipelineBudgetOnly)' == 'true'">$(DefineConstants);PIPELINE_BUDGET_ONLY</DefineConstants>
     <DebugType>pdbonly</DebugType>
     <DebugSymbols>true</DebugSymbols>
