@@ -61,7 +61,9 @@ const definition: StrategyDefinition = {
   halts: [],
   data: { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false },
   maxOpenTrades: 1,
-  allowShort: false
+  allowShort: false,
+  // As the editor holds an example written before versions existed.
+  expressionSemantics: "builder-v1"
 };
 
 const trend: StrategyDefinition = { ...definition, name: "Trend", instruments: [{ alias: "S", symbol: "SPY", constants: {} }], baseAllocations: [{ instrument: "S", weight: 1 }] };

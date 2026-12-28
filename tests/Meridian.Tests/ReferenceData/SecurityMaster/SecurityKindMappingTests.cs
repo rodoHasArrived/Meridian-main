@@ -97,7 +97,7 @@ public sealed class SecurityKindMappingTests
     /// <summary>
     /// InstrumentType values deliberately left without a reverse asset-class mapping, each with its
     /// reason. Empty today: every market-data instrument type names one Security Master class. A new
-    /// enum value must either be mapped in <see cref="SecurityKindMapping"/> or be listed here with
+    /// enum value must either be mapped in <see cref="InstrumentTypeDescriptorCatalog"/> or be listed here with
     /// the ambiguity or outside-slice reason that justifies leaving it unmapped.
     /// </summary>
     private static readonly IReadOnlyDictionary<InstrumentType, string> UnmappedInstrumentTypes =
@@ -114,14 +114,14 @@ public sealed class SecurityKindMappingTests
         };
 
     [Fact]
-    public void ToAssetClass_MapsEveryInstrumentType_OrListsItAsDeliberatelyUnmapped()
+    public void DescriptorAssetClass_MapsEveryInstrumentType_OrListsItAsDeliberatelyUnmapped()
     {
         UnmappedInstrumentTypes.Keys.Should().NotIntersectWith(OneWayInstrumentTypes.Keys,
             "a type is either unmapped or mapped one-way, never both");
 
         foreach (var instrumentType in Enum.GetValues<InstrumentType>())
         {
-            var assetClass = SecurityKindMapping.ToAssetClass(instrumentType);
+            var assetClass = InstrumentTypeDescriptorCatalog.Find(instrumentType)?.SecurityMasterAssetClass;
             if (UnmappedInstrumentTypes.ContainsKey(instrumentType))
             {
                 assetClass.Should().BeNull($"{instrumentType} is listed as deliberately unmapped");
@@ -129,18 +129,18 @@ public sealed class SecurityKindMappingTests
             }
 
             assetClass.Should().NotBeNull(
-                $"{instrumentType} has no reverse mapping; map it in SecurityKindMapping or list it with a reason in {nameof(UnmappedInstrumentTypes)}");
+                $"{instrumentType} has no reverse mapping; map it in InstrumentTypeDescriptorCatalog or list it with a reason in {nameof(UnmappedInstrumentTypes)}");
             SecurityAssetClassCatalog.AssetClasses.Should().Contain(assetClass!,
                 $"{instrumentType} must map to a canonical catalog class");
         }
     }
 
     [Fact]
-    public void ToAssetClass_RoundTripsThroughToInstrumentTypes_ExceptDocumentedOneWayMappings()
+    public void DescriptorAssetClass_RoundTripsThroughToInstrumentTypes_ExceptDocumentedOneWayMappings()
     {
         foreach (var instrumentType in Enum.GetValues<InstrumentType>().Where(type => !UnmappedInstrumentTypes.ContainsKey(type)))
         {
-            var assetClass = SecurityKindMapping.ToAssetClass(instrumentType);
+            var assetClass = InstrumentTypeDescriptorCatalog.Find(instrumentType)?.SecurityMasterAssetClass;
             assetClass.Should().NotBeNull();
             var listedBack = SecurityKindMapping.ToInstrumentTypes(assetClass!).Contains(instrumentType);
 
@@ -169,7 +169,7 @@ public sealed class SecurityKindMappingTests
     [Fact]
     public void GetCompatibilityProfile_ForBond_ReturnsLedgerAndCompatibleSecurityMasterHints()
     {
-        var profile = SecurityKindMapping.GetCompatibilityProfile(InstrumentType.Bond);
+        var profile = SecurityKindMapping.GetCompatibilityProfile("Bond");
 
         profile.Should().NotBeNull();
         profile!.AssetClass.Should().Be("Bond");

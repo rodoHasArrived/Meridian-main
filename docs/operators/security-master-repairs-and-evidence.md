@@ -212,12 +212,15 @@ and case creation failed, use **Recover review case**. Reposting the observation
 duplicate evidence. A quoted pool value needs a usable face and maturity. Forecasts
 with declared conventions that would skip factor changes stop for review.
 
-Daily discounted cash flow uses closing values. Inspect `CashDueToday` separately when
-matching a payment. The value excludes cash due on that date. Retained receipts continue
-to use their captured calculation versions. The revised schedule uses cash-flow context
-v8. The reviewed accrual profile keeps v6. Version 7 is reserved for a separate floating
-scenario calculation. Use a compatible host to replay a version this host refuses.
-Convertibles and fixed-to-reset structures without sufficient terms need separate analysis.
+Daily discounted cash flow v3 uses closing values. Inspect `CashDueToday` separately
+when matching a payment. The value excludes cash due on that date. Quoted price v4
+uses dated pool factors and validates quote currency and contract units.
+
+Retained receipts keep their captured versions. The revised schedule uses cash-flow
+context v8 and new floating scenarios use v9. The reviewed accrual profile keeps v6.
+Retained v7 floating scenarios replay under their original rules. Use a compatible
+host to replay a version this host refuses. Convertibles and fixed-to-reset structures
+without sufficient terms need separate analysis.
 
 ## Paper trading and broker checks
 
@@ -297,11 +300,11 @@ for a security change. Keep the original approval history intact.
 Coordinate deployment of all reviewed-write producers and Security Master change outbox claimants
 using the same PostgreSQL authority. Drain old claimants before enabling new writers. Old claimants
 can route a pending row prematurely. Do not roll a claimant back while pending decisions remain.
-Apply Security Master migrations 085 through 088 in ordinal order. They add indexed
-claim lookups, retained provider decisions, file review evidence and identifier withdrawal reasons.
-When including the cash-flow history and quote currency changes, apply 083 and 084 before 085. If 085 or
-a later migration is already live, give later incoming migrations unused higher numbers
-before deployment. Leave applied migration scripts and checksums unchanged.
+Apply Security Master migrations in ordinal order through 088. After the cash-flow
+history and quote currency migrations (083 and 084), migrations 085 through 088 add
+indexed claim lookups, retained provider decisions, file review evidence and withdrawal
+reasons. Check the migration history before rollout. Leave applied scripts and checksums
+unchanged.
 Stop older writers before activating restores or governed imports. All readers must
 understand the `SecurityRestored` event before the first restore. Pause import decisions
 and publication if rollback to an older host is needed. Preserve the evidence tables.

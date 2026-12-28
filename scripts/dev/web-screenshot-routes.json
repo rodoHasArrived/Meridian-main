@@ -130,7 +130,7 @@
       ],
       "waitForTexts": [
         "REVIEW REQUIRED",
-        "Reconciliation clear",
+        "Reconciliation not clear",
         "Active paper session"
       ],
       "waitForAbsentTexts": [
@@ -859,7 +859,7 @@
       "name": "web-accounting-approval-inbox",
       "path": "/accounting/approvals/inbox",
       "docLabel": "Accounting — Approval Inbox",
-      "waitForText": "Approval Inbox",
+      "waitForText": "Close plan approvals",
       "allowedContentIssues": [
         {
           "kind": "slug-identifier",
@@ -1375,7 +1375,11 @@
         "/api/workstation/strategy",
         "/api/workstation/strategy/builder/catalog",
         "/api/workstation/strategy/builder/examples",
-        "/api/workstation/strategy/builder/definitions"
+        "/api/workstation/strategy/builder/definitions",
+        "/api/workstation/strategy/builder/study-runs",
+        "/api/workstation/strategy/builder/discovery/saved-screens",
+        "/api/workstation/strategy/builder/discovery/populations",
+        "/api/storage/working-sets"
       ],
       "waitForTexts": [
         "Research only",
@@ -1738,6 +1742,8 @@
       ],
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -1773,6 +1779,8 @@
       ],
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -1849,6 +1857,8 @@
       "waitForText": "Diagnostics",
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -1880,6 +1890,8 @@
       ],
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -2950,6 +2962,8 @@
       "waitForText": "Advanced diagnostics",
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",

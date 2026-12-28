@@ -34,22 +34,6 @@
 
     <DockPanel>
 
-        <!-- ═══ DATA PROVENANCE ═══ -->
-        <!-- This screen has no market-data service dependency yet: every record it shows is
-             fabricated from a fixed seed (DataBrowserViewModel.BuildSampleData). The badge is
-             unconditional and non-dismissable until the grid reads real stored data. -->
-        <Border DockPanel.Dock="Top"
-                Style="{StaticResource DataProvenanceBadgeBorderStyle}"
-                Margin="16,12,16,0"
-                AutomationProperties.Name="Data provenance">
-            <StackPanel>
-                <TextBlock Style="{StaticResource DataProvenanceBadgeLabelStyle}"
-                           Text="SAMPLE DATA — FABRICATED RECORDS" />
-                <TextBlock Style="{StaticResource DataProvenanceBadgeDetailStyle}"
-                           Text="Every row on this screen is generated from a fixed random seed for layout preview. No stored market data is read. Do not use these records for any operational decision." />
-            </StackPanel>
-        </Border>
-
         <!-- ═══ TOP FILTER TOOLBAR ═══ -->
         <Border DockPanel.Dock="Top"
                 Height="52"
@@ -95,7 +79,7 @@
                                  VerticalContentAlignment="Center"
                                  AutomationProperties.AutomationId="DataBrowserSearchBox"
                                  AutomationProperties.Name="Search data browser symbols" />
-                        <TextBlock Text="Search datasets, strategies, or metrics..."
+                        <TextBlock Text="Search symbols..."
                                    FontSize="12"
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
                                    VerticalAlignment="Center"
@@ -165,7 +149,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Venue / Region selector -->
+                <!-- Source selector -->
                 <Border Grid.Column="3"
                         Background="{DynamicResource ConsoleBackgroundLightBrush}"
                         BorderBrush="{DynamicResource ConsoleBorderBrush}"
@@ -180,17 +164,17 @@
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
                                    VerticalAlignment="Center"
                                    Margin="0,0,6,0" />
-                        <ComboBox x:Name="DataBrowserVenueCombo"
-                                  ItemsSource="{Binding Venues}"
-                                  SelectedItem="{Binding SelectedVenue}"
+                        <ComboBox x:Name="DataBrowserSourceCombo"
+                                  ItemsSource="{Binding Sources}"
+                                  SelectedItem="{Binding SelectedSource}"
                                   Background="Transparent"
                                   BorderThickness="0"
                                   Foreground="{DynamicResource ConsoleTextPrimaryBrush}"
                                   FontSize="13"
                                   MinWidth="110"
                                   VerticalAlignment="Center"
-                                  AutomationProperties.AutomationId="DataBrowserVenueCombo"
-                                  AutomationProperties.Name="Data browser venue filter" />
+                                  AutomationProperties.AutomationId="DataBrowserSourceCombo"
+                                  AutomationProperties.Name="Data browser source filter" />
                     </StackPanel>
                 </Border>
 
@@ -234,18 +218,20 @@
                     </StackPanel>
                 </Button>
 
-                <!-- Advanced Filters button -->
+                <!-- Refresh button -->
                 <Button Grid.Column="7"
                         Style="{StaticResource PrimaryButtonStyle}"
-                        Click="ApplyFilters_Click"
+                        Click="Refresh_Click"
+                        AutomationProperties.AutomationId="DataBrowserRefreshButton"
+                        AutomationProperties.Name="Refresh stored files"
                         Padding="14,6">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="&#xE71C;"
+                        <TextBlock Text="&#xE72C;"
                                    FontFamily="{StaticResource SymbolThemeFontFamily}"
                                    FontSize="14"
                                    VerticalAlignment="Center"
                                    Margin="0,0,6,0" />
-                        <TextBlock Text="Advanced Filters" VerticalAlignment="Center" />
+                        <TextBlock Text="Refresh" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
             </Grid>
@@ -265,11 +251,11 @@
                     </Grid.ColumnDefinitions>
                     <Rectangle Grid.Column="0" Fill="{StaticResource InfoColorBrush}" RadiusX="2" RadiusY="2" />
                     <StackPanel Grid.Column="1" Margin="16,0,0,0">
-                        <TextBlock Text="Data Explorer"
+                        <TextBlock Text="Data browser"
                                    FontSize="22"
                                    FontWeight="Bold"
                                    Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                        <TextBlock Text="Browse and analyze market data with advanced filtering and sorting capabilities"
+                        <TextBlock Text="Market-data files stored on the host, with their source, date and size"
                                    FontSize="13"
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
                                    Margin="0,4,0,0" />
@@ -328,7 +314,7 @@
                             </Grid.ColumnDefinitions>
 
                             <TextBlock Grid.Column="0"
-                                       Text="Market Data Explorer"
+                                       Text="Stored files"
                                        Style="{StaticResource CardHeaderStyle}"
                                        VerticalAlignment="Center" />
 
@@ -357,9 +343,9 @@
                                     <ComboBoxItem Content="Oldest First" Tag="TimestampAsc" />
                                     <ComboBoxItem Content="Symbol A-Z" Tag="SymbolAsc" />
                                     <ComboBoxItem Content="Symbol Z-A" Tag="SymbolDesc" />
-                                    <ComboBoxItem Content="Price High" Tag="PriceDesc" />
-                                    <ComboBoxItem Content="Price Low" Tag="PriceAsc" />
-                                    <ComboBoxItem Content="Size High" Tag="SizeDesc" />
+                                    <ComboBoxItem Content="Most Events" Tag="EventsDesc" />
+                                    <ComboBoxItem Content="Fewest Events" Tag="EventsAsc" />
+                                    <ComboBoxItem Content="Largest First" Tag="SizeDesc" />
                                 </ComboBox>
                             </StackPanel>
 
@@ -378,6 +364,16 @@
                                 </StackPanel>
                             </Button>
                         </Grid>
+
+                        <!-- Incomplete-list notice -->
+                        <TextBlock Text="{Binding TruncationText}"
+                                   Foreground="{StaticResource WarningColorBrush}"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,12"
+                                   Visibility="{Binding TruncationText, Converter={StaticResource StringToVisibilityConverter}}"
+                                   AutomationProperties.AutomationId="DataBrowserTruncationText"
+                                   AutomationProperties.LiveSetting="Polite" />
 
                         <!-- Separator -->
                         <Border Height="1"
@@ -487,13 +483,14 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
 
-                                <!-- Timestamp column -->
-                                <DataGridTextColumn Width="190"
-                                                    Binding="{Binding Timestamp, StringFormat='{}{0:M/d/yyyy, h:mm:ss tt}'}">
+                                <!-- Date column -->
+                                <DataGridTextColumn Width="130"
+                                                    SortMemberPath="Date"
+                                                    Binding="{Binding DateText}">
                                     <DataGridTextColumn.HeaderTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="Timestamp" FontSize="12" FontWeight="SemiBold"
+                                                <TextBlock Text="Date" FontSize="12" FontWeight="SemiBold"
                                                            Foreground="{StaticResource ConsoleTextMutedBrush}" VerticalAlignment="Center" />
                                                 <TextBlock Text=" ↕" FontSize="10"
                                                            Foreground="{StaticResource ConsoleTextMutedBrush}" VerticalAlignment="Center" />
@@ -533,13 +530,13 @@
                                     </DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
 
-                                <!-- Venue column -->
-                                <DataGridTextColumn Width="90"
-                                                    Binding="{Binding Venue}">
+                                <!-- Source column -->
+                                <DataGridTextColumn Width="120"
+                                                    Binding="{Binding Source}">
                                     <DataGridTextColumn.HeaderTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="Venue" FontSize="12" FontWeight="SemiBold"
+                                                <TextBlock Text="Source" FontSize="12" FontWeight="SemiBold"
                                                            Foreground="{StaticResource ConsoleTextMutedBrush}" VerticalAlignment="Center" />
                                                 <TextBlock Text=" ↕" FontSize="10"
                                                            Foreground="{StaticResource ConsoleTextMutedBrush}" VerticalAlignment="Center" />
@@ -555,13 +552,14 @@
                                     </DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
 
-                                <!-- Price column -->
-                                <DataGridTextColumn Width="100"
-                                                    Binding="{Binding Price, StringFormat='{}{0:N4}'}">
+                                <!-- Event count column -->
+                                <DataGridTextColumn Width="110"
+                                                    SortMemberPath="EventCount"
+                                                    Binding="{Binding EventCountText}">
                                     <DataGridTextColumn.HeaderTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="Price" FontSize="12" FontWeight="SemiBold"
+                                                <TextBlock Text="Events" FontSize="12" FontWeight="SemiBold"
                                                            Foreground="{StaticResource ConsoleTextMutedBrush}" VerticalAlignment="Center" />
                                                 <TextBlock Text=" ↕" FontSize="10"
                                                            Foreground="{StaticResource ConsoleTextMutedBrush}" VerticalAlignment="Center" />
@@ -579,8 +577,9 @@
                                 </DataGridTextColumn>
 
                                 <!-- Size column -->
-                                <DataGridTextColumn Width="80"
-                                                    Binding="{Binding Size, StringFormat='{}{0:N0}'}">
+                                <DataGridTextColumn Width="100"
+                                                    SortMemberPath="SizeBytes"
+                                                    Binding="{Binding SizeText}">
                                     <DataGridTextColumn.HeaderTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal">
@@ -681,11 +680,11 @@
                                                Text="{Binding SelectedRecordSymbol}"
                                                FontSize="18" FontWeight="Bold"
                                                Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                                    <TextBlock Text="VENUE"
+                                    <TextBlock Text="SOURCE"
                                                Foreground="{StaticResource ConsoleTextMutedBrush}"
                                                FontSize="10" FontWeight="SemiBold" Margin="0,12,0,4" />
-                                    <TextBlock x:Name="DetailVenue"
-                                               Text="{Binding SelectedRecordVenue}"
+                                    <TextBlock x:Name="DetailSource"
+                                               Text="{Binding SelectedRecordSource}"
                                                Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1">
@@ -695,22 +694,22 @@
                                     <TextBlock x:Name="DetailDataType"
                                                Text="{Binding SelectedRecordDataType}"
                                                Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
-                                    <TextBlock Text="TIMESTAMP"
+                                    <TextBlock Text="DATE"
                                                Foreground="{StaticResource ConsoleTextMutedBrush}"
                                                FontSize="10" FontWeight="SemiBold" Margin="0,12,0,4" />
-                                    <TextBlock x:Name="DetailTimestamp"
-                                               Text="{Binding SelectedRecordTimestampText}"
+                                    <TextBlock x:Name="DetailDate"
+                                               Text="{Binding SelectedRecordDateText}"
                                                Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                                FontFamily="{DynamicResource MeridianDataFontFamily}" FontSize="13" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="PRICE"
+                                    <TextBlock Text="EVENTS"
                                                Foreground="{StaticResource ConsoleTextMutedBrush}"
                                                FontSize="10" FontWeight="SemiBold" Margin="0,0,0,4" />
-                                    <TextBlock x:Name="DetailPrice"
-                                               Text="{Binding SelectedRecordPriceText}"
+                                    <TextBlock x:Name="DetailEventCount"
+                                               Text="{Binding SelectedRecordEventCountText}"
                                                FontSize="20" FontWeight="Bold"
-                                               Foreground="{StaticResource SuccessColorBrush}"
+                                               Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                                FontFamily="{DynamicResource MeridianDataFontFamily}" />
                                     <TextBlock Text="SIZE"
                                                Foreground="{StaticResource ConsoleTextMutedBrush}"

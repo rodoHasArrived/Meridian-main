@@ -320,8 +320,8 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
             : snapshot.AccountId;
         var accountCurrency = snapshot.Portfolio?.Account is { } portfolioAccount
             && AccountsMatch(account, portfolioAccount.AccountId?.Trim())
-            && string.Equals(portfolioAccount.Currency?.Trim(), "USD", StringComparison.OrdinalIgnoreCase)
-                ? portfolioAccount.Currency?.Trim().ToUpperInvariant()
+            && StatementCurrencyReading.Label(portfolioAccount.Currency, document.RetainedReplay) == "USD"
+                ? "USD"
                 : null;
         var activityCodeMap = StatementRecordMapper.BuildActivityCodeMap(profile);
         var reportedUnknownCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -412,7 +412,7 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                     return EmptyResult(profileId, issues);
                 }
 
-                if (!TryRetain(MapRichActivity(account, activity, accountCurrency, multiplier)))
+                if (!TryRetain(MapRichActivity(account, activity, accountCurrency, multiplier, document.RetainedReplay)))
                 {
                     return EmptyResult(profileId, issues);
                 }
@@ -479,7 +479,7 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                     cash.Amount,
                     StatementRecordMapper.ToArtifactActivityType(StatementRecordKindResolver.Resolve(canonicalActivity)),
                     DateOnly.FromDateTime(cash.PostedAt.UtcDateTime),
-                    Currency: string.IsNullOrWhiteSpace(cash.Currency) ? null : cash.Currency.ToUpperInvariant(),
+                    Currency: StatementCurrencyReading.Label(cash.Currency, document.RetainedReplay),
                     ExternalTransactionId: cash.TransactionId,
                     ProviderActivityCode: cash.TransactionType,
                     Description: cash.Description)))
@@ -515,7 +515,7 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                     amount,
                     StatementRecordMapper.ToArtifactActivityType(kind),
                     corporateAction.EffectiveDate ?? corporateAction.ExDate ?? DateOnly.FromDateTime(snapshot.RetrievedAt.UtcDateTime),
-                    Currency: string.IsNullOrWhiteSpace(corporateAction.Currency) ? null : corporateAction.Currency.ToUpperInvariant(),
+                    Currency: StatementCurrencyReading.Label(corporateAction.Currency, document.RetainedReplay),
                     ExternalTransactionId: corporateAction.EventId,
                     ActivityCategory: BrokerageActivityCategory.CorporateAction.ToString(),
                     ProviderActivityCode: corporateAction.EventType,
@@ -539,7 +539,7 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                 position.MarketValue,
                 "position",
                 snapshotDate,
-                Currency: position.Currency?.Trim().ToUpperInvariant(),
+                Currency: StatementCurrencyReading.Label(position.Currency, document.RetainedReplay),
                 ExternalTransactionId: position.PositionId)))
             {
                 return EmptyResult(profileId, issues);
@@ -557,7 +557,7 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                 balance.Cash,
                 "cash",
                 snapshotDate,
-                Currency: string.IsNullOrWhiteSpace(balance.Currency) ? null : balance.Currency.ToUpperInvariant())))
+                Currency: StatementCurrencyReading.Label(balance.Currency, document.RetainedReplay))))
             {
                 return EmptyResult(profileId, issues);
             }
@@ -608,7 +608,8 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
         string account,
         BrokerageActivityEventDto activity,
         string? accountCurrency,
-        decimal contractMultiplier)
+        decimal contractMultiplier,
+        bool retainedReplay)
     {
         string? currency = activity.Currency;
         if (string.IsNullOrWhiteSpace(currency)
@@ -649,7 +650,7 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
             CashAmount: cashAmount,
             ActivityType: StatementRecordMapper.ToArtifactActivityType(kind),
             TradeDate: DateOnly.FromDateTime(activity.EffectiveAt.UtcDateTime),
-            Currency: string.IsNullOrWhiteSpace(currency) ? null : currency.ToUpperInvariant(),
+            Currency: StatementCurrencyReading.Label(currency, retainedReplay),
             FeesCommission: commission,
             ExternalTransactionId: activity.EventId,
             ActivityCategory: activity.Category.ToString(),

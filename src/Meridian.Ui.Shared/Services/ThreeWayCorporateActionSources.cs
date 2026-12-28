@@ -47,7 +47,7 @@ internal static class ThreeWayCorporateActionSources
     /// <summary>
     /// Posted journals from <paramref name="from"/> that could be the booking of a corporate action. A
     /// reversed journal and its reversal are both left out, so an entry that was taken back never
-    /// counts as booked.
+    /// counts as booked. When the reversal is itself reversed, the original counts again.
     /// </summary>
     public static IReadOnlyList<ThreeWayCorporateActionDto> FromLedger(IReadOnlyList<LedgerJournalEntryRecord> journals,
         string financialAccountId, DateOnly from, string currency, string evidenceReference)
@@ -90,7 +90,8 @@ internal static class ThreeWayCorporateActionSources
     private static HashSet<Guid> Reversed(IReadOnlyList<LedgerJournalEntryRecord> journals)
     {
         var byId = journals.GroupBy(record => record.Entry.JournalEntryId).ToDictionary(group => group.Key, group => group.First().Entry);
-        var reversed = new HashSet<Guid>();
+        var reversals = new Dictionary<Guid, HashSet<Guid>>();
+        var excluded = new HashSet<Guid>();
         foreach (var record in journals)
         {
             var tags = record.Entry.Metadata.Tags;
@@ -101,11 +102,19 @@ internal static class ThreeWayCorporateActionSources
                 && Cancels(record.Entry, original) ? source : null);
             if (target is { } value)
             {
-                reversed.Add(value);
-                reversed.Add(record.Entry.JournalEntryId);
+                excluded.Add(record.Entry.JournalEntryId);
+                if (!reversals.TryGetValue(value, out var sources))
+                    reversals[value] = sources = [];
+                sources.Add(record.Entry.JournalEntryId);
             }
         }
-        return reversed;
+        // A reversal only counts while it stands. The path guards against entries that name each other.
+        excluded.UnionWith(reversals.Keys.Where(id => IsReversed(id, [])).ToArray());
+        return excluded;
+
+        bool IsReversed(Guid id, HashSet<Guid> path)
+            => path.Add(id) && reversals.TryGetValue(id, out var sources)
+                && sources.Any(source => !IsReversed(source, [.. path]));
     }
 
     private static bool Cancels(JournalEntry correction, JournalEntry original)

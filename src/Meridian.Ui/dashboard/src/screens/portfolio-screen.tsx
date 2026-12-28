@@ -66,6 +66,7 @@ import { useFundScopeNarrowingContext } from "@/lib/operating-scope/fund-scope-c
 import { describeFundScopeNarrowing, narrowHouseholdPortfolioToFundScope } from "@/lib/operating-scope/fund-scope-narrowing";
 import { getPositionSideOptions, selectPortfolioPositionRows } from "@/lib/portfolio-positions-table";
 import { usePortfolioPositionsTable } from "@/hooks/use-portfolio-positions-table";
+import { InvestmentReview } from "./investment-review";
 import { PortfolioPositionsToolbar } from "@/screens/portfolio-positions-toolbar";
 import { WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
 import { instrumentDossierRoute } from "@/lib/instrument-dossier-route";
@@ -1429,6 +1430,7 @@ function PortfolioScreenContent({
               </div>
             </CardHeader>
             <CardContent className="px-3 py-2">
+              <InvestmentReview key={JSON.stringify([linkedAccount, portfolio?.fundAccountId, fundScope?.entityId, vm.selectedRun?.id])} account={linkedAccount ?? portfolio?.fundAccountId} />
               {vm.hasPositionPopulation ? <PortfolioPositionsToolbar
                 state={positionsTable.state}
                 sides={positionSideOptions}
@@ -1894,6 +1896,10 @@ function PortfolioDrillInReturnDistribution({ profile, runTitle }: { profile: Eq
             ariaDescription={`${returns.length} daily returns. Mean ${drillInSignedPercent(mean)}, best ${drillInSignedPercent(
               best
             )}, worst ${drillInSignedPercent(worst)}, ${positiveShareLabel} positive days.`}
+            accessibleData={{
+              columns: ["Return from", "Up to", "Days"],
+              rows: bins.map((bin) => [drillInSignedPercent(bin.x0), drillInSignedPercent(bin.x1), bin.count])
+            }}
             bins={bins}
             mean={mean}
             inspection={inspection}

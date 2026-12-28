@@ -96,7 +96,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
     public Task<SecurityCashFlowSourceDto?> GetCashFlowSourceAsync(Guid securityId, CancellationToken ct = default)
         => _store.GetSourceAsync(securityId, ct);
 
-    public async Task UpsertCashFlowSourceAsync(UpsertCashFlowSourceRequest request, CancellationToken ct = default)
+    public async Task<bool> UpsertCashFlowSourceAsync(UpsertCashFlowSourceRequest request, CancellationToken ct = default)
     {
         var existing = await _store.GetSourceAsync(request.SecurityId, ct).ConfigureAwait(false);
 
@@ -108,7 +108,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             _logger.LogWarning(
                 "Skipped cash flow source update for {SecurityId}: existing client-provided source is authoritative (use Force to override).",
                 request.SecurityId);
-            return;
+            return false;
         }
 
         var record = new SecurityCashFlowSourceDto(
@@ -117,9 +117,13 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             _clock.GetUtcNow(),
             request.IsClientOverride,
             request.ClientConfirmedBy,
-            request.IsClientOverride ? _clock.GetUtcNow() : null);
+            request.IsClientOverride ? _clock.GetUtcNow() : null)
+        {
+            RecordedBy = string.IsNullOrWhiteSpace(request.Actor) ? null : request.Actor.Trim()
+        };
 
         await _store.UpsertSourceAsync(record, ct).ConfigureAwait(false);
+        return true;
     }
 
     public Task<StructuredCashFlowProjectionDto?> GetProjectionAsync(
@@ -314,7 +318,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         StructuredCashFlowTerms? resolvedTerms = null)
         => BuildCalculatedProjectionCore(security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
             asOf, calendars, forwardCurves, resolvedTerms, unifiedEconomics: false, rejectNegativeInterest: false,
-            factorAwareEconomics: false, requireStatedConventions: false, stripEconomics: false);
+            factorAwareEconomics: false, requireStatedConventions: false, stripEconomics: false, currentSchedules: false, holdResetFixings: false);
 
     // Historical receipts call their pinned kernel directly. A new registration cannot change replay.
     internal static StructuredCashFlowProjectionDto ProjectCurrentSchedule(InstrumentProjectionInput input)
@@ -333,7 +337,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves = null,
         StructuredCashFlowTerms? resolvedTerms = null, bool unifiedEconomics = true, bool rejectNegativeInterest = true,
         bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true,
-        bool retainLegIntervals = false, bool requireStatedConventions = true, bool stripEconomics = true, bool currentSchedules = true)
+        bool retainLegIntervals = false, bool requireStatedConventions = true, bool stripEconomics = true, bool currentSchedules = true, bool holdResetFixings = true)
     {
         var terms = resolvedTerms ?? StructuredCashFlowTermsResolver.Resolve(security);
         if (!unifiedEconomics && terms.Legs is not null)
@@ -367,7 +371,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 principalOnly ? StructuredCashFlowScenario.Base : scenario, staleness, sourceLastUpdatedUtc, asOf,
                 calendars, forwardCurves, principalOnly ? terms with { CouponRate = 0m } : terms, unifiedEconomics,
                 rejectNegativeInterest, factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs,
-                retainLegIntervals, requireStatedConventions, stripEconomics: false, currentSchedules: currentSchedules);
+                retainLegIntervals, requireStatedConventions, stripEconomics: false, currentSchedules: currentSchedules, holdResetFixings: holdResetFixings);
             return pool with
             {
                 Scenario = scenario,
@@ -436,7 +440,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                     terms, declared, asOf, asOfDate, forwardCurves, unifiedEconomics, rejectNegativeInterest);
             return BuildLegBasedProjection(
                 security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
-                terms, factorSchedule, issueDate, maturity, asOf, asOfDate, forwardCurves, rejectNegativeInterest, retainLegIntervals, currentSchedules);
+                terms, factorSchedule, issueDate, maturity, asOf, asOfDate, forwardCurves, rejectNegativeInterest, retainLegIntervals, currentSchedules, holdResetFixings);
         }
 
         if (terms.HasStepCouponSchedule || terms.InflationIndex is not null)
@@ -702,7 +706,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         DateTimeOffset asOf,
         DateOnly asOfDate,
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves, bool rejectNegativeInterest,
-        bool retainLegIntervals, bool currentSchedules)
+        bool retainLegIntervals, bool currentSchedules, bool holdResetFixings)
     {
         var legs = terms.Legs!;
         var missingLegRate = legs.Any(leg => IsLegRateMissing(leg, ResolveCurve(leg, forwardCurves)));
@@ -714,7 +718,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 var curve = ResolveCurve(leg, forwardCurves);
                 legSchedules.Add(new StructuredCashFlowLegSchedule(
                     leg.LegId, leg.RateKind, leg.Direction,
-                    BuildLegSchedule(security.AssetClass, leg, terms, scenario, issueDate, maturity, asOfDate, curve, rejectNegativeInterest, retainLegIntervals, currentSchedules),
+                    BuildLegSchedule(security.AssetClass, leg, terms, scenario, issueDate, maturity, asOfDate, curve, rejectNegativeInterest, retainLegIntervals, currentSchedules, holdResetFixings),
                     DescribeRateSource(leg, curve)));
             }
         }
@@ -792,7 +796,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         DateOnly issueDate,
         DateOnly maturity,
         DateOnly asOfDate,
-        SecurityForwardCurve? curve, bool rejectNegativeInterest, bool retainLegIntervals, bool currentSchedules)
+        SecurityForwardCurve? curve, bool rejectNegativeInterest, bool retainLegIntervals, bool currentSchedules, bool holdResetFixings)
     {
         if (IsLegRateMissing(leg, curve))
             return [];
@@ -819,7 +823,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             var (accrualStart, date) = periods[i];
             // A step changes principal, not the fixing or payment date. Round once per coupon.
             var periodNotional = leg.NotionalOn(accrualStart, notional);
-            var annualRate = ResolveLegAnnualRate(assetClass, leg, scenario, curve, accrualStart, asOfDate, rejectNegativeInterest, terms.RecordRateUnit);
+            var annualRate = ResolveLegAnnualRate(assetClass, leg, scenario, curve, accrualStart, asOfDate, rejectNegativeInterest, terms.RecordRateUnit, holdResetFixings);
             var cursor = accrualStart;
             var balance = periodNotional;
             var accrued = 0m;
@@ -866,13 +870,13 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         StructuredCashFlowScenario scenario,
         SecurityForwardCurve? curve,
         DateOnly accrualStart,
-        DateOnly asOfDate, bool rejectNegativeInterest, RateUnit? recordUnit)
+        DateOnly asOfDate, bool rejectNegativeInterest, RateUnit? recordUnit, bool holdResetFixings)
     {
         // Fixed legs pay their contractual rate regardless of scenario; floating legs reset with
         // rates, so the scenario shift applies to them only. A period that has already reset (its
-        // accrual started on or before the as-of date) keeps the retained fixing. Later resets read
-        // the forward curve at the accrual start when one is supplied, and otherwise fall back to
-        // the last fixing (flat forward).
+        // accrual started on or before the as-of date) keeps the retained fixing and takes no shift:
+        // its coupon is already known. Later resets read the forward curve at the accrual start when
+        // one is supplied, and otherwise fall back to the last fixing (flat forward).
         if (leg.RateKind == CashFlowLegRateKind.Fixed)
         {
             var fixedRate = LegRateFraction(assetClass, leg, "fixedRate", leg.FixedRate ?? 0m, recordUnit);
@@ -907,7 +911,10 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         // rate reads through the leg's declared unit, then the field default; otherwise it blocks.
         var indexFraction = forecastRate ? index
             : LegRateFraction(assetClass, leg, recordedFixing is not null ? "resetSchedule.fixingRate" : "currentIndexRate", index, recordUnit);
-        var rate = indexFraction + ((leg.SpreadBps ?? 0m) / 10_000m) + ScenarioRateShift(scenario);
+        // Receipts captured before the fixing was held replay the shift they applied to it.
+        var rateIsFixed = recordedFixing is not null || hasReset;
+        var shift = rateIsFixed && holdResetFixings ? 0m : ScenarioRateShift(scenario);
+        var rate = indexFraction + ((leg.SpreadBps ?? 0m) / 10_000m) + shift;
         decimal? capFraction = leg.CapRate is { } cap ? LegRateFraction(assetClass, leg, "capRate", cap, recordUnit) : null;
         decimal? floorFraction = leg.FloorRate is { } floor ? LegRateFraction(assetClass, leg, "floorRate", floor, recordUnit) : null;
         // An inverted collar has no coherent rate: clamping would silently discard the cap.

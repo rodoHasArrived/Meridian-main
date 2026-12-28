@@ -28,8 +28,12 @@ public sealed partial class StrategyBuilderResearchService
             return new StrategyBuilderPlaceboResponse(new StrategyBuilderValidation(false, []), Error: "A backtest request with a strategy definition is required.");
         if (PlaceboStatistics.CheckDraws(request.Draws) is { } drawsError)
             return new StrategyBuilderPlaceboResponse(new StrategyBuilderValidation(false, []), Error: drawsError);
+        // The placebo reports no benchmark figure, so its run measures none.
+        var (backtest, benchmarkError) = StrategyBuilderBacktestService.ForStudy(request.Backtest);
+        if (benchmarkError is not null)
+            return new StrategyBuilderPlaceboResponse(new StrategyBuilderValidation(false, []), Error: benchmarkError);
 
-        var run = await backtests.RunAsync(request.Backtest with { IncludeDailySeries = true }, ct).ConfigureAwait(false);
+        var run = await backtests.RunAsync(backtest! with { IncludeDailySeries = true }, ct).ConfigureAwait(false);
         if (run.Summary is null)
             return new StrategyBuilderPlaceboResponse(run.Validation, Error: DescribeFailure(run));
         if (StrategyBuilderEconomicEvidence.QualificationGap(request.Backtest.Definition, run.EconomicInputs) is { } gap)

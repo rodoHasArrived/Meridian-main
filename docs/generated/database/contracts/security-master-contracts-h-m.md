@@ -35,7 +35,11 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_IRecordedIdentifierBatchReader["IRecordedIdentifierBatchReader"] {
     }
+    class Meridian_Contracts_SecurityMaster_ISecurityAppliedTermsReader["ISecurityAppliedTermsReader"] {
+    }
     class Meridian_Contracts_SecurityMaster_ISecurityCashFlowReceiptStore["ISecurityCashFlowReceiptStore"] {
+    }
+    class Meridian_Contracts_SecurityMaster_ISecurityContractNoticeService["ISecurityContractNoticeService"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityCorporateActionsQueryService["ISecurityCorporateActionsQueryService"] {
     }
@@ -82,6 +86,8 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService["ISecurityTradingParametersQueryService"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityUnderlyingGraphStore["ISecurityUnderlyingGraphStore"] {
+    }
+    class Meridian_Contracts_SecurityMaster_ISecurityUniverseReader["ISecurityUniverseReader"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityValuationModel["ISecurityValuationModel"] {
     }
@@ -150,6 +156,9 @@ classDiagram
         +EdgarXbrlFact? PublicFloat
         +EdgarXbrlFact? Revenue
         +EdgarXbrlFact? Security12bTitle
+    }
+    class Meridian_Contracts_SecurityMaster_KnownOn["KnownOn"] {
+        +DateTimeOffset Instant
     }
     class Meridian_Contracts_SecurityMaster_LotQuantity["LotQuantity"] {
         +decimal Amount

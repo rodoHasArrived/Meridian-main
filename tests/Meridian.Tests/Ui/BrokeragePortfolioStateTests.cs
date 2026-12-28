@@ -4,6 +4,7 @@ using FluentAssertions;
 using Meridian.Execution;
 using Meridian.Execution.Models;
 using Meridian.Execution.OrderManagement;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk.Rules;
@@ -98,7 +99,7 @@ public sealed class BrokeragePortfolioStateTests
         status.IsConsistent.Should().BeFalse();
         status.BlockingReasons.Should().Contain("Broker positions contain duplicate symbols.");
         status.Snapshot!.Positions.Should().HaveCount(2, "legacy display reads must not mutate retained broker evidence");
-        var exposure = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var exposure = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             livePortfolioAccessor: () => synchronization);
         var snapshot = exposure.GetSnapshot(accountId);
         snapshot.IsComplete.Should().BeFalse();

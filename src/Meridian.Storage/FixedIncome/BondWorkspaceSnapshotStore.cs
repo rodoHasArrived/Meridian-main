@@ -57,14 +57,21 @@ public sealed class BondWorkspaceSnapshotStore(string dataRoot)
     /// </summary>
     public async Task<IReadOnlyList<(string Id, T Value)>> ListAsync<T>(AccountCashForecastScopeDto scope, string kind,
         CancellationToken ct = default)
+        => await ListProjectedAsync<T, T>(scope, kind, static value => value, ct).ConfigureAwait(false);
+
+    /// <summary>Verify one envelope at a time and retain only the selected summary for the list.</summary>
+    public async Task<IReadOnlyList<(string Id, TResult Value)>> ListProjectedAsync<T, TResult>(
+        AccountCashForecastScopeDto scope, string kind, Func<T, TResult> project, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(project);
+        ct.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(scope);
         if (new[] { scope.TenantId, scope.CompanyId, scope.AccountId, scope.BookId, scope.BaseCurrency, kind }.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("Exact workflow owner scope and kind are required.");
         var directory = Path.Combine(_root, Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(scope)));
         if (!Directory.Exists(directory))
             return [];
-        var rows = new List<(string Id, T Value)>();
+        var rows = new List<(string Id, TResult Value)>();
         foreach (var path in Directory.EnumerateFiles(directory, "*.json").Order(StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
@@ -75,12 +82,21 @@ public sealed class BondWorkspaceSnapshotStore(string dataRoot)
                 envelope = await JsonSerializer.DeserializeAsync<Envelope>(file, cancellationToken: ct).ConfigureAwait(false);
             }
             catch (JsonException ex) { throw new InvalidDataException("Retained workflow history is corrupt.", ex); }
-            if (envelope is null || envelope.Kind != kind)
+            if (envelope is null)
+                throw new InvalidDataException("Retained workflow history is empty.");
+            if (envelope.Kind != kind)
                 continue;
-            var verified = await ReadEnvelopeAsync(SnapshotPath(scope, kind, envelope.Id), scope, kind, envelope.Id, ct).ConfigureAwait(false);
+            // Bind the enumerated file to its canonical identity. Reopening by the claimed id
+            // would let a copied envelope silently duplicate a different valid history entry.
+            if (string.IsNullOrWhiteSpace(envelope.Id) || path != SnapshotPath(scope, kind, envelope.Id))
+                throw new InvalidDataException("Retained workflow path does not match its identity.");
+            Verify(envelope, scope, kind, envelope.Id);
+            T value;
             try
-            { rows.Add((verified.Id, JsonSerializer.Deserialize<T>(verified.Payload) ?? throw new InvalidDataException("Retained workflow payload is empty."))); }
+            { value = JsonSerializer.Deserialize<T>(envelope.Payload) ?? throw new InvalidDataException("Retained workflow payload is empty."); }
             catch (JsonException ex) { throw new InvalidDataException("Retained workflow payload is corrupt.", ex); }
+            rows.Add((envelope.Id, project(value)));
+            ct.ThrowIfCancellationRequested();
         }
         return rows;
     }
@@ -102,12 +118,18 @@ public sealed class BondWorkspaceSnapshotStore(string dataRoot)
         {
             await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             var envelope = await JsonSerializer.DeserializeAsync<Envelope>(file, cancellationToken: ct).ConfigureAwait(false);
-            if (envelope is null || envelope.SchemaVersion != 1 || envelope.Scope != scope || envelope.Kind != kind
-                || envelope.Id != id || !Sha256Digest.FixedEquals(envelope.ContentHash, Sha256Digest.ComputeUtf8(envelope.Payload)))
-                throw new InvalidDataException("Retained workflow owner or content identity is invalid.");
-            return envelope;
+            return Verify(envelope, scope, kind, id);
         }
         catch (JsonException ex) { throw new InvalidDataException("Retained workflow history is corrupt.", ex); }
+    }
+
+    private static Envelope Verify(Envelope? envelope, AccountCashForecastScopeDto scope, string kind, string id)
+    {
+        if (envelope is null || envelope.SchemaVersion != 1 || envelope.Scope != scope || envelope.Kind != kind
+            || envelope.Id != id || envelope.Payload is null || string.IsNullOrWhiteSpace(envelope.ContentHash)
+            || !Sha256Digest.FixedEquals(envelope.ContentHash, Sha256Digest.ComputeUtf8(envelope.Payload)))
+            throw new InvalidDataException("Retained workflow owner or content identity is invalid.");
+        return envelope;
     }
 
     private sealed record Envelope(int SchemaVersion, AccountCashForecastScopeDto Scope, string Kind,

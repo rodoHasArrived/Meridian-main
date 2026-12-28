@@ -30,6 +30,9 @@ internal sealed class WarmupReplay(DateOnly? warmupFrom, DateOnly from)
     /// <summary>Start of the sealed working set when it cut the requested warm-up short; otherwise null.</summary>
     public DateOnly? SealedStart { get; init; }
 
+    /// <summary>First day every ticker named its current security, and the tickers that changed hands then, when that cut the warm-up short.</summary>
+    public (DateOnly Start, IReadOnlyList<string> Tickers)? OwnerStart { get; init; }
+
     /// <summary>Orders the strategy placed during warm-up, all discarded.</summary>
     public int DiscardedOrders { get; private set; }
 
@@ -143,6 +146,12 @@ internal sealed class WarmupReplay(DateOnly? warmupFrom, DateOnly from)
                 $"The sealed working set starts on {sealedStart:yyyy-MM-dd}, so anything stored before that was not verified or replayed. ");
         }
 
+        if (replay?.OwnerStart is { } owner)
+        {
+            detail += string.Create(CultureInfo.InvariantCulture,
+                $"{string.Join(", ", owner.Tickers.Take(10))}{(owner.Tickers.Count > 10 ? ", …" : string.Empty)} named another security before {owner.Start:yyyy-MM-dd}, so nothing before that was replayed for any symbol. ");
+        }
+
         detail += string.Create(CultureInfo.InvariantCulture, $"Nothing traded and no equity was recorded before {from:yyyy-MM-dd}.");
         if (replay is { DiscardedOrders: > 0 } discarded)
         {
@@ -150,6 +159,9 @@ internal sealed class WarmupReplay(DateOnly? warmupFrom, DateOnly from)
                 detail + string.Create(CultureInfo.InvariantCulture,
                     $" {discarded.DiscardedOrders} order(s) placed during warm-up were discarded; a strategy that assumed they were working may behave differently from a live start."));
         }
+
+        if (replay?.OwnerStart is not null)
+            return new BiasDisclosureItem("warm-up", BiasSeverity.Caution, "Warm-up cut short where a ticker changed hands", detail);
 
         if (replay?.SealedStart is not null)
             return new BiasDisclosureItem("warm-up", BiasSeverity.Caution, "Warm-up cut short by the sealed working set", detail);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Contracts.FixedIncome;
 
@@ -119,6 +120,8 @@ public static class BondMarketDataRules
         ArgumentNullException.ThrowIfNull(input);
         static string Required(string? value, string name) => string.IsNullOrWhiteSpace(value)
             ? throw new ArgumentException($"{name} is required.") : value.Trim();
+        if (!ProviderCurrencyCodes.TryNormalize(input.Currency, out var currencyCode, out var currencyRefusal))
+            throw new ArgumentException(currencyRefusal);
         var result = input with
         {
             ObservationKey = Required(input.ObservationKey, nameof(input.ObservationKey)),
@@ -127,7 +130,7 @@ public static class BondMarketDataRules
             SourceName = Required(input.SourceName, nameof(input.SourceName)),
             SourceEvidenceSha256 = Required(input.SourceEvidenceSha256, nameof(input.SourceEvidenceSha256)).ToLowerInvariant(),
             EvidenceReference = Required(input.EvidenceReference, nameof(input.EvidenceReference)),
-            Currency = string.IsNullOrWhiteSpace(input.Currency) ? null : input.Currency.Trim().ToUpperInvariant(),
+            Currency = currencyCode,
             Rating = string.IsNullOrWhiteSpace(input.Rating) ? null : input.Rating.Trim(),
             RatingAgency = string.IsNullOrWhiteSpace(input.RatingAgency) ? null : input.RatingAgency.Trim()
         };

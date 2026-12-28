@@ -137,7 +137,10 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
     internal static async Task<bool> RefreshBrokerAsync(BrokeragePortfolioSyncService brokerage,
         ProviderLedgerDailyReconciliationTarget target, string tenantId, string companyId, ILogger? logger, CancellationToken ct)
     {
-        var retained = await brokerage.GetStatusAsync(target.AccountId, ct).ConfigureAwait(false);
+        // The retained report carries only what its sync recorded. The displayed status also counts a report
+        // as stale past the host's own limit, which can be shorter than the one this target allows.
+        var retained = (await brokerage.GetActivityAsync(target.AccountId, ct).ConfigureAwait(false))?.Status
+            ?? await brokerage.GetStatusAsync(target.AccountId, ct).ConfigureAwait(false);
         var activityOnly = !brokerage.CanReadPortfolio(retained.ProviderId);
         if (!retained.IsLinked
             || retained.LastSuccessfulSyncAt is null && !brokerage.HasSavedLink(target.AccountId)

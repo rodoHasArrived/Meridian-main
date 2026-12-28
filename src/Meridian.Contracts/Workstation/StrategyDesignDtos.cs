@@ -241,3 +241,29 @@ public sealed record StrategyDesignRunBacktestResponse(
     string? StrategyVersionSha256 = null,
     string? DataSnapshotSha256 = null,
     string? DataProvenanceToken = null);
+
+/// <summary>Simultaneous positive marks for every declared symbol on one trading session.</summary>
+public sealed record DesignerSession(DateOnly Date, IReadOnlyDictionary<string, decimal> Marks);
+
+public sealed record DesignerReplayRequest(
+    StrategyDesignDocument Document,
+    decimal InitialCash,
+    IReadOnlyList<DesignerSession> Sessions);
+
+public sealed record DesignerDecision(string Symbol, string CellId, string Outcome);
+
+public sealed record DesignerOrder(string Symbol, long Quantity, decimal? FillPrice, string Status);
+
+public sealed record DesignerReplayRow(
+    DateOnly Date,
+    decimal Cash,
+    decimal Equity,
+    IReadOnlyDictionary<string, long> Holdings,
+    IReadOnlyList<DesignerDecision> Decisions,
+    IReadOnlyList<DesignerOrder> Orders);
+
+public sealed record DesignerReplayResult(
+    string? Revision,
+    string? InputHash,
+    string? Error,
+    IReadOnlyList<DesignerReplayRow> Rows);

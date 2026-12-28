@@ -15,7 +15,8 @@ This lane is the canonical operator procedure page for reconciliation exception 
 ## Broker cash against a statement
 
 Use this comparison to investigate a statement charge, late receipt or missing transaction.
-It has no effect on journal balances, statement-to-book cases or close readiness.
+The comparison has no effect on journal balances, statement-to-book cases or close readiness.
+A case you create from a finding is an ordinary reconciliation case, so it can hold a close.
 
 1. Explicitly link the brokerage account in Portfolio. Run a scoped sync that retrieves
    portfolio and activity together. Request activity covering the statement period, allowing
@@ -33,6 +34,14 @@ It has no effect on journal balances, statement-to-book cases or close readiness
    source row. Check both dates, currency, sign and source references. For example, a USD 2 fee
    debit on the statement and a USD 3.25 broker debit produce a difference of USD −1.25.
    **Claim investigation** records the signed-in operator and time. The difference stays open.
+   **Create case** opens one reconciliation case with the amounts, currency, account, dates and a link
+   to the finding. Each statement row has one open case, and so does each broker entry with no
+   statement row. A later review shows that case even when the other side has arrived or changed, and
+   says that the case keeps the earlier amounts. Close it before you create a case for the new
+   difference. Creating a case creates no journal. A difference between two amounts in one currency
+   can then take a linked draft journal.
+   A finding with one side missing, or in two currencies, records the difference as unavailable.
+   **Prepare a question for the broker or bank** previews the entry as text and CSV to copy or save.
 5. For missing or stale activity, verify the range and refresh the scoped sync separately.
    Compare again. Select **Retained review** to check the previous evidence and claimant.
    Retrying identical inputs reopens the original review. New evidence creates a separate
@@ -888,6 +897,26 @@ Expected result: `status` is `Current`, `Partial` (with `warnings`) or `Unavaila
 0–3660 days returns `400`; an unknown loan returns `404`. Reading requires `ViewDirectLending` or
 `ManageDirectLending` and changes nothing.
 
+### Loans That Disagree With Their Security
+
+A loan journal is refused with `422` when the loan's currency differs from its linked Security Master
+security. Nothing is posted; correct the loan's security link, or whichever record is wrong, and submit the
+event again.
+
+`GET /api/loans/security-drift` lists every open loan that disagrees with its linked security, to find these
+before a posting fails. It compares currency, maturity, asset class and, for floating loans, the spread in
+basis points. Only a currency difference has `blocksPosting: true`. Coupon and fixed rates are not compared
+because the two records do not state one unit for them.
+
+- `loansCompared` counts loans that were checked; loans that agree are counted but not listed.
+- `PartlyCompared` loans showed no difference, but the security does not state every compared field. `reason` names
+  what is missing. They count under `loansNotCompared`, not as agreeing. A `Differs` loan can carry a `reason` too.
+- `NotCompared` loans have no security link, a missing security, or a record that could not be read. They are
+  not counted as agreeing.
+- One report covers 1,000 open loans; `truncated` says when there are more. It changes neither record.
+
+Reading requires `ViewDirectLending` or `ManageDirectLending`. A host without a Security Master returns `503`.
+
 ### Debt-Service Agenda Across The Loan Book
 
 `Portfolio → Loan book → Debt-service agenda` reads
@@ -1126,6 +1155,17 @@ replaces a fresh comparison. For a ledger or accrual adjustment, the service che
 posted linked journal or a retained ledger event in the case's book and period. Pasting a
 journal reference in a note cannot establish a correction.
 
+After the linked journal is posted, an open statement or broker cash case offers **Check the match
+again**. Meridian compares the case's whole statement with the current books and keeps the counts on
+the case as evidence. The counts cover the statement, not only this case's difference, so check the
+difference itself before you resolve. The check never resolves or closes a case. If the books cannot
+be read, nothing is recorded.
+
+**Prepare a question for the broker or bank** on a case with a statement comparison previews what
+differs, with dates, amounts and the references on their statement. Copy it, or save it as text or
+CSV. It leaves out notes, names, reasons and record numbers, and shows at most the last four
+characters of the account. Meridian sends nothing.
+
 When a difference persists into a later run, the new run's case inherits the open
 prior case's owner, team and root cause, and links to it as `reconciliation-break://{priorId}`
 evidence. The prior case stays open; an operator supersedes it. Case taxonomy version 2 adds the
@@ -1276,13 +1316,18 @@ withholding the broker reports. Each one effective in the period is checked agai
 
 | Leg | Booked when | Otherwise |
 |---|---|---|
-| Cash | A posted journal names the broker activity id, or has the same symbol, an amount within `CashTolerance` and a date within `CorporateActionDateToleranceDays` (default 5). A dividend and its withholding may be booked as one net journal. | `UnbookedCorporateAction` break |
+| Cash | A posted journal names the broker activity id, or has the same symbol, an amount within `CashTolerance` and a date within `CorporateActionDateToleranceDays` (default 5). A dividend and its withholding may be booked as one net journal, including one that names only the dividend's activity id. | `UnbookedCorporateAction` break |
 | Shares | Ledger and broker share counts agree, or a lot restatement for the symbol is posted within the same days. | `UnbookedCorporateAction` break |
 
-A reversed journal never counts as booked. A journal without a symbol is not matched on amount alone,
+A reversed journal never counts as booked, unless its reversal was itself reversed: the original then
+counts again. A journal without a symbol is not matched on amount alone,
 so a dividend posted that way is reported; record the broker activity id on it as `externalTransactionId`
 or repost it with its symbol. If one source has no corporate-action evidence, or the cash is not USD,
-the check is `NotCompared` and is not queued. Existing accounts gain this evidence at their next
+the check is `NotCompared` and is not queued. The same applies when the broker was read later than the ledger by
+more than `MaximumSourceDrift` (default five minutes): the ledger had no chance to book what the broker shows. When
+the broker sync is the older one, cash legs are still compared, because the later ledger read should already hold the
+journal. Share legs are not, because share counts read that far apart are not compared. Sync the broker and run the
+comparison again. Existing accounts gain this evidence at their next
 successful broker sync.
 
 An unbooked cash leg also adds a `ManualReview` suggestion with the amount, direction and evidence ids.

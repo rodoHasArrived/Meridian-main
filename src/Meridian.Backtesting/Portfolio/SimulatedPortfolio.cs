@@ -69,6 +69,15 @@ internal sealed partial class SimulatedPortfolio
     }
     public IReadOnlyList<LedgerIntegrityBreak> LedgerIntegrityBreaks => _ledgerIntegrityBreaks.AsReadOnly();
 
+    /// <summary>
+    /// Specific-identification closes relieved FIFO because they named no open lot, in close
+    /// order. Empty unless an account selects <see cref="LotSelectionMethod.SpecificId"/>.
+    /// </summary>
+    public IReadOnlyList<SpecificIdLotFallback> SpecificIdLotFallbacks =>
+        _accounts.Values.SelectMany(static account => account.SpecificIdFallbacks)
+            .OrderBy(static fallback => fallback.ClosedAt)
+            .ToArray();
+
     internal Func<string, DateTimeOffset, IReadOnlyList<JournalEvidenceReference>>? MarketDataEvidence { get; set; }
     internal Func<string, Guid?>? SecurityIdentity { get; set; }
     internal Func<string, DateTimeOffset, IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>>? MarketDataInputEvidence { get; set; }
@@ -1554,6 +1563,7 @@ internal sealed partial class SimulatedPortfolio
             return 0m;
 
         // Build an ordered sequence of lot nodes according to the selection method.
+        RecordSpecificIdFallback(account, symbol, lots, closeQty, targetLotId, closeFillId, closedAt);
         var ordered = OrderLots(lots, account.Rules.LotSelection, targetLotId);
         var consumption = LotConsumption.Consume(ordered, closeQty, static node => node.Value.Quantity);
         var relief = LotBasisRelief.Allocate(consumption.Slices,
@@ -1616,6 +1626,7 @@ internal sealed partial class SimulatedPortfolio
         if (!account.ShortLots.TryGetValue(symbol, out var lots))
             return (0m, coverQty * coverPrice);
 
+        RecordSpecificIdFallback(account, symbol, lots, coverQty, targetLotId, closeFillId, closedAt);
         var ordered = OrderLots(lots, account.Rules.LotSelection, targetLotId);
         var consumption = LotConsumption.Consume(ordered, coverQty, static node => node.Value.Quantity);
         var relief = LotBasisRelief.Allocate(consumption.Slices,
@@ -1713,7 +1724,8 @@ internal sealed partial class SimulatedPortfolio
     /// <summary>
     /// Returns lot nodes in the order they should be consumed for the given
     /// <see cref="LotSelectionMethod"/>. For SpecificId the nominated lot is moved first;
-    /// any remaining needed quantity falls back to FIFO.
+    /// any remaining needed quantity falls back to FIFO. A SpecificId close that names no open lot
+    /// is relieved wholly FIFO; <see cref="RecordSpecificIdFallback"/> records it for disclosure.
     /// </summary>
     private static IEnumerable<LinkedListNode<OpenLot>> OrderLots(
         LinkedList<OpenLot> lots,
@@ -1728,6 +1740,35 @@ internal sealed partial class SimulatedPortfolio
                 SpecificIdFirst(lots, targetLotId.Value),
             _ => InReliefOrder(lots, LotReliefOrder.Fifo),   // Fifo + SpecificId fallback
         };
+    }
+
+    /// <summary>
+    /// Records a specific-identification close that <see cref="OrderLots"/> will relieve FIFO
+    /// because it names no open lot. The FIFO relief itself is unchanged; recording it lets the
+    /// result disclose that the lots relieved are not the lots the method promises. A close that
+    /// relieves every open lot (for example a delisting liquidation) is not recorded: with the whole
+    /// book relieved, which lot was named cannot change the lots or the basis relieved.
+    /// </summary>
+    private static void RecordSpecificIdFallback(
+        AccountState account,
+        string symbol,
+        LinkedList<OpenLot> lots,
+        decimal closeQty,
+        Guid? targetLotId,
+        Guid closeFillId,
+        DateTimeOffset closedAt)
+    {
+        if (account.Rules.LotSelection != LotSelectionMethod.SpecificId || lots.Count == 0)
+            return;
+        if (closeQty >= lots.Sum(static lot => lot.Quantity))
+            return;
+
+        SpecificIdFallbackReason? reason = targetLotId is not { } target
+            ? SpecificIdFallbackReason.NoTargetLotId
+            : lots.Any(lot => lot.LotId == target) ? null : SpecificIdFallbackReason.TargetLotNotOpen;
+        if (reason is { } fallback)
+            account.SpecificIdFallbacks.Add(new SpecificIdLotFallback(
+                account.Account.AccountId, symbol, closeFillId, closedAt, fallback));
     }
 
     // Lot ids here are random per run, so ties resolve by opening time to keep runs repeatable.
@@ -1766,6 +1807,7 @@ internal sealed partial class SimulatedPortfolio
         public Dictionary<string, decimal> RealizedPnl { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<Guid, (decimal Amount, long Shares)> DividendEntitlements { get; } = new();
         public List<PendingSettlement> PendingSettlements { get; } = [];
+        public List<SpecificIdLotFallback> SpecificIdFallbacks { get; } = [];
         public decimal UnsettledProceeds => PendingSettlements.Sum(static pending => pending.Amount);
     }
 }

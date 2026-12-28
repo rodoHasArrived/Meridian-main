@@ -31,6 +31,7 @@ internal static class PrivateCompanyEquityAssetModule
                 SupportsProfileBackedTerms: true)
             {
                 AccountingOutsideSlice = true,
+                IsTradeable = false,
                 ClassificationLabels = ["PrivateEquity"],
                 ReclassifyingProfileIds = ["private-company-equity"]
             },

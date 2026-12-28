@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { SecurityRecordHeader, type SecurityRecordHeaderProps } from "./security-record-header";
 
@@ -52,5 +53,37 @@ describe("SecurityRecordHeader", () => {
   it("flags a record without a primary identifier", () => {
     render(<SecurityRecordHeader {...props} record={{ ...props.record!, identifier: "" }} />);
     expect(screen.getByText("No primary identifier")).toBeInTheDocument();
+  });
+
+  it("lists why the record is blocked, what to do, and links a term to its editor field", () => {
+    render(
+      <MemoryRouter>
+        <SecurityRecordHeader
+          {...props}
+          trust={{
+            status: "ready",
+            posture: { tone: "Blocked", trustScore: 40, summary: "Trust is blocked by validation.", openConflictCount: 0 },
+            validation: {
+              evaluatedAtUtc: "2026-12-24T00:00:00Z", hasBlockingIssues: true, criticalIssueCount: 0, errorIssueCount: 1,
+              issues: [
+                { severity: "Error", code: "SM_BOND_COUPON_MISSING", title: "Coupon rate is missing", message: "A fixed bond needs a coupon rate.",
+                  affectedFields: ["assetSpecificTerms.couponRate", "identifiers.isPrimary"], suggestedAction: "Enter the coupon from the offering document." },
+                { severity: "Warning", code: "SM_PRICING_SOURCE", title: "Pricing source is missing", message: "No pricing source.", affectedFields: [], suggestedAction: "Name one." }
+              ]
+            }
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    const reasons = within(screen.getByRole("region", { name: "Why this security is blocked" }));
+    expect(reasons.getByText("Coupon rate is missing")).toBeInTheDocument();
+    expect(reasons.getByText("Enter the coupon from the offering document.")).toBeInTheDocument();
+    expect(reasons.getByRole("link", { name: "Edit Coupon rate in the passport" }))
+      .toHaveAttribute("href", "/portfolio/asset-detail?securityId=sec-1&tab=passport&field=assetSpecificTerms.couponRate");
+    // The editor cannot select an identifier flag, so it is named without a link that would go nowhere.
+    expect(reasons.getAllByRole("link")).toHaveLength(1);
+    expect(reasons.queryByText("Pricing source is missing")).not.toBeInTheDocument();
+    expect(screen.getByText("Not blocking: 1 other note")).toBeInTheDocument();
   });
 });

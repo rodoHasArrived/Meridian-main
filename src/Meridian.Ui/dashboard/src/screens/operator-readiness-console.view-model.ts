@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getOperatorInbox, getTradingReadiness, type ApiRequestOptions } from "@/lib/api";
 import { formatCurrency, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { accountForRead } from "@/lib/fund-account-scope";
+import { checkpointLabel, gateLabel } from "@/lib/trading-gate-label";
 import { matchesReadinessScope } from "@/lib/trading-book-availability";
 import { countPendingReportPackDistributions, getReportPackDistributions } from "@/lib/reporting-distributions";
 import {
@@ -905,7 +906,7 @@ function buildPromotionRows(
 function buildAcceptanceGateRow(gate: TradingAcceptanceGate): ReadinessConsoleRowBase {
   return {
     id: `gate-${gate.gateId}`,
-    label: gate.label,
+    label: gateLabel(gate),
     value: formatReadinessStatusValue(gate.status),
     detail: gate.detail,
     meta: [gate.runId, gate.sessionId, gate.auditReference].filter(Boolean).join(" - ") || "No audit reference",
@@ -1146,7 +1147,7 @@ function buildCockpitGateRows({
     }),
     {
       id: "operator-work-items",
-      label: "Operator work items settled",
+      label: checkpointLabel("operator-work-items", "Operator work items settled", criticalWorkItemCount + warningWorkItemCount === 0),
       value: criticalWorkItemCount > 0 ? `${criticalWorkItemCount} critical` : warningWorkItemCount > 0 ? `${warningWorkItemCount} warning` : "Ready",
       detail: criticalWorkItemCount > 0
         ? "Critical operator work items keep the console blocked until resolved."
@@ -1190,7 +1191,7 @@ function buildCheckpointGateRow({
 }): ReadinessConsoleRowBase {
   return {
     id,
-    label,
+    label: checkpointLabel(id, label, gate ? gate.status === "Ready" : fallbackLevel === "ready", gate),
     value: gate ? formatReadinessStatusValue(gate.status) : fallbackValue,
     detail: gate?.detail ?? fallbackDetail,
     meta: gate

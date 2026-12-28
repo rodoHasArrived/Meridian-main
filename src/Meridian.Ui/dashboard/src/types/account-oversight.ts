@@ -83,10 +83,15 @@ export interface CreateClosePriceSetRequest {
 export interface ApproveClosePriceSetRequest {
   accountId: string; bookId: string; valuationDate: string; snapshotId: string; reviewer: string; rationale: string;
 }
-export interface ClosePriceObservation { sourceId: string; price: OversightDecimal; priceAsOf: string; unit: PriceUnit }
+export interface ClosePriceObservation {
+  sourceId: string; price: OversightDecimal; priceAsOf: string; unit: PriceUnit;
+  /** Absent when the source did not state a currency. */
+  quoteCurrency?: string | null;
+}
 export interface ClosePriceSelection {
   securityId: string; goldenCopyPrice: OversightDecimal; priceKind: string; selectedSource: string;
   priceAsOf: string; isStaleFallback: boolean; daysStale: number | null; unit: PriceUnit;
+  quoteCurrency?: string | null;
   comparisonPrices: (ClosePriceObservation & { pctDiffFromGoldenCopy: OversightDecimal | null })[];
   evaluatedAsOf?: string | null; hierarchyAsOf?: string | null; knowledgeAsOf?: string | null;
   selectionReceiptId?: string | null;
@@ -98,6 +103,8 @@ export interface ClosePriceSelection {
 export interface ClosePriceLine {
   securityId: string; selection: ClosePriceSelection | null; observations: ClosePriceObservation[];
   override: ClosePriceOverride | null; closePrice: OversightDecimal | null; unit: PriceUnit;
+  /** The security's own currency; absent on lines retained before it was captured. */
+  securityCurrency?: string | null;
 }
 export interface ClosePriceSnapshot {
   snapshotId: string; accountId: string; bookId: string; valuationDate: string; version: number;

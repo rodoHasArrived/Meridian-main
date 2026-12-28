@@ -1,3 +1,4 @@
+import type { DailyValuationExcludedHolding, DailyValuationExclusion, DailyValuationHoldingConfirmation } from "./daily-valuation-exclusions";
 import type { WorkstationFinancialValueDto } from "./financial-value";
 import type { CapitalAccountPerformanceFields, CapitalAccountWorkbenchPerformanceFields } from "./private-capital-performance";
 import type { ReportLedgerAmountBinding } from "./report-amount-proof";
@@ -523,6 +524,7 @@ export interface DailyValuationScheduleStatus {
   entityId?: string | null;
   tenantId?: string | null;
   companyId?: string | null;
+  excludedHoldings?: DailyValuationExcludedHolding[];
 }
 
 export interface DailyValuationPosition {
@@ -578,6 +580,8 @@ export interface DailyValuationScheduleWorkItem {
   batchCorrelationId?: string | null;
   createdBy?: string | null;
   lastConfiguredBy?: string | null;
+  exclusions?: DailyValuationExclusion[];
+  excludedHoldings?: DailyValuationExcludedHolding[];
 }
 
 export interface DailyValuationScheduledRunResult {
@@ -604,6 +608,7 @@ export interface DailyValuationBatchLifecycleRequest {
   evidenceLinks?: string[];
   tenantId?: string | null;
   companyId?: string | null;
+  holdingConfirmations?: DailyValuationHoldingConfirmation[];
 }
 
 export interface DailyValuationBatchLifecycleResult {
@@ -613,6 +618,7 @@ export interface DailyValuationBatchLifecycleResult {
   journalEntryIds: string[];
   postedJournalEntryIds: string[];
   blockers: string[];
+  excludedHoldings?: DailyValuationExcludedHolding[];
 }
 
 export interface PrivateCapitalCloseCockpit {

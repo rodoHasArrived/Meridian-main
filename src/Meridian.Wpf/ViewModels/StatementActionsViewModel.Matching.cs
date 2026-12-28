@@ -161,7 +161,7 @@ public sealed partial class StatementActionsViewModel
             SelectionText = "Select both sides. Suggested pairs are selected together.";
         else if (members.Select(item => item.Currency).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1 ||
                  members.Select(item => item.Activity).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1 ||
-                 members.Select(item => item.Symbol ?? "").Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
+                 members.Select(item => item.ComparedAs ?? item.Symbol ?? "").Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
             SelectionText = "Select one activity, instrument and currency at a time.";
         else if (members.Select(item => item.BreakId).Distinct().Count() > 100)
             SelectionText = "Select up to 100 cases at a time.";

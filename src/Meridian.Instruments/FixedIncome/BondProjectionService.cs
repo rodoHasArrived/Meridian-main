@@ -12,15 +12,18 @@ public sealed partial class BondProjectionService
 {
     private readonly IBondReferenceProjectionStore _projectionStore;
     private readonly TimeProvider _timeProvider;
+    private readonly ISecurityAppliedTermsReader? _appliedTerms;
 
     public BondProjectionService(
         ISecurityMasterStore securityMasterStore,
         IBondReferenceProjectionStore projectionStore,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ISecurityAppliedTermsReader? appliedTerms = null)
         : base(securityMasterStore)
     {
         _projectionStore = projectionStore;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _appliedTerms = appliedTerms;
     }
 
     protected override string AssetClass => "Bond";

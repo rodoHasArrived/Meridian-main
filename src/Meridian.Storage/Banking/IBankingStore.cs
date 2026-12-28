@@ -22,6 +22,12 @@ public interface IBankingStore
     Task<PendingPaymentDto?> GetPendingPaymentAsync(Guid pendingPaymentId, CancellationToken ct = default);
     Task<IReadOnlyList<PendingPaymentDto>> GetAllPendingPaymentsAsync(CancellationToken ct = default);
     /// <summary>
+    /// Every pending payment that records exactly this tenant and company, oldest first, and whether
+    /// pending payments with no recorded company exist. A blank or <c>all</c> id throws
+    /// <see cref="ArgumentException"/>.
+    /// </summary>
+    Task<CompanyPendingPayments> GetPendingPaymentsForCompanyAsync(string tenantId, string companyId, CancellationToken ct = default);
+    /// <summary>
     /// Repairs currency only when the retained payment is still Pending and its currency is null.
     /// Implementations must retain the supplied operator, reason, and timestamp atomically.
     /// </summary>

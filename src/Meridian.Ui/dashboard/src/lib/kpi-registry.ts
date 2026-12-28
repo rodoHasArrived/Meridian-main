@@ -10,7 +10,8 @@ import type {
   PortfolioWorkspaceResponse,
   StrategyWorkspaceResponse,
   SystemOverviewResponse,
-  TradingWorkspaceResponse
+  TradingWorkspaceResponse,
+  WorkstationFinancialValueDto
 } from "@/types";
 import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
 import { countOpenOrders, countOpenBreaks, formatProviderHealth, selectSharedProviderHealth } from "@/lib/cross-screen-counts";
@@ -119,6 +120,17 @@ function portfolioAmount(
   return financialAmount(card, acceptedBases, signed);
 }
 
+/**
+ * A zero amount over a book the host confirmed holds nothing. The figure says so instead of
+ * printing a zero whose currency no holding could supply. An unknown count, or a missing amount,
+ * never reaches this: both stay unavailable.
+ */
+function isEmptyBookAmount(value: WorkstationFinancialValueDto): boolean {
+  if (value.availability !== "Complete" || value.totalCount !== 0 || /[1-9]/.test(value.exactValue ?? "")) return false;
+  // Net P&L also carries realized results, so a zero with a known currency is still a figure.
+  return value.basis !== "RealizedPlusUnrealizedPnl" || !value.currency;
+}
+
 const financialBasisLabels: Record<string, string> = {
   GrossMarketValue: "Gross market value", GrossExposure: "Gross exposure", BookValue: "Book value",
   MarkedPnl: "Marked P&L", MarkedAndRetainedPnl: "Marked and retained P&L", UnrealizedPnl: "Unrealized P&L",
@@ -131,11 +143,17 @@ function financialAmount(card: MetricSnapshot | null, acceptedBases: readonly st
     return unavailable("Exact portfolio value unavailable");
   }
   if (value.exactValue == null) return unavailable(value.unavailableReason || "Awaiting valuation");
+  if (isEmptyBookAmount(value)) {
+    return {
+      value: "No positions", delta: "", tone: "default", status: "available", raw: value.exactValue, currency: value.currency ?? null,
+      evidence: { ...card, basis: financialBasisLabels[value.basis], asOf: value.observedAtUtc }
+    };
+  }
   const { coveredCount, totalCount } = value;
   const coverage = coveredCount != null && totalCount != null && coveredCount < totalCount;
   const stale = value.availability === "Stale";
   const delta = [
-    coverage ? `${coveredCount} of ${totalCount} holdings valued` : totalCount === 0 ? "No open positions" : "",
+    coverage ? `${coveredCount} of ${totalCount} holdings valued` : "",
     stale ? value.observedAtUtc ? `Stale · observed ${value.observedAtUtc}` : "Stale · observation time unavailable" : ""
   ].filter(Boolean).join(" · ");
   const negative = value.exactValue.startsWith("-") && /[1-9]/.test(value.exactValue);

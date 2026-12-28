@@ -502,10 +502,10 @@ describe("command palette view model", () => {
     expect(exportsModel.filteredItems.map((item) => item.id)).toContain("route:reporting-exports");
     expect(exportsModel.items.find((item) => item.id === "route:reporting-exports")).toMatchObject({
       kind: "route",
-      label: "Exports",
+      label: "Report exports",
       route: "/reporting/exports",
       statusLabel: "Current",
-      commandLabel: "Stay on Exports",
+      commandLabel: "Stay on Report exports",
       active: true
     });
 
@@ -521,10 +521,10 @@ describe("command palette view model", () => {
     expect(providerModel.filteredItems.map((item) => item.id)).toContain("route:data-providers");
     expect(providerModel.items.find((item) => item.id === "route:data-providers")).toMatchObject({
       kind: "route",
-      label: "Providers",
+      label: "Provider health",
       route: "/data/providers",
       statusLabel: "Current",
-      commandLabel: "Stay on Providers",
+      commandLabel: "Stay on Provider health",
       active: true
     });
     expect(importModel.filteredItems.map((item) => item.id)).toContain("route:data-import");

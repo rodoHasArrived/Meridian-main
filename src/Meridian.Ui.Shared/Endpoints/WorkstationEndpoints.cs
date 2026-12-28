@@ -179,6 +179,7 @@ public static partial class WorkstationEndpoints
         .WithName("GetWorkstationWorkflowLibrary").DeclareOpenRead("Static workflow catalog from WorkflowRegistry; carries no deployment, account or tenant state.")
         .Produces<WorkflowLibraryDto>(200);
 
+        MapInvestmentReview(group);
         MapCollateralEndpoints(group, jsonOptions);
         MapOperatorScopePreferenceEndpoints(group, jsonOptions);
         MapOperatorPreferencesEndpoints(group, jsonOptions);
@@ -187,6 +188,7 @@ public static partial class WorkstationEndpoints
         MapLocalFirstWorkspaceEndpoints(group, jsonOptions);
         MapScopeOptionEndpoints(group, jsonOptions);
         MapOperatorSurfaceVisitEndpoints(group, jsonOptions);
+        MapOperatorBooksBriefEndpoint(group);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationWorkflowPresets), async (HttpContext context) =>
         {
@@ -1488,6 +1490,7 @@ public static partial class WorkstationEndpoints
             routingBindings,
             trustSnapshots,
             readinessRows,
+            await LoadConfiguredProviderFamiliesAsync(context, configStore).ConfigureAwait(false),
             asOf: DateTimeOffset.UtcNow,
             exposeConnectionSummaries: canManageCredentials && connectionRows is not null);
     }
@@ -1566,7 +1569,7 @@ public static partial class WorkstationEndpoints
         // The headline card counts the rows listed below, with the cross-screen definition; it used
         // to read the metrics store's own tally, which disagreed with the list beside it.
         var healthyProviderCount = CrossScreenCountDefinitions
-            .CountProviderHealth(providers.Select(static provider => provider.Status))
+            .CountProviderHealth(providers)
             .Healthy;
 
         var backfills = LoadOptionalDataBackfillRows(context, configStore);

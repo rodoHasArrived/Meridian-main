@@ -3,6 +3,11 @@ using Meridian.Ledger;
 
 namespace Meridian.Storage.Ledger;
 
+/// <summary>A fund's journals from one read, and the ledger books that hold at least one of them.</summary>
+public sealed record FundLedgerJournals(
+    IReadOnlyList<LedgerBookRecord> Books,
+    IReadOnlyList<LedgerJournalEntryRecord> Records);
+
 /// <summary>
 /// Reconstructs a ledger from queried journal entries, including as-of and accounting period views.
 /// </summary>
@@ -79,6 +84,18 @@ public static class LedgerJournalStoreHydrationExtensions
         string fundProfileId,
         DateTimeOffset asOfUtc,
         AccountingBasisKindDto? accountingBasis = AccountingBasisKindDto.Primary,
+        CancellationToken ct = default) =>
+        Hydrate((await store.LoadFundJournalsAsOfAsync(fundProfileId, asOfUtc, accountingBasis, ct).ConfigureAwait(false)).Records);
+
+    /// <summary>
+    /// Reads the journals <see cref="HydrateFundLedgerAsOfAsync"/> replays, with their recording times
+    /// and the books they came from, so one read can be hydrated more than once.
+    /// </summary>
+    public static async Task<FundLedgerJournals> LoadFundJournalsAsOfAsync(
+        this ILedgerJournalStore store,
+        string fundProfileId,
+        DateTimeOffset asOfUtc,
+        AccountingBasisKindDto? accountingBasis = AccountingBasisKindDto.Primary,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -93,19 +110,37 @@ public static class LedgerJournalStoreHydrationExtensions
             .ToArray();
 
         var records = new List<LedgerJournalEntryRecord>();
+        var contributingBooks = new List<LedgerBookRecord>();
         foreach (var book in selectedBooks)
         {
             ct.ThrowIfCancellationRequested();
-            records.AddRange(await store
+            var bookRecords = await store
                 .QueryAsync(
                     new LedgerJournalEntryQuery(
                         LedgerBookId: book.LedgerBookId,
                         OccurredTo: asOfUtc),
                     ct)
-                .ConfigureAwait(false));
+                .ConfigureAwait(false);
+            if (bookRecords.Count > 0)
+            {
+                contributingBooks.Add(book);
+                records.AddRange(bookRecords);
+            }
         }
 
-        return Hydrate(records);
+        return new FundLedgerJournals(contributingBooks, records);
+    }
+
+    /// <summary>
+    /// Rebuilds a ledger from the <paramref name="records"/> recorded on or before
+    /// <paramref name="recordedByUtc"/>, whatever their accounting dates.
+    /// </summary>
+    public static Meridian.Ledger.Ledger HydrateRecordedBy(
+        IReadOnlyList<LedgerJournalEntryRecord> records,
+        DateTimeOffset recordedByUtc)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        return Hydrate(records.Where(record => record.CreatedAt <= recordedByUtc));
     }
 
     private static Meridian.Ledger.Ledger Hydrate(IEnumerable<LedgerJournalEntryRecord> records)

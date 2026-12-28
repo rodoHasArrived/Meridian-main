@@ -25,6 +25,7 @@ public static partial class FundAccountEndpoints
     public static void MapFundAccountEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
         MapThreeWayReconciliationEndpoints(app, jsonOptions);
+        MapMarginLoanHistory(app, jsonOptions);
         var group = app.MapGroup("/api/fund-accounts").WithTags("Fund Accounts");
 
         // The brokerage-sync READ routes are mapped on app rather than through this group. Their own
@@ -769,6 +770,10 @@ public static partial class FundAccountEndpoints
             catch (AccountStatusPolicyException ex)
             {
                 return StatusPolicyConflict(ex);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
             }
         })
         .WithName("RecordAccountBalanceSnapshot").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)

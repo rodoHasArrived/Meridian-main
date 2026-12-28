@@ -590,6 +590,98 @@ public sealed class FundAccountEndpointAuthorizationTests
         }
     }
 
+    [Fact]
+    public async Task MarginLoanHistoryRoute_ShouldRequireTradeViewing()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ManageCredentials, includeTenantScope: true);
+
+        (await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioMarginLoanHistory)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task MarginLoanHistoryRoute_ShouldRequireTenantAndCompanyScope()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ViewTrades);
+
+        (await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioMarginLoanHistory)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    // Valid dates reach the missing service (501), so a 400 here can only come from the dates.
+    [Theory]
+    [InlineData("", HttpStatusCode.NotImplemented)]
+    [InlineData("?from=2026-01-01&to=2027-01-01", HttpStatusCode.NotImplemented)]
+    [InlineData("?to=0001-01-02", HttpStatusCode.NotImplemented)]
+    [InlineData("?from=2026-01-01&to=2027-01-02", HttpStatusCode.BadRequest)]
+    [InlineData("?from=2026-12-02&to=2026-12-01", HttpStatusCode.BadRequest)]
+    [InlineData("?from=12/01/2026", HttpStatusCode.BadRequest)]
+    [InlineData("?from=2026-02-30", HttpStatusCode.BadRequest)]
+    [InlineData("?to=", HttpStatusCode.BadRequest)]
+    public async Task MarginLoanHistoryRoute_RefusesUnusableDates_AndSaysWhenSyncIsUnavailable(string query, HttpStatusCode expected)
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ViewTrades, includeTenantScope: true);
+
+        (await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioMarginLoanHistory + query)).StatusCode.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task MarginLoanHistoryRoute_ReturnsVisibleAccountsOnly_WithExactAmountsAndNoRate()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-margin-loans-{Guid.NewGuid():N}");
+        try
+        {
+            var start = new DateTimeOffset(2026, 12, 21, 15, 0, 0, TimeSpan.Zero);
+            var visible = Guid.NewGuid();
+            var hidden = Guid.NewGuid();
+            CreateAccountRequest Brokerage(Guid id, string code) => new(
+                id, AccountTypeDto.Brokerage, code, "Test brokerage", "USD", start.AddDays(-1), "tests");
+            await using var app = await CreateAppAsync(
+                [Brokerage(visible, "PA-VISIBLE"), Brokerage(hidden, "PA-HIDDEN")],
+                [(AccessScopeKindDto.Account, visible)],
+                UserPermission.ViewTrades,
+                includeTenantScope: true,
+                configureServices: services =>
+                {
+                    services.AddSingleton<TimeProvider>(new MovableClock(start));
+                    services.AddSingleton<IFundAccountService>(provider => provider.GetRequiredService<InMemoryFundAccountService>());
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        catalogs: [],
+                        portfolioAdapters: [new MarginAccountPortfolioAdapter(start)],
+                        activityAdapters: [new NoActivityAdapter()],
+                        services: provider,
+                        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance));
+                });
+            var sync = app.Services.GetRequiredService<BrokeragePortfolioSyncService>();
+            foreach (var (id, external) in new[] { (visible, "PA-VISIBLE"), (hidden, "PA-HIDDEN") })
+                await sync.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", external, "tests"));
+
+            var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioMarginLoanHistory);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var body = await response.Content.ReadAsStringAsync();
+            body.Should().NotContain("PA-HIDDEN");
+            using var document = JsonDocument.Parse(body);
+            var history = document.RootElement;
+            history.GetProperty("from").GetString().Should().Be("2026-09-21", "the default is 92 days ending today");
+            history.GetProperty("to").GetString().Should().Be("2026-12-21");
+            history.GetProperty("rateUnavailableReason").GetString().Should().StartWith("No borrowing rate is shown.");
+            history.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+                "generatedAt", "from", "to", "accounts", "rateUnavailableReason", "notes");
+            var account = history.GetProperty("accounts").EnumerateArray().Should().ContainSingle().Subject;
+            account.GetProperty("externalAccountId").GetString().Should().Be("PA-VISIBLE");
+            account.GetProperty("daysRecorded").GetInt32().Should().Be(1);
+            var day = account.GetProperty("days").EnumerateArray().Should().ContainSingle().Subject;
+            day.GetProperty("loan").GetString().Should().Be("12500", "amounts are exact text, not JSON numbers");
+            day.GetProperty("currency").GetString().Should().Be("USD");
+            day.GetProperty("reportedAt").GetDateTimeOffset().Should().Be(start);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     private sealed class MovableClock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
@@ -824,6 +916,32 @@ public sealed class FundAccountEndpointAuthorizationTests
         var reconciliation = await management.ReconcileAccountAsync(new ReconcileAccountRequest(
             accountId, asOfDate, "endpoint-auth-test"));
         reconciliation.TotalChecks.Should().Be(0, "rejected intake must not retain a statement batch header");
+    }
+
+    [Fact]
+    public async Task PenceAmounts_AreRefusedByTheBankStatementAndBalanceRoutes()
+    {
+        var accountId = Guid.NewGuid();
+        var date = new DateOnly(2026, 6, 16);
+        await using var app = await CreateAppAsync(
+            [BuildAccount(accountId, Guid.NewGuid(), "PENCE-INTAKE")],
+            [(AccessScopeKindDto.Account, accountId)]);
+        var client = app.GetTestClient();
+        var statement = BuildBankStatement(accountId, date);
+
+        var bank = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId:D}/bank-statements",
+            statement with { Lines = [statement.Lines[0] with { Amount = 250m, Currency = "GBp" }] });
+        var balance = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId:D}/balance-snapshots",
+            new RecordAccountBalanceSnapshotRequest(accountId, date, "GBp", 250m, "endpoint-test"));
+
+        foreach (var response in new[] { bank, balance })
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain("pence sterling");
+        }
+        var query = app.Services.GetRequiredService<IAccountQueryService>();
+        (await query.GetBankStatementLinesAsync(accountId)).Should().BeEmpty();
+        (await query.GetLatestBalanceSnapshotAsync(accountId)).Should().BeNull();
     }
 
     [Theory]

@@ -60,6 +60,26 @@ runtime.
 Draft mutation and backtest execution require `ManageStrategies`. Legacy QuantScript execution also requires
 Quant Lab to be enabled; otherwise the endpoint returns `503`.
 
+## Observation replay
+
+In Strategy Designer, open **Historical replay · staged equity rotation** and load the example.
+The research panel requests its template from `GET /api/workstation/strategy/designer/replay`.
+Submit [the sample](staged-rotation.json) to the same path with POST. Both require strategy
+view or management permission. A rejected input returns HTTP 400 without partial results.
+
+This in-memory experiment is separate from executable Designer templates, saved drafts, paper
+orders, backtests and promotion records. It shares the typed expression parser only. It models
+one long equity position in USD with no costs, borrowing, partial fills or corporate actions.
+The first five sessions warm up the prior-close, five-close mean and five-close high. Each later
+session fills any pending sale before the purchase at the supplied price. A gap that breaks
+the cash or weight limit rejects the purchase. Decisions use all symbols at once. Highest score
+wins, with ordinal symbol order breaking ties. The final signal can remain pending.
+
+The example buys 33 BBB shares at $55 on January 13 and sells them at $48 on January 15,
+ending with $9,769. Pin the result, change the weight cap to 0.10 and replay to see the
+purchase blocked. Download the request to reproduce a result. The input hash includes the
+document revision, model version, starting cash and marks in date and symbol order.
+
 ## Executable rules
 
 In Strategy Designer, open **Templates and backtest proof** and choose **New trend

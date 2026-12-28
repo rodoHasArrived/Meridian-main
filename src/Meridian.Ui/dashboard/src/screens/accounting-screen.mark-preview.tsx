@@ -33,6 +33,12 @@ export function useValuationMarkPreview(schedule: DailyValuationScheduleWorkItem
   return { result, busy: current && state.busy, error: current ? state.error : null, isCurrent: result !== null, run };
 }
 
+/** An excluded holding is not marked, so a preview without blockers is still a partial batch. */
+function describeExcluded(result: ValuationFreshnessPreviewDto): string {
+  const excluded = result.positions.filter((position) => position.status === "ValuedElsewhere").length;
+  return excluded ? ` ${excluded} position(s) are valued elsewhere and will not be marked.` : "";
+}
+
 export function ValuationMarkPreviewPanel({ preview }: { preview: ReturnType<typeof useValuationMarkPreview> }) {
   const result = preview.result;
   return <section aria-label="Valuation mark impact preview" className="panel-surface space-y-3 p-4">
@@ -43,7 +49,7 @@ export function ValuationMarkPreviewPanel({ preview }: { preview: ReturnType<typ
     </div>
     <div role="status" aria-live="polite">
       {preview.error ?? (result
-        ? `${result.blockedPositionCount} of ${result.assessedPositionCount} positions require review; ${result.affectedValuationCount} valuation(s) affected. Policy ${result.policyVersion}.`
+        ? `${result.blockedPositionCount} of ${result.assessedPositionCount} positions require review; ${result.affectedValuationCount} valuation(s) affected.${describeExcluded(result)} Policy ${result.policyVersion}.`
         : "No current impact preview. A refresh is required when the schedule, scope, or policy changes.")}
     </div>
     {result && <>

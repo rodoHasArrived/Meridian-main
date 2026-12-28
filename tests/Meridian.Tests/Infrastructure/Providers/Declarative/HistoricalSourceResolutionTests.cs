@@ -61,6 +61,19 @@ public sealed class HistoricalSourceResolutionTests
     }
 
     [Fact]
+    public void ARequirementInPence_IsNeverServedInPounds()
+    {
+        var requirement = new HistoricalSourcePolicy { Currency = "GBp" }.ToRequirement("VOD", From, To);
+
+        var decision = HistoricalSourceResolver.Resolve(requirement, [Candidate("pounds", 1, currency: "GBP"), Candidate("pence", 2, currency: "GBX")]);
+
+        requirement.Currency.Should().Be("GBX");
+        decision.EligibleInOrder.Should().Equal("pence");
+        Codes(decision, "pounds").Should().Contain("currency-mismatch");
+        new HistoricalSourcePolicy { Currency = "ZAr" }.Validate().Should().ContainSingle().Which.Should().Contain("minor unit");
+    }
+
+    [Fact]
     public void ExternalUses_RequireDeclaredEntitlement_AndInternalUseIsAssumedOnlyWhenUndeclared()
     {
         var candidates = new[]
@@ -192,6 +205,18 @@ public sealed class HistoricalSourceResolutionTests
         refused.Attempts[0].Outcome.Should().Be("refused-observations");
         refused.Attempts[0].Detail.Should().Contain("FullyAdjusted");
         refused.Bars.Should().OnlyContain(b => b.PriceBasis == HistoricalPriceBasis.Raw);
+    }
+
+    [Theory]
+    [InlineData("gbp", "GBP")]
+    [InlineData("GBp", "GBX")]
+    [InlineData("ZAr", null)]
+    public void ADeclaredMinorUnit_NeverBecomesTheMajorCurrency(string declared, string? expected)
+    {
+        var candidate = new HistoricalSourceCandidate("lse", "native", "active", 1, HistoricalPriceBasis.Raw, "USD", [], null);
+
+        ResolvedHistoricalSourceReader.ApplyDeclaration(candidate, new HistoricalSourceDeclarationConfig("lse", Currency: declared))
+            .DeclaredCurrency.Should().Be(expected);
     }
 
     [Fact]

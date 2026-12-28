@@ -98,6 +98,11 @@ public sealed partial class SecurityMasterQueryService :
         string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
         => _store.FindTickerOwnersAsync(ticker, from, through, ct);
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, CancellationToken ct = default)
+        => _store.FindIdentityClaimWindowsAsync(kind, value, provider: null, ct);
+
     public async Task<SecurityDetailDto?> GetByIdentifierAsync(SecurityIdentifierKind identifierKind, string identifierValue, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null)
     {
         var asOf = asOfUtc ?? DateTimeOffset.UtcNow;
@@ -351,6 +356,10 @@ public sealed partial class SecurityMasterQueryService :
     public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionRevisionsAsync(Guid securityId, CancellationToken ct = default)
         => _eventStore.LoadCorporateActionRevisionsAsync(securityId, ct);
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<Guid>> FindMergedSecurityIdsAsync(Guid securityId, CancellationToken ct = default)
+        => _store.FindMergedSecurityIdsAsync(securityId, ct);
+
     public async Task<PreferredEquityTermsDto?> GetPreferredEquityTermsAsync(Guid securityId, CancellationToken ct = default)
     {
         var projection = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
@@ -512,8 +521,24 @@ public sealed partial class SecurityMasterQueryService :
 
         // The compatibility lookup can backfill a late entry only for one owner across all
         // recorded assignments. The current active owner cannot break a historical tie.
-        claims = await _store.FindIdentityClaimsAsync(kind, value, provider, at, ignoreValidityWindow: true, ct)
-            .ConfigureAwait(false);
+        var windows = await _store.FindIdentityClaimWindowsAsync(kind, value, provider, ct).ConfigureAwait(false);
+        if (windows is null)
+            claims = await _store.FindIdentityClaimsAsync(kind, value, provider, at, ignoreValidityWindow: true, ct)
+                .ConfigureAwait(false);
+        else
+        {
+            // A retired id with an open assignment can still be read directly by date.
+            // An explicit feed must have its own assignment even when another feed matches.
+            if (string.IsNullOrWhiteSpace(provider))
+            {
+                var assigned = SecurityIdentityClaims.AtAnyTime(windows.Where(window =>
+                    (window.ValidFrom is null || window.ValidFrom <= at)
+                    && (window.ValidTo is null || window.ValidTo > at)).ToArray());
+                if (assigned.Count != 0)
+                    return assigned.Count == 1 ? await ProjectionForUniqueClaimAsync(assigned, ct).ConfigureAwait(false) : null;
+            }
+            claims = SecurityIdentityClaims.AtAnyTime(windows);
+        }
         if (claims.Count != 1)
             return null;
         var owner = await _store.GetProjectionAsync(claims[0].SecurityId, ct).ConfigureAwait(false);

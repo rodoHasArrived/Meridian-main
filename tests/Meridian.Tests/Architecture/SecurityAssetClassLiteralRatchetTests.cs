@@ -26,7 +26,7 @@ public sealed class SecurityAssetClassLiteralRatchetTests
 
     // Repository-relative, forward-slash paths. Each entry dispatches on asset class by design and
     // is held to the catalog elsewhere (SecurityAssetClassRegistryCoverageTests,
-    // SecurityAssetClassParityGuardTests, SecurityAssetClassSurfaceParityTests, SecurityKindMappingTests).
+    // SecurityAssetClassParityGuardTests, SecurityAssetClassSurfaceParityTests).
     // The asset-pack registry's readiness and profile dispatch are held to every domain kind and
     // canonical profile target by SecurityAssetClassOperationalWiringTests. Composed schema,
     // validation, codec-binding, rate-unit and projection facades are no longer dispatch sites;
@@ -54,7 +54,6 @@ public sealed class SecurityAssetClassLiteralRatchetTests
         "src/Meridian.FSharp/Domain/SecurityClassification.fs",
         "src/Meridian.FSharp/Domain/SecurityMaster.fs",
         "src/Meridian.FSharp/Domain/SecurityMasterCommands.fs",
-        "src/Meridian.ReferenceData/SecurityMaster/SecurityKindMapping.cs",
         // SecurityMasterSecurityReferenceLookup left the list in remediation slice 8: its sub-type
         // switch now reads the F# AssetClassRegistry, keeping only three pinned legacy spellings
         // and one declared ambiguous class (WorkstationSecuritySubTypeCoverageTests).

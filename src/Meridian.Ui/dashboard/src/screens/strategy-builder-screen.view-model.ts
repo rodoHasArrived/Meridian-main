@@ -28,6 +28,7 @@ import type {
   StrategyDefinitionDiagnostic,
   StrategyEntryFilter,
   StrategyExitCondition,
+  StrategyExpressionSemantics,
   StrategyHalt,
   StrategyInstrument,
   StrategyInstrumentCard,
@@ -49,9 +50,16 @@ import {
   STAGE_KEYS
 } from "@/screens/strategy-builder-composition.reader";
 
-// --- Defaults (mirror the server's defaults for omitted properties) ---
+// --- Defaults (mirror the server's defaults for omitted properties, except the expression
+// semantics version: an omitted version is builder-v1 on the server, but a definition created here
+// from nothing is deliberately aligned-v2, so a blank definition always writes it out) ---
 
 export const ORDER_TYPES: readonly StrategyOrderType[] = ["Market", "Limit"];
+export const EXPRESSION_SEMANTICS: readonly StrategyExpressionSemantics[] = ["builder-v1", "aligned-v2"];
+/** What a definition created from nothing is evaluated under. */
+export const NEW_DEFINITION_SEMANTICS: StrategyExpressionSemantics = "aligned-v2";
+/** What a definition without a version is evaluated under, on the server and here. */
+export const LEGACY_SEMANTICS: StrategyExpressionSemantics = "builder-v1";
 export const LEG_SIDES: readonly StrategyLegSide[] = ["Buy", "Sell"];
 
 export function createOrderSettings(): StrategyOrderSettings {
@@ -76,8 +84,22 @@ export function createBlankDefinition(): StrategyDefinition {
     halts: [],
     data: createDataPolicy(),
     maxOpenTrades: 1,
-    allowShort: false
+    allowShort: false,
+    expressionSemantics: NEW_DEFINITION_SEMANTICS
   };
+}
+
+/** The rules `definition` is evaluated under; an absent version is builder-v1, as on the server. */
+export function expressionSemanticsOf(definition: StrategyDefinition): StrategyExpressionSemantics {
+  return definition.expressionSemantics ?? LEGACY_SEMANTICS;
+}
+
+/**
+ * The definition moved to aligned-v2. The expressions are untouched: what no longer compiles is
+ * for validation to report, not for the upgrade to rewrite silently.
+ */
+export function upgradeExpressionSemantics(definition: StrategyDefinition): StrategyDefinition {
+  return expressionSemanticsOf(definition) === "aligned-v2" ? definition : { ...definition, expressionSemantics: "aligned-v2" };
 }
 
 export function createInstrument(): StrategyInstrument {
@@ -359,9 +381,27 @@ function join(path: string, key: string): string {
   return path ? `${path}.${key}` : key;
 }
 
+/**
+ * The definition's expression semantics version, read as the server reads it: trimmed and
+ * case-insensitive, with an absent or blank version meaning builder-v1. The canonical spelling is
+ * kept, so the badge and a re-save show "aligned-v2" whatever the document spelt.
+ */
+function readExpressionSemantics(reader: DefinitionReader, root: Record<string, unknown>): StrategyExpressionSemantics {
+  const value = root.expressionSemantics;
+  if (value === undefined || value === null) return LEGACY_SEMANTICS;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "") return LEGACY_SEMANTICS;
+    const known = EXPRESSION_SEMANTICS.find((semantics) => semantics === normalized);
+    if (known) return known;
+  }
+  reader.errors.push(`expressionSemantics must be one of ${EXPRESSION_SEMANTICS.join(", ")}.`);
+  return LEGACY_SEMANTICS;
+}
+
 const DEFINITION_KEYS = [
   "name", "description", "version", "instruments", "parameters", "series", "baseAllocations",
-  "rules", "rebalances", "halts", "data", "maxOpenTrades", "allowShort", ...COMPOSITION_KEYS
+  "rules", "rebalances", "halts", "data", "maxOpenTrades", "allowShort", "expressionSemantics", ...COMPOSITION_KEYS
 ];
 
 /**
@@ -469,6 +509,9 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     },
     maxOpenTrades: reader.number(root, "maxOpenTrades", "", 1),
     allowShort: reader.flag(root, "allowShort", "", false),
+    // The engine omits the legacy version from canonical JSON. Preserve that shape
+    // across a read and re-save. expressionSemanticsOf still evaluates it as builder-v1.
+    ...(root.expressionSemantics == null ? {} : { expressionSemantics: readExpressionSemantics(reader, root) }),
     ...readComposition(reader, root)
   };
 
@@ -532,6 +575,7 @@ const DEFINITION_SCHEMA = object({
   version: LEAF,
   maxOpenTrades: LEAF,
   allowShort: LEAF,
+  expressionSemantics: LEAF,
   strictUnits: LEAF,
   groups: list(object({ name: LEAF, members: list(object({ instrument: LEAF, from: LEAF, to: LEAF })) })),
   components: list(object({ name: LEAF, description: LEAF, parameters: LEAF, expression: LEAF })),
@@ -881,6 +925,8 @@ export interface BacktestForm {
   regimeSeries: string;
   /** Sealed research working set the run must read; blank reads the live data root. */
   workingSetId: string;
+  /** Symbol to measure the run against (SPY, for example); blank measures no benchmark. */
+  benchmarkSymbol: string;
   /** Instant (ISO, UTC) after which received data is ignored; blank reads everything stored. */
   dataReceivedThrough: string;
 }
@@ -935,8 +981,19 @@ export function createBacktestForm(): BacktestForm {
     useStoredDividends: true,
     regimeSeries: "",
     workingSetId: "",
+    benchmarkSymbol: "",
     dataReceivedThrough: ""
   };
+}
+
+/**
+ * The settings a study, scan, discovery check or evidence record runs on: the backtest's, without
+ * the benchmark. None of them reports a benchmark figure (the service removes the field from them
+ * too), so sending it would only read the benchmark's bars again on every run, and changing it
+ * alone leaves their results current.
+ */
+export function studyBacktestForm(form: BacktestForm): BacktestForm {
+  return { ...form, benchmarkSymbol: "" };
 }
 
 export type BacktestRequestResult =
@@ -944,6 +1001,8 @@ export type BacktestRequestResult =
   | { ok: false; errors: Record<string, string> };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Mirrors the service's benchmark check: a stored-history symbol. */
+const BENCHMARK_SYMBOL = /^[A-Z][A-Z0-9.-]{0,31}$/;
 
 export function isRealDate(value: string): boolean {
   if (!ISO_DATE.test(value)) return false;
@@ -1013,6 +1072,11 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
     errors.workingSetId = "Choose a working set from the list, or the live data root.";
   }
 
+  // The same shape the service accepts; it re-checks the symbol and reports a benchmark it cannot read.
+  const benchmarkSymbol = (form.benchmarkSymbol ?? "").trim().toUpperCase();
+  if (benchmarkSymbol && (!BENCHMARK_SYMBOL.test(benchmarkSymbol) || benchmarkSymbol.includes(".."))) {
+    errors.benchmarkSymbol = "Enter a symbol of letters, digits, '.' or '-', starting with a letter (at most 32).";
+  }
   const dataReceivedThroughUtc = (form.dataReceivedThrough ?? "").trim();
   if (dataReceivedThroughUtc && Number.isNaN(Date.parse(dataReceivedThroughUtc))) {
     errors.dataReceivedThrough = "Enter a date and time, or leave it blank.";
@@ -1036,6 +1100,7 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
       ...(cashEvents.length > 0 ? { cashEvents } : {}),
       ...(regimeSeries ? { regimeSeries } : {}),
       ...(workingSetId ? { workingSetId } : {}),
+      ...(benchmarkSymbol ? { benchmarkSymbol } : {}),
       ...(dataReceivedThroughUtc ? { dataReceivedThroughUtc } : {})
     }
   };
@@ -1089,6 +1154,7 @@ const JOURNAL_ACTION_LABELS: Record<StrategyBuilderJournalAction, string> = {
   Rebalance: "Rebalance",
   Halt: "Halt",
   Resume: "Resume",
+  Unavailable: "Gate unavailable",
   Select: "Select",
   ScaleIn: "Add to trade",
   ScaleOut: "Close part"
@@ -1102,6 +1168,7 @@ const JOURNAL_ACTION_VARIANTS: Record<StrategyBuilderJournalAction, DecisionRow[
   Rebalance: "outline",
   Halt: "danger",
   Resume: "success",
+  Unavailable: "warning",
   Select: "outline",
   ScaleIn: "success",
   ScaleOut: "default"

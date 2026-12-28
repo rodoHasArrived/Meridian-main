@@ -19,6 +19,18 @@ public sealed record AssetAccountingEventAppendResult(
     string CanonicalFingerprint,
     bool WasReplay);
 
+/// <summary>The latest lifecycle version of one accounting event that used a given security version.</summary>
+/// <param name="Stage">The last lifecycle stage retained; null when the projection retained none.</param>
+public sealed record AssetAccountingEventRevisionUse(
+    Guid EventId,
+    long EventVersion,
+    long SpineVersion,
+    string EventKind,
+    Guid LedgerBookId,
+    DateOnly EffectiveDate,
+    Guid? PostedJournalEntryId,
+    string? Stage);
+
 /// <summary>
 /// Append-only Asset Operations projection store. Source-event versions never change; lifecycle
 /// progress appends a new spine version and remains rebuildable rather than becoming ledger truth.
@@ -43,6 +55,27 @@ public interface IAssetAccountingEventProjectionStore
         CancellationToken ct = default)
         => Task.FromException<IReadOnlyList<AssetAccountingEventProjectionRecord>>(
             new NotSupportedException("This store cannot enumerate the complete scoped asset-event population."));
+
+    /// <summary>
+    /// The ledger books holding events that used one security version. The caller authorises each book
+    /// before it reads any event.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListBooksUsingSecurityVersionAsync(
+        Guid securityId,
+        long securityVersion,
+        CancellationToken ct = default)
+        => Task.FromException<IReadOnlyList<Guid>>(
+            new NotSupportedException("This store cannot find events by security version."));
+
+    /// <summary>Events in the given books that used one security version, newest effective date first.</summary>
+    Task<IReadOnlyList<AssetAccountingEventRevisionUse>> ListBySecurityVersionAsync(
+        Guid securityId,
+        long securityVersion,
+        IReadOnlyCollection<Guid> ledgerBookIds,
+        int limit,
+        CancellationToken ct = default)
+        => Task.FromException<IReadOnlyList<AssetAccountingEventRevisionUse>>(
+            new NotSupportedException("This store cannot find events by security version."));
 
     Task<AssetAccountingEventAppendResult> AppendAsync(
         AssetAccountingEventSpineDto projection,

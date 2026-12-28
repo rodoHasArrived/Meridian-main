@@ -225,6 +225,80 @@ public sealed class ComposedStrategyCapabilityTests
             .And.NotContain(e => e.Action == ComposedStrategyAction.Resume);
     }
 
+    [Fact]
+    public void AlignedV2_AHaltWhoseOrLeftSideIsMissing_DoesNotFire_AndIsJournaledOncePerStretch()
+    {
+        // avg needs three closes, so it is missing on the first two days.
+        var definition = Base() with
+        {
+            Series = [new() { Name = "avg", Expression = "mean(X.close, 3, 3)" }],
+            Halts = [new() { Reason = "stop", When = "avg > 1000 || trading_day <= 2" }]
+        };
+        var v1 = new ComposedStrategy(definition);
+        var v2 = new ComposedStrategy(definition with { ExpressionSemantics = StrategyExpressionSemanticsVersion.AlignedV2 });
+        var fixedV2 = new ComposedStrategy(definition with
+        {
+            ExpressionSemantics = StrategyExpressionSemanticsVersion.AlignedV2,
+            Halts = [new() { Reason = "stop", When = "coalesce(avg > 1000, false) || trading_day <= 2" }]
+        });
+
+        Run(v1, [10m, 10m, 10m, 10m]);
+        Run(v2, [10m, 10m, 10m, 10m]);
+        Run(fixedV2, [10m, 10m, 10m, 10m]);
+
+        Events(v1).Should().Equal([(0, ComposedStrategyAction.Halt, "stop")], "builder-v1 decides || on its known right side");
+        Events(v2).Should().Equal([(0, ComposedStrategyAction.Unavailable, "halt:stop")],
+            "aligned-v2 reads || left to right, so the halt defers, and the deferral is journaled once for the two missing days");
+        v2.HaltReason.Should().BeNull();
+        Events(fixedV2).Should().Equal([(0, ComposedStrategyAction.Halt, "stop")], "coalesce restores firing on the right side alone");
+    }
+
+    [Fact]
+    public void AlignedV2_AnUnavailableExit_IsJournaled_AndTheTradeClosesOnceTheExitHasAValue()
+    {
+        var definition = Base() with
+        {
+            Series = [new() { Name = "avg", Expression = "mean(X.close, 3, 3)" }],
+            Rules = [BuyOnce() with { Exits = [new() { Reason = "time", When = "avg > 1000 || holding_days >= 1" }] }]
+        };
+        var v1 = new ComposedStrategy(definition);
+        var v2 = new ComposedStrategy(definition with { ExpressionSemantics = StrategyExpressionSemanticsVersion.AlignedV2 });
+
+        Run(v1, [10m, 10m, 10m, 10m]);
+        Run(v2, [10m, 10m, 10m, 10m]);
+
+        Events(v1).Should().Equal((0, ComposedStrategyAction.Enter, null), (1, ComposedStrategyAction.Exit, "time"));
+        Events(v2).Should().Equal(
+            (0, ComposedStrategyAction.Enter, null),
+            (1, ComposedStrategyAction.Unavailable, "exit:time"),
+            (2, ComposedStrategyAction.Exit, "time"));
+    }
+
+    [Fact]
+    public void AlignedV2_AnUnavailableRebalanceGate_IsJournaled_AndBuilderV1StaysQuiet()
+    {
+        var definition = Base() with
+        {
+            Series = [new() { Name = "avg", Expression = "mean(X.close, 3, 3)" }],
+            Rebalances = [new() { Name = "hold", When = "avg > 0", Targets = [new() { Instrument = "X", Weight = "0.5" }] }]
+        };
+        var v1 = new ComposedStrategy(definition);
+        var v2 = new ComposedStrategy(definition with { ExpressionSemantics = StrategyExpressionSemanticsVersion.AlignedV2 });
+
+        Run(v1, [10m, 10m, 10m, 10m]);
+        Run(v2, [10m, 10m, 10m, 10m]);
+
+        v1.Journal.SelectMany(row => row.Events).Should().NotContain(e => e.Action == ComposedStrategyAction.Unavailable);
+        Events(v2).Should().StartWith([(0, ComposedStrategyAction.Unavailable, "when")])
+            .And.ContainSingle(e => e.Action == ComposedStrategyAction.Unavailable);
+        Events(v2).Should().Contain(e => e.Day == 2 && e.Action == ComposedStrategyAction.Rebalance);
+        Events(v2).Where(e => e.Action == ComposedStrategyAction.Rebalance)
+            .Should().Equal(Events(v1).Where(e => e.Action == ComposedStrategyAction.Rebalance), "only the journal note differs");
+    }
+
+    private static List<(int Day, ComposedStrategyAction Action, string? Reason)> Events(ComposedStrategy strategy) =>
+        [.. strategy.Journal.SelectMany((row, day) => row.Events.Select(e => (day, e.Action, e.Reason)))];
+
     // ------------------------------------------------------------------ //
     //  Order styles, cooldown, short selling                              //
     // ------------------------------------------------------------------ //

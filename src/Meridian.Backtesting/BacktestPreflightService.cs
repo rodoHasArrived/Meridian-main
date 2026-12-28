@@ -42,7 +42,10 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
         IBacktestPreflightService service, BacktestRequest request, StudyReplayInputs? inputs, CancellationToken ct)
     {
         var preflight = new BacktestPreflightRequestDto(request.From, request.To, request.DataRoot,
-            request.Symbols, request.DefaultExecutionModel.ToString());
+            request.Symbols, request.DefaultExecutionModel.ToString())
+        {
+            RequireTermsRecordedByEnd = request.RequireTermsRecordedByEnd
+        };
         return service is BacktestPreflightService hosted && inputs is not null && request.ResearchWorkingSetId is null
             ? hosted.RunStudyAsync(preflight, inputs, ct)
             : service.RunAsync(preflight, ct);
@@ -80,7 +83,7 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
 
         if (_instrumentSupport is { IsSecurityMasterAvailable: true } && NormalizeSymbols(request.Symbols) is { Length: > 0 } symbols)
         {
-            checks.Add(await ValidateInstrumentSupportAsync(_instrumentSupport, symbols, request.To, ct).ConfigureAwait(false));
+            checks.Add(await ValidateInstrumentSupportAsync(_instrumentSupport, symbols, request, ct).ConfigureAwait(false));
         }
 
         if (_securityValidationGate is not null)
@@ -112,12 +115,16 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
     /// refuses the same instruments itself, but only one at a time and after the universe is loaded.
     /// </summary>
     private static async Task<BacktestPreflightCheckResultDto> ValidateInstrumentSupportAsync(
-        BacktestInstrumentSupportService support, string[] symbols, DateOnly to, CancellationToken ct)
+        BacktestInstrumentSupportService support, string[] symbols, BacktestPreflightRequestDto request, CancellationToken ct)
     {
         const string name = "Instrument Support";
         // The same instant the engine resolves a run's securities at.
-        var asOf = new DateTimeOffset(to.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
-        var assessed = await support.AssessAsync(symbols, asOf, ct).ConfigureAwait(false);
+        var asOf = AppliedOn.StartOf(request.To).Instant;
+        var window = request.From > request.To
+            ? null // the date-range check already fails this run
+            : new ReplaySupportWindow(AppliedOn.StartOf(request.From).Instant,
+                new DateTimeOffset(request.To, TimeOnly.MaxValue, TimeSpan.Zero), request.RequireTermsRecordedByEnd);
+        var assessed = await support.AssessAsync(symbols, asOf, ct, window).ConfigureAwait(false);
         var details = new Dictionary<string, string>();
         void Detail(string key, IEnumerable<BacktestSymbolSupportDto> rows)
         {
@@ -131,6 +138,7 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
         var unread = assessed.Where(static row => row.Resolution == BacktestSymbolResolution.Unavailable).ToArray();
         Detail("unsupportedSymbols", refused);
         Detail("uncheckedSymbols", unread);
+        Detail("termsRecordedLaterSymbols", assessed.Where(static row => row.TermsRecordedLater is not null));
         Detail("assumedShareSymbols", assessed.Where(static row => row.Resolution == BacktestSymbolResolution.NotFound));
 
         if (refused.Length > 0)
@@ -139,8 +147,8 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
                 name,
                 BacktestPreflightCheckStatusDto.Failed,
                 "The backtest engine cannot price " + string.Join(" ", refused.Select(static row =>
-                    $"'{row.Symbol}' ({row.AssetClass}): {row.Paths.For(BacktestPaths.NativeReplay).Reason}")),
-                "Remove these symbols from the run, or correct their asset class and terms in the Security Master if they are recorded wrongly.",
+                    $"'{row.Symbol}'{(row.AssetClass is { } assetClass ? $" ({assetClass})" : "")}: {row.Paths.For(BacktestPaths.NativeReplay).Reason}")),
+                "Remove these symbols from the run, or correct their asset class, dates and terms in the Security Master if they are recorded wrongly.",
                 details);
         }
 
@@ -157,9 +165,10 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
         return new BacktestPreflightCheckResultDto(
             name,
             BacktestPreflightCheckStatusDto.Passed,
-            details.Count == 0
-                ? "The engine can price every requested symbol."
-                : "The engine can price every requested symbol. Symbols missing from the Security Master are replayed as plain shares.",
+            "The engine can price every requested symbol."
+                + (details.ContainsKey("assumedShareSymbols") ? " Symbols without a known security for the period are replayed as plain shares." : "")
+                + (details.ContainsKey("termsRecordedLaterSymbols")
+                    ? " Some terms were recorded after the period; the run uses those that applied then as known now, or else the earliest recorded." : ""),
             Details: details.Count == 0 ? null : details);
     }
 

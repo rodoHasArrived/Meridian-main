@@ -182,6 +182,10 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
     if (origin) flowCard.current?.focus();
   };
   const minimumCashDirty = useRef(false);
+  const inspectFlows = (index: number, date?: string) => {
+    setSelectedBucket(index, date);
+    flowCard.current?.focus();
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -241,6 +245,12 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
     ? selectedDate ? formatCashLadderDate(selectedDate) : ladder.buckets[selectedBucket].label
     : null;
 
+  const dailyEvents = selectedDate && ladder?.liquidity ? [
+    ladder.liquidity.firstBreachDate === selectedDate && "First breach date",
+    !ladder.liquidity.minimumAtOpening && ladder.liquidity.minimumCashDate === selectedDate && "Minimum date",
+    ladder.liquidity.firstRecoveryDate === selectedDate && "First recovery date"
+  ].filter(Boolean).join(" · ") : null;
+
   function applyMinimumCash() {
     const parsed = Number(minimumCashInput);
     minimumCashDirty.current = false;
@@ -291,6 +301,7 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
             <Input
               type="number"
               inputMode="decimal"
+              step="any"
               className="min-h-8 w-28 py-1 font-mono text-sm"
               placeholder="0"
               value={minimumCashInput}
@@ -561,21 +572,29 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
             <Card ref={flowCard} id="cash-ladder-contributing-flows" tabIndex={-1}
               role="region" aria-label="Settlement evidence" className="min-w-0 xl:col-span-2 focus-visible:outline">
               <CardHeader className="pb-2">
-                <CardTitle aria-live="polite">
+                <CardTitle id="cash-ladder-flow-title" aria-live="polite">
                   {selectedBucketLabel ? `Contributing flows · ${selectedBucketLabel}` : "Contributing flows"}
                 </CardTitle>
                 <CardDescription>
                   {selectedBucketLabel
-                    ? selectedDate ? `${selection?.milestone} · All settlements on this date, including offsets. Select a chart bar for the full bucket.`
+                    ? selectedDate ? `${selection?.milestone} · ${dailyEvents} · ${activeScenario?.displayName ?? ladder?.scenarioId}. All projected flows due that day, including offsets. The balance also reflects opening cash and prior days.`
                       : "Every flow in the selected bucket, traceable to its projection run and Security Master terms version."
-                    : "Click a bar to drill into the instruments and capital activity behind that bucket."}
+                    : "Select a bar or a daily liquidity date to inspect its projected flows."}
                 </CardDescription>
-              </CardHeader>
-              <CardContent>
                 {selectedDate && (
                   <Button type="button" size="sm" variant="outline" className="mb-2"
                     onClick={() => drillOrigin.current?.focus()}>Return to daily liquidity</Button>
                 )}
+                {selectedBucket !== null && ladder?.liquidity ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {selectedDate ? (
+                      <Button size="sm" variant="outline" onClick={() => inspectFlows(selectedBucket)}>Show full bucket</Button>
+                    ) : null}
+                    <a className="py-1 text-xs underline underline-offset-2" href="#cash-ladder-liquidity">Back to daily liquidity</a>
+                  </div>
+                ) : null}
+              </CardHeader>
+              <CardContent>
                 <DenseDataTable
                   columns={drillColumns((row) => setEvidenceSelection({ requestKey, row }))}
                   rows={drillRows}

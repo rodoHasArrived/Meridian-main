@@ -199,7 +199,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                     .FirstOrDefault(existing => existing.State is SecurityMasterRevisionStateDto.Draft
                                                     or SecurityMasterRevisionStateDto.Submitted
                                                     or SecurityMasterRevisionStateDto.Approved
-                                                && string.Equals(existing.FieldPath, validatedPath, StringComparison.OrdinalIgnoreCase));
+                                                && (string.Equals(existing.FieldPath, validatedPath, StringComparison.OrdinalIgnoreCase)
+                                                    || SecurityCouponStructureEdit.Overlap(existing.FieldPath, validatedPath)));
                 if (openRevision is not null)
                 {
                     throw new FieldAlreadyStagedException(request.SecurityId, validatedPath, openRevision.RevisionId, openRevision.Actor, openRevision.State);
@@ -1161,7 +1162,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             // clears of required terms such as a Bond's maturity.
             if (stagedOverrides is not null)
             {
-                foreach (var (overridePath, overrideValue) in stagedOverrides)
+                foreach (var (overridePath, overrideValue) in await InStagingOrderAsync(request.SecurityId, stagedOverrides, ct).ConfigureAwait(false))
                 {
                     if (string.Equals(overridePath, canonicalFieldPath, StringComparison.OrdinalIgnoreCase))
                     {
@@ -1224,6 +1225,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                 $"'{projection.AssetClass}' domain invariants: {summary}",
                 nameof(request));
         }
+
+        EnsurePublishWouldAcceptEdit(request, projection, canonicalFieldPath);
     }
 
     /// <summary>Overlays one staged/proposed TOP-LEVEL asset-term value onto the envelope; nested paths are not modeled here.</summary>
@@ -1233,6 +1236,12 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         if (!overridePath.StartsWith(SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix, StringComparison.OrdinalIgnoreCase)
             || string.IsNullOrWhiteSpace(overrideValue))
         {
+            return;
+        }
+
+        if (SecurityCouponStructureEdit.IsPath(overridePath))
+        {
+            SecurityCouponStructureEdit.Apply(envelope, assetClass, overrideValue);
             return;
         }
 

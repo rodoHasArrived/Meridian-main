@@ -28,15 +28,18 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
   const [rationale, setRationale] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [receiptId, setReceiptId] = useState<string | null>(null);
-  const selected = receiptId ? batch.items.find(item => item.impactReceiptId === receiptId) : undefined;
+  const [readAttempt, setReadAttempt] = useState(0);
+  const selectedItem = receiptId ? batch.items.find(row => row.impactReceiptId === receiptId) : null;
   const [inspectionError, setInspectionError] = useState("");
   const [inspected, setInspected] = useState<string[]>([]);
+  const receiptIds = batch.items.map(item => item.impactReceiptId).filter(Boolean);
+  const duplicateReceipt = new Set(receiptIds).size !== receiptIds.length;
   const requiredReceipts = batch.items.filter(item => ["submitted", "approved"].includes(item.state.toLowerCase()));
   // A later recorded change can end a repair early; each such date is confirmed and sent with the decision (ADR-034).
   const ending = requiredReceipts.filter(item => item.governsUntil);
   const [endsSeen, setEndsSeen] = useState(false);
   const acknowledgedGovernsUntil = Object.fromEntries(ending.map(item => [item.securityId, item.governsUntil!]));
-  const allInspected = requiredReceipts.length > 0 && requiredReceipts.every(item => item.impactReceiptId && inspected.includes(item.impactReceiptId));
+  const allInspected = !duplicateReceipt && requiredReceipts.length > 0 && requiredReceipts.every(item => item.impactReceiptId && inspected.includes(item.impactReceiptId));
   const published = batch.items.length > 0 && batch.items.every(item => item.state.toLowerCase() === "published");
   const counts = [...new Set(batch.items.map(item => item.state))].map(state => `${batch.items.filter(item => item.state === state).length} ${state.toLowerCase()}`);
   function reason(name: RateRepairCommandName): string | null {
@@ -56,7 +59,16 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
     { id: "scalar", label: "Unchanged scalar", numeric: true, render: item => <span className="font-mono break-all">{item.rawValue ?? VALUE_STATE_LABELS.unavailable}</span> },
     { id: "state", label: "Per-record outcome", render: item => <><strong>{item.state}</strong>{item.error ? <span className="block text-xs text-danger">{item.errorCode ? `${item.errorCode}: ` : ""}{item.error}</span> : null}</> },
     { id: "draft", label: "Draft / workflow", render: item => <span className="block max-w-64 break-all font-mono text-xs">{item.revisionId ?? "Not staged"}{item.workflowId ? <span className="mt-1 block">Workflow: {item.workflowId}</span> : null}</span> },
-    { id: "impact", label: "Review impact", render: item => item.impactReceiptId ? <><Button size="sm" variant="outline" disabled={busy !== null} onClick={() => { setInspectionError(""); setReceiptId(item.impactReceiptId); }}>Inspect impact for {item.displayName}</Button><span className="mt-1 block text-xs">{item.state.toLowerCase() === "published" ? "Retained impact evidence" : inspected.includes(item.impactReceiptId) ? "Current retained impact inspected" : "Inspection required"}</span></> : "No impact receipt retained" },
+    { id: "impact", label: "Review impact", render: item => item.impactReceiptId ? <>
+      <Button size="sm" variant="outline" disabled={busy !== null || duplicateReceipt} onClick={() => {
+        setInspectionError("");
+        setInspected(previous => previous.filter(id => id !== item.impactReceiptId));
+        setReceiptId(item.impactReceiptId);
+        setReadAttempt(previous => previous + 1);
+      }}>Inspect impact for {item.displayName}</Button>
+      <span className="mt-1 block text-xs">{item.state.toLowerCase() === "published" ? "Retained impact evidence" :
+        inspected.includes(item.impactReceiptId) ? "Current retained impact inspected" : "Inspection required"}</span>
+    </> : "No impact receipt retained" },
     { id: "ends", label: "Applies until", render: item => item.governsUntil ? <AsOfText value={item.governsUntil} /> : "No recorded end" },
     { id: "approval", label: "Approval receipt", render: item => <span className="block max-w-56 break-all font-mono text-xs">{item.approvalReceiptId ?? "Not approved"}</span> }
   ];
@@ -72,18 +84,20 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
     </dl>
     <p className="text-sm"><strong>Justification:</strong> {batch.justification}</p>
     <DenseDataTable columns={columns} rows={batch.items} getRowId={item => item.securityId} ariaLabel="Frozen rate-repair record outcomes" emptyText="No records were retained in this batch. Commands remain subject to server authority." />
-    {receiptId ? <section className="space-y-3 border border-border p-3" aria-label="Selected record impact evidence">
+    {duplicateReceipt && <p role="alert" className="text-danger">Multiple records reference the same impact receipt. Refresh the batch before reviewing or approving it.</p>}
+    {receiptId && !duplicateReceipt ? <section className="space-y-3 border border-border p-3" aria-label="Selected record impact evidence">
       <Button size="sm" variant="ghost" onClick={() => setReceiptId(null)}>Close impact evidence</Button>
-      <SecurityImpactPreview key={receiptId} receiptId={receiptId} expectedFundProfileId={batch.scope.fundProfileId}
-        expectedSecurityId={selected?.securityId} expectedRevisionId={selected?.revisionId ?? undefined}
-        expectedCanonicalVersion={selected?.baseVersion} boundReceiptId={selected?.impactReceiptId} onInspected={receipt => {
-        const item = selected;
-        if (!item || receipt.contentSha256 !== receiptId || receipt.securityId.toLowerCase() !== item.securityId.toLowerCase()
-          || receipt.revisionId !== item.revisionId || receipt.canonicalVersion !== item.baseVersion) {
-          setInspectionError("The impact receipt does not match this frozen security, revision and base version. Refresh retained authority before review."); return;
-        }
-        setInspectionError(""); setInspected(current => current.includes(receiptId) ? current : [...current, receiptId]);
-      }} />
+      <SecurityImpactPreview key={readAttempt} receiptId={receiptId} expectedAsOf={batch.effectiveFrom}
+        expectedFundProfileId={batch.scope.fundProfileId} expectedSecurityId={selectedItem?.securityId}
+        expectedRevisionId={selectedItem?.revisionId ?? undefined} expectedCanonicalVersion={selectedItem?.baseVersion} boundReceiptId={selectedItem?.impactReceiptId}
+        onInspected={receipt => {
+          if (!selectedItem || receipt.contentSha256 !== receiptId || receipt.securityId.toLowerCase() !== selectedItem.securityId.toLowerCase()
+            || receipt.revisionId !== selectedItem.revisionId || receipt.canonicalVersion !== selectedItem.baseVersion) {
+            setInspectionError("The impact receipt does not match this frozen security, revision and base version. Refresh retained authority before review."); return;
+          }
+          setInspectionError("");
+          setInspected(current => current.includes(receiptId) ? current : [...current, receiptId]);
+        }} />
       {inspectionError ? <p role="alert" className="text-sm text-danger">{inspectionError}</p> : null}
     </section> : null}
     {published ? <p role="status" className="text-sm">All records are published. Their separate approval receipts and source evidence remain retained.</p> : <>

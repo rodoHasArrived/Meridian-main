@@ -198,7 +198,8 @@ public sealed class FatFingerRule : IRiskRule
             {
                 Code = QuantityCode,
                 ObservedValue = quantityMagnitude,
-                LimitValue = maxQuantity
+                LimitValue = maxQuantity,
+                Measure = "order quantity, units"
             });
         }
 

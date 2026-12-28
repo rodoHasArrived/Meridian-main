@@ -26,15 +26,9 @@ public static class CanonicalOpenLotDisposalGuard
 
             // Average cost relieves the pooled basis in FIFO order; the atomic store commits the
             // governed restatement of every surviving pool lot in the same transaction.
-            var canonicalMethod = method switch
-            {
-                LedgerTaxLotReliefMethod.Fifo => OpenLotReliefMethod.Fifo,
-                LedgerTaxLotReliefMethod.Lifo => OpenLotReliefMethod.Lifo,
-                LedgerTaxLotReliefMethod.Hifo => OpenLotReliefMethod.Hifo,
-                LedgerTaxLotReliefMethod.SpecificId => OpenLotReliefMethod.SpecificId,
-                LedgerTaxLotReliefMethod.AverageCost => OpenLotReliefMethod.AverageCost,
-                _ => throw new LedgerValidationException("Atomic canonical disposal requires a supported relief policy.")
-            };
+            var canonicalMethod = Enum.IsDefined(method)
+                ? method.ToReliefMethod()
+                : throw new LedgerValidationException("Atomic canonical disposal requires a supported relief policy.");
             var scale = canonical[0].Acquisition.QuantityBasis == LotQuantityBasis.Face
                 ? LedgerTaxLotFaceValueTerms.LedgerLotParBasis : 1m;
             var result = new OpenLotReliefService().Select(canonical,

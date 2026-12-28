@@ -125,6 +125,56 @@ public sealed class TwelveDataCorporateActionProviderTests
                 query.Contains($"apikey={ApiKey}", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("GBp", "GBX")]
+    [InlineData("GBP", "GBP")]
+    public async Task FetchAsync_PenceStaysPence(string stated, string expected)
+    {
+        using var handler = new StubHttpMessageHandler(request => JsonResponse(
+            request.RequestUri!.AbsolutePath == "/dividends"
+                ? $$"""{"meta":{"symbol":"VOD","currency":"{{stated}}","exchange":"LSE"},"dividends":[{"ex_date":"2024-06-06","amount":12.5}]}"""
+                : """{"splits":[]}"""));
+
+        var dividend = (await CreateSut(handler).FetchAsync("VOD", Guid.NewGuid(), CancellationToken.None))
+            .Should().ContainSingle().Subject;
+
+        dividend.Currency.Should().Be(expected);
+        dividend.Amount.Should().Be(12.5m, "the amount is kept as the vendor sent it");
+    }
+
+    [Fact]
+    public async Task FetchWithOutcomeAsync_UnsupportedMinorUnit_FailsWithAReason()
+    {
+        using var handler = new StubHttpMessageHandler(request => JsonResponse(
+            request.RequestUri!.AbsolutePath == "/dividends"
+                ? """{"meta":{"symbol":"NPN","currency":"ZAr","exchange":"JSE"},"dividends":[{"ex_date":"2024-06-06","amount":1250}]}"""
+                : """{"splits":[]}"""));
+
+        var result = await CreateSut(handler).FetchWithOutcomeAsync("NPN", Guid.NewGuid(), CancellationToken.None);
+
+        result.Actions.Should().BeEmpty();
+        result.Failures.Should().Contain(failure => failure.Code == "currency-unsupported" && failure.Scope == "dividends");
+    }
+
+    // A partial result is not ingested, so a currency no dividend uses must not make it partial.
+    [Fact]
+    public async Task FetchWithOutcomeAsync_UnsupportedMinorUnitWithoutDividends_KeepsTheSplit()
+    {
+        using var handler = new StubHttpMessageHandler(request => JsonResponse(
+            request.RequestUri!.AbsolutePath == "/dividends"
+                ? """{"meta":{"symbol":"NPN","currency":"ZAc","exchange":"JSE"},"dividends":[]}"""
+                : """{"splits":[{"date":"2025-10-06","description":"5-for-1 split","ratio":0.2,"from_factor":5,"to_factor":1}]}"""));
+
+        var result = await CreateSut(handler).FetchWithOutcomeAsync("NPN", Guid.NewGuid(), CancellationToken.None);
+
+        result.IsComplete.Should().BeTrue();
+        result.Failures.Should().BeEmpty();
+        var split = result.Observations.Should().ContainSingle().Subject;
+        split.ExDate.Should().Be(new DateOnly(2025, 10, 6));
+        split.SplitFromFactor.Should().Be(5m);
+        split.SplitToFactor.Should().Be(1m);
+    }
+
     [Fact]
     public async Task FetchAsync_WithoutApiKey_ReturnsEmptyWithoutCreatingClient()
     {

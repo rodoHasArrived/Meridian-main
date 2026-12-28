@@ -642,7 +642,7 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         await RefreshOnScheduleAsync(host, account, "tenant-b", log);
 
         _broker.Requests.Should().BeEmpty();
-        log.Entries.Should().ContainSingle().Which.Message.Should().Contain("Failed").And.NotContain("PA-1");
+        log.Entries.Should().ContainSingle().Which.Message.Should().Contain("Failed").And.NotContain("PA-1").And.NotContain(account.ToString());
     }
 
     [Fact]
@@ -659,6 +659,32 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         (await RefreshDailyAsync(host, target)).Should().BeTrue();
 
         _broker.Requests.Should().HaveCount(requests);
+    }
+
+    [Fact]
+    public async Task DailyComparison_UsesTheTargetsOwnAgeLimit_NotTheHostsShorterOne()
+    {
+        await using var host = await HostAsync(null);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var feed = new ActivityOnlyFeed();
+        var sync = new BrokeragePortfolioSyncService(host.GetRequiredService<BrokeragePortfolioSyncOptions>(), [], [], [feed],
+            new ServicesWithClock(host, clock), NullLogger<BrokeragePortfolioSyncService>.Instance);
+        var account = await LinkAsync(host, null, "DC-1", sync, feed.ProviderId);
+        var target = new ProviderLedgerDailyReconciliationTarget(Tenant, "company", Guid.NewGuid().ToString(), account, ProviderStaleAfterMinutes: 120);
+        Task<bool> RefreshAsync() => ProviderLedgerDailyReconciliationWorker.RefreshBrokerAsync(sync, target, Tenant, "company", null, CancellationToken.None);
+        (await RefreshAsync()).Should().BeTrue();
+
+        clock.Advance(TimeSpan.FromMinutes(90));
+        feed.Fails = true;
+        (await sync.GetStatusAsync(account)).IsStale.Should().BeTrue("the host's limit is one hour");
+        (await RefreshAsync()).Should().BeTrue();
+        feed.Reads.Should().Be(1, "the target accepts a report up to two hours old");
+        (await sync.GetActivityAsync(account))!.Status.IsStale.Should().BeFalse("a failed read would have marked a usable report stale");
+
+        clock.Advance(TimeSpan.FromMinutes(31));
+        (await RefreshAsync()).Should().BeFalse("the report is now older than the target allows");
+        feed.Reads.Should().Be(2);
+        (await sync.GetActivityAsync(account))!.Status.IsStale.Should().BeTrue("the failed read kept the old activity");
     }
 
     [Fact]
@@ -778,12 +804,13 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
     private static Task<WorkstationBrokerageSyncStatusDto> SyncAsync(IServiceProvider host, Guid account)
         => Sync(host).RunSyncAsync(account, passportTenantId: Tenant);
 
-    private static async Task<Guid> LinkAsync(IServiceProvider host, string? connectionId, string externalAccountId)
+    private static async Task<Guid> LinkAsync(IServiceProvider host, string? connectionId, string externalAccountId,
+        BrokeragePortfolioSyncService? sync = null, string providerId = "alpaca")
     {
         var id = Guid.NewGuid();
         await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(id,
             AccountTypeDto.Brokerage, id.ToString("N"), "Synthetic account", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
-        (await Sync(host).LinkAccountAsync(id, new("alpaca", externalAccountId, ConnectionId: connectionId), tenantId: Tenant))
+        (await (sync ?? Sync(host)).LinkAccountAsync(id, new(providerId, externalAccountId, ConnectionId: connectionId), tenantId: Tenant))
             .Should().NotBeNull();
         return id;
     }
@@ -839,6 +866,11 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
         => new(id, "alpaca", id, ConnectionType: ProviderConnectionType.Brokerage, ConnectionMode: ProviderConnectionMode.Paper,
             ExternalAccountId: account, TenantId: Tenant, CredentialEnvironment: "paper");
 
+    private sealed class ServicesWithClock(IServiceProvider inner, TimeProvider clock) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(TimeProvider) ? clock : inner.GetService(serviceType);
+    }
+
     /// <summary>Reports orders and fills but no portfolio, as a FIX drop copy does.</summary>
     private sealed class ActivityOnlyFeed : IBrokerageActivitySync
     {
@@ -852,7 +884,8 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
             Reads++;
             return Fails
                 ? throw new HttpRequestException("Synthetic activity failure.")
-                : Task.FromResult(new BrokerageActivitySnapshotDto(ProviderId, externalAccountId, DateTimeOffset.UtcNow, [], [], []));
+                : Task.FromResult(new BrokerageActivitySnapshotDto(ProviderId, externalAccountId, DateTimeOffset.UtcNow, [], [],
+                    [new BrokerageCashTransactionDto("cash-1", "deposit", 10m, "USD", DateTimeOffset.UtcNow.AddDays(-1))]));
         }
     }
 

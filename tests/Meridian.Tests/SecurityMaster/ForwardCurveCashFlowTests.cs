@@ -233,7 +233,8 @@ public sealed class ForwardCurveCashFlowTests
 
     [Theory]
     [InlineData("bond-cash-flow-context-v5", true)]
-    [InlineData("bond-cash-flow-context-v7", false)]
+    [InlineData("bond-cash-flow-context-v7", true)]
+    [InlineData("bond-cash-flow-context-v99", false)]
     public async Task SteppedSwapReplay_UsesOnlyTheSchedulePolicyForTheRetainedVersion(string version, bool supported)
     {
         var (security, start) = SteppedSwap();

@@ -150,6 +150,7 @@ public sealed class StudyReplayInputsTests : IDisposable
     [Theory]
     [InlineData("sweep")]
     [InlineData("walk-forward")]
+    [InlineData("walk-forward with progress")]
     [InlineData("cost")]
     [InlineData("provider")]
     [InlineData("single")]
@@ -171,6 +172,9 @@ public sealed class StudyReplayInputsTests : IDisposable
                 "sweep" => Json(await research.SweepAsync(new StrategyBuilderSweepRequest(request, ranges))),
                 "walk-forward" => Json(await research.WalkForwardAsync(
                     new StrategyBuilderWalkForwardRequest(request, ranges, TrainingDays: 150, TestDays: 60))),
+                "walk-forward with progress" => Json(await research.WalkForwardAsync(
+                    new StrategyBuilderWalkForwardRequest(request, ranges, TrainingDays: 150, TestDays: 60),
+                    new Progress<StrategyBuilderStudyProgress>(), CancellationToken.None)),
                 "cost" => Json(await research.CostSensitivityAsync(new StrategyBuilderCostSensitivityRequest(request))),
                 "provider" => Json(await research.ProviderSensitivityAsync(new StrategyBuilderProviderSensitivityRequest(request))),
                 _ => Json(await backtests.RunAsync(request))
@@ -288,6 +292,38 @@ public sealed class StudyReplayInputsTests : IDisposable
         changed.Error.Should().Contain("no longer matches");
     }
 
+    [Fact]
+    public async Task ReplacingDaysWithIdenticalBars_ChangesNothingAndReadsNoMoreFiles()
+    {
+        WriteBars("SPY", offset: 0m, source: "copy");
+        var request = Request(From, To) with { BarSources = ["stooq"] };
+        var inputs = new StudyReplayInputs(From, To);
+
+        var plain = await Engine().RunAsync(request, new DipBuyer(3), null, inputs, CancellationToken.None);
+        var reads = inputs.CaptureAttempts;
+        var view = inputs.Substituting(Replace("COPY", Enumerable.Range(0, 60).Select(From.AddDays)));
+        var replaced = await Engine().RunAsync(request, new DipBuyer(3), null, view, CancellationToken.None);
+
+        plain.Fills.Should().NotBeEmpty();
+        Numbers(replaced).Should().Be(Numbers(plain));
+        replaced.EngineMetadata!.InputCoverage!.SourceMix.Should().ContainSingle(row => row.Symbol == "SPY" && row.Source == "COPY" && row.Bars == 44);
+        view.CaptureAttempts.Should().Be(reads);
+        Describe(await Engine().RunAsync(request, new DipBuyer(3), null, inputs, CancellationToken.None)).Should().Be(Describe(plain));
+    }
+
+    [Fact]
+    public async Task ReplacingADay_WithoutARestrictionToOneSource_IsRefused()
+    {
+        var view = new StudyReplayInputs(From, To).Substituting(Replace("COPY", [new DateOnly(2024, 3, 1)]));
+
+        var run = () => Engine().RunAsync(Request(From, To), new DipBuyer(3), null, view, CancellationToken.None);
+
+        await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("*restricted to one source*");
+    }
+
+    private static BarSourceSubstitution Replace(string source, IEnumerable<DateOnly> days) =>
+        new(source, days.Select(day => ("SPY", day)).ToHashSet());
+
     // Studies start up to four runs together, and any of them may be the one that reads the files.
     // The fifth engine is opened only after one of those has finished, so the bars are held by then.
     // A provider study and a single backtest start with one run on its own.
@@ -301,7 +337,7 @@ public sealed class StudyReplayInputsTests : IDisposable
     private BacktestRequest Request(DateOnly from, DateOnly to) =>
         new(from, to, Symbols: ["SPY", "TLT"], DataRoot: _root, AdjustForCorporateActions: false);
 
-    private void WriteBars(string symbol, decimal offset)
+    private void WriteBars(string symbol, decimal offset, string source = "stooq")
     {
         var directory = Directory.CreateDirectory(Path.Combine(_root, symbol, "HistoricalBar")).FullName;
         var lines = new List<string>();
@@ -310,11 +346,11 @@ public sealed class StudyReplayInputsTests : IDisposable
             if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
                 continue;
             var close = 100m + offset + (date.DayNumber % 11) * 0.25m - (date.DayNumber % 13 == 0 ? 15m : 0m);
-            var bar = new HistoricalBar(symbol, date, close, close + 1m, close - 1m, close, 1_000_000, "stooq", date.DayNumber, PriceBasis: HistoricalPriceBasis.Raw);
-            lines.Add(JsonSerializer.Serialize(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), symbol, bar, "stooq", bar.SequenceNumber), MarketDataJsonContext.HighPerformanceOptions));
+            var bar = new HistoricalBar(symbol, date, close, close + 1m, close - 1m, close, 1_000_000, source, date.DayNumber, PriceBasis: HistoricalPriceBasis.Raw);
+            lines.Add(JsonSerializer.Serialize(MarketEvent.HistoricalBar(bar.ToTimestampUtc(), symbol, bar, source, bar.SequenceNumber), MarketDataJsonContext.HighPerformanceOptions));
         }
 
-        File.WriteAllLines(Path.Combine(directory, "bar_daily_2024.jsonl"), lines);
+        File.WriteAllLines(Path.Combine(directory, source == "stooq" ? "bar_daily_2024.jsonl" : $"bar_daily_2024_{source}.jsonl"), lines);
     }
 
     /// <summary>Everything a run reports that does not depend on when it ran or on random identifiers.</summary>
@@ -334,6 +370,14 @@ public sealed class StudyReplayInputsTests : IDisposable
         Journals = result.Ledger.Journal.Select(entry => entry.Lines.Select(line => new { line.Account.Name, line.Debit, line.Credit })),
         result.Metrics.FinalEquity,
         result.Metrics.TotalCommissions
+    });
+
+    /// <summary>What a run did, without the record of which source it read.</summary>
+    private static string Numbers(BacktestResult result) => JsonSerializer.Serialize(new
+    {
+        Fills = result.Fills.Select(fill => new { fill.Symbol, fill.FilledQuantity, fill.FillPrice, fill.Commission, fill.FilledAt }),
+        Equity = result.Snapshots.Select(day => new { day.Date, day.Cash, day.TotalEquity, day.DailyReturn }),
+        result.Metrics.NetPnl
     });
 
     private sealed class DipBuyer(int size) : IBacktestStrategy

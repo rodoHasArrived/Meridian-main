@@ -65,11 +65,6 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddTransient<IBatchBacktestService>(sp => new BatchBacktestService(
             sp.GetRequiredService<ILogger<BatchBacktestService>>(),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()));
-        services.AddTransient<Meridian.Backtesting.WalkForward.IWalkForwardService>(sp =>
-            new Meridian.Backtesting.WalkForward.WalkForwardService(
-                sp.GetRequiredService<ILogger<Meridian.Backtesting.WalkForward.WalkForwardService>>(),
-                sp.GetRequiredService<IBatchBacktestService>(),
-                sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()));
         services.AddTransient<BacktestViewModel>();
         services.AddTransient<BatchBacktestViewModel>();
         services.AddTransient<ChartingPageViewModel>();
@@ -131,6 +126,11 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
                 isAvailable: true,
                 availabilityDescription: "Security Master runtime is configured for workstation workflows."));
             services.AddSingleton<SecurityMasterCsvParser>();
+            // The import classifies each row by the plan's rules, as the web host does.
+            services.AddSingleton<ISecurityMasterCreateValidator>(sp => new SecurityMasterCreateValidator(
+                (SecurityMasterService)sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterService>(),
+                sp.GetService<Meridian.Application.SecurityMaster.Validation.ISecurityValidationService>()));
+            services.AddSingleton<SecurityMasterImportPlanner>();
             services.AddSingleton<ISecurityMasterImportService, SecurityMasterImportService>();
             services.AddSingleton<Meridian.Contracts.SecurityMaster.ISecurityResolver, SecurityResolver>();
             services.AddSingleton(sp => new Meridian.Backtesting.CorporateActionAdjustmentService(

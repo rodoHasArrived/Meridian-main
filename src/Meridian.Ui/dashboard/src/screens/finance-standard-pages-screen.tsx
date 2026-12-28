@@ -18,7 +18,7 @@ import {
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { formatCurrency, formatUtcDate, formatUtcMonthYear, VALUE_STATE_LABELS } from "@/lib/format";
 import { pluralizeCount } from "@/lib/format";
-import { ledgerFooter, ledgerGroup, ledgerMoney, ledgerNumberFormat, sortLedgerAmounts, type LedgerRow } from "./ledger-explorer-amounts";
+import { filterLedgerGroups, ledgerFooter, ledgerGroup, ledgerMoney, ledgerNumberFormat, sortLedgerAmounts, type LedgerRow } from "./ledger-explorer-amounts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -602,33 +602,10 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
     basis, currency: baseCurrency, bookId: selectedBookId, fundId: selectedFundId, periodId: postedLedger.selectedPeriodId
   })), [postedLedger.journalLines, postedLedger.selectedPeriodId, selectedBookId, selectedFundId, baseCurrency, basis]);
 
-  const filteredRows = useMemo(() => {
-    const needle = searchText.trim().toLowerCase();
-    if (!needle) {
-      return journalLines;
-    }
-    // A G29 posting may omit the trailing zeros a reader sees in the grid.
-    const amountTerms = (value: string | null) => {
-      const display = ledgerMoney(value, baseCurrency);
-      return [value, display, display.replaceAll(",", "")];
-    };
-    return journalLines.filter((line) => [
-      line.journalEntryId,
-      line.description,
-      line.accountScopeDisplayName,
-      line.entityScopeDisplayName,
-      // The retained dimensions, not only the derived display names: an entry scoped to an entity
-      // or fund was otherwise impossible to find by the id it is actually tagged with.
-      line.dimensions?.entityId,
-      line.dimensions?.fundId,
-      line.dimensions?.instrumentId,
-      ...line.rows.flatMap(row => [
-        row.posting?.accountName, row.posting?.symbol, row.posting?.dimensions?.entityId, row.posting?.dimensions?.fundId,
-        row.posting?.dimensions?.instrumentId, row.posting?.description,
-        ...amountTerms(row.debit), ...amountTerms(row.credit)
-      ])
-    ].some((value) => String(value ?? "").toLowerCase().includes(needle)));
-  }, [journalLines, searchText, baseCurrency]);
+  const filteredRows = useMemo(
+    () => filterLedgerGroups(journalLines, searchText, baseCurrency),
+    [journalLines, searchText, baseCurrency]
+  );
   const sortedRows = useMemo(() => {
     if (ledgerSort?.columnId === "debit" || ledgerSort?.columnId === "credit") {
       return sortLedgerAmounts(filteredRows, ledgerSort.columnId, ledgerSort.direction);
@@ -1232,8 +1209,8 @@ export function ApprovalInboxScreen({ data }: FinanceStandardScreenProps) {
     <div className="space-y-4">
       <Card className="panel-surface">
         <CardHeader>
-          <CardTitle>Approval Inbox</CardTitle>
-          <CardDescription>Approvals show what is being approved, why it is ready, what changed, supporting evidence, downstream effects, and risk.</CardDescription>
+          <CardTitle>Close plan approvals</CardTitle>
+          <CardDescription>Approvals attached to close plans only. Open approvals for every other kind of decision.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-3">
           <FinanceFact label="Pending approvals" value={pendingApprovalCount} />

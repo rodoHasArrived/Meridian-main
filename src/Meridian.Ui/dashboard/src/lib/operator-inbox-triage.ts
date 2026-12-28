@@ -28,6 +28,8 @@ export interface OperatorTriageItem {
   runId?: string | null;
   /** Exact case id from the authorized queue. Work item ids are normalized and lossy. */
   breakId?: string | null;
+  /** The money the item is about, in its own currency. Absent means not known, never zero. */
+  amount?: { value: number; valueExact?: string | null; currency: string } | null;
   scope?: string | null;
   ownerId: string | null;
   dueAt: string | null;

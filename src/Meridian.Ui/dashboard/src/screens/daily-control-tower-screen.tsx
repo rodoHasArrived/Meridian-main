@@ -28,6 +28,10 @@ import { triageSearchText, useOperatorTriageInbox, type OperatorTriageInboxState
 import { ATTENTION_COUNT_RULE, countAttention, needsAttention } from "@/lib/attention-items";
 import { useQueueKeyboard } from "@/lib/use-queue-keyboard";
 import { SeverityBadge } from "@/components/operations";
+import { TodayBooksBrief } from "@/components/meridian/today-books-brief";
+import { TodayBreakFacts, TodayGroupHeading, TodayPaymentAmount, TodaySetupList } from "@/components/meridian/today-queue-parts";
+import { ATTENTION_GROUP_LABELS } from "@/lib/attention-groups";
+import { AMOUNT_NOT_KNOWN } from "@/lib/reconciliation-break-headline";
 import {
   buildDailyControlTowerModel, buildTodayQueueRows, describeTodayQueueRank, todayQueueRowKey, todayRowVisitTimes, type TodayQueueRow
 } from "@/lib/daily-control-tower";
@@ -103,8 +107,8 @@ function DailyControlTowerQueue({
       severity === "blocked" || severity === "action" ? severity : null), hash: location.hash });
   }
   // Triage-in-place: the operator inspects any row without leaving Today. A workspace signal
-  // shows its evidence; an inbox item shows its triage actions. Falls back to the leading
-  // decision's row (or the first visible row) until one is chosen or when it leaves the grid.
+  // shows its evidence; an inbox item shows its triage actions. Falls back to the first row, the
+  // next thing to decide, until one is chosen or when it leaves the grid.
   const [selection, setSelection] = useState<QueueSelection>(null);
   const paletteUnavailable = !triage.actionsAvailable ? "Durable triage is unavailable." : null;
   const paletteAcknowledgeable = triage.bulkEligibility("BulkAcknowledge").filter((entry) => entry.eligible).length;
@@ -133,7 +137,10 @@ function DailyControlTowerQueue({
   const search = triage.search.trim().toLowerCase();
   // Merge before searching so a case can be found by either source's wording. Use the
   // inbox identity for owner, visibility and triage actions even if the case title matched.
-  const allRows = buildTodayQueueRows(model.queueRows, triage.inbox?.items ?? []);
+  const everyRow = buildTodayQueueRows(model.queueRows, triage.inbox?.items ?? []);
+  // Integrations nobody has set up sit in their own closed list below the queue, under any filter.
+  const allRows = everyRow.filter((row) => row.group !== "setup");
+  const setupRows = everyRow.filter((row) => row.group === "setup");
   const matchingRows = allRows
     .filter((row) => row.source === "workspace" ? !triage.mineOnly
       : triage.owner === "mine" ? row.owner === triage.inbox?.actorId : triage.owner !== "unassigned" || !row.owner)
@@ -147,7 +154,6 @@ function DailyControlTowerQueue({
     ? todayQueueRowKey("workspace", selection.id)
     : selection?.source === "inbox" && triage.selectedId ? todayQueueRowKey("inbox", triage.selectedId) : null;
   const selectedRow = queueRows.find((row) => row.key === selectedKey || (selection?.source === "workspace" && row.workspaceSignalId === selection.id))
-    ?? queueRows.find((row) => row.focus && row.focus === model.leadingRow)
     ?? queueRows[0]
     ?? null;
   const selectedInboxItem = selectedRow?.source === "inbox" ? selectedRow.item : null;
@@ -208,6 +214,7 @@ function DailyControlTowerQueue({
           </span>
           <span className="min-w-0">
             <span className="block truncate font-medium text-foreground" title={`${row.label}. ${row.detail}`}>{row.label}</span>
+            <TodayBreakFacts row={row} />
             {row.focus?.item.reconciliationBreak ? <span className="block text-xs text-muted-foreground">{row.sourceLabel}</span> : null}
           </span>
           {(() => { const mark = classifySinceLastVisit(todayRowVisitTimes(row), visitBaseline); return mark ? <SinceLastVisitBadge mark={mark} /> : null; })()}
@@ -256,6 +263,22 @@ function DailyControlTowerQueue({
       id: "action",
       label: "Next action",
       render: (row) => <QueueRowAction row={row} />
+    },
+    { id: "group", label: "Group", hideable: true, defaultHidden: true, exportValue: (row) => ATTENTION_GROUP_LABELS[row.group], render: (row) => ATTENTION_GROUP_LABELS[row.group] },
+    {
+      id: "amount",
+      label: "Amount",
+      hideable: true,
+      defaultHidden: true,
+      hideWhenEmpty: (row) => !row.breakFacts && row.paymentAmount === undefined,
+      emptyNote: "Amount: no item carries one",
+      exportValue: (row) => {
+        if (!row.breakFacts && row.paymentAmount === undefined) return null;
+        const amount = row.breakFacts ? row.breakFacts.amount : row.paymentAmount;
+        return amount ? `${amount.value} ${amount.currency}` : AMOUNT_NOT_KNOWN;
+      },
+      render: (row) => row.breakFacts ? <TodayBreakFacts row={row} />
+        : row.paymentAmount === undefined ? null : <TodayPaymentAmount amount={row.paymentAmount} />
     },
     {
       id: "output",
@@ -382,6 +405,7 @@ function DailyControlTowerQueue({
             ]} />
         </div>
         {sinceLastVisitLine ? <p className="text-xs text-muted-foreground" data-testid="today-since-last-visit">{sinceLastVisitLine}</p> : null}
+        {sinceLastVisit.status === "ready" && visitBaseline ? <TodayBooksBrief key={visitBaseline} since={visitBaseline} fundAccountId={fundAccountId} /> : null}
         {/* Command outcome and unconfirmed-command recovery stay visible under every Source filter. */}
         <OperatorTriageNotices triage={triage} showPersistence={false} />
 
@@ -413,6 +437,9 @@ function DailyControlTowerQueue({
             columns={queueColumns}
             rows={queueRows}
             getRowId={(row) => row.key}
+            getRowGroup={(row) => ({ id: row.group, label: <TodayGroupHeading group={row.group}
+              count={queueRows.filter((candidate) => candidate.group === row.group).length}
+              hasAmounts={queueRows.some((candidate) => candidate.breakFacts?.amount)} /> })}
             getRowAriaLabel={(row) => `${row.label}. ${row.sourceLabel}. ${row.source === "workspace" ? row.focus.statusLabel : row.item.tone}. ${row.detail}`}
             getRowSelectAriaLabel={(row) => row.label}
             getRowAriaControls={(row) => row.source === "workspace" ? EVIDENCE_PANEL_ID : TRIAGE_PANEL_ID}
@@ -440,6 +467,7 @@ function DailyControlTowerQueue({
             </div>
           ) : null}
         </div>
+        <TodaySetupList items={setupRows} />
         <OperatorTriageActionDialog triage={triage} />
       </section>
     </div>

@@ -160,6 +160,11 @@ export interface AlmAlternativeCurrency {
   effects: Array<{ measure: AlmAlternativeMeasure; direction: AlmEffectDirection; change: BondDecimal | null }>;
 }
 export interface AlmAlternativeResult {
+  fundingStressComparisons?: Array<{
+    methodologyVersion: string; definition: AlmFundingStress; currency: string; isComplete: boolean;
+    baseClosing: BondDecimal | null; alternativeClosing: BondDecimal | null;
+    baseFirstShortfall: string | null; alternativeFirstShortfall: string | null; issues: string[];
+  }> | null;
   definition: AlmPortfolioAlternative; status: "Evaluated" | "Unavailable"; isComplete: boolean;
   trades: Array<{ securityId: string; currency: string; faceBefore: BondDecimal; faceAfter: BondDecimal; accruedInterest: BondDecimal; dirtyConsideration: BondDecimal; transactionCost: BondDecimal; cashChange: BondDecimal }>;
   exercises: Array<{ securityId: string; kind: AlmExerciseKind; exerciseDate: string; redemptionPrice: BondDecimal; redemptionCash: BondDecimal; interestForgone: BondDecimal; latestNoticeDate: string | null }>;

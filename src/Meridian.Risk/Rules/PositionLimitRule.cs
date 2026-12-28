@@ -104,6 +104,7 @@ public sealed class PositionLimitRule : IRiskRule
                 ObservedValue = Interop.RiskInterop.ProjectPosition(context),
                 LimitValue = maxPositionSize.Value,
                 RequiresApproval = escalated,
+                Measure = "projected position, units",
             });
         }
 

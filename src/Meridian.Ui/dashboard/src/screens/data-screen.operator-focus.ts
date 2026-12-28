@@ -1,6 +1,6 @@
 import { buildOperatorFocusCandidate, type OperatorFocusCandidate } from "@/app-shell.operator-focus";
 import { providerHistoryHref } from "@/lib/provider-history-link";
-import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
+import { settingsProviderConnectionRoute, WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import type { DataBackfillRecord, DataProviderRecord, DataWorkspaceResponse } from "@/types";
 
 export function buildDataOperatorFocusItems(data: DataWorkspaceResponse | null): OperatorFocusCandidate[] {
@@ -38,10 +38,25 @@ function buildOperatorFocusCandidateFromProvider(
   if (provider.status === "Healthy") {
     return null;
   }
+  const name = provider.displayName ?? provider.provider;
+  if (provider.setupNotStarted) {
+    return buildOperatorFocusCandidate({
+      id: `provider:${provider.provider}`,
+      setupNotStarted: true,
+      label: `${name} not set up`,
+      detail: provider.recommendedAction ?? "Set it up only if you want to use it.",
+      route: settingsProviderConnectionRoute(provider.providerId ?? provider.provider),
+      workspaceLabel: "Settings",
+      actionLabel: "Set up",
+      tone: "pending",
+      sourcePriority: 90,
+      sourceIndex: index
+    });
+  }
 
   return buildOperatorFocusCandidate({
     id: `provider:${provider.provider}`,
-    label: `${provider.provider} provider ${provider.status.toLowerCase()}`,
+    label: `${name} provider ${provider.status.toLowerCase()}`,
     detail: provider.recommendedAction ?? provider.note,
     // With a provider id the item opens that provider's retained verification history (failed and
     // passed probes over time); without one it falls back to the provider trust list.

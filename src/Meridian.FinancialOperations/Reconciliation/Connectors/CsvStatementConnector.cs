@@ -249,7 +249,7 @@ public sealed class CsvStatementConnector(
                     }
                 }
 
-                var record = mappingSession.Map(mappedValues, rowNumber);
+                var record = mappingSession.Map(mappedValues, rowNumber, retainedReplay: document.RetainedReplay);
                 if (record is not null)
                     record = WithReceiptMetadata(record, detectedColumns, values, rowNumber, issues);
                 if (record is not null)

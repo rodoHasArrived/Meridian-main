@@ -106,6 +106,15 @@ public static class SecurityAssetTermsFieldEditValidator
             return false;
         }
 
+        // A coupon type and the terms it needs change together or not at all.
+        if (string.Equals(key, SecurityCouponStructureEdit.Key, StringComparison.OrdinalIgnoreCase)
+            && nestedPath.Length == 0
+            && SecurityCouponStructureEdit.AppliesTo(assetClass))
+        {
+            canonicalFieldPath = SecurityCouponStructureEdit.FieldPath;
+            return string.IsNullOrWhiteSpace(newValue) || SecurityCouponStructureEdit.TryValidate(assetClass, newValue, out error);
+        }
+
         // Profile-backed classes carry dynamic, profile-governed fields beneath profileFields;
         // their inner shape is owned by the approved profile version, not this schema. A whole-root
         // replacement still has to be a JSON object, including for profile-backed asset classes

@@ -43,6 +43,9 @@ public abstract class ReconciliationBreakQueueStoreContractTests
         retained.Should().NotBeNull("break ids are case-insensitive and survive a new host");
         retained!.BreakId.Should().Be(item.BreakId);
         retained.Variance.Should().Be(item.Variance);
+        retained.RecordedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5), "the queue states when it stored the case");
+        await reopened.SaveAsync(retained with { RecordedAt = DateTimeOffset.UnixEpoch });
+        (await OpenRepository().GetByIdAsync(Scope, item.BreakId))!.RecordedAt.Should().Be(retained.RecordedAt, "a caller cannot change it");
         (await reopened.GetByIdAsync(OtherScope, item.BreakId)).Should().BeNull();
         (await reopened.GetAllAsync(OtherScope)).Should().BeEmpty();
         (await reopened.GetAllAsync(Scope)).Select(static entry => entry.BreakId).Should().Equal(item.BreakId);

@@ -82,6 +82,25 @@ describe("Pricing source observations and selection preview", () => {
     expect(dirty).toHaveBeenLastCalledWith(false);
   });
 
+  it("records the stated quote currency and shows it, and sends none when it is left empty", async () => {
+    api.latest.mockResolvedValue([{ ...latest[0], quoteCurrency: "GBX" }]);
+    render(<PricingSelectionWorkbench {...props} />);
+    const submit = screen.getByRole("button", { name: "Retain source observation" });
+    change("Observation source ID", "dealer"); change("Observed price", "250"); change("Observed at (UTC)", "2026-11-30T00:00:00");
+    change("Quote currency (optional)", "p");
+    expect(submit).toBeDisabled();
+    change("Quote currency (optional)", "GBX");
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.record).toHaveBeenCalledOnce());
+    expect(api.record.mock.calls[0][0]).toMatchObject({ price: "250", quoteCurrency: "GBX" });
+    expect(within(await screen.findByRole("table", { name: "Latest source observations" })).getByText(/Currency per unit · GBX/)).toBeInTheDocument();
+
+    change("Observation source ID", "dealer"); change("Observed price", "251"); change("Observed at (UTC)", "2026-11-30T00:01:00");
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.record).toHaveBeenCalledTimes(2));
+    expect(api.record.mock.calls[1][0]).not.toHaveProperty("quoteCurrency");
+  });
+
   it("explains a refused replacement and locks an uncertain write to an unchanged retry", async () => {
     api.record.mockRejectedValueOnce(new ApiError({ path: "/raw-price", status: 409, detail: "replace" }));
     render(<PricingSelectionWorkbench {...props} />);

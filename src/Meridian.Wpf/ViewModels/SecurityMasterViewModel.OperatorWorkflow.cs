@@ -220,6 +220,8 @@ public sealed partial class SecurityMasterViewModel
             WorkflowStatusText = $"Last ingest completed {FormatHelpers.FormatDisplayTimestamp(status.LastCompleted.CompletedAtUtc)}.";
             ImportSessionSummary =
                 $"Last ingest: {status.LastCompleted.Imported} imported • {status.LastCompleted.Skipped} skipped • {status.LastCompleted.Failed} failed."
+                + (status.LastCompleted.DraftsStaged > 0 ? $" {status.LastCompleted.DraftsStaged} creation drafts staged for approval." : "")
+                + (status.LastCompleted.CreationsRefused > 0 ? $" {status.LastCompleted.CreationsRefused} new securities need independent approval." : "")
                 + $" Conflicts attributed to import: {status.LastCompleted.ConflictsDetected?.ToString() ?? "unknown"}."
                 + (status.LastCompleted.ConflictComparisonAvailable switch
                 {

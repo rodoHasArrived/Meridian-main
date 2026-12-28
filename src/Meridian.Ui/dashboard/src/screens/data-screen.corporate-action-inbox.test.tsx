@@ -339,6 +339,22 @@ describe("CorporateActionInboxRegion", () => {
     });
   });
 
+  it("asks for the pending proposal's impact, and a failed preview leaves acceptance available", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    const acceptProposal = vi.fn().mockResolvedValue(acceptResult());
+    render(<Harness acceptProposal={acceptProposal} />);
+    await screen.findAllByText("case-aapl-dividend");
+    await user.click(screen.getByRole("button", { name: "Accept canonical fact" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Accept Dividend as a canonical fact?" });
+    expect(await within(dialog).findByText("Affected lots and journals are unknown")).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith("/source-proposals/proposal-aapl-dividend-v3/impact"))).toBe(true);
+    await user.click(within(dialog).getByRole("button", { name: /Accept Dividend for AAPL/ }));
+    expect(acceptProposal).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
+  });
+
   it("re-reads the queue on a header refresh but never under an open acceptance confirmation", async () => {
     const user = userEvent.setup();
     const fetchInbox = vi.fn(defaultFetchInbox);

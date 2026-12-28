@@ -23,6 +23,19 @@ public class ConfigValidatorTests
         result.IsValid.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(12, true)]
+    [InlineData(-2, false)]
+    public void Validate_StreamingReconnectLimit_AcceptsMinusOneAndUp(int? limit, bool valid)
+    {
+        var config = new AppConfig(DataSources: new DataSourcesConfig { MaxReconnectAttempts = limit });
+
+        _validator.Validate(config).IsValid.Should().Be(valid);
+    }
+
     [Fact]
     public void Validate_EmptyDataRoot_IsInvalid()
     {

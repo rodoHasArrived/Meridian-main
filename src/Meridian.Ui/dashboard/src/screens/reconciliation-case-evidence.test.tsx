@@ -60,6 +60,13 @@ describe("retained reconciliation case evidence", () => {
     expect(records.getByText("Rate source").nextElementSibling).toHaveTextContent("Not available");
   });
 
+  it("shows the identifier the statement stated and the label it was compared under", () => {
+    const [source] = retainedMatch.match.sourceAllocations;
+    const statementEvidence = { ...retainedMatch, match: { ...retainedMatch.match, sourceAllocations: [{ ...source, instrument: "037833100", comparedAs: "AAPL" }] } };
+    render(<MemoryRouter><ReconciliationCaseEvidence item={{ ...item, statementEvidence }} /></MemoryRouter>);
+    expect(screen.getByText(/037833100 \(compared as AAPL\)/)).toBeInTheDocument();
+  });
+
   it("keeps the signed bank difference separate from the journal residual and exposes line and receipt IDs", async () => {
     const bankActivity = {
       rule: "bank-transaction-id-v1", status: "AmountConflict", candidateCount: 1, accountId: "operating",

@@ -162,6 +162,7 @@ describe("workspace nav view model", () => {
       "/accounting/reconciliation",
       "/accounting/reconciliation/external-gl",
       "/accounting/reconciliation/trial-balance-file",
+      "/accounting/margin-control",
       "/accounting/exceptions",
       "/accounting/price-changes",
       "/accounting/approvals",
@@ -172,23 +173,23 @@ describe("workspace nav view model", () => {
       group.label,
       group.items.map((item) => item.label)
     ])).toEqual([
-      ["Close", ["Close cockpit", "Close", "Close calendar"]],
+      ["Close", ["Accounting today", "Period close", "Close calendar"]],
       ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Fund fees", "Fixed assets", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
-      ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file"]],
+      ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file", "Margin control"]],
       ["Review", ["Exceptions", "Price changes", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);
     expect(accounting?.subItems[0]).toMatchObject({
-      label: "Close cockpit",
+      label: "Accounting today",
       active: false,
       ariaCurrent: undefined,
-      ariaLabel: "Open Close cockpit"
+      ariaLabel: "Open Accounting today"
     });
     expect(accounting?.subItems[1]).toMatchObject({
-      label: "Close",
+      label: "Period close",
       active: false,
       ariaCurrent: undefined,
-      ariaLabel: "Open Close"
+      ariaLabel: "Open Period close"
     });
     expect(accounting?.subItems[3]).toMatchObject({
       label: "Ledger explorer",
@@ -400,11 +401,11 @@ describe("workspace nav view model", () => {
     const data = model.items.find((item) => item.key === "data");
 
     expect(data?.subItems[2]).toMatchObject({
-      label: "Providers",
+      label: "Provider health",
       route: "/data/providers",
       active: true,
       ariaCurrent: "page",
-      ariaLabel: "Providers, current page"
+      ariaLabel: "Provider health, current page"
     });
   });
 

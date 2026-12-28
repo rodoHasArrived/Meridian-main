@@ -12,6 +12,7 @@ import {
   saveStrategyBuilderDefinition,
   validateStrategyBuilderDefinition
 } from "@/lib/api";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { isAbortError, isApiError } from "@/lib/api-errors";
 import { isHostUnreachable } from "@/lib/host-reachability";
 import { utcToday } from "@/lib/local-date";
@@ -24,7 +25,7 @@ import type {
   StrategyBuilderValidation,
   StrategyDefinition
 } from "@/types";
-import { DISCARD_CHANGES_PROMPT, NO_EXPRESSION_FOCUS_HINT } from "@/screens/strategy-builder-screen.copy";
+import { DISCARD_CHANGES_CONFIRMATION, NO_EXPRESSION_FOCUS_HINT } from "@/screens/strategy-builder-screen.copy";
 import {
   buildBacktestRequest,
   buildInstrumentCards,
@@ -43,6 +44,7 @@ import {
   normalizeDefinition,
   sameDefinition,
   setDefinitionValue,
+  studyBacktestForm,
   summarizeValidation,
   vocabularyInsertText,
   type BacktestForm,
@@ -270,7 +272,7 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
 
   // --- Replacing the whole definition ---
 
-  const confirmDiscard = useCallback(() => !dirty || window.confirm(DISCARD_CHANGES_PROMPT), [dirty]);
+  const confirmDiscard = useCallback(async () => !dirty || requestConfirmation(DISCARD_CHANGES_CONFIRMATION), [dirty]);
 
   const replaceDefinition = useCallback((
     next: StrategyDefinition,
@@ -288,17 +290,17 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
     setConflict(null);
   }, []);
 
-  const newBlank = useCallback(() => {
-    if (!confirmDiscard()) return;
+  const newBlank = useCallback(async () => {
+    if (dirty && !await confirmDiscard()) return;
     replaceDefinition(createBlankDefinition(), { origin: "New blank definition", identity: null, stored: true });
     setNotice(null);
-  }, [confirmDiscard, replaceDefinition]);
+  }, [confirmDiscard, dirty, replaceDefinition]);
 
-  const loadExample = useCallback((example: StrategyBuilderExample) => {
-    if (!confirmDiscard()) return;
+  const loadExample = useCallback(async (example: StrategyBuilderExample) => {
+    if (dirty && !await confirmDiscard()) return;
     replaceDefinition(fromServer(example.definition), { origin: `Example: ${example.title}`, identity: null, stored: true });
     setNotice({ tone: "info", text: `Loaded the example "${example.title}". Save it to keep your own copy.` });
-  }, [confirmDiscard, replaceDefinition]);
+  }, [confirmDiscard, dirty, replaceDefinition]);
 
   /** Applies JSON edited in place: still the same definition, so it keeps its saved identity. */
   const applyDefinition = useCallback((next: StrategyDefinition, label: string) => {
@@ -342,8 +344,8 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
     }
   }, []);
 
-  const openSaved = useCallback((definitionId: string, options: { skipConfirm?: boolean } = {}) => {
-    if (!options.skipConfirm && !confirmDiscard()) return;
+  const openSaved = useCallback(async (definitionId: string, options: { skipConfirm?: boolean } = {}) => {
+    if (!options.skipConfirm && dirty && !await confirmDiscard()) return;
     const document = documentId.current;
     const content = latestFingerprint.current;
     void command("opening", async () => {
@@ -361,7 +363,7 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
       });
       setNotice({ tone: "success", text: `Opened "${item.definition.name || item.definitionId}".` });
     }, "The saved definition could not be opened.");
-  }, [command, confirmDiscard, replaceDefinition]);
+  }, [command, confirmDiscard, dirty, replaceDefinition]);
 
   const save = useCallback((newId?: string) => {
     const request = buildSaveRequest(definition, newId ? { newId } : { identity });
@@ -429,13 +431,17 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
   }, [command, definition, fingerprint, identity, refreshSaved]);
 
   const reloadLatest = useCallback(() => {
-    if (conflict?.definitionId) openSaved(conflict.definitionId, { skipConfirm: true });
+    if (conflict?.definitionId) void openSaved(conflict.definitionId, { skipConfirm: true });
   }, [conflict, openSaved]);
 
   const dismissConflict = useCallback(() => setConflict(null), []);
 
-  const removeSaved = useCallback((item: StrategyBuilderDefinitionSummary) => {
-    if (!window.confirm(`Delete the saved definition "${item.name || item.definitionId}"? This cannot be undone.`)) return;
+  const removeSaved = useCallback(async (item: StrategyBuilderDefinitionSummary) => {
+    if (!await requestConfirmation({
+      title: `Delete the saved definition "${item.name || item.definitionId}"?`,
+      consequence: "If it is open in the editor, its content stays there unsaved. This cannot be undone.",
+      confirmLabel: "Delete definition", destructive: true
+    })) return;
     void command("deleting", async () => {
       try {
         await deleteStrategyBuilderDefinition(item.definitionId, item.revision);
@@ -491,16 +497,23 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
 
   // --- Research studies (state lives in `useStrategyBuilderStudies`) ---
 
-  /** The request the backtest settings describe, or null after marking what is wrong with them. */
+  // Keyed on its text, so an edit to the benchmark alone keeps the same settings for the studies.
+  const studyFormKey = JSON.stringify(studyBacktestForm(backtestForm));
+  const studyForm = useMemo(() => JSON.parse(studyFormKey) as BacktestForm, [studyFormKey]);
+
+  /**
+   * The request the backtest settings describe for a study, or null after marking what is wrong
+   * with them. It names no benchmark: only the single backtest reports one.
+   */
   const checkedBacktestRequest = useCallback((): StrategyBuilderBacktestRequest | null => {
-    const built = buildBacktestRequest(definition, backtestForm);
+    const built = buildBacktestRequest(definition, studyForm);
     if (built.ok === false) {
       setBacktestFormErrors(built.errors);
       return null;
     }
     setBacktestFormErrors({});
     return built.request;
-  }, [backtestForm, definition]);
+  }, [studyForm, definition]);
 
   /** Runs a study as the one request in flight, so it and the other commands wait for each other. */
   const runStudy = useCallback(

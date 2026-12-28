@@ -248,7 +248,12 @@ public sealed partial class FinnhubCorporateActionProvider : ICorporateActionPro
         CorporateActionCommand command;
         if (family == Family.Dividend)
         {
-            var currency = NormalizeCurrency(record.Currency);
+            if (!ProviderCurrencyCodes.TryNormalize(record.Currency, out var currency, out _))
+            {
+                reason = "currency-unsupported";
+                return null;
+            }
+
             if (terms.OriginalAmount is not > 0m || terms.AdjustedAmount is < 0m
                 || currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper)))
                 return null;
@@ -339,8 +344,6 @@ public sealed partial class FinnhubCorporateActionProvider : ICorporateActionPro
                 out date);
     }
 
-    private static string? NormalizeCurrency(string? currency)
-        => string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
 
     private static string? FirstNonEmpty(params string?[] values)
     {

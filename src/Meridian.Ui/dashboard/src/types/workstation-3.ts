@@ -1116,10 +1116,24 @@ export interface OrderResult {
   requiresApproval?: boolean;
   escalationId?: string | null;
   riskWarnings?: string[] | null;
+  /** The pre-trade verdict on this submission, rule by rule, when the risk checks produced one. */
+  riskDecision?: OrderRiskDecision | null;
   intentId?: string;
   intentStatus?: "Retained" | "Conflict" | "ReconciliationRequired" | "Blocked";
   /** Set when order authority refused the order, and when a typed submission was admitted. */
   authorityDecision?: AuthorityDecisionSummary | null;
+}
+
+/** Mirrors `RiskDecisionSummary`: what each pre-trade rule raised, and what each measured. */
+export interface OrderRiskDecision {
+  decision: string;
+  violations: Array<{
+    ruleName: string; severity: string; code: string; message: string;
+    observedValue?: number | null; limitValue?: number | null;
+  }>;
+  evaluations?: Array<{
+    ruleName: string; outcome: string; observedValue?: number | null; limitValue?: number | null; measure?: string | null;
+  }> | null;
 }
 
 /** Who or what originated an order (OMS `OrderCommandOrigin`, serialized by name). */
@@ -1284,6 +1298,8 @@ export interface StrategyPlotToolPayload {
 }
 
 export interface DataProviderRecord {
+  /** Nobody has set this provider up: no credentials, no attempt, no routing. Not a failure. */
+  setupNotStarted?: boolean;
   providerId?: string;
   displayName?: string;
   provider: string;

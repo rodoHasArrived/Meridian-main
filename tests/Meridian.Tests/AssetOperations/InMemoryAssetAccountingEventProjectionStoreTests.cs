@@ -43,6 +43,24 @@ public sealed partial class InMemoryAssetAccountingEventProjectionStoreTests
     }
 
     [Fact]
+    public async Task ListBySecurityVersionAsync_ReturnsTheLatestLifecycleOfTheExactVersionInTheGivenBooks()
+    {
+        var store = await SeedStoreAsync();
+        var (expected, projected) = BuildSpineVersions();
+        await store.AppendAsync(expected, 0, 4);
+        await store.AppendAsync(projected, 1, 4);
+        var securityId = InstrumentPositionProjectionFixture.SecurityId;
+        var bookId = InstrumentPositionProjectionFixture.LedgerBookId;
+
+        (await store.ListBooksUsingSecurityVersionAsync(securityId, 2)).Should().Equal(bookId);
+        (await store.ListBySecurityVersionAsync(securityId, 2, [bookId], 10)).Should().ContainSingle()
+            .Which.Should().Be(new AssetAccountingEventRevisionUse(EventId, 1, 2, "Valuation", bookId, EffectiveDate, null, "Projected"));
+        (await store.ListBooksUsingSecurityVersionAsync(securityId, 3)).Should().BeEmpty();
+        (await store.ListBySecurityVersionAsync(securityId, 2, [Guid.NewGuid()], 10)).Should().BeEmpty();
+        (await store.ListBySecurityVersionAsync(securityId, 2, [], 10)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task AppendAsync_IdenticalProjectedPayload_ReturnsRetainedRecordAsReplay()
     {
         var store = await SeedStoreAsync();

@@ -1,3 +1,4 @@
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 
@@ -169,7 +170,7 @@ public sealed class BrokerageSyncActualCashActivitySource : ICoveredSecurityActu
                     payDate,
                     classification,
                     EvidenceLink: projection.RawSnapshotPath)
-                { Currency = cash.Currency?.Trim().ToUpperInvariant() ?? string.Empty });
+                { Currency = ProviderCurrencyCodes.Canonicalize(cash.Currency) ?? string.Empty });
             }
         }
 

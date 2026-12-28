@@ -51,6 +51,25 @@ public sealed class StrategyDesignerWorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task DesignerReplay_UsesOnlyTheResearchTemplateAndReturnsAnObservationTrace()
+    {
+        await using var app = await CreateAppAsync(currentUserPermissions: UserPermission.ViewStrategies);
+        var client = app.GetTestClient();
+        var templates = await client.GetFromJsonAsync<StrategyDesignTemplate[]>(UiApiRoutes.WorkstationStrategyDesignerTemplates);
+        templates.Should().NotContain(t => t.TemplateId == "staged-rotation");
+        const string route = UiApiRoutes.WorkstationStrategyDesignerReplay;
+        var document = await client.GetFromJsonAsync<StrategyDesignDocument>(route);
+        var request = new DesignerReplayRequest(document!, 10000,
+            [new(new(2026, 1, 5), new Dictionary<string, decimal> { ["AAA"] = 100, ["BBB"] = 50 })]);
+        var response = await client.PostAsJsonAsync(route, request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var replay = await response.Content.ReadFromJsonAsync<DesignerReplayResult>();
+        replay!.Rows.Single().Decisions.Should().Contain(d => d.CellId == "enter" && d.Outcome.Contains("HIGH_5D"));
+        var invalid = await client.PostAsJsonAsync(route, request with { Sessions = [] });
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_StrategyDesignerCatalog_ShouldExposeTemplatesAndDisabledAmxFields()
     {
         await using var app = await CreateAppAsync();

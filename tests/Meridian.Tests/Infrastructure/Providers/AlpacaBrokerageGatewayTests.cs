@@ -1564,6 +1564,8 @@ public sealed partial class AlpacaBrokerageGatewayTests
     [InlineData(null, null, "")]
     [InlineData("", null, "")]
     [InlineData("EUR", null, "")]
+    [InlineData("USd", null, "")]
+    [InlineData("USD", "GBp", "GBp")]
     public async Task GetActivitySnapshotAsync_RichFillsUseOnlyVerifiedTradingAccountCurrency(
         string? accountCurrency, string? sourceCurrency, string expectedCurrency)
     {

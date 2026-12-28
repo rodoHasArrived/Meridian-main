@@ -1618,6 +1618,7 @@ function PlotToolDistributionChart({ bars }: { bars: number[] }) {
             showMean={false}
             valueFmt={() => ""}
             ariaLabel="PlotTool distribution"
+            accessibleData={{ columns: ["Bucket", "Reported value"], rows: bars.map((value, index) => [index + 1, value]) }}
             inspection={inspection}
           />
         </div>

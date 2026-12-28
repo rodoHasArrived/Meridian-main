@@ -224,10 +224,38 @@ public sealed class SecurityMasterQueryServiceEquityTermsTests
     }
 
     [Fact]
+    public async Task CompleteClaims_EmptyOrReusedWindowsDoNotSelectAnUndatedHistoricalOwner()
+    {
+        var at = DateTimeOffset.UtcNow;
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.HasCompleteIdentityClaims.Returns(true);
+        store.FindIdentityClaimWindowsAsync(SecurityIdentifierKind.Ticker, "MISS", null, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<SecurityIdentityClaimWindow>());
+        store.FindIdentityClaimWindowsAsync(SecurityIdentifierKind.Ticker, "REUSED", null, Arg.Any<CancellationToken>())
+            .Returns(new SecurityIdentityClaimWindow[]
+            {
+                new(Guid.NewGuid(), false, at.AddYears(-1), at.AddMonths(-1)),
+                new(Guid.NewGuid(), true, at.AddMonths(1), null)
+            });
+        var service = CreateQueryService(store);
+        foreach (var value in new[] { "MISS", "REUSED" })
+        {
+            (await service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, value, null, asOfUtc: at)).Should().BeNull();
+            await store.Received(1).FindIdentityClaimWindowsAsync(SecurityIdentifierKind.Ticker, value, null, Arg.Any<CancellationToken>());
+            await store.DidNotReceive().FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, value, null, at, true, Arg.Any<CancellationToken>());
+        }
+        await store.DidNotReceive().GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task CompleteClaims_MissingAndAmbiguousTickersNeverFallBackToAnArbitraryRowOrAFullLoad()
     {
         var store = Substitute.For<ISecurityMasterStore>();
         store.HasCompleteIdentityClaims.Returns(true);
+        // Exercise a claims index without the optional historical assignment-window reader.
+        store.FindIdentityClaimWindowsAsync(SecurityIdentifierKind.Ticker, "MISS", null, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<SecurityIdentityClaimWindow>?)null);
         store.FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, "DUP", null, Arg.Any<DateTimeOffset>(),
             false, Arg.Any<CancellationToken>()).Returns([new(Guid.NewGuid(), true), new(Guid.NewGuid(), true)]);
         var service = CreateQueryService(store);

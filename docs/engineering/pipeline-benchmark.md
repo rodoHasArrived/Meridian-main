@@ -25,6 +25,8 @@ Timeouts terminate the benchmark process group and are reported as
 `Benchmark build timed out after 600 s (profile limit buildTimeoutSeconds)`;
 `Benchmark build failed` means that the compiler or MSBuild returned an error.
 There is no parameter matrix or user-supplied benchmark filter.
+The lane runs with Server GC (`DOTNET_gcServer=1`), as the host does. A contract test compares the
+setting with `src/Meridian/runtimeconfig.template.json`.
 The harness starts BenchmarkDotNet in the benchmark project directory, whose
 small solution file bounds project discovery and keeps it out of the dashboard's
 `node_modules` tree.
@@ -67,6 +69,7 @@ comparable. Never edit a retained evidence packet to match.
 | --- | --- |
 | `prd112-linux-x64-net10-v1` | Built the complete benchmark project. |
 | `prd112-linux-x64-net10-v2` | Builds only the pipeline budget graph. Measurement settings, limits and budgets are unchanged from v1. |
+| `prd112-linux-x64-net10-v3` | Runs with Server GC, as the host does; v1 and v2 used workstation GC. What is built, limits and budgets are unchanged from v2. |
 
 ## Measurement boundary
 

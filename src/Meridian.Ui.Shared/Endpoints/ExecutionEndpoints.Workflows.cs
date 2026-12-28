@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrity;
 using Meridian.Execution;
 using Meridian.Execution.OrderManagement;
@@ -22,22 +23,9 @@ public static partial class ExecutionEndpoints
     {
         app.MapPost("/api/execution/orders/preview", async (JsonElement ticket, HttpContext context) =>
         {
-            if (!HasExecutionTradingPermission(context, UserPermission.ManageOrders))
-                return EndpointHelpers.Forbidden();
-            if (!TryReadTicket(ticket, out var request))
-                return InvalidTicketBinding(jsonOptions);
-            if (!string.IsNullOrWhiteSpace(context.Request.Query["paperSessionId"]))
-                return Results.BadRequest("Ticket previews apply only to the account default paper session.");
-            if (request.FundAccountId is not { } account || account == Guid.Empty)
-                return Results.BadRequest("Select an execution account before previewing.");
-            if (await RequireExecutionFundAccountAccessAsync(account, UserPermission.ManageOrders, context, jsonOptions).ConfigureAwait(false) is { } failure)
-                return failure;
-            if (TryRejectClientControlledExecutionMetadata(request, jsonOptions) is { } metadataFailure)
-                return metadataFailure;
-            if (RejectInvalidTicket(request, context, jsonOptions) is { } invalid)
-                return invalid;
-            if (!await CanReadPreviewBookAsync(context, request.FundAccountId).ConfigureAwait(false))
-                return ExecutionFundAccountForbidden(jsonOptions);
+            var (request, failure) = await AuthorizeTicketPreviewAsync(ticket, context, jsonOptions).ConfigureAwait(false);
+            if (request is null)
+                return failure!;
             var preview = context.RequestServices.GetService<IOrderPreviewService>();
             if (preview is null)
                 return Results.StatusCode(503);
@@ -45,6 +33,24 @@ public static partial class ExecutionEndpoints
             return Results.Json(result, ExecutionWorkflowJsonContext.Default.OrderPreviewResult);
         }).Accepts<OrderRequest>("application/json").RequirePermission(UserPermission.ManageOrders)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        // Looks for a smaller size that passes. Bounded, observation-only previews under the same checks as
+        // the preview above. The answer carries no preview revision, so it cannot stand in for a review.
+        app.MapPost(UiApiRoutes.ExecutionOrderPreviewSize, async (JsonElement ticket, HttpContext context) =>
+        {
+            var (request, failure) = await AuthorizeTicketPreviewAsync(ticket, context, jsonOptions).ConfigureAwait(false);
+            if (request is null)
+                return failure!;
+            var preview = context.RequestServices.GetService<IOrderPreviewService>();
+            if (preview is null)
+                return Results.StatusCode(503);
+            // Anything not known to be the local simulator is treated as having a broker account behind it.
+            var simulated = context.RequestServices.GetService<IExecutionGateway>() is PaperTradingGateway;
+            var suggestion = await OrderSizeSearch.FindAsync(preview, PreviewTerms(request), simulated, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(suggestion, ExecutionWorkflowJsonContext.Default.OrderSizeSuggestion);
+        }).WithName("FindPassingOrderSize").Accepts<OrderRequest>("application/json").RequirePermission(UserPermission.ManageOrders)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<OrderSizeSuggestion>(200).Produces(400).Produces(403).Produces(429).Produces(503);
 
         var group = app.MapGroup("/api/execution/journal");
         app.MapGet("/api/execution/strategy-parity", async (Guid accountId, string runId, HttpContext context) =>
@@ -93,9 +99,11 @@ public static partial class ExecutionEndpoints
                 ? TradingOperatorReadinessService.DescribeOrdersAwaitingBrokerEvidence(oms.GetOrdersAwaitingBrokerEvidence(accountId))
                     .FirstOrDefault(entry => entry.OrderId == orderId)
                 : null;
+            // The booking stage reads the ledger only for a caller who may; the rest of the timeline does not depend on it.
+            var booking = order.FilledQuantity > 0m ? await LedgerEndpoints.ReadOrderBookingAsync(context, order).ConfigureAwait(false) : null;
             var time = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
             var timeline = OrderTimelineProjection.Project(order,
-                awaiting is null ? null : (awaiting.Uncertainty, awaiting.Detail), time.GetUtcNow());
+                awaiting is null ? null : (awaiting.Uncertainty, awaiting.Detail), time.GetUtcNow(), booking);
             return Results.Json(timeline, ExecutionWorkflowJsonContext.Default.OrderTimelineDto);
         }).RequirePermission(UserPermission.ViewTrades);
         group.MapGet("/summary", async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) =>
@@ -219,6 +227,29 @@ public static partial class ExecutionEndpoints
             return Results.StatusCode(503);
         context.Items[WorkflowScopeKey] = scope;
         return null;
+    }
+
+    /// <summary>Every check a ticket preview makes before it reads the account's book. A null request carries its refusal.</summary>
+    private static async Task<(OrderRequest? Request, IResult? Failure)> AuthorizeTicketPreviewAsync(
+        JsonElement ticket, HttpContext context, JsonSerializerOptions jsonOptions)
+    {
+        if (!HasExecutionTradingPermission(context, UserPermission.ManageOrders))
+            return (null, EndpointHelpers.Forbidden());
+        if (!TryReadTicket(ticket, out var request))
+            return (null, InvalidTicketBinding(jsonOptions));
+        if (!string.IsNullOrWhiteSpace(context.Request.Query["paperSessionId"]))
+            return (null, Results.BadRequest("Ticket previews apply only to the account default paper session."));
+        if (request.FundAccountId is not { } account || account == Guid.Empty)
+            return (null, Results.BadRequest("Select an execution account before previewing."));
+        if (await RequireExecutionFundAccountAccessAsync(account, UserPermission.ManageOrders, context, jsonOptions).ConfigureAwait(false) is { } failure)
+            return (null, failure);
+        if (TryRejectClientControlledExecutionMetadata(request, jsonOptions) is { } metadataFailure)
+            return (null, metadataFailure);
+        if (RejectInvalidTicket(request, context, jsonOptions) is { } invalid)
+            return (null, invalid);
+        if (!await CanReadPreviewBookAsync(context, request.FundAccountId).ConfigureAwait(false))
+            return (null, ExecutionFundAccountForbidden(jsonOptions));
+        return (request, null);
     }
 
     private const string PreviewRevisionHeader = "X-Meridian-Preview-Revision";

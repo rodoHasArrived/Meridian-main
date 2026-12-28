@@ -7,7 +7,12 @@
 export const RESEARCH_BACKTEST_NOTICE =
   "This is a research backtest. It replays stored daily bars through the definition, records no run, and grants no authority to trade, paper trade, or promote the strategy.";
 
-export const DISCARD_CHANGES_PROMPT = "Discard the unsaved changes to this definition?";
+export const DISCARD_CHANGES_CONFIRMATION = {
+  title: "Discard the unsaved changes to this definition?",
+  consequence: "The editor will show the other definition. Changes you have not saved will be lost.",
+  confirmLabel: "Discard changes",
+  destructive: true
+} as const;
 
 export const CONFLICT_TITLE = "This definition changed elsewhere";
 
@@ -38,6 +43,15 @@ export const RESEARCH_STUDIES_NOTICE =
 export const STUDY_RUNNING_BLOCKER = "Wait for the study to finish. Studies run many backtests and can take a while.";
 
 export const STUDY_RUNNING_STATUS = "The study is running. It reruns the backtest many times, so it can take a while; the page can be left open.";
+
+export const BACKGROUND_START_HINT =
+  "Run in background: you can leave this page. The study keeps running while the host is running, and reads the stored bars from when it starts. Bars replaced while it runs can affect it unless you use a sealed working set.";
+
+export const BACKGROUND_RESULT_NOTICE =
+  "Kept here for reference. It is not recorded evidence and gives no authority to trade. Recording evidence runs the study again.";
+
+export const BACKGROUND_NOT_ACCEPTING =
+  "This host is not running background studies right now, so none can be started or cancelled here.";
 
 export const STUDY_SETTINGS_INVALID = "Fix the backtest settings above first: the study reuses them.";
 
@@ -94,3 +108,12 @@ export const SAVED_SCAN_FIRST_RUN =
 
 export const OFFLINE_DRAFTS_NOTICE =
   "Changes are kept on this browser as you make them; edits to the JSON text are kept once you apply them. Checking, saving and backtesting need the host. When it returns your drafts sync, but none is saved over a definition until you choose Save.";
+
+export const EXPRESSION_SEMANTICS_LEGACY_DETAIL =
+  "Arithmetic is in double precision, any non-zero number counts as true, and a known answer on either side of && or || decides it. Saved research on this definition was computed under these rules.";
+
+export const EXPRESSION_SEMANTICS_ALIGNED_DETAIL =
+  "Arithmetic is decimal, a number is not a condition, and && and || read left to right, so a missing left side makes the result missing. Exponent literals, true/false and function calls are builder-only and are flagged as not portable.";
+
+export const EXPRESSION_SEMANTICS_UPGRADE_HINT =
+  "Saving after an upgrade creates a new revision. Earlier results stay with the original revision. Validate each rule after upgrading. Replace numeric conditions with comparisons such as X.traded == 1. If a is missing, a || b will defer a halt or exit even when b is true. The journal records Gate unavailable. Use coalesce(a, false) || b to keep the original behavior.";

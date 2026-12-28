@@ -786,6 +786,14 @@ internal static partial class SecurityMasterWorkstationEndpoints
                 jsonOptions,
                 statusCode: StatusCodes.Status409Conflict);
         }
+        catch (SecurityCreationRefusedException ex)
+        {
+            // Same envelope as any other refusal, plus each reason with the field it concerns.
+            return Results.Json(
+                new { error = "unprocessable", message = ex.Message, issues = ex.Issues },
+                jsonOptions,
+                statusCode: StatusCodes.Status422UnprocessableEntity);
+        }
         catch (ArgumentException ex)
         {
             // A rejected governed invariant: missing justification, unacknowledged policy deviation, or a

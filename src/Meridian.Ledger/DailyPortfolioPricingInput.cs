@@ -1,3 +1,5 @@
+using Meridian.Contracts.Workstation;
+
 namespace Meridian.Ledger;
 
 /// <summary>
@@ -41,4 +43,7 @@ public sealed record DailyPortfolioPricingInput
     public IReadOnlyList<DailyPortfolioPriceMark> Marks { get; }
 
     public string? EntityId { get; }
+
+    /// <summary>Held positions valued by another method. Every draft of the batch names them, so it never reads as full coverage.</summary>
+    public IReadOnlyList<DailyValuationExcludedHoldingDto> ExcludedHoldings { get; init; } = [];
 }

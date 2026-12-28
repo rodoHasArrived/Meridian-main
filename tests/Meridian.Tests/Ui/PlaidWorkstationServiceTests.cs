@@ -89,6 +89,8 @@ public sealed partial class PlaidWorkstationServiceTests
     [InlineData("depository", null, null, "10", "MissingOrUnsupportedCurrency", null)]
     [InlineData("depository", null, "BTC", "10", "MissingOrUnsupportedCurrency", null)]
     [InlineData("depository", "USD", "BTC", "10", "MissingOrUnsupportedCurrency", null)]
+    [InlineData("depository", "USd", null, "250", "MissingOrUnsupportedCurrency", null)]
+    [InlineData("depository", "GBp", null, "250", "MissingOrUnsupportedCurrency", null)]
     [InlineData("depository", "EUR", null, "10", "CurrencyMismatch", null)]
     [InlineData("credit", "USD", null, "10", "UnsupportedAccountType", null)]
     [InlineData("investment", "USD", null, "10", "UnsupportedAccountType", null)]
@@ -903,6 +905,25 @@ public sealed partial class PlaidWorkstationServiceTests
         fixture.Client.LastAuthorizationContext!.LegalName.Should().Be("Meridian Ops");
         fixture.Client.LastAuthorizationContext.IdempotencyKey.Should().Be(PlaidWorkstationService.BuildTransferIdempotencyKey(paymentId));
         fixture.Client.LastAuthorizationContext.IdempotencyKey.Length.Should().BeLessThanOrEqualTo(PlaidHttpClient.MaxIdempotencyKeyLength);
+    }
+
+    [Theory]
+    [InlineData(PlaidItemStatusDto.PendingMapping)]
+    [InlineData(PlaidItemStatusDto.ExchangeIncomplete)]
+    public async Task CreateTransfer_PendingItemBlocksEvenAnApprovedPayment(PlaidItemStatusDto status)
+    {
+        var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
+        await LinkAccountAsync(fixture);
+        await SyncIdentityAsync(fixture);
+        var item = await fixture.Repository.GetItemAsync("item-1");
+        await fixture.Repository.UpsertItemAsync(item! with { Status = status, PendingExternalAccountId = "institution" }, []);
+        var paymentId = await ApprovedPaymentAsync(fixture);
+
+        var result = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        result.Message.Should().Contain(status.ToString());
+        fixture.Client.AuthorizeCalls.Should().Be(0);
     }
 
     [Fact]

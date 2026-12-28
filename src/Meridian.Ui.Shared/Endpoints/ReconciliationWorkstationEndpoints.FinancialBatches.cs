@@ -178,6 +178,10 @@ internal static partial class ReconciliationWorkstationEndpoints
         {
             return Results.BadRequest(e.Message);
         }
+        catch (StatementSecurityMasterUnavailableException e)
+        {
+            return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
         catch (InvalidOperationException)
         {
             return Results.Conflict("Refresh the account history. Verify the current batch version, source mapping and unresolved findings before retrying.");

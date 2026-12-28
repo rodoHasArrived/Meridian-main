@@ -74,7 +74,7 @@ public static partial class WorkstationEndpoints
         }
 
         var providers = await BuildDataProviderRecordsAsync(context, configStore).ConfigureAwait(false);
-        var (healthy, total) = CrossScreenCountDefinitions.CountProviderHealth(providers.Select(static provider => provider.Status));
+        var (healthy, total) = CrossScreenCountDefinitions.CountProviderHealth(providers);
         return new WorkstationProviderHealthCount(healthy, total, CrossScreenCountDefinitions.ProvidersDefinition);
     }
 

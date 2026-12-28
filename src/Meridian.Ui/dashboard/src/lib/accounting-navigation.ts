@@ -39,14 +39,14 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
     items: [
       {
         id: "today",
-        // Not "Today": that name belongs to the global front door (the Daily Control Tower).
-        label: "Close cockpit",
+        // Matches the page's own title. Plain "Today" belongs to the Daily Control Tower.
+        label: "Accounting today",
         route: WORKSTATION_ROUTE_CATALOG.accounting,
         match: "exact"
       },
       {
         id: "operations-continuity",
-        label: "Close",
+        label: "Period close",
         route: WORKSTATION_ROUTE_CATALOG.accountingClose,
         activeRoutes: [{ route: WORKSTATION_ROUTE_CATALOG.accountingOperationsContinuity }]
       },
@@ -140,6 +140,11 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
         id: "trial-balance-file",
         label: "Trial balance file",
         route: WORKSTATION_ROUTE_CATALOG.accountingTrialBalanceFile
+      },
+      {
+        id: "margin-control",
+        label: "Margin control",
+        route: WORKSTATION_ROUTE_CATALOG.accountingMarginControl
       }
     ]
   },

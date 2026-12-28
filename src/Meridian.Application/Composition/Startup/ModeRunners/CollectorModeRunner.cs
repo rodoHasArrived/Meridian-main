@@ -139,8 +139,6 @@ public sealed class CollectorModeRunner
                     {
                         var client = await providerRegistry.CreateStreamingClientAsync(providerKind, ct).ConfigureAwait(false);
                         providerMap[providerId] = client;
-                        if (client is IReconnectionGapSource clientGapSource)
-                            gapSources.Add(clientGapSource);
                         failoverService.RegisterProvider(providerId);
                         if (source is { Enabled: false })
                         {
@@ -240,8 +238,8 @@ public sealed class CollectorModeRunner
         // it stops (and unsubscribes) before the client is disposed.
         using var singleProviderHealth = new SingleProviderHealthLease();
 
-        // The failover wrapper is not itself a gap source; its inner clients were captured
-        // above. In single-provider (or failover-fallback) mode the client is captured here.
+        // The failover wrapper reports the gaps of the feed as a whole: those of whichever provider
+        // was active. Without failover this is the single client.
         if (dataClient is IReconnectionGapSource dataClientGapSource)
             gapSources.Add(dataClientGapSource);
 

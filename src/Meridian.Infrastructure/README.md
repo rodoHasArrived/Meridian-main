@@ -166,6 +166,14 @@ Pinned and composite routes retain the original observation when an adapter tran
 typed failure. Composite routing also records the next provider as a distinct rotation. A host's
 data root retains daily throttle and rotation totals across restarts. Vendor body-level quota
 denials have no HTTP 429 status. This evidence is synthetic-verified and live-untested.
+Corporate-action adapters read a currency through `ProviderCurrencyCodes`, which looks at the case
+before folding it: `GBp` is pence and becomes `GBX`. A minor unit without an accepted code (`ZAr`,
+`ILA`) withholds the record with `currency-unsupported`. No adapter converts an amount.
+Brokerage adapters label the account, position or activity the same way and keep an unaccepted minor
+unit as stated, so later checks refuse it. Plaid treats a minor unit as an unsupported currency.
+A declarative connector's `semantics.currency` follows the same rule: `GBp` declares `GBX`, and a
+definition that declares `ZAc` or `ILA` is refused with `unsupported-minor-unit`.
+
 Twelve Data history, symbol search and corporate actions share the `api-requests` budget
 for the same API credential; different credentials and vendor quota groups retain separate budgets.
 Provider disposal does not discard a shared budget. Credential values are hashed in registry keys.
@@ -456,7 +464,9 @@ before confirming replay or live subscription changes; rejected or timed-out cha
 readiness. Transient provider control errors remain retryable instead of becoming credential failures.
 Acknowledgments allow Alpaca's automatic correction and cancel/error channels only for requested
 trade symbols. Invalid syntax, symbol-limit, and unsupported-channel errors remain non-retryable
-configuration failures, so reconnect attempts cannot exhaust their budgets on a permanent request.
+configuration failures, so a permanent rejection stops the reconnect. Other failures are retried at the
+capped delay until the feed is back; see
+[Streaming Lifecycle Diagnostics](../../docs/architecture/provider-management.md#streaming-lifecycle-diagnostics).
 Alpaca reconciles subscriptions against the current transport,
 sends explicit unsubscribe frames after the last local reference is removed, and replays only
 remaining subscriptions. WebSocket application messages, heartbeats, and close frames share a

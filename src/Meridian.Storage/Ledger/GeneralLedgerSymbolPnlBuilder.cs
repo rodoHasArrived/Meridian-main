@@ -111,6 +111,7 @@ public static class GeneralLedgerSymbolPnlBuilder
                 || descriptor is not { SupportsEquityClassification: true } || security.Currency != book.BaseCurrency
                 || acquisition.AcquisitionCurrency != book.BaseCurrency || acquisition.FunctionalCurrency != book.BaseCurrency
                 || price is not { Unit: SecurityPriceUnit.CurrencyPerUnit, ClosePrice: > 0m }
+                || SecurityPriceCurrency.Differs(price.Selection?.QuoteCurrency, security.Currency)
                 || security.EffectiveFrom > prices.EvaluatedAsOf || security.EffectiveTo <= prices.EvaluatedAsOf)
                 return (null, "Supported v1 unrealized P&L requires long unit common equity, dated instrument identity, same-currency basis and an approved per-unit close mark; no multiplier or FX is inferred.");
             var canonical = lot.ToOpenLot();

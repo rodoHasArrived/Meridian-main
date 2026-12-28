@@ -61,12 +61,13 @@ export function setupProvider(request: import("@/types").ProviderSetupRequest) {
   return postJson<import("@/types").ProviderSetupResult>(PROVIDER_API_ENDPOINTS.configure, request);
 }
 
-export function searchPlaidInstitutions(query: string, options: ApiRequestOptions = {}) {
+export function searchPlaidInstitutions(query: string, { connectionId, ...options }: ApiRequestOptions & { connectionId?: string } = {}) {
   const params = new URLSearchParams({
     query,
     products: "transactions,auth,identity,investments",
     countryCodes: "US"
   });
+  if (connectionId) params.set("connectionId", connectionId);
   return getJson<PlaidInstitutionSearchResult>(`${PLAID_API_ENDPOINTS.institutionSearch}?${params.toString()}`, options);
 }
 

@@ -15,7 +15,12 @@ public sealed class BondScreeningService(IBondReferenceService reference, IBondM
     public const int MaximumSourcePages = 16;
     public const int SourcePageSize = 100;
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
-    private const string ReferenceLimitation = "Reference terms are read through the economic-as-of projection. That source does not verify a recorded-information cutoff; retained ratings use the explicit knowledge cutoff.";
+    private const string RatingKnowledge = "They do not verify a recorded-information cutoff; retained ratings use the explicit knowledge cutoff.";
+
+    /// <summary>Says which terms were read, because only a page that names a past date read them by date.</summary>
+    private static string ReferenceLimitation(BondReferencePageDto page, DateOnly asOf) => page.TermsAppliedOn is { } date
+        ? FormattableString.Invariant($"Reference terms are those that applied on {date:yyyy-MM-dd}, as known now, so later corrections are included. Candidates are found by their current maturity, so a bond that matched only under earlier terms can be missing. {RatingKnowledge}")
+        : FormattableString.Invariant($"Reference terms are the current recorded terms, not the terms that applied on {asOf:yyyy-MM-dd} if they have changed since. {RatingKnowledge}");
 
     public async Task<BondScreeningPageDto> ScreenAsync(string tenantId, BondScreeningQuery query, CancellationToken ct = default)
     {
@@ -28,6 +33,7 @@ public sealed class BondScreeningService(IBondReferenceService reference, IBondM
         ILookup<Guid?, BondMarketObservationDto>? retainedRatings = null;
         var pages = 0;
         string? next = null;
+        var limitation = string.Empty;
         for (; pages < MaximumSourcePages;)
         {
             ct.ThrowIfCancellationRequested();
@@ -39,7 +45,10 @@ public sealed class BondScreeningService(IBondReferenceService reference, IBondM
             var pageHash = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(page, BondScreeningJsonContext.Default.BondReferencePageDto));
             if (cursor.PageHash is not null && cursor.PageHash != pageHash || cursor.Offset > page.Items.Count)
                 throw new ArgumentException("Reference data changed while resuming screening; restart from the first page.", nameof(query));
+            limitation = ReferenceLimitation(page, query.AsOf);
             var index = cursor.Offset;
+            if (index == 0)
+                gaps.AddRange((page.ExcludedByDate ?? []).Where(static row => !row.HadTerms).Select(static row => new BondScreeningGap(row.SecurityId, row.Reason)));
             for (; index < page.Items.Count; index++)
             {
                 var bond = page.Items[index];
@@ -87,17 +96,17 @@ public sealed class BondScreeningService(IBondReferenceService reference, IBondM
                     next = index < page.Items.Count
                         ? WriteCursor(new(binding, cursor.SourceCursor, index, pageHash))
                         : page.NextCursor is null ? null : WriteCursor(new(binding, page.NextCursor, 0, null));
-                    return new(rows, next, gaps, pages, false, [ReferenceLimitation]);
+                    return new(rows, next, gaps, pages, false, [limitation]);
                 }
             }
             if (page.NextCursor is null)
-                return new(rows, null, gaps, pages, false, [ReferenceLimitation]);
+                return new(rows, null, gaps, pages, false, [limitation]);
             if (page.NextCursor == cursor.SourceCursor)
                 throw new InvalidDataException("The bounded reference screening cursor did not advance.");
             cursor = new(binding, page.NextCursor, 0, null);
             next = WriteCursor(cursor);
         }
-        return new(rows, next, gaps, pages, false, [ReferenceLimitation,
+        return new(rows, next, gaps, pages, false, [limitation,
             "The bounded source scan limit was reached; continue with the returned cursor to inspect remaining candidates."]);
     }
 

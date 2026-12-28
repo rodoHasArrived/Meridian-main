@@ -39,6 +39,7 @@ public static partial class SecurityMasterEndpoints
         group.AddEndpointFilter(RequireViewSecurityMasterPermission);
         MapContractualCashFlowPreview(group, jsonOptions);
         MapSecurityMasterExchangeEndpoints(group, jsonOptions);
+        MapSecurityUniverse(group, jsonOptions);
 
         /// <summary>
         /// Retrieves a security detail by its internal UUID. Returns full economic definition including terms, identifiers, and status.
@@ -1283,26 +1284,27 @@ public static partial class SecurityMasterEndpoints
             }
 
             // ?stageDrafts=true (review Priority 3) also stages a governed creation draft for every
-            // valid Create row, so the import becomes reviewable drafts instead of direct creates.
-            Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft = null;
-            if (bool.TryParse(context.Request.Query["stageDrafts"], out var stageDrafts) && stageDrafts)
+            // valid Create row, so the import becomes reviewable drafts instead of direct creates. It goes
+            // through the creation gate the import uses, which finds every draft an earlier plan left.
+            if (!bool.TryParse(context.Request.Query["stageDrafts"], out var stageDrafts) || !stageDrafts)
             {
-                if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
-                {
-                    return Results.Forbid();
-                }
-
-                var workbench = context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterWorkbenchCommandService>();
-                if (workbench is null)
-                {
-                    return Results.Problem("Staging creation drafts needs the Security Master workbench.", statusCode: StatusCodes.Status501NotImplemented);
-                }
-
-                stageDraft = AppSecurityMaster.SecurityMasterWorkbenchCommandService.CreateDraftStager(
-                    workbench, $"Import of {request.FileExtension} file", actor);
+                return Results.Json(
+                    await planner.PlanAsync(request.FileContent, request.FileExtension, actor, ct).ConfigureAwait(false), jsonOptions);
             }
 
-            var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, stageDraft, ct).ConfigureAwait(false);
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return Results.Forbid();
+            }
+
+            if (context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterCreationGate>() is not { } gate
+                || context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterWorkbenchCommandService>() is null)
+            {
+                return Results.Problem("Staging creation drafts needs the Security Master workbench.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, gate.BeginRun(),
+                new AppSecurityMaster.SecurityMasterCreationProposal(actor, $"Import of {request.FileExtension} file"), ct).ConfigureAwait(false);
             return Results.Json(plan, jsonOptions);
         })
         .WithName("PlanSecurityMasterImport").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
@@ -1598,6 +1600,9 @@ public static partial class SecurityMasterEndpoints
             is not (null or AppSecurityMaster.NullSecurityMasterDataQualityService))
             MapQualityReportEndpoints(group, jsonOptions);
 
+        if (app.Services.GetService<ISecurityContractNoticeService>() is not null)
+            MapContractNoticeEndpoints(group, jsonOptions);
+
         if (app.Services.GetService<ISecurityMasterStructuredCreditReclassificationService>()
             is not (null or AppSecurityMaster.NullSecurityMasterStructuredCreditReclassificationService))
             MapStructuredCreditReclassificationEndpoints(group, jsonOptions);
@@ -1790,13 +1795,16 @@ public static partial class SecurityMasterEndpoints
     private static IResult? RequireGovernedCreationRoute(HttpContext context)
         => context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterGovernanceRequirements>()?.Current.Profile
             == AppSecurityMaster.SecurityMasterGovernanceProfile.Institutional
-            ? Results.Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: "GovernedCreationRequired",
-                detail: "The Institutional governance profile requires independent approval of new securities. "
-                    + $"Stage the security with POST {UiApiRoutes.SecurityMasterWorkbenchCreate}, or plan the import with "
-                    + $"POST {UiApiRoutes.SecurityMasterImportPlan}?stageDrafts=true, then submit, approve and publish the drafts.")
+            ? GovernedCreationRequired()
             : null;
+
+    private static IResult GovernedCreationRequired()
+        => Results.Problem(
+            statusCode: StatusCodes.Status403Forbidden,
+            title: AppSecurityMaster.GovernedCreationRequiredException.Title,
+            detail: "The Institutional governance profile requires independent approval of new securities. "
+                + $"Stage the security with POST {UiApiRoutes.SecurityMasterWorkbenchCreate}, or plan the import with "
+                + $"POST {UiApiRoutes.SecurityMasterImportPlan}?stageDrafts=true, then submit, approve and publish the drafts.");
 
     private static SecurityMasterIngestStatusResponse ToIngestStatusResponse(
         AppSecurityMaster.SecurityMasterIngestStatusSnapshot snapshot,
@@ -1833,6 +1841,8 @@ public static partial class SecurityMasterEndpoints
                     ConflictsDetected = snapshot.LastCompleted.ConflictsDetected,
                     ConflictComparisonAvailable = snapshot.LastCompleted.ConflictComparisonAvailable,
                     UnconfirmedWrites = snapshot.LastCompleted.UnconfirmedWrites,
+                    DraftsStaged = snapshot.LastCompleted.DraftsStaged,
+                    CreationsRefused = snapshot.LastCompleted.CreationsRefused,
                     ErrorCount = snapshot.LastCompleted.ErrorCount,
                     FileError = snapshot.LastCompleted.FileError,
                     StartedAtUtc = snapshot.LastCompleted.StartedAtUtc,

@@ -111,6 +111,26 @@ public sealed class SecurityFactorObservationKnownAtTests
         => service.EvaluateProjectionAsync(Bond(), Source(), StructuredCashFlowScenario.Base, new BondCalculationContext(AsOf, KnownAt: knownAt));
 
     [Fact]
+    public async Task PoolQuoteUsesTheRetainedCurrencyAndOnlyCorrectionsKnownAtTheCutoff()
+    {
+        var pool = Bond();
+        var factors = Restated();
+        Task<SecurityValuationResult> Quote(DateTimeOffset knownAt, string currency)
+            => QuotedPriceValuationModelTests.QuoteAtPar(pool, KnownNovember1, 1_000_000m, factors, knownAt, currency);
+
+        var original = await Quote(KnownNovember1, "USD");
+        var corrected = await Quote(KnownNovember5, "USD");
+        var mismatch = await Quote(KnownNovember5, "EUR");
+
+        original.MarketValue.Should().Be(874_000m);
+        corrected.ModelVersion.Should().Be("v4");
+        corrected.MarketValue.Should().Be(861_000m);
+        corrected.Inputs.Should().ContainSingle(input => input.Kind == "OpeningPrincipal");
+        mismatch.MarketValue.Should().BeNull();
+        mismatch.Blockers.Should().ContainSingle(blocker => blocker.Code == SecurityPriceCurrency.MismatchCode);
+    }
+
+    [Fact]
     public async Task RevisedPoolFactorSuppliesQuoteProjectionAndClosingDiscountedValue()
     {
         var pool = Bond();

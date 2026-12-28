@@ -37,6 +37,8 @@ import type {
   StrategyBuilderPeriodResponse,
   StrategyBuilderPlaceboRequest,
   StrategyBuilderPlaceboResponse,
+  StrategyBuilderDecisiveDaysRequest,
+  StrategyBuilderDecisiveDaysResponse,
   StrategyBuilderProviderSensitivityRequest,
   StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderPublication,
@@ -53,6 +55,8 @@ import type {
   StrategyBuilderSignalScanRequest,
   StrategyBuilderSignalScanResponse,
   StrategyBuilderSweepRequest,
+  StrategyBuilderSweepExperiment,
+  StrategyBuilderSweepExperimentList,
   StrategyBuilderSweepResponse,
   StrategyBuilderThesis,
   StrategyBuilderUniverseScanRequest,
@@ -77,6 +81,7 @@ import {
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint,
+  strategyBuilderSweepExperimentsEndpoint,
   strategyBuilderThesisEndpoint,
   strategyBuilderTrialsEndpoint
 } from "@/lib/workstation-endpoints.strategy-builder";
@@ -189,6 +194,16 @@ export function runStrategyBuilderSweep(
   return postCountedRun<StrategyBuilderSweepResponse>(STRATEGY_BUILDER_API_ENDPOINTS.sweep, "sweep", request, options);
 }
 
+/** The sweeps kept for a saved definition, newest first. Rejects with a 404 `ApiError` when the scope has neither the definition nor any sweep for it. */
+export function getStrategyBuilderSweepExperiments(definitionId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderSweepExperimentList>(strategyBuilderSweepExperimentsEndpoint(definitionId), options);
+}
+
+/** One kept sweep with every cell and its assessments, as the sweep computed them. */
+export function getStrategyBuilderSweepExperiment(definitionId: string, experimentId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderSweepExperiment>(strategyBuilderSweepExperimentsEndpoint(definitionId, experimentId), options);
+}
+
 export function runStrategyBuilderWalkForward(
   request: StrategyBuilderWalkForwardRequest,
   options: ApiRequestOptions = {}
@@ -202,6 +217,14 @@ export function runStrategyBuilderProviderSensitivity(
   options: ApiRequestOptions = {}
 ): Promise<StrategyBuilderProviderSensitivityResponse> {
   return postRun<StrategyBuilderProviderSensitivityResponse>(UI_API_ROUTES.WorkstationStrategyBuilderProviderSensitivity, request, options);
+}
+
+/** Reruns one source's backtest once per disputed day, reading that day from another source. */
+export function runStrategyBuilderDecisiveDays(
+  request: StrategyBuilderDecisiveDaysRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderDecisiveDaysResponse> {
+  return postRun<StrategyBuilderDecisiveDaysResponse>(STRATEGY_BUILDER_API_ENDPOINTS.decisiveDays, request, options);
 }
 
 export function runStrategyBuilderCostSensitivity(
