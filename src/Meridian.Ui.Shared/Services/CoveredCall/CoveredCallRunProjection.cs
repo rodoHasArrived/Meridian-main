@@ -93,7 +93,7 @@ internal static class CoveredCallRunProjection
         if (request.ExDivWindowDays < 0)
             throw new ArgumentException("ExDivWindowDays must be non-negative.", nameof(request));
 
-        return new OptionsOverwriteParams
+        var parameters = new OptionsOverwriteParams
         {
             MinStrike = request.MinStrike,
             OverwriteRatio = request.OverwriteRatio,
@@ -111,8 +111,12 @@ internal static class CoveredCallRunProjection
                 ? OverwriteScoringMode.Basic
                 : OverwriteScoringMode.Relative,
             DepthBonusWeight = request.DepthBonusWeight,
-            RiskFreeRate = request.RiskFreeRate
+            RiskFreeRate = request.RiskFreeRate,
+            DividendYield = request.DividendYield,
+            AmericanExerciseSteps = request.AmericanExerciseSteps
         };
+        parameters.ValidatePricing();
+        return parameters;
     }
 
     /// <summary>Maps the strategy's metrics record to its DTO mirror.</summary>
