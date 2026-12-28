@@ -918,6 +918,12 @@ for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for 
   forecast receipts because the exercise is not confirmed. Only funding is evaluated: economic value, surplus
   and rate exposure are unavailable. Floating, inflation-linked and mid-coupon exercises are refused, including
   a call moved off its coupon date by a business-day calendar. Version 3 reruns the same funding stresses on each changed portfolio. Compare each scenario with its stressed base by currency. Check the notes for an unaffected scenario, for example a default on a sold security. Earlier evaluations have no stress comparison. Reopen the original result for history or evaluate again for new evidence.
+- **Read the stress comparison.** Check the assumptions and currency first. The first shortfall compares
+  end-of-day reserve breaches in calendar days. Closing change subtracts the stressed base close from the
+  stressed alternative close in that currency. With receipts delayed ten days, selling 100 face at par
+  can raise cash from 460 to 560 before a payment of 500. This avoids a shortfall of 40 even though
+  forgone coupons reduce the horizon close from 1,060 to 1,050 (change -10). Identical breach dates
+  can hide different peak needs. Incomplete pairs show no derived comparison.
 - **Results.** For each currency: the largest shortfall, funding headroom (since `alm-alternatives-v2`), surplus
   including cash, net DV01 and the largest net key-rate DV01, each marked improved, unchanged, worsened or unavailable. Immunization checks that change
   status are listed. Measures are not weighted or scored, and no alternative is recommended.

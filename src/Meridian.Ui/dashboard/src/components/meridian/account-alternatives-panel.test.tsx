@@ -132,7 +132,7 @@ describe("AccountAlternativesPanel", () => {
 
 describe("Retained stress comparisons", () => {
   it("distinguishes missing stress evidence from a funded ladder", async () => {
-    const sample = { methodologyVersion: "alm-funding-stress-v1", definition: { name: "Delayed" }, currency: "USD",
+    const sample = { methodologyVersion: "alm-funding-stress-v1", definition: { name: "Delayed", assetReceiptDelayDays: 10, defaultedSecurityIds: ["bond-c", "bond-c"] }, currency: "USD",
       baseClosing: "1060", alternativeClosing: "1050", baseFirstShortfall: "2027-01-01", alternativeFirstShortfall: null, isComplete: true, issues: [] };
     const evaluate = vi.fn(async (_book: string, _account: string, request: { runId?: string }) => ({ ...evaluated, runId: request.runId!, alternatives: [{ ...evaluated.alternatives[0], fundingStressComparisons: [
       sample, { ...sample, definition: { name: "Incomplete" }, alternativeClosing: null, isComplete: false, issues: ["Missing ladder"] }
@@ -145,6 +145,33 @@ describe("Retained stress comparisons", () => {
     expect(table.getByText("Delayed").closest("tr")?.textContent).toContain("None");
     expect(table.getByText("Incomplete").closest("tr")?.textContent).toContain("Not available");
     expect(table.getByText("Missing ladder")).toBeTruthy();
+    expect(table.getByText("Shortfall avoided")).toBeTruthy();
+    expect(table.getByText(/receipts 10 days late.*1 security ID/)).toBeTruthy();
+    expect(table.getByText("bond-c")).toBeTruthy();
+    expect(table.getByText("-10")).toBeTruthy();
+  });
+
+  it("reopens the same stress by currency without evaluating or pooling the two closes", async () => {
+    const pair = { methodologyVersion: "alm-funding-stress-v1", definition: { name: "Withdrawal", projectedLiabilityAccelerationDays: 2 },
+      currency: "EUR", baseClosing: "9007199254740993.20", alternativeClosing: "9007199254740993.21",
+      baseFirstShortfall: "2028-03-01", alternativeFirstShortfall: "2028-02-28", isComplete: true, issues: [] };
+    const evaluate = vi.fn();
+    const load = vi.fn(async () => ({ request: { baseRunId: "base-1", alternatives: [] },
+      result: { ...evaluated, methodologyVersion: "alm-alternatives-v3", alternatives: [{ ...evaluated.alternatives[0],
+        fundingStressComparisons: [pair, { ...pair, currency: "USD", baseClosing: "20", alternativeClosing: "18", alternativeFirstShortfall: "2028-03-02" }]
+      }] } }));
+    render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} load={load}
+      list={async () => [{ runId: evaluated.runId, generatedAt: evaluated.generatedAt, baseRunId: "base-1", analysisStart: evaluated.analysisStart, alternatives: ["Extend"] }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained evaluations" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    const table = within(await screen.findByRole("table", { name: "Extend funding stresses" }));
+    const eur = within(table.getByText("EUR").closest("tr")!);
+    expect(eur.getByText("2 days earlier")).toBeTruthy();
+    expect(eur.getByText("0.01")).toBeTruthy();
+    const usd = within(table.getByText("USD").closest("tr")!);
+    expect(usd.getByText("1 day later")).toBeTruthy();
+    expect(usd.getByText("-2")).toBeTruthy();
+    expect(evaluate).not.toHaveBeenCalled();
   });
 
   it("rejects an unrelated evaluation on the same account and base", async () => {
