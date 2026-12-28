@@ -25,7 +25,7 @@ if (args.Contains("--loss-holdout"))
     return LossComparisonProbe.Holdout();
 
 if (args.Contains("--loss-sampling"))
-    return LossComparisonProbe.Run();
+    return LossComparisonProbe.Run(args.Contains("--json"));
 
 if (args.Contains("--workflow"))
     return await WorkflowProbe.RunAsync(args);

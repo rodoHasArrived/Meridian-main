@@ -37,6 +37,42 @@ public sealed class LossModelComparisonTests
     }
 
     [Theory]
+    [InlineData(Normal, 0, "Inconclusive")]
+    [InlineData(Normal, 1, "Discrepancy")]
+    [InlineData(Normal, 2, "WithinBounds")]
+    [InlineData(Binomial, 0, "WithinBounds")]
+    [InlineData(Binomial, 1, "WithinBounds")]
+    [InlineData(Binomial, 2, "WithinBounds")]
+    [InlineData(Compound, 0, "WithinBounds")]
+    [InlineData(Compound, 1, "WithinBounds")]
+    [InlineData(Compound, 2, "WithinBounds")]
+    public void FixedSmokeStreamsRetainTheObservedAlarmAndCalibrationLimit(int family, int size, string status)
+    {
+        var model = family switch
+        {
+            Normal => AnalyticalLossModel.Normal(5, 2),
+            Binomial => AnalyticalLossModel.Binomial(100, 0.02),
+            _ => AnalyticalLossModel.CompoundPoisson(2, [1, 3], [1, 1])
+        };
+        int seed = Stream(family, size, 900);
+        var run = Run with { RunId = $"smoke/{seed}", Seed = seed, Count = Sizes[size], Unit = model.Unit };
+        var result = LossModelComparison.Compare(model, run, Draw(family, run.Count, seed));
+        result.Status.Should().Be(status);
+        result.Observations.Should().Be(run.Count);
+        result.Checks.Should().HaveCount(4);
+        if (family == Normal && size == 1)
+        {
+            // Independent SplitMix64 and Box–Muller replay summed with Python math.fsum.
+            result.Checks[0].Observed.Should().BeApproximately(4.980609843398054, 1e-11);
+            result.Checks[0].Lower.Should().BeApproximately(4.983004030330437, 1e-11);
+            result.Checks[0].Status.Should().Be("Discrepancy");
+            result.Checks.Skip(1).Should().OnlyContain(x => x.Status == "WithinBounds");
+        }
+        else
+            result.Checks.Should().OnlyContain(x => x.Status == "WithinBounds");
+    }
+
+    [Theory]
     [InlineData(30_000, 0.02)]
     [InlineData(60_000, 0.04)]
     [InlineData(-60_000, 0.02)]
@@ -127,9 +163,6 @@ public sealed class LossModelComparisonTests
         LossModelComparison.Compare(Credit, Run, Enumerable.Repeat(1d, 10_001)).Status.Should().Be("InvalidInput");
         var tiny = Enumerable.Range(0, Run.Count).Select(i => i % 2 * double.Epsilon);
         LossModelComparison.Compare(AnalyticalLossModel.Normal(5, 2), Run, tiny).Status.Should().Be("InvalidInput");
-        var failed = LossModelComparison.Compare(AnalyticalLossModel.Normal(5, 2), Run,
-            Draw(Normal, Run.Count, Stream(Normal, 0, 900)));
-        failed.Status.Should().Be("Inconclusive");
     }
 
     [Fact]

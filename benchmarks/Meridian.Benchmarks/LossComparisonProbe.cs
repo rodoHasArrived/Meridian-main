@@ -51,47 +51,71 @@ internal static class LossComparisonProbe
         _ => throw new ArgumentOutOfRangeException(nameof(family))
     };
 
-    internal static int Run()
+    internal static int Run(bool asJson)
     {
+        List<LossComparison>? reports = asJson ? [] : null;
         for (int family = Normal; family <= Compound; family++)
             for (int size = 0; size < Sizes.Length; size++)
             {
                 var model = Model(family);
                 int n = Sizes[size], stream = Stream(family, size, 900);
                 var run = Describe(model, stream, n);
-                string id = model.Family;
                 IEnumerable<double> Generate() => Draw(family, n, stream);
                 LossComparison EndToEnd() => LossModelComparison.Compare(model, run, Generate());
-                var sample = Generate().ToArray();
-                LossComparison Compare() => LossModelComparison.Compare(model, run, sample);
-                var result = Compare();
-                if (result.Observations != n || result.Checks.Count != 4 ||
-                    !result.Checks.SequenceEqual(EndToEnd().Checks))
-                    throw new InvalidOperationException("Seeded replay mismatch.");
-                var direct = LossCalibration.TwoPass(sample);
-                double maxError = 0;
-                for (int i = 0; i < direct.Length; i++)
+                if (reports is not null)
                 {
-                    double actual = result.Checks[i].Observed ?? throw new InvalidOperationException("Observation missing.");
-                    double error = Math.Abs(actual - direct[i]);
-                    // An arithmetic cross-check only, of order N times unit roundoff for plain sums.
-                    if (!double.IsFinite(error) || error > 2e-10 + 2e-10 * Math.Abs(direct[i]))
-                        throw new InvalidOperationException("Streaming and two-pass estimates disagree.");
-                    maxError = Math.Max(maxError, error);
+                    reports.Add(EndToEnd());
+                    continue;
                 }
-                Console.WriteLine(FormattableString.Invariant($"smoke-{id},{n},{stream},{result.Status},{maxError:G4}"));
-                DistributionTiming.Measure($"generate-{id}", n, () => Generate().Sum());
-                DistributionTiming.Measure($"compare-{id}", n, Compare);
-                DistributionTiming.Measure($"stream-{id}", n, EndToEnd);
-                // Release the comparison-only input buffer before sampling process memory.
-                sample = null!;
+
+                Measure(model, run, Generate, EndToEnd);
                 GC.Collect();
                 using var probe = new ResourceProbe();
                 GC.KeepAlive(EndToEnd());
                 var peak = probe.Finish();
-                Console.WriteLine($"memory-{id},{n},{peak.PeakManagedBytes},{peak.PeakWorkingSetBytes}");
+                Console.WriteLine($"memory-{model.Family},{n},{peak.PeakManagedBytes},{peak.PeakWorkingSetBytes}");
             }
-        return 0;
+        if (reports is null)
+            return 0;
+
+        Console.WriteLine(JsonSerializer.Serialize(reports, JsonSerializerOptions.Web));
+        return reports.Any(r => r.Status == "Discrepancy") ? 1 : reports.All(r => r.Status == "WithinBounds") ? 0 : 2;
+    }
+
+    // Keep buffered checks in their own stack frame. A growing LINQ buffer can leave
+    // rented segments in the process pool even after the input is no longer reachable.
+    private static void Measure(AnalyticalLossModel model, LossSampleRun run,
+        Func<IEnumerable<double>> generate, Func<LossComparison> endToEnd)
+    {
+        int n = run.Count;
+        string id = model.Family;
+        var sample = new double[n];
+        int count = 0;
+        foreach (double value in generate())
+            sample[count++] = value;
+        if (count != n)
+            throw new InvalidOperationException("Incomplete synthetic sample.");
+
+        LossComparison Compare() => LossModelComparison.Compare(model, run, sample);
+        var result = Compare();
+        if (result.Observations != n || result.Checks.Count != 4 ||
+            !result.Checks.SequenceEqual(endToEnd().Checks))
+            throw new InvalidOperationException("Seeded replay mismatch.");
+        var direct = LossCalibration.TwoPass(sample);
+        double maxError = 0;
+        for (int i = 0; i < direct.Length; i++)
+        {
+            double actual = result.Checks[i].Observed ?? throw new InvalidOperationException("Observation missing.");
+            double error = Math.Abs(actual - direct[i]);
+            // An arithmetic cross-check only, of order N times unit roundoff for plain sums.
+            if (!double.IsFinite(error) || error > 2e-10 + 2e-10 * Math.Abs(direct[i]))
+                throw new InvalidOperationException("Streaming and two-pass estimates disagree.");
+            maxError = Math.Max(maxError, error);
+        }
+        Console.WriteLine(FormattableString.Invariant($"smoke-{id},{n},{run.Seed},{result.Status},{maxError:G4}"));
+        DistributionTiming.Measure($"generate-{id}", n, () => generate().Sum());
+        DistributionTiming.Measure($"compare-{id}", n, Compare);
+        DistributionTiming.Measure($"stream-{id}", n, endToEnd);
     }
 }
 #endif
