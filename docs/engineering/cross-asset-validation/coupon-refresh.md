@@ -1,45 +1,58 @@
 # Coupon close and Waves 1–5 refresh
 
-**Partial Level 2 evidence. Release blocked.** Initial main ecd781238d2b1fcf70e6d2157b935e560b1f0cc7. Publication base 39e1327dca1bd4ca14543db49efd0405b5e23a4a. GitHub comparison found four changed files outside the tested surface. Candidate 42c57a834ba7738224ccfa9f2c34842875e50de7 before this evidence commit.
+**Partial Level 2 evidence, December 28. Keep draft.** The input tree matches GitHub PR #4984 at 575d0ccffb7cf2bdbcfd120b489a82a2be52dc75. The base is 39e1327dca1bd4ca14543db49efd0405b5e23a4a. The implementation tree at a07da45b8b4d4babaac63c3110c465c682a16ab1 includes only whitespace formatting changes in two files after the Release measurements. Local comparison confirmed identical non-whitespace content. See [the observation manifest](coupon-observations.json) for method names, TRX digest and raw performance samples summarized by configuration.
 
-## What a reviewer can verify
+## Read and capture boundaries
 
-In Accounting → Book receipt queue, reopen a retained observation. Choose Unresolved due coupons under Receipt status. Inspect a row. The queue retains the four original amounts and shows signed expected less received and received less posted in that row's currency. A zero floor on Remaining no longer hides a signed excess in this view. Search narrows the visible rows. Existing all-status default remains for non-coupon users. The filter uses exact Coupon, due date through the observation date and ordinal obligation key within the selected run. Absent or incomplete provider coverage keeps even balanced due coupons visible. This is a queue exception filter. A reconciled row can still lack lot evidence.
+See [the operator guide](../../operators/book-receipt-queue.md). Exact book scope, a 64-hex run identifier, the retained envelope digest and the filename are verified before returning an observation. The direct file reader no longer deserializes every other observation in the book. A corrupt sibling still fails a full list. New captures extend provider coverage back to the earliest due date in the preceding observation and expose missing inclusive intervals. A gap in any required source prevents complete coverage. No legacy observation was rewritten.
 
-The selected book and run identify the read. An obligation key identifies one row in that run. A receipt can supply multiple allocations. A posted allocation and the whole journal cash amount can differ. No amount or date establishes a lot join. No new commands, persistence, provider, grant or link routes. A rejected response needs an authoritative reload. Partial content, Content-Range, fixture data, duplicate keys and missing row amounts cannot support review. Check for upstream proxies returning partial datasets. This stricter validation also affects the existing capture response. A rejected response does not establish that capture failed. Reopen the list before retrying.
+One queue obligation can have several receipts and one receipt can have several allocations. The UI separates shortfalls and excesses by currency and keeps signed posting differences distinct. A queue position and obligation alone do not establish a tax-lot assignment. The authenticated recognition service separately checks the monitoring entity, payment date, reviewed deductions, source conservation and remaining lot-share capacity. Amounts must be consistent at the original source, prior consumption and requested share. Reopening a stored receipt preserves the earlier instruction through a reversal and replacement.
 
-## Reproduction
+## Verification
 
-From the dashboard with locked dependencies installed, run
+Synthetic fixtures on Linux x86_64 with .NET 10.0.405, PostgreSQL 17.12 on isolated loopback, Node 24 and Vitest 5.1.2. Restore used cached packages. The initial full build exceeded available memory. Release compilation succeeded using single-node project builds, no shared compiler and reduced concurrency, with analyzers disabled on the memory-constrained final projects. Hosted analyzers remain authoritative. The benchmark project reported offline transitive dependency resolution warnings. No application dependency versions changed.
+
+| Executed boundary | Result |
+|---|---|
+| Core unit project | 209 passed, including two watcher tests repeated five additional times |
+| Contracts unit project | 1,138 passed |
+| Meridian.Tests Release filter below | 1,120 passed, zero skipped, including 228 BookReceipt, four BondCouponSink and 18 CrossAsset tests |
+| Dashboard source suites | 67 passed across seven files including AC-P1 |
+| Independent Python references | Seven passed, including the inventory check |
+
+The PostgreSQL tests exercised two physical lots sharing a receipt, independent consumption after a reversal, rebooking, reopen through a new store, wrong-lot rejection, negative coupon fees and rollback on journal failure. A new store is a logical restart. No machine crash was simulated. The X01 test uses a synthetic declaration and reviewed loan quantity, the preferred dimensions, borrower-side payment-in-lieu calculation and actual native cash ladder. Only the verified 100 enters cash before settlement of the 300 substitute claim. Duplicate and mismatched allocations raise blockers. No live loan administration, issuer action or booking authority was exercised.
+
+Reproduce with the repository SDK, test-only local PostgreSQL connection variables, matching Release outputs and installed locked dashboard dependencies. Use the project test runners after building.
 
 ```bash
-MERIDIAN_COUPON_BENCH=1 npx --no-install vitest run src/screens/coupon-review src/screens/income-receipt-queue-panel.test.tsx src/lib/api/income-receipt-queue.api.test.ts --silent=false --reporter=verbose
+dotnet test tests/Meridian.Core.UnitTests -c Release
+dotnet test tests/Meridian.Contracts.UnitTests -c Release
+dotnet test tests/Meridian.Tests -c Release --filter 'FullyQualifiedName~AssetLiability|FullyQualifiedName~SyntheticFinance.Treasury|FullyQualifiedName~BondWorkspaceSnapshotStore|FullyQualifiedName~BondWorkflow|FullyQualifiedName~BookReceipt|FullyQualifiedName~BondCoupon|FullyQualifiedName~BondIncome|FullyQualifiedName~CouponHistory|FullyQualifiedName~TerminalPrincipal|FullyQualifiedName~BondMonitoring|FullyQualifiedName~AccountCashForecast|FullyQualifiedName~ShortCarry|FullyQualifiedName~PreferredDividend|FullyQualifiedName~CouponRecognition|FullyQualifiedName~CouponSink|FullyQualifiedName~PaymentInLieu' --logger trx
+(cd src/Meridian.Ui/dashboard && MERIDIAN_COUPON_BENCH=1 npx --no-install vitest run --maxWorkers=2 coupon-review income-receipt-queue account-alternatives-panel account-asset-liability bond-coupon-recognition-panel)
+python3 docs/engineering/cross-asset-validation/refresh_reference.py -v
+python3 docs/engineering/cross-asset-validation/refresh_reference.py --inventory
+bash benchmarks/CrossAsset/run.sh
+bash benchmarks/CrossAsset/run-receipts.sh
 ```
 
-From this directory run
+## Measurements and limits
 
-```bash
-python3 refresh_reference.py -v
-python3 refresh_reference.py --inventory
-```
+One first invocation and 20 measured warm repetitions per configuration. Median is the mean of the middle pair and p95 is nearest rank. Setup is outside timing. These are shared-host diagnostics. Other builds ran concurrently. Do not infer production throughput or a service-level guarantee.
 
-The inventory joins by register and ID to the unchanged CSV files and coupon-requirements.json. Historical observations, tolerances and receipts stay in their source files. 245 inherited cases plus 14 new, 28 inherited workloads plus three new. No inherited pass carried forward. A9 and A10 have component evidence only. AC-P1 covers the filter only. Independent fraction checks cover X01–X06 examples, the two-scenario choice and corrections, and coupon examples. Buy two wins initially, one after exposure revision, keep under worst-case PV. No production bridge was exercised for X01–X24.
+| Workload | Median ms | p95 ms | Comparison |
+|---|---:|---:|---|
+| AC-P1, 1k / 10k | 1.61 / 10.66 | 4.93 / 13.72 | In-memory scan and sort only, exact key and first/deep slice parity |
+| AC-P2, list then select / direct | 99.36 / 36.96 | 227.05 / 76.91 | Four reopens per sample, two books and two revisions each. 100 obligations sharing 50 receipts per observation. Mean allocations 14,780,830 / 7,382,566 bytes |
+| AC-P3 | 255.69 | 633.53 | Four readers, 25 detail reads each. Of 2,100 requests including warmup, 417 cancelled and 1,683 completed. Three cancellation requests raced completion. Every returned scope and amount checked |
+| IT1 | 2,408.63 | 3,588.72 | 24,000 scenario evaluations |
+| IT2 / N / M | 32.38 / 213.86 / 113.84 | 52.39 / 222.42 / 138.34 | Synthetic competing exits and principal waterfalls |
+| IT3 / B1 | 55.21 / 15.48 | 259.26 / 23.91 | Reference and incremental enumeration agreed, including rejected count |
+| IT5, 100 rows × 8 readers | 39.31 / 31.25 | 52.35 / 77.03 | Worse p95 despite better median. Recheck under isolated load before any performance claim |
 
-## Local evidence
+The inherited harness compares the earlier snapshot listing implementation at cd95281157acd4c0156d8938a407f48f24b29b8b with the current listing. It does not measure a new optimization in this PR. AC-P2 measures the actual previous list-and-select algorithm against the new direct path. AC-P3 measures file reads and cancellation, without browser scheduling, list requests, SQL or network traffic.
 
-The scratch environment lacked a full checkout, .NET and PostgreSQL. Source was fetched through GitHub at a fixed revision. Node 24.24, locked npm dependencies offline, isolated Vitest 5.1.2 config with jsdom and repository setup. Actual panel, table, API client and HTTP transport. Mocked fetch, ledger API, generic table transport, route constants and unavailable fixture dependencies. Temporary shims are excluded from the PR. Four new API cases failed against the old client. After the fix 12 API, 15 panel, four coupon and one performance test passed. Seven Python reference tests passed. Strict isolated TypeScript compilation covered the new helper and its tests. No application-wide build or server verification.
+## Outstanding review
 
-AC-P1 synthetic in-memory filter and sort, half due exceptions and half balanced, same due date, descending keys, Linux x86_64 Xeon Platinum 8370C. One first invocation per size in one worker then 20 warm runs. Arithmetic mean of middle pair and nearest-rank p95. Full ordered keys and first and last slices of 25 and 100 checked outside timing. No baseline equivalent for the new filter.
+Inventory output preserves the unchanged historical 245 cases and 28 workloads plus 14 Batch A cases and three workloads. A matching test name demonstrates only the named boundary. No full X01–X24 signoff. Keep remaining unlinked cases and workloads open. In particular, the retained queue still lacks a durable authorized position-to-lot and reviewed bank allocation bridge, a gross/net basis field, purchased-accrued decomposition, and full end-to-end grant revocation and export tests. Do not infer lot ownership from coincident amounts or dates. IT4 invalidation, full workload coverage, desktop verification and independent human review remain open.
 
-| Inputs | Outputs | First ms | Median ms | p95 ms | Worker process high-water KiB |
-|---:|---:|---:|---:|---:|---:|
-| 1,000 | 500 | 23.97 | 6.01 | 20.58 | 69,340 |
-| 10,000 | 5,000 | 28.40 | 28.09 | 35.20 | 72,796 |
-
-No independent cold process, rendering, database, service paging, allocations, GC, payload, concurrency or throughput signoff. First invocation includes warmup effects. No speedup claim.
-
-## Outstanding gates
-
-- Accounting and bank evidence owners must supply retained lot, historical grant, interval, policy, reviewed allocation, reversal and gross/net basis evidence. No lot-level totals, coverage interval reconstruction or closed-lot proof. Verify server access, cursors, exports, cancellation, restart and zero writes with real stores.
-- Apply the existing E–T handoff register in README.md. Run production X01 first and all remaining cross-asset, correction and failure paths. Reference arithmetic cannot certify a production result.
-- Run pinned SDK builds, xUnit/FluentAssertions, PostgreSQL, desktop, full dashboard and repository validation including generated artifacts and hooks. Measure AC-P1 end to end, AC-P2, AC-P3 and inherited workloads. Independent defect and human review outstanding. Keep draft.
+Separate AI review identified the timer registration race, missing date and currency validation, authority scope checks and invalid monitoring evidence. The implementation addresses these with regression tests. The reviewer also examined direct lookup ownership and hash validation. This review conveys no human approval.

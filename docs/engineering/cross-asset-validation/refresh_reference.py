@@ -1,4 +1,4 @@
-"""Independent synthetic arithmetic and refresh inventory. No system-under-test results."""
+"""Independent arithmetic and scoped, versioned test and benchmark evidence."""
 import csv
 import json
 from fractions import Fraction as F
@@ -10,14 +10,24 @@ ROOT = Path(__file__).resolve().parent
 
 def inventory():
     additions = json.loads((ROOT / "coupon-requirements.json").read_text(encoding="utf8"))
+    observations = json.loads((ROOT / "coupon-observations.json").read_text(encoding="utf8"))
+    measured = {"IT1", "IT2", "IT3", "IT5", "N", "M", "B1 · Full search"}
+
+    def boundary(register, key):
+        if register == "workloads":
+            return "partial benchmark" if key in measured or key.startswith("AC-P") else "not run"
+        if key in observations["passedMethods"]:
+            return "partial .NET boundary"
+        return "partial UI only" if key == "A9" else "not run"
+
     for name in ("cases", "workloads"):
         with (ROOT / (name + ".csv")).open(encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.DictReader(stream))
         for row in rows:
-            yield (name, row["id"], row["status"], row.get("candidate"), "not run")
+            yield (name, row["id"], row["status"], row.get("candidate"), boundary(name, row["id"]))
         for key, _, _ in additions:
             if (name == "workloads") == key.startswith("AC-"):
-                state = "partial UI only" if key in {"A9", "A10", "AC-P1"} else "not run"
+                state = boundary(name, key)
                 yield (name, key, None, None, state)
 
 
