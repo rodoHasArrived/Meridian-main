@@ -16,6 +16,8 @@ A *financial arrangement* here is a structured economic description. It is not a
 not a Security Master record, not a loan, and never a source of trading, settlement, cash or posting
 authority.
 
+For a borrower with a dated operating forecast, the [debt service example](../examples/debt-service/README.md) derives an explicit fixed-rate repayment schedule, tests downside cash and compares equal principal.
+
 ## Concepts
 
 | Concept | Representation |

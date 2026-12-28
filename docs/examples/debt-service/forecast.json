@@ -1,0 +1,17 @@
+{
+  "profile": "fixed-30-360-v1",
+  "name": "Synthetic solar project",
+  "forecastSource": "Illustrative operating case, revision 1",
+  "currency": "USD",
+  "startDate": "2026-01-01",
+  "maturityDate": "2028-01-01",
+  "paymentMonths": 12,
+  "principal": 100000,
+  "annualRatePercent": 6,
+  "feePerPayment": 100,
+  "targetCoverage": 1.25,
+  "forecast": [
+    { "paymentDate": "2027-01-01", "available": 32625, "downsideAvailable": 30000 },
+    { "paymentDate": "2028-01-01", "available": 106125, "downsideAvailable": 84899 }
+  ]
+}
