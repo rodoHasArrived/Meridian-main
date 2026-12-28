@@ -24,6 +24,7 @@ classDiagram
         +bool HasLocalConfig
         +bool HasRefreshToken
         +DateTimeOffset? LastConnectedAtUtc
+        +string? LedgerPartitionId
         +IReadOnlyList~string~ MissingFields
         +string ProviderId
         +string StatusDetail
@@ -71,11 +72,21 @@ classDiagram
         +string FundProfileId
         +DateTimeOffset ImportedAtUtc
         +string ImportId
+        +AccountingSystemJournalCoverageDto? JournalCoverage
         +int JournalEntryCount
         +Guid? LedgerBookId
         +DateOnly PeriodEnd
         +DateOnly PeriodStart
-        +string ProviderDisplayName
+    }
+    class Meridian_Contracts_AccountingSystem_AccountingSystemJournalCoverageDto["AccountingSystemJournalCoverageDto"] {
+        +string Currency
+        +DateOnly End
+        +int JournalCount
+        +int LineCount
+        +string Source
+        +DateOnly Start
+        +decimal TotalCredits
+        +decimal TotalDebits
     }
     class Meridian_Contracts_AccountingSystem_AccountingSystemJournalEntryDto["AccountingSystemJournalEntryDto"] {
         +DateOnly AccountingDate
@@ -486,6 +497,7 @@ classDiagram
     Meridian_Contracts_AccountingSystem_AccountingSystemImportDetailDto --> Meridian_Contracts_AccountingSystem_AccountingSystemJournalEntryDto
     Meridian_Contracts_AccountingSystem_AccountingSystemImportDetailDto --> Meridian_Contracts_AccountingSystem_AccountingSystemTrialBalanceLineDto
     Meridian_Contracts_AccountingSystem_AccountingSystemImportSummaryDto --> Meridian_Contracts_AccountingSystem_AccountingSystemImportStateDto
+    Meridian_Contracts_AccountingSystem_AccountingSystemImportSummaryDto --> Meridian_Contracts_AccountingSystem_AccountingSystemJournalCoverageDto
     Meridian_Contracts_AccountingSystem_AccountingSystemImportSummaryDto --> Meridian_Contracts_AccountingSystem_AccountingSystemTrialBalanceBasisDto
     Meridian_Contracts_AccountingSystem_AccountingSystemJournalEntryDto --> Meridian_Contracts_AccountingSystem_AccountingSystemJournalLineDto
     Meridian_Contracts_AccountingSystem_AccountingSystemProviderDto --> Meridian_Contracts_AccountingSystem_AccountingSystemConnectionMetadataDto

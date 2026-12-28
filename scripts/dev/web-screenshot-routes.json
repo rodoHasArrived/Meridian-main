@@ -694,7 +694,16 @@
       "waitForTexts": [
         "Organization code",
         "Fund code",
+        "Account type"
+      ],
+      "waitForAbsentTexts": [
         "Requested by"
+      ],
+      "waitForSelectors": [
+        "input[aria-label=\"Fund name\"]:required:invalid",
+        "input[aria-label=\"Registration number\"]:placeholder-shown",
+        "input[aria-label=\"Owner percent\"]:placeholder-shown",
+        "select[aria-label=\"Account type\"]:required:invalid"
       ]
     },
     {

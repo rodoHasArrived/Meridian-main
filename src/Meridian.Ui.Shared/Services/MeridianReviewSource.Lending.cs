@@ -27,6 +27,10 @@ public sealed partial class MeridianReviewSource
         var transactions = (await service.GetCashTransactionsAsync(loanId, ct).ConfigureAwait(false))
             .Where(x => x.RecordedAt <= cutoff && x.EffectiveDate <= date && x.SettlementDate <= date)
             .Distinct().OrderBy(x => x.CashTransactionId).ToArray();
+        // IsVoided is current state, with no as-known void timestamp. Never infer historical
+        // cash from that flag. The independently rebuilt principal remains available.
+        var ambiguousCash = transactions.Any(x => x.IsVoided);
+        transactions = transactions.Where(x => !x.IsVoided).ToArray();
         var ids = transactions.Select(x => x.CashTransactionId).ToHashSet();
         var allocations = (await service.GetPaymentAllocationsAsync(loanId, ct).ConfigureAwait(false))
             .Where(x => x.CreatedAt <= cutoff && ids.Contains(x.CashTransactionId))
@@ -43,7 +47,9 @@ public sealed partial class MeridianReviewSource
         report.Add("Unapplied cash", balances.UnappliedCash, source: id);
         foreach (var cash in transactions.Where(x => !x.IsVoided && x.TransactionType == "MixedPayment"))
             report.Add("Servicer payment", cash.Amount, source: cash.CashTransactionId.ToString("D"));
-        var collateral = state.Servicing.Collateral ?? [];
+        if (ambiguousCash)
+            report.State("Payment history", "Void timing unavailable", id);
+        var collateral = (state.Servicing.Collateral ?? []).Where(x => x.AppraisalDate <= date).ToArray();
         var evidence = JsonSerializer.SerializeToElement(new
         {
             loanId,
@@ -62,6 +68,7 @@ public sealed partial class MeridianReviewSource
             .Concat(allocations.Select(x => x.CreatedAt)).Max();
         return new(id, history.Length, known, evidence, report, facts =>
         {
+            Require(!ambiguousCash && state.Servicing.Collateral?.Count == 1);
             var loan = facts.Deserialize<Mortgage>(Json)!;
             var property = collateral.Single();
             Require(property.CollateralType == CollateralType.RealEstate && property.Currency == terms.BaseCurrency &&

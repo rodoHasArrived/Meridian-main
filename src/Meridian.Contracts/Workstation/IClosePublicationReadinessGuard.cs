@@ -18,8 +18,8 @@ public interface IClosePublicationReadinessGuard
 }
 
 /// <summary>
-/// Re-read only financial contributors while the caller holds the reconciliation freeze.
-/// Implementations must not re-enter the workflow or acquire another close lease.
+/// Re-read financial contributors and the shared book's membership and workflow snapshots
+/// under the reconciliation freeze. Never invoke a workflow mutation or acquire another close lease.
 /// </summary>
 public interface IFinancialCloseEvidenceVerifier
 {

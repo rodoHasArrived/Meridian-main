@@ -1162,6 +1162,26 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             postingLines,
             BuildManualJournalEntryMetadata(draft, postingCommand, evidenceLinks, recordedAtUtc, securityLineage));
 
+        // A governed rebook contains two independently balanced activities. Preserve the reviewed
+        // inverse/replacement roles on the posted line IDs so cash-flow replay can distinguish them.
+        if (draft.Rebook is { } rebook && rebook.OriginalJournalEntryId != Guid.Empty &&
+            rebook.OriginalJournalEntryId == draft.RebookedFromJournalEntryId &&
+            rebook.OriginalJournalEntryId != entry.JournalEntryId && rebook.RebookJournalEntryId == entry.JournalEntryId &&
+            draft.ReversalOfJournalEntryId is null &&
+            postingLines.Any(l => LedgerCashAccounts.IsCash(l.Account)))
+        {
+            var roles = draft.Lines.ToDictionary(
+                line => CreateDeterministicGuid("manual-je-line", draft.JournalEntryId.ToString("D"), line.LineId, line.Side.ToString()),
+                line => line.LineId.StartsWith(RebookInverseLinePrefix, StringComparison.Ordinal) ? "Inverse" : "Replacement");
+            var activities = postingLines.GroupBy(l => roles[l.EntryId]).ToArray();
+            // Do not imply a cash treatment for a compound activity that itself needs attribution.
+            if (activities.Length == 2 && activities.All(group =>
+                !group.Any(l => LedgerCashAccounts.IsCash(l.Account)) ||
+                !group.Any(l => !LedgerCashAccounts.IsCash(l.Account) && l.Debit > 0m) ||
+                !group.Any(l => !LedgerCashAccounts.IsCash(l.Account) && l.Credit > 0m)))
+                entry = LedgerCashFlowAttribution.WithGroups(entry, postingLines.Select(l => roles[l.EntryId]).ToArray());
+        }
+
         return new LedgerJournalEntryWrite(
             entry,
             postingCommand.AggregateId,

@@ -1,4 +1,4 @@
-#if !PIPELINE_ONLY
+#if !PIPELINE_BUDGET_ONLY
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Meridian.Backtesting.HoldingsRisk;

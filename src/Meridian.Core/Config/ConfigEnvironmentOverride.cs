@@ -493,7 +493,7 @@ public sealed class ConfigEnvironmentOverride
             "MDC_COMPRESS" => "Enable gzip compression (true/false)",
             "MDC_DATASOURCE" => "Data source provider (IB, Alpaca, Polygon, NYSE, Synthetic)",
             "MDC_SYNTHETIC_MODE" => "Enable the built-in synthetic/offline market data provider",
-            "MDC_ALPACA_FEED" => "Alpaca data feed (iex or sip)",
+            "MDC_ALPACA_FEED" => "Alpaca stock feed (iex, sip, delayed_sip, boats or overnight)",
             "MDC_ALPACA_OPTIONS_FEED" => "Explicit Alpaca options feed (indicative or opra)",
             "MDC_ALPACA_OPTIONS_UNDERLYING_FEED" => "Independent option underlying trade feed (iex, sip or delayed_sip)",
             "MDC_IB_HOST" => "Interactive Brokers TWS/Gateway host",

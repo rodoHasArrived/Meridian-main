@@ -7,6 +7,7 @@ schema-control and compact, inline manifests used by tests and downstream tools.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from typing import Any
@@ -547,13 +548,7 @@ def _index_column_sets(
 ) -> list[list[str]]:
     result: list[list[str]] = []
     for index in _related_entries(catalog, table, "indexes"):
-        if index.get("valid") is False or index.get("ready") is False:
-            continue
-        if (
-            index.get("is_partial") is True
-            or index.get("predicate")
-            or index.get("where")
-        ):
+        if any(index.get(flag) is False for flag in ("valid", "ready", "live")):
             continue
         columns = _column_names(
             index.get(
@@ -561,6 +556,15 @@ def _index_column_sets(
                 index.get("columns", index.get("index_columns", index.get("keys", []))),
             )
         )
+        # An FK equality probe implies its first key is non-null, even for
+        # composite FKs. Only trust this exact deparsed predicate. A filter
+        # on a later column could omit references for a shorter FK prefix.
+        predicates = [index[key] for key in ("predicate", "where") if index.get(key)]
+        if predicates or index.get("is_partial") is True:
+            if (not columns or len(predicates) != 1
+                    or not re.fullmatch(r"[a-z_][a-z_0-9]*", columns[0])
+                    or predicates[0] != f"{columns[0]} IS NOT NULL"):
+                continue
         if columns:
             result.append(columns)
 

@@ -6,6 +6,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Services;
+using Meridian.Execution.Events;
 using Meridian.Identity.Auth;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
@@ -156,7 +157,9 @@ public static partial class WorkstationEndpoints
             new("Handoff", "NotChecked", "No passive snapshot proving the posting scope and attempt. Acknowledgement unknown.", ended, ended),
             new("Statements", "NotChecked", "No verified attempt allocation. Provider matches and case status cannot establish settlement.", ended, ended)
         ];
-        var references = await CurrentJournalContextAsync(context, run, scope, page).ConfigureAwait(false);
+        var references = await CurrentJournalContextAsync(context, run, scope, page, orders.Skip(start).Take(page.Count).ToArray()).ConfigureAwait(false);
+        if (page.Any(o => o.Fills.Any(f => f.CurrentHandoff is not null)))
+            coverage[1] = new("Handoff", "Partial", "Current exact retained handoff for identified fills only; not a historical booking or settlement verdict.", ended, clock.GetUtcNow());
         coverage.Add(new("Current ledger", references.Count == 0 ? "NotChecked" : "Partial",
             "Run references only. Attempt ownership, effective balances and historical booking remain unverified.", ended, clock.GetUtcNow()));
         var result = new StrategyAccountingEvidenceDto(runId, run.StrategyId, run.RunType.ToString(), account,
@@ -167,7 +170,7 @@ public static partial class WorkstationEndpoints
     }
 
     private static async Task<IReadOnlyList<StrategyJournalReference>> CurrentJournalContextAsync(HttpContext context,
-        StrategyRunEntry run, StrategyRunReadScope scope, List<StrategyAttemptEvidence> page)
+        StrategyRunEntry run, StrategyRunReadScope scope, List<StrategyAttemptEvidence> page, JournalOrder[] admitted)
     {
         var ct = context.RequestAborted;
         var ids = page.SelectMany(o => o.Fills).Select(f => f.FillId).OfType<Guid>().ToHashSet();
@@ -205,6 +208,19 @@ public static partial class WorkstationEndpoints
                 refs.Add(new(book.LedgerBookId, record.PeriodId, entry.JournalEntryId, fill, m.ActivityType,
                     record.CreatedAt, entry.Timestamp, m.EffectiveDate));
             }
+            // The existing book authorization governs this passive lookup. No writer is resolved.
+            var handoff = services.GetService<TradeFillAcknowledgementView>() is { } passive
+                ? await passive.ReadAsync(run.FundAccountId!.Value, book.LedgerBookId, ids, ct).ConfigureAwait(false) : null;
+            if (handoff is not null)
+                for (var i = 0; i < page.Count; i++)
+                {
+                    var row = page[i];
+                    var fills = row.Fills.Select(f => f with
+                    {
+                        CurrentHandoff = StrategyAccountingInvestigation.CurrentHandoff(admitted[i], run, f, handoff, book, postings)
+                    }).ToArray();
+                    page[i] = row with { Fills = fills };
+                }
             return refs;
         }
         catch (Exception) when (!ct.IsCancellationRequested)

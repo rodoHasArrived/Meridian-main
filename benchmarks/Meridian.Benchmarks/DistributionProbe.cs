@@ -1,4 +1,4 @@
-#if !PIPELINE_ONLY
+#if !PIPELINE_BUDGET_ONLY
 using Meridian.FSharp.Risk;
 
 namespace Meridian.Benchmarks;

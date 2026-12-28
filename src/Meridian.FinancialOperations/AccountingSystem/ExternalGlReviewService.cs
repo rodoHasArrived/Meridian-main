@@ -78,9 +78,11 @@ public sealed partial class ExternalGlReviewService(
         var book = await BookAsync(scope, ct).ConfigureAwait(false);
         if (draft.EffectiveFrom == default || draft.EffectiveFrom > draft.EffectiveThrough)
             throw new ArgumentException("Provide a complete effective period for the mapping.");
-        if (draft.RequiredForClose)
-            await ValidateRequiredCoverageAsync(scope, draft.EffectiveFrom, draft.EffectiveThrough, ct).ConfigureAwait(false);
+        if (draft.RequiredForClose && string.Equals(scope.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("A trial balance file alone cannot prove journal completeness for close.");
         var chart = Import(scope, draft.ChartRevisionId);
+        if (draft.RequiredForClose)
+            await ValidateRequiredCoverageAsync(scope, chart, book, draft.EffectiveFrom, draft.EffectiveThrough, ct).ConfigureAwait(false);
         var connection = await VerifyConnectionAsync(scope, chart, ct).ConfigureAwait(false);
         var rules = NormalizeAccounts(draft.Accounts, chart, book.BaseCurrency);
         var dimensions = NormalizeDimensions(scope.ProviderId, draft.Dimensions);
@@ -137,9 +139,9 @@ public sealed partial class ExternalGlReviewService(
             throw new InvalidOperationException("The selected mapping is no longer a draft.");
         }
         CheckOverlap(policy, prior);
-        if (policy.RequiredForClose)
-            await ValidateRequiredCoverageAsync(scope, policy.EffectiveFrom, policy.EffectiveThrough, ct).ConfigureAwait(false);
         var import = Import(scope, policy.ChartRevisionId);
+        if (policy.RequiredForClose)
+            await ValidateRequiredCoverageAsync(scope, import, book, policy.EffectiveFrom, policy.EffectiveThrough, ct).ConfigureAwait(false);
         var connection = await VerifyConnectionAsync(scope, import, ct).ConfigureAwait(false);
         ValidatePolicy(policy, scope, book, connection, import);
         var now = DateTimeOffset.UtcNow;
@@ -166,10 +168,17 @@ public sealed partial class ExternalGlReviewService(
         return certified;
     }
 
-    private async Task ValidateRequiredCoverageAsync(ExternalGlReviewScope scope, DateOnly start, DateOnly end, CancellationToken ct)
+    // Every currently supported complete posting feed attests accrual accounting only.
+    private static bool SupportsAccrual(LedgerBookRecord book)
+        => book.AccountingBasis is AccountingBasisKindDto.Primary or AccountingBasisKindDto.Gaap;
+
+    private async Task ValidateRequiredCoverageAsync(ExternalGlReviewScope scope, AccountingSystemImportDetailDto import,
+        LedgerBookRecord book, DateOnly start, DateOnly end, CancellationToken ct)
     {
-        if (string.Equals(scope.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("A trial balance file alone cannot prove journal completeness for close.");
+        if (!SupportsAccrual(book))
+            throw new ArgumentException("A required accrual ledger comparison needs a primary or GAAP accounting book.");
+        if (!integration.HasJournalCoverage(scope, import, book.BaseCurrency))
+            throw new ArgumentException("Import the complete journal population from a connected ledger before requiring close. Samples, previews and a trial balance file alone cannot prove journal completeness.");
         var periods = await PeriodsAsync(scope, ct).ConfigureAwait(false);
         if (periods.Any(p => p.EndDate >= start && p.StartDate <= end && (p.StartDate < start || p.EndDate > end)))
             throw new ArgumentException("A required mapping must cover every affected accounting period in full.");

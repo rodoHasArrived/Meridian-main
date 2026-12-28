@@ -11,6 +11,23 @@ public sealed class UiConfigurationSaveGuardTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-ui-save-" + Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData("iex", "iex", "iex")]
+    [InlineData("sip", "sip", "sip")]
+    [InlineData("iex", "boats", "boats")]
+    [InlineData("iex", null, "delayed_sip")]
+    public async Task StreamOnlySelection_PreservesAnExplicitRangeFeedAndNeverInventsOne(
+        string stream, string? history, string effectiveHistory)
+    {
+        var store = await CreateStore(new AppConfig(Alpaca: new(Feed: stream),
+            Backfill: new(Providers: new(Alpaca: new(Feed: history, Priority: 2)))));
+        await store.UpdateAsync(current => AlpacaFeedConfiguration.WithFeed(current, "delayed_sip", null));
+        var saved = store.Load();
+        saved.Alpaca!.Feed.Should().Be("delayed_sip");
+        saved.Backfill!.Providers!.Alpaca!.Feed.Should().Be(history);
+        AlpacaFeedConfiguration.SavedHistoricalFeed(saved).Should().Be(effectiveHistory);
+    }
+
     private async Task<ConfigStore> CreateStore(AppConfig? config = null)
     {
         Directory.CreateDirectory(_root);
@@ -36,6 +53,35 @@ public sealed class UiConfigurationSaveGuardTests : IDisposable
             await Assert.ThrowsAsync<UiConfigurationValidationException>(mutate);
             (await File.ReadAllTextAsync(store.ConfigPath)).Should().Be(baseline);
         }
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("remove")]
+    [InlineData("reassign")]
+    [InlineData("origin")]
+    [InlineData("tls")]
+    public async Task ClientPortalAssignmentAndGatewayAreHostOwned(string mutation)
+    {
+        var gateway = new IBClientPortalOptions(Enabled: true, AllowSelfSignedCertificates: false)
+        {
+            AccountSyncBinding = new("ibkr-web", "tenant", "connection", "U1", "gateway", "assignment-1")
+        };
+        var store = await CreateStore(new AppConfig(IBClientPortal: mutation == "create" ? null : gateway));
+        var baseline = await File.ReadAllTextAsync(store.ConfigPath);
+        var changed = mutation switch
+        {
+            "create" => gateway,
+            "remove" => null,
+            "reassign" => gateway with { AccountSyncBinding = gateway.AccountSyncBinding! with { TenantId = "another" } },
+            "origin" => gateway with { BaseUrl = "https://elsewhere.invalid" },
+            "tls" => gateway with { AllowSelfSignedCertificates = true },
+            _ => throw new ArgumentOutOfRangeException(nameof(mutation))
+        };
+
+        await Assert.ThrowsAsync<UiConfigurationValidationException>(
+            () => store.UpdateAsync(config => config with { IBClientPortal = changed }));
+        (await File.ReadAllTextAsync(store.ConfigPath)).Should().Be(baseline);
     }
 
     [Fact]

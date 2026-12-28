@@ -7,6 +7,7 @@ using Meridian.Execution.Adapters;
 using Meridian.Execution.Interfaces;
 using Meridian.Execution.Live;
 using Meridian.Execution.Services;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live;
@@ -41,7 +42,7 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
     private readonly DateTimeOffset _firstDay = new(DateTime.UtcNow.Date.AddHours(15), TimeSpan.Zero);
     private readonly StrategyRunStore _runs = new();
     private readonly LiveMarketEventHub _hub = new();
-    private readonly LiveMarketDataCache _cache = new();
+    private LiveMarketDataCache _cache = new();
     private readonly ExecutionSdk.IOrderManager _orders = Substitute.For<ExecutionSdk.IOrderManager>();
     private readonly JsonlPromotionRecordStore _promotions;
     private readonly StrategyDeploymentDraftService _drafts;
@@ -121,6 +122,73 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
         reading = await ReadAsync(runId);
         reading.Findings.Should().Contain(finding =>
             finding.Code == Tokens.FindingPauseCannotAct && finding.Severity == Tokens.SeverityReview);
+    }
+
+    /// <summary>
+    /// The run holds 1,000 bought at 100 when its host stops at a price of 93, a fall of 7,000. After
+    /// the restart the price is 90 at a day close: 10,000 in all, and only 3,000 since the restart.
+    /// </summary>
+    [Fact]
+    public async Task HostRestartWithAnOpenPosition_KeepsMeasuringTheRun_AndPausesItWhenTheWholeFallPassesTheTolerance()
+    {
+        var journals = new FileLedgerJournalLogFactory(Path.Combine(_root, "journals"));
+        // A restored paper book: it still shows the holding to the restarted strategy.
+        var portfolio = new PaperTradingPortfolio(100_000m);
+        var runId = await DeployAsync("pause");
+        await _host.StopAsync();
+        _host = CreateHost(hasBought: false, journals: journals, portfolio: portfolio);
+        await _host.StartAsync(runId);
+        await PublishAsync(day: 0, 100m);
+        await PublishAsync(day: 1, 93m);
+        portfolio.ApplyFill(new ExecutionSdk.ExecutionReport
+        {
+            OrderId = "synthetic",
+            Symbol = "AAPL",
+            Side = ExecutionSdk.OrderSide.Buy,
+            OrderStatus = ExecutionSdk.OrderStatus.Filled,
+            ReportType = ExecutionSdk.ExecutionReportType.Fill,
+            OrderQuantity = 1_000m,
+            FilledQuantity = 1_000m,
+            FillPrice = 100m,
+            Timestamp = DateTimeOffset.UtcNow
+        });
+        await _host.StopAsync();
+
+        _cache = new LiveMarketDataCache();
+        _host = CreateHost(hasBought: true, journals: journals, portfolio: portfolio);
+        await _host.StartAsync(runId);
+        await WaitForObservationsAsync(runId, 4);
+        var opened = (await _store.LoadAsync(runId)).Observations[^1];
+        (opened.Kind, opened.ContinuesRunBook, opened.RunBookGap).Should().Be((Tokens.ObservationOpened, true, (string?)null));
+        (opened.StartingCapital, opened.Equity, opened.FillCount).Should().Be((93_000m, 93_000m, 0),
+            "the holding keeps its last price until the feed gives another; its fill price would show 100,000");
+        (await ReadAsync(runId)).Findings.Should().NotContain(finding => finding.Code == Tokens.FindingPauseCannotAct);
+
+        await PublishAsync(day: 2, 93m);
+        await PublishAsync(day: 3, 90m);
+
+        var paused = await WaitForRunAsync(runId, run => run.TerminalStatus == StrategyRunStatus.Paused);
+        paused.LossTolerancePausedAtFall.Should().Be(10_000m);
+        await _orders.Received(1).PlaceOrderAsync(Arg.Any<ExecutionSdk.OrderRequest>(), Arg.Any<CancellationToken>());
+
+        // Paused and still holding, the host restarts again. The fall is still measured.
+        await _host.StopAsync();
+        _cache = new LiveMarketDataCache();
+        _host = CreateHost(hasBought: true, journals: journals, portfolio: portfolio);
+        await _host.StartAsync(runId);
+        await WaitForObservationsAsync(runId, 7);
+        var reading = await ReadAsync(runId);
+        reading.Activity.Status.Should().Be(Tokens.ActivityPaused);
+        reading.Tolerance.MaxDrawdown.Should().Be(10_000m);
+        reading.Observations[0].ContinuesRunBook.Should().BeTrue();
+
+        // Ended, the retained result is the whole run's.
+        (await _host.Engine.StopRunAsync(runId)).Should().BeTrue();
+        var result = (await WaitForRunAsync(runId, run => run.EndedAt is not null)).Metrics!;
+        (result.Metrics.InitialCapital, result.Metrics.FinalEquity, result.Metrics.NetPnl).Should().Be((100_000m, 90_000m, -10_000m));
+        (result.Metrics.MaxDrawdown, result.Metrics.MaxDrawdownPercent).Should().Be((10_000m, 0.10m));
+        result.Fills.Should().ContainSingle();
+        result.EngineMetadata!.CoverageWarnings.Should().Contain(warning => warning.Contains("covers the run from its first activation"));
     }
 
     [Fact]
@@ -430,7 +498,8 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
         return approval.NewRunId!;
     }
 
-    private Host CreateHost(bool hasBought, IStrategyRunObservationStore? readFrom = null, TimeProvider? time = null, IStrategyRunObservationStore? writeTo = null)
+    private Host CreateHost(bool hasBought, IStrategyRunObservationStore? readFrom = null, TimeProvider? time = null, IStrategyRunObservationStore? writeTo = null,
+        ILedgerJournalLogFactory? journals = null, PaperTradingPortfolio? portfolio = null)
     {
         var strategy = new BuyOnce(hasBought);
         var gateway = Substitute.For<IOrderGateway>();
@@ -443,8 +512,9 @@ public sealed class StrategyLossTolerancePauseTests : IAsyncLifetime
             strategy.Status == StrategyStatus.Stopped ? host!.Next = new BuyOnce(hasBought: false) : strategy);
         var signal = new StrategyRunObservationSignal();
         var engine = new LiveTradingEngine(
-            catalog, _hub, _cache, gateway, _orders, new PaperTradingPortfolio(100_000m), _runs, new LiveTradingEngineOptions(),
-            NullLoggerFactory.Instance, lifecycle, artifacts: _artifacts, observations: writeTo ?? _store, observationSignal: signal);
+            catalog, _hub, _cache, gateway, _orders, portfolio ?? new PaperTradingPortfolio(100_000m), _runs, new LiveTradingEngineOptions(),
+            NullLoggerFactory.Instance, lifecycle, artifacts: _artifacts, observations: writeTo ?? _store, observationSignal: signal,
+            ledgerJournals: journals);
         var monitoring = new StrategyRunMonitoringService(_runs, readFrom ?? _store, _drafts, engine);
         var worker = new StrategyLossTolerancePauseWorker(
             signal, _runs, monitoring, lifecycle, NullLogger<StrategyLossTolerancePauseWorker>.Instance, time);

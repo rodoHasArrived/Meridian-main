@@ -60,6 +60,7 @@ Use the source-module registry and source README workflow before changing code:
 - [Source ownership and validation](../source/README.md) *(canonical ownership workflow)*
 - [Architecture](../architecture/README.md) *(canonical system design and rationale)*
 - [Module map](../architecture/module-map.md) *(maintained boundary reference; module ownership is registered in `source/data/source-modules.yml`)*
+- [Language strategy](language-strategy.md) (C# and F# decisions, workstation responsibilities and the historical C++ proposal)
 - [Financial backend rule inventory](financial-backend-rule-inventory.md) *(shared rule ownership, backend contracts, and remaining parity work)*
 - [Project structure](../architecture/project-structure.md) *(maintained repository overview)*
 - [Execution workflows](execution-workflows.md) *(preview, operational journal, alerts, controlled strategy comparison and opt-in paper probe)*

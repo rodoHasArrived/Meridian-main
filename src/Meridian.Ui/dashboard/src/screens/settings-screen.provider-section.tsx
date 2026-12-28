@@ -1,4 +1,5 @@
 // Provider connection center section of the Settings screen: its private state/handlers hook and
+import { snapshotBroker } from "@/lib/provider-credential-scope";
 import { ProviderIntegrationActorFlagsPanel } from "@/screens/settings-provider-integration-actor-flags";
 // presentational component.
 import { SeverityBadge } from "@/components/operations";
@@ -713,7 +714,7 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
                         onRefresh={async () => { await onRefresh?.(); await onProviderRoutingRefresh?.(); }} />
                     ) : null}
                     {/* The overview can describe another account in this provider family. */}
-                    {!scopedSetup && <>
+                    {!scopedSetup && !(activeTaskView === "provider-setup" && snapshotBroker(row.providerId)) && <>
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -741,7 +742,7 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
                             </Link>
                           </Button>
                         ) : null}
-                        {activeTaskView !== "provider-advanced" ? (
+                        {activeTaskView !== "provider-advanced" && !snapshotBroker(row.providerId) ? (
                           <Button asChild variant="outline" size="sm" className="shrink-0">
                             <Link to={settingsProviderAdvancedRoute(row.providerId)} aria-label={`Open advanced controls for ${row.displayName}`}>
                               Advanced
@@ -758,15 +759,17 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
                       <SettingsFieldRow label="Environment" value={row.environmentLabel} tone="muted" />
                       <SettingsFieldRow label="Masked key" value={row.maskedKeyPreviewLabel} tone="muted" />
                       <SettingsFieldRow label="Last good heartbeat" value={row.lastHeartbeatLabel} tone={row.lastHeartbeatTone} />
+                      {!snapshotBroker(row.providerId) ? <>
                       <SettingsFieldRow label="Failover" value={row.fallbackLabel} tone={row.fallbackLabel === "Fallback active" ? "warning" : "muted"} />
                       <SettingsFieldRow label="Routing bindings" value={row.routingBindingsLabel} tone="muted" />
                       <SettingsFieldRow label="Trust score" value={row.trustScoreLabel} tone={row.healthTone} />
                       <SettingsFieldRow label="Production gate" value={row.productionStateLabel} tone={row.productionStateTone} />
                       <SettingsFieldRow label="Readiness" value={row.readinessLabel} tone={row.readinessTone} />
+                      </> : null}
                       <SettingsFieldRow label="Affected workflows" value={row.affectedWorkflowsLabel} tone="default" />
                     </dl>
                     </>}
-                    {showProviderAdvancedControls ? (
+                    {showProviderAdvancedControls && !snapshotBroker(row.providerId) ? (
                     <ProviderIntegrationRuntimePanel
                       row={row}
                       state={providerRuntimeState[providerRuntimeStateKey(row)] ?? emptyProviderRuntimeEvidenceState}

@@ -516,7 +516,7 @@ public sealed partial class AccountingCloseServicesTests
             var sourcePeriod = new LedgerAccountingPeriod(Guid.NewGuid(), sourceBookId, 2026, 9, "2026-09",
                 new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30), "HardClosed", CapturedAt, CapturedAt, 3);
             SourceBook = new LedgerBookDto(sourceBookId, "fund-alpha", SourceWorkflow.FundAccountId,
-                FundStructureNodeKindDto.Fund, "September primary book", "USD", CapturedAt, CapturedAt,
+                FundStructureNodeKindDto.Account, "September primary book", "USD", CapturedAt, CapturedAt,
                 AccountingPolicyId: "close-policy", AccountingPolicyVersion: "v1");
             TargetBook = SourceBook with { LedgerBookId = Guid.NewGuid(), DisplayName = "October primary book" };
             TargetPeriod = new LedgerAccountingPeriod(Guid.NewGuid(), TargetBook.LedgerBookId, 2026, 10,

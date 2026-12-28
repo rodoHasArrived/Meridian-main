@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import shutil
 import sys
@@ -433,6 +435,64 @@ class PilotReadinessDashboardTests(unittest.TestCase):
                 check for check in payload["checks"] if check["id"] == "pilot-acceptance-artifact"
             )
             self.assertEqual("pass", acceptance_check["status"])
+
+    def test_golden_path_requires_matching_pilot_reports(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            source = root / pilot_dashboard.PILOT_ACCEPTANCE_ARTIFACT
+            source.parent.mkdir(parents=True)
+            summary = source.with_suffix(".md")
+            dashboard = source.with_name("pilot-readiness-dashboard.json")
+            markdown = dashboard.with_suffix(".md")
+            artifact = build_artifact()
+            source.write_text(json.dumps(artifact), encoding="utf-8")
+            rows = [
+                f"| {gate['stage']} | {', '.join(gate['waveClaims'])} | {gate['status']} | evidence |"
+                for gate in artifact["stageGates"]
+            ]
+            report = "# Meridian Pilot Readiness\n- Report pack: `report-unit`\n" + "\n".join(rows)
+            summary.write_text(report, encoding="utf-8")
+
+            def generate() -> None:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(0, pilot_dashboard.main([
+                        "--root", tmp, "--json-output", str(dashboard), "--output", str(markdown),
+                    ]))
+
+            def check(expected: int) -> None:
+                with contextlib.redirect_stderr(io.StringIO()) as errors:
+                    code = pilot_dashboard.main(["--root", tmp, "--verify-pilot-reports"])
+                self.assertEqual(expected, code, errors.getvalue())
+                if expected:
+                    self.assertIn("Pilot report verification failed", errors.getvalue())
+
+            generate()
+            check(0)
+            for path in (source, summary, dashboard, markdown):
+                original = path.read_bytes()
+                with self.subTest(file=path.name):
+                    path.unlink()
+                    check(1)
+                    self.assertFalse(path.exists())
+                    path.mkdir()
+                    check(1)
+                    path.rmdir()
+                    for bad in ("", "  ", "{", "{}", "[]"):
+                        path.write_text(bad, encoding="utf-8")
+                        check(1)
+                    path.write_bytes(original)
+            summary.write_text(report.rsplit("\n", 1)[0], encoding="utf-8")
+            check(1)
+            summary.write_text(report, encoding="utf-8")
+            source.write_text(json.dumps({**artifact, "reportPackId": "other"}), encoding="utf-8")
+            check(1)
+            summary.write_text(report.replace("report-unit", "other"), encoding="utf-8")
+            check(1)
+            # Diagnostic rendering remains possible even when CI must reject the evidence.
+            for bad in ("{", json.dumps({**artifact, "readyStageCount": 0})):
+                source.write_text(bad, encoding="utf-8")
+                generate()
+                check(1)
 
     def test_dashboard_rejects_inconsistent_stage_count_claims(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

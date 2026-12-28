@@ -73,7 +73,13 @@ public sealed class OptimizationEngine
     public OptimizationResult Solve(
         OptimizationProblem problem,
         OptimizationTolerances? tolerances = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Solve(problem, tolerances, cancellationToken, null);
+
+    // A domain check may only rule out a solution, after normal input, matrix and
+    // tolerance validation. All candidate solutions still go through the verifier.
+    internal OptimizationResult Solve(OptimizationProblem problem, OptimizationTolerances? tolerances,
+        CancellationToken cancellationToken, Func<IReadOnlyList<string>>? findContradictions)
     {
         ArgumentNullException.ThrowIfNull(problem);
         tolerances ??= OptimizationTolerances.Default;
@@ -103,12 +109,32 @@ public sealed class OptimizationEngine
                 ["Cancelled during numerical admission; the solver was not invoked."], stopwatch) with
             { MatrixAnalysis = matrixAnalysis };
 
+        if (findContradictions is not null)
+        {
+            var contradictions = findContradictions();
+            if (cancellationToken.IsCancellationRequested)
+                return Result(problem, tolerances, OptimizationStatus.Cancelled, null,
+                    ["Cancelled during feasibility checks."], stopwatch) with
+                { MatrixAnalysis = matrixAnalysis };
+            if (contradictions.Count > 0)
+                return Result(problem, tolerances, OptimizationStatus.Infeasible, null, contradictions, stopwatch)
+                    with
+                { MatrixAnalysis = matrixAnalysis };
+        }
+
         SolverIdentity identity;
         BackendRun run;
         try
         {
             identity = _backend.Identify();
-            run = _backend.Run(problem, tolerances);
+            // A backend may scale its arrays in place. Keep the original constraints,
+            // objective and matrix separate from the solver's working storage.
+            var working = new OptimizationProblem(problem.Name, problem.Variables.ToArray(), problem.LinearObjective.ToArray(),
+                problem.Constraints.Select(c => c with { Coefficients = c.Coefficients.ToArray() }).ToArray(),
+                (double[,]?)problem.Quadratic?.Clone(), problem.ObjectiveOffset);
+            run = _backend.Run(working, tolerances);
+            if (run.Values is { } candidate)
+                run = run with { Values = Array.AsReadOnly(candidate.ToArray()) };
         }
         catch (Exception ex) when (IsRuntimeLoadFailure(ex))
         {
@@ -134,8 +160,12 @@ public sealed class OptimizationEngine
                 return Result(problem, tolerances, OptimizationStatus.Infeasible, identity,
                     ["The constraints admit no feasible solution; no recommendation is produced."], stopwatch, run) with
                 { MatrixAnalysis = matrixAnalysis };
-            case BackendTermination.Unbounded:
             case BackendTermination.InfeasibleOrUnbounded:
+                return Result(problem, tolerances, OptimizationStatus.InfeasibleOrUnbounded, identity,
+                    [$"Solver reported {run.NativeStatus}. It could not distinguish infeasibility from an unbounded objective."],
+                    stopwatch, run) with
+                { MatrixAnalysis = matrixAnalysis };
+            case BackendTermination.Unbounded:
                 return Result(problem, tolerances, OptimizationStatus.Unbounded, identity,
                     [$"Solver reported {run.NativeStatus}; the objective is not bounded by the constraints as written."], stopwatch, run) with
                 { MatrixAnalysis = matrixAnalysis };

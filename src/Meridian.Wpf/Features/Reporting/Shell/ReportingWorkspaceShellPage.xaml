@@ -5,7 +5,6 @@
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:views="clr-namespace:Meridian.Wpf.Views"
-      xmlns:controls="clr-namespace:Meridian.Wpf.Controls"
       xmlns:reporting="clr-namespace:Meridian.Wpf.Features.Reporting"
       mc:Ignorable="d"
       d:DesignHeight="900"
@@ -21,7 +20,6 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -29,19 +27,15 @@
         <views:WorkspaceShellContextStripControl x:Name="ContextStrip"
                                                  ShellContext="{Binding ShellContext}" />
 
-        <controls:WorkspaceAttentionRibbon Grid.Row="1"
-                                           DataContext="{Binding AttentionRibbon}"
-                                           Margin="0,16,0,0" />
-
         <views:WorkspaceCommandBarControl x:Name="CommandBar"
-                                          Grid.Row="2"
+                                          Grid.Row="1"
                                           CommandGroup="{Binding CommandGroup}"
                                           CommandInvoked="OnCommandBarCommandInvoked"
                                           ResetLayoutCommand="{Binding ResetLayoutCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                           Margin="0,16,0,0"
                                           AutomationProperties.AutomationId="WorkspaceCommandSurfaceReporting" />
 
-        <ScrollViewer Grid.Row="3"
+        <ScrollViewer Grid.Row="2"
                       Margin="0,16,0,0"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
@@ -1047,7 +1041,7 @@
         </ScrollViewer>
 
         <views:MeridianDockingManager x:Name="ReportingDockManager"
-                                      Grid.Row="4"
+                                      Grid.Row="3"
                                       Height="300"
                                       Margin="0,12,0,0"
                                       PaneDropRequested="OnPaneDropRequested"

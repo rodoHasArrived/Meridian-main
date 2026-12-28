@@ -1138,6 +1138,8 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
             ExceptionMessage = null,
             ExceptionStackTrace = null,
             LossTolerancePausedAtFall = null,
+            // The new run was never active; its predecessor's activation is not its own.
+            LastActivationId = null,
             OutputMetadata = new Dictionary<string, string>(StringComparer.Ordinal)
         };
         return run with

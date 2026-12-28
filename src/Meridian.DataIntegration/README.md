@@ -266,7 +266,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `Historical/TradeMinuteScanner.cs`, `Historical/TradeMinuteCache.cs` - the trades of a stored file as
   minutes, from which every bar interval is built. Files the `{symbol}/{type}` layout names as another
   event type are not opened. Files dated two or more UTC days ago are kept in memory until their length or
-  write time changes. To reuse minutes across restarts, set `MERIDIAN_CHART_PROJECTION_DIRECTORY`
+  write time changes. By default, disposable minute files and closed-range views in the archive
+  allow reuse across restarts. To verify corrections that preserve both length and modification
+  time, set `MERIDIAN_CHART_PROJECTION_DIRECTORY`
   to a private, trusted local directory outside the archive. This opt-in mode hashes the stored bytes
   on every read, including memory hits. See the [workflow probe](../../docs/engineering/workflow-performance.md)
   for the rebuild cost, retention and correction checks.

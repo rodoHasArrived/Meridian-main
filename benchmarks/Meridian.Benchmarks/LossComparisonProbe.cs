@@ -1,4 +1,4 @@
-#if !PIPELINE_ONLY
+#if !PIPELINE_BUDGET_ONLY
 using System.Text.Json;
 using Meridian.Backtesting.Research;
 using Meridian.Testing.SyntheticFinance;

@@ -9,7 +9,8 @@ namespace Meridian.Application.ProviderRouting;
 public sealed record ProviderCredentialOwnershipPolicy(bool RequireExplicitOwnership)
 {
     public bool ProhibitsLegacy(string providerId)
-        => RequireExplicitOwnership && ProviderCredentialCatalog.Find(providerId)?.RequiresCredentials != false;
+        => ProviderCredentialCatalog.Find(providerId) is { SnapshotOnly: true, RequiresCredentials: true }
+            || (RequireExplicitOwnership && ProviderCredentialCatalog.Find(providerId)?.RequiresCredentials != false);
 
     /// <summary>Directly constructed compatibility services still honor production environment flags.</summary>
     public static ProviderCredentialOwnershipPolicy ForCurrentEnvironment(CompositionConfiguration? configuration = null)

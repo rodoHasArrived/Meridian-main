@@ -24,6 +24,17 @@ public interface ICloseReadinessSubjectSource
     Task<CloseReadinessSubjectDto?> GetSubjectAsync(CloseReadinessScopeDto scope, CancellationToken ct = default);
 }
 
+/// <summary>Authoritative membership for a single period lock covering more than one account.</summary>
+public interface ISharedBookCloseSource
+{
+    Task<IReadOnlyList<CloseReadinessSubjectDto>?> GetMembersAsync(
+        Meridian.Contracts.Ledger.LedgerBookDto book, Meridian.Contracts.Ledger.LedgerPeriodDto period, CancellationToken ct);
+
+    /// <summary>Returns the reviewed revision only when the package still covers the current book journal.</summary>
+    Task<string?> GetReportRevisionAsync(OperationsContinuityWorkflowDto workflow,
+        string? tenantId, string? companyId, CancellationToken ct);
+}
+
 /// <summary>A contributor's retained records and evaluation posture for the selected close scope.</summary>
 public sealed record CloseReadinessContributionDto(
     string ContributorId,
@@ -93,6 +104,8 @@ public interface IFinancialCloseContributor
 {
     string ContributorId { get; }
     string Owner { get; }
+    /// <summary>Book controls run once. All other controls must evaluate every covered account independently.</summary>
+    bool AppliesToWholeBook => false;
     Task<FinancialCloseCheckDto?> EvaluateAsync(CloseReadinessScopeDto scope,
         string? tenantId, string? companyId, CancellationToken ct);
 }

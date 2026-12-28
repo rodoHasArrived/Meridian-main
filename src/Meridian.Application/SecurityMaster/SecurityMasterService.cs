@@ -39,9 +39,9 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     private readonly ISecurityMasterSourceAdmissionPolicy? _sourceAdmissionPolicy;
     private readonly ISecurityMasterHeldAmendmentStore? _heldAmendments;
 
-    // Owned lifetime token so background fire-and-forget tasks are cancelled on disposal.
-    private readonly CancellationTokenSource _serviceCts = new();
-
+    // Post-commit work can still be unwinding after the source has been disposed.
+    private CancellationTokenSource? _serviceCts = new();
+    private readonly CancellationToken _serviceToken;
 
     private readonly ISecurityMasterCanonicalWriteScope _canonicalWriteScope;
 
@@ -66,6 +66,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         ISecurityMasterHeldAmendmentStore? heldAmendments = null,
         ISecurityMasterGovernanceRequirements? governanceRequirements = null)
     {
+        _serviceToken = _serviceCts.Token;
         _governanceRequirements = governanceRequirements;
         _sourceAdmissionPolicy = sourceAdmissionPolicy;
         _heldAmendments = heldAmendments;
@@ -359,8 +360,8 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 // write (before snapshots and identifier conflict detection) to minimize the window
                 // in which a concurrent reader sees the new value with the old field attribution.
                 await TryRetireStaleFieldResolutionProvenanceAsync(
-                    changedGovernedFields, request.SecurityId, projection.Version, _serviceCts.Token).ConfigureAwait(false);
-                await TryRecordCanonicalFieldAttributionAsync(changedGovernedFields, projection, _serviceCts.Token).ConfigureAwait(false);
+                    changedGovernedFields, request.SecurityId, projection.Version, _serviceToken).ConfigureAwait(false);
+                await TryRecordCanonicalFieldAttributionAsync(changedGovernedFields, projection, _serviceToken).ConfigureAwait(false);
             }
         }
         finally
@@ -375,14 +376,14 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
             // conflict queue for an amendment the event store then rejects. Best-effort — a failed
             // sweep leaves conflicts Open, where the resolve-time guard reconciles them lazily.
             if (persistedProjection is not null)
-                await TryReconcileOpenFieldConflictsAsync(persistedProjection, _serviceCts.Token).ConfigureAwait(false);
+                await TryReconcileOpenFieldConflictsAsync(persistedProjection, _serviceToken).ConfigureAwait(false);
             // The snapshot and identifier-conflict steps are post-commit too: the event append and
             // projection upsert are durable, so a canceled request token must not surface a canceled
             // amendment (the retry would fail concurrency on the advanced version). Local cache and
             // registry coherence has already been scheduled at the projection commit boundary.
-            await SaveSnapshotIfNeededAsync(economic, _serviceCts.Token).ConfigureAwait(false);
+            await SaveSnapshotIfNeededAsync(economic, _serviceToken).ConfigureAwait(false);
             if (persistedProjection is not null)
-                await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceCts.Token).ConfigureAwait(false);
+                await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceToken).ConfigureAwait(false);
 
             // This callback runs only after the canonical write commits. A provider outage or
             // overloaded queue cannot turn the durable amendment into a retryable failure.
@@ -526,13 +527,25 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     /// </summary>
     private async Task<SecurityProjectionRecord?> OnProjectionCommittedAsync(Guid securityId)
     {
+        if (!PostgresSecurityMasterMutation.IsActiveFor(securityId))
+            return await RefreshCommittedProjectionAsync(securityId, recordConflictsOnRetry: true).ConfigureAwait(false);
+
+        // A create or deactivation can be nested in a larger transaction. Conflict checks may read
+        // its pending projection, but this node's shared cache and registry must wait for commit.
+        await PostgresSecurityMasterMutation.AfterCommitAsync(securityId,
+            () => RefreshCommittedProjectionAsync(securityId, recordConflictsOnRetry: false)).ConfigureAwait(false);
+        return _conflictService is null ? null : await _store.GetProjectionAsync(securityId, _serviceToken).ConfigureAwait(false);
+    }
+
+    private async Task<SecurityProjectionRecord?> RefreshCommittedProjectionAsync(Guid securityId, bool recordConflictsOnRetry)
+    {
         TryReseedRegistryInBackground();
-        if (_projectionCache is null && _conflictService is null)
+        if (_projectionCache is null && (!recordConflictsOnRetry || _conflictService is null))
             return null;
 
         var refreshed = await TryRefreshProjectionCacheAsync(securityId).ConfigureAwait(false);
         if (!refreshed.Succeeded)
-            RetryProjectionCacheRefreshInBackground(securityId, recordConflicts: true);
+            RetryProjectionCacheRefreshInBackground(securityId, recordConflictsOnRetry);
         return refreshed.Projection;
     }
 
@@ -545,11 +558,16 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     /// </summary>
     private async Task<(bool Succeeded, SecurityProjectionRecord? Projection)> TryRefreshProjectionCacheAsync(Guid securityId)
     {
-        if (_projectionCache is not null)
-            await _projectionCache.RefreshGate.WaitAsync(_serviceCts.Token).ConfigureAwait(false);
+        var entered = false;
         try
         {
-            var projection = await _store.GetProjectionAsync(securityId, _serviceCts.Token).ConfigureAwait(false);
+            if (_projectionCache is not null)
+            {
+                await _projectionCache.RefreshGate.WaitAsync(_serviceToken).ConfigureAwait(false);
+                entered = true;
+            }
+
+            var projection = await _store.GetProjectionAsync(securityId, _serviceToken).ConfigureAwait(false);
             if (projection is null)
                 _projectionCache?.Remove(securityId);
             else
@@ -557,22 +575,34 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
             TryReseedRegistryInBackground();
             return (true, projection);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !_serviceCts.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (_serviceToken.IsCancellationRequested)
+        {
+            if (ex.CancellationToken != _serviceToken || PostgresSecurityMasterMutation.IsActiveFor(securityId))
+                throw;
+
+            // Shutdown cancels the local refresh. The write is already durable.
+            return (false, null);
+        }
+        catch (Exception ex)
         {
             _logger.LogWarning(ex,
-                "Security Master write committed but local projection refresh for {SecurityId} failed; it will be retried",
+                "Security Master write committed but local projection refresh for {SecurityId} failed",
                 securityId);
             return (false, null);
         }
         finally
         {
-            _projectionCache?.RefreshGate.Release();
+            if (entered)
+                _projectionCache!.RefreshGate.Release();
         }
     }
 
     private void RetryProjectionCacheRefreshInBackground(Guid securityId, bool recordConflicts = false)
     {
-        var ct = _serviceCts.Token;
+        var ct = _serviceToken;
+        if (ct.IsCancellationRequested)
+            return;
+
         _ = Task.Run(async () =>
         {
             var delay = AliasCacheRefreshRetryDelay;
@@ -606,14 +636,14 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
 
     private void TryReseedRegistryInBackground()
     {
-        if (_seedService is null || _serviceCts.IsCancellationRequested)
+        if (_seedService is null || _serviceToken.IsCancellationRequested)
             return;
 
         Interlocked.Exchange(ref _registryReseedRequested, 1);
         if (Interlocked.CompareExchange(ref _registryReseedRunning, 1, 0) != 0)
             return;
 
-        var ct = _serviceCts.Token;
+        var ct = _serviceToken;
         _ = Task.Run(async () =>
         {
             var delay = RegistryReseedRetryDelay;
@@ -1037,8 +1067,9 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
 
     public void Dispose()
     {
-        _serviceCts.Cancel();
-        _serviceCts.Dispose();
+        // DI tracks the same singleton through several write interfaces. Only one call owns shutdown.
+        using var lifetime = Interlocked.Exchange(ref _serviceCts, null);
+        lifetime?.Cancel();
     }
 
     /// <summary>
@@ -1615,15 +1646,22 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
             ? value.GetString()
             : null;
 
-    private Task SaveSnapshotIfNeededAsync(SecurityEconomicDefinitionRecord definition, CancellationToken ct)
+    private async Task SaveSnapshotIfNeededAsync(SecurityEconomicDefinitionRecord definition, CancellationToken ct)
     {
         if (!ShouldSaveSnapshot(definition))
-        {
-            return Task.CompletedTask;
-        }
+            return;
 
         var snapshot = SecurityMasterMapping.ToSnapshot(definition, DateTimeOffset.UtcNow);
-        return _snapshotStore.SaveAsync(snapshot, ct);
+        try
+        {
+            await _snapshotStore.SaveAsync(snapshot, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested && ex.CancellationToken == ct
+            && !PostgresSecurityMasterMutation.IsActiveFor(snapshot.SecurityId))
+        {
+            // An interrupted snapshot is recoverable by replay. Never hide cancellation inside a transaction.
+            _logger.LogInformation("Shutdown interrupted the snapshot of committed security {SecurityId}", snapshot.SecurityId);
+        }
     }
 
     private bool ShouldSaveSnapshot(SecurityEconomicDefinitionRecord definition)

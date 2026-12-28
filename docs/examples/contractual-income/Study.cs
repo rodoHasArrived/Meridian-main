@@ -53,10 +53,12 @@ try
             d.Reason,
             d.BasePerUnit,
             d.StressPerUnit,
+            d.AdditionalPerUnit,
             d.LifetimeComparison
         }),
         result.Base,
-        result.Stress
+        result.Stress,
+        result.AdditionalScenarios
     }, json));
     return 0;
 }

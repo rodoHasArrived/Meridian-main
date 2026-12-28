@@ -292,7 +292,12 @@ public sealed partial class AlpacaHistoricalDataProvider
             Conditions: OptionalStrings(record, "c", QuotesDataset, symbol),
             Tape: OptionalString(record, "z", QuotesDataset, symbol),
             Source: Name,
-            SequenceNumber: sequenceNumber);
+            SequenceNumber: sequenceNumber)
+        {
+            // The v2 REST schema documents this change independently of the WebSocket contract.
+            SizeUnit = UsEquityTradeDate.CalendarDate(timestamp) < new DateOnly(2025, 11, 3)
+                ? QuoteSizeUnit.RoundLots : QuoteSizeUnit.Shares
+        };
     }
 
     /// <summary>

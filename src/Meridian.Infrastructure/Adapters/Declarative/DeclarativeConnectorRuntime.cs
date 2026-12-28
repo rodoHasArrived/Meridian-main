@@ -520,20 +520,12 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
 
         if (!allowPrivateNetwork)
         {
+            var proxy = HttpClient.DefaultProxy;
+            handler.Proxy = proxy;
             handler.ConnectCallback = async (context, ct) =>
             {
-                // Through an outbound proxy the socket goes to the proxy, so the target host is
-                // checked by name here and the proxy connection itself is left to the host's policy.
-                var target = context.InitialRequestMessage.RequestUri?.IdnHost ?? context.DnsEndPoint.Host;
-                var viaProxy = !string.Equals(target, context.DnsEndPoint.Host, StringComparison.OrdinalIgnoreCase);
-                var targetAddresses = await Dns.GetHostAddressesAsync(target, ct).ConfigureAwait(false);
-                var permitted = targetAddresses.Where(static a => !DeclarativeNetworkPolicy.IsPrivateOrLocal(a)).ToArray();
-                if (permitted.Length == 0)
-                    throw new HttpRequestException($"Declarative connector host '{target}' resolves only to private or local addresses.");
-
-                var endpoints = viaProxy
-                    ? await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct).ConfigureAwait(false)
-                    : permitted;
+                var endpoints = await DeclarativeConnectionPolicy.ResolveAsync(context.InitialRequestMessage,
+                    context.DnsEndPoint, proxy, Dns.GetHostAddressesAsync, ct).ConfigureAwait(false);
                 var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
                 try
                 {
