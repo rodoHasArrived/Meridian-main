@@ -207,6 +207,15 @@ describe("StatementManualMatch", () => {
     expect(await screen.findByRole("button", { name: "Stage exact pairs" })).toBeDisabled();
   });
 
+  it("treats a flagged record as another candidate, so its alternatives are not staged", async () => {
+    const aapl = { symbol: "AAPL" };
+    api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates: [
+      { ...candidate("a", "20", true), ...aapl }, { ...candidate("open", "20"), ...aapl }, { ...candidate("flagged", "20"), ...aapl }] });
+    const item = { breakId: "flagged", version: 2, lifecycleState: "Investigating" } as ReconciliationBreakQueueItem;
+    render(<StatementManualMatch runId="imp" cases={[item]} onSaved={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: "Stage exact pairs" })).toBeDisabled();
+  });
+
   it("keeps staged groups and rationale through a refresh, and releases groups whose cases changed", async () => {
     const candidates = [candidate("a", "20", true), candidate("a2", "20")];
     api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates });

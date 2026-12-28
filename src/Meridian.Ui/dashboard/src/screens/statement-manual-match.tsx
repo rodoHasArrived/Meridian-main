@@ -97,19 +97,21 @@ export function StatementManualMatch({ runId, accountId, focusBreakId = null, op
 
   const casesById = useMemo(() => new Map(cases.map(item => [item.breakId, item])), [cases]);
   const stagedRows = staged.flat();
-  const stagedIds = new Set(stagedRows.map(row => row.breakId));
   const recordedRows = workspace?.groups.flatMap(group => group.members) ?? [];
-  const openRows = (workspace?.candidates ?? []).filter(row => !stagedIds.has(row.breakId));
+  const openRows = useMemo(() => {
+    const held = new Set(staged.flat().map(row => row.breakId));
+    return (workspace?.candidates ?? []).filter(row => !held.has(row.breakId));
+  }, [workspace, staged]);
   const selectedIds = new Set(selected);
   const chosen = openRows.filter(row => selectedIds.has(row.breakId));
   const likelyIds = new Set(openRows.filter(row => isLikelyCounterpart(row, chosen, Number(tolerance))).map(row => row.recordId));
-  const flaggedIds = new Set(openRows.filter(row => {
+  const flaggedIds = useMemo(() => new Set(openRows.filter(row => {
     const item = casesById.get(row.breakId);
     return item && isFlaggedBreak(item);
-  }).map(row => row.breakId));
+  }).map(row => row.breakId)), [openRows, casesById]);
   const comparison = compareSelection(chosen);
   // Flagged cases are under investigation, so they are only matched by an explicit selection.
-  const exactPairs = unambiguousMatches(openRows.filter(row => !flaggedIds.has(row.breakId)), Number(tolerance));
+  const exactPairs = useMemo(() => unambiguousMatches(openRows, Number(tolerance), flaggedIds), [openRows, tolerance, flaggedIds]);
 
   const permission = !workspace?.canMatch ? "Matching requires an authorized human operator." : null;
   const matchUnavailable = permission ?? (!chosen.length ? "Select records on both sides." : comparison.issue

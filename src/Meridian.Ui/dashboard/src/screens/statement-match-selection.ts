@@ -67,30 +67,56 @@ export function isLikelyCounterpart(
     && daysApart(item.tradeDate, row.tradeDate) <= toleranceDays);
 }
 
+/** Equal keys mean the same instrument, currency, type and exact amount and quantity. Null when a record cannot be paired. */
+function pairKey(row: StatementMatchCandidate): string | null {
+  const values = [row.amount, row.quantity].map(value => {
+    const parsed = parseExactDecimal(value);
+    if (!parsed) return null;
+    let { coefficient, scale } = parsed;
+    while (scale > 0 && coefficient % 10n === 0n) { coefficient /= 10n; scale -= 1; }
+    return `${coefficient}e-${scale}`;
+  });
+  if (!instrumentKey(row) || values.includes(null)) return null;
+  return JSON.stringify([instrumentKey(row), row.currency.toUpperCase(), row.activity.toUpperCase(), ...values]);
+}
+
 /**
  * One-to-one groups that balance exactly and have no other candidate on either side, within the date tolerance.
  * Records without an instrument are left out: equal cash amounts alone do not identify a counterpart.
+ * Pass every open record. A held case is never offered, but it still counts as another candidate, so it makes
+ * the records it could pair with ambiguous.
  */
 export function unambiguousMatches(
-  rows: readonly StatementMatchCandidate[], toleranceDays: number
+  rows: readonly StatementMatchCandidate[], toleranceDays: number, heldBreakIds: ReadonlySet<string> = new Set()
 ): StatementMatchCandidate[][] {
   const caseSizes = new Map<string, number>();
-  for (const row of rows) caseSizes.set(row.breakId, (caseSizes.get(row.breakId) ?? 0) + 1);
-  const buckets = new Map<string, StatementMatchCandidate[]>();
+  const buckets = new Map<string, { statement: StatementMatchCandidate[]; ledger: StatementMatchCandidate[] }>();
   for (const row of rows) {
-    // A case that carries several records is matched as a whole, so it is not a one-to-one candidate.
-    if (!instrumentKey(row)) continue;
-    const key = JSON.stringify([instrumentKey(row), row.currency.toUpperCase(), row.activity.toUpperCase()]);
-    buckets.set(key, [...(buckets.get(key) ?? []), row]);
+    caseSizes.set(row.breakId, (caseSizes.get(row.breakId) ?? 0) + 1);
+    const key = pairKey(row);
+    if (key === null) continue;
+    const bucket = buckets.get(key) ?? { statement: [], ledger: [] };
+    bucket[row.isStatement ? "statement" : "ledger"].push(row);
+    buckets.set(key, bucket);
   }
+  // A case that carries several records is matched as a whole, so it is not a one-to-one candidate.
+  const offered = (row: StatementMatchCandidate) => caseSizes.get(row.breakId) === 1 && !heldBreakIds.has(row.breakId);
+  const onlyCounterpart = (row: StatementMatchCandidate, others: readonly StatementMatchCandidate[]) => {
+    let found: StatementMatchCandidate | null = null;
+    for (const other of others) {
+      if (daysApart(row.tradeDate, other.tradeDate) > toleranceDays) continue;
+      if (found) return null;
+      found = other;
+    }
+    return found;
+  };
   const groups: StatementMatchCandidate[][] = [];
-  for (const bucket of buckets.values()) {
-    const pairs = bucket.filter(row => row.isStatement).flatMap(source => bucket
-      .filter(row => isLikelyCounterpart(row, [source], toleranceDays) && !compareSelection([source, row]).issue)
-      .map(ledger => [source, ledger]));
-    const uses = new Map<StatementMatchCandidate, number>();
-    for (const row of pairs.flat()) uses.set(row, (uses.get(row) ?? 0) + 1);
-    groups.push(...pairs.filter(pair => pair.every(row => uses.get(row) === 1 && caseSizes.get(row.breakId) === 1)));
+  for (const { statement, ledger } of buckets.values()) {
+    for (const source of statement) {
+      if (!offered(source)) continue;
+      const match = onlyCounterpart(source, ledger);
+      if (match && offered(match) && onlyCounterpart(match, statement)) groups.push([source, match]);
+    }
   }
   return groups;
 }
