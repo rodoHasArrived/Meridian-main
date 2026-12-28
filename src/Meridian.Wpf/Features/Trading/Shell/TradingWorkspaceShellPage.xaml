@@ -22,7 +22,6 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" MinHeight="280" />
             <RowDefinition Height="*" MinHeight="280" />
         </Grid.RowDefinitions>
@@ -30,11 +29,7 @@
         <views:WorkspaceShellContextStripControl x:Name="ContextStrip"
                                                  ShellContext="{Binding ShellContext}" />
 
-        <controls:WorkspaceAttentionRibbon Grid.Row="1"
-                                           DataContext="{Binding AttentionRibbon}"
-                                           Margin="0,16,0,0" />
-
-        <StackPanel Grid.Row="2" Margin="0,16,0,0">
+        <StackPanel Grid.Row="1" Margin="0,16,0,0">
             <views:WorkspaceCommandBarControl x:Name="CommandBar"
                                               CommandGroup="{Binding CommandGroup}"
                                               CommandInvoked="OnCommandBarCommandInvoked"
@@ -67,7 +62,7 @@
             </Border>
         </StackPanel>
 
-        <ScrollViewer Grid.Row="3"
+        <ScrollViewer Grid.Row="2"
                       Margin="0,16,0,16"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
@@ -809,7 +804,7 @@
             </StackPanel>
         </ScrollViewer>
 
-        <Border Grid.Row="4"
+        <Border Grid.Row="3"
                 Background="{StaticResource ConsoleBackgroundMediumBrush}"
                 BorderBrush="{StaticResource ConsoleBorderBrush}"
                 BorderThickness="1"

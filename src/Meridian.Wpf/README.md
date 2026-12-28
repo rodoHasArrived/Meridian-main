@@ -17,6 +17,16 @@ preview. `AccountingChartAccountViewModel` owns the chart draft and save command
 The parent view models keep the public bindings. See the [scope and recovery
 guide](../../docs/architecture/modularity-presentation.md).
 
+## Workspace status and shortcuts
+
+The seven workspace shells show their own context, warnings and evidence. The shared
+status banner with a fixed timestamp has been removed. In the **More** menu, Trading
+keeps **Choose Context** and Data keeps **Open Quality**. The Portfolio decision
+queue and the other command bars retain their existing destinations.
+
+Provider diagnostics show available credential and provider checks. Endpoint,
+sample quote and sample backfill checks stay hidden until a service supplies results.
+
 ## Review financial evidence and recover interrupted work
 
 These desktop workflows support `W8-WPF-PARITY-001`. The shared contracts cover
