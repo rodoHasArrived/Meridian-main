@@ -5,7 +5,19 @@ public sealed record StrategyAccountingEvidenceDto(
     string RunId, string StrategyId, string RunMode, Guid AccountId, string? ArtifactId,
     string? AsOf, string? ObservationId, string? ActivationId, int? Sequence,
     IReadOnlyList<StrategyEvidenceCoverage> Coverage, IReadOnlyList<StrategyAttemptEvidence> Orders,
-    IReadOnlyList<StrategyJournalReference> CurrentRunJournals, string? NextCursor);
+    IReadOnlyList<StrategyJournalReference> CurrentRunJournals, string? NextCursor)
+{
+    public IReadOnlyList<StrategyCommissionEvidence> CurrentCommissions { get; init; } = [];
+    public IReadOnlyList<StrategyStatementAllocation> StatementAllocations { get; init; } = [];
+}
+
+/// <summary>Current, uncorrected synthetic USD share postings. Null attempt means run context only.</summary>
+public sealed record StrategyCommissionEvidence(
+    Guid FillId, Guid BookId, Guid PeriodId, Guid TradeJournalId, Guid? CommissionJournalId,
+    string? OrderId, string? AttemptId, string Handoff, DateTimeOffset? LastAttempt,
+    string TradeShares, string? FullyBookedShares, string Currency,
+    string ExpectedCommission, string PostedCommission, string OutstandingCommission,
+    string? ExpectedCash, string JournalCash);
 
 public sealed record StrategyEvidenceCoverage(
     string Source, string Status, string Reason, DateTimeOffset Started, DateTimeOffset Ended);
@@ -34,3 +46,10 @@ public sealed record StrategyCurrentHandoffEvidence(string Status, Guid BookId, 
 public sealed record StrategyJournalReference(
     Guid BookId, Guid PeriodId, Guid JournalId, Guid FillId, string? Activity,
     DateTimeOffset CreatedAt, DateTimeOffset OccurredAt, DateOnly? EffectiveDate);
+
+/// <summary>One retained statement row against one journal component. Never a fill settlement verdict.</summary>
+public sealed record StrategyStatementAllocation(
+    string StatementRunId, string ArtifactSha256, DateTimeOffset CompletedAt, string? MatchGroupId,
+    string RowReference, string RuleId, string Tier, string? BreakId, string? CaseId, Guid BookId, Guid PeriodId, Guid JournalId,
+    Guid FillId, string OrderId, string AttemptId, string Component, string Currency,
+    string LedgerAmount, string StatementAmount, string LedgerMinusStatement, string? Tolerance);

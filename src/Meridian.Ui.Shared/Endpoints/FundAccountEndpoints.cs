@@ -4,6 +4,7 @@ using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Application.FundStructure;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
@@ -528,6 +529,39 @@ public static partial class FundAccountEndpoints
         })
         .WithName("GetAccountBrokerageSyncPositions").WithTags("Fund Accounts").RequirePermission(UserPermission.ViewTrades)
         .Produces<IReadOnlyList<FundAccountBrokeragePositionDto>>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status501NotImplemented);
+
+        app.MapGet("/api/fund-accounts/{accountId:guid}/brokerage-sync/contract-multipliers", async (Guid accountId, HttpContext context) =>
+        {
+            if ((!EndpointAuthorization.HasPermission(context, UserPermission.ViewSecurityMaster)
+                && !EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+                || !await CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))
+                return EndpointHelpers.Forbidden();
+
+            var sync = ResolveBrokerageSyncService(context);
+            var terms = context.RequestServices.GetService<ISecurityTermsValidTimeReader>();
+            if (sync is null || context.RequestServices.GetService<ISecurityMasterQueryService>() is not IRecordedIdentifierBatchReader master
+                || terms is null)
+                return Results.Problem("Contract review requires brokerage sync and Security Master history.",
+                    statusCode: StatusCodes.Status501NotImplemented);
+
+            BrokerageContractReviewDto? review;
+            try
+            {
+                review = await sync.ReviewContractMultipliersAsync(accountId, master, terms, context.RequestAborted).ConfigureAwait(false);
+            }
+            catch (NotSupportedException)
+            {
+                return Results.Problem("Consistent Security Master history is unavailable.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+            return review is null
+                ? Results.Problem("Sync this account to obtain a current, complete broker snapshot for its active link.",
+                    statusCode: StatusCodes.Status409Conflict)
+                : Results.Json(review, jsonOptions);
+        })
+        .WithName("ReviewAccountBrokerageContractMultipliers").WithTags("Fund Accounts").RequirePermission(UserPermission.ViewTrades)
+        .Produces<BrokerageContractReviewDto>()
+        .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status501NotImplemented);
 
         app.MapGet("/api/fund-accounts/{accountId:guid}/brokerage-sync/activity", async (Guid accountId, HttpContext context) =>

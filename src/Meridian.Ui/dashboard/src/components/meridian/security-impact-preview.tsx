@@ -15,19 +15,26 @@ interface PreviewProps {
   expectedSecurityId?: string;
   expectedRevisionId?: string;
   expectedCanonicalVersion?: number;
-  expectedFundProfileId?: string;
+  expectedFundProfileId?: string | null;
+  /** Digest retained with an approval or a frozen batch on the server. */
+  boundReceiptId?: string | null;
   expectedAsOf?: string;
   onReadingChange?: (busy: boolean) => void;
 }
 
 export function SecurityImpactPreview(props: PreviewProps) {
   // Drop the previous evidence and its filters before rendering under a different review scope.
-  const key = [props.receiptId, props.expectedSecurityId, props.expectedRevisionId, props.expectedCanonicalVersion, props.expectedFundProfileId, props.expectedAsOf];
+  const key = [props.receiptId, props.expectedSecurityId, props.expectedRevisionId, props.expectedCanonicalVersion, props.expectedFundProfileId,
+    props.expectedAsOf, props.boundReceiptId, Boolean(props.onInspected)];
   return <RetainedImpact key={JSON.stringify(key)} {...props} />;
 }
 
 function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRevisionId,
-  expectedCanonicalVersion, expectedFundProfileId, expectedAsOf, onReadingChange }: PreviewProps) {
+  expectedCanonicalVersion, expectedFundProfileId, expectedAsOf, boundReceiptId, onReadingChange }: PreviewProps) {
+  const review = Boolean(onInspected && (expectedSecurityId || expectedRevisionId || expectedFundProfileId !== undefined));
+  const hasFund = Boolean(expectedFundProfileId?.trim());
+  // Only the original server binding can authorize a legacy receipt without a retained fund.
+  const bound = Boolean(hasFund && expectedSecurityId && expectedRevisionId && boundReceiptId === receiptId);
   const inspected = useRef(onInspected);
   inspected.current = onInspected;
   const [receipt, setReceipt] = useState<SecurityImpactPreviewReceipt | null>(null);
@@ -40,7 +47,7 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
       if (value.contentSha256 !== receiptId ||
         (expectedSecurityId && value.securityId.toLowerCase() !== expectedSecurityId.toLowerCase()) ||
         (expectedRevisionId && value.revisionId.toLowerCase() !== expectedRevisionId.toLowerCase()) ||
-        (expectedFundProfileId !== undefined && value.fundProfileId !== expectedFundProfileId) ||
+        (expectedFundProfileId !== undefined && value.fundProfileId != null && value.fundProfileId !== expectedFundProfileId) ||
         (expectedAsOf !== undefined && !matchesImpactInstant(value.asOf, expectedAsOf)) ||
         (expectedCanonicalVersion !== undefined && value.canonicalVersion !== expectedCanonicalVersion)) {
         setError("The retained impact evidence does not match this correction.");
@@ -52,8 +59,10 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
     return () => { controller.abort(); onReadingChange?.(false); };
   }, [receiptId, expectedSecurityId, expectedRevisionId, expectedCanonicalVersion, expectedFundProfileId, expectedAsOf, onReadingChange]);
   useEffect(() => {
-    if (receipt && receipt.books.completeness !== "Unavailable") inspected.current?.(receipt);
-  }, [receipt]);
+    if (!receipt || receipt.books.completeness === "Unavailable") return;
+    if (review && (!hasFund || (receipt.fundProfileId == null && !bound))) return;
+    inspected.current?.(receipt);
+  }, [receipt, review, hasFund, bound]);
   if (error) return <p role="alert">{error}</p>;
   if (!receipt || receipt.contentSha256 !== receiptId) return <p role="status">Loading retained impact evidence…</p>;
   const issues = [...receipt.books.issues, ...receipt.reports.issues, ...receipt.issues];
@@ -68,6 +77,12 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
       {receipt.proposedTerms?.effectiveFrom && <p>Proposed terms effective from {receipt.proposedTerms.effectiveFrom}</p>}
       <p>Retained fund profile: {isOpaqueIdentifier(receipt.fundProfileId) ? "See evidence identity" : receipt.fundProfileId ?? "Unavailable in this legacy receipt"}.</p>
     </div>
+    {review && !hasFund && <p role="status">This receipt is read-only. A named fund is required to complete the review.</p>}
+    {review && hasFund && receipt.fundProfileId == null && (
+      <p role="status">{bound
+        ? "This older receipt is linked to the retained revision. The server checks the revision’s fund before applying a decision."
+        : "This older receipt is read-only. Refresh the impact evidence to verify the fund before approving."}</p>
+    )}
     {receipt.books.completeness === "Unavailable" && <p role="alert" className="text-danger">
       Approval requires ledger book coverage. Restore the lookup and refresh the impact preview before review.
     </p>}

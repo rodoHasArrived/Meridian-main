@@ -94,6 +94,7 @@ public static partial class WorkstationEndpoints
         // so it maps its own tenant-scoped group directly on the app.
         app.MapSecurityMasterWorkbenchEndpoints(jsonOptions);
         app.MapSecurityRateRepairEndpoints(jsonOptions);
+        app.MapSecurityImportBatchEndpoints(jsonOptions);
 
         MapAssetMarketValuationEndpoints(group, jsonOptions);
         MapStreamEndpoints(group, jsonOptions);

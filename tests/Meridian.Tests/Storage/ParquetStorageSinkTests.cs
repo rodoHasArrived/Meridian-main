@@ -470,6 +470,44 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
             "an hour's flushes are merged into one row group instead of one per flush");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadableSchemaMismatch_PreservesHistoryAndRetriesOnceCompatible(bool dayFile)
+    {
+        _sink = CreateSink();
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        await _sink.FlushAsync();
+        if (dayFile)
+            await CloseHourAsync();
+
+        var extension = dayFile ? ".parquet" : ParquetStorageSink.PartFileExtension;
+        var path = Directory.GetFiles(TestDataRoot, "*" + extension, SearchOption.AllDirectories).Single();
+        var compatible = await File.ReadAllBytesAsync(path);
+        await WriteUnversionedFileAsync(path, "LegacyPrice");
+        var legacy = await File.ReadAllBytesAsync(path);
+
+        await _sink.AppendAsync(CreateTradeEvent("SPY"));
+        if (dayFile)
+        {
+            await _sink.FlushAsync();
+            await CloseHourAsync();
+            Directory.GetFiles(TestDataRoot, "*" + ParquetStorageSink.PartFileExtension, SearchOption.AllDirectories)
+                .Should().ContainSingle("the incoming hour must remain available for retry");
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => _sink.FlushAsync());
+        }
+
+        (await File.ReadAllBytesAsync(path)).Should().Equal(legacy);
+        Directory.GetFiles(TestDataRoot, "*.corrupt-*", SearchOption.AllDirectories).Should().BeEmpty();
+        await File.WriteAllBytesAsync(path, compatible);
+        await _sink.FlushAsync();
+        await _sink.FlushAsync();
+        (await CountRowsAsync(path)).Should().Be(2);
+    }
+
     [Fact]
     public async Task FlushAsync_WhenExistingDayFileIsUnreadable_QuarantinesItInsteadOfOverwriting()
     {

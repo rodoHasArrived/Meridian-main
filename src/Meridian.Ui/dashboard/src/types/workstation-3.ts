@@ -1111,6 +1111,8 @@ export interface OrderSubmitRequest {
 export interface OrderResult {
   success: boolean;
   orderId: string | null;
+  /** Retained paper receipts can describe an order that already stopped working. */
+  paperOrderInterrupted?: boolean;
   reason: string | null;
   errorMessage?: string | null;
   requiresOrderReconciliation?: boolean;

@@ -24,6 +24,7 @@ public sealed class ApprovedSecurityCreationHandler : ISecurityMasterRevisionPub
     private readonly ISecurityMasterStore? _projectionStore;
     private readonly IGovernedPublicationAmender? _amender;
     private readonly ISecurityMasterEventStore? _events;
+    private readonly ISecurityMasterCreateValidator? _validator;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SecurityMasterCanonicalMergeOutcomeDto> _outcomes = new();
 
     public ApprovedSecurityCreationHandler(
@@ -31,13 +32,15 @@ public sealed class ApprovedSecurityCreationHandler : ISecurityMasterRevisionPub
         ILogger<ApprovedSecurityCreationHandler> logger,
         ISecurityMasterStore? projectionStore = null,
         IGovernedPublicationAmender? amender = null,
-        ISecurityMasterEventStore? events = null)
+        ISecurityMasterEventStore? events = null,
+        ISecurityMasterCreateValidator? validator = null)
     {
         _revisions = revisions ?? throw new ArgumentNullException(nameof(revisions));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _projectionStore = projectionStore;
         _amender = amender;
         _events = events;
+        _validator = validator;
     }
 
     /// <summary>Before the field-edit merge (5) and every later handler, which need the record to exist.</summary>
@@ -91,6 +94,11 @@ public sealed class ApprovedSecurityCreationHandler : ISecurityMasterRevisionPub
                 $"Security '{evt.SecurityId:D}' was created by another write since the proposal; the approved creation " +
                 "cannot be applied. Discard it.");
         }
+
+        // Also covers individual publication from the workbench. An earlier successful create
+        // is recovered above using the original revision marker, never recreated on retry.
+        if (revision.ImportMember is not null)
+            await SecurityImportValidation.EnsureEligibleAsync(_projectionStore, _validator, payload.Security, revision.ImportMember, ct).ConfigureAwait(false);
 
         var detail = await _amender.CreateApprovedRevisionAsync(payload.Security with
         {

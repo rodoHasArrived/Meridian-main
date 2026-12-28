@@ -48,6 +48,8 @@ public sealed record SecurityMasterImportPlanRow(
     /// <summary>One-based physical CSV line or JSON array ordinal. RowIndex retains its legacy compacted index.</summary>
     public int SourceRowNumber { get; init; }
 
+    public bool BatchEligible => Disposition == SecurityMasterImportRowDisposition.Create && SecurityImportValidation.BatchEligible(Issues);
+
     /// <summary>
     /// The validation issues a create of this row would meet: the refusal for a <c>Refused</c> row,
     /// any warnings for a <c>Create</c> row. Empty when the planner has no create validator.
@@ -118,7 +120,7 @@ public sealed class SecurityMasterImportPlanner
         CancellationToken ct = default)
         => PlanCoreAsync(fileContent, fileExtension, actor, stageDraft is null
             ? null
-            : async (row, token) => new SecurityMasterCreationResult(SecurityMasterCreationOutcome.DraftStaged, null)
+            : async (row, _, token) => new SecurityMasterCreationResult(SecurityMasterCreationOutcome.DraftStaged, null)
             { RevisionId = await stageDraft(row, token).ConfigureAwait(false) }, ct);
 
     /// <summary>
@@ -136,14 +138,23 @@ public sealed class SecurityMasterImportPlanner
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(proposal);
-        return PlanCoreAsync(fileContent, fileExtension, actor, (row, token) => run.StageAsync(row, proposal, token), ct);
+        return PlanCoreAsync(fileContent, fileExtension, actor, (row, _, token) => run.StageAsync(row, proposal, token), ct);
     }
+
+    internal Task<SecurityMasterImportPlan> PlanWithSourceAsync(
+        string fileContent, string fileExtension, string actor,
+        Func<CreateSecurityRequest, SecurityMasterImportPlanRow, CancellationToken, Task<Guid?>>? stageDraft,
+        CancellationToken ct)
+        => PlanCoreAsync(fileContent, fileExtension, actor, stageDraft is null
+            ? null
+            : async (request, row, token) => new SecurityMasterCreationResult(SecurityMasterCreationOutcome.DraftStaged, null)
+            { RevisionId = await stageDraft(request, row, token).ConfigureAwait(false) }, ct);
 
     private async Task<SecurityMasterImportPlan> PlanCoreAsync(
         string fileContent,
         string fileExtension,
         string actor,
-        Func<CreateSecurityRequest, CancellationToken, Task<SecurityMasterCreationResult>>? stageDraft,
+        Func<CreateSecurityRequest, SecurityMasterImportPlanRow, CancellationToken, Task<SecurityMasterCreationResult>>? stageDraft,
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
@@ -207,7 +218,7 @@ public sealed class SecurityMasterImportPlanner
             int index,
             int sourceRowNumber,
             CreateSecurityRequest request,
-            Func<CreateSecurityRequest, CancellationToken, Task<SecurityMasterCreationResult>>? stageDraft,
+            Func<CreateSecurityRequest, SecurityMasterImportPlanRow, CancellationToken, Task<SecurityMasterCreationResult>>? stageDraft,
             CancellationToken ct)
         {
             var primary = PrimaryOf(request);
@@ -226,7 +237,7 @@ public sealed class SecurityMasterImportPlanner
             {
                 try
                 {
-                    var staged = await stageDraft(request, ct).ConfigureAwait(false);
+                    var staged = await stageDraft(request, row with { SourceRowNumber = sourceRowNumber }, ct).ConfigureAwait(false);
                     row = staged.Outcome switch
                     {
                         SecurityMasterCreationOutcome.DraftStaged => row with { PendingRevisionId = staged.RevisionId },

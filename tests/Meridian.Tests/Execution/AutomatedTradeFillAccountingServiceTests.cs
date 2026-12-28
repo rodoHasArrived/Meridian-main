@@ -16,7 +16,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Execution;
 
-public sealed class AutomatedTradeFillAccountingServiceTests
+public sealed partial class AutomatedTradeFillAccountingServiceTests
 {
     [Fact]
     public async Task Canonical_fill_retains_source_quality_snapshot_on_every_journal_and_recovery()
@@ -322,7 +322,8 @@ public sealed class AutomatedTradeFillAccountingServiceTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-fill-v2", Guid.NewGuid().ToString("N"));
+        internal readonly string Root = Path.Combine(Path.GetTempPath(), "meridian-fill-v2", Guid.NewGuid().ToString("N"));
+        private string _root => Path.Combine(Root, "accounting-intents");
         private readonly Dictionary<Guid, AtomicTaxLotJournalResult> _receipts = [];
         private readonly Dictionary<Guid, LedgerJournalEntryRecord> _journals = [];
         private readonly IAtomicTaxLotJournalStore _atomic = Substitute.For<IAtomicTaxLotJournalStore>();
@@ -475,7 +476,7 @@ public sealed class AutomatedTradeFillAccountingServiceTests
                 1, Time, write.AccountingBasis, write.AccountingPolicyId, write.AccountingPolicyVersion,
                 write.RuleId, write.RuleVersion, write.SourceEventId);
         }
-        public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+        public void Dispose() { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
         private sealed class NoopLease : IAsyncDisposable { public ValueTask DisposeAsync() => ValueTask.CompletedTask; }
     }
 }

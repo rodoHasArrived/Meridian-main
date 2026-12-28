@@ -822,12 +822,20 @@ public static class ProviderEndpoints
     private static object ProviderActivation(Meridian.Contracts.Configuration.ConfigurationChangeStatus status) =>
         new { status.Revision, status.RuntimeState, status.CollectorAcknowledgement };
 
-    private static IReadOnlyList<ProviderStreamStatusResponse>? ToStreamResponses(
+    internal static IReadOnlyList<ProviderStreamStatusResponse>? ToStreamResponses(
         IReadOnlyList<ProviderStreamDiagnostics>? streams)
         => streams?.Select(stream => new ProviderStreamStatusResponse(
             stream.AssetClass.ToString(), stream.Feed, stream.Entitlement,
             stream.LifecycleState.ToString(), stream.IsConnected, stream.IsDegraded,
-            RuntimeDiagnosticRedactor.SanitizeText(stream.DegradationReason))).ToArray();
+            RuntimeDiagnosticRedactor.SanitizeText(stream.DegradationReason))
+        {
+            RequestedSubscriptions = stream.RequestedSubscriptions,
+            AcknowledgedSubscriptions = stream.AcknowledgedSubscriptions,
+            // A module can supply its own diagnostics. Only publish known control codes.
+            LastControlRejection = stream.LastControlRejection is { } code &&
+                code != nameof(StreamControlRejection.None) && Enum.IsDefined(typeof(StreamControlRejection), code)
+                ? code : null
+        }).ToArray();
 
     internal static ProviderRegistrationReportDto CreateRegistrationReportDto(ProviderRegistrationReport report)
     {

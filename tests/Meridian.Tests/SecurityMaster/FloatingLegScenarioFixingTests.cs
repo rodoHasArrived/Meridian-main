@@ -59,15 +59,17 @@ public sealed class FloatingLegScenarioFixingTests
         var context = new BondCalculationContext(AsOf);
 
         (await service.CaptureProjectionAsync(SecurityId, StructuredCashFlowScenario.Base, context))!
-            .ModelVersion.Should().Be("bond-cash-flow-context-v5", "the base projection is unchanged");
+            .ModelVersion.Should().Be("bond-cash-flow-context-v8", "the base projection uses the new schedule");
         var scenario = (await service.CaptureProjectionAsync(SecurityId, StructuredCashFlowScenario.Up100, context))!;
-        scenario.ModelVersion.Should().Be("bond-cash-flow-context-v7");
+        scenario.ModelVersion.Should().Be("bond-cash-flow-context-v9");
         (await service.ReplayProjectionAsync(scenario.ContentSha256))!.Schedule
             .Should().BeEquivalentTo(scenario.Projection.Schedule, options => options.WithStrictOrdering());
     }
 
-    [Fact]
-    public async Task ReceiptCapturedBeforeTheFix_ReplaysToTheNumberItRecorded()
+    [Theory]
+    [InlineData("bond-cash-flow-context-v5")]
+    [InlineData("bond-cash-flow-context-v8")]
+    public async Task ReceiptCapturedBeforeTheFix_ReplaysToTheNumberItRecorded(string version)
     {
         var receipts = new Receipts();
         var service = Service(Swap(false), receipts);
@@ -79,14 +81,14 @@ public sealed class FloatingLegScenarioFixingTests
             => rows.Select(row => row with { InterestAmount = rows[^1].InterestAmount }).ToArray();
         var old = current with
         {
-            ModelVersion = SecurityMasterCashFlowService.ContextCalculationVersion,
+            ModelVersion = version,
             Projection = current.Projection with
             {
                 Schedule = Shifted(current.Projection.Schedule),
                 LegSchedules = current.Projection.LegSchedules!
                     .Select(leg => leg with { Schedule = Shifted(leg.Schedule) }).ToArray(),
                 InputManifest = current.Projection.InputManifest!.Select(input => input.Kind == "CalculationModel"
-                    ? input with { Key = SecurityMasterCashFlowService.ContextCalculationVersion } : input).ToArray()
+                    ? input with { Key = version } : input).ToArray()
             },
             ContentSha256 = string.Empty
         };

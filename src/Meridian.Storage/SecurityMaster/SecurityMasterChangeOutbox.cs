@@ -50,8 +50,19 @@ public interface ISecurityMasterRestatementRecovery
     Task<bool> PrepareAsync(Guid securityId, long streamVersion, string decisionJson, CancellationToken ct);
 }
 
+/// <summary>Backlog at the database clock. Pending workbench publications are counted separately.</summary>
+public sealed record SecurityChangeBacklog(long Unprocessed, long Undecided, long PendingPublication,
+    DateTimeOffset? OldestUndecidedAt, double? OldestUndecidedAgeSeconds);
+
+/// <summary>Durable delivery of a direct edit's decision before opening its review case.</summary>
+public interface ISecurityMasterChangeDelivery : ISecurityMasterChangeOutbox
+{
+    Task<SecurityChangeBacklog> ReadBacklogAsync(CancellationToken ct = default);
+    Task<bool> SaveClaimedDecisionAsync(string consumer, Guid changeId, string decisionJson, CancellationToken ct = default);
+}
+
 /// <summary>PostgreSQL change outbox.</summary>
-public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOutbox, ISecurityMasterRestatementRecovery
+public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeDelivery, ISecurityMasterRestatementRecovery
 {
     private const string Columns =
         "change_id, security_id, stream_version, event_type, actor, recorded_at, restatement_decision::text, processed_at";
@@ -108,7 +119,8 @@ public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOu
                 where processed_at is null
                   and restatement_decision ->> 'pendingRevisionId' is null
                   and (claimed_at is null or claimed_at < now() - @claim_timeout)
-                order by recorded_at, change_id
+                -- Never let an expired batch of failed deliveries starve newer work.
+                order by claimed_at nulls first, recorded_at, change_id
                 limit @batch_size
                 for update skip locked
             )
@@ -124,6 +136,47 @@ public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOu
         command.Parameters.Add(new NpgsqlParameter("claim_timeout", NpgsqlDbType.Interval) { Value = claimTimeout });
         var rows = await ReadAsync(command, ct).ConfigureAwait(false);
         return rows.OrderBy(static row => row.RecordedAt).ThenBy(static row => row.SecurityId).ThenBy(static row => row.StreamVersion).ToArray();
+    }
+
+    public async Task<SecurityChangeBacklog> ReadBacklogAsync(CancellationToken ct = default)
+    {
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            select count(*),
+                   count(*) filter (where restatement_decision is null),
+                   count(*) filter (where restatement_decision ->> 'pendingRevisionId' is not null),
+                   min(recorded_at) filter (where restatement_decision is null),
+                   extract(epoch from (now() - min(recorded_at) filter (where restatement_decision is null)))::float8
+            from {Table} where processed_at is null;
+            """;
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await reader.ReadAsync(ct).ConfigureAwait(false);
+        return new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2),
+            reader.IsDBNull(3) ? null : reader.GetDateTime(3),
+            reader.IsDBNull(4) ? null : reader.GetDouble(4));
+    }
+
+    public async Task<bool> SaveClaimedDecisionAsync(string consumer, Guid changeId, string decisionJson, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
+        ArgumentException.ThrowIfNullOrWhiteSpace(decisionJson);
+        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        // A publication's pending marker or retained decision may never be overwritten.
+        command.CommandText = $"""
+            update {Table}
+            set restatement_decision = @decision
+            where change_id = @id and claimed_by = @consumer and processed_at is null
+              and restatement_decision is null
+              and @decision ->> 'changeId' = change_id::text
+              and not (@decision ?| array['revisionId', 'pendingRevisionId'])
+              and jsonb_typeof(@decision -> 'restatementRequired') = 'boolean';
+            """;
+        command.Parameters.AddWithValue("consumer", consumer);
+        command.Parameters.AddWithValue("id", changeId);
+        command.Parameters.Add(new NpgsqlParameter("decision", NpgsqlDbType.Jsonb) { Value = decisionJson });
+        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
     }
 
     public async Task<int> MarkProcessedAsync(string consumer, IReadOnlyCollection<Guid> changeIds, CancellationToken ct = default)

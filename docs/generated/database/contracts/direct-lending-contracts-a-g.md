@@ -18,6 +18,16 @@ classDiagram
         +string? ReopenedBy
         +string Status
     }
+    class Meridian_Contracts_DirectLending_AccrualPeriodTotals["AccrualPeriodTotals"] {
+        +DayCountBasis Basis
+        +CurrencyCode Currency
+        +decimal DeferredPik
+        +decimal FeeNumerator
+        +int FormulaVersion
+        +decimal InterestNumerator
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+    }
     class Meridian_Contracts_DirectLending_ActivateLoanRequest["ActivateLoanRequest"] {
         +DateOnly ActivationDate
     }
@@ -149,6 +159,7 @@ classDiagram
         +decimal CommitmentFeeAmount
         +decimal InterestAmount
         +decimal PenaltyAmount
+        +AccrualPeriodTotals? PeriodTotals
         +bool PikCapitalizationDeferred
         +decimal PikInterestAmount
         +DateTimeOffset RecordedAt
@@ -350,6 +361,7 @@ classDiagram
         +string Symbol
     }
     class Meridian_Contracts_DirectLending_DirectLendingTermsDto["DirectLendingTermsDto"] {
+        +int? AccrualFormulaVersion
         +AmortizationType AmortizationType
         +CurrencyCode BaseCurrency
         +decimal? CapRate
@@ -361,7 +373,6 @@ classDiagram
         +decimal? EffectiveRateCap
         +decimal? EffectiveRateFloor
         +ExcessPaymentApplication? ExcessPaymentApplication
-        +decimal? FixedAnnualRate
     }
     class Meridian_Contracts_DirectLending_DrawdownLotDto["DrawdownLotDto"] {
         +DateOnly DrawdownDate
@@ -444,6 +455,8 @@ classDiagram
     }
     class Meridian_Contracts_DirectLending_FloorCapApplication["FloorCapApplication"] {
     }
+    Meridian_Contracts_DirectLending_AccrualPeriodTotals --> Meridian_Contracts_DirectLending_CurrencyCode
+    Meridian_Contracts_DirectLending_AccrualPeriodTotals --> Meridian_Contracts_DirectLending_DayCountBasis
     Meridian_Contracts_DirectLending_AddCollateralRequest --> Meridian_Contracts_DirectLending_CollateralType
     Meridian_Contracts_DirectLending_AddCollateralRequest --> Meridian_Contracts_DirectLending_CurrencyCode
     Meridian_Contracts_DirectLending_AmendLoanTermsRequest --> Meridian_Contracts_DirectLending_DirectLendingTermsDto
@@ -452,6 +465,7 @@ classDiagram
     Meridian_Contracts_DirectLending_CollateralDto --> Meridian_Contracts_DirectLending_CurrencyCode
     Meridian_Contracts_DirectLending_CreateLoanRequest --> Meridian_Contracts_DirectLending_BorrowerInfoDto
     Meridian_Contracts_DirectLending_CreateLoanRequest --> Meridian_Contracts_DirectLending_DirectLendingTermsDto
+    Meridian_Contracts_DirectLending_DailyAccrualEntryDto --> Meridian_Contracts_DirectLending_AccrualPeriodTotals
     Meridian_Contracts_DirectLending_DeclaredRate --> Meridian_Contracts_DirectLending_DirectLendingRateUnit
     Meridian_Contracts_DirectLending_DirectLendingCommandEnvelope --> Meridian_Contracts_DirectLending_DirectLendingCommandMetadataDto
     Meridian_Contracts_DirectLending_DirectLendingCommandError --> Meridian_Contracts_DirectLending_DirectLendingErrorCode

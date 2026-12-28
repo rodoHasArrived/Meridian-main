@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 328,
-    "warning": 328
+    "total": 330,
+    "warning": 330
   },
   "failed": false,
   "findings": [
@@ -2090,6 +2090,16 @@
     {
       "details": {
         "schema": "security_master",
+        "table": "security_master_import_batches"
+      },
+      "message": "Business table security_master.security_master_import_batches does not have a table comment.",
+      "object": "security_master.security_master_import_batches",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "security_master",
         "table": "security_master_quality_reports"
       },
       "message": "Business table security_master.security_master_quality_reports does not have a table comment.",
@@ -3614,5 +3624,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "da9d561327ebf79eb5d77ff354975fa144a6cfeb9b9aad6ecd243db6f5819221"
+  "fingerprint": "b102912b704369846419c3ca34070757eebb7cf5a5002d685330751f43b981cf"
 }

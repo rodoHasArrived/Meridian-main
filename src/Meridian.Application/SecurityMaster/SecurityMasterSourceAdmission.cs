@@ -112,7 +112,8 @@ public sealed record SecurityMasterHeldAmendment(
 /// <summary>Durable store for held amendments.</summary>
 public interface ISecurityMasterHeldAmendmentStore
 {
-    Task AddAsync(SecurityMasterHeldAmendment amendment, CancellationToken ct = default);
+    /// <summary>Returns the existing open hold for an identical retry at the same version.</summary>
+    Task<Guid> AddAsync(SecurityMasterHeldAmendment amendment, CancellationToken ct = default);
 
     Task<IReadOnlyList<SecurityMasterHeldAmendment>> ListAsync(Guid? securityId, string? status, CancellationToken ct = default);
 
@@ -120,6 +121,9 @@ public interface ISecurityMasterHeldAmendmentStore
 
     /// <summary>Closes a <see cref="SecurityMasterHeldAmendmentStatus.Held"/> row; false when it was not held.</summary>
     Task<bool> CloseAsync(Guid heldAmendmentId, string status, string closedBy, CancellationToken ct = default);
+
+    /// <summary>Closes only the entire retained request that actually committed in the same canonical transaction.</summary>
+    Task CloseReplayedAsync(AmendSecurityTermsRequest request, CancellationToken ct = default);
 }
 
 /// <summary>Process-local held-amendment store for hosts without PostgreSQL.</summary>
@@ -127,11 +131,28 @@ public sealed class InMemorySecurityMasterHeldAmendmentStore : ISecurityMasterHe
 {
     private readonly ConcurrentDictionary<Guid, SecurityMasterHeldAmendment> _rows = new();
 
-    public Task AddAsync(SecurityMasterHeldAmendment amendment, CancellationToken ct = default)
+    private readonly Lock _addLock = new();
+
+    public Task<Guid> AddAsync(SecurityMasterHeldAmendment amendment, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(amendment);
-        _rows[amendment.HeldAmendmentId] = amendment;
-        return Task.CompletedTask;
+        ct.ThrowIfCancellationRequested();
+        lock (_addLock)
+        {
+            var existing = _rows.Values.FirstOrDefault(row =>
+                row.Status == SecurityMasterHeldAmendmentStatus.Held
+                && row.SecurityId == amendment.SecurityId
+                && row.SourceSystem == amendment.SourceSystem
+                && row.HeldAtVersion == amendment.HeldAtVersion
+                && JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(row.RequestJson),
+                    JsonSerializer.Deserialize<JsonElement>(amendment.RequestJson)));
+            if (existing is not null)
+                return Task.FromResult(existing.HeldAmendmentId);
+
+            if (!_rows.TryAdd(amendment.HeldAmendmentId, amendment))
+                throw new InvalidOperationException("The held amendment id is already in use.");
+            return Task.FromResult(amendment.HeldAmendmentId);
+        }
     }
 
     public Task<IReadOnlyList<SecurityMasterHeldAmendment>> ListAsync(Guid? securityId, string? status, CancellationToken ct = default)
@@ -143,6 +164,20 @@ public sealed class InMemorySecurityMasterHeldAmendmentStore : ISecurityMasterHe
 
     public Task<SecurityMasterHeldAmendment?> GetAsync(Guid heldAmendmentId, CancellationToken ct = default)
         => Task.FromResult(_rows.TryGetValue(heldAmendmentId, out var row) ? row : null);
+
+    public async Task CloseReplayedAsync(AmendSecurityTermsRequest request, CancellationToken ct = default)
+    {
+        var rows = await ListAsync(request.SecurityId, SecurityMasterHeldAmendmentStatus.Held, ct).ConfigureAwait(false);
+        if (rows.Count == 0)
+            return;
+        var submitted = JsonSerializer.Deserialize<JsonElement>(SecurityMasterHeldAmendmentJson.Serialize(request));
+        foreach (var row in rows)
+        {
+            if (row.HeldAtVersion == request.ExpectedVersion && row.SourceSystem == request.SourceSystem
+                && JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(row.RequestJson), submitted))
+                await CloseAsync(row.HeldAmendmentId, SecurityMasterHeldAmendmentStatus.Replayed, request.UpdatedBy, ct).ConfigureAwait(false);
+        }
+    }
 
     public Task<bool> CloseAsync(Guid heldAmendmentId, string status, string closedBy, CancellationToken ct = default)
     {

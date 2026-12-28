@@ -52,7 +52,15 @@ public sealed record SecurityMasterConflict(
     string ProviderB,
     string ValueB,
     DateTimeOffset DetectedAt,
-    string Status)
+    string Status,
+    // A staged field decision stays open until its approved terms are published.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? PendingRevisionId = null,
+    // Recomputed from dated claims for the current identifier scan.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ContestedIdentifier = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ContestedProvider = null)
 {
     /// <summary>The source the resolver chose as the winner; set atomically when the conflict resolves.</summary>
     public string? ResolvedWinnerSource { get; init; }
@@ -97,6 +105,9 @@ public sealed record ResolveConflictRequest(
     string? PolicyRule = null,
     bool? IsPolicyDeviation = null)
 {
+    /// <summary>The affected fund for a provider choice that stages a governed edit.</summary>
+    public string? FundProfileId { get; init; }
+
     /// <summary>Whether this request dismisses rather than resolves.</summary>
     public bool IsDismissal => "Dismiss".Equals(Resolution, StringComparison.OrdinalIgnoreCase);
 }

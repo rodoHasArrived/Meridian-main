@@ -70,6 +70,7 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
     private readonly HashSet<(string Scope, Guid AccountId)> _openings = [];
     private readonly Dictionary<string, string> _hashes = new(StringComparer.Ordinal);
     private bool _initialized;
+    private int _restoredCount;
     public Func<Guid, string, JournalOpeningEvidence?>? OpeningEvidenceSource { private get; init; }
     public Func<Guid?>? PaperBookIdentitySource { private get; init; }
 
@@ -251,6 +252,39 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
         finally { _gate.Release(); }
     }
 
+    // A repeated start must never mistake an order placed since this journal opened for a
+    // previous simulator's order. Use the replay boundary, independent of wall-clock changes.
+    internal async Task<ExecutionJournalEntry[]> ReadRestoredAttemptsAsync(string scope, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await InitializeLockedAsync(ct).ConfigureAwait(false);
+            return _entries.Take(_restoredCount).Where(entry => entry.Scope == scope && entry.AttemptId.HasValue).ToArray();
+        }
+        finally { _gate.Release(); }
+    }
+
+    internal async Task<OrderState?> ReadTerminalPaperStateAsync(string scope, OrderState original, CancellationToken ct)
+    {
+        if (original.JournalAttemptId is null)
+            return null;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await InitializeLockedAsync(ct).ConfigureAwait(false);
+            if (_byOrder.GetValueOrDefault(scope)?.GetValueOrDefault(original.OrderId) is not { } entries)
+                return null;
+            var state = LatestOrderState(entries.Where(e => e.AccountId == original.FundAccountId &&
+                e.AttemptId == original.JournalAttemptId));
+            if (state is null || !OrderStatusFacts.IsTerminal(state.Status))
+                return null;
+            await FlushDeferredLockedAsync(ct).ConfigureAwait(false);
+            return state;
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task<IReadOnlyList<JournalOrder>> OrdersAsync(Guid accountId, string? symbol = null,
         string? strategy = null, string? tag = null, DateTimeOffset? from = null, DateTimeOffset? to = null,
         int take = 100, CancellationToken ct = default, string? scope = null, string? orderId = null, string? status = null,
@@ -363,13 +397,16 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
         }
     }
 
+    internal static OrderState? LatestOrderState(IEnumerable<ExecutionJournalEntry> entries) =>
+        entries.Where(entry => entry.State is not null).Select(entry => entry.State!)
+            .OrderBy(state => state.LastUpdatedAt ?? state.CreatedAt).ThenBy(state => state.FilledQuantity)
+            .ThenBy(state => OrderStatusFacts.IsTerminal(state.Status)).LastOrDefault();
+
     private static JournalOrder ProjectOrder(Guid accountId, OrderAttempt attempt)
     {
         var events = attempt.Events.OrderBy(item => item.Index).Select(item => item.Entry).ToArray();
         var request = events.FirstOrDefault(entry => entry.Request is not null)?.Request;
-        var state = events.Where(entry => entry.State is not null).Select(entry => entry.State!)
-            .OrderBy(state => state.LastUpdatedAt ?? state.CreatedAt).ThenBy(state => state.FilledQuantity)
-            .ThenBy(state => OrderStatusFacts.IsTerminal(state.Status)).LastOrDefault();
+        var state = LatestOrderState(events);
         var reports = events.Where(entry => entry.Report is not null).Select(entry => entry.Report!).ToArray();
         var filled = reports.Select(report => report.FilledQuantity).DefaultIfEmpty(0m).Max();
         var last = reports.LastOrDefault();
@@ -528,6 +565,7 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
         foreach (var entry in entries)
             Retain(entry);
         _durableCount = _entries.Count;
+        _restoredCount = _entries.Count;
         _hashes.Clear();
         foreach (var pair in hashes)
             _hashes.Add(pair.Key, pair.Value);

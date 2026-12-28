@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.Ui.Services;
 
@@ -62,7 +63,7 @@ public sealed class LiveDataService
             {
                 Symbol = trade.Symbol,
                 Price = trade.Price,
-                Size = trade.Size,
+                Size = trade.ExactSize ?? trade.Size,
                 ExactSize = trade.ExactSize,
                 Origin = trade.Origin,
                 Timestamp = trade.Timestamp.UtcDateTime,
@@ -78,7 +79,7 @@ public sealed class LiveDataService
             return [];
 
         var origin = quote.Origin;
-        string SideVenue(Meridian.Contracts.Domain.Models.ExchangeReference? venue, string? code) =>
+        string SideVenue(ExchangeReference? venue, string? code) =>
             origin is null ? quote.Venue ?? string.Empty :
                 venue?.Mic ?? code ?? venue?.Id.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         return
@@ -87,9 +88,9 @@ public sealed class LiveDataService
             {
                 Symbol = quote.Symbol,
                 BidPrice = quote.BidPrice,
-                BidSize = quote.BidSize,
+                BidSize = DisplayedSize(origin, origin?.ExactBidSize, quote.BidSize),
                 AskPrice = quote.AskPrice,
-                AskSize = quote.AskSize,
+                AskSize = DisplayedSize(origin, origin?.ExactAskSize, quote.AskSize),
                 Timestamp = quote.Timestamp.UtcDateTime,
                 Origin = origin,
                 BidExchange = quote.HasBid ? SideVenue(origin?.BidExchange, origin?.BidExchangeCode) : string.Empty,
@@ -141,15 +142,59 @@ public sealed class LiveDataService
     /// </summary>
     public async Task<BboQuote?> GetBboAsync(string symbol, CancellationToken ct = default)
     {
-        return (await ApiClientService.Instance.GetWithResponseAsync<BboQuote>($"/api/data/bbo/{symbol}", ct).ConfigureAwait(false)).DataOrLoggedNull("Get BBO quote");
+        var endpoint = UiApiRoutes.WithParam(UiApiRoutes.DataBbo, "symbol", symbol);
+        var response = (await ApiClientService.Instance.GetWithResponseAsync<BboResponse>(endpoint, ct).ConfigureAwait(false)).DataOrLoggedNull("Get BBO quote");
+        return response is null ? null : MapBbo(response);
     }
+
+    private static decimal? DisplayedSize(QuoteOrigin? origin, decimal? exact, long whole)
+    {
+        if (origin?.SizesUnavailable == true)
+            return null;
+        // A base-asset size can be below one even when its integer projection is zero.
+        return origin?.SizeUnit == QuoteSizeUnit.BaseAsset ? exact : exact ?? whole;
+    }
+
+    internal static BboQuote MapBbo(BboResponse quote) => new()
+    {
+        Symbol = quote.Symbol,
+        BidPrice = quote.BidPrice,
+        BidSize = DisplayedSize(quote.Origin, quote.Origin?.ExactBidSize, quote.BidSize),
+        AskPrice = quote.AskPrice,
+        AskSize = DisplayedSize(quote.Origin, quote.Origin?.ExactAskSize, quote.AskSize),
+        Origin = quote.Origin,
+        Timestamp = quote.Timestamp.UtcDateTime,
+        MidPrice = quote.MidPrice,
+        Spread = quote.Spread
+    };
 
     /// <summary>
     /// Gets order flow statistics for a symbol.
     /// </summary>
     public async Task<OrderFlowStats?> GetOrderFlowStatsAsync(string symbol, CancellationToken ct = default)
     {
-        return (await ApiClientService.Instance.GetWithResponseAsync<OrderFlowStats>($"/api/data/orderflow/{symbol}", ct).ConfigureAwait(false)).DataOrLoggedNull("Get order flow statistics");
+        var endpoint = UiApiRoutes.WithParam(UiApiRoutes.DataOrderflow, "symbol", symbol);
+        var response = (await ApiClientService.Instance.GetWithResponseAsync<OrderFlowResponse>(endpoint, ct).ConfigureAwait(false)).DataOrLoggedNull("Get order flow statistics");
+        return response is null ? null : MapOrderFlow(response);
+    }
+
+    internal static OrderFlowStats MapOrderFlow(OrderFlowResponse stats)
+    {
+        var total = stats.BuyVolume + stats.SellVolume + stats.UnknownVolume;
+        return new OrderFlowStats
+        {
+            Symbol = stats.Symbol,
+            Vwap = stats.VWAP,
+            BuyVolume = stats.BuyVolume,
+            SellVolume = stats.SellVolume,
+            UnknownVolume = stats.UnknownVolume,
+            TotalVolume = total,
+            Imbalance = stats.Imbalance,
+            TradeCount = stats.TradeCount,
+            AvgTradeSize = stats.TradeCount > 0 ? total / stats.TradeCount : 0,
+            PeriodEnd = stats.Timestamp.UtcDateTime,
+            StreamId = stats.StreamId
+        };
     }
 
     /// <summary>
@@ -193,7 +238,7 @@ public sealed class LiveDataService
 /// </summary>
 public sealed class TradeEvent
 {
-    public Meridian.Contracts.Domain.Models.TradeOrigin? Origin { get; set; }
+    public TradeOrigin? Origin { get; set; }
     public decimal? ExactSize { get; set; }
     public string Symbol { get; set; } = string.Empty;
     public decimal Price { get; set; }
@@ -212,13 +257,13 @@ public sealed class QuoteEvent
 {
     public string Symbol { get; set; } = string.Empty;
     public decimal BidPrice { get; set; }
-    public decimal BidSize { get; set; }
+    public decimal? BidSize { get; set; }
     public decimal AskPrice { get; set; }
-    public decimal AskSize { get; set; }
+    public decimal? AskSize { get; set; }
     public DateTime Timestamp { get; set; }
     public string BidExchange { get; set; } = string.Empty;
     public string AskExchange { get; set; } = string.Empty;
-    public Meridian.Contracts.Domain.Models.QuoteOrigin? Origin { get; set; }
+    public QuoteOrigin? Origin { get; set; }
     public decimal? Spread { get; set; }
     public decimal? MidPrice { get; set; }
 }
@@ -259,10 +304,10 @@ public sealed class BboQuote
 {
     public string Symbol { get; set; } = string.Empty;
     public decimal BidPrice { get; set; }
-    public decimal BidSize { get; set; }
+    public decimal? BidSize { get; set; }
     public decimal AskPrice { get; set; }
-    public decimal AskSize { get; set; }
-    public Meridian.Contracts.Domain.Models.QuoteOrigin? Origin { get; set; }
+    public decimal? AskSize { get; set; }
+    public QuoteOrigin? Origin { get; set; }
     public decimal? Spread { get; set; }
     public decimal? MidPrice { get; set; }
     public decimal? SpreadBps => MidPrice > 0 ? Spread * 10000m / MidPrice : null;
@@ -278,12 +323,14 @@ public sealed class OrderFlowStats
     public decimal Vwap { get; set; }
     public decimal BuyVolume { get; set; }
     public decimal SellVolume { get; set; }
+    public decimal UnknownVolume { get; set; }
+    public string? StreamId { get; set; }
     public decimal TotalVolume { get; set; }
     public decimal Imbalance { get; set; }
     public int TradeCount { get; set; }
     public decimal AvgTradeSize { get; set; }
-    public decimal LargestTrade { get; set; }
-    public DateTime PeriodStart { get; set; }
+    public decimal? LargestTrade { get; set; }
+    public DateTime? PeriodStart { get; set; }
     public DateTime PeriodEnd { get; set; }
 }
 

@@ -11,6 +11,14 @@ last_reviewed: 2026-12-26
 
 # src/Meridian.Ui/dashboard
 
+Use Accounting → Security Master for duplicate review, file preview, independent batch
+decisions and restatement cases. The reference tab on a pool shows its factor history.
+The [operator procedure](../../../docs/operators/security-master-repairs-and-evidence.md)
+covers failed requests and activation order. Run `node scripts/e2e-security-integrity.mjs`
+with Chromium available for desktop browser checks against controlled responses. The script
+uses synthetic records and verifies the reviewer link, four batch writes for 500 rows,
+factor recovery and the staged identity action at both supported test widths.
+
 The Accounting screen keeps conflict review and chart account setup in their
 existing views. `SecurityMasterBulkReview` shows the server's decisions and
 `AccountingChartEditor` owns the configuration form. See the [scope and recovery
@@ -112,7 +120,10 @@ checks the method, path, query, order and count. The [integrated browser tests](
 exercise all 16 Phase 0 workflows against a production bundle and simulated services.
 
 Trading shows the connected gateway's routing mode and keeps unknown connectivity visible.
-It preserves sub-cent execution prices. Portfolio withholds a positive risk assessment when
+It preserves sub-cent execution prices. In the trade journal, filter by **Interrupted** to find
+local paper orders that stopped working on restart. Open an order to see its original time,
+origin, filled quantity and the interruption record. The simulator never resubmits the balance.
+Portfolio withholds a positive risk assessment when
 the underlying risk metrics are unavailable. A current loss alone cannot establish drawdown.
 
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
@@ -215,6 +226,16 @@ The browser provides read-only investigation views alongside existing records an
   has arrived for five seconds: heartbeats alone do not vouch for a price. Pop-out
   panes receive quotes alone and keep polling. `live-quotes-screen.market.ts` builds each market panel
   separately, and `reuseUnchanged` keeps unchanged data identical so memoized panels are not redrawn.
+  The quote matrix and watchlist identify delayed feeds even when the response just arrived.
+  Quote age measures time since the source timestamp. The dashboard can respond with an older
+  quote while the underlying subscription is still unconfirmed.
+  Live Quotes preserves pair separators and displays fractional base-asset sizes or contract
+  counts when supplied. A fractional quote can have a whole-unit projection of zero.
+  Session statistics use the observed trades for the displayed trading date. The last sale can
+  predate that session. Historical charts apply known corrections and cancellations to stored
+  trades. Provider bars can use different populations for prices and volume. For example,
+  [Alpaca counts odd lots toward volume](https://docs.alpaca.markets/us/docs/market-data-faq)
+  while excluding them from stock minute prices and VWAP.
 - Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
   drilldown. This display aggregation is not an amortization or cash-repayment forecast. Bond
   analytics visualizes supplied exercise yields, notice dates and per-100 projected payments;
@@ -3796,7 +3817,13 @@ manual journal workbench query and are preserved on save, validate, submit, evid
 and lifecycle transition requests so scoped Accounting work cannot silently fall back to fund-level
 manual JE drafts. The journal composer adds a sticky health and command bar, keyboard-oriented
 line navigation with insert and duplicate actions, debounced governed draft autosave, and a scoped
-local recovery snapshot for changes that have not reached the server. Recovery state is explicitly
+local recovery snapshot for changes that have not reached the server. Selecting or clearing a
+security also updates the line's instrument dimension. Attach and Validate finish saving edits
+first. Submission uses the saved version that passed validation. A late save or validation
+response cannot replace another open entry. Each draft keeps its own recovery snapshot.
+Reselecting the original security cancels the local edit. If a save is in progress, the
+editor retains that selection against the returned version even after switching entries.
+The editor locks during approval submission. Recovery state is explicitly
 labelled as non-authoritative and can be discarded back to the loaded server draft. Validation
 issues retain their shared target identifiers and navigate operators to the affected header or line,
 while the selected-line inspector edits the existing line entity, allocation, tax-lot, Security

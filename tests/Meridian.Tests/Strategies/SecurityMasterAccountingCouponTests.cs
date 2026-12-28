@@ -152,7 +152,11 @@ public sealed class SecurityMasterAccountingCouponTests
         var portfolio = new PortfolioSummary("synthetic", "run", asOf, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [])
         {
             AccountingPositions = [new StrategyPositionAccountingEvidence("SYNTH", Account.ToString("D"), Id, false,
-                Face, Face, nameof(SecurityLotUnitKind.FaceValue), 1m, "USD")]
+                Face, Face, nameof(SecurityLotUnitKind.FaceValue), 1m, "USD")
+            {
+                // These coupon entitlement scenarios hold the full position from issue.
+                FaceChanges = [new(DateOnly.FromDateTime(Issued.UtcDateTime), Face)]
+            }]
         };
         if (scenario == "duplicate-account")
         {

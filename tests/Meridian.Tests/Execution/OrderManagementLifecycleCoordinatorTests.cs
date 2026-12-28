@@ -14,6 +14,47 @@ public sealed class OrderManagementLifecycleCoordinatorTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
     [Fact]
+    public async Task FailedPreparation_BlocksAdmissionAndCanBeRetried()
+    {
+        var attempts = 0;
+        var started = Signal();
+        await using var lifecycle = CreateLifecycle(_ => { started.TrySetResult(); return Task.CompletedTask; },
+            out _, prepareStart: _ => ++attempts == 1 ? Task.FromException(new IOException("retention failed")) : Task.CompletedTask);
+        await FluentActions.Awaiting(() => lifecycle.StartAsync()).Should().ThrowAsync<IOException>();
+        started.Task.IsCompleted.Should().BeFalse();
+        FluentActions.Invoking(() => lifecycle.EnterOperation()).Should().Throw<InvalidOperationException>();
+        await Task.WhenAll(lifecycle.StartAsync(), lifecycle.StartAsync()).WaitAsync(TestTimeout);
+        await started.Task.WaitAsync(TestTimeout);
+        attempts.Should().Be(2);
+        using var admitted = lifecycle.EnterOperation();
+    }
+
+    [Fact]
+    public async Task Shutdown_WaitsForPreparationAndPreventsLateAdmission()
+    {
+        var preparing = Signal();
+        var release = Signal();
+        var started = Signal();
+        await using var lifecycle = CreateLifecycle(_ => { started.TrySetResult(); return Task.CompletedTask; },
+            out _, prepareStart: _ => { preparing.SetResult(); return release.Task; });
+        var startup = lifecycle.StartAsync();
+        await preparing.Task.WaitAsync(TestTimeout);
+        var shutdown = lifecycle.StopAsync();
+        try
+        {
+            shutdown.IsCompleted.Should().BeFalse();
+            FluentActions.Invoking(() => lifecycle.EnterOperation()).Should().Throw<ObjectDisposedException>();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await FluentActions.Awaiting(() => startup.WaitAsync(TestTimeout)).Should().ThrowAsync<ObjectDisposedException>();
+        await shutdown.WaitAsync(TestTimeout);
+        started.Task.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task StartupTokenCancelledAfterStart_DoesNotCancelReportIntakeOrOperationAdmission()
     {
         var incoming = Channel.CreateUnbounded<ExecutionReport>();
@@ -222,14 +263,15 @@ public sealed class OrderManagementLifecycleCoordinatorTests
         Func<CancellationToken, Task> reportPump,
         out ExecutionReportHub hub,
         AccountingHandoffCoordinator? accounting = null,
-        OrderManagementSystemOptions? options = null)
+        OrderManagementSystemOptions? options = null,
+        Func<CancellationToken, Task>? prepareStart = null)
     {
         var failures = new ExecutionFailureState(NullLogger.Instance);
         hub = new ExecutionReportHub(options ?? new OrderManagementSystemOptions(),
             () => "lifecycle-test", null, NullLogger.Instance, failures);
         return new OrderManagementLifecycleCoordinator(reportPump,
             accounting ?? new AccountingHandoffCoordinator(null, null, NullLogger.Instance),
-            hub, failures, null, (_, _) => 0m);
+            hub, failures, null, (_, _) => 0m, prepareStart);
     }
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
