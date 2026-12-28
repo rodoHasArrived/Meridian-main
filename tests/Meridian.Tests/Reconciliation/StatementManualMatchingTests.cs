@@ -36,8 +36,8 @@ public sealed class StatementManualMatchingTests
         var import = new CanonicalStatementImport("run", "custodian", TradeDate, Now, "sample.csv", "source", 1, 1)
         { AccountingScope = scope, FundAccountId = "account", ExternalAccountId = "custody" };
         var match = new RetainedStatementMatchEvidence("Candidate", "Needs review", null, "Net amount", [],
-            [new("s", "run:1", null, TradeDate, TradeDate, "0", "120500", "USD", TransactionType: "settlement")],
-            [new("l", "internal:journal:a", null, TradeDate, TradeDate, "0", "120000", "USD", TransactionType: "settlement")], []);
+            [new("s", "run:1", null, TradeDate, TradeDate.AddDays(2), "0", "120500", "USD", TransactionType: "settlement", ExternalTransactionId: " BRK-778 ")],
+            [new("l", "internal:journal:a", null, TradeDate, null, "0", "120000", "USD", TransactionType: "settlement")], []);
         var run = new StatementRunWorkflowResult(import,
             [new("source", "run", "run", "run:1", "TRANSACTION_CANDIDATE", "settlement", 500, 0, true, Now, "Open")], [])
         {
@@ -56,6 +56,8 @@ public sealed class StatementManualMatchingTests
             [row, row with { BreakId = "other", FundAccountId = "another" }, row with { BreakId = "legacy", StatementEvidence = null }], true);
         workspace.Candidates.Select(item => item.Amount).Should().Equal("120500", "120000");
         workspace.Candidates.Should().OnlyContain(item => item.BreakId == "case");
+        workspace.Candidates.Select(item => item.SettlementDate).Should().Equal(TradeDate.AddDays(2), null);
+        workspace.Candidates.Select(item => item.ExternalTransactionId).Should().Equal("BRK-778", null);
         StatementManualMatching.Project(run with { MatchArtifactSha256 = "changed" }, [row], true).Candidates.Should().BeEmpty();
     }
 
@@ -80,7 +82,8 @@ public sealed class StatementManualMatchingTests
 
         StatementManualMatching.Prepare(Workspace(statement, ledger), Select(statement, ledger), "analyst", Now)
             .Members.Select(item => item.Symbol).Should().Equal("AAPL", "037833100");
-        JsonSerializer.Serialize(ledger).Should().NotContain("ComparedAs", "a match retained earlier keeps its bytes");
+        JsonSerializer.Serialize(ledger).Should().NotContainAny(["ComparedAs", "SettlementDate", "ExternalTransactionId"],
+            "a match retained earlier keeps its bytes");
     }
 
     [Fact]
