@@ -54,6 +54,14 @@ export interface StrategyRunObservation {
   ordersWorking: number;
   /** The activation the run record names before this one. */
   previousActivationId?: string | null;
+  /** The price each holding was valued at. Absent in older records and for a whole account. */
+  holdingMarks?: Record<string, number> | null;
+  /** True when a restarted run is valued from its own capital, fills and holdings. */
+  continuesRunBook?: boolean;
+  /** Why a restarted run's own book could not be continued. */
+  runBookGap?: string | null;
+  /** Orders the run stopped tracking without knowing all they filled. */
+  ordersNotAccounted?: number;
 }
 
 /** The run's largest measured fall beside the tolerance it was approved under. Null is not stated or not measured, never zero. */

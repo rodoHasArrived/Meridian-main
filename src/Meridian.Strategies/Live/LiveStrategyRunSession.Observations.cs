@@ -33,9 +33,12 @@ internal sealed partial class LiveStrategyRunSession
     private IStrategyRunObservationStore? _observations;
     private StrategyRunObservationSignal? _observationSignal;
     private bool _resumesRun;
+    private bool _continuesRunBook;
+    private string? _runBookGap;
     private int _observationSequence;
     private int _ordersPlaced;
     private int _ordersRefused;
+    private int _ordersNotAccounted;
     private long _marketEventsSeen;
     private long _lastMarketEventUtcTicks;
 
@@ -53,7 +56,7 @@ internal sealed partial class LiveStrategyRunSession
 
     /// <summary>What the session is doing now. Safe to call from any thread.</summary>
     internal StrategyRunActivity ReadActivity() =>
-        new(IsPaused, _metrics.StartedAt, LastMarketEventAt, Interlocked.Read(ref _marketEventsSeen));
+        new(IsPaused, _activatedAt, LastMarketEventAt, Interlocked.Read(ref _marketEventsSeen));
 
     private DateTimeOffset? LastMarketEventAt =>
         Interlocked.Read(ref _lastMarketEventUtcTicks) is var ticks and > 0
@@ -61,7 +64,7 @@ internal sealed partial class LiveStrategyRunSession
             : null;
 
     private DateOnly LastSeenDate =>
-        DateOnly.FromDateTime((LastMarketEventAt ?? _metrics.StartedAt).UtcDateTime);
+        DateOnly.FromDateTime((LastMarketEventAt ?? _activatedAt).UtcDateTime);
 
     private void NoteMarketEvent(DateTimeOffset at)
     {
@@ -115,7 +118,11 @@ internal sealed partial class LiveStrategyRunSession
                 _ordersRefused,
                 awaitingApproval,
                 Math.Max(0, _ordersByClientId.Count - awaitingApproval),
-                _run.LastActivationId);
+                _run.LastActivationId,
+                portfolio.Marks,
+                _continuesRunBook,
+                _runBookGap,
+                _ordersNotAccounted);
 
             _observationWriter ??= Task.Run(() => WriteObservationsAsync(store));
             _unwrittenObservations[sequence] = observation;

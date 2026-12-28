@@ -191,6 +191,58 @@ public sealed class StrategyRunMonitoringTests : IDisposable
     }
 
     [Fact]
+    public async Task RestartThatContinuedTheRunsBook_KeepsTheFallAndReturnMeasured_WhileItHoldsPositions()
+    {
+        // 1,000,000 falls to 960,000 before the restart and to 910,000 after it: 90,000 in all.
+        var run = await DeployAsync(lossTolerance: 85_000m, action: "pause");
+        await ObserveAsync(run, "a1", Day(2), Tokens.ObservationEnded, Day(6), 1, fills: 10, fall: 0.04m, equity: 960_000m, open: 1);
+        await ObserveAsync(run, "a2", Day(9), day: Day(20), sequence: 1, fills: 20, fall: 0.09m, equity: 910_000m, open: 1, resumes: true,
+            started: 960_000m, continued: true);
+
+        var reading = (await _monitoring.GetAsync(run, Scope))!;
+
+        reading.Tolerance.MaxDrawdown.Should().Be(90_000m);
+        reading.Tolerance.Exceeded.Should().BeTrue();
+        Expect(reading, "max-drawdown", 0.09m, Comparison.ReadingAbove);
+        // 90,000 of 1,000,000 lost over 15 weekdays.
+        Measure(reading, "return-per-day").Observed.Should().BeApproximately(-0.09m / 15, 0.000001m);
+        Codes(reading).Should().NotContain(Tokens.FindingPauseCannotAct);
+        reading.Findings.Single(finding => finding.Code == Tokens.FindingRestarted).Detail.Should().Contain("cover the whole run");
+    }
+
+    [Fact]
+    public async Task StopWithinADay_CountsTowardsTheFall_OnlyUntilThatDayCloses()
+    {
+        // The host stops at 900,000 during the 6th; that day closes at 950,000 after the restart.
+        var run = await DeployAsync(lossTolerance: 80_000m, action: "pause");
+        await ObserveAsync(run, "a1", Day(2), Tokens.ObservationEnded, Day(6), 1, fills: 10, fall: 0.10m, equity: 900_000m, open: 1);
+        await ObserveAsync(run, "a2", Day(6), Tokens.ObservationOpened, Day(6), 1, fall: 0.10m, equity: 900_000m, open: 1, resumes: true,
+            started: 900_000m, continued: true);
+        (await _monitoring.GetAsync(run, Scope))!.Tolerance.Should().Match<StrategyRunToleranceReadingDto>(tolerance =>
+            tolerance.MaxDrawdown == 100_000m && tolerance.Exceeded == true);
+
+        await ObserveAsync(run, "a2", Day(6), day: Day(6), sequence: 2, fills: 20, fall: 0.05m, equity: 950_000m, open: 1, resumes: true,
+            started: 900_000m, continued: true);
+
+        (await _monitoring.GetAsync(run, Scope))!.Tolerance.Should().Match<StrategyRunToleranceReadingDto>(tolerance =>
+            tolerance.MaxDrawdown == 50_000m && tolerance.Exceeded == false);
+    }
+
+    [Fact]
+    public async Task RestartThatCouldNotContinueTheRunsBook_SaysWhyThePauseCannotAct()
+    {
+        var run = await DeployAsync(lossTolerance: 85_000m, action: "pause");
+        await ObserveAsync(run, "a1", Day(2), Tokens.ObservationEnded, Day(6), 1, fills: 10, fall: 0.04m, open: 1, working: 1);
+        await ObserveAsync(run, "a2", Day(9), day: Day(20), sequence: 1, fills: 20, resumes: true, gap: "an order was still open.");
+
+        var reading = (await _monitoring.GetAsync(run, Scope))!;
+
+        reading.Tolerance.Exceeded.Should().BeNull();
+        reading.Findings.Single(finding => finding.Code == Tokens.FindingPauseCannotAct).Detail
+            .Should().Contain("restart on 2026-11-09").And.Contain("an order was still open.");
+    }
+
+    [Fact]
     public async Task FallMeasuredBeforeARestart_StillShowsThatTheToleranceWasPassed()
     {
         // 90,000 fell before the restart, above the 85,000 stated and above research (0.08).
@@ -494,7 +546,8 @@ public sealed class StrategyRunMonitoringTests : IDisposable
     private Task ObserveAsync(
         string runId, string activation, DateOnly activated, string kind = Tokens.ObservationDayClose, DateOnly? day = null,
         int sequence = 1, int fills = 0, decimal fall = 0m, decimal equity = Capital, int open = 0,
-        bool resumes = false, bool wholeAccount = false, int? placed = null, int refused = 0, int working = 0, string? previous = null)
+        bool resumes = false, bool wholeAccount = false, int? placed = null, int refused = 0, int working = 0, string? previous = null,
+        decimal started = Capital, bool continued = false, string? gap = null)
     {
         var session = day ?? activated;
         var opened = kind == Tokens.ObservationOpened;
@@ -502,12 +555,12 @@ public sealed class StrategyRunMonitoringTests : IDisposable
         return _store.AppendAsync(new StrategyRunObservationDto(
             $"{activation}-{sequence}", runId, activation, new DateTimeOffset(activated.ToDateTime(new TimeOnly(14, 30)), TimeSpan.Zero),
             resumes, kind, sequence, session, opened ? lastEvent.AddHours(-5) : Closed(session),
-            StartingCapital: Capital, Cash: equity, Equity: equity, DescribesWholeAccount: wholeAccount,
+            StartingCapital: started, Cash: equity, Equity: equity, DescribesWholeAccount: wholeAccount,
             MaxDrawdown: Capital * fall, MaxDrawdownFraction: fall, OpenPositions: open,
             FillCount: fills, TradedNotional: fills * 50_000m, FillPrincipal: fills * 50_000m, Commissions: fills * 10m,
             FillsWithReportedCommission: fills, EventsProcessed: opened ? 0 : 1_000, LastMarketEventAt: opened ? null : lastEvent,
             OrdersPlaced: placed ?? fills, OrdersRefused: refused, OrdersAwaitingApproval: 0, OrdersWorking: working,
-            PreviousActivationId: previous ?? (resumes ? "a1" : null)));
+            PreviousActivationId: previous ?? (resumes ? "a1" : null), ContinuesRunBook: continued, RunBookGap: gap));
     }
 
     private async Task SeedAsync(params StrategyRunEntry[] runs)
