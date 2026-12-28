@@ -561,7 +561,8 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
   // Search and sort live in the link (C4), so Copy link, saved views and saved layouts carry them.
   const [tabSearchParams, setTabSearchParams] = useSearchParams();
   const searchText = tabSearchParams.get(LEDGER_SEARCH_PARAM) ?? "";
-  const ledgerSort = parseLedgerSort(tabSearchParams.get(LEDGER_SORT_PARAM));
+  const rawSort = tabSearchParams.get(LEDGER_SORT_PARAM);
+  const ledgerSort = useMemo(() => parseLedgerSort(rawSort), [rawSort]);
   const writeLedgerParam = (key: string, value: string | null) => {
     const next = new URLSearchParams(tabSearchParams);
     if (value) next.set(key, value);
@@ -614,10 +615,13 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
     return ledgerSort && sortValue ? sortRowsByValue<typeof filteredRows[number]>(filteredRows, sortValue, ledgerSort.direction) : filteredRows;
   }, [filteredRows, ledgerSort]);
 
-  const ledgerRows = sortedRows.flatMap(group => group.rows);
-  const postingCount = ledgerRows.reduce((count, row) => count + (row.posting ? 1 : 0), 0);
+  const ledgerRows = useMemo(() => sortedRows.flatMap(group => group.rows), [sortedRows]);
+  const postingCount = useMemo(() => ledgerRows.reduce((count, row) => count + (row.posting ? 1 : 0), 0), [ledgerRows]);
   const ledgerTotals = useMemo(() => ledgerFooter(filteredRows, baseCurrency), [filteredRows, baseCurrency]);
-  const exportNumberFormat = ledgerNumberFormat(ledgerRows, baseCurrency);
+  function getXlsxNumberFormats() {
+    const format = ledgerNumberFormat(ledgerRows, baseCurrency);
+    return { debit: format, credit: format };
+  }
 
   function postingAmountCell(row: LedgerRow, side: "debit" | "credit") {
     const { posting } = row;
@@ -755,6 +759,7 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
                   }}
                   ariaLabel="Ledger Explorer results" rows={ledgerRows} getRowId={(row) => row.id}
                   getRowClassName={(row) => row.posting ? "ledger-row--posting" : "ledger-row--journal"}
+                  getXlsxNumberFormats={getXlsxNumberFormats}
                   footerLabel="Ledger totals"
                   footerExport={ledgerTotals ? { date: "Totals", ...ledgerTotals } : undefined}
                   footerCells={ledgerTotals ? {
@@ -769,7 +774,7 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
                       id: side, label: side === "debit" ? "Debit" : "Credit", align: "right" as const,
                       sortable: true, className: "tabular-nums", render: (row: LedgerRow) => postingAmountCell(row, side),
                       exportType: "decimal" as const, exportValue: (row: LedgerRow) => row[side],
-                      exportDisplay: (row: LedgerRow) => ledgerMoney(row[side], baseCurrency), exportNumberFormat
+                      exportDisplay: (row: LedgerRow) => ledgerMoney(row[side], baseCurrency)
                     })),
                     { id: "entity", label: "Entity",
                       // When no row's entity has a display name, say so once instead of on every row.
