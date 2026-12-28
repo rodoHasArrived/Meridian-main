@@ -22,18 +22,28 @@ function checkedRun(value: BookReceiptRun, ledgerBookId: string, runId?: string,
       || (runId !== undefined && value.runId !== runId) || (asOfDate !== undefined && value.asOfDate !== asOfDate)) {
     throw new Error("Receipt evidence does not match the selected book or retained run.");
   }
+  const keys = new Set<string>();
+  for (const item of value.items) {
+    if (typeof item?.obligationKey !== "string" || !item.obligationKey.trim() || keys.has(item.obligationKey)) {
+      throw new Error("Receipt evidence contains a missing or ambiguous obligation key.");
+    }
+    keys.add(item.obligationKey);
+    if (![item.expectedAmount, item.receivedAmount, item.postedAmount, item.remainingAmount].every(isTaxDecimalText)) {
+      throw new Error("Receipt evidence contains a non-exact amount. Reload authoritative evidence before continuing.");
+    }
+  }
   validateDecimals(value);
   return value;
 }
 
 export async function getBookReceiptRuns(ledgerBookId: string, options: ApiRequestOptions = {}): Promise<BookReceiptRun[]> {
-  const runs = await apiGetJson<BookReceiptRun[]>(`${UI_API_ROUTES.WorkstationBookReceiptRuns}?${new URLSearchParams({ ledgerBookId })}`, { ...options, allowDevelopmentFallback: false });
+  const runs = await apiGetJson<BookReceiptRun[]>(`${UI_API_ROUTES.WorkstationBookReceiptRuns}?${new URLSearchParams({ ledgerBookId })}`, { ...options, allowDevelopmentFallback: false, requireCompleteResponse: true });
   if (!Array.isArray(runs)) throw new Error("Retained receipt runs are unavailable.");
   return runs.map(run => checkedRun(run, ledgerBookId));
 }
 
 export async function getBookReceiptRun(ledgerBookId: string, runId: string, options: ApiRequestOptions = {}): Promise<BookReceiptRun> {
-  const run = await apiGetJson<BookReceiptRun>(`${UI_API_ROUTES.WorkstationBookReceiptRuns}/${encodeURIComponent(runId)}?${new URLSearchParams({ ledgerBookId })}`, { ...options, allowDevelopmentFallback: false });
+  const run = await apiGetJson<BookReceiptRun>(`${UI_API_ROUTES.WorkstationBookReceiptRuns}/${encodeURIComponent(runId)}?${new URLSearchParams({ ledgerBookId })}`, { ...options, allowDevelopmentFallback: false, requireCompleteResponse: true });
   return checkedRun(run, ledgerBookId, runId);
 }
 

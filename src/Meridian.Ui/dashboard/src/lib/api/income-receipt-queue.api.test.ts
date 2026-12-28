@@ -18,6 +18,30 @@ describe("authoritative book receipt API", () => {
     await getBookReceiptRun("book-1", "run/with space");
     expect(fetchMock.mock.calls[1]?.[0]).toContain("/run%2Fwith%20space?ledgerBookId=book-1");
   });
+  it.each(["partial", "range", "fixture"])("rejects %s evidence on list and detail reads", async kind => {
+    const headers = new Headers();
+    if (kind === "range") headers.set("content-range", "items 0-0/2");
+    if (kind === "fixture") headers.set("x-meridian-dev-fixture", "true");
+    for (const body of [[receiptRun()], receiptRun()]) {
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: kind === "partial" ? 206 : 200, headers }));
+      const request = Array.isArray(body) ? getBookReceiptRuns("book-1") : getBookReceiptRun("book-1", "daily-run-1");
+      await expect(request).rejects.toThrow();
+      expect(fetchMock.mock.lastCall?.[1]).toMatchObject({ cache: "no-store", redirect: "error" });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses ambiguous row identity and omitted evidence amounts", async () => {
+    const duplicate = receiptRun();
+    duplicate.items.push({ ...duplicate.items[0]!, positionId: "another-position" });
+    respond(duplicate);
+    await expect(getBookReceiptRun("book-1", duplicate.runId)).rejects.toThrow("obligation");
+    const missing = receiptRun();
+    Reflect.deleteProperty(missing.items[0]!, "postedAmount");
+    respond(missing);
+    await expect(getBookReceiptRun("book-1", missing.runId)).rejects.toThrow("non-exact amount");
+  });
+
   it("posts only the book and business date, retaining exact values", async () => {
     const run = receiptRun(); run.items[0]!.expectedAmount = "9007199254740993.123456789";
     respond(run);
