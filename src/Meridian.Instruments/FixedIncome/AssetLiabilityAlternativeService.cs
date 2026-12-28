@@ -94,6 +94,21 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
     /// <summary>Compares every retained measure and the discount identity, not only the headline values.</summary>
     private static bool Reproduces(AssetLiabilityAnalysisResult retained, AssetLiabilityAnalysisResult rebuilt)
     {
+        // Historical snapshots have no retained-cash schedule anywhere. If even one
+        // schedule was retained, require the complete new evidence to reproduce.
+        var legacy = retained.Ladders.All(l => l.RetainedFunding is null)
+            && (retained.FundingStresses ?? []).All(s => s.Currencies.All(c => c.RetainedFunding is null));
+        if (legacy)
+        {
+            rebuilt = rebuilt with
+            {
+                Ladders = rebuilt.Ladders.Select(l => l with { RetainedFunding = null }).ToArray(),
+                FundingStresses = rebuilt.FundingStresses?.Select(s => s with
+                {
+                    Currencies = s.Currencies.Select(c => c with { RetainedFunding = null }).ToArray()
+                }).ToArray()
+            };
+        }
         string Measures(AssetLiabilityAnalysisResult r) => JsonSerializer.Serialize(
             new
             {
@@ -199,7 +214,11 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
                     left?.IsComplete == true ? left.FirstShortfallDate : null,
                     right?.IsComplete == true ? right.FirstShortfallDate : null,
                     complete, [.. left?.Issues ?? [], .. right?.Issues ?? [],
-                        .. complete ? Array.Empty<string>() : new[] { "A complete stressed ladder is required for both portfolios." }]));
+                        .. complete ? Array.Empty<string>() : new[] { "A complete stressed ladder is required for both portfolios." }])
+                {
+                    BaseRequiredFunding = left?.RetainedFunding?.RequiredFunding,
+                    AlternativeRequiredFunding = right?.RetainedFunding?.RequiredFunding
+                });
             }
         }
         return rows.ToArray();

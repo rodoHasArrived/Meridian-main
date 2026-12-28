@@ -428,8 +428,29 @@ public sealed class AssetLiabilityAlternativeServiceTests : IDisposable
         comparison.BaseClosing.Should().Be(1_060m);
         comparison.AlternativeClosing.Should().Be(1_050m);
         comparison.BaseFirstShortfall.Should().Be(Y1);
+        comparison.BaseRequiredFunding.Should().Be(40m);
+        comparison.AlternativeRequiredFunding.Should().Be(0m);
+        comparison.RequiredFundingChange.Should().Be(-40m);
         comparison.AlternativeFirstShortfall.Should().BeNull();
         comparison.Definition.AssetReceiptDelayDays.Should().Be(10);
+        var original = reopened.Result;
+        var ladder = original.Ladders.Single();
+        var stress = original.FundingStresses!.Single();
+        var legacy = reopened with
+        {
+            Result = original with
+            {
+                Ladders = [ladder with { RetainedFunding = null }],
+                FundingStresses = [stress with { Currencies = [stress.Currencies.Single() with { RetainedFunding = null }] }]
+            }
+        };
+        (await f.EvaluateAsync(legacy, sale)).Alternatives.Single().FundingStressComparisons!.Single()
+            .RequiredFundingChange.Should().Be(-40m);
+        var changed = ladder with { RetainedFunding = ladder.RetainedFunding! with { RequiredFunding = 123m } };
+        var corrupted = reopened with { Result = original with { Ladders = [changed] } };
+        var replay = () => f.EvaluateAsync(corrupted, sale);
+        await replay.Should().ThrowAsync<ArgumentException>().WithMessage("*does not reproduce*");
+
         var altered = reopened with { Request = reopened.Request with { FundingStresses = [new("Delayed receipts", AssetReceiptDelayDays: 5)] } };
         var compare = () => f.EvaluateAsync(altered, sale);
         await compare.Should().ThrowAsync<ArgumentException>().WithMessage("*does not reproduce*");

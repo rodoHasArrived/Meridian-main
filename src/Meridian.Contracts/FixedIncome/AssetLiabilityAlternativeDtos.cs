@@ -103,7 +103,17 @@ public sealed record AlmAlternativeResultDto(AlmPortfolioAlternativeDto Definiti
 /// <summary>Compact paired evidence. No closing balance is inferred from an incomplete or absent currency.</summary>
 public sealed record AlmAlternativeStressDto(string MethodologyVersion, AlmFundingStressDto Definition, string Currency,
     decimal? BaseClosing, decimal? AlternativeClosing, DateOnly? BaseFirstShortfall, DateOnly? AlternativeFirstShortfall,
-    bool IsComplete, IReadOnlyList<string> Issues);
+    bool IsComplete, IReadOnlyList<string> Issues)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? BaseRequiredFunding { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? AlternativeRequiredFunding { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? RequiredFundingChange => AlternativeRequiredFunding - BaseRequiredFunding;
+}
 
 public sealed record AssetLiabilityAlternativesResult(string RunId, string MethodologyVersion, string AnalysisMethodologyVersion,
     AccountCashForecastScopeDto Scope, string BaseRunId, DateTimeOffset BaseGeneratedAt, DateOnly AnalysisStart, DateOnly HorizonEnd,
