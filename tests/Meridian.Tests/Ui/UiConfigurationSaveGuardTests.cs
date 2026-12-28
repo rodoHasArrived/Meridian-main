@@ -11,6 +11,23 @@ public sealed class UiConfigurationSaveGuardTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-ui-save-" + Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData("iex", "iex", "iex")]
+    [InlineData("sip", "sip", "sip")]
+    [InlineData("iex", "boats", "boats")]
+    [InlineData("iex", null, "delayed_sip")]
+    public async Task StreamOnlySelection_PreservesAnExplicitRangeFeedAndNeverInventsOne(
+        string stream, string? history, string effectiveHistory)
+    {
+        var store = await CreateStore(new AppConfig(Alpaca: new(Feed: stream),
+            Backfill: new(Providers: new(Alpaca: new(Feed: history, Priority: 2)))));
+        await store.UpdateAsync(current => AlpacaFeedConfiguration.WithFeed(current, "delayed_sip", null));
+        var saved = store.Load();
+        saved.Alpaca!.Feed.Should().Be("delayed_sip");
+        saved.Backfill!.Providers!.Alpaca!.Feed.Should().Be(history);
+        AlpacaFeedConfiguration.SavedHistoricalFeed(saved).Should().Be(effectiveHistory);
+    }
+
     private async Task<ConfigStore> CreateStore(AppConfig? config = null)
     {
         Directory.CreateDirectory(_root);

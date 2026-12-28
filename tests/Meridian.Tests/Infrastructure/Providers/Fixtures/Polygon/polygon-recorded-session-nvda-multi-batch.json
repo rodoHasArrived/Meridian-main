@@ -19,7 +19,7 @@
       "timestampMs": 1742654400100,
       "streamId": "99123456",
       "venue": "FINRA_TRF",
-      "aggressor": "Sell",
+      "aggressor": "Unknown",
       "rawConditions": [
         "29"
       ]

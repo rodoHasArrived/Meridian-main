@@ -80,6 +80,10 @@ public sealed record AggregateBar : MarketEventPayload
     public long SequenceNumber { get; }
 
     public decimal? ExactVolume { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? QuoteActivity { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EndTimeDerived { get; init; }
     public bool VwapUnavailable { get; init; }
     public bool TradeCountUnavailable { get; init; }
     public decimal? ExactAccumulatedVolume { get; init; }

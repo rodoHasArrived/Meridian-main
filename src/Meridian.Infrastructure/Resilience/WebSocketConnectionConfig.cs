@@ -2,6 +2,13 @@ using System.Threading;
 
 namespace Meridian.Infrastructure.Resilience;
 
+/// <summary>A binary-only wire protocol whose control and market messages share the adapter's JSON schema.</summary>
+internal interface IWebSocketBinaryCodec
+{
+    byte[] Encode(string message);
+    string Decode(ReadOnlySpan<byte> payload);
+}
+
 /// <summary>
 /// Centralized configuration for WebSocket connections.
 /// Provides sensible defaults used by all streaming providers (Alpaca, Polygon, etc.)
@@ -87,6 +94,14 @@ public sealed record WebSocketConnectionConfig
     /// Timeout waiting for heartbeat response before considering connection stale.
     /// </summary>
     public TimeSpan HeartbeatTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Use RFC 6455 control frames for feeds without an application-level heartbeat.</summary>
+    internal bool UseProtocolKeepAlive { get; init; }
+
+    internal IWebSocketBinaryCodec? BinaryCodec { get; init; }
+
+    /// <summary>Reject binary frames on feeds negotiated as JSON text.</summary>
+    internal bool RequireTextMessages { get; init; }
 
     /// <summary>
     /// Reconnection attempts after connection loss before the provider stops trying for good.

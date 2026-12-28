@@ -42,6 +42,17 @@ public sealed record AggregateBarPayload(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? AccumulatedVolume { get; init; }
 
+    /// <summary>Raw activity supplied with a quote-derived bar. No execution volume is established.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? QuoteActivity { get; init; }
+
+    /// <summary>The source omitted the end timestamp and the channel defines the duration.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EndTimeDerived { get; init; }
+
+    [JsonIgnore]
+    public decimal? TradedQuantity => QuoteActivity.HasValue ? null : Quantity;
+
     [JsonIgnore]
     public decimal Quantity => ExactVolume ?? Volume;
 
@@ -66,6 +77,8 @@ public sealed record AggregateBarPayload(
             row += FormattableString.Invariant($"|quantity:v1|{ExactVolume:G29}|{AccumulatedVolume}|{ExactAccumulatedVolume:G29}");
         if (VwapUnavailable || TradeCountUnavailable)
             row += $"|missing:v1|{(VwapUnavailable ? "vw" : "")}|{(TradeCountUnavailable ? "n" : "")}";
+        if (QuoteActivity.HasValue || EndTimeDerived)
+            row += FormattableString.Invariant($"|quote-bar:v1|{QuoteActivity}|{(EndTimeDerived ? 1 : 0)}");
         return Sha256Digest.ComputeUtf8(IsPartial ? row + "|partial" : row);
     }
 }

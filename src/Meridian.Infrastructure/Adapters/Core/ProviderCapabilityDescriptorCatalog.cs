@@ -82,7 +82,8 @@ public static class ProviderCapabilityDescriptorCatalog
                 new(nameof(ICorporateActionProvider), "PolygonCorporateActionFetcher is a hosted Security Master ingestion workflow; it does not implement the on-demand ICorporateActionProvider contract.")
             ],
             InstrumentTypes: [InstrumentType.Equity, InstrumentType.EquityOption, InstrumentType.IndexOption, InstrumentType.Forex, InstrumentType.Crypto, InstrumentType.Index],
-            StreamingInstrumentTypes: [InstrumentType.Equity, InstrumentType.EquityOption, InstrumentType.IndexOption],
+            StreamingInstrumentTypes: [InstrumentType.Equity, InstrumentType.EquityOption, InstrumentType.IndexOption, InstrumentType.Forex, InstrumentType.Crypto],
+            StreamingAssetClasses: [MarketDataAssetClass.Equities, MarketDataAssetClass.Options, MarketDataAssetClass.Forex, MarketDataAssetClass.Crypto],
             StreamingFactory: static f => f.CreatePolygonStreamingClient(),
             HistoricalFactory: static f => f.CreatePolygonBackfillProvider(f.Config.Backfill?.Providers?.Polygon),
             SearchFactory: static f => f.CreatePolygonSearchProvider(f.Config.Backfill?.Providers?.Polygon),

@@ -151,6 +151,7 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
     {
         var activeClient = _activeClient;
         var activeSnapshot = activeClient.GetConnectionDiagnosticsSnapshot();
+        var requested = _activeDepthSubscriptions.Count + _activeTradeSubscriptions.Count;
 
         lock (_diagnosticsSync)
         {
@@ -167,7 +168,8 @@ public sealed partial class FailoverAwareMarketDataClient : IMarketDataClient, I
                 ConnectionAge = _isConnected && _lastConnectedAt.HasValue
                     ? DateTimeOffset.UtcNow - _lastConnectedAt.Value
                     : null,
-                ActiveSubscriptions = _activeDepthSubscriptions.Count + _activeTradeSubscriptions.Count
+                ActiveSubscriptions = activeClient is ISubscriptionReadiness
+                    ? Math.Min(activeSnapshot.ActiveSubscriptions, requested) : requested
             };
         }
     }

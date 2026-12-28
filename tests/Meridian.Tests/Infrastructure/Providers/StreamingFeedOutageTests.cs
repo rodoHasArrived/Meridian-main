@@ -38,18 +38,36 @@ public sealed class StreamingFeedOutageTests
     public async Task ConnectionWithoutSubscriptions_IsNotLostWhenTheServerIsSilent()
     {
         await using var server = await FeedServer.StartAsync();
-        await using var client = new SilentAlpacaClient(server.WebSocketUri);
+        await using var client = new SilentAlpacaClient(server.WebSocketUri)
+        {
+            ControlAcknowledgmentTimeout = TimeSpan.FromSeconds(1)
+        };
         await client.ConnectAsync().WaitAsync(TestTimeout);
 
-        // The silence limit is two ping intervals, so ten pings are well past it.
-        await WaitUntilAsync(() => server.Pings >= 10);
+        // The WebSocket transport handles PING/PONG. After ten keepalive intervals
+        // there must still be no binary or text application messages.
+        await Assert.ThrowsAsync<TimeoutException>(() => server.FirstMessage.WaitAsync(TimeSpan.FromMilliseconds(500)));
         client.GetConnectionDiagnosticsSnapshot().IsConnected.Should().BeTrue(
             "a failed-over primary has no subscriptions and hears nothing until it is active again");
         server.Connections.Should().Be(1);
 
         client.SubscribeTrades(new SymbolConfig("AAPL")).Should().BePositive();
+        (await server.FirstMessage.WaitAsync(TestTimeout)).Should().Be(WebSocketMessageType.Text);
         await WaitUntilAsync(() => client.GetConnectionDiagnosticsSnapshot().LifecycleState
             is not ProviderConnectionLifecycleState.Connected);
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SilentTransport_MissingProtocolPongDisconnectsEvenWithoutTrades()
+    {
+        await using var server = await FeedServer.StartAsync();
+        server.PauseReads = true;
+        await using var client = new SilentAlpacaClient(server.WebSocketUri);
+        await client.ConnectAsync().WaitAsync(TestTimeout);
+        client.GetConnectionDiagnosticsSnapshot().IsConnected.Should().BeTrue();
+        await WaitUntilAsync(() => !client.GetConnectionDiagnosticsSnapshot().IsConnected);
+        server.Connections.Should().Be(1);
     }
 
     [Fact]
@@ -299,7 +317,7 @@ public sealed class StreamingFeedOutageTests
         {
             MaxReconnectAttempts = 0,
             HeartbeatInterval = TimeSpan.FromMilliseconds(50),
-            HeartbeatTimeout = TimeSpan.FromMilliseconds(50)
+            HeartbeatTimeout = TimeSpan.FromSeconds(1)
         })
     {
         public Task ReceiveAsync(string message) => HandleMessageAsync(message);
@@ -338,7 +356,8 @@ public sealed class StreamingFeedOutageTests
     {
         private int _tokensIssued;
         private int _connections;
-        private int _pings;
+        private readonly TaskCompletionSource<WebSocketMessageType> _firstMessage = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile WebSocket? _socket;
 
         /// <summary>Closes the current connection from the server's side.</summary>
@@ -348,7 +367,8 @@ public sealed class StreamingFeedOutageTests
         public string? TokenResponse { get; set; }
         public int TokensIssued => Volatile.Read(ref _tokensIssued);
         public int Connections => Volatile.Read(ref _connections);
-        public int Pings => Volatile.Read(ref _pings);
+        public Task<WebSocketMessageType> FirstMessage => _firstMessage.Task;
+        public bool PauseReads { get; set; }
         public Uri HttpUri => new(application.Urls.Single());
         public Uri WebSocketUri => new(application.Urls.Single().Replace("http://", "ws://", StringComparison.Ordinal));
 
@@ -387,13 +407,17 @@ public sealed class StreamingFeedOutageTests
             var buffer = new byte[4096];
             try
             {
+                // ManagedWebSocket processes PING only while a read is in progress.
+                if (PauseReads)
+                    await _resume.Task.WaitAsync(context.RequestAborted);
                 while (true)
                 {
                     var received = await socket.ReceiveAsync(buffer, context.RequestAborted);
-                    if (received.MessageType == WebSocketMessageType.Binary)
-                        Interlocked.Increment(ref _pings);
                     if (received.MessageType != WebSocketMessageType.Close)
+                    {
+                        _firstMessage.TrySetResult(received.MessageType);
                         continue;
+                    }
                     if (socket.State == WebSocketState.CloseReceived)
                         await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", context.RequestAborted);
                     return;
@@ -407,6 +431,7 @@ public sealed class StreamingFeedOutageTests
 
         public async ValueTask DisposeAsync()
         {
+            _resume.TrySetResult();
             using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             await application.StopAsync(shutdown.Token);
             await application.DisposeAsync();
