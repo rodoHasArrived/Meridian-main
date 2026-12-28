@@ -8,6 +8,7 @@ import { OrderRecoveryProvider } from "@/hooks/order-recovery";
 import { useOrderTicketViewModel } from "./trading-screen.view-model";
 import { ApiError } from "@/lib/api-errors";
 import { computeIntradayMetrics, LiveQuotesScreen } from "@/screens/live-quotes-screen";
+import { liveQuoteTradeId, tradeQuantityUnit } from "@/screens/live-quotes-screen.trade-evidence";
 import {
   LIVE_QUOTES_EMPTY_VALUE,
   buildLiveMarketDataWorkspaceViewModel,
@@ -22,6 +23,7 @@ import {
   formatMarketSize,
   formatMarketTime,
   initialQuickTicketState,
+  normalizeLiveQuoteSymbols,
   useQuickTradeTicket,
   validateQuickTicket
 } from "@/screens/live-quotes-screen.view-model";
@@ -217,6 +219,8 @@ describe("computeIntradayMetrics", () => {
     expect(metrics.volume).toBe(1.75);
     expect(metrics.vwap).toBeCloseTo(47.5 / 1.75);
     expect(formatMarketSize(0.000001)).toBe("0.000001");
+    const combined = computeIntradayMetrics([0.1, 0.2].map((exactSize) => ({ ...trade({ size: 0 }), exactSize })));
+    expect(formatMarketSize(combined.volume)).toBe("0.3");
   });
 
   it("returns empty metrics when no trades", () => {
@@ -954,6 +958,207 @@ describe("useQuickTradeTicket review step", () => {
 });
 
 describe("buildLiveQuotesMarketViewModel", () => {
+  it("keeps FX pips and small crypto prices distinct on the book and tape", () => {
+    const bookFor = (symbol: string, bidPrice: number, askPrice: number, spread: number) => {
+      const quote = { ...quoteFixture.quote, symbol, bidPrice, askPrice, spread, session: null };
+      const print = { ...tradesWithPrintsFixture.trades[0], symbol, price: bidPrice };
+      return buildLiveQuotesMarketViewModel({
+        activeSymbol: symbol, quote: { data: { ...quoteFixture, symbol, quote }, error: null },
+        trades: { data: { ...tradesFixture, symbol, count: 1, trades: [print] }, error: null },
+        orderbook: { data: null, error: null }, refreshing: false, tradeTableLimit: 25
+      });
+    };
+    const fx = bookFor("EUR/USD", 1.08421, 1.08423, 0.00002);
+    expect(fx.bboPanels.map(panel => panel.priceLabel)).toEqual(["1.08421", "1.08423"]);
+    expect(fx.quoteMetrics.find(row => row.id === "spread")?.value).toBe("0.00002");
+    const crypto = bookFor("SYN/USD", 0.000012, 0.000013, 0.000001);
+    expect(crypto.bboPanels[0].priceLabel).toBe("0.000012");
+    expect(crypto.tradeDisplayRows[0].ariaLabel).toContain("0.000012");
+    expect(crypto.priceChart.lastPriceLabel).toBe("0.000012");
+  });
+
+  it("keeps prints reported through different FINRA facilities individually selectable", () => {
+    const print = (reportingFacilityId: number) => ({
+      ...tradesWithPrintsFixture.trades[0], symbol: "AAPL", streamId: "7", venue: "FINRA_TRF",
+      sequenceNumber: 800 + reportingFacilityId, price: 25, exactSize: 0.75,
+      origin: {
+        feed: "stocks:live", tradingDate: "2026-12-07", tradeId: "7", tape: "A", reportingFacilityId,
+        exchange: { id: 4, assetClass: "stocks", name: "FINRA", mic: null, operatingMic: null,
+          type: "TRF", referenceRevision: null, isReportingFacility: true },
+        participantTime: null, reportingFacilityTime: null, isOffExchange: true
+      }
+    });
+    const prints = [print(12), print(13)];
+    const market = buildLiveQuotesMarketViewModel({
+      activeSymbol: "AAPL", quote: { data: null, error: null },
+      trades: { data: { ...tradesFixture, trades: prints, count: 2 }, error: null },
+      orderbook: { data: null, error: null }, refreshing: false, tradeTableLimit: 25,
+      selectedTradeId: liveQuoteTradeId(prints[1])
+    });
+    expect(liveQuoteTradeId(prints[0])).not.toBe(liveQuoteTradeId(prints[1]));
+    expect(market.tradeDisplayRows.map(row => row.expanded)).toEqual([false, true]);
+    expect(market.selectedTradeDetail?.subtitle).toContain("TRF 13");
+    expect(market.tradeDisplayRows[0].ariaLabel).toContain("TRF 12");
+  });
+
+  it("shows a pushed book before the first poll and respects a later empty capture", () => {
+    const snapshotQuote = {
+      ...quoteFixture.quote, lastPrice: null, lastSize: null, lastTradeTimestamp: null
+    };
+    const args = {
+      activeSymbol: "AAPL", snapshotQuote, snapshotAt: quoteFixture.timestamp, currentFrame: true,
+      trades: { data: null, error: null }, orderbook: { data: null, error: null },
+      refreshing: true, tradeTableLimit: 25
+    };
+    const early = buildLiveQuotesMarketViewModel({ ...args, quote: { data: null, error: null } });
+    expect(early.quoteState.showData).toBe(true);
+    expect(early.quoteRow?.bidPrice).toBe(188.05);
+    const cached = buildLiveQuotesMarketViewModel({ ...args, currentFrame: false, quote: { data: null, error: null } });
+    expect(cached.quoteState.status).toBe("loading");
+    const later = buildLiveQuotesMarketViewModel({
+      ...args,
+      quote: { data: { ...quoteFixture, quote: null, timestamp: "2026-05-08T15:00:01Z" }, error: null }
+    });
+    expect(later.quoteRow).toBeNull();
+    const workspace = buildLiveMarketDataWorkspaceViewModel({
+      market: later, symbolSet: ["AAPL"], selectedSymbol: "AAPL",
+      snapshot: { data: { timestamp: args.snapshotAt, count: 1, quotes: [snapshotQuote] }, error: null },
+      snapshotRefreshing: false, paused: false, selectSymbol: vi.fn(), removeSelectedSymbol: vi.fn(),
+      loadStarterSet: vi.fn(), pinSymbolSet: vi.fn(), togglePaused: vi.fn()
+    });
+    expect(workspace.matrixRows[0].bidLabel).toBe(LIVE_QUOTES_EMPTY_VALUE);
+  });
+
+  it("orders unsequenced price changes by capture without reopening a withdrawn side", () => {
+    const quote = { ...quoteFixture.quote, streamId: "ALPACA", sequenceNumber: 15, isProviderSequence: false };
+    const update = {
+      ...quote, sequenceNumber: 1, bidPrice: 188.04, bidSize: 300, venue: "XASE",
+      lastPrice: null, lastSize: null, lastTradeTimestamp: null
+    };
+    const args = {
+      activeSymbol: "AAPL", snapshotQuote: update, snapshotAt: "2026-05-08T15:00:00.0000001Z",
+      trades: { data: null, error: null }, orderbook: { data: null, error: null },
+      refreshing: false, tradeTableLimit: 25
+    };
+    const market = buildLiveQuotesMarketViewModel({
+      ...args, quote: { data: { ...quoteFixture, quote }, error: null }
+    });
+    expect(market.quoteRow).toMatchObject({ bidPrice: 188.04, bidSize: 300, venue: "XASE" });
+    const withdrawn = { ...quote, sequenceNumber: 1, askPrice: 0, askSize: 0, midPrice: null, spread: null };
+    const kept = buildLiveQuotesMarketViewModel({
+      ...args, snapshotQuote: { ...update, sequenceNumber: 999 },
+      quote: { data: { ...quoteFixture, quote: withdrawn }, error: null }
+    });
+    expect(kept.quoteRow?.askPrice).toBe(0);
+  });
+
+  it("keeps delayed tape and session values out of an IEX book after a quote-only handoff", () => {
+    const origin = {
+      feed: "iex", sizeUnit: "RoundLots" as const, bidExchange: null, askExchange: null,
+      participantTime: null, indicators: null, condition: null, tape: null
+    };
+    const polled = { ...quoteFixture.quote, streamId: "ALPACA", origin, session: null };
+    const delayed = {
+      ...quoteFixture.quote, streamId: "ALPACA", origin: { ...origin, feed: "delayed_sip" },
+      timestamp: "2026-05-08T14:45:00Z", lastPrice: 190, lastSize: 100, lastTradeTimestamp: "2026-05-08T14:44:59Z"
+    };
+    const print = {
+      ...tradesWithPrintsFixture.trades[0], symbol: "AAPL", streamId: "ALPACA", price: 190,
+      origin: { feed: "delayed_sip", tradingDate: "2026-05-08", tradeId: "18", tape: "A", exchange: null,
+        reportingFacilityId: null, participantTime: null, reportingFacilityTime: null, isOffExchange: null }
+    };
+    const market = buildLiveQuotesMarketViewModel({
+      activeSymbol: "AAPL", quote: { data: { ...quoteFixture, quote: polled }, error: null },
+      snapshotQuote: delayed, snapshotAt: "2026-05-08T15:00:01Z",
+      trades: { data: { ...tradesFixture, trades: [print], count: 1 }, error: null },
+      orderbook: { data: null, error: null }, refreshing: false, tradeTableLimit: 25
+    });
+    expect(market.quoteRow?.origin?.feed).toBe("iex");
+    expect(market.sessionStats).toBeNull();
+    expect(market.tradeHistory[0]?.price).toBe(190);
+    expect(market.priceChart.description).toContain("Delayed SIP");
+    expect(market.priceChart.description).not.toContain("iex");
+    const workspace = buildLiveMarketDataWorkspaceViewModel({
+      market, symbolSet: ["AAPL"], selectedSymbol: "AAPL", snapshot: { data: null, error: null },
+      snapshotRefreshing: false, paused: false, selectSymbol: vi.fn(), removeSelectedSymbol: vi.fn(),
+      loadStarterSet: vi.fn(), pinSymbolSet: vi.fn(), togglePaused: vi.fn()
+    });
+    expect(workspace.matrixRows[0]?.lastLabel).toBe(LIVE_QUOTES_EMPTY_VALUE);
+  });
+
+  it("distinguishes native prints even when the numeric sequence and timestamp coincide", () => {
+    const origin = {
+      feed: "sip", tradingDate: "2026-12-07", tradeId: "930120250123456789", tape: "A",
+      exchange: null, reportingFacilityId: null, participantTime: null, reportingFacilityTime: null, isOffExchange: null
+    };
+    const print = { ...tradesWithPrintsFixture.trades[0], streamId: "ALPACA", venue: "V", sequenceNumber: 12, origin };
+    const id = liveQuoteTradeId(print);
+    expect(liveQuoteTradeId({ ...print, sequenceNumber: 13 })).toBe(id);
+    expect(liveQuoteTradeId({ ...print, venue: "Q" })).not.toBe(id);
+    expect(tradeQuantityUnit({ ...print, streamId: "POLYGON", origin: { ...origin, feed: "options:delayed" } })).toBe("contracts");
+    expect(tradeQuantityUnit({ ...print, streamId: "14272084", symbol: "SYN/USD", origin: { ...origin, feed: "crypto:live" } })).toBe("SYN");
+    for (const fields of [{ feed: "iex" }, { tape: "C" }, { tradeId: "930120250123456790" }]) {
+      expect(liveQuoteTradeId({ ...print, origin: { ...origin, ...fields } })).not.toBe(id);
+    }
+  });
+
+  it("keeps currency pairs distinct from unqualified tickers and rejects malformed pairs", () => {
+    expect(normalizeLiveQuoteSymbols("syn/usd, SYNUSD SYN/USD SYN//USD ../USD /SYN SYN/ BRK/B"))
+      .toEqual(["SYN/USD", "SYNUSD", "BRK/B"]);
+  });
+
+  it("distinguishes unsequenced option arrivals and names the asset on crypto prints", () => {
+    const tape = (symbol: string, streamId: string, size: number) => {
+      const print = { ...tradesWithPrintsFixture.trades[0], symbol, streamId, size, sequenceNumber: 0 };
+      return buildLiveQuotesMarketViewModel({
+        activeSymbol: symbol, quote: { data: null, error: null },
+        trades: { data: { ...tradesFixture, symbol, trades: [{ ...print, arrivalId: "abc" }, { ...print, arrivalId: "def" }], count: 2 }, error: null },
+        orderbook: { data: null, error: null }, refreshing: false, tradeTableLimit: 25, selectedTradeId: "arrival-def"
+      });
+    };
+    const contracts = tape("ABCDEF261218C00025000", "ALPACA:Options:opra", 4);
+    expect(contracts.tradeDisplayRows.map((row) => row.expanded)).toEqual([false, true]);
+    expect(contracts.selectedTradeDetail?.description).toContain("4 contracts printed");
+    const crypto = tape("SYN/USD", "ALPACA:Crypto:us", 0.000000001);
+    expect(crypto.selectedTradeDetail?.description).toContain("0.000000001 SYN printed");
+    expect(crypto.tradeDisplayRows[0].ariaLabel).toContain("0.000000001 SYN at");
+  });
+
+  it("orders the last sale by tape capture independently of the selected book", () => {
+    const snapshotAt = "2026-05-08T15:00:02Z";
+    const pollAt = "2026-05-08T15:00:03Z";
+    const check = (snapshotPrice: number | null, tapePrice: number | null, tapeAt: string, error: string | null = null) => {
+      const quote = { ...quoteFixture.quote, session: snapshotPrice === null ? null : quoteFixture.quote.session };
+      const snapshotQuote = {
+        ...quote, lastPrice: snapshotPrice, lastSize: snapshotPrice === null ? null : 75,
+        lastTradeTimestamp: snapshotPrice === null ? null : quoteFixture.timestamp
+      };
+      const prints = tapePrice === null ? [] : [{ ...tradesWithPrintsFixture.trades[0]!, price: tapePrice }];
+      const market = buildLiveQuotesMarketViewModel({
+        activeSymbol: "AAPL", quote: { data: { ...quoteFixture, quote, timestamp: pollAt }, error: null },
+        snapshotQuote, snapshotAt, trades: {
+          data: { ...tradesFixture, trades: prints, count: prints.length, timestamp: tapeAt }, error
+        },
+        orderbook: { data: null, error: null }, refreshing: false, tradeTableLimit: 25
+      });
+      const workspace = buildLiveMarketDataWorkspaceViewModel({
+        market, symbolSet: ["AAPL"], selectedSymbol: "AAPL",
+        snapshot: { data: { timestamp: snapshotAt, count: 1, quotes: [snapshotQuote] }, error: null },
+        snapshotRefreshing: false, paused: false, selectSymbol: vi.fn(), removeSelectedSymbol: vi.fn(),
+        loadStarterSet: vi.fn(), pinSymbolSet: vi.fn(), togglePaused: vi.fn()
+      });
+      return { last: workspace.matrixRows[0]?.lastLabel, session: market.sessionStats };
+    };
+    const older = "2026-05-08T15:00:01Z";
+    const later = "2026-05-08T15:00:04Z";
+    expect(check(null, 25, older, "trade refresh failed").last).toBe(LIVE_QUOTES_EMPTY_VALUE);
+    expect(check(null, 25, older).last).toBe(LIVE_QUOTES_EMPTY_VALUE);
+    expect(check(24.75, 25, older).last).toBe("24.75");
+    expect(check(24.75, 25, snapshotAt).last).toBe("24.75");
+    expect(check(25, 24.75, later).last).toBe("24.75");
+    expect(check(25, null, later)).toEqual({ last: LIVE_QUOTES_EMPTY_VALUE, session: null });
+  });
+
   it("retires the session banner on a later cancellation without an intervening book change", () => {
     const cancelled = { ...quoteFixture.quote, session: null, lastPrice: null, lastSize: null, lastTradeTimestamp: null };
     const marketFor = (snapshotAt: string) => buildLiveQuotesMarketViewModel({
@@ -1002,6 +1207,53 @@ describe("buildLiveQuotesMarketViewModel", () => {
       bidLabel: LIVE_QUOTES_EMPTY_VALUE, askLabel: LIVE_QUOTES_EMPTY_VALUE, spreadLabel: LIVE_QUOTES_EMPTY_VALUE
     });
     expect(workspace.selectedDetail.fields.find((entry) => entry.id === "mid")?.value).toBe(LIVE_QUOTES_EMPTY_VALUE);
+  });
+
+  it("uses fractional base units and identifies delayed SIP even on a newly received snapshot", () => {
+    const timestamp = new Date().toISOString();
+    const fractional = {
+      ...quoteFixture.quote, timestamp, symbol: "SYN/USD", bidSize: 0, askSize: 1,
+      lastPrice: null, lastSize: null, lastTradeTimestamp: null,
+      origin: {
+        feed: "us", sizeUnit: "BaseAsset" as const, bidExchange: null, askExchange: null,
+        participantTime: null, condition: null, indicators: null, tape: null,
+        exactBidSize: 0.000000001, exactAskSize: 1.23456789
+      }
+    };
+    const market = buildLiveQuotesMarketViewModel({
+      activeSymbol: fractional.symbol, quote: { data: { symbol: fractional.symbol, timestamp, quote: fractional }, error: null },
+      snapshotQuote: fractional,
+      trades: { data: null, error: null }, orderbook: { data: null, error: null },
+      refreshing: false, tradeTableLimit: 25
+    });
+    expect(market.bboPanels.map((entry) => entry.sizeLabel)).toEqual(["0.000000001 SYN", "1.23456789 SYN"]);
+    const venue = { id: 44, assetClass: "forex", mic: null, operatingMic: null, name: null, type: null, referenceRevision: null, isReportingFacility: false };
+    const currency = {
+      ...fractional, symbol: "USD/EUR", askSize: 0,
+      origin: { ...fractional.origin, feed: "forex:live", sizeUnit: "Unknown" as const, sizesUnavailable: true,
+        exactBidSize: null, exactAskSize: null, bidExchange: venue, askExchange: venue }
+    };
+    const prices = buildLiveQuotesMarketViewModel({
+      activeSymbol: currency.symbol, quote: { data: { symbol: currency.symbol, timestamp, quote: currency }, error: null },
+      snapshotQuote: currency, trades: { data: null, error: null }, orderbook: { data: null, error: null },
+      refreshing: false, tradeTableLimit: 25
+    });
+    expect(prices.bboPanels[0].priceLabel).toBe("188.05");
+    expect(prices.bboPanels[0].sizeLabel).toBe(`${LIVE_QUOTES_EMPTY_VALUE} · ID 44`);
+    const delayed = {
+      ...fractional, symbol: "AAPL", bidSize: 200, askSize: 120,
+      origin: { ...fractional.origin, feed: "delayed_sip", sizeUnit: "RoundLots" as const, exactBidSize: null, exactAskSize: null }
+    };
+    const workspace = buildLiveMarketDataWorkspaceViewModel({
+      market, symbolSet: [fractional.symbol, delayed.symbol], selectedSymbol: fractional.symbol,
+      snapshot: { data: { timestamp, count: 2, quotes: [fractional, delayed] }, error: null },
+      snapshotRefreshing: false, paused: false, selectSymbol: vi.fn(), removeSelectedSymbol: vi.fn(),
+      loadStarterSet: vi.fn(), pinSymbolSet: vi.fn(), togglePaused: vi.fn()
+    });
+    expect(workspace.matrixRows.find((row) => row.symbol === "AAPL")).toMatchObject({ stateLabel: "Delayed", stateTone: "warning" });
+    const row = workspace.matrixRows.find((entry) => entry.symbol === fractional.symbol);
+    expect(row?.bidLabel).toContain("x 0.000000001");
+    expect(row?.ariaLabel).toContain("x 1.23456789");
   });
 
   it("separates initial loading from empty quote, depth, and trades states", () => {
@@ -1081,12 +1333,12 @@ describe("buildLiveQuotesMarketViewModel", () => {
       id: "live-quotes-session-stats",
       ariaLabel: "AAPL session statistics",
       descriptionId: "live-quotes-session-stats-description",
-      periodLabel: "Today",
+      periodLabel: "Observed trades",
       dateLabel: "Session 2026-05-08",
       changeLabel: "+1.06 (+0.57%)",
-      changeAriaLabel: "Day change +1.06 (+0.57%)",
+      changeAriaLabel: "Session change +1.06 (+0.57%)",
       changeTone: "positive",
-      description: "Session 2026-05-08 quote evidence from May 8, 2026, 13:30:00.000 UTC to May 8, 2026, 14:59:59.000 UTC."
+      description: "Session 2026-05-08 trades from May 8, 2026, 13:30:00.000 UTC to May 8, 2026, 14:59:59.000 UTC. Provider bars may use different trades for prices and VWAP."
     });
     expect(sessionStats?.stats.map((stat) => [stat.label, stat.value])).toEqual([
       ["Open", "187.00"],
@@ -1800,7 +2052,7 @@ describe("LiveQuotesScreen quick trade", () => {
     const sessionRegion = await screen.findByRole("region", { name: "AAPL session statistics" });
 
     expect(sessionRegion).toHaveAttribute("aria-describedby", "live-quotes-session-stats-description");
-    expect(within(sessionRegion).getByLabelText("Day change +1.06 (+0.57%)")).toHaveTextContent("+1.06 (+0.57%)");
+    expect(within(sessionRegion).getByLabelText("Session change +1.06 (+0.57%)")).toHaveTextContent("+1.06 (+0.57%)");
     expect(within(sessionRegion).getByText("Session 2026-05-08")).toBeInTheDocument();
     expect(within(sessionRegion).getByText("Open")).toBeInTheDocument();
     expect(within(sessionRegion).getByText("187.00")).toBeInTheDocument();

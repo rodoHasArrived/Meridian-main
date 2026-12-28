@@ -22,13 +22,27 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
         _filePrefix = ValidateAndFormatFilePrefix(options.FilePrefix);
     }
 
+    /// <summary>Returns the same single, safe path segment used by the event writer.</summary>
+    public static string SymbolPathSegment(string symbol) => StoragePathSegmentCodec.EncodeSymbol(symbol);
+
+    /// <summary>Two ASCII asset codes with one literal separator. Neither code is a path.</summary>
+    public static bool IsMarketPair(string symbol) =>
+        Meridian.Contracts.SecurityMaster.SecurityIdentifierNormalizer.IsMarketPair(symbol);
+
+    /// <summary>Only expose a pair if it round-trips to the exact directory the writer uses.</summary>
+    public static string DisplaySymbol(string segment)
+    {
+        var decoded = StoragePathSegmentCodec.Decode(segment);
+        return IsMarketPair(decoded) && SymbolPathSegment(decoded) == segment ? decoded : segment;
+    }
+
     /// <summary>
     /// Generates the file path for a market event based on configured naming convention.
     /// </summary>
     public string GetPath(MarketEvent evt)
     {
         var root = string.IsNullOrWhiteSpace(_options.RootPath) ? "data" : _options.RootPath;
-        var symbol = StoragePathSegmentCodec.EncodeSymbol(evt.EffectiveSymbol);
+        var symbol = SymbolPathSegment(evt.EffectiveSymbol);
         var type = evt.Type.ToString();
         var dateStr = FormatDate(evt.Timestamp.UtcDateTime);
         var ext = GetExtension();

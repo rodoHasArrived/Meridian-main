@@ -49876,6 +49876,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderReadinessRowDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderStreamStatusResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderReadinessRowDto",
       "target": "contract:Meridian.Contracts.Configuration.ProviderConnectionCapabilityDto"
     },
     {

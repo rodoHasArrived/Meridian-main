@@ -5,6 +5,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Collectors;
 using Meridian.Identity.Auth;
+using Meridian.Storage.Policies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +24,14 @@ public static class LiveDataEndpoints
     /// <summary>Order-book levels per side carried with a selected symbol.</summary>
     private const int MarketDetailBookLevels = 10;
 
+    // Kestrel leaves %2F escaped inside route values. Only decode a single pair
+    // separator in a market identifier. Storage paths use a separate filename codec.
+    internal static string DecodeMarketSymbol(string symbol)
+    {
+        var decoded = symbol.Replace("%2F", "/", StringComparison.OrdinalIgnoreCase);
+        return JsonlStoragePolicy.IsMarketPair(decoded) ? decoded : symbol;
+    }
+
     /// <summary>
     /// Maps all live data API endpoints.
     /// </summary>
@@ -33,6 +42,7 @@ public static class LiveDataEndpoints
         // GET /api/data/trades/{symbol} — recent trades for a symbol
         group.MapGet(UiApiRoutes.DataTrades, (string symbol, int? limit, HttpContext ctx) =>
         {
+            symbol = DecodeMarketSymbol(symbol);
             var tradeCollector = ctx.RequestServices.GetService<TradeDataCollector>();
             if (tradeCollector is null)
             {
@@ -53,6 +63,7 @@ public static class LiveDataEndpoints
         // GET /api/data/quotes/{symbol} — latest quote for a symbol
         group.MapGet(UiApiRoutes.DataQuotes, (string symbol, HttpContext ctx) =>
         {
+            symbol = DecodeMarketSymbol(symbol);
             var quoteCollector = ctx.RequestServices.GetService<QuoteCollector>();
             if (quoteCollector is null)
             {
@@ -68,7 +79,7 @@ public static class LiveDataEndpoints
             quoteCollector.TryGet(symbol, out var bbo);
             var response = new QuotesResponse(
                 Symbol: symbol,
-                Quote: ToQuoteDto(bbo, sessionStats),
+                Quote: ToQuoteDto(bbo, ctx.RequestServices.GetService<TradeDataCollector>(), sessionStats),
                 Timestamp: capturedAt);
 
             return Results.Json(response, jsonOptions);
@@ -99,6 +110,7 @@ public static class LiveDataEndpoints
         // GET /api/data/orderbook/{symbol} — full order book snapshot
         group.MapGet(UiApiRoutes.DataOrderbook, (string symbol, int? levels, HttpContext ctx) =>
         {
+            symbol = DecodeMarketSymbol(symbol);
             var depthCollector = ctx.RequestServices.GetService<MarketDepthCollector>();
             if (depthCollector is null)
             {
@@ -119,6 +131,7 @@ public static class LiveDataEndpoints
         // GET /api/data/l3-orderbook/{symbol} — L3 order-book snapshot derived from order lifecycle events
         group.MapGet(UiApiRoutes.DataL3Orderbook, (string symbol, int? levels, HttpContext ctx) =>
         {
+            symbol = DecodeMarketSymbol(symbol);
             var l3Collector = ctx.RequestServices.GetService<L3OrderBookCollector>();
             if (l3Collector is null)
             {
@@ -189,6 +202,7 @@ public static class LiveDataEndpoints
         // GET /api/data/bbo/{symbol} — best bid/offer
         group.MapGet(UiApiRoutes.DataBbo, (string symbol, HttpContext ctx) =>
         {
+            symbol = DecodeMarketSymbol(symbol);
             var quoteCollector = ctx.RequestServices.GetService<QuoteCollector>();
             if (quoteCollector is null)
             {
@@ -218,7 +232,8 @@ public static class LiveDataEndpoints
                 SequenceNumber: bbo.SequenceNumber,
                 StreamId: bbo.StreamId,
                 Venue: bbo.Venue,
-                Origin: bbo.Origin);
+                Origin: bbo.Origin,
+                IsProviderSequence: bbo.IsProviderSequence);
 
             return Results.Json(response, jsonOptions);
         })
@@ -230,6 +245,7 @@ public static class LiveDataEndpoints
         // GET /api/data/orderflow/{symbol} — order flow statistics
         group.MapGet(UiApiRoutes.DataOrderflow, (string symbol, HttpContext ctx) =>
         {
+            symbol = DecodeMarketSymbol(symbol);
             var tradeCollector = ctx.RequestServices.GetService<TradeDataCollector>();
             if (tradeCollector is null)
             {
@@ -381,20 +397,7 @@ public static class LiveDataEndpoints
             if (filter is not null && !filter.Contains(symbol))
                 continue;
 
-            decimal? lastPrice = null;
-            decimal? lastSize = null;
-            DateTimeOffset? lastTs = null;
-            if (tradeCollector is not null)
-            {
-                var recent = tradeCollector.GetRecentTrades(symbol, limit: 1);
-                if (recent.Count > 0)
-                {
-                    var last = recent[0];
-                    lastPrice = last.Price;
-                    lastSize = last.Quantity;
-                    lastTs = last.Timestamp;
-                }
-            }
+            var (last, session) = QuoteContext(bbo, tradeCollector, sessionStats);
 
             items.Add(new QuotesSnapshotItem(
                 Symbol: bbo.Symbol,
@@ -405,14 +408,15 @@ public static class LiveDataEndpoints
                 AskSize: bbo.AskSize,
                 MidPrice: bbo.MidPrice,
                 Spread: bbo.Spread,
-                LastPrice: lastPrice,
-                LastSize: lastSize,
-                LastTradeTimestamp: lastTs,
+                LastPrice: last?.Price,
+                LastSize: last?.Quantity,
+                LastTradeTimestamp: last?.Timestamp,
                 SequenceNumber: bbo.SequenceNumber,
                 StreamId: bbo.StreamId,
                 Venue: bbo.Venue,
-                Session: ToSessionDto(sessionStats?.TryGet(bbo.Symbol)),
-                Origin: bbo.Origin));
+                Session: ToSessionDto(session),
+                Origin: bbo.Origin,
+                IsProviderSequence: bbo.IsProviderSequence));
         }
 
         items.Sort(static (a, b) => string.Compare(a.Symbol, b.Symbol, StringComparison.OrdinalIgnoreCase));
@@ -447,13 +451,16 @@ public static class LiveDataEndpoints
         return new MarketDetailSnapshot(
             Symbol: symbol,
             Timestamp: capturedAt,
-            Quote: new QuotesResponse(symbol, ToQuoteDto(bbo, services.GetService<SessionStatsCollector>()), capturedAt),
+            Quote: new QuotesResponse(symbol, ToQuoteDto(bbo, tradeCollector, services.GetService<SessionStatsCollector>()), capturedAt),
             Trades: BuildTradesResponse(tradeCollector, symbol, MarketDetailTradeLimit),
             OrderBook: BuildOrderBookResponse(depthCollector, symbol, MarketDetailBookLevels));
     }
 
     private static TradesResponse BuildTradesResponse(TradeDataCollector tradeCollector, string symbol, int limit)
     {
+        // Date the read, not the end of DTO conversion. A concurrent correction
+        // could already have reached the quotes snapshot by then.
+        var capturedAt = DateTimeOffset.UtcNow;
         var recentTrades = tradeCollector.GetRecentTrades(symbol, limit);
 
         var tradeDtos = new List<TradeDataResponse>(recentTrades.Count);
@@ -469,17 +476,24 @@ public static class LiveDataEndpoints
                 StreamId: t.StreamId,
                 Venue: t.Venue,
                 Origin: t.Origin,
-                ExactSize: t.ExactSize));
+                ExactSize: t.ExactSize)
+            {
+                ArrivalId = t.ArrivalId
+            });
         }
 
         return new TradesResponse(
             Symbol: symbol,
             Trades: tradeDtos,
             Count: tradeDtos.Count,
-            Timestamp: DateTimeOffset.UtcNow);
+            Timestamp: capturedAt);
     }
 
-    private static QuoteDataResponse? ToQuoteDto(BboQuotePayload? bbo, SessionStatsCollector? sessionStats)
+    private static (Trade? Last, SessionStats? Session) QuoteContext(
+        BboQuotePayload quote, TradeDataCollector? trades, SessionStatsCollector? sessions) =>
+        trades?.GetQuoteContext(quote, sessions) ?? (null, quote.Origin is null ? sessions?.TryGet(quote.Symbol) : null);
+
+    private static QuoteDataResponse? ToQuoteDto(BboQuotePayload? bbo, TradeDataCollector? trades, SessionStatsCollector? sessionStats)
     {
         if (bbo is null)
         {
@@ -498,8 +512,9 @@ public static class LiveDataEndpoints
             SequenceNumber: bbo.SequenceNumber,
             StreamId: bbo.StreamId,
             Venue: bbo.Venue,
-            Session: ToSessionDto(sessionStats?.TryGet(bbo.Symbol)),
-            Origin: bbo.Origin);
+            Session: ToSessionDto(QuoteContext(bbo, trades, sessionStats).Session),
+            Origin: bbo.Origin,
+            IsProviderSequence: bbo.IsProviderSequence);
     }
 
     private static OrderBookResponse BuildOrderBookResponse(MarketDepthCollector depthCollector, string symbol, int maxLevels)

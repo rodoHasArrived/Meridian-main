@@ -374,7 +374,12 @@ public sealed partial class TradeDataCollector
             if (last?.Origin?.Feed != feed)
                 return default;
             var session = sessions?.TryGet(quote.Symbol);
-            if (last?.Origin is { } origin && session?.SessionDate != origin.TradingDate)
+            // A quote can be the first observation of the next trading date.
+            // Keep the timestamped last sale, but do not carry its open or VWAP
+            // into the new book while waiting for the first print.
+            if (session is not null && last?.Origin is { } origin &&
+                (session.SessionDate != origin.TradingDate ||
+                 !TradeSession.CoversQuote(view.Owner?.Source, origin, quote.Timestamp)))
                 session = null;
             return (last, session);
         }

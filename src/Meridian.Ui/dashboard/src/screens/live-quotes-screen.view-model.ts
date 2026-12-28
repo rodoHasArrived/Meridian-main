@@ -4,7 +4,8 @@ import type { ChartEvidence } from "@/components/charts/chart-evidence";
 import { useQuotesStream } from "@/hooks/use-quotes-stream";
 import { useReuseUnchanged } from "@/hooks/use-reuse-unchanged";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
-import { isOlderSnapshot, quoteFeedLabel, retainLatestQuote } from "@/lib/quote-publication";
+import { isMarketPair } from "@/lib/market-symbol";
+import { isDelayedQuote, isOlderSnapshot, quoteFeedLabel, quoteSideSize, retainLatestQuote, sameQuoteFeed } from "@/lib/quote-publication";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
 import type { ApiRequestOptions } from "@/lib/api";
 import { useQuickTradeTicket, type QuickTradeTicketViewModel } from "./live-quotes-screen.quick-trade";
@@ -16,7 +17,7 @@ import {
 } from "./live-quotes-screen.bbo";
 import {
   buildLiveQuotesDepthSection, buildLiveQuotesQuoteSection, buildLiveQuotesTradesSection,
-  buildPanelState, composeLiveQuotesMarketViewModel, formatChange, formatChangePct,
+  buildPanelState, composeLiveQuotesMarketViewModel, formatChange, formatChangePct, tradeCaptureTime,
   type LiveQuotesDepthSection, type LiveQuotesQuoteSection, type LiveQuotesTradesSection
 } from "./live-quotes-screen.market";
 import type {
@@ -250,6 +251,8 @@ export interface LiveQuotesSparklineViewModel {
 export interface LiveQuotesMarketDataViewModel {
   activeSymbol: string | null;
   quoteRow: QuotesResponse["quote"] | null;
+  preferPolledQuote?: boolean;
+  tradeHistoryAt?: string;
   orderbook: OrderBookResponse | null;
   tradeHistory: TradeDataResponse[];
   tradeRows: TradeDataResponse[];
@@ -750,13 +753,18 @@ export function useLiveQuotesScreenViewModel(
   }), [activeSymbol, submittedEmptySymbol, symbolInput]);
 
   const snapshotQuote = snapshot.data?.quotes.find((row) => row.symbol === activeSymbol);
+  const tradeHistoryAt = tradeCaptureTime(activeSymbol, trades);
+  const emptyTapeAt = trades.data?.trades.length === 0 ? tradeHistoryAt : undefined;
+  const currentFrame = quotesStream.framesCurrent && quotesStream.snapshot?.timestamp === snapshot.data?.timestamp;
   const quotePanel = useReuseUnchanged(useMemo(() => buildLiveQuotesQuoteSection({
     activeSymbol,
     quote,
     snapshotQuote,
     snapshotAt: snapshot.data?.timestamp,
+    emptyTapeAt,
+    currentFrame,
     refreshing
-  }), [activeSymbol, quote, refreshing, snapshot.data?.timestamp, snapshotQuote]));
+  }), [activeSymbol, currentFrame, emptyTapeAt, quote, refreshing, snapshot.data?.timestamp, snapshotQuote]));
   const depthPanel = useMemo(() => buildLiveQuotesDepthSection({
     activeSymbol,
     book: orderbook.data,
@@ -776,8 +784,8 @@ export function useLiveQuotesScreenViewModel(
     tradeTableLimit: LIVE_QUOTES_TRADE_TABLE_LIMIT
   }), [activeSymbol, refreshing, selectedTradeId, tradeHistory, trades.error]);
   const market = useMemo(
-    () => composeLiveQuotesMarketViewModel(activeSymbol, quotePanel, depthPanel, tradesPanel),
-    [activeSymbol, depthPanel, quotePanel, tradesPanel]
+    () => composeLiveQuotesMarketViewModel(activeSymbol, quotePanel, depthPanel, tradesPanel, tradeHistoryAt),
+    [activeSymbol, depthPanel, quotePanel, tradesPanel, tradeHistoryAt]
   );
   const panels = useMemo(
     () => ({ quote: quotePanel, depth: depthPanel, trades: tradesPanel }),
@@ -976,7 +984,11 @@ export function normalizeLiveQuoteSymbols(value: string): string[] {
   const seen = new Set<string>();
   const symbols: string[] = [];
   for (const candidate of value.split(/[\s,;|]+/)) {
-    const symbol = normalizeLiveQuoteSymbol(candidate).replace(/[^A-Z0-9.-]/g, "");
+    const normalized = normalizeLiveQuoteSymbol(candidate);
+    // Removing a pair separator would silently request a different instrument.
+    const symbol = normalized.includes("/")
+      ? (isMarketPair(normalized) ? normalized : "")
+      : normalized.replace(/[^A-Z0-9.-]/g, "");
     if (!symbol || seen.has(symbol)) {
       continue;
     }
@@ -1153,8 +1165,25 @@ export function buildLiveMarketDataWorkspaceViewModel({
   if (selectedSymbol) {
     const polled = quoteSnapshotFromSelectedMarket(selectedSymbol, market);
     const snapshotQuote = quoteBySymbol.get(selectedSymbol);
-    if (polled) {
+    if (market.preferPolledQuote && selectedSymbol === market.activeSymbol) {
+      if (polled) quoteBySymbol.set(selectedSymbol, retainLatestQuote(polled, snapshotQuote));
+      else quoteBySymbol.delete(selectedSymbol);
+    } else if (polled) {
       quoteBySymbol.set(selectedSymbol, snapshotQuote ? retainLatestQuote(snapshotQuote, polled) : polled);
+    }
+    // The BBO and trades have independent capture clocks. Refreshing the BBO
+    // after a failed tape poll must not resurrect a sale the snapshot retired.
+    const book = quoteBySymbol.get(selectedSymbol);
+    if (selectedSymbol === market.activeSymbol && book && snapshotQuote && sameQuoteFeed(book, snapshotQuote)) {
+      const newerTape = market.tradeHistoryAt && isOlderSnapshot(snapshot.data?.timestamp, market.tradeHistoryAt);
+      const last = newerTape ? matchingTrade(market.tradeHistory[0], book) : null;
+      quoteBySymbol.set(selectedSymbol, {
+        ...book,
+        lastPrice: newerTape ? last?.price ?? null : snapshotQuote.lastPrice,
+        lastSize: newerTape ? last?.exactSize ?? last?.size ?? null : snapshotQuote.lastSize,
+        lastTradeTimestamp: newerTape ? last?.timestamp ?? null : snapshotQuote.lastTradeTimestamp,
+        session: newerTape && !last && !market.quoteRow?.session ? null : book.session
+      });
     }
   }
   const matrixRows = symbolSet.map((symbol) => buildLiveQuoteMatrixRow({
@@ -1226,7 +1255,7 @@ function buildLiveQuoteMatrixRow({
 }): LiveQuoteMatrixRowViewModel {
   const quoteAgeMs = quote ? Date.now() - new Date(quote.timestamp).getTime() : null;
   const ageUnknown = quoteAgeMs !== null && (!Number.isFinite(quoteAgeMs) || quoteAgeMs < 0);
-  const delayed = quote?.origin?.feed.endsWith(":delayed") === true;
+  const delayed = isDelayedQuote(quote);
   const stale = quoteAgeMs !== null && quoteAgeMs > LIVE_QUOTES_POLL_INTERVAL_MS * 3;
   const hasBid = !!quote && quote.bidPrice > 0;
   const hasAsk = !!quote && quote.askPrice > 0;
@@ -1241,16 +1270,18 @@ function buildLiveQuoteMatrixRow({
   const availability = hasBid ? "Bid only" : hasAsk ? "Ask only" : "Empty market";
   const freshness = ageUnknown ? "Age unknown" : delayed ? "Delayed" : stale ? "Stale" : null;
   const stateLabel = !quote ? "Waiting" : incomplete ? availability : freshness ?? (stateTone === "warning" ? "Wide spread" : "Live");
-  const spreadLabel = incomplete ? LIVE_QUOTES_EMPTY_VALUE : formatMarketPrice(quote?.spread);
+  const spreadLabel = incomplete ? LIVE_QUOTES_EMPTY_VALUE : formatMarketPrice(quote?.spread, symbol);
   const venueLabel = (quote && quoteVenue(quote)) ?? "Unreported";
+  const bidLabel = quote ? formatPriceSize(quote.bidPrice, quoteSideSize(quote, "bid"), quote.origin?.sizesUnavailable, symbol) : LIVE_QUOTES_EMPTY_VALUE;
+  const askLabel = quote ? formatPriceSize(quote.askPrice, quoteSideSize(quote, "ask"), quote.origin?.sizesUnavailable, symbol) : LIVE_QUOTES_EMPTY_VALUE;
   const lastTradeAgeLabel = quote?.lastTradeTimestamp ? formatRelativeAge(quote.lastTradeTimestamp) : LIVE_QUOTES_EMPTY_VALUE;
 
   return {
     id: symbol,
     symbol,
-    bidLabel: quote ? formatPriceSize(quote.bidPrice, quote.bidSize) : LIVE_QUOTES_EMPTY_VALUE,
-    askLabel: quote ? formatPriceSize(quote.askPrice, quote.askSize) : LIVE_QUOTES_EMPTY_VALUE,
-    lastLabel: formatMarketPrice(quote?.lastPrice),
+    bidLabel,
+    askLabel,
+    lastLabel: formatMarketPrice(quote?.lastPrice, symbol),
     spreadLabel,
     venueLabel,
     sequenceLabel: quote ? formatMarketSize(quote.sequenceNumber) : LIVE_QUOTES_EMPTY_VALUE,
@@ -1260,9 +1291,14 @@ function buildLiveQuoteMatrixRow({
     stateLabel,
     stateTone,
     selected,
-    ariaLabel: `${symbol}. ${stateLabel}. Bid ${hasBid ? formatPriceSize(quote.bidPrice, quote.bidSize) : "not available"}. Ask ${hasAsk ? formatPriceSize(quote.askPrice, quote.askSize) : "not available"}. Spread ${spreadLabel}. Venue ${venueLabel}. Quote age ${quote ? formatRelativeAge(quote.timestamp) : "not available"}.`,
+    ariaLabel: `${symbol}. ${stateLabel}. Bid ${hasBid ? bidLabel : "not available"}. Ask ${hasAsk ? askLabel : "not available"}. Spread ${spreadLabel}. Venue ${venueLabel}. Quote age ${quote ? formatRelativeAge(quote.timestamp) : "not available"}.`,
     selectAriaLabel: `Inspect ${symbol} live market data`
   };
+}
+
+// A Polygon trade's stream ID may be its print ID rather than its feed.
+function matchingTrade(candidate: TradeDataResponse | undefined, quote: NonNullable<QuotesResponse["quote"]>) {
+  return candidate?.symbol === quote.symbol && candidate.origin?.feed === quote.origin?.feed ? candidate : null;
 }
 
 function quoteSnapshotFromSelectedMarket(
@@ -1275,7 +1311,7 @@ function quoteSnapshotFromSelectedMarket(
   }
 
   if ("lastTradeTimestamp" in quote) return quote as QuotesSnapshotItem;
-  const latestTrade = market.tradeHistory[0] ?? null;
+  const latestTrade = matchingTrade(market.tradeHistory[0], quote);
   return {
     symbol,
     timestamp: quote.timestamp,
@@ -1290,6 +1326,7 @@ function quoteSnapshotFromSelectedMarket(
     lastSize: latestTrade?.exactSize ?? latestTrade?.size ?? null,
     lastTradeTimestamp: latestTrade?.timestamp ?? quote.session?.lastTradeAt ?? null,
     sequenceNumber: quote.sequenceNumber,
+    isProviderSequence: quote.isProviderSequence,
     streamId: quote.streamId,
     venue: quote.venue,
     session: quote.session
@@ -1313,7 +1350,7 @@ function buildLiveMarketDataDetail(
     };
   }
 
-  const midLabel = formatMarketPrice(selectedQuote && selectedQuote.bidPrice > 0 && selectedQuote.askPrice > 0 ? selectedQuote.midPrice : null);
+  const midLabel = formatMarketPrice(selectedQuote && selectedQuote.bidPrice > 0 && selectedQuote.askPrice > 0 ? selectedQuote.midPrice : null, selectedRow.symbol);
   const session = selectedQuote ? selectedQuote.session : market.quoteRow?.session ?? null;
   return {
     ariaLabel: `${selectedRow.symbol} selected symbol summary`,
@@ -1330,7 +1367,7 @@ function buildLiveMarketDataDetail(
       { id: "spread", label: "Spread", value: selectedRow.spreadLabel },
       { id: "quote-age", label: "Quote age", value: selectedRow.quoteAgeLabel },
       { id: "tick-health", label: "Tick health", value: selectedRow.tickRateLabel },
-      { id: "session", label: "Session", value: session ? `${session.sessionDate} ${formatChange(session.change)} (${formatChangePct(session.changePercent)})` : LIVE_QUOTES_EMPTY_VALUE }
+      { id: "session", label: "Session", value: session ? `${session.sessionDate} ${formatChange(session.change, selectedRow.symbol)} (${formatChangePct(session.changePercent)})` : LIVE_QUOTES_EMPTY_VALUE }
     ]
   };
 }

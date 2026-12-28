@@ -17,7 +17,12 @@ public sealed record TradeDataResponse(
     string? Venue,
     TradeOrigin? Origin = null,
     decimal? ExactSize = null
-);
+)
+{
+    /// <summary>Retained local identity for a print without a provider identifier or sequence.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ArrivalId { get; init; }
+}
 
 /// <summary>
 /// Response DTO for the trades endpoint, wrapping a list of recent trades.
@@ -64,7 +69,8 @@ public sealed record QuoteDataResponse(
     string? StreamId,
     string? Venue,
     SessionStatsDto? Session = null,
-    QuoteOrigin? Origin = null
+    QuoteOrigin? Origin = null,
+    bool IsProviderSequence = false
 )
 {
     public bool HasBid => BidPrice > 0;
@@ -102,7 +108,8 @@ public sealed record QuotesSnapshotItem(
     string? StreamId,
     string? Venue,
     SessionStatsDto? Session = null,
-    QuoteOrigin? Origin = null
+    QuoteOrigin? Origin = null,
+    bool IsProviderSequence = false
 )
 {
     public bool HasBid => BidPrice > 0;
@@ -176,7 +183,8 @@ public sealed record BboResponse(
     long SequenceNumber,
     string? StreamId,
     string? Venue,
-    QuoteOrigin? Origin = null
+    QuoteOrigin? Origin = null,
+    bool IsProviderSequence = false
 )
 {
     public bool HasBid => BidPrice > 0;

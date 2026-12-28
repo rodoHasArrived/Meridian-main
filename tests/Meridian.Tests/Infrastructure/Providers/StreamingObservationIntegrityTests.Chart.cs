@@ -1,0 +1,552 @@
+using FluentAssertions;
+using Meridian.Contracts.Domain;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Config;
+using Meridian.DataIntegration.Historical;
+using Meridian.Domain.Collectors;
+using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Alpaca;
+using Meridian.Storage;
+using Meridian.Storage.Replay;
+using Meridian.Ui.Shared.Endpoints;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Meridian.Tests.Providers;
+
+public sealed partial class StreamingObservationIntegrityTests
+{
+    [Theory]
+    [InlineData(true, "2026-12-08T00:59:59Z", true)]
+    [InlineData(true, "2026-12-08T01:00:00Z", false)]
+    [InlineData(false, "2026-12-08T01:59:59Z", true)]
+    [InlineData(false, "2026-12-08T02:00:00Z", false)]
+    public async Task FirstQuoteOfTradingDate_KeepsLastSaleButRetiresEarlierSession(
+        bool alpaca, string at, bool sameSession)
+    {
+        await using var services = new ServiceCollection().AddSingleton(_trades)
+            .AddSingleton(_quotes).AddSingleton(_stats).BuildServiceProvider();
+        if (alpaca)
+        {
+            await using var client = new AlpacaMarketDataClient(_trades, _quotes,
+                new AlpacaOptions("fixture", "fixture", "sip", SubscribeQuotes: true));
+            await ReplayAssetFrameAsync(client, $$"""
+                [{{Original}},{"T":"q","S":"PREF","bp":24,"bs":1,"ap":25,"as":1,"t":"{{at}}"}]
+                """);
+        }
+        else
+        {
+            await using var client = Polygon();
+            client.SubscribeTrades(new SymbolConfig("PREF"));
+            client.SubscribeMarketDepth(new SymbolConfig("PREF"));
+            var ms = DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
+            client.ProcessTestMessage($$"""
+                [{"ev":"T","sym":"PREF","p":25,"s":1000,"x":1,"i":"123","t":{{Time.ToUnixTimeMilliseconds()}},"q":1},
+                 {"ev":"Q","sym":"PREF","bp":24,"bs":1,"ap":25,"as":1,"t":{{ms}},"q":2}]
+                """);
+        }
+        var quote = LiveDataEndpoints.TryBuildQuotesSnapshotResponse(services, "PREF")!.Quotes.Single();
+        quote.LastPrice.Should().Be(25);
+        quote.LastTradeTimestamp.Should().BeBefore(quote.Timestamp);
+        (quote.Session?.Volume).Should().Be(sameSession ? 1000m : null);
+        _stats.TryGet("PREF")!.Volume.Should().Be(1000);
+    }
+
+    [Fact]
+    public async Task RetainedChart_UsesAllEffectiveTradesAndKeepsTheProviderMinuteSeparate()
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        client.SubscribeTrades(new("PREF"));
+        // Alpaca condition I contributes volume and count but does not set minute prices or VWAP.
+        await client.FrameAsync(
+            """{"T":"t","S":"PREF","i":122,"x":"N","z":"A","p":26,"s":10,"c":["@","I"],"t":"2026-12-07T14:30:00Z"}""",
+            Original,
+            """{"T":"b","S":"PREF","o":25,"h":25,"l":25,"c":25,"v":1010,"n":2,"vw":25,"t":"2026-12-07T14:30:00Z"}""");
+        var rows = _publisher.PublishedEvents
+            .Where(e => e.Payload is Trade or AggregateBarPayload).ToArray();
+        await WriteAsync(new StorageOptions { RootPath = _root }, rows);
+
+        var retained = await ReadAsync(new JsonlReplayer(_root));
+        var published = retained.Select(e => e.Payload).OfType<AggregateBarPayload>().Single();
+        published.Open.Should().Be(25);
+        published.Vwap.Should().Be(25);
+        retained.Select(e => e.Payload).OfType<Trade>().Single(t => t.Quantity == 10).RawConditions.Should().Contain("I");
+        var chart = await new HistoricalDataQueryService(_root).GetBarsAsync(new("PREF", 1));
+        var observed = chart.Bars.Should().ContainSingle().Which;
+        observed.Open.Should().Be(26);
+        observed.Close.Should().Be(25);
+        observed.Volume.Should().Be(1010);
+        observed.TradeCount.Should().Be(2);
+        observed.Vwap.Should().Be(25260m / 1010m);
+        published.Volume.Should().Be(1010);
+        published.TradeCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task QuoteOnlyHandoff_CannotLabelADelayedPrintOrSessionAsIex()
+    {
+        await using var delayed = new AlpacaMarketDataClient(_trades, _quotes,
+            new AlpacaOptions("fixture", "fixture", "delayed_sip", SubscribeQuotes: true));
+        await using var iex = new AlpacaMarketDataClient(_trades, _quotes,
+            new AlpacaOptions("fixture", "fixture", "iex", SubscribeQuotes: true));
+        await using var services = new ServiceCollection().AddSingleton(_trades)
+            .AddSingleton(_quotes).AddSingleton(_stats).BuildServiceProvider();
+        const string quote = """{"T":"q","S":"PREF","bp":24.90,"bs":1,"ap":25,"as":1,"t":"2026-12-07T14:30:00Z"}""";
+        await ReplayAssetFrameAsync(delayed, $"[{quote},{Original}]");
+        var first = LiveDataEndpoints.TryBuildQuotesSnapshotResponse(services, "PREF")!.Quotes.Single();
+        first.SequenceNumber.Should().BePositive();
+        first.IsProviderSequence.Should().BeFalse();
+        first.LastPrice.Should().Be(25);
+        first.Session!.Volume.Should().Be(1000);
+
+        await ReplayAssetFrameAsync(iex, "[" + quote.Replace("14:30", "14:45", StringComparison.Ordinal) + "]");
+        var changed = LiveDataEndpoints.TryBuildQuotesSnapshotResponse(services, "PREF")!.Quotes.Single();
+        changed.Origin!.Feed.Should().Be("iex");
+        changed.LastPrice.Should().BeNull();
+        changed.LastSize.Should().BeNull();
+        changed.LastTradeTimestamp.Should().BeNull();
+        changed.Session.Should().BeNull();
+        _trades.GetRecentTrades("PREF").Single().Origin!.Feed.Should().Be("delayed_sip");
+
+        await ReplayAssetFrameAsync(iex, "[" + Original.Replace("14:30", "14:45", StringComparison.Ordinal) + "]");
+        var matched = LiveDataEndpoints.TryBuildQuotesSnapshotResponse(services, "PREF")!.Quotes.Single();
+        matched.LastPrice.Should().Be(25);
+        matched.LastSize.Should().Be(1000);
+        matched.Session!.Volume.Should().Be(1000);
+    }
+
+    [Theory]
+    [InlineData(FileNamingConvention.BySymbol)]
+    [InlineData(FileNamingConvention.Flat)]
+    public async Task RetainedChart_RevisitsClosedTradesWhenChangesCrossTheUtcBoundary(FileNamingConvention layout)
+    {
+        var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(
+            Original.Replace("14:30:00", "23:59:59", StringComparison.Ordinal),
+            Correction.Replace("2026-12-07T14:30:04", "2026-12-08T00:00:01", StringComparison.Ordinal),
+            Cancel.Replace("2026-12-07T14:30:05", "2026-12-08T00:00:02", StringComparison.Ordinal));
+        var events = _publisher.PublishedEvents.Where(e => e.Payload is Trade or TradeAmendment).ToArray();
+        events.Should().HaveCount(3);
+        var options = new StorageOptions { RootPath = _root, NamingConvention = layout };
+        var day = new DateOnly(2026, 12, 7);
+        var query = new HistoricalBarsQuery("PREF", 1, day, day, DataType: "Trade");
+        var chart = new HistoricalDataQueryService(_root);
+
+        await WriteAsync(options, events[0], events[0]);
+        var before = await chart.GetBarsAsync(query);
+        before.Success.Should().BeTrue();
+        before.Bars.Should().ContainSingle().Which.Volume.Should().Be(1000);
+
+        await WriteAsync(options, events[1], events[1]);
+        var after = await chart.GetBarsAsync(query);
+        after.Success.Should().BeTrue();
+        var bar = after.Bars.Should().ContainSingle().Which;
+        bar.TradeCount.Should().Be(1);
+        bar.Volume.Should().Be(800);
+        bar.Close.Should().Be(24.75m);
+        (bar.Volume * bar.Vwap).Should().Be(19800m);
+
+        await WriteAsync(options, events[2], events[2]);
+        var cancelled = await chart.GetBarsAsync(query);
+        cancelled.Success.Should().BeTrue();
+        cancelled.Bars.Should().BeEmpty();
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(6);
+    }
+
+    [Fact]
+    public async Task QuoteSnapshot_IdentifiesAProviderSequenceOnBothTheRowAndTheSelectedBook()
+    {
+        await using var client = AssetClient("stocks");
+        client.SubscribeMarketDepth(new("PREF"));
+        await using var services = new ServiceCollection().AddSingleton(_trades).AddSingleton(_quotes)
+            .AddSingleton(new MarketDepthCollector(_publisher)).BuildServiceProvider();
+        client.ProcessTestMessage("""
+            [{"ev":"Q","sym":"PREF","bx":1,"bp":24.8,"bs":300,"t":1796653800002,"q":11}]
+            """);
+
+        var snapshot = LiveDataEndpoints.TryBuildQuotesSnapshotResponse(services, "PREF", "PREF")!;
+        var row = snapshot.Quotes.Should().ContainSingle().Which;
+        row.IsProviderSequence.Should().BeTrue();
+        row.SequenceNumber.Should().Be(11);
+        row.HasAsk.Should().BeFalse();
+        snapshot.Detail!.Quote.Quote!.IsProviderSequence.Should().BeTrue();
+        snapshot.Detail.Quote.Quote.SequenceNumber.Should().Be(row.SequenceNumber);
+    }
+
+    [Fact]
+    public async Task RetainedChart_WithConflictingChanges_CannotPublishTheUncorrectedVolume()
+    {
+        var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original, Correction);
+        var events = _publisher.PublishedEvents.Where(e => e.Payload is Trade or TradeAmendment).ToArray();
+        var correction = (TradeAmendment)events[1].Payload;
+        await WriteAsync(new StorageOptions { RootPath = _root },
+            events[0], events[1], events[1] with { Payload = correction with { CorrectedSize = 900 } });
+
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery("PREF", 1));
+        result.Success.Should().BeFalse();
+        result.Bars.Should().BeEmpty();
+        result.FileFailures.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task RetainedChart_DoesNotSumOverlappingVenueAndConsolidatedFeeds()
+    {
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var print = new Trade(at, "PREF", 25, 1000, AggressorSide.Unknown, 123, "ALPACA", "V")
+        {
+            Origin = new("sip", new DateOnly(2026, 12, 7), "123", "A")
+        };
+        var venue = print with { Origin = print.Origin with { Feed = "iex" } };
+        await WriteAsync(new StorageOptions { RootPath = _root },
+            MarketEvent.Trade(at, "PREF", print, MarketDataSources.Alpaca),
+            MarketEvent.Trade(at, "PREF", venue, MarketDataSources.Alpaca));
+
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery("PREF", 1));
+        result.Success.Should().BeFalse();
+        result.Bars.Should().BeEmpty();
+        result.FileFailures.Should().ContainSingle();
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task RetainedChart_ProviderHandoffDistinguishesSeparateIntervalsFromOverlappingCoverage()
+    {
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var date = new DateOnly(2026, 12, 7);
+        var venue = new Trade(at, "PREF", 25, 1000, AggressorSide.Unknown, 71, "ALPACA", "V")
+        {
+            Origin = new("iex", date, "71", "A")
+        };
+        var next = at.AddMinutes(1);
+        var consolidated = new Trade(next, "PREF", 25.1m, 1500, AggressorSide.Unknown, 93, "POLYGON", "IEX")
+        {
+            Origin = new("stocks:live", date, "9003", "1")
+        };
+        await WriteAsync(new StorageOptions { RootPath = _root },
+            MarketEvent.Trade(at, "PREF", venue, MarketDataSources.Alpaca),
+            MarketEvent.Trade(next, "PREF", consolidated, MarketDataSources.Polygon));
+
+        var chart = new HistoricalDataQueryService(_root);
+        var separate = await chart.GetBarsAsync(new HistoricalBarsQuery("PREF", 1));
+        separate.Success.Should().BeTrue();
+        separate.Bars.Select(bar => bar.Volume).Should().Equal(1000m, 1500m);
+        separate.Bars.Select(bar => bar.Source).Should().Equal(MarketDataSources.Alpaca, MarketDataSources.Polygon);
+
+        var combined = await chart.GetBarsAsync(new HistoricalBarsQuery("PREF", 5));
+        combined.Success.Should().BeFalse();
+        combined.Bars.Should().BeEmpty();
+        combined.FileFailures.Should().ContainSingle();
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task RetainedChart_AdjacentMixedFileContributesOnlyLateNativeExecutions()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 23, 59, 59, TimeSpan.Zero);
+        var native = new Trade(at, "PREF", 25m, 1000, AggressorSide.Unknown, 71, "ALPACA", "V")
+        {
+            Origin = new("iex", day, "71", "A")
+        };
+        var legacy = new Trade(at, "PREF", 26m, 50, AggressorSide.Unknown, 72, "ALPACA", "V");
+        await WriteAsync(new StorageOptions { RootPath = _root },
+            MarketEvent.Trade(at.AddSeconds(2), "PREF", legacy, MarketDataSources.Alpaca),
+            MarketEvent.Trade(at.AddSeconds(3), "PREF", native, MarketDataSources.Alpaca));
+        var chart = new HistoricalDataQueryService(_root);
+        var result = await chart.GetBarsAsync(new("PREF", 1, day, day));
+        result.Success.Should().BeTrue();
+        result.Bars.Should().ContainSingle().Which.Volume.Should().Be(1000);
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task RetainedChart_DatesALateEnvelopeByItsExecutionAndKeepsTheRawReceipt()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var execution = new DateTimeOffset(2026, 12, 7, 23, 59, 59, TimeSpan.Zero);
+        var receipt = execution.AddSeconds(2);
+        var trade = new Trade(execution, "PREF", 25m, 1000, AggressorSide.Unknown, 71, "ALPACA", "V")
+        {
+            Origin = new("iex", day, "71", "A")
+        };
+        await WriteAsync(new StorageOptions { RootPath = _root },
+            MarketEvent.Trade(receipt, "PREF", trade, MarketDataSources.Alpaca));
+        var chart = new HistoricalDataQueryService(_root);
+        var query = new HistoricalBarsQuery("PREF", 1, day, day);
+        var first = await chart.GetBarsAsync(query);
+        first.Success.Should().BeTrue();
+        first.Bars.Should().ContainSingle().Which.Volume.Should().Be(1000m);
+        var second = await chart.GetBarsAsync(query with { From = day.AddDays(1), To = day.AddDays(1) });
+        second.Success.Should().BeTrue();
+        second.Bars.Should().BeEmpty();
+        (await ReadAsync(new JsonlReplayer(_root))).Single().Timestamp.Should().Be(receipt);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetainedChart_EqualAlpacaExecutionTimesKeepOriginalReceiptOrder(bool sameWallClock)
+    {
+        var date = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        MarketEvent Print(string venue, long id, decimal price, int order)
+        {
+            var trade = new Trade(at, "PREF", price, 1000, AggressorSide.Unknown, id, "ALPACA", venue)
+            {
+                Origin = new("sip", date, id.ToString(System.Globalization.CultureInfo.InvariantCulture), "A")
+            };
+            return MarketEvent.Trade(at, "PREF", trade, MarketDataSources.Alpaca) with
+            {
+                ReceivedAtUtc = at.AddMilliseconds(sameWallClock ? 1 : order),
+                ReceivedAtMonotonic = sameWallClock ? order : 4 - order
+            };
+        }
+
+        var change = new TradeAmendment(at.AddSeconds(1), "PREF", "sip", date, "N", "A",
+            "123", 25, 1000, null, "correction", "127", 24.75m, 800);
+        await WriteAsync(new StorageOptions { RootPath = _root },
+            Print("V", 2, 26, 2), Print("N", 123, 25, 3), Print("N", 123, 25, 1),
+            new MarketEvent(change.Timestamp, "PREF", MarketEventType.TradeAmendment, change,
+                Source: MarketDataSources.Alpaca, ReceivedAtUtc: at.AddSeconds(2)));
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery("PREF", 5));
+        result.Success.Should().BeTrue();
+        var bar = result.Bars.Should().ContainSingle().Which;
+        bar.Open.Should().Be(24.75m);
+        bar.Close.Should().Be(26m);
+        bar.Volume.Should().Be(1800m);
+        bar.TradeCount.Should().Be(2);
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task RetainedChart_UsesPolygonTickerSequenceBeforeReceiptOrFileOrder()
+    {
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        MarketEvent Print(string id, decimal price, long sequence)
+        {
+            var trade = new Trade(at, "PREF", price, 1, AggressorSide.Unknown, sequence, id, "XASE")
+            {
+                Origin = new("stocks:live", new DateOnly(2026, 12, 7), id, "A")
+            };
+            return MarketEvent.Trade(at, "PREF", trade, MarketDataSources.Polygon) with
+            {
+                ReceivedAtUtc = at.AddMilliseconds(100 - sequence)
+            };
+        }
+        await WriteAsync(new StorageOptions { RootPath = _root },
+            Print("1", 25.10m, 93), Print("2", 25m, 71));
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery("PREF", 1));
+        result.Success.Should().BeTrue();
+        var bar = result.Bars.Should().ContainSingle().Which;
+        bar.Open.Should().Be(25m);
+        bar.Close.Should().Be(25.10m);
+        (await ReadAsync(new JsonlReplayer(_root))).Select(row => ((Trade)row.Payload).SequenceNumber).Should().Equal(93L, 71L);
+    }
+
+    [Fact]
+    public async Task RetainedChart_ExecutionTimeControlsOverlapEvenIfAnEnvelopeWasStampedLater()
+    {
+        var at = new DateTimeOffset(2026, 12, 7, 23, 58, 30, TimeSpan.Zero);
+        var venue = new Trade(at, "PREF", 25, 1000, AggressorSide.Unknown, 71, "ALPACA", "V")
+        {
+            Origin = new("iex", new DateOnly(2026, 12, 7), "71", "A")
+        };
+        var next = new Trade(at.AddMinutes(1), "PREF", 25.1m, 1500, AggressorSide.Unknown, 72, "ALPACA", "V")
+        {
+            Origin = venue.Origin with { TradeId = "72" }
+        };
+        var consolidated = new Trade(at, "PREF", 25, 1000, AggressorSide.Unknown, 93, "POLYGON", "IEX")
+        {
+            Origin = new("stocks:live", new DateOnly(2026, 12, 7), "9003", "1")
+        };
+        await WriteAsync(new StorageOptions { RootPath = _root },
+            MarketEvent.Trade(at, "PREF", venue, MarketDataSources.Alpaca),
+            MarketEvent.Trade(next.Timestamp, "PREF", next, MarketDataSources.Alpaca),
+            MarketEvent.Trade(at.AddMinutes(2), "PREF", consolidated, MarketDataSources.Polygon));
+        var day = new DateOnly(2026, 12, 7);
+        var chart = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery("PREF", 1, day, day));
+        chart.Success.Should().BeFalse();
+        chart.Bars.Should().BeEmpty();
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task RetainedChart_AnonymousOptionPrintsDeduplicateOnlyTheSameRetainedArrival()
+    {
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        const string symbol = "ABCDEF261218C00025000";
+        var trade = new Trade(at, symbol, 1.25m, 4, AggressorSide.Unknown, 0, "ALPACA:Options:opra", "N")
+        {
+            Origin = new("opra", new DateOnly(2026, 12, 7), null, null),
+            ArrivalId = "first"
+        };
+        var original = MarketEvent.Trade(at, symbol, trade, MarketDataSources.Alpaca);
+        var second = original with { Payload = trade with { ArrivalId = "second" } };
+        await WriteAsync(new StorageOptions { RootPath = _root }, original, second, original);
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery(symbol, 1));
+        result.Success.Should().BeTrue();
+        var bar = result.Bars.Should().ContainSingle().Which;
+        bar.TradeCount.Should().Be(2);
+        bar.Volume.Should().Be(8);
+        (await ReadAsync(new JsonlReplayer(_root) { EffectiveObservations = true })).Should().HaveCount(2);
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task RetainedChart_OptionSequenceOnlyRedeliveryIsOnePrintPerSequence()
+    {
+        const string symbol = "ABCDEF261218C00025000";
+        await using var client = AssetClient("options");
+        client.SubscribeTrades(new(symbol));
+        client.ProcessTestMessage("""
+            [{"ev":"T","sym":"O:ABCDEF261218C00025000","x":8,"s":2,"p":1.25,"q":456,"t":1796653800010},
+             {"ev":"T","sym":"O:ABCDEF261218C00025000","x":8,"s":2,"p":1.25,"q":457,"t":1796653800010}]
+            """);
+        var prints = _publisher.PublishedEvents.Where(row => row.Payload is Trade).ToArray();
+        prints.Should().HaveCount(2);
+        var trade = (Trade)prints[0].Payload;
+        var index = new NativeTradeIndex();
+        index.Add(MarketDataSources.Polygon, trade).Should().BeTrue();
+        index.Add(MarketDataSources.Polygon, trade).Should().BeFalse();
+        var origin = trade.Origin!;
+        index.Add(MarketDataSources.Polygon, trade with { Origin = origin with { TradeId = "456" } }).Should().BeTrue();
+        index.Add(MarketDataSources.Polygon, trade with { ArrivalId = "456" }).Should().BeTrue();
+        index.Add(MarketDataSources.Polygon, trade with { Origin = origin with { Feed = "options:delayed" } }).Should().BeTrue();
+        index.Add(MarketDataSources.Polygon, trade with { Origin = origin with { Exchange = origin.Exchange! with { Id = 9 } } }).Should().BeTrue();
+        index.Add(MarketDataSources.Polygon, trade with { Origin = origin with { TradingDate = origin.TradingDate.AddDays(1) } }).Should().BeTrue();
+        await WriteAsync(new StorageOptions { RootPath = _root }, prints[0], prints[1], prints[0]);
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery(symbol, 1));
+        result.Success.Should().BeTrue();
+        var bar = result.Bars.Should().ContainSingle().Which;
+        bar.TradeCount.Should().Be(2);
+        bar.Volume.Should().Be(4);
+        (await ReadAsync(new JsonlReplayer(_root) { EffectiveObservations = true })).Should().HaveCount(2);
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task RetainedChart_MixedLegacyAndNativePartitionsCannotReassertTheSameVolume()
+    {
+        var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original);
+        var item = _publisher.PublishedEvents.Single(e => e.Payload is Trade);
+        var legacy = item with { Payload = ((Trade)item.Payload) with { Origin = null } };
+        await WriteAsync(new StorageOptions { RootPath = _root, FilePrefix = "legacy" }, legacy);
+        var chart = new HistoricalDataQueryService(_root);
+        var query = new HistoricalBarsQuery("PREF", 1);
+        (await chart.GetBarsAsync(query)).Bars.Should().ContainSingle().Which.Volume.Should().Be(1000m);
+        await WriteAsync(new StorageOptions { RootPath = _root }, item);
+        var result = await chart.GetBarsAsync(query);
+        result.Success.Should().BeFalse();
+        result.Bars.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RetainedChart_DeduplicatesMetadataChangesWithoutAlteringTheEvidence()
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original);
+        var item = _publisher.PublishedEvents.Single(e => e.Payload is Trade);
+        var print = (Trade)item.Payload;
+        var duplicate = item with
+        {
+            ReceivedAtUtc = item.ReceivedAtUtc.AddSeconds(1),
+            Payload = print with { ExactSize = print.Quantity }
+        };
+        await WriteAsync(new StorageOptions { RootPath = _root }, item, duplicate);
+        var chart = await new HistoricalDataQueryService(_root).GetBarsAsync(new("PREF", 1));
+        chart.Success.Should().BeTrue();
+        chart.Bars.Should().ContainSingle().Which.Volume.Should().Be(1000);
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(25, 800, 0)]
+    [InlineData(24, 1000, 0)]
+    [InlineData(25, 1000, 1)]
+    public async Task RetainedChart_ConflictingOriginalExecutionsAreNotRetransmissions(
+        int price, int quantity, int seconds)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original);
+        var item = _publisher.PublishedEvents.Single(e => e.Payload is Trade);
+        var print = (Trade)item.Payload;
+        var other = new Trade(print.Timestamp.AddSeconds(seconds), print.Symbol, price, quantity, print.Aggressor,
+            print.SequenceNumber, print.StreamId, print.Venue)
+        { Origin = print.Origin, ExactSize = quantity };
+        await WriteAsync(new StorageOptions { RootPath = _root }, item, item with { Payload = other });
+        var chart = await new HistoricalDataQueryService(_root).GetBarsAsync(new("PREF", 1));
+        chart.Success.Should().BeFalse();
+        chart.Bars.Should().BeEmpty();
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData("separate")]
+    [InlineData("same")]
+    [InlineData("second-feed")]
+    public async Task RetainedChart_AnotherCopyCannotRestoreACancelledTrade(string layout)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original, Correction, Cancel);
+        var rows = _publisher.PublishedEvents.Where(e => e.Payload is Trade or TradeAmendment).ToArray();
+        var item = rows.Single(e => e.Payload is Trade);
+        var trade = (Trade)item.Payload;
+        TradeOrigin? origin = layout == "second-feed" ? trade.Origin! with { Feed = "iex", TradeId = "456" } : null;
+        var options = new StorageOptions { RootPath = _root };
+        await WriteAsync(options, rows);
+        var chart = new HistoricalDataQueryService(_root);
+        var query = new HistoricalBarsQuery("PREF", 1);
+        var retired = await chart.GetBarsAsync(query);
+        retired.Success.Should().BeTrue();
+        retired.Bars.Should().BeEmpty();
+        var copyOptions = layout == "separate" ? new StorageOptions { RootPath = _root, FilePrefix = "legacy" } : options;
+        await WriteAsync(copyOptions, item with { Payload = trade with { Origin = origin } });
+        var conflict = await chart.GetBarsAsync(query);
+        conflict.Success.Should().BeFalse();
+        conflict.Bars.Should().BeEmpty();
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task RetainedChart_UsesTheSameCanonicalSymbolAsStorageAndRawQueries()
+    {
+        var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original);
+        var item = _publisher.PublishedEvents.Single(e => e.Payload is Trade);
+        await WriteAsync(new StorageOptions { RootPath = _root }, item with { CanonicalSymbol = "PREF.A" });
+        var chart = new HistoricalDataQueryService(_root);
+        var result = await chart.GetBarsAsync(new HistoricalBarsQuery("PREF.A", 1));
+        result.Success.Should().BeTrue();
+        result.Bars.Should().ContainSingle().Which.Volume.Should().Be(1000m);
+        var raw = await chart.QueryAsync(new HistoricalDataQuery("PREF.A"));
+        raw.Records.Should().ContainSingle().Which.Symbol.Should().Be("PREF.A");
+        (await ReadAsync(new JsonlReplayer(_root))).Should().ContainSingle().Which.Symbol.Should().Be("PREF");
+    }
+
+    [Theory]
+    [InlineData("1e-42")]
+    [InlineData("0.12345678901234567890123456789")]
+    [InlineData("1,\"ExactSize\":2")]
+    [InlineData("1,\"exactSize\":null")]
+    public async Task RetainedChart_AlsoValidatesQuantitiesAfterTheFirstNativePrint(string invalid)
+    {
+        var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original);
+        var item = _publisher.PublishedEvents.Single(e => e.Payload is Trade);
+        var trade = (Trade)item.Payload;
+        await WriteAsync(new StorageOptions { RootPath = _root }, item,
+            item with { Payload = trade with { ExactSize = 1000m } });
+        var path = Directory.GetFiles(_root, "*.jsonl", SearchOption.AllDirectories).Single();
+        var lines = await File.ReadAllLinesAsync(path);
+        lines[1].Should().Contain("\"exactSize\":1000");
+        lines[1] = lines[1].Replace("\"exactSize\":1000", $"\"exactSize\":{invalid}", StringComparison.Ordinal);
+        await File.WriteAllLinesAsync(path, lines);
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery("PREF", 1));
+        result.Success.Should().BeFalse();
+        result.Bars.Should().BeEmpty();
+        result.FileFailures.Should().ContainSingle();
+    }
+}

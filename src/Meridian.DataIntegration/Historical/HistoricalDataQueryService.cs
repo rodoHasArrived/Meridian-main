@@ -5,7 +5,9 @@ using System.Text.Json;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Models;
+using Meridian.Storage.Policies;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -15,7 +17,7 @@ namespace Meridian.DataIntegration.Historical;
 /// Service for querying historical market data from storage.
 /// Implements QW-15: Query Endpoint for Historical Data.
 /// </summary>
-public sealed class HistoricalDataQueryService
+public sealed partial class HistoricalDataQueryService
 {
     private readonly ILogger<HistoricalDataQueryService> _log;
     private readonly string _dataRoot;
@@ -148,7 +150,7 @@ public sealed class HistoricalDataQueryService
         // Search for symbol directories (BySymbol convention)
         foreach (var dir in Directory.GetDirectories(_dataRoot))
         {
-            var dirName = Path.GetFileName(dir);
+            var dirName = JsonlStoragePolicy.DisplaySymbol(Path.GetFileName(dir));
             if (IsLikelySymbolName(dirName) &&
                 Directory.EnumerateFiles(dir, "*.jsonl*", SearchOption.AllDirectories).Any())
             {
@@ -164,9 +166,10 @@ public sealed class HistoricalDataQueryService
                 fileName = Path.GetFileNameWithoutExtension(fileName);
 
             var parts = fileName.Split('_');
-            if (parts.Length > 0 && IsLikelySymbolName(parts[0]))
+            var candidate = JsonlStoragePolicy.DisplaySymbol(parts[0]);
+            if (IsLikelySymbolName(candidate))
             {
-                symbols.Add(parts[0].ToUpperInvariant());
+                symbols.Add(candidate.ToUpperInvariant());
             }
         }
 
@@ -176,9 +179,12 @@ public sealed class HistoricalDataQueryService
     /// <summary>
     /// Gets date range for available data for a symbol.
     /// </summary>
-    public HistoricalDataDateRange GetDateRange(string symbol)
+    public HistoricalDataDateRange GetDateRange(string symbol) => GetDateRange(symbol, useEncodedSymbolPath: false);
+
+    /// <summary>Looks up a pair under its encoded storage name and returns its literal identifier.</summary>
+    public HistoricalDataDateRange GetDateRange(string symbol, bool useEncodedSymbolPath)
     {
-        var files = FindDataFilesForSymbol(symbol);
+        var files = FindDataFilesForSymbol(LookupSymbol(symbol, useEncodedSymbolPath));
         if (files.Count == 0)
         {
             return new HistoricalDataDateRange
@@ -235,17 +241,24 @@ public sealed class HistoricalDataQueryService
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
+        // Locate the writer's encoded directory without treating a pair separator as
+        // path syntax. Match the original provider identifier inside every record.
+        var fileSymbol = LookupSymbol(query.Symbol, query.UseEncodedSymbolPath);
+        // Older envelopes can be dated by receipt or local session. Include the
+        // neighboring partitions, then filter the executions to the exact UTC dates.
         var fileQuery = new HistoricalDataQuery(
-            Symbol: query.Symbol,
-            From: query.From,
-            To: query.To,
+            Symbol: fileSymbol,
+            From: query.From is { } first && first > DateOnly.MinValue ? first.AddDays(-1) : query.From,
+            To: query.To is { } last && last < DateOnly.MaxValue ? last.AddDays(1) : query.To,
             DataType: query.DataType);
 
         // Only trades make bars. Files the layout names as another event type are not opened.
         var files = FindDataFiles(fileQuery)
-            .Where(file => !HoldsOtherEventType(Path.GetRelativePath(_dataRoot, file), query.Symbol))
+            .Where(file => !HoldsOtherEventType(Path.GetRelativePath(_dataRoot, file), fileSymbol))
             .ToList();
         var bars = new SortedDictionary<DateTimeOffset, BarAccumulator>();
+        var nativeFiles = new List<string>();
+        var adjacentPartitions = new HashSet<string>(StringComparer.Ordinal);
         var filesProcessed = 0;
         var failures = new List<HistoricalFileFailure>();
         var maxBars = query.MaxBars ?? 5000;
@@ -253,8 +266,8 @@ public sealed class HistoricalDataQueryService
         var fromBoundary = query.From.HasValue
             ? new DateTimeOffset(query.From.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
             : (DateTimeOffset?)null;
-        var toBoundary = query.To.HasValue
-            ? new DateTimeOffset(query.To.Value.ToDateTime(TimeOnly.MinValue).AddDays(1), TimeSpan.Zero)
+        var toBoundary = query.To is { } end && end < DateOnly.MaxValue
+            ? new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)
             : (DateTimeOffset?)null;
 
         // Oldest first, undated files before any dated one, so reading can stop once every bar that will
@@ -276,11 +289,25 @@ public sealed class HistoricalDataQueryService
 
             try
             {
-                await ReadTradeMinutesAsync(
+                // Inspect adjacent files only for native executions whose envelopes
+                // were filed on a different date. The original legacy reader scoped
+                // a query by both the file date and the execution time.
+                var adjacent = date < query.From || date > query.To;
+                if (await TryReadTradeMinutesAsync(
                     file, date, query.Symbol,
-                    minutes => AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary),
-                    ct).ConfigureAwait(false);
-                filesProcessed++;
+                    minutes =>
+                    {
+                        if (!adjacent)
+                            AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary);
+                    },
+                    ct).ConfigureAwait(false))
+                    filesProcessed++;
+                else
+                {
+                    nativeFiles.Add(file);
+                    if (adjacent)
+                        adjacentPartitions.Add(Path.GetRelativePath(_dataRoot, file));
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -290,6 +317,32 @@ public sealed class HistoricalDataQueryService
             {
                 _log.LogWarning(ex, "Failed to aggregate bars from file {File}", file);
                 failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), ex.Message));
+            }
+        }
+
+        if (nativeFiles.Count > 0)
+        {
+            try
+            {
+                IncludeAmendmentFiles(nativeFiles, fileSymbol, fileQuery);
+                files.AddRange(nativeFiles.Except(files).ToArray());
+                var minutes = await ReadEffectiveMinutesAsync(nativeFiles, adjacentPartitions, query, bucketTicks,
+                    bars.ContainsKey, ct)
+                    .ConfigureAwait(false);
+                AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary);
+                filesProcessed += nativeFiles.Count;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Could not resolve retained trades for {Symbol}", query.Symbol);
+                // Never fall back to an uncorrected total when a trade or amendment failed.
+                bars.Clear();
+                failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, nativeFiles[0]),
+                    "Trade history is incomplete or contains incompatible feeds or amendments."));
             }
         }
 
@@ -356,18 +409,19 @@ public sealed class HistoricalDataQueryService
     }
 
     // What could be read before a damaged file failed still reaches the caller, before the exception does.
-    private async Task ReadTradeMinutesAsync(
-        string filePath, DateOnly? date, string symbol, Action<IReadOnlyList<TradeMinute>> onRead, CancellationToken ct)
+    private async Task<bool> TryReadTradeMinutesAsync(
+        string filePath, DateOnly? date, string symbol,
+        Action<IReadOnlyList<TradeMinute>> onRead, CancellationToken ct)
     {
         // The exchange's day can end up to a day after its date in UTC, and compression replaces the file
         // once the day is over. Until then its content changes too often to be worth keeping.
-        var isClosed = date is { } day && day.AddDays(1) < DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        var isClosed = date is { } day && day.DayNumber + 1 < DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime).DayNumber;
         var version = isClosed ? StoredFileVersion.TryRead(filePath) : null;
         if (version is { } fast && string.IsNullOrWhiteSpace(_projectionDirectory) &&
             _minuteCache.Find(filePath, symbol, fast) is { } warm)
         {
             onRead(warm);
-            return;
+            return true;
         }
 
         await using var file = _openRead(filePath);
@@ -382,7 +436,7 @@ public sealed class HistoricalDataQueryService
         if (projection is not null && version is { } known && _minuteCache.Find(filePath, symbol, known) is { } cached)
         {
             onRead(cached);
-            return;
+            return true;
         }
 
         if (projection is not null && version is { Digest: { } digest } identified &&
@@ -391,7 +445,7 @@ public sealed class HistoricalDataQueryService
         {
             _minuteCache.Add(filePath, symbol, identified, restored);
             onRead(restored);
-            return;
+            return true;
         }
 
         await using var gzip = filePath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
@@ -404,8 +458,11 @@ public sealed class HistoricalDataQueryService
         }
         finally
         {
-            onRead(scanner.Minutes);
+            if (!scanner.RequiresTradeProjection)
+                onRead(scanner.Minutes);
         }
+        if (scanner.RequiresTradeProjection)
+            return false;
 
         // Keep the result only if the file did not change while it was read.
         if (version is { } before && StoredFileVersion.TryRead(filePath) == (before with { Digest = null }))
@@ -416,16 +473,17 @@ public sealed class HistoricalDataQueryService
                 {
                     file.Position = 0;
                     if (await Sha256Digest.ComputeAsync(file, ct).ConfigureAwait(false) != hash)
-                        return;
+                        return true;
                 }
                 catch (IOException)
                 {
-                    return;
+                    return true;
                 }
                 await projection.SaveAsync(hash, scanner.Minutes, ct).ConfigureAwait(false);
             }
             _minuteCache.Add(filePath, symbol, before, scanner.Minutes);
         }
+        return true;
     }
 
     private static void AddMinutes(
@@ -482,7 +540,8 @@ public sealed class HistoricalDataQueryService
         private decimal _high;
         private decimal _low;
         private decimal _close;
-        private long _volume;
+        private decimal _volume;
+        private int _exactSizeTradeCount;
         private decimal _pxVolume;
         private int _tradeCount;
         private bool _initialized;
@@ -531,6 +590,7 @@ public sealed class HistoricalDataQueryService
             }
 
             _volume += minute.Volume;
+            _exactSizeTradeCount += minute.ExactSizeTradeCount;
             _pxVolume += minute.PriceVolume;
             _tradeCount += minute.TradeCount;
             _hasUnattributedEvents |= minute.HasUnattributedEvents;
@@ -546,13 +606,25 @@ public sealed class HistoricalDataQueryService
                 1 when !_hasUnattributedEvents => _sources.First(),
                 _ => HistoricalBarPoint.MixedSources
             };
-            return new HistoricalBarPoint(Start, _open, _high, _low, _close, _volume, vwap, _tradeCount, source, _isAdjusted);
+            return new HistoricalBarPoint(Start, _open, _high, _low, _close, _volume, vwap, _tradeCount, source, _isAdjusted)
+            {
+                ExactSizeTradeCount = _exactSizeTradeCount
+            };
         }
+    }
+
+    private static string LookupSymbol(string symbol, bool useEncodedSymbolPath)
+    {
+        if (!useEncodedSymbolPath)
+            return symbol;
+        if (!JsonlStoragePolicy.IsMarketPair(symbol))
+            throw new ArgumentException("Invalid market pair.", nameof(symbol));
+        return JsonlStoragePolicy.SymbolPathSegment(symbol);
     }
 
     private List<string> FindDataFiles(HistoricalDataQuery query)
     {
-        var files = FindDataFilesForSymbol(query.Symbol);
+        var files = FindDataFilesForSymbol(LookupSymbol(query.Symbol, query.UseEncodedSymbolPath));
 
         // Filter by data type if specified
         if (!string.IsNullOrWhiteSpace(query.DataType))
@@ -800,6 +872,9 @@ public sealed class HistoricalDataQueryService
 
     private static string? ReadRecordSymbol(JsonElement root)
     {
+        if (root.TryGetProperty("canonicalSymbol", out var canonical) && canonical.ValueKind == JsonValueKind.String)
+            return canonical.GetString();
+
         if (root.TryGetProperty("symbol", out var sym) && sym.ValueKind == JsonValueKind.String)
         {
             return sym.GetString();
@@ -911,10 +986,13 @@ public sealed class HistoricalDataQueryService
 
     private static bool IsLikelySymbolName(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 20)
-        {
+        if (string.IsNullOrWhiteSpace(value))
             return false;
-        }
+        if (JsonlStoragePolicy.IsMarketPair(value))
+            return true;
+        if (value.Length > 20)
+            return value.Length == 21 &&
+                SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, value, out _);
 
         foreach (var ch in value)
         {
@@ -938,7 +1016,11 @@ public sealed record HistoricalDataQuery(
     string? DataType = null,
     int? Skip = null,
     int? Limit = null
-);
+)
+{
+    /// <summary>Use the writer's encoded path for an explicitly validated asset pair.</summary>
+    public bool UseEncodedSymbolPath { get; init; }
+}
 
 /// <summary>
 /// Result of a historical data query.
@@ -1006,7 +1088,11 @@ public sealed record HistoricalBarsQuery(
     DateOnly? To = null,
     string? DataType = null,
     int? MaxBars = null
-);
+)
+{
+    /// <summary>Locate a pair by its single encoded storage segment. Raw path syntax stays forbidden.</summary>
+    public bool UseEncodedSymbolPath { get; init; }
+}
 
 /// <summary>
 /// A single OHLCV bar.
@@ -1031,13 +1117,17 @@ public sealed record HistoricalBarPoint(
     decimal High,
     decimal Low,
     decimal Close,
-    long Volume,
+    decimal Volume,
     decimal Vwap,
     int TradeCount,
     string? Source = null,
     bool? IsAdjusted = null
 )
 {
+    /// <summary>Legacy whole quantities contribute to volume without becoming certified exact observations.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int ExactSizeTradeCount { get; init; }
+
     /// <summary>
     /// Sentinel <see cref="Source"/> value for a bucket whose contributing events do not share
     /// a single provenance state (multiple vendors, or labeled mixed with unlabeled events).

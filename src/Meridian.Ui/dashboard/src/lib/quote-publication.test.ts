@@ -3,7 +3,7 @@ import type { QuotesSnapshotItem } from "@/types/market-data";
 import { isNewerPublication, isOlderSnapshot, quoteFeedLabel, retainLatestQuote } from "./quote-publication";
 
 const quote: QuotesSnapshotItem = {
-  symbol: "PREF", streamId: "POLYGON", sequenceNumber: 900,
+  symbol: "PREF", streamId: "POLYGON", sequenceNumber: 900, isProviderSequence: true,
   timestamp: "2026-12-07T14:30:04.001Z", bidPrice: 24.80, bidSize: 300, askPrice: 25.20, askSize: 100,
   midPrice: 25, spread: 0.40, lastTradeTimestamp: null, lastPrice: null, lastSize: null, session: null, venue: null,
   origin: { feed: "stocks:live", sizeUnit: "Shares", bidExchange: null, askExchange: null,
@@ -11,6 +11,17 @@ const quote: QuotesSnapshotItem = {
 };
 
 describe("quote receipt ordering", () => {
+  it("does not relabel a delayed print with the current book's live feed", () => {
+    const prior = { ...quote, lastPrice: 25, lastSize: 10, lastTradeTimestamp: quote.timestamp };
+    const delayed = {
+      ...prior, origin: { ...quote.origin!, feed: "stocks:delayed" },
+      timestamp: "2026-12-07T14:15:04.001Z", lastPrice: 28
+    };
+    expect(retainLatestQuote(delayed, prior)).toMatchObject({
+      origin: { feed: "stocks:live" }, lastPrice: null, lastSize: null, lastTradeTimestamp: null, session: null
+    });
+  });
+
   it("keeps a withdrawal when a delayed response brings a newer print and an older BBO", () => {
     const empty = { ...quote, timestamp: "2026-12-07T14:30:04.002Z", sequenceNumber: 901,
       bidPrice: 0, bidSize: 0, askPrice: 0, askSize: 0, midPrice: null, spread: null };
@@ -38,6 +49,9 @@ describe("quote receipt ordering", () => {
     const delayed = { ...quote, origin: { ...quote.origin!, feed: "stocks:delayed" } };
     expect(isNewerPublication(delayed, bidOnly)).toBe(false);
     expect(isNewerPublication(quote, bidOnly)).toBe(true);
+    expect(isNewerPublication({ ...quote, isProviderSequence: false }, bidOnly)).toBe(false);
+    expect(isNewerPublication(quote, { ...bidOnly, isProviderSequence: undefined })).toBe(false);
+    expect(isNewerPublication({ ...quote, sequenceNumber: 2 ** 53 }, bidOnly)).toBe(false);
     expect(quoteFeedLabel(delayed, "Unknown")).toBe("POLYGON · stocks:delayed");
   });
 });
