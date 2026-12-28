@@ -157,6 +157,7 @@ public sealed class ProviderConnectionService
             if ((request.Accounts ?? existing?.Accounts) is { } listed)
                 next = next with { Accounts = ProviderConnectionAccounts.Validate(listed, next.ExternalAccountId) };
 
+            ConnectionBrokerageSyncRules.ValidateSnapshotConnection(next);
             if (existingIndex >= 0)
                 connections[existingIndex] = next;
             else
@@ -204,6 +205,7 @@ public sealed class ProviderConnectionService
         {
             var retained = ProviderConnectionAccounts.Of(existing);
             var next = ProviderConnectionAccounts.Validate(accounts, existing.ExternalAccountId);
+            ConnectionBrokerageSyncRules.ValidateSnapshotConnection(existing with { Accounts = next });
             if (next.SequenceEqual(retained))
                 return existing;
             return retained.SequenceEqual(expected)

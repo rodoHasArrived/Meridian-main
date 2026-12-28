@@ -20,7 +20,8 @@ public sealed class XeroAccountingProvider(IProviderCredentialStore store, HttpC
     public override string ProviderId => Id;
     public override string DisplayName => "Xero";
     public override AccountingSystemProviderCapabilities Capabilities { get; } = new(true, true, true, false,
-        ["XeroAccount", "XeroJournal", "XeroTrialBalance"], RequiresCredentials: true);
+        ["XeroAccount", "XeroJournal", "XeroTrialBalance"], RequiresCredentials: true)
+    { JournalPopulationSource = "xero:journals:v1" };
     protected override string CompanyField => "TenantId";
     protected override string[] ExportControls => ["tracking-category-options", "contact-mapping", "tax-rate-mapping", "bank-account-scope"];
     protected override string ConnectionScope(ProviderCredentialReadResult connection)
@@ -55,8 +56,28 @@ public sealed class XeroAccountingProvider(IProviderCredentialStore store, HttpC
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException($"Provider request returned HTTP {(int)response.StatusCode}.");
             await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            try
+            {
+                ValidateResponse(document.RootElement);
+                return document;
+            }
+            catch
+            {
+                document.Dispose();
+                throw;
+            }
         }
+    }
+
+    private static void ValidateResponse(JsonElement root)
+    {
+        if (root.TryGetProperty("Status", out _) && Text(root, "Status") != "OK" ||
+            root.TryGetProperty("Warnings", out var warnings) &&
+                (warnings.ValueKind != JsonValueKind.Array || warnings.GetArrayLength() != 0) ||
+            root.EnumerateObject().Any(p => p.Name.ToLowerInvariant() is "truncated" or "istruncated" or "hasmoredata" or "hasmore"
+                && (!bool.TryParse(p.Value.ToString(), out var more) || more)))
+            throw new InvalidOperationException("Xero returned an incomplete response.");
     }
 
     private async Task<(string Currency, int YearEndMonth, int YearEndDay)> OrganisationAsync(ProviderCredentialReadResult connection, string token, CancellationToken ct)
@@ -106,6 +127,8 @@ public sealed class XeroAccountingProvider(IProviderCredentialStore store, HttpC
             {
                 // These notices describe the supported scope. Invalid provider rows throw during ingestion.
                 ReviewWarnings = [],
+                JournalCoverage = AccountingSystemJournalCoverageDto.FromRead(Capabilities.JournalPopulationSource!,
+                    detail.Summary.PeriodStart, detail.Summary.PeriodEnd, currency, detail.JournalEntries),
                 TrialBalanceBasis = new(incomeStart, incomeCodes,
             retainedIds.Length == 1 ? accountLookup[retainedIds[0]].AccountCode : null)
             }
@@ -147,9 +170,9 @@ public sealed class XeroAccountingProvider(IProviderCredentialStore store, HttpC
             foreach (var row in rows)
             {
                 var id = RequiredText(row, "JournalID");
-                if (!seen.Add(id) || !long.TryParse(RequiredText(row, "JournalNumber"), CultureInfo.InvariantCulture, out var number) || number <= offset)
+                if (!seen.Add(id) || !long.TryParse(RequiredText(row, "JournalNumber"), NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= nextOffset)
                     throw new InvalidOperationException("Xero journal pagination repeated or regressed.");
-                nextOffset = Math.Max(number, nextOffset);
+                nextOffset = number;
                 var date = Date(RequiredText(row, "JournalDate"));
                 if (date < request.PeriodStart || date > request.PeriodEnd)
                     continue;
@@ -182,27 +205,62 @@ public sealed class XeroAccountingProvider(IProviderCredentialStore store, HttpC
         var reports = Rows(root, "Reports");
         if (reports.Length != 1 || RequiredText(reports[0], "ReportType") != "TrialBalance")
             throw new InvalidOperationException("Xero trial balance report is missing.");
-        var rows = Flatten(Rows(reports[0], "Rows")).ToArray();
+        var report = reports[0];
+        ValidateResponse(report);
+        if (report.TryGetProperty("Currency", out _) && Text(report, "Currency") != currency ||
+            report.TryGetProperty("ReportBasis", out _) && !string.Equals(Text(report, "ReportBasis"), "Accrual", StringComparison.OrdinalIgnoreCase) ||
+            report.TryGetProperty("AsOfDate", out _) && Date(RequiredText(report, "AsOfDate")) != asOf ||
+            report.TryGetProperty("PaymentsOnly", out _) && (!bool.TryParse(Text(report, "PaymentsOnly"), out var cash) || cash))
+            throw new InvalidOperationException("Xero returned a different trial balance scope.");
+        // ReportDate is the generation date. Xero's as-at date is the last report title.
+        if (report.TryGetProperty("ReportTitles", out _))
+        {
+            var title = Rows(report, "ReportTitles").Last().GetString()?.Trim();
+            if (title is null || !(title.StartsWith("As at ", StringComparison.OrdinalIgnoreCase) ||
+                title.StartsWith("As of ", StringComparison.OrdinalIgnoreCase)) ||
+                !DateOnly.TryParseExact(title[6..], ["d MMMM yyyy", "d MMM yyyy", "MMMM d, yyyy", "yyyy-MM-dd"],
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) || date != asOf)
+                throw new InvalidOperationException("Xero returned an unverified trial balance date.");
+        }
+        var rows = Flatten(Rows(report, "Rows")).ToArray();
         var header = rows.Single(r => Text(r, "RowType") == "Header");
         var labels = Rows(header, "Cells").Select(c => Text(c, "Value")).ToArray();
         var debitIndex = Array.IndexOf(labels, "YTD Debit");
         var creditIndex = Array.IndexOf(labels, "YTD Credit");
-        if (debitIndex < 0 || creditIndex < 0)
-            throw new InvalidOperationException("Xero trial balance YTD columns are missing.");
+        if (debitIndex <= 0 || creditIndex <= 0 || Array.LastIndexOf(labels, "YTD Debit") != debitIndex ||
+            Array.LastIndexOf(labels, "YTD Credit") != creditIndex)
+            throw new InvalidOperationException("Xero trial balance YTD columns are missing or ambiguous.");
         var result = new List<AccountingSystemTrialBalanceLineDto>();
-        foreach (var row in rows.Where(r => Text(r, "RowType") == "Row"))
+        (decimal Debit, decimal Credit)? total = null;
+        foreach (var row in rows)
         {
+            var type = RequiredText(row, "RowType");
+            if (type is "Header" or "Section")
+                continue;
             var cells = Rows(row, "Cells");
-            if (cells.Length != labels.Length)
+            if (cells.Length != labels.Length || type is not ("Row" or "SummaryRow"))
                 throw new InvalidOperationException("Xero trial balance columns are incomplete.");
+            decimal ReadAmount(int index)
+                => cells[index].TryGetProperty("Value", out var value) && value.ValueKind is JsonValueKind.String or JsonValueKind.Number
+                    ? Amount(value.ToString(), true) : throw new InvalidOperationException("Xero omitted an amount.");
+            var debit = ReadAmount(debitIndex);
+            var credit = ReadAmount(creditIndex);
+            if (type == "SummaryRow")
+            {
+                if (total.HasValue || !string.Equals(Text(cells[0], "Value").Trim(), "Total", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Xero returned ambiguous trial balance totals.");
+                total = (debit, credit);
+                continue;
+            }
             var accountId = Rows(cells[0], "Attributes").Where(a => Text(a, "Id") == "account")
                 .Select(a => RequiredText(a, "Value")).Single();
             if (!accounts.TryGetValue(accountId, out var account))
                 throw new InvalidOperationException("Xero trial balance references an unknown account.");
             result.Add(new(accountId, account.AccountCode, account.DisplayName, account.AccountType,
-                Amount(Text(cells[debitIndex], "Value"), true), Amount(Text(cells[creditIndex], "Value"), true),
-                currency, asOf, $"{scope}:trial-balance:{asOf:yyyy-MM-dd}:{accountId}"));
+                debit, credit, currency, asOf, $"{scope}:trial-balance:{asOf:yyyy-MM-dd}:{accountId}"));
         }
+        if (total.HasValue && total != (result.Sum(row => row.Debit), result.Sum(row => row.Credit)))
+            throw new InvalidOperationException("Xero trial balance totals disagree with the provided accounts.");
         return result;
     }
 
@@ -211,9 +269,15 @@ public sealed class XeroAccountingProvider(IProviderCredentialStore store, HttpC
         foreach (var row in rows)
         {
             yield return row;
-            if (row.TryGetProperty("Rows", out var children))
-                foreach (var child in Flatten(children.EnumerateArray()))
+            if (Text(row, "RowType") == "Section")
+            {
+                if (row.TryGetProperty("Cells", out _))
+                    throw new InvalidOperationException("Xero returned a hybrid section and detail row.");
+                foreach (var child in Flatten(Rows(row, "Rows")))
                     yield return child;
+            }
+            else if (row.TryGetProperty("Rows", out _))
+                throw new InvalidOperationException("Only a Xero section can contain child rows.");
         }
     }
 }

@@ -37,6 +37,97 @@ public sealed class FinancialArrangementObligationTests
         Floating: new("SYNTH-SOFR", 1m, Fixings: observedFixingPercent is { } f ? [new ArrangementRateFixing(Start, f, "synthetic-fixing-feed")] : null));
 
     [Fact]
+    public void Coverage_ReopenedAmortizingLoan_UsesOpeningBalancesAndKeepsFullDeficit()
+    {
+        var contract = Amortizing() with { Perspective = ArrangementPerspective.Borrower, MaturityDate = Start.AddYears(5) };
+        var request = new FinancialArrangementPreviewRequest(contract, Start, Cutoff);
+        var packet = FinancialArrangementEvidence.Export(request, FinancialArrangementBuilder.Preview(request));
+        var replay = FinancialArrangementEvidence.Replay(packet);
+        replay.Verified.Should().BeTrue();
+        var ladder = FinancialArrangementObligations.Ladder(new([replay.Packet!.Request.Definition], Start));
+        var result = FinancialArrangementCoverage.Analyze(ladder, [new("USD", Start, "0")]);
+
+        result.IsComplete.Should().BeTrue();
+        result.GrantsTransactionAuthority.Should().BeFalse();
+        var usd = result.Currencies.Single();
+        usd.Days.Skip(1).Select(d => d.Interest).Should().Equal(6000m, 4800m, 3600m, 2400m, 1200m);
+        usd.Days.Sum(d => d.Principal).Should().Be(100000m);
+        usd.FirstShortfall.Should().Be(Y1);
+        usd.AdditionalOpeningCash.Should().Be(118000m);
+        usd.PeakShortfallDate.Should().Be(Start.AddYears(5));
+    }
+
+    [Fact]
+    public void Coverage_NativeCashCannotCrossCurrenciesOrUseReverseInterest()
+    {
+        var usd = Bullet(ratePercent: -1m) with { Perspective = ArrangementPerspective.Borrower };
+        var eur = Bullet(currency: "EUR") with { Perspective = ArrangementPerspective.Borrower };
+        var ladder = FinancialArrangementObligations.Ladder(new([usd, eur], Start));
+        var result = FinancialArrangementCoverage.Analyze(ladder, [new("USD", Start, "99999.99999999"), new("EUR", Start, "120000")]);
+        result.Currencies[0].Currency.Should().Be("EUR");
+        result.Currencies[0].Days.Last().Headroom.Should().Be(8000m);
+        result.Currencies[0].FirstShortfall.Should().BeNull();
+        result.Currencies[1].AdditionalOpeningCash.Should().Be(0.00000001m);
+        result.Currencies[1].FirstShortfall.Should().Be(Y2);
+        FinancialArrangementCoverage.Analyze(ladder, [new("USD", Start, "0")]).Currencies.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Coverage_FloaterSeparatesObservedAndProjectedServiceAndRefusesMissingCurve()
+    {
+        var request = new FinancialArrangementObligationLadderRequest([Floater(4m) with { Perspective = ArrangementPerspective.Borrower }],
+            Start, Cutoff, ArrangementLadderBucket.Year, CurvePins: [new("SYNTH-SOFR", CurveId, CurveVersionId)]);
+        ArrangementFunding[] cash = [new("USD", Start, "1250")];
+        FinancialArrangementCoverage.Analyze(FinancialArrangementObligations.Ladder(request), cash).IsComplete.Should().BeFalse();
+        var ladder = FinancialArrangementObligations.Ladder(request, curves: [Curve("USD")]);
+        var usd = FinancialArrangementCoverage.Analyze(ladder, cash).Currencies.Single();
+        usd.Days[1].Contractual.Should().Be(1250m);
+        usd.Days[1].Headroom.Should().Be(0m);
+        usd.Days[2].ProjectedFromCurve.Should().Be(1263.88888889m);
+        usd.Days[2].Contractual.Should().Be(100000m);
+        usd.AdditionalOpeningCash.Should().Be(101263.88888889m);
+    }
+
+    [Theory]
+    [InlineData("USD", 0, "1", "DuplicateFunding")]
+    [InlineData("USD", 1, "0", "FundingAmount")]
+    [InlineData("USD", 1, "-1", "FundingAmount")]
+    [InlineData("USD", 1, "0.000000001", "FundingAmount")]
+    [InlineData("USD", 1, "1e3", "FundingAmount")]
+    [InlineData("GBP", 1, "1", "FundingCurrency")]
+    [InlineData("USD", -1, "1", "FundingDate")]
+    [InlineData("USD", 3, "1", "FundingDate")]
+    public void Coverage_InvalidFundingNeverProducesPartialResults(string currency, int year, string amount, string code)
+    {
+        var ladder = FinancialArrangementObligations.Ladder(new([Bullet() with { Perspective = ArrangementPerspective.Borrower }], Start));
+        var result = FinancialArrangementCoverage.Analyze(ladder, [new("USD", Start, "0"), new(currency, Start.AddYears(year), amount)]);
+        result.Diagnostics.Single().Code.Should().Be(code);
+        result.Currencies.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Coverage_StressesOneContributionAtATimeAndDoesNotHideAnInterimBreach()
+    {
+        var ladder = FinancialArrangementObligations.Ladder(new([Bullet() with { Perspective = ArrangementPerspective.Borrower }],
+            Start, Bucket: ArrangementLadderBucket.Year));
+        var result = FinancialArrangementCoverage.Analyze(ladder,
+            [new("USD", Y1.AddDays(1), "110000"), new("USD", Start, "0"), new("USD", Y1, "6000")]);
+        var usd = result.Currencies.Single();
+        usd.AdditionalOpeningCash.Should().Be(0);
+        usd.Days.Select(d => d.Headroom).Should().Equal(0m, 0m, 110000m, 4000m);
+        // Without the early 6,000, the gap is 6,000 before the later contribution, only 2,000 at maturity.
+        usd.Days.Select(d => d.ExtraCashIfFundingMissed).Should().Equal((decimal?)null, 6000m, 106000m, null);
+    }
+
+    [Fact]
+    public void Coverage_RejectsLendersAndHonorsCancellation()
+    {
+        var ladder = FinancialArrangementObligations.Ladder(new([Bullet()], Start));
+        FinancialArrangementCoverage.Analyze(ladder, []).Diagnostics.Single().Code.Should().Be("BorrowersOnly");
+        Assert.Throws<OperationCanceledException>(() => FinancialArrangementCoverage.Analyze(ladder, [], new CancellationToken(true)));
+    }
+
+    [Fact]
     public void Period_comparison_shows_when_amortization_pays_more_early_and_less_in_total()
     {
         // Bullet: 2027 interest 6,000; 2028 interest 6,000 + principal 100,000.

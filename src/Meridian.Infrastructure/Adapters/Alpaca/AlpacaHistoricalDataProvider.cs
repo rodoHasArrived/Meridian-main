@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using Meridian.Contracts.Domain.Models;
+using AlpacaBackfillConfig = Meridian.Core.Config.AlpacaBackfillConfig;
+using Meridian.Core.Exceptions;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
@@ -70,9 +72,10 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     public override TimeSpan RateLimitWindow => TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// Alpaca supports all data types: adjusted bars, intraday, quotes, trades, and auctions.
+    /// The independent auction endpoint has no feed parameter. A latest-only feed
+    /// cannot establish access to historical bars, trades or quotes.
     /// </summary>
-    public override HistoricalDataCapabilities Capabilities { get; } = HistoricalDataCapabilities.FullFeatured;
+    public override HistoricalDataCapabilities Capabilities { get; }
 
 
     /// <summary>
@@ -80,7 +83,8 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     /// </summary>
     /// <param name="keyId">API Key ID (falls back to ALPACA_KEY_ID env var).</param>
     /// <param name="secretKey">API Secret Key (falls back to ALPACA_SECRET_KEY env var).</param>
-    /// <param name="feed">Data feed: "iex", "sip", "delayed_sip", "boats", "overnight", or "otc".</param>
+    /// <param name="feed">Range reads accept iex, sip, boats and otc. Other known stream
+    /// names can be loaded from shared settings but cannot authorize a historical range.</param>
     /// <param name="adjustment">Price adjustment: "raw", "split", "dividend", "spin-off", "all", or a comma-separated combination.</param>
     /// <param name="priority">Priority in fallback chain (lower = tried first).</param>
     /// <param name="rateLimitPerMinute">Maximum requests per minute.</param>
@@ -100,6 +104,9 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         _keyId = keyId ?? Environment.GetEnvironmentVariable(EnvKeyId);
         _secretKey = secretKey ?? Environment.GetEnvironmentVariable(EnvSecretKey);
         _feed = ValidateFeed(feed);
+        Capabilities = AlpacaBackfillConfig.SupportsRange(_feed)
+            ? HistoricalDataCapabilities.FullFeatured
+            : HistoricalDataCapabilities.None with { Auctions = true };
         _adjustment = ValidateAdjustment(adjustment);
         _priority = priority;
         _maxRequestsPerWindow = rateLimitPerMinute;
@@ -167,8 +174,22 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         _ => HistoricalPriceBasis.Unknown
     };
 
+    private void RequireRangeFeed()
+    {
+        if (!AlpacaBackfillConfig.SupportsRange(_feed))
+            throw new ConfigurationException(
+                $"Alpaca feed '{_feed}' does not support v2 historical bars, trades or quotes. Configure iex, sip, boats or otc for backfill.",
+                configPath: "Backfill:Providers:Alpaca:Feed");
+    }
+
     public override async Task<bool> IsAvailableAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+        if (!AlpacaBackfillConfig.SupportsRange(_feed))
+        {
+            Log.Warning("Alpaca feed {Feed} is unavailable for v2 historical ranges", _feed);
+            return false;
+        }
         if (string.IsNullOrEmpty(_keyId) || string.IsNullOrEmpty(_secretKey))
         {
             Log.Warning("Alpaca API credentials not configured");
@@ -212,6 +233,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         ThrowIfDisposed();
         ValidateSymbol(symbol);
         ValidateCredentials();
+        RequireRangeFeed();
 
         var normalizedSymbol = NormalizeSymbol(symbol);
         var sessions = new Dictionary<DateOnly, AdmittedDailyBar>();
@@ -410,6 +432,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         ct.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         ValidateCredentials();
+        RequireRangeFeed();
         ArgumentNullException.ThrowIfNull(symbols);
 
         var symbolList = symbols.Select(NormalizeSymbol).ToList();

@@ -7,6 +7,10 @@ namespace Meridian.FinancialOperations.AccountingSystem;
 
 public sealed partial class ExternalGlReviewService
 {
+    private static string DimensionKey(IReadOnlyDictionary<string, string>? dimensions)
+        => Digest((dimensions ?? new Dictionary<string, string>()).OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new { Key = pair.Key.ToLowerInvariant(), pair.Value }));
+
     private sealed class Account(string id, string name)
     {
         internal readonly HashSet<string> LocalAccounts = new(StringComparer.OrdinalIgnoreCase);
@@ -18,8 +22,7 @@ public sealed partial class ExternalGlReviewService
 
         internal void Dimension(IReadOnlyDictionary<string, string>? dimensions, decimal debit, decimal credit)
         {
-            var key = Digest((dimensions ?? new Dictionary<string, string>()).OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
-                .Select(pair => new { Key = pair.Key.ToLowerInvariant(), pair.Value }));
+            var key = DimensionKey(dimensions);
             var totals = Dimensions.GetValueOrDefault(key);
             Dimensions[key] = (totals.Debit + debit, totals.Credit + credit);
         }
@@ -64,9 +67,11 @@ public sealed partial class ExternalGlReviewService
             issues.Add("OpeningUnavailable");
         if (prior is not null && ChartHash(prior) != policy.ChartHash)
             issues.Add("OpeningChartChanged");
-        if (string.Equals(scope.ProviderId, TrialBalanceFileSchema.ProviderId, StringComparison.OrdinalIgnoreCase))
+        if (!integration.HasJournalCoverage(scope, current, currency))
             issues.Add("JournalPopulationUnavailable");
-        if (basis is not null && book.AccountingBasis is not (AccountingBasisKindDto.Primary or AccountingBasisKindDto.Gaap))
+        if (prior is not null && !integration.HasJournalCoverage(scope, prior, currency))
+            issues.Add("OpeningPopulationUnavailable");
+        if (!SupportsAccrual(book))
             issues.Add("IncompatibleAccountingBasis");
         if (basis is not null && basis.IncomeStatementPeriodStart > period.StartDate)
             issues.Add("FiscalYearBoundaryInsidePeriod");

@@ -1,9 +1,14 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ArrangementCalendarFields, ArrangementCalendarEvidence } from "./financial-arrangement-calendar";
+import { ArrangementInterim } from "./financial-arrangement-interim";
+import { ArrangementStudyReplay } from "./financial-arrangement-study";
+import { ValuationReplay } from "./financial-arrangement-valuation-evidence";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { FinancialArrangementBreakEvenPanel } from "@/components/meridian/financial-arrangement-break-even-panel";
 import { ArrangementCommitmentTable, ArrangementDrawFields } from "@/components/meridian/financial-arrangement-delayed-draw";
 import {
   ARRANGEMENT_FREQUENCIES,
+  calendarInputError,
   type ArrangementDraft,
   type ArrangementInstallmentDraft,
   ignoredTerms,
@@ -130,6 +135,8 @@ export function FinancialArrangementBuilder() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const calendarError = calendarInputError(draft);
+    if (calendarError) { setError(calendarError); return; }
     if (numericInvalid) { setError("Enter plain decimal numbers (for example 6 or 0.06) without exponents."); return; }
     if (installmentsIncomplete) { setError("Give every principal repayment a date and an amount, or choose another repayment structure."); return; }
     if (drawsIncomplete) { setError("Give the commitment a termination date and at least one draw, each with a date and an amount."); return; }
@@ -238,6 +245,7 @@ export function FinancialArrangementBuilder() {
             <option value="Percent">Percent</option><option value="Fraction">Fraction</option><option value="BasisPoints">Basis points</option>
           </Select>
         </label>
+        <ArrangementCalendarFields draft={draft} update={update} />
         {template?.floatingRate ? (
           <>
             {text("Reference index", "indexName")}
@@ -386,6 +394,7 @@ export function FinancialArrangementBuilder() {
               ))}
             </ul>
           ) : null}
+          <ArrangementCalendarEvidence preview={preview} />
           {preview.totals ? (
             <p className="font-mono" aria-label="Arrangement totals">
               Interest {bondDecimalText(preview.totals.interest)} · principal {bondDecimalText(preview.totals.principal)} · fees {bondDecimalText(preview.totals.fees)} ·
@@ -402,6 +411,7 @@ export function FinancialArrangementBuilder() {
             ariaLabel="Arrangement contractual cash flows" emptyText="No contractual cash flows: see the diagnostics."
             columns={[
               { id: "date", label: "Date", render: (row) => row.date },
+              { id: "accrual", label: "Accrual dates", render: (row) => row.accrualStart && row.accrualEnd ? `${row.accrualStart} to ${row.accrualEnd}` : "" },
               { id: "component", label: "Component", render: (row) => (row.component === "Fee" ? `Fee · ${row.componentId}` : row.component) },
               { id: "amount", label: `Amount (${preview.definition.currency})`, align: "right", render: (row) => bondDecimalText(row.amount) },
               { id: "balance", label: "Closing balance", align: "right", render: (row) => bondDecimalText(row.closingBalance, "") },
@@ -430,6 +440,7 @@ export function FinancialArrangementBuilder() {
           {submitted ? (
             <FinancialArrangementSensitivityPanel definition={submitted.definition} discountRateUnit={previewUnit} />
           ) : null}
+          {submitted && preview.isCalculated ? <ArrangementInterim definition={submitted.definition} /> : null}
           {submitted && preview.isCalculated ? <FinancialArrangementRevisionPanel definition={submitted.definition} /> : null}
           {submitted && preview.isCalculated ? <FinancialArrangementFinancialsPanel definition={submitted.definition} others={alternatives} /> : null}
           <p className="break-all font-mono text-muted-foreground" aria-label="Arrangement evidence">
@@ -485,6 +496,8 @@ export function FinancialArrangementBuilder() {
       {submitted?.result.isCalculated && hasOpeningBalanceFee(submitted.definition) && (
         <p role="status">Portable evidence does not yet support annual opening-balance fees. Retain the complete preview.</p>
       )}
+      <ArrangementStudyReplay />
+      <ValuationReplay />
       <FinancialArrangementEvidencePanel request={previewRequest} scenarios={previewRequest ? evidenceScenarios : null}
         onEditTerms={(definition) => editCopy(definition, "Its as-of date, forward curves and saved scenarios were not copied, and the evidence file is unchanged.")} />
     </section>

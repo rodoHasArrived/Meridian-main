@@ -94,6 +94,9 @@ void Measure(string label, Action run)
     Console.WriteLine($"{label} {cold:F2} {(times[9] + times[10]) / 2:F2} {times[18]:F2} {bytes[10]} {GC.CollectionCount(0) - collections} {Process.GetCurrentProcess().PeakWorkingSet64} {GC.GetTotalMemory(true) - retained}");
 }
 
+#if POSTGRES
+PostgresBench.Run(args, day, known, series, lots, loans, interests, pools, Measure);
+#else
 int[] counts = [1000, 10000, 2000, 5000, 50000];
 for (int f = 0; f < counts.Length; f++)
     Measure("EFGHK"[f].ToString(), () =>
@@ -257,3 +260,4 @@ internal sealed class LocalRead(Dictionary<ReviewScope, ReviewSnapshot> items, R
         return new(selected, cutoff, Review.Calculate(selected, ct, cutoff).Lines);
     }
 }
+#endif

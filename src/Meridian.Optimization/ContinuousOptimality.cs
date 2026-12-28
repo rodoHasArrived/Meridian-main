@@ -205,21 +205,6 @@ internal static class ContinuousOptimality
         return result;
     }
 
-    // Neumaier summation retains small terms between large opposing multipliers.
-    private struct CompensatedSum
-    {
-        private double _sum;
-        private double _correction;
-        public readonly double Value => _sum + _correction;
-
-        public void Add(double term)
-        {
-            var next = _sum + term;
-            _correction += Math.Abs(_sum) >= Math.Abs(term) ? (_sum - next) + term : (term - next) + _sum;
-            _sum = next;
-        }
-    }
-
     private static double Relative(double error, double scale) =>
         scale > 0 ? error / scale : error == 0 ? 0 : double.PositiveInfinity;
 }

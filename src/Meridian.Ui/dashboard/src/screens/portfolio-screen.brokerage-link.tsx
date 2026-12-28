@@ -22,6 +22,7 @@ import {
   type LinkableFundAccount
 } from "@/lib/api/brokerage-link.api";
 import { formatTimestamp, pluralizeCount } from "@/lib/format";
+import { snapshotBroker } from "@/lib/provider-credential-scope";
 import { BrokerageSyncNow, BrokerageSyncOutcome, BrokerEnvironmentBadge, brokerEnvironment, describeSyncFailure } from "@/screens/portfolio-screen.brokerage-sync-run";
 import type { WorkstationBrokerageSyncStatus } from "@/types";
 
@@ -100,9 +101,13 @@ export function BrokerageLinkFlow({ onSynced }: { onSynced?: () => void | Promis
   const risks = !options || !account || !fundAccount ? [] : [
     ...options.fundAccounts
       .filter(candidate => candidate.accountId !== fund && namesBrokerAccount(options.statuses[candidate.accountId], account))
-      .map(other => `This broker account is already linked to ${fundLabel(other)}. Linking it twice can count the same money twice.`),
+      .map(other => snapshotBroker(account.providerId)
+        ? `This comparison is already linked to ${fundLabel(other)}. Linking it again will repeat the same holdings.`
+        : `This broker account is already linked to ${fundLabel(other)}. Linking it twice can count the same money twice.`),
     ...status && hasSavedLink(status) ? [
-      `${fundLabel(fundAccount)} is already linked to ${describeLink(status)}. A new link starts a new activity history. The earlier history is kept but no longer added to.`
+      snapshotBroker(account.providerId)
+        ? `This comparison will replace ${describeLink(status)} on ${fundLabel(fundAccount)}. Updates to that link will stop. To keep it active, choose a separate fund account.`
+        : `${fundLabel(fundAccount)} is already linked to ${describeLink(status)}. A new link starts a new activity history. The earlier history is kept but no longer added to.`
     ] : [],
     ...uncheckedCount > 0 ? [`Existing links could not be checked for ${pluralizeCount(uncheckedCount, "fund account")}.`] : [],
     ...environment.kind === "unknown" ? ["The host does not say whether this account is paper or live. Check the environment after linking, before you sync."] : []
@@ -268,6 +273,9 @@ export function BrokerageLinkFlow({ onSynced }: { onSynced?: () => void | Promis
                 <h4 className="font-medium">3. Review and link</h4>
                 <BrokerEnvironmentBadge environment={account.environment} />
               </div>
+              {snapshotBroker(account.providerId) ? <Callout tone="info" title="Read-only comparison">
+                This link reads balances and positions. It supplies no transactions, accounting totals or trading authority.
+              </Callout> : null}
               {environment.kind === "live" ? (
                 <p className="rounded-md border border-live-env/35 bg-live-env/10 px-3 py-2 font-medium text-live-env">This is a live, real-money account. The sync only reads it.</p>
               ) : null}

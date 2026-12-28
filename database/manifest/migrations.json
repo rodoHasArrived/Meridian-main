@@ -1828,6 +1828,15 @@
       "sha256": "64ea024c0bf80a888cee1e6cbd427fe7bd190efff1b8b836276fe1aa3a8986bc"
     },
     {
+      "filename": "V_ledger_103__book_currency_integrity.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_103__book_currency_integrity.sql",
+      "schema": "ledger",
+      "sha256": "25f70dd70d14435a47957ac342367e39e6402d7f23a45cb489966d0f2b217632"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",

@@ -200,12 +200,25 @@ public sealed class AllocationEngineTests
         forward.Slices.Sum(slice => slice.AllocatedQuantity).Should().Be(totalQuantity);
         reversed.Slices.Sum(slice => slice.AllocatedQuantity).Should().Be(totalQuantity);
         forward.Slices.Sum(slice => slice.ProRataValue).Should().Be(reversed.Slices.Sum(slice => slice.ProRataValue));
-        forward.Slices.Select(slice => slice.DestinationId).Should().BeEquivalentTo(reversed.Slices.Select(slice => slice.DestinationId));
+        forward.Slices.OrderBy(s => s.DestinationId, StringComparer.Ordinal).Should().Equal(
+            reversed.Slices.OrderBy(s => s.DestinationId, StringComparer.Ordinal));
     }
 
     // -------------------------------------------------------------------------
     // BlockTradeAllocator + FundLedgerBook integration
     // -------------------------------------------------------------------------
+
+    [Fact]
+    public void BlockTradeAllocator_ResidualUnitReachesOnlyThePrioritizedSleeve()
+    {
+        var book = new FundLedgerBook("FUND-001");
+        var rule = AllocationRule.EqualWeight("tie", ["A", "B"]) with { RemainderPriority = ["B"] };
+        var result = _engine.Allocate("AAPL", 1, 200m, rule, DateTimeOffset.UnixEpoch) with { SecurityId = AaplSecurityId };
+        BlockTradeAllocator.PostToSleeveLedgers(book, result, isBuy: true);
+
+        book.SleeveLedger("A").GetBalance(LedgerAccounts.Cash).Should().Be(0m);
+        book.SleeveLedger("B").GetBalance(LedgerAccounts.Cash).Should().Be(-200m);
+    }
 
     [Fact]
     public void BlockTradeAllocator_PostToSleeveLedgers_PostsBuyEntries()

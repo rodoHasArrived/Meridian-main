@@ -376,7 +376,9 @@ public sealed class OnboardingComparisonSource(
             internalAmount = quantity ? internalRows.Sum(position => position.IsShort ? -Math.Abs(position.Quantity) : position.Quantity)
                 : internalRows.Sum(position => position.MarketValue);
         if (externalRows.Length > 0)
-            externalAmount = quantity ? externalRows.Sum(position => position.Quantity) : externalRows.Sum(position => position.MarketValue);
+            externalAmount = quantity ? externalRows.Sum(position => position.Quantity)
+                : externalRows.Any(position => position.ReportedMarketValue is null) ? null
+                : externalRows.Sum(position => position.MarketValue);
         return true;
     }
 
@@ -385,7 +387,7 @@ public sealed class OnboardingComparisonSource(
     {
         if (brokerageSnapshots is null || brokerageOptions is null)
             return null;
-        var projection = await brokerageSnapshots.GetActivityAsync(accountId, ct).ConfigureAwait(false);
+        var projection = await brokerageSnapshots.GetAccountingEvidenceAsync(accountId, ct).ConfigureAwait(false);
         if (projection is null || projection.FundAccountId != accountId
             || projection.SyncedAt != comparison.Summary.ProviderSyncedAt
             || !string.Equals(projection.Link.ProviderId, comparison.Summary.ProviderId, StringComparison.OrdinalIgnoreCase)
@@ -406,7 +408,7 @@ public sealed class OnboardingComparisonSource(
             throw new OnboardingValidationException("The retained provider source must be a bounded regular evidence file.");
         var rawJson = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
         var raw = JsonSerializer.Deserialize<BrokerageSourceSnapshot>(rawJson, JsonOptions);
-        if (raw?.Portfolio is null || raw.CapturedAt != projection.SyncedAt
+        if (raw?.Portfolio is null || raw.Portfolio.ComparisonOnly || raw.CapturedAt != projection.SyncedAt
             || raw.ConnectionId != projection.Link.ConnectionId || raw.Environment != projection.Link.Environment
             || raw.LinkId != projection.Link.LinkId
             || !string.Equals(raw.ProviderId, projection.Link.ProviderId, StringComparison.OrdinalIgnoreCase)
@@ -421,7 +423,7 @@ public sealed class OnboardingComparisonSource(
             || !string.Equals(projection.Balance.Currency, raw.Portfolio.Balance.Currency, StringComparison.OrdinalIgnoreCase))
             throw new OnboardingValidationException("The retained provider projection balance does not match its source snapshot.");
         var sourcePositions = raw.Portfolio.Positions.Select(position => new
-        { position.Symbol, position.Quantity, position.MarketValue, position.PositionId, position.Currency })
+        { position.Symbol, position.Quantity, MarketValue = position.ReportedMarketValue, position.PositionId, position.Currency })
             .OrderBy(position => position.Symbol, StringComparer.Ordinal).ThenBy(position => position.PositionId, StringComparer.Ordinal)
             .ThenBy(position => position.Quantity).ThenBy(position => position.MarketValue).ToArray();
         var projectedPositions = projection.Positions.Select(position => new

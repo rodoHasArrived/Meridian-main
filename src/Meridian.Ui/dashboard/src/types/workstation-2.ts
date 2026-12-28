@@ -1176,6 +1176,8 @@ export interface TradingTrustGateReadiness {
 }
 
 export interface WorkstationBrokerageSyncStatus {
+  /** Dated comparison evidence is excluded from financial totals. */
+  comparisonAsOf?: string | null;
   linkId?: string | null;
   environment?: string | null;
   portfolioReceived?: boolean | null;

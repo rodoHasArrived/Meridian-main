@@ -35,14 +35,16 @@ public sealed class StrategyRunMonitoringService(
     public const int SilentWeekdays = 2;
 
     public const string Method =
-        "run-monitoring/1. The trading engine retains an observation when an activation begins, at each day close and " +
+        "run-monitoring/2. The trading engine retains an observation when an activation begins, at each day close and " +
         "when the activation ends. Counts and traded amounts are added across activations. Rates divide by the weekdays " +
         "(Monday to Friday, holidays and paused days not removed) on which an activation was open. The measures and ranges are those " +
         "of the comparison of an ended run with research. Drawdown is the largest fall between day closes; a " +
         "fall during a day is not measured. A day is closed, and its equity priced, when " +
-        "the first market event of a later date arrives. After a restart the engine values the " +
-        "run without the holdings it already had, so drawdown is read only while each earlier activation ended in " +
-        "order with no open position or order, and none is missing from the record. A return is shown only for a run with one activation. Readings do not identify a cause and are not a statistical test.";
+        "the first market event of a later date arrives. After a restart the engine continues " +
+        "the run's own book from its journal when every earlier activation ended in order with no open order and the journal agrees " +
+        "with the last observation. Otherwise it values the run without the holdings it already had, so drawdown is read only while each " +
+        "earlier activation ended with no open position either, and none is missing from the record. A return is shown only for a run " +
+        "with one activation, or whose later activations all continued its book. Readings do not identify a cause and are not a statistical test.";
 
     public const string AuthorityStatement =
         "Reading the run pauses, stops and cancels nothing, changes no limit, and is not read by order checks or " +
@@ -169,15 +171,15 @@ public sealed class StrategyRunMonitoringService(
                 worked.Sum(static last => last.FillPrincipal),
                 worked.Sum(static last => last.Commissions),
                 worked.Sum(static last => last.FillsWithReportedCommission),
-                activations is [{ DescribesWholeAccount: false, ResumesRun: false, StartingCapital: > 0m } only]
-                    ? (only.Equity - only.StartingCapital) / only.StartingCapital
+                activations[0] is { DescribesWholeAccount: false, ResumesRun: false, StartingCapital: > 0m } first && EveryRestartContinued(activations)
+                    ? activations.Sum(static last => last.Equity - last.StartingCapital) / first.StartingCapital
                     : null,
                 // An incompletely measured fall is a lower bound: it can show that a limit was
                 // passed and cannot show that it was not.
                 fall is { } measured && (measured.Complete || measured.Fraction > researchFall) ? measured.Fraction : null);
             comparison = research is null ? null : StrategyRunResearchComparisonService.CompareInterim(research, figures);
             if (comparison is not null && !wholeAccount)
-                comparison = comparison with { Measures = [.. comparison.Measures.Select(ExplainRestart)] };
+                comparison = comparison with { Measures = [.. comparison.Measures.Select(measure => ExplainRestart(measure, activations))] };
         }
 
         foreach (var measure in comparison?.Measures ?? [])
@@ -211,7 +213,7 @@ public sealed class StrategyRunMonitoringService(
                 Tokens.FindingPauseCannotAct,
                 Tokens.SeverityReview,
                 "The run would not be paused for a further loss, because its fall cannot be measured.",
-                WhyUnmeasured(wholeAccount)));
+                WhyUnmeasured(wholeAccount, activations)));
         }
 
         if (activations.Length > 0 && activations[^1] is { OrdersPlaced: > 0, FillCount: 0 } latest &&
@@ -229,16 +231,17 @@ public sealed class StrategyRunMonitoringService(
     }
 
     /// <summary>The comparison explains a figure an ended run lacks; a restarted run lacks it for another reason.</summary>
-    private static StrategyRunBehaviourMeasureDto ExplainRestart(StrategyRunBehaviourMeasureDto measure) =>
+    private static StrategyRunBehaviourMeasureDto ExplainRestart(
+        StrategyRunBehaviourMeasureDto measure, IReadOnlyList<StrategyRunObservationDto> activations) =>
         measure switch
         {
             { Code: "max-drawdown", Research: not null, Observed: null } => measure with
             {
-                Detail = "Observed: the run was restarted with open positions or orders, did not end in order, or has an activation with no observation, so its later equity leaves holdings out and the fall is not measured."
+                Detail = "Observed: the run was restarted with open positions or orders, did not end in order, or has an activation with no observation, so its later equity leaves holdings out and the fall is not measured." + DescribeGap(activations)
             },
             { Code: "return-per-day", Observed: null } => measure with
             {
-                Detail = "Observed: a return is shown only for a run with one activation."
+                Detail = "Observed: a return is shown only for a run with one activation, or whose book was continued at every restart." + DescribeGap(activations)
             },
             _ => measure
         };
@@ -248,7 +251,7 @@ public sealed class StrategyRunMonitoringService(
     /// equity, so each later one is read from where the run's result stood when the previous one
     /// ended; losses spread over restarts add up. That holds only while every earlier activation
     /// ended in order with no position and no open order, and none is missing from the record: the engine values a resumed run without
-    /// what it already held or had working. Past that point the fall is a lower bound. Null when
+    /// what it already held or had working, unless it continued the run's book. Past that point the fall is a lower bound. Null when
     /// nothing can be measured.
     /// </summary>
     private static Fall? MeasureFall(
@@ -271,14 +274,20 @@ public sealed class StrategyRunMonitoringService(
                 string.Equals(earlier.ActivationId, last.PreviousActivationId, StringComparison.Ordinal)))
                 return new Fall(amount, fraction, Complete: false);
 
-            // The session's own figure stands even when a day's observation was not written.
-            amount = Math.Max(amount, last.MaxDrawdown);
-            fraction = Math.Max(fraction, last.MaxDrawdownFraction);
+            // The session's own figure stands even when a day's observation was not written. One that
+            // continued the run's book measured the fall over the whole run, so it stands alone.
+            amount = last.ContinuesRunBook ? last.MaxDrawdown : Math.Max(amount, last.MaxDrawdown);
+            fraction = last.ContinuesRunBook ? last.MaxDrawdownFraction : Math.Max(fraction, last.MaxDrawdownFraction);
             foreach (var observation in observations
                 .Where(observation => string.Equals(observation.ActivationId, last.ActivationId, StringComparison.Ordinal))
                 .OrderBy(static observation => observation.Sequence))
             {
                 var equity = opening + (observation.Equity - observation.StartingCapital);
+                // Neither the opening equity nor that at a stop within a day is a day close. The next
+                // activation, which continues the book, counts the latter if the day closes there.
+                if (last.ContinuesRunBook && observation.Kind == Tokens.ObservationOpened ||
+                    observation.Kind == Tokens.ObservationEnded && index + 1 < activations.Count && activations[index + 1].ContinuesRunBook)
+                    continue;
                 peak = Math.Max(peak, equity);
                 amount = Math.Max(amount, peak - equity);
                 if (peak > 0m)
@@ -287,7 +296,7 @@ public sealed class StrategyRunMonitoringService(
 
             opening += last.Equity - last.StartingCapital;
             var hasLater = index < activations.Count - 1;
-            if (hasLater && (last.Kind != Tokens.ObservationEnded || last.OpenPositions > 0 ||
+            if (hasLater && !activations[index + 1].ContinuesRunBook && (last.Kind != Tokens.ObservationEnded || last.OpenPositions > 0 ||
                 last.OrdersWorking > 0 || last.OrdersAwaitingApproval > 0))
                 return new Fall(amount, fraction, Complete: false);
         }
@@ -356,9 +365,19 @@ public sealed class StrategyRunMonitoringService(
             $"The run was paused at a fall of {run.LossTolerancePausedAtFall:0.00} and resumed since. A larger measured fall pauses it again.");
     }
 
-    private static string WhyUnmeasured(bool wholeAccount) => wholeAccount
+    private static bool EveryRestartContinued(IEnumerable<StrategyRunObservationDto> activations) =>
+        activations.Skip(1).All(static last => last.ContinuesRunBook);
+
+    /// <summary>What the engine said when it could not continue the run's book, for the earliest such restart.</summary>
+    private static string DescribeGap(IEnumerable<StrategyRunObservationDto> activations) =>
+        activations.FirstOrDefault(static last => last.RunBookGap is not null) is { } first
+            ? string.Create(CultureInfo.InvariantCulture,
+                $" At the restart on {first.ActivationStartedAt.UtcDateTime:yyyy-MM-dd} the run's own book was not continued: {first.RunBookGap}")
+            : string.Empty;
+
+    private static string WhyUnmeasured(bool wholeAccount, IEnumerable<StrategyRunObservationDto> activations) => wholeAccount
         ? "The run's equity is its whole financial account's, so a fall in it is not this run's own."
-        : "The run was restarted with open positions or orders, did not end in order, or has an activation with no observation, so the engine's later figures can leave holdings or losses out.";
+        : "The run was restarted with open positions or orders, did not end in order, or has an activation with no observation, so the engine's later figures can leave holdings or losses out." + DescribeGap(activations);
 
     /// <summary>
     /// Dates each finding by the observation that first showed it without a break until now, so a
@@ -527,7 +546,7 @@ public sealed class StrategyRunMonitoringService(
         else if (reading.Tolerance is { Exceeded: null, OnExceeded: not Drafts.LossToleranceActionPause } && observations.Count > 0)
         {
             yield return Note(Tokens.FindingToleranceUnmeasured, "The loss tolerance cannot be read against this run.",
-                WhyUnmeasured(reading.WholeAccount));
+                WhyUnmeasured(reading.WholeAccount, reading.Activations));
         }
 
         if (reading.Tolerance is { PlannedCapital: { } planned, RunCapital: { } capital } && planned != capital)
@@ -540,8 +559,11 @@ public sealed class StrategyRunMonitoringService(
         if (reading.Activations.Count > 1)
         {
             yield return Note(Tokens.FindingRestarted, "The run has been activated more than once.",
-                string.Create(CultureInfo.InvariantCulture,
-                    $"{reading.Activations.Count} activations are observed. Fills after the last observation of an activation that did not end in order are missing."));
+                EveryRestartContinued(reading.Activations)
+                    ? string.Create(CultureInfo.InvariantCulture,
+                        $"{reading.Activations.Count} activations are observed. Each restart continued the run's own book, so its fall and return cover the whole run.")
+                    : string.Create(CultureInfo.InvariantCulture,
+                        $"{reading.Activations.Count} activations are observed. Fills after the last observation of an activation that did not end in order are missing.") + DescribeGap(reading.Activations));
         }
     }
 

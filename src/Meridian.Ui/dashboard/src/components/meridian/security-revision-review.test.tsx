@@ -31,7 +31,7 @@ const bounded: SecurityCorrectionWindow = {
 };
 
 /** A server holding one revision: each lifecycle command moves it, as the inbox read then reports. */
-function server(initial: SecurityMasterPendingRevision, window: SecurityCorrectionWindow = openEnded, workflowPatch: object = {}) {
+function server(initial: SecurityMasterPendingRevision, window: SecurityCorrectionWindow = openEnded, workflowPatch: object = {}, publishPatch: object = {}) {
   let rows = [initial];
   const move = (patch: Partial<SecurityMasterPendingRevision>) => { rows = [{ ...rows[0], ...patch }]; };
   const service = {
@@ -44,7 +44,10 @@ function server(initial: SecurityMasterPendingRevision, window: SecurityCorrecti
     createImpact: vi.fn().mockResolvedValue({ contentSha256: "receipt-1" }),
     submit: vi.fn(async () => { move({ state: "Submitted", workflowId: "wf-1" }); }),
     approve: vi.fn(async () => { move({ state: "Approved", impactReceiptId: initial.fieldPath === "security.create" ? null : "receipt-1" }); }),
-    publish: vi.fn(async () => { rows = []; return { newVersion: 5 }; }),
+    publish: vi.fn(async () => {
+      rows = [];
+      return { securityId: initial.securityId, revisionId: initial.revisionId, newVersion: 5, ...publishPatch };
+    }),
     updateField: vi.fn().mockResolvedValue({})
   };
   const onOpenSecurity = vi.fn();
@@ -83,8 +86,63 @@ describe("SecurityRevisionReview", () => {
     });
     await userEvent.click(await screen.findByRole("button", { name: "Publish" }));
     expect(await screen.findByText("Published as version 5.")).toBeInTheDocument();
+    expect(screen.getByText("Restatement status unavailable.")).toBeInTheDocument();
     expect(service.getWindow).not.toHaveBeenCalled();
     expect(service.createImpact).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, 0, "Restatement required.", "Review the affected period in Reporting."],
+    [true, 1, "Restatement required.", "1 report pack proposed for review."],
+    [true, 2, "Restatement required.", "2 report packs proposed for review."],
+    [false, 0, "No restatement required.", ""]
+  ] as const)("keeps the publish decision after the inbox refresh (%s, %i candidates)", async (required, count, decision, detail) => {
+    const { service, mount } = server({ ...edit, state: "Approved" }, openEnded, {}, {
+      restatementRequired: required, restatementCandidates: Array.from({ length: count }, () => ({}))
+    });
+    mount();
+    await open();
+    const button = screen.getByRole("button", { name: "Publish" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    const notice = (await screen.findByText(decision)).closest('[role="status"]');
+    expect(notice).toHaveFocus();
+    expect(notice).toHaveTextContent("Published as version 5.");
+    if (detail) expect(notice).toHaveTextContent(detail);
+    expect(notice).not.toHaveTextContent("0 report");
+    expect(service.updateField).not.toHaveBeenCalled();
+  });
+
+  it("leaves focus on another control chosen while awaiting publication", async () => {
+    const { service, mount } = server({ ...edit, state: "Approved" });
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    service.publish.mockImplementationOnce(async () => {
+      await pending;
+      return { securityId: edit.securityId, revisionId: edit.revisionId, newVersion: 5 };
+    });
+    mount();
+    await open();
+    const publish = screen.getByRole("button", { name: "Publish" });
+    await waitFor(() => expect(publish).toBeEnabled());
+    await userEvent.click(publish);
+    const close = screen.getByRole("button", { name: "Close review" });
+    close.focus();
+    finish();
+    expect(await screen.findByText("Restatement status unavailable.")).toBeVisible();
+    expect(close).toHaveFocus();
+  });
+
+  it("does not confirm a publication for a different revision", async () => {
+    const { service, mount } = server({ ...edit, state: "Approved" });
+    service.publish.mockResolvedValueOnce({ securityId: edit.securityId, revisionId: "another", newVersion: 5 });
+    mount();
+    await open();
+    const button = screen.getByRole("button", { name: "Publish" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not confirm publication/i);
+    expect(screen.queryByText(/Published as version/)).not.toBeInTheDocument();
   });
 
   it("asks for current impact evidence and the end date before a bounded correction is approved, then carries it forward", async () => {
@@ -140,6 +198,7 @@ describe("SecurityRevisionReview", () => {
     await userEvent.click(await screen.findByRole("checkbox"));
     await userEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("It now ends on 2026-05-01.");
+    expect(screen.queryByText(/restatement required|Published as version/i)).not.toBeInTheDocument();
     await waitFor(() => expect(service.getWindow).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("checkbox")).not.toBeChecked();
   });

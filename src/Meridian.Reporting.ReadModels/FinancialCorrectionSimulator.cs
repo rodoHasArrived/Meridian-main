@@ -17,6 +17,11 @@ public static partial class FinancialCorrectionSimulator
     public static FinancialCorrectionProjectionDto Project(
         ReportingOutputManifest manifest, FinancialCorrectionRequestDto request,
         FinancialCorrectionAuthorityDto authority, CancellationToken ct = default)
+        => Reproduce(manifest, request, authority, null, ct);
+
+    internal static FinancialCorrectionProjectionDto Reproduce(
+        ReportingOutputManifest manifest, FinancialCorrectionRequestDto request, FinancialCorrectionAuthorityDto authority,
+        Action<ReportingLedgerPopulationSnapshot, ReportingLedgerPopulationSnapshot>? retainScenario, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(request);
@@ -117,6 +122,7 @@ public static partial class FinancialCorrectionSimulator
         var projected = scenario.Replay();
         Validate(projected.Statements);
         Compare(baseline.Statements, projected.Statements, effects);
+        retainScenario?.Invoke(population, scenario);
         return new(postings.ToImmutable(), effects.ToImmutable(), issues.ToImmutable(), actions.ToImmutable());
 
         void AddLines(string role, JournalEntry entry)
@@ -133,6 +139,16 @@ public static partial class FinancialCorrectionSimulator
             || statements.PartnersCapital?.ReconciliationVariance != 0m
             || statements.PartnersCapital.EndingCapital != statements.EndingEquity)
             throw new LedgerValidationException("Correction replay did not reproduce the financial control totals.");
+    }
+
+    internal static ImmutableArray<FinancialCorrectionEffectDto> ChangedMeasures(
+        LedgerFinancialStatements before, LedgerFinancialStatements after)
+    {
+        Validate(before);
+        Validate(after);
+        var effects = ImmutableArray.CreateBuilder<FinancialCorrectionEffectDto>();
+        Compare(before, after, effects);
+        return effects.Where(e => e.Change != 0m).ToImmutableArray();
     }
 
     private static void Compare(LedgerFinancialStatements before, LedgerFinancialStatements after,

@@ -832,9 +832,9 @@ public sealed class ProviderConnectionEndpointsTests
             if (query.RootElement.GetProperty("q").GetString()!.Contains("FROM subsidiary", StringComparison.Ordinal))
             {
                 VerifiedAccounts.Add(request.RequestUri.Host.Split('.')[0]);
-                return JsonResponse(new { items = new[] { new { id = "2", currency = "USD" } }, offset = 0, count = 1, hasMore = false });
+                return JsonResponse(new { items = new[] { new { id = "2", currency = "USD" } }, offset = 0, count = 1, totalResults = 1, hasMore = false });
             }
-            return JsonResponse(new { items = new[] { new { id = "1" } }, offset = 0, count = 1, hasMore = false });
+            return JsonResponse(new { items = new[] { new { id = "1" } }, offset = 0, count = 1, totalResults = 1, hasMore = false });
         }
         private static HttpResponseMessage JsonResponse(object value)
             => new(HttpStatusCode.OK) { Content = JsonContent(value) };

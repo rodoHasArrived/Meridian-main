@@ -8,6 +8,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.AccountingClose;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Reporting;
 using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
@@ -23,7 +24,7 @@ namespace Meridian.Tests.Ui;
 /// in the manual journal workbench queue: corporate-action dividends from the Security
 /// Master and fee-schedule accruals from fund fee terms.
 /// </summary>
-public sealed class AutomatedJournalEventProducerTests
+public sealed partial class AutomatedJournalEventProducerTests
 {
     private static readonly DateTimeOffset AsOf = new(2026, 07, 05, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid AaplSecurityId = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -1006,9 +1007,12 @@ public sealed class AutomatedJournalEventProducerTests
             .Drafts.Should().BeEmpty("foreign scope must fail before workbench mutation");
     }
 
-    [Fact]
-    public async Task ClosePostingBridge_FinalizeHardClose_ReportedFailureAfterCommitSealsCheckpointAndRetryConverges()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosePostingBridge_FinalizeHardClose_ReportedFailureAfterCommitSealsCheckpointAndRetryConverges(bool shared)
     {
+        var entity = Guid.NewGuid();
         var journalPeriod = new LedgerAccountingPeriod(
             ClosedPeriodId,
             BookId,
@@ -1024,8 +1028,8 @@ public sealed class AutomatedJournalEventProducerTests
         var journalBook = new LedgerBookRecord(
             BookId,
             "fund-alpha",
-            FundAccountId,
-            FundStructureNodeKindDto.Account,
+            shared ? entity : FundAccountId,
+            shared ? FundStructureNodeKindDto.Entity : FundStructureNodeKindDto.Account,
             "Fund Alpha primary ledger",
             "USD",
             DateTimeOffset.UtcNow,
@@ -1053,6 +1057,20 @@ public sealed class AutomatedJournalEventProducerTests
         var fixture = CreateIntakeFixture(journalStore);
         var bookService = LedgerBookServiceWithClosedPeriod(
             TrialBalanceLine("Dividend Income", "Revenue", 0m, 300m, 300m));
+        var account = new AccountSummaryDto(FundAccountId, default, entity, Guid.NewGuid(), null, null, "cash",
+            "Cash", "USD", null, true, DateTimeOffset.UnixEpoch, null, null, null, null, null);
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.ListAccountsAsync(null, null, null, Arg.Any<CancellationToken>()).Returns(
+            new[] { account, account with { AccountId = Guid.NewGuid(), AccountCode = "fees" } });
+        if (shared)
+        {
+            var original = (await bookService.GetBookAsync(BookId))!;
+            bookService.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(original with
+            {
+                FundStructureNodeId = entity,
+                FundStructureNodeKind = FundStructureNodeKindDto.Entity
+            });
+        }
         var currentPeriod = (await bookService.ListPeriodsAsync(
             new LedgerPeriodQuery(LedgerBookId: BookId))).Single();
         var currentSummary = (await bookService.GetPeriodSummaryAsync(ClosedPeriodId))!;
@@ -1194,12 +1212,14 @@ public sealed class AutomatedJournalEventProducerTests
             reportingEvidenceRetention,
             tenancy,
             breakQueue,
-            new ImmediateReportingReleaseConsistencyGate());
+            operationsWorkflowService: null,
+            releaseConsistencyGate: new ImmediateReportingReleaseConsistencyGate(),
+            bookMembers: new CloseReadinessSubjectSource(bookService, accounts));
         var context = new AccountingClosePostingContext(
             Guid.NewGuid(),
             FundAccountId,
             BookId,
-            ClosedPeriodId.ToString("D"),
+            shared ? "2026-06" : ClosedPeriodId.ToString("D"),
             "USD");
         var command = new AccountingClosePostingCommand(
             "fund-controller",
@@ -1221,6 +1241,19 @@ public sealed class AutomatedJournalEventProducerTests
             TrialBalance = [zeroBalance, TrialBalanceLine("Capital", "Equity", 0m, 500m, 500m)],
             TotalCredits = 500m
         };
+        if (shared)
+        {
+            var foreign = () => bridge.FinalizeHardCloseAsync(context with { FundAccountId = Guid.NewGuid() }, command);
+            await foreign.Should().ThrowAsync<InvalidOperationException>().WithMessage("*verified member*");
+            var missing = () => bridge.FinalizeHardCloseAsync(context, command);
+            await missing.Should().ThrowAsync<InvalidOperationException>().WithMessage("*every member account*");
+            var stale = () => bridge.FinalizeHardCloseAsync(context,
+                command with { RecheckFinancialEvidenceAsync = _ => Task.FromResult(false) });
+            await stale.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Financial evidence changed*");
+            await bookService.DidNotReceive().ClosePeriodAsync(
+                Arg.Any<Guid>(), Arg.Any<CloseLedgerPeriodRequest>(), Arg.Any<CancellationToken>());
+            command = command with { RecheckFinancialEvidenceAsync = _ => Task.FromResult(true) };
+        }
         var closed = await bridge.FinalizeHardCloseAsync(context, command);
         var retry = await bridge.FinalizeHardCloseAsync(context, command);
 
@@ -1268,6 +1301,18 @@ public sealed class AutomatedJournalEventProducerTests
         await breakQueue.Received(1).RecoverHardClosedScopeCheckpointAsync(
             Arg.Is<ReconciliationCloseScope>(candidate => candidate == closeScope),
             Arg.Any<CancellationToken>());
+
+        if (shared)
+        {
+            await AssertSharedBookHandoffAsync(account, accounts, context, command, closed, retainedReportingEvidence[0],
+                (reader, store) => new AccountingClosePostingWorkbenchBridge(
+                    runner, fixture.Workbench, (IManualJournalEntryLifecycleService)fixture.Workbench, bookService,
+                    new ReportingReconciliationEvidenceRetentionService(store, authoritativeSource), tenancy, breakQueue,
+                    operationsWorkflowService: reader, releaseConsistencyGate: new ImmediateReportingReleaseConsistencyGate(),
+                    bookMembers: new CloseReadinessSubjectSource(bookService, accounts)));
+            await bookService.Received(1).ClosePeriodAsync(
+                ClosedPeriodId, Arg.Any<CloseLedgerPeriodRequest>(), Arg.Any<CancellationToken>());
+        }
     }
 
     [Fact]

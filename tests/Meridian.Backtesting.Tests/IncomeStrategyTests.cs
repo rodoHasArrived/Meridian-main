@@ -114,6 +114,7 @@ public sealed class IncomeStrategyTests
         result.Base.Totals.Profit.Should().Be(80);
         result.Stress.Totals.Prepayment.Should().Be(500);
         result.Stress.Totals.PrepaymentPenalty.Should().Be(10);
+        result.Stress.Payments[Half].Should().Be(new IncomePayment(40, 500, 0, 10));
         result.Stress.Totals.CashInterest.Should().Be(60);
         result.Stress.Totals.Profit.Should().Be(70);
     }
@@ -560,5 +561,101 @@ public sealed class IncomeStrategyTests
         var net = IncomeStrategy.Evaluate(study with { Objective = IncomeObjective.NetCashIncome }, [discount, income]);
         net.Optimization!.Objective.Should().Be(70);
         net.Uninvested.Should().Be(90);
+    }
+
+    [Fact]
+    public void Named_call_changes_defensive_ranking_but_never_reselects_inside_a_path()
+    {
+        var exercised = WithExercise(CashFlowExerciseSide.Call, 101);
+        var bond = exercised with { StressRun = null };
+        var loan = Candidate(Loan, Fixed with { FixedRate = .06m });
+        var call = new IncomeStressPath("Early call", 0, new Dictionary<Guid, IncomePathOverride>
+        {
+            [bond.BaseRun.RunId] = new(exercised.StressRun)
+        });
+        var study = Study with { AdditionalPaths = [call] };
+        var carry = IncomeStrategy.Evaluate(study, [bond, loan]);
+        carry.Base.EndingValue.Should().Be(1180);
+        carry.Stress.EndingValue.Should().Be(1180);
+        var early = carry.AdditionalScenarios[call.Name];
+        early.EndingValue.Should().Be(1150);
+        early.Payments.Should().ContainSingle().Which.Value.Should().Be(new IncomePayment(40, 1000, 10, 0));
+        var robust = IncomeStrategy.Evaluate(study with { Objective = IncomeObjective.LowerScenarioReturn }, [bond, loan]);
+        robust.Decisions.Single(d => d.Units == 1).Candidate.Should().Be(loan);
+        robust.AdditionalScenarios[call.Name].EndingValue.Should().Be(1160);
+        robust.Decisions.Single(d => d.Candidate == bond).Score.Should().Be(.05m);
+    }
+
+    [Theory]
+    [InlineData(IncomeAllocationMethod.GreedyV1)]
+    [InlineData(IncomeAllocationMethod.ScenarioOptimizedV1)]
+    public void Residual_exit_cost_changes_choice_without_spending_cash_or_charging_paid_principal(IncomeAllocationMethod method)
+    {
+        var study = Study with { Horizon = Half, AllocationMethod = method, StressRateShiftBps = 100 };
+        var bond = Candidate(Bond, Fixed) with { ExitCostBps = 300 };
+        var loan = Candidate(Loan, Fixed with { FixedRate = .06m });
+        var report = IncomeStrategy.Evaluate(study, [bond, loan]);
+        report.Decisions.Single(d => d.Units == 1).Candidate.Should().Be(loan);
+        var held = IncomeStrategy.Evaluate(study, [bond]);
+        foreach (var path in new[] { held.Base, held.Stress })
+        {
+            path.Totals.ExitCost.Should().Be(path.Totals.GrossTerminalValue * .03m);
+            var a = path.Totals;
+            (a.EntryEdge + a.CarryAndRoll + a.RateImpact + a.SpreadImpact - a.FundingCost - a.ExitCost)
+                .Should().BeApproximately(a.Profit, .00000001m);
+            path.EndingCash.Should().Be(140);
+            path.EndingValue.Should().Be(140 + path.Totals.TerminalValue);
+            path.EndingValue.Should().Be(study.Budget + path.Totals.Profit);
+        }
+        held.Stress.Totals.ExitCost.Should().BeLessThan(held.Base.Totals.ExitCost);
+        IncomeStrategy.Evaluate(Study, [bond]).Base.Totals.ExitCost.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(IncomeAllocationMethod.GreedyV1)]
+    [InlineData(IncomeAllocationMethod.ScenarioOptimizedV1)]
+    public void Income_hurdle_can_also_require_capital_preservation(IncomeAllocationMethod method)
+    {
+        var premium = Candidate(Bond, Fixed) with { DirtyCost = 1090 };
+        var study = Study with { AllocationMethod = method, Objective = IncomeObjective.NetCashIncome };
+        IncomeStrategy.Evaluate(study, [premium]).Base.Totals.Profit.Should().Be(-10);
+        var screened = IncomeStrategy.Evaluate(study with { MinimumReturn = 0 }, [premium]);
+        screened.Decisions.Single().Reason.Should().Be("BelowReturnFloor");
+        screened.Uninvested.Should().Be(1100);
+    }
+
+    [Fact]
+    public void Short_curve_can_mark_remaining_tenor_without_inventing_entry_attribution()
+    {
+        var curve = Study.DiscountCurve;
+        SecurityCurvePointDto[] points = [new(Half.AddDays(5), .98m)];
+        var version = curve.Version with { Points = points, ContentSha256 = SecurityCurveRules.ContentSha256(Start, points) };
+        var study = Study with { Horizon = Half, DiscountCurve = curve with { Version = version } };
+        var totals = IncomeStrategy.Evaluate(study, [Candidate(Bond, Fixed)]).Base.Totals;
+        totals.EntryModelValue.Should().BeNull();
+        totals.CarryAndRoll.Should().BeNull();
+        totals.TerminalValue.Should().BePositive();
+    }
+
+    [Fact]
+    public void Additional_paths_refuse_unverified_evidence_and_unsupported_allocation_modes()
+    {
+        var bond = Candidate(Bond, Fixed);
+        var path = new IncomeStressPath("Rates", 50, new Dictionary<Guid, IncomePathOverride>());
+        var study = Study with { AdditionalPaths = [path] };
+        var changed = Run(Bond, Fixed with { FixedRate = .12m }, Request);
+        foreach (var invalid in new[]
+        {
+            study with { AllocationMethod = IncomeAllocationMethod.ScenarioOptimizedV1 },
+            study with { Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 5 } },
+            study with { AdditionalPaths = [path, path] },
+            study with { AdditionalPaths = [path with { Overrides = new Dictionary<Guid, IncomePathOverride>
+                { [bond.BaseRun.RunId] = new(changed) } }] },
+            study with { AdditionalPaths = [path with { Overrides = new Dictionary<Guid, IncomePathOverride>
+                { [Guid.Empty] = new() } }] }
+        })
+            Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(invalid, [bond]));
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(study, [bond with { ExitCostBps = -1 }]));
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(study, [bond with { ExitCostBps = 10000 }]));
     }
 }

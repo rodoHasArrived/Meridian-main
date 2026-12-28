@@ -27,6 +27,6 @@ public interface ITaxLotSelector
     /// </exception>
     TaxLotReliefResult Relieve(
         IReadOnlyList<TaxLot> openLots,
-        long quantityToClose,
+        decimal quantityToClose,
         decimal closePrice);
 }

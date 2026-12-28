@@ -175,13 +175,15 @@ public sealed partial class ReportingGovernanceService
                         || replacement.ExecutionState != GovernedReportingExecutionState.Succeeded
                         || checker && !MatchesReviewedReplacement(previous, replacement))
                         throw new ReportingGovernanceException("Review requires the approved replacement for this exact publication and snapshot.");
+                    var proof = await VerifyCorrectionAsync(previous, source, run, replacement, checker, ct).ConfigureAwait(false);
                     next = next with
                     {
                         Status = checker ? "Completed" : "Review",
+                        CorrectionProof = proof,
                         ReplacementRunId = replacement.RunId,
                         ReplacementSnapshotHash = replacement.Snapshot.SnapshotHash,
                         ReplacementVersion = replacement.Version,
-                        EvidenceReference = replacement.Snapshot.SnapshotHash
+                        EvidenceReference = proof.ComputeHash()
                     };
                     break;
                 case "SubmitDisposition" when previous.Status is "Potential" or "Confirmed":
@@ -202,6 +204,7 @@ public sealed partial class ReportingGovernanceService
                         ReplacementSnapshotHash = null,
                         ReplacementVersion = null,
                         Materiality = null,
+                        CorrectionProof = null,
                         EvidenceReference = simulation.SimulationId
                     };
                     break;

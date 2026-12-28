@@ -292,6 +292,27 @@ public sealed class AlpacaHistoricalAdmissionTests
         quote.BidPrice.Should().Be(0m);
         quote.BidSize.Should().Be(0);
         quote.AskSize.Should().Be(3);
+        quote.Spread.Should().BeNull();
+        quote.MidPrice.Should().BeNull();
+        quote.SpreadBps.Should().BeNull();
+        quote.SizeUnit.Should().Be(QuoteSizeUnit.Shares);
+    }
+
+    [Theory]
+    [InlineData("2025-11-03T04:59:59.999999999Z", QuoteSizeUnit.RoundLots)]
+    [InlineData("2025-11-03T05:00:00Z", QuoteSizeUnit.Shares)]
+    public async Task Quotes_RestSizeBasisUsesTheEasternEffectiveDateWithoutRescaling(string time, QuoteSizeUnit unit)
+    {
+        using var sut = CreateSut(new Handler(_ => Ok(
+            $$"""{"quotes":{"SPY":[{"ap":25.20,"as":3,"ax":"V","bp":24.80,"bs":7,"bx":"N","t":"{{time}}"}]},"next_page_token":null}""")));
+        var at = DateTimeOffset.Parse(time, CultureInfo.InvariantCulture);
+        var quote = (await sut.GetHistoricalQuotesAsync("SPY", at.AddMinutes(-1), at.AddMinutes(1))).Quotes.Single();
+        quote.SizeUnit.Should().Be(unit);
+        quote.BidSize.Should().Be(7);
+        quote.AskSize.Should().Be(3);
+        quote.Spread.Should().Be(0.40m);
+        quote.MidPrice.Should().Be(25m);
+        quote.SpreadBps.Should().Be(160m);
     }
 
     // ---------------------------------------------------------------- multi-symbol coverage

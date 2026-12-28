@@ -159,9 +159,24 @@ public sealed partial class FinancialImportBatchService
     {
         var day = subject.Start;
         var mappings = new Dictionary<string, (string Revision, string Layout)>(StringComparer.OrdinalIgnoreCase);
+        var closings = segments.SelectMany(item => item.Evidence.Parse.Records
+            .Where(r => r.Kind == StatementRecordKind.CashBalance && r.TradeDate == item.Segment.End)
+            .Select(r => (Day: item.Segment.End, Currency: r.Currency!.Trim().ToUpperInvariant(), Row: r)))
+            .ToLookup(c => (c.Day, c.Currency));
         foreach (var item in segments)
         {
             var segment = item.Segment;
+            if (segment.Start > subject.Start)
+            {
+                foreach (var opening in item.Evidence.OpeningBalances ?? [])
+                {
+                    var key = (segment.Start.AddDays(-1), opening.Currency!.Trim().ToUpperInvariant());
+                    if (closings[key].FirstOrDefault(c => c.Row.CashAmount != opening.CashAmount).Row is { } prior)
+                        yield return new("SegmentContinuity",
+                            $"The {opening.Currency} opening for {segment.Name} differs from the preceding statement close.",
+                            SegmentId: segment.Id, Incoming: opening, Prior: prior);
+                }
+            }
             var mapping = (segment.MappingRevision, segment.Format);
             if (!mappings.TryAdd(segment.ConnectorId, mapping) && mappings[segment.ConnectorId] != mapping)
                 yield return new("MappingDrift", $"Review the changed layout or mapping in {segment.Name}.",

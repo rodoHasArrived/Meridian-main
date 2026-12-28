@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/lib/api-errors";
+import { ApiError, ApiResponseFormatError } from "@/lib/api-errors";
 import {
   approveSecurityMasterRevision,
   classifyWorkbenchWriteError,
@@ -18,8 +18,13 @@ describe("Security Master workbench API client", () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}), text: async () => "{}" });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({}), text: async () => "{}" });
     vi.stubGlobal("fetch", fetchMock);
+  });
+
+  it.each([202, 206])("does not treat HTTP %i as a completed publication", async (status) => {
+    fetchMock.mockResolvedValueOnce(Response.json({ securityId: SECURITY_ID, revisionId: "r-1", newVersion: 2 }, { status }));
+    await expect(publishSecurityMasterRevision(SECURITY_ID, { revisionId: "r-1" })).rejects.toBeInstanceOf(ApiResponseFormatError);
   });
 
   it("routes each governed-write through the shared POST helper at the securityId-scoped path", async () => {

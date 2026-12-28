@@ -4285,6 +4285,18 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "97ae130a90afc5678d89e63ff12ea0fb331bb0dfbefb44632ffcda855da03669",
+      "kind": "normal",
+      "source": "ledger.ck_book_revision_base_currency on ledger.ledger_book_identity_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_book_identity_revisions.base_currency",
+      "target_kind": "table column",
+      "target_name": "ledger_book_identity_revisions",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "bfe0cfce33497aa0bb6ace90ee4a43f86e1da199fa6c06dd742d8e782d6c0109",
       "kind": "normal",
       "source": "ledger.ck_journal_entries_adjustment_approval_metadata on ledger.journal_entries",
@@ -4388,6 +4400,66 @@
       "source_name": null,
       "source_schema": "ledger",
       "target": "ledger.journal_legs.posting_kind",
+      "target_kind": "table column",
+      "target_name": "journal_legs",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "129125736dd81b8126c33b49ea60dddb77c1ca67ca2d99e5d70c2943898d57dc",
+      "kind": "normal",
+      "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.journal_legs.functional_currency",
+      "target_kind": "table column",
+      "target_name": "journal_legs",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "3e0cdbce42cf4af90ab8d92153b7de3bd128db8191cae18de701de86665f9666",
+      "kind": "normal",
+      "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.journal_legs.fx_rate_to_functional",
+      "target_kind": "table column",
+      "target_name": "journal_legs",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "e9cfa2d3ac17aa0ac2c5442eb3f82d80d4260331cb10cc6a0524305f0e2cbf1d",
+      "kind": "normal",
+      "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.journal_legs.transaction_credit",
+      "target_kind": "table column",
+      "target_name": "journal_legs",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "5c4e61267c01edb9c3b1c156865b48bc891898c388e4704c093aa2cc04f9028a",
+      "kind": "normal",
+      "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.journal_legs.transaction_currency",
+      "target_kind": "table column",
+      "target_name": "journal_legs",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "3e6b369afc3ec78b2d2894134f8aab0c286e4a5e9a25579e1558952ece481698",
+      "kind": "normal",
+      "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.journal_legs.transaction_debit",
       "target_kind": "table column",
       "target_name": "journal_legs",
       "target_schema": "ledger"
@@ -4786,6 +4858,18 @@
       "target": "ledger.ledger_book_identity_revisions.revision_no",
       "target_kind": "table column",
       "target_name": "ledger_book_identity_revisions",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "e194c0ec390a8c95eade34a6da282785fb6403efb7067040ad72e72e628e93ec",
+      "kind": "normal",
+      "source": "ledger.ck_ledger_books_base_currency on ledger.ledger_books",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.ledger_books.base_currency",
+      "target_kind": "table column",
+      "target_name": "ledger_books",
       "target_schema": "ledger"
     },
     {
@@ -34562,6 +34646,10 @@
       "object": "constraint:ledger.journal_legs.ck_journal_legs_adjustment_approval_metadata"
     },
     {
+      "fingerprint": "b9a9c673a8bb29e15bae7f0c3555be85f1ba8bd8fff17f6a618080ea581c35d3",
+      "object": "constraint:ledger.journal_legs.ck_journal_legs_currency_completeness"
+    },
+    {
       "fingerprint": "3b91c89b14fdffdf480c7f9606912a4884f36ee5f1ff9962fc39dbdbe0eefd85",
       "object": "constraint:ledger.journal_legs.ck_journal_legs_currency_detail"
     },
@@ -34742,6 +34830,10 @@
       "object": "constraint:ledger.ledger_book_event_recognition_declarations.ledger_book_event_recognition_declarations_pkey"
     },
     {
+      "fingerprint": "a0fd0dff5d0b787420724e0fb07e46a01c30766cd5231d76c78df71e0e98fb5e",
+      "object": "constraint:ledger.ledger_book_identity_revisions.ck_book_revision_base_currency"
+    },
+    {
       "fingerprint": "e8ad42e01045128562053bfe2120d1b2f1491974cd5547f619572ba4411b2683",
       "object": "constraint:ledger.ledger_book_identity_revisions.ck_ledger_book_identity_revisions_change_kind"
     },
@@ -34764,6 +34856,10 @@
     {
       "fingerprint": "9b3f1e5b0ba19eb7cd52915ba57058188797dae58889369073f69542239391df",
       "object": "constraint:ledger.ledger_book_identity_revisions.ledger_book_identity_revisions_pkey"
+    },
+    {
+      "fingerprint": "0b2662b0338fbfb836c5aea6cb215cb4881d932c7bf679edb00833397d383dcd",
+      "object": "constraint:ledger.ledger_books.ck_ledger_books_base_currency"
     },
     {
       "fingerprint": "f47783ece63f8d2d2cc43dadc27e8fdc5fea05b505e37737f8e261fd104b8f22",
@@ -39322,6 +39418,10 @@
       "object": "dependency:ledger.ck_atomic_tax_lot_successor_instruction on ledger.atomic_tax_lot_posting_batches->ledger.atomic_tax_lot_posting_batches.mutation_kind:normal"
     },
     {
+      "fingerprint": "97ae130a90afc5678d89e63ff12ea0fb331bb0dfbefb44632ffcda855da03669",
+      "object": "dependency:ledger.ck_book_revision_base_currency on ledger.ledger_book_identity_revisions->ledger.ledger_book_identity_revisions.base_currency:normal"
+    },
+    {
       "fingerprint": "bfe0cfce33497aa0bb6ace90ee4a43f86e1da199fa6c06dd742d8e782d6c0109",
       "object": "dependency:ledger.ck_journal_entries_adjustment_approval_metadata on ledger.journal_entries->ledger.journal_entries.adjustment_approval_metadata:normal"
     },
@@ -39356,6 +39456,26 @@
     {
       "fingerprint": "03c5260b22f76d510b112661174c9d5deb5d002437411baf332727c900935ab0",
       "object": "dependency:ledger.ck_journal_legs_adjustment_approval_metadata on ledger.journal_legs->ledger.journal_legs.posting_kind:normal"
+    },
+    {
+      "fingerprint": "129125736dd81b8126c33b49ea60dddb77c1ca67ca2d99e5d70c2943898d57dc",
+      "object": "dependency:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs->ledger.journal_legs.functional_currency:normal"
+    },
+    {
+      "fingerprint": "3e0cdbce42cf4af90ab8d92153b7de3bd128db8191cae18de701de86665f9666",
+      "object": "dependency:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs->ledger.journal_legs.fx_rate_to_functional:normal"
+    },
+    {
+      "fingerprint": "e9cfa2d3ac17aa0ac2c5442eb3f82d80d4260331cb10cc6a0524305f0e2cbf1d",
+      "object": "dependency:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs->ledger.journal_legs.transaction_credit:normal"
+    },
+    {
+      "fingerprint": "5c4e61267c01edb9c3b1c156865b48bc891898c388e4704c093aa2cc04f9028a",
+      "object": "dependency:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs->ledger.journal_legs.transaction_currency:normal"
+    },
+    {
+      "fingerprint": "3e6b369afc3ec78b2d2894134f8aab0c286e4a5e9a25579e1558952ece481698",
+      "object": "dependency:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs->ledger.journal_legs.transaction_debit:normal"
     },
     {
       "fingerprint": "577b9ba21eb131df181d428195e7459a0166551944aa5aee1da82deb431ac9e3",
@@ -39488,6 +39608,10 @@
     {
       "fingerprint": "b9d6a99b5c95af38531dc3d3b37712698e4f19d17c91990e387a83a806c504e6",
       "object": "dependency:ledger.ck_ledger_book_identity_revisions_revision_no on ledger.ledger_book_identity_revisions->ledger.ledger_book_identity_revisions.revision_no:normal"
+    },
+    {
+      "fingerprint": "e194c0ec390a8c95eade34a6da282785fb6403efb7067040ad72e72e628e93ec",
+      "object": "dependency:ledger.ck_ledger_books_base_currency on ledger.ledger_books->ledger.ledger_books.base_currency:normal"
     },
     {
       "fingerprint": "586af00a2aa5f29eaf3fa372d395a1e2ddbcd01d85b8775460ac664d3a58ed7d",
@@ -49638,7 +49762,7 @@
       "object": "table:ledger.journal_leg_currency_affirmations"
     },
     {
-      "fingerprint": "6af1f629a4a845690a5332f0314c15192c9be8158de0274fb1b5fb42ec46834c",
+      "fingerprint": "2c9ae709dd7c5e8881846e3b6990aa62bd5148b3b5b89f0aea940ca3d07b6106",
       "object": "table:ledger.journal_legs"
     },
     {
@@ -49666,11 +49790,11 @@
       "object": "table:ledger.ledger_book_event_recognition_declarations"
     },
     {
-      "fingerprint": "3aab065b8ceadc50b54f73e7fa275a11e8c04c206ce5acf5afa4fae4bdda7c6b",
+      "fingerprint": "254ba134fd7b5baf7627456167b689016ac0c50c200ea781abd351c86187c54f",
       "object": "table:ledger.ledger_book_identity_revisions"
     },
     {
-      "fingerprint": "aac720d365f208a6526929b64dd72238e298ae21c1c31399c018183481850dff",
+      "fingerprint": "fe860913f346754b0d30ad4c80a008ac32c43c54a5a22c9b88a7eb9a07ccf96d",
       "object": "table:ledger.ledger_books"
     },
     {
@@ -119356,6 +119480,18 @@
           "target_schema": "ledger"
         },
         {
+          "fingerprint": "97ae130a90afc5678d89e63ff12ea0fb331bb0dfbefb44632ffcda855da03669",
+          "kind": "normal",
+          "source": "ledger.ck_book_revision_base_currency on ledger.ledger_book_identity_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.ledger_book_identity_revisions.base_currency",
+          "target_kind": "table column",
+          "target_name": "ledger_book_identity_revisions",
+          "target_schema": "ledger"
+        },
+        {
           "fingerprint": "bfe0cfce33497aa0bb6ace90ee4a43f86e1da199fa6c06dd742d8e782d6c0109",
           "kind": "normal",
           "source": "ledger.ck_journal_entries_adjustment_approval_metadata on ledger.journal_entries",
@@ -119459,6 +119595,66 @@
           "source_name": null,
           "source_schema": "ledger",
           "target": "ledger.journal_legs.posting_kind",
+          "target_kind": "table column",
+          "target_name": "journal_legs",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "129125736dd81b8126c33b49ea60dddb77c1ca67ca2d99e5d70c2943898d57dc",
+          "kind": "normal",
+          "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.journal_legs.functional_currency",
+          "target_kind": "table column",
+          "target_name": "journal_legs",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "3e0cdbce42cf4af90ab8d92153b7de3bd128db8191cae18de701de86665f9666",
+          "kind": "normal",
+          "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.journal_legs.fx_rate_to_functional",
+          "target_kind": "table column",
+          "target_name": "journal_legs",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "e9cfa2d3ac17aa0ac2c5442eb3f82d80d4260331cb10cc6a0524305f0e2cbf1d",
+          "kind": "normal",
+          "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.journal_legs.transaction_credit",
+          "target_kind": "table column",
+          "target_name": "journal_legs",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "5c4e61267c01edb9c3b1c156865b48bc891898c388e4704c093aa2cc04f9028a",
+          "kind": "normal",
+          "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.journal_legs.transaction_currency",
+          "target_kind": "table column",
+          "target_name": "journal_legs",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "3e6b369afc3ec78b2d2894134f8aab0c286e4a5e9a25579e1558952ece481698",
+          "kind": "normal",
+          "source": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.journal_legs.transaction_debit",
           "target_kind": "table column",
           "target_name": "journal_legs",
           "target_schema": "ledger"
@@ -119857,6 +120053,18 @@
           "target": "ledger.ledger_book_identity_revisions.revision_no",
           "target_kind": "table column",
           "target_name": "ledger_book_identity_revisions",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "e194c0ec390a8c95eade34a6da282785fb6403efb7067040ad72e72e628e93ec",
+          "kind": "normal",
+          "source": "ledger.ck_ledger_books_base_currency on ledger.ledger_books",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.ledger_books.base_currency",
+          "target_kind": "table column",
+          "target_name": "ledger_books",
           "target_schema": "ledger"
         },
         {
@@ -144690,6 +144898,30 @@
               ],
               "comment": null,
               "deferrable": false,
+              "definition": "CHECK (num_nonnulls(transaction_currency, functional_currency, transaction_debit, transaction_credit, fx_rate_to_functional) = ANY (ARRAY[0, 5])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "b9a9c673a8bb29e15bae7f0c3555be85f1ba8bd8fff17f6a618080ea581c35d3",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_legs_currency_completeness",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "transaction_currency",
+                "functional_currency",
+                "transaction_debit",
+                "transaction_credit",
+                "fx_rate_to_functional"
+              ],
+              "comment": null,
+              "deferrable": false,
               "definition": "CHECK (transaction_currency IS NULL AND functional_currency IS NULL AND transaction_debit IS NULL AND transaction_credit IS NULL AND fx_rate_to_functional IS NULL OR transaction_currency ~ '^[A-Z]{3}$'::text AND functional_currency ~ '^[A-Z]{3}$'::text AND transaction_debit IS NOT NULL AND transaction_debit >= 0::numeric AND transaction_credit IS NOT NULL AND transaction_credit >= 0::numeric AND (transaction_debit > 0::numeric AND transaction_credit = 0::numeric OR transaction_debit = 0::numeric AND transaction_credit > 0::numeric) AND fx_rate_to_functional IS NOT NULL AND fx_rate_to_functional > 0::numeric)",
               "delete_action": null,
               "fingerprint": "3b91c89b14fdffdf480c7f9606912a4884f36ee5f1ff9962fc39dbdbe0eefd85",
@@ -144832,7 +145064,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "6af1f629a4a845690a5332f0314c15192c9be8158de0274fb1b5fb42ec46834c",
+          "fingerprint": "2c9ae709dd7c5e8881846e3b6990aa62bd5148b3b5b89f0aea940ca3d07b6106",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -148127,6 +148359,26 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((base_currency COLLATE \"C\") ~ '^[A-Za-z]{3}$'::text) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "a0fd0dff5d0b787420724e0fb07e46a01c30766cd5231d76c78df71e0e98fb5e",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_book_revision_base_currency",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "change_kind"
               ],
               "comment": null,
@@ -148254,7 +148506,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "3aab065b8ceadc50b54f73e7fa275a11e8c04c206ce5acf5afa4fae4bdda7c6b",
+          "fingerprint": "254ba134fd7b5baf7627456167b689016ac0c50c200ea781abd351c86187c54f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -148638,6 +148890,26 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((base_currency COLLATE \"C\") ~ '^[A-Za-z]{3}$'::text) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "0b2662b0338fbfb836c5aea6cb215cb4881d932c7bf679edb00833397d383dcd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_ledger_books_base_currency",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "ledger_book_id"
               ],
               "comment": null,
@@ -148659,7 +148931,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "aac720d365f208a6526929b64dd72238e298ae21c1c31399c018183481850dff",
+          "fingerprint": "fe860913f346754b0d30ad4c80a008ac32c43c54a5a22c9b88a7eb9a07ccf96d",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -179927,6 +180199,30 @@
               ],
               "comment": null,
               "deferrable": false,
+              "definition": "CHECK (num_nonnulls(transaction_currency, functional_currency, transaction_debit, transaction_credit, fx_rate_to_functional) = ANY (ARRAY[0, 5])) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "b9a9c673a8bb29e15bae7f0c3555be85f1ba8bd8fff17f6a618080ea581c35d3",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_legs_currency_completeness",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
+                "transaction_currency",
+                "functional_currency",
+                "transaction_debit",
+                "transaction_credit",
+                "fx_rate_to_functional"
+              ],
+              "comment": null,
+              "deferrable": false,
               "definition": "CHECK (transaction_currency IS NULL AND functional_currency IS NULL AND transaction_debit IS NULL AND transaction_credit IS NULL AND fx_rate_to_functional IS NULL OR transaction_currency ~ '^[A-Z]{3}$'::text AND functional_currency ~ '^[A-Z]{3}$'::text AND transaction_debit IS NOT NULL AND transaction_debit >= 0::numeric AND transaction_credit IS NOT NULL AND transaction_credit >= 0::numeric AND (transaction_debit > 0::numeric AND transaction_credit = 0::numeric OR transaction_debit = 0::numeric AND transaction_credit > 0::numeric) AND fx_rate_to_functional IS NOT NULL AND fx_rate_to_functional > 0::numeric)",
               "delete_action": null,
               "fingerprint": "3b91c89b14fdffdf480c7f9606912a4884f36ee5f1ff9962fc39dbdbe0eefd85",
@@ -180069,7 +180365,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "6af1f629a4a845690a5332f0314c15192c9be8158de0274fb1b5fb42ec46834c",
+          "fingerprint": "2c9ae709dd7c5e8881846e3b6990aa62bd5148b3b5b89f0aea940ca3d07b6106",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -183311,6 +183607,26 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((base_currency COLLATE \"C\") ~ '^[A-Za-z]{3}$'::text) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "a0fd0dff5d0b787420724e0fb07e46a01c30766cd5231d76c78df71e0e98fb5e",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_book_revision_base_currency",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "change_kind"
               ],
               "comment": null,
@@ -183438,7 +183754,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "3aab065b8ceadc50b54f73e7fa275a11e8c04c206ce5acf5afa4fae4bdda7c6b",
+          "fingerprint": "254ba134fd7b5baf7627456167b689016ac0c50c200ea781abd351c86187c54f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -183822,6 +184138,26 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((base_currency COLLATE \"C\") ~ '^[A-Za-z]{3}$'::text) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "0b2662b0338fbfb836c5aea6cb215cb4881d932c7bf679edb00833397d383dcd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_ledger_books_base_currency",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
+            {
+              "columns": [
                 "ledger_book_id"
               ],
               "comment": null,
@@ -183843,7 +184179,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "aac720d365f208a6526929b64dd72238e298ae21c1c31399c018183481850dff",
+          "fingerprint": "fe860913f346754b0d30ad4c80a008ac32c43c54a5a22c9b88a7eb9a07ccf96d",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [

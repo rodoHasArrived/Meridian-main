@@ -30,6 +30,13 @@ public sealed record BboQuotePayload(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public QuoteOrigin? Origin { get; init; }
 
+    /// <summary>Quantity in the reported unit, including fractions when supplied by the source.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal BidQuantity => Origin?.ExactBidSize ?? BidSize;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal AskQuantity => Origin?.ExactAskSize ?? AskSize;
+
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasBid => BidPrice > 0;
 

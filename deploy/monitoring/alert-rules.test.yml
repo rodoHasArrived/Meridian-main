@@ -105,6 +105,66 @@ tests:
         alertname: MeridianStorageWriteErrors
         exp_alerts: []
 
+  # --- MeridianCheckpointOverdue --------------------------------------------
+  - interval: 1m
+    name: MeridianCheckpointOverdue requires a full minute above 30 seconds and clears on recovery
+    input_series:
+      - series: 'mdc_checkpoint_oldest_pending_seconds{pipeline="live"}'
+        values: "30 31 91 0"
+      - series: 'mdc_checkpoint_oldest_pending_seconds{pipeline="healthy"}'
+        values: "30+0x3"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: MeridianCheckpointOverdue
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: MeridianCheckpointOverdue
+        exp_alerts:
+          - exp_labels:
+              pipeline: live
+              severity: critical
+              incident_priority: P1
+            exp_annotations:
+              summary: "Pipeline live checkpoint overdue"
+              description: "The oldest stored batch has waited 91 seconds for a checkpoint."
+              runbook_url: "docs/operators/operator-runbook.md#pipeline-consumer-failing"
+              probable_causes: "Slow disk, blocked sink flush, or unavailable dedup ledger"
+              immediate_mitigation: "Check disk space, sink failures and checkpoint logs. Preserve the WAL."
+              rollback_criteria: "Checkpoint age returns below 30 seconds and pending events drain."
+      - eval_time: 3m
+        alertname: MeridianCheckpointOverdue
+        exp_alerts: []
+
+  # --- MeridianSinkUndelivered ----------------------------------------------
+  - interval: 1m
+    name: MeridianSinkUndelivered fires only for a persistent backlog and clears after redelivery
+    input_series:
+      - series: 'mdc_sink_undelivered_events{sink="parquet"}'
+        values: "3 3 3 2 2 2 0"
+      - series: 'mdc_sink_undelivered_events{sink="jsonl"}'
+        values: "1 1 1 1 0 0 0"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MeridianSinkUndelivered
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MeridianSinkUndelivered
+        exp_alerts:
+          - exp_labels:
+              sink: parquet
+              severity: warning
+              incident_priority: P2
+            exp_annotations:
+              summary: "Storage sink parquet has undelivered events"
+              description: "The backlog has persisted for five minutes with 2 events still pending."
+              runbook_url: "docs/operators/operator-runbook.md#sink-write-failures"
+              probable_causes: "Open sink circuit, permission failure or unavailable disk"
+              immediate_mitigation: "Restore sink access and monitor redelivery. Preserve the backlog files."
+              rollback_criteria: "Undelivered events return to zero."
+      - eval_time: 6m
+        alertname: MeridianSinkUndelivered
+        exp_alerts: []
+
   # --- MeridianDirectoryFsyncFailures ---------------------------------------
   # AtomicFileWriter counts real failures as operation="open"|"fsync" and
   # filesystems that cannot fsync a directory at all as "fsync_unsupported".

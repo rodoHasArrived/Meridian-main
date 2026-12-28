@@ -164,7 +164,7 @@ public sealed partial class PortfolioImportService
         var portfolio = broker.ToLowerInvariant() switch
         {
             "alpaca" when config.Alpaca is not null => await FetchAlpacaPortfolioAsync(config.Alpaca, ct),
-            "ib" or "interactivebrokers" when config.IBClientPortal is { Enabled: true } => await FetchInteractiveBrokersPortfolioAsync(config.IBClientPortal, ct, accountId),
+            "ib" or "interactivebrokers" when config.IBClientPortal is { Enabled: true, AccountSyncBinding: null } => await FetchInteractiveBrokersPortfolioAsync(config.IBClientPortal, ct, accountId),
             _ => null
         };
         if (portfolio is not null)
@@ -183,7 +183,7 @@ public sealed partial class PortfolioImportService
         if (config.Alpaca is not null)
             brokers.Add("alpaca");
 
-        if (config.IB is not null && config.IBClientPortal is { Enabled: true })
+        if (config.IB is not null && config.IBClientPortal is { Enabled: true, AccountSyncBinding: null })
             brokers.Add("interactivebrokers");
 
         return brokers;
@@ -254,6 +254,16 @@ public sealed partial class PortfolioImportService
     /// </remarks>
     private async Task<PortfolioSummary> FetchInteractiveBrokersPortfolioAsync(IBClientPortalOptions clientPortalConfig, CancellationToken ct, string? selectedAccount = null)
     {
+        // A host-assigned comparison session can only be read through its scoped account reader.
+        // Recheck between pages so a host assignment cannot leak into a legacy import in flight.
+        void RequireImportSession()
+        {
+            if (clientPortalConfig is not { Enabled: true, AccountSyncBinding: null }
+                || _configStore.LoadRequired().IBClientPortal != clientPortalConfig)
+                throw new InvalidOperationException("Client Portal is unavailable for portfolio import. Check the gateway assignment.");
+        }
+
+        RequireImportSession();
         var clientPortalUrl = clientPortalConfig.BaseUrl.TrimEnd('/');
 
         if (!Uri.TryCreate(clientPortalUrl, UriKind.Absolute, out var baseUri))
@@ -300,6 +310,7 @@ public sealed partial class PortfolioImportService
                     throw new InvalidDataException("IB position pagination did not terminate.");
                 using var posRequest = new HttpRequestMessage(HttpMethod.Get,
                     new Uri(baseUri, $"/v1/api/portfolio/{escapedAccount}/positions/{page}"));
+                RequireImportSession();
                 using var posResponse = await ibClient.SendAsync(posRequest, ct);
                 posResponse.EnsureSuccessStatusCode();
                 var batch = await posResponse.Content.ReadFromJsonAsync(BrokerImportJsonContext.Default.IbPositionArray, ct)
@@ -313,6 +324,7 @@ public sealed partial class PortfolioImportService
             }
             using var summaryRequest = new HttpRequestMessage(HttpMethod.Get,
                 new Uri(baseUri, $"/v1/api/portfolio/{escapedAccount}/summary"));
+            RequireImportSession();
             using var summaryResponse = await ibClient.SendAsync(summaryRequest, ct);
             summaryResponse.EnsureSuccessStatusCode();
             using var summary = await JsonDocument.ParseAsync(await summaryResponse.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
@@ -334,6 +346,7 @@ public sealed partial class PortfolioImportService
                 ))
                 .ToArray();
 
+            RequireImportSession();
             return new PortfolioSummary(
                 Broker: "interactivebrokers",
                 AccountId: accountId,

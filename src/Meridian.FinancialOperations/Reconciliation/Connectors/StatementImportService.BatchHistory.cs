@@ -27,7 +27,7 @@ public sealed partial class StatementImportService
                 var key = FinancialEventIdentity.ProviderKey(subject.TenantId, subject.CompanyId, accountId, subject.Institution, row);
                 if (key != null)
                     prior.Add(new(key, FinancialEventIdentity.Revision(row), row,
-                        import.AccountingScope == subject.Authorization().AccountingScope, false));
+                        import.AccountingScope == subject.Authorization().AccountingScope, false, import.ImportId));
             }
         }
         return prior;

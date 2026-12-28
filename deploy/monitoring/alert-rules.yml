@@ -326,6 +326,34 @@ groups:
           immediate_mitigation: "1. Check disk space immediately. 2. Verify storage path permissions. 3. Capture the corrupted records before any repair. 4. Review storage error logs for root cause."
           rollback_criteria: "The affected window is reconciled and a subsequent restart recovers with zero corrupted records"
 
+      - alert: MeridianCheckpointOverdue
+        expr: mdc_checkpoint_oldest_pending_seconds > 30
+        for: 1m
+        labels:
+          severity: critical
+          incident_priority: P1
+        annotations:
+          summary: "Pipeline {{ $labels.pipeline }} checkpoint overdue"
+          description: "The oldest stored batch has waited {{ $value }} seconds for a checkpoint."
+          runbook_url: "docs/operators/operator-runbook.md#pipeline-consumer-failing"
+          probable_causes: "Slow disk, blocked sink flush, or unavailable dedup ledger"
+          immediate_mitigation: "Check disk space, sink failures and checkpoint logs. Preserve the WAL."
+          rollback_criteria: "Checkpoint age returns below 30 seconds and pending events drain."
+
+      - alert: MeridianSinkUndelivered
+        expr: mdc_sink_undelivered_events > 0
+        for: 5m
+        labels:
+          severity: warning
+          incident_priority: P2
+        annotations:
+          summary: "Storage sink {{ $labels.sink }} has undelivered events"
+          description: "The backlog has persisted for five minutes with {{ $value }} events still pending."
+          runbook_url: "docs/operators/operator-runbook.md#sink-write-failures"
+          probable_causes: "Open sink circuit, permission failure or unavailable disk"
+          immediate_mitigation: "Restore sink access and monitor redelivery. Preserve the backlog files."
+          rollback_criteria: "Undelivered events return to zero."
+
       # Writes to the storage sink are failing repeatedly. Failed batches are restored and
       # retried, so a single failure followed by a successful retry is not an incident; three or
       # more failures in five minutes, sustained for five minutes, means the data root is not

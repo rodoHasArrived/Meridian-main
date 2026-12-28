@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { BorrowerCoverage } from "./financial-arrangement-coverage";
+import { SaveStudy } from "./financial-arrangement-study";
 import { ExactCurveInputs } from "@/components/meridian/exact-curve-inputs";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -13,7 +15,7 @@ import type {
   ArrangementAmendment,
   ArrangementReamortizationElection,
   ArrangementRecordedAmendment,
-  FinancialArrangementRevisionHistory
+  FinancialArrangementRevisionHistory, FinancialArrangementRevisionHistoryRequest
 } from "@/types/financial-arrangement-revisions.types";
 import type { ExactCurvePin } from "@/types/security-curves.types";
 
@@ -60,6 +62,7 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
   const delayedDraw = definition.delayedDraw != null;
   const amortizing = definition.repayment.kind !== "Bullet";
   const changeableFees = (definition.fees ?? []).filter((fee) => fee.kind !== "Upfront");
+  const [submitted, setSubmitted] = useState<FinancialArrangementRevisionHistoryRequest | null>(null);
   const [history, setHistory] = useState<FinancialArrangementRevisionHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -146,15 +149,18 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const result = await reconstructFinancialArrangementRevisions(
-        {
+      const request: FinancialArrangementRevisionHistoryRequest = {
           original: definition, originalRecordedOn, amendments, asRecordedOn: asRecordedOn || null,
           ...(floating && asOfDate ? { asOfDate } : {}),
           ...(floating && pins.length > 0
             ? { curvePins: pins.map((pin) => ({ benchmarkKey: pin.role.trim(), curveId: pin.curveId, curveVersionId: pin.curveVersionId })) } : {})
-        },
-        { signal: controller.signal });
-      if (!controller.signal.aborted) setHistory(result);
+      };
+      setHistory(null);
+      const result = await reconstructFinancialArrangementRevisions(request, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setSubmitted(request);
+        setHistory(result);
+      }
     } catch (reason) {
       if (!controller.signal.aborted) setError(describeApiError(reason, "The revision history could not be reconstructed.").summary);
     } finally {
@@ -304,6 +310,15 @@ export function FinancialArrangementRevisionPanel({ definition }: Props) {
                 ]} />
             </>
           ) : null}
+          {history.isComplete && submitted && (
+            <>
+              <SaveStudy request={{ history: submitted }} label="Save revision history" />
+              {submitted.original.perspective === "Borrower" && (
+                <BorrowerCoverage history={submitted} currencies={[submitted.original.currency]}
+                  request={{ arrangements: [submitted.original], asOfDate: submitted.asOfDate ?? submitted.original.startDate }} />
+              )}
+            </>
+          )}
           <p className="text-muted-foreground">{history.methodology}</p>
           <p className="text-muted-foreground">{history.accountingImpact}</p>
           <p className="font-mono text-muted-foreground">Hypothetical · not applied · not postable · no transaction authority</p>
