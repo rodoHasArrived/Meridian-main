@@ -23,8 +23,8 @@ public sealed partial class BookReceiptQueueService(
     public Task<IReadOnlyList<BookReceiptRunDto>> GetRunsAsync(BookReceiptScopeDto scope, CancellationToken ct = default)
         => store.ReadAsync(scope, ct);
 
-    public async Task<BookReceiptRunDto?> GetRunAsync(BookReceiptScopeDto scope, string runId, CancellationToken ct = default)
-        => (await store.ReadAsync(scope, ct).ConfigureAwait(false)).SingleOrDefault(run => run.RunId == runId);
+    public Task<BookReceiptRunDto?> GetRunAsync(BookReceiptScopeDto scope, string runId, CancellationToken ct = default)
+        => store.ReadRunAsync(scope, runId, ct);
 
     public async Task<BookReceiptRunDto> RunAsync(BookReceiptQueryDto query, CancellationToken ct = default)
     {
@@ -35,7 +35,12 @@ public sealed partial class BookReceiptQueueService(
         var runs = await store.ReadAsync(query.Scope, ct).ConfigureAwait(false);
         var prior = runs.Where(run => run.AsOfDate <= query.AsOfDate)
             .OrderBy(static run => run.AsOfDate).ThenBy(static run => run.Sequence).ToArray();
-        var captured = Canonicalize(await source.LoadAsync(query, ct).ConfigureAwait(false));
+        // A disposed position may disappear from current holdings while an earlier coupon is still open.
+        // The previously retained population must extend statement coverage without recreating holdings.
+        var coverageStart = prior.LastOrDefault()?.Items.Where(row => row.DueDate <= query.AsOfDate)
+            .Select(row => row.DueDate).DefaultIfEmpty(query.AsOfDate).Min() ?? query.AsOfDate;
+        var captured = Canonicalize(await source.LoadAsync(query with
+        { RetainedCoverageStart = coverageStart }, ct).ConfigureAwait(false));
         var coverage = RequiredCoverage.Select(area =>
             {
                 var rows = captured.Coverage.Where(row => row.Area == area).ToArray();

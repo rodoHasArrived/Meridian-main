@@ -11,6 +11,9 @@ public interface IBookReceiptRunStore
 {
     ValueTask<IAsyncDisposable> AcquireAsync(BookReceiptScopeDto scope, CancellationToken ct = default);
     Task<IReadOnlyList<BookReceiptRunDto>> ReadAsync(BookReceiptScopeDto scope, CancellationToken ct = default);
+    async Task<BookReceiptRunDto?> ReadRunAsync(BookReceiptScopeDto scope, string runId, CancellationToken ct = default)
+        => (await ReadAsync(scope, ct).ConfigureAwait(false)).SingleOrDefault(run => run.RunId == runId && run.Scope == scope);
+
     Task SaveAsync(BookReceiptRunDto run, CancellationToken ct = default);
 }
 
@@ -47,18 +50,43 @@ public sealed class FileBookReceiptRunStore(string dataRoot) : IBookReceiptRunSt
             return [];
         var result = new List<BookReceiptRunDto>();
         foreach (var path in Directory.EnumerateFiles(directory, "*.json").Order(StringComparer.Ordinal))
-        {
-            _guard.EnsurePath(path);
-            var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
-            var envelope = JsonSerializer.Deserialize(bytes, BookReceiptJsonContext.Default.BookReceiptRunEnvelope)
-                ?? throw new InvalidDataException("A retained receipt run is unreadable.");
-            var payload = JsonSerializer.SerializeToUtf8Bytes(envelope.Run, BookReceiptJsonContext.Default.BookReceiptRunDto);
-            if (envelope.ContentHash != Sha256Digest.Compute(payload) || envelope.Run.Scope != scope ||
-                Path.GetFileNameWithoutExtension(path) != envelope.Run.RunId)
-                throw new InvalidDataException("A retained receipt run failed integrity or ownership verification.");
-            result.Add(envelope.Run);
-        }
+            result.Add(await ReadVerifiedAsync(scope, path, ct).ConfigureAwait(false));
         return result.OrderBy(static run => run.Sequence).ThenBy(static run => run.RunId, StringComparer.Ordinal).ToArray();
+    }
+
+    public async Task<BookReceiptRunDto?> ReadRunAsync(BookReceiptScopeDto scope, string runId, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var directory = DirectoryFor(scope);
+        if (string.IsNullOrEmpty(runId) || runId.Length != 64 || runId.Any(static c => !Uri.IsHexDigit(c)))
+            return null;
+
+        var path = Path.Combine(directory, runId + ".json");
+        try
+        {
+            return await ReadVerifiedAsync(scope, path, ct).ConfigureAwait(false);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<BookReceiptRunDto> ReadVerifiedAsync(BookReceiptScopeDto scope, string path, CancellationToken ct)
+    {
+        _guard.EnsurePath(path);
+        var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        var envelope = JsonSerializer.Deserialize(bytes, BookReceiptJsonContext.Default.BookReceiptRunEnvelope)
+            ?? throw new InvalidDataException("A retained receipt run is unreadable.");
+        var payload = JsonSerializer.SerializeToUtf8Bytes(envelope.Run, BookReceiptJsonContext.Default.BookReceiptRunDto);
+        if (envelope.ContentHash != Sha256Digest.Compute(payload) || envelope.Run.Scope != scope ||
+            Path.GetFileNameWithoutExtension(path) != envelope.Run.RunId)
+            throw new InvalidDataException("A retained receipt run failed integrity or ownership verification.");
+        return envelope.Run;
     }
 
     public async Task SaveAsync(BookReceiptRunDto run, CancellationToken ct = default)
