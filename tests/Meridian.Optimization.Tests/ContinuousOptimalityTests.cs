@@ -41,6 +41,67 @@ public sealed class ContinuousOptimalityTests
         evidence.RelativeGap.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(1e-12)]
+    [InlineData(1)]
+    [InlineData(1e12)]
+    public void ExactHedge_CertifiesZeroGapInOriginalUnits(double scale)
+    {
+        // The objective is scale * (x - 2y)^2 / 2.
+        var problem = new OptimizationProblem("hedge", [new("x", 0, 1), new("y", 0, 1)], [0, 0],
+            [LinearConstraint.Equal("budget", [1, 1], 1)],
+            new double[,] { { scale, -2 * scale }, { -2 * scale, 4 * scale } });
+        var result = OptimizationEngine.CreateDefault().Solve(problem);
+
+        result.IsUsable.Should().BeTrue(string.Join(", ", result.Diagnostics));
+        result.Solution.Should().Equal(2d / 3, 1d / 3);
+        result.Objective.Should().Be(0);
+        var evidence = result.Verification!.Optimality!;
+        evidence.Passed.Should().BeTrue();
+        evidence.MaxScaledStationarity.Should().Be(0);
+        evidence.MaxScaledComplementarity.Should().Be(0);
+        evidence.DualObjective.Should().Be(0);
+        evidence.RelativeGap.Should().Be(0);
+
+        // A tiny spurious budget multiplier still invalidates an otherwise exact hedge.
+        var invalid = Solve(problem, [2d / 3, 1d / 3], new([scale * 1e-12], [0, 0]));
+        Reject(invalid);
+        invalid.Verification!.Optimality!.RelativeGap.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(0.7500000000000001, 1e-10)]
+    [InlineData(0.75, double.NaN)]
+    [InlineData(0.75, 0.01)]
+    public void HedgePolishing_LeavesNearHedgeOrInvalidMultiplierForVerification(double diagonal, double multiplier)
+    {
+        // One ulp above 0.75 gives positive variance even though both products round to 0.5.
+        var problem = new OptimizationProblem("near hedge", [new("x", 0, 1), new("y", 0, 1)], [0, 0],
+            [LinearConstraint.Equal("budget", [1, 1], 1)],
+            new double[,] { { diagonal, -1.5 }, { -1.5, 3 } });
+        double[] weights = [2d / 3, 1d / 3];
+        var duals = new ContinuousDuals([multiplier], [0, 0]);
+        var native = new BackendRun(BackendTermination.Optimal, weights, 0, "synthetic", 0) { Duals = duals };
+
+        Solvers.HighsOptimizationBackend.PolishExactHedge(problem, native, OptimizationTolerances.Default)
+            .Should().BeSameAs(native);
+        Reject(Solve(problem, weights, duals));
+    }
+
+    [Fact]
+    public void ExactHedge_ExcludedByLimit_RetainsConstrainedOptimum()
+    {
+        var problem = new OptimizationProblem("capped", [new("x", 0, 1), new("y", 0, 1)], [0, 0],
+            [LinearConstraint.Equal("budget", [1, 1], 1), LinearConstraint.AtMost("cap", [1, 0], 0.5)],
+            new double[,] { { 1, -2 }, { -2, 4 } });
+        var result = OptimizationEngine.CreateDefault().Solve(problem);
+
+        result.IsUsable.Should().BeTrue(string.Join(", ", result.Diagnostics));
+        result.Solution![0].Should().BeApproximately(0.5, 1e-10);
+        result.Objective.Should().BeApproximately(0.125, 1e-10);
+        result.Verification!.Optimality!.Duals!.Rows[1].Should().BeNegative();
+    }
+
     [Fact]
     public void ConvexQuadratic_CorrectObjectiveWithCorruptGradientEvidence_Fails()
     {
