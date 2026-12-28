@@ -27,13 +27,14 @@ public sealed partial class StatementAccountingService(
     {
         var population = await LoadAsync(scope, tenant, company, ct).ConfigureAwait(false);
         var current = await projector.ReadAsync(population, ct).ConfigureAwait(false);
-        var disposition = new ClassificationDisposition(population, current.Drafts, current.Posted);
+        var disposition = current.For(population);
         var rows = new List<StatementAccountingRow>(population.Transactions.Count);
         foreach (var accepted in population.Transactions)
         {
             ct.ThrowIfCancellationRequested();
             var decision = disposition.Evaluate(accepted);
             var row = accepted.Record;
+            var matches = disposition.Duplicates(accepted);
             var claim = decision.Recognition;
             var draft = claim is null ? null : disposition.Draft(claim.JournalEntryId);
             rows.Add(new(StatementEventSelection.Of(accepted), accepted.Institution, accepted.RunId,
@@ -41,17 +42,26 @@ public sealed partial class StatementAccountingService(
                 row.Currency, Amount(row.CashAmount), TransactionClassifier.Movement(accepted, population.Subject.FundAccountId).TransactionType,
                 row.Description, row.Symbol, row.SecurityId, decision.Status, decision.Explanation, decision.Treatment,
                 decision.Rule?.RuleId ?? claim?.RuleId, decision.Rule?.Revision ?? claim?.RuleRevision,
-                claim?.JournalEntryId, draft?.Status.ToString(), decision.Review?.Actor, decision.Review?.EvidenceId));
+                claim?.JournalEntryId, draft?.Status.ToString(), decision.Review?.Actor, decision.Review?.EvidenceId)
+            {
+                Duplicates = matches.Take(StatementAccountingRow.MaxDuplicates).Select(m => new StatementDuplicate(m.EconomicId,
+                    m.Institution, m.RunId, m.BatchId == Guid.Empty ? null : m.BatchId, m.Record.ExternalTransactionId,
+                    m.Record.TradeDate, m.Record.Description, disposition.Evaluate(m).Status)).ToArray(),
+                DuplicateCount = matches.Count,
+                DuplicateFingerprint = ClassificationDuplicates.Fingerprint(matches)
+            });
         }
         var history = population.History;
         var audit = history.Changes.Where(c => c.Rules is not null || c.EnrolledPeriod == population.Period.PeriodId ||
+            c.Separate?.PeriodId == population.Period.PeriodId ||
             c.Review?.PeriodId == population.Period.PeriodId || c.Claim?.PeriodId == population.Period.PeriodId)
             .Reverse().Select(c =>
             {
                 var rule = c.Rules?.LastOrDefault();
-                var sourceEvent = c.Review?.Source ?? c.Claim?.Source;
+                var sourceEvent = c.Review?.Source ?? c.Claim?.Source ?? c.Separate?.Source;
                 return new StatementAccountingAudit(c.CommandId, c.RecordedAtUtc, c.Actor, c.Rationale, c.EvidenceId,
-                    rule?.State.ToString() ?? c.Review?.Action.ToString() ?? (c.Claim is null ? "EnrollFiles" : "Prepare"),
+                    rule?.State.ToString() ?? c.Review?.Action.ToString() ??
+                        (c.Separate is not null ? nameof(StatementAccountingAction.ConfirmSeparate) : c.Claim is null ? "EnrollFiles" : "Prepare"),
                     sourceEvent?.EconomicId, sourceEvent?.RevisionId, rule?.RuleId ?? c.Claim?.RuleId,
                     rule?.Revision ?? c.Claim?.RuleRevision, c.Claim?.JournalEntryId);
             }).ToArray();
@@ -65,7 +75,7 @@ public sealed partial class StatementAccountingService(
     {
         var population = await LoadAsync(request.Scope, tenant, company, ct).ConfigureAwait(false);
         var current = await projector.ReadAsync(population, ct).ConfigureAwait(false);
-        var disposition = new ClassificationDisposition(population, current.Drafts, current.Posted);
+        var disposition = current.For(population);
         var history = population.History;
         var at = clock.GetUtcNow();
         var candidate = request.Definition is null ? null : AccountingRuleBook.Draft(history.Rules,
@@ -86,6 +96,7 @@ public sealed partial class StatementAccountingService(
                 continue;
             if (outcome.Recognition is not null)
                 outcome = prior;
+            outcome = disposition.Hold(outcome);
             IReadOnlyList<RecognitionLine> lines = [];
             if (outcome.Status == ClassificationStatus.Classified)
             {
@@ -169,6 +180,9 @@ public sealed partial class StatementAccountingService(
                 break;
             case StatementAccountingAction.Prepare:
                 return await PrepareAsync(request, population, change, existing is not null, ct).ConfigureAwait(false);
+            case StatementAccountingAction.ConfirmSeparate:
+                change = await ConfirmSeparateAsync(population, request, change, ct).ConfigureAwait(false);
+                break;
             default:
                 change = await ReviewAsync(population, request, change, ct).ConfigureAwait(false);
                 break;
@@ -178,6 +192,23 @@ public sealed partial class StatementAccountingService(
         return new(request.CommandId, history.Version + 1, []);
     }
 
+    private async Task<ClassificationChange> ConfirmSeparateAsync(ClassificationPopulation population,
+        StatementAccountingCommand request, ClassificationChange change, CancellationToken ct)
+    {
+        if (request.Events is not [var selected] || selected is null)
+            throw new ArgumentException("Select one accepted event for an explicit review.");
+        var transaction = selected.Resolve(population);
+        var current = await projector.ReadAsync(population, ct).ConfigureAwait(false);
+        var matches = current.For(population).Duplicates(transaction);
+        // An import can add a match without changing the decision history, so the version alone is not enough.
+        if (matches.Count == 0 || ClassificationDuplicates.Fingerprint(matches) != request.DuplicateFingerprint)
+            throw new InvalidOperationException("The matching activity changed. Refresh and review it.");
+        return change with
+        {
+            Separate = new(population.Period.PeriodId, transaction, matches.Select(StatementEventRevision.Of).ToArray())
+        };
+    }
+
     private async Task<ClassificationChange> ReviewAsync(ClassificationPopulation population, StatementAccountingCommand request,
         ClassificationChange change, CancellationToken ct)
     {
@@ -185,7 +216,7 @@ public sealed partial class StatementAccountingService(
             throw new ArgumentException("Select one accepted event for an explicit review.");
         var transaction = selected.Resolve(population);
         var current = await projector.ReadAsync(population, ct).ConfigureAwait(false);
-        var disposition = new ClassificationDisposition(population, current.Drafts, current.Posted);
+        var disposition = current.For(population);
         var existing = disposition.Evaluate(transaction);
         var action = request.Action switch
         {
@@ -195,8 +226,15 @@ public sealed partial class StatementAccountingService(
             StatementAccountingAction.ApproveExclusion => ClassificationReviewAction.ApproveExclusion,
             _ => throw new ArgumentException("Unknown review action.")
         };
+        AcceptedFinancialTransaction? kept = null;
         if (action is ClassificationReviewAction.RequestExclusion or ClassificationReviewAction.ApproveExclusion)
         {
+            var keptId = action == ClassificationReviewAction.RequestExclusion ? request.CounterpartyEconomicId
+                : existing.Review?.Review?.CounterpartyEconomicId;
+            // Rechecked at approval. Two rows can never both be excluded as copies of each other.
+            if (!string.IsNullOrWhiteSpace(keptId))
+                kept = disposition.Duplicates(transaction).FirstOrDefault(m => m.EconomicId == keptId)
+                    ?? throw new InvalidOperationException("The selected activity no longer matches this one. Refresh and review both.");
             if (!disposition.CanExclude(existing.Recognition))
                 throw new InvalidOperationException("Reject the draft or complete its reversal or rebook before excluding this event.");
             if (action == ClassificationReviewAction.ApproveExclusion)
@@ -212,7 +250,8 @@ public sealed partial class StatementAccountingService(
         var treatment = action == ClassificationReviewAction.Adjudicate ? request.Treatment : null;
         if (action == ClassificationReviewAction.Adjudicate && treatment is null)
             throw new ArgumentException("Choose an accounting treatment.");
-        var review = new ClassificationReview(population.Period.PeriodId, transaction, population.Book.AccountingPolicyId, action, treatment);
+        var review = new ClassificationReview(population.Period.PeriodId, transaction, population.Book.AccountingPolicyId, action, treatment,
+            CounterpartyEconomicId: kept?.EconomicId, CounterpartyRevisionId: kept?.RevisionId);
         if (treatment == StatementTreatment.InternalTransfer)
         {
             if (request.CounterpartyAccountId is not { } account || account == Guid.Empty ||

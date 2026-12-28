@@ -31,7 +31,7 @@ export function ActivityReview(actions: StatementActions) {
   const clear = () => { setSelected([]); clearPreview(); };
   const columns: DenseDataTableColumn<StatementRow>[] = [
     { id: "select", label: "Draft", render: row => {
-      if (row.journalEntryId && row.status !== "Reserved") return <Link className="underline"
+      if (row.journalEntryId && (row.journalStatus || !["Reserved", "PossibleDuplicate"].includes(row.status))) return <Link className="underline"
         to={statementPath(workspace.scope, row.journalEntryId, search)}>{row.journalStatus || "Inspect"}</Link>;
       if (row.status !== "Classified" && row.status !== "Reserved") return VALUE_STATE_LABELS.notApplicable;
       const id = row.event.economicId;
@@ -81,6 +81,39 @@ export function ActivityReview(actions: StatementActions) {
   </>;
 }
 
+function Duplicates({ row, actions }: { row: StatementRow; actions: StatementActions }) {
+  const { workspace, disabledReason, execute } = actions;
+  const duplicates = row.duplicates ?? [];
+  if (duplicates.length === 0) return null;
+  const events = [row.event];
+  const count = row.duplicateCount ?? duplicates.length;
+  const editable = workspace.canManage && workspace.open;
+  const copyReason = disabledReason || (row.journalStatus && !["Rejected", "Reversed", "Rebooked"].includes(row.journalStatus)
+    ? "Reject or reverse its journal before excluding this activity" : undefined);
+  return <section className="space-y-2 rounded border border-border p-3" aria-label="Matching activity from other imports">
+    <h5 className="font-semibold">Same amount, currency and date in another import ({count})</h5>
+    <ul className="space-y-2">
+      {duplicates.map(item => {
+        const name = item.externalTransactionId || item.economicId.slice(0, 12);
+        return <li key={item.economicId} className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 break-words">{item.institution} · {name} · <LocalDateText value={item.date} /> ·{" "}
+            {item.description || "No retained description"} · {item.batchId ? "Batch" : "File"} {(item.batchId || item.runId).slice(0, 12)} · {item.status}</span>
+          {editable && row.status !== "ExclusionPending" && <Button type="button" size="sm" variant="outline" disabled={!!copyReason}
+            disabledReason={copyReason} aria-label={"Exclude this activity as a copy of " + name}
+            onClick={() => execute({ action: "RequestExclusion", events, counterpartyEconomicId: item.economicId })}>Exclude as a copy</Button>}
+        </li>;
+      })}
+    </ul>
+    {count > duplicates.length && <p>{count - duplicates.length} more not shown.</p>}
+    {editable && row.duplicateFingerprint && <div className="flex flex-wrap items-center gap-2">
+      <Button type="button" size="sm" variant="outline" disabled={!!disabledReason} disabledReason={disabledReason}
+        onClick={() => execute({ action: "ConfirmSeparate", events, duplicateFingerprint: row.duplicateFingerprint! })}>
+        {count === 1 ? "Both occurred" : `All ${count + 1} occurred`}</Button>
+      <span className="text-muted-foreground">Excluding a copy needs a second reviewer. Confirming lets each activity be booked.</span>
+    </div>}
+  </section>;
+}
+
 function Decision({ row, actions }: { row: StatementRow; actions: StatementActions }) {
   const { workspace, disabledReason, execute } = actions;
   const [treatment, choose] = useState<Treatment | "">(row.treatment ?? "");
@@ -120,6 +153,7 @@ function Decision({ row, actions }: { row: StatementRow; actions: StatementActio
           <div key={key}><dt className="text-muted-foreground">{key}</dt><dd className="break-all font-mono">{value || VALUE_STATE_LABELS.unavailable}</dd></div>)}
       </dl>
     </details>
+    <Duplicates row={row} actions={actions} />
     {workspace.canManage && workspace.open && !row.journalEntryId && <div className="grid items-end gap-3 md:grid-cols-3 xl:grid-cols-4">
       <label className="text-xs font-semibold">Reviewed treatment<Select value={treatment} onChange={event => choose(event.target.value as Treatment | "")}>
         <option value="">Select treatment</option>

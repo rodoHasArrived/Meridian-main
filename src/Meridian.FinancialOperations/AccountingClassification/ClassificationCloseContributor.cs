@@ -68,7 +68,8 @@ public sealed class ClassificationCloseContributor(
                 population.Book.AccountingPolicyVersion,
                 // New rules or adjudications for a later period cannot invalidate a closed population.
                 Changes = population.History.Changes.Where(c => c.EnrolledPeriod == period ||
-                        c.Claim?.PeriodId == period || c.Review?.PeriodId == period)
+                        c.Claim?.PeriodId == period || c.Review?.PeriodId == period ||
+                        c.Separate?.PeriodId == period)
                     .Select(c => new { c.CommandId, c.RequestDigest, c.Actor }),
                 population.IncludesLegacy,
                 population.UnenrolledFiles,
@@ -91,6 +92,8 @@ public sealed class ClassificationCloseContributor(
             var message = $"{decisions.Length} governed activities, {decisions.Length - unresolved.Length - excluded} posted, " +
                 $"{excluded} independently excluded, {unresolved.Length} unresolved, {population.CoverageIssues.Count} coverage issues. " +
                 $"{population.UnenrolledFiles} legacy imports outside classification.";
+            if (decisions.Count(d => d.Status == ClassificationStatus.PossibleDuplicate) is > 0 and var duplicates)
+                message += $" {duplicates} possible duplicate(s) from another import need a decision.";
             return new(blocked ? "Blocked" : "Ready", at, ids, message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

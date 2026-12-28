@@ -101,6 +101,16 @@ public sealed class FinancialImportReader(IFinancialImportStore store)
         return batch;
     }
 
+    internal async Task<FinancialImportBatch[]> ListAcceptedAsync(string tenantId, string companyId, Guid account, CancellationToken ct)
+    {
+        var key = FinancialImportSubject.AccountKeyFor(tenantId, companyId, account);
+        var journal = await FinancialImportBatchService.ReadAsync(store, key, ct).ConfigureAwait(false);
+        return journal.Batches.Where(b => b is { Status: FinancialBatchStatus.Accepted, Assessment: not null, Receipt: not null })
+            .OrderBy(b => b.BatchId).ToArray();
+    }
+
+    internal Task VerifyAcceptedAsync(FinancialImportBatch batch, CancellationToken ct) => ReadAcceptedSelectionAsync(batch, ct);
+
     private async Task<FinancialPopulation> ReadAcceptedSelectionAsync(FinancialImportBatch batch, CancellationToken ct)
     {
         if (batch.Assessment is not { Findings.Length: 0, Included: > 0, Totals.Length: > 0 }
