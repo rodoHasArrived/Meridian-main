@@ -15,9 +15,8 @@
 
 This review is refreshed at the 2026-12-17 inspected revision. The source and roadmap now show:
 
-- The browser workstation and WPF desktop workstation are active co-equal lanes. Browser screen
-  consolidation and WPF parity remain in progress under `W8-UX-CONSOL-001` and
-  `W8-WPF-PARITY-001`; they consume shared UI services and contracts rather than forked business
+- The browser workstation leads and the WPF desktop is paused since 2026-12-28 (`DEC-UI-LANE-004`).
+  Browser screen consolidation continues under `W8-UX-CONSOL-001`; both clients consume shared UI services and contracts rather than forked business
   state.
 - The shared operator inbox, triage, worklist and notification seams are implemented across
   browser-facing endpoints and WPF view models. Production triage persistence may use PostgreSQL;

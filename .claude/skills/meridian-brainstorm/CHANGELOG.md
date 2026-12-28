@@ -1,5 +1,11 @@
 # meridian-brainstorm — Changelog
 
+## v2.1.0 (2026-12-28)
+
+Reframed around a principal-run investment office (`DEC-PRINCIPAL-OFFICE-001`): ideas rank by the
+four W15 outcomes, the principal is the primary operator, and later-stage ideas name their stage.
+The browser leads and the WPF desktop is paused (`DEC-UI-LANE-004`).
+
 ## v2.0.0 (2026-07-28)
 
 Realignment to the current product charter. The skill had drifted to a v1.3.0 snapshot (2026-03-19)

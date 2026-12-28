@@ -93,7 +93,7 @@ A unified code review skill that catches architecture violations, performance an
 
 ## Context: What This Project Is
 
-Meridian is a .NET 10 fund-management and trading-platform system with F# domain models, provider-backed market data, backtesting, execution, risk, ledger, reconciliation, and governed reporting surfaces. The browser workstation under `src/Meridian.Ui/dashboard/` and the reactivated WPF desktop workstation under `src/Meridian.Wpf/` are two active co-equal operator UI lanes; WPF's current focus is web-UI parity over shared contracts. Shared services flow through `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`.
+Meridian is the .NET 10 operating system for a principal-run investment office, with F# domain models, provider-backed market data, backtesting, execution, risk, ledger, reconciliation, and governed reporting surfaces. The browser workstation under `src/Meridian.Ui/dashboard/` leads operator UI work; the WPF desktop workstation under `src/Meridian.Wpf/` is paused and maintained over shared contracts (`DEC-UI-LANE-004`). Shared services flow through `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`.
 
 **Review anchors (verify against current source and applicable ADRs):**
 - WPF is the Windows desktop lane; browser and WPF workstations consume shared contracts. Check platform dependencies at their actual project boundary.
