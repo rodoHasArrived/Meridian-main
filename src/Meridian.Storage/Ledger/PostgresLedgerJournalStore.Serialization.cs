@@ -183,17 +183,45 @@ public sealed partial class PostgresLedgerJournalStore
         string journalEntriesTable,
         string journalLegsTable,
         string accountingPeriodsTable,
-        LedgerJournalEntryQuery? query = null)
+        LedgerJournalEntryQuery? query = null,
+        bool hasLineDimensions = false,
+        bool legacy = false)
     {
-        var sql = $"""
+        // Select headers once. Hydrate every line only after resolving book,
+        // tenant, investigation limits and any same-line requirements.
+        var sql = legacy
+            ? $"""
+                where je.journal_entry_id in (
+                    select distinct je_filter.journal_entry_id
+                    from {journalEntriesTable} je_filter
+                    join {journalLegsTable} jl_filter on jl_filter.journal_entry_id = je_filter.journal_entry_id
+                """
+            : $"""
+                from (
+                    select je_filter.*
+                    from {journalEntriesTable} je_filter
+                """;
+        sql += $" join {accountingPeriodsTable} p_filter on p_filter.period_id = je_filter.period_id where 1 = 1";
 
-            where je.journal_entry_id in (
-                select distinct je_filter.journal_entry_id
-                from {journalEntriesTable} je_filter
-                join {journalLegsTable} jl_filter on jl_filter.journal_entry_id = je_filter.journal_entry_id
-                join {accountingPeriodsTable} p_filter on p_filter.period_id = je_filter.period_id
-                where 1 = 1
-            """;
+        var byAccount = !string.IsNullOrWhiteSpace(query?.AccountName);
+        var byFinancialAccount = query?.FinancialAccountIds is not null;
+        // Even in a damaged legacy database an entry with no legs must
+        // never consume one of the investigation's 1,001 candidate slots.
+        var needsLeg = byAccount || byFinancialAccount || hasLineDimensions ||
+            query?.ExecutionOrders is not null || query?.CorrectionParents is not null;
+        if (needsLeg)
+        {
+            if (!legacy)
+                sql += $" and exists (select 1 from {journalLegsTable} jl_filter where jl_filter.journal_entry_id = je_filter.journal_entry_id";
+            if (byAccount)
+                sql += " and jl_filter.account_name = @account_name";
+            if (byFinancialAccount)
+                sql += " and jl_filter.financial_account_id = any(@financial_account_ids)";
+            if (hasLineDimensions)
+                sql += " and jl_filter.dimensions @> cast(@line_dimensions as jsonb)";
+            if (!legacy)
+                sql += ")";
+        }
 
         if (query?.JournalEntryId.HasValue == true)
         {
