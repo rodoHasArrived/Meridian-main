@@ -855,8 +855,11 @@ CSV instance and Stooq (compiled CSV).
   Pagination sends a cursor as a query parameter; next-page URLs are never followed.
 - Without `AllowPrivateNetwork`, base URLs that are private, loopback or link-local addresses are
   refused at validation, and the connection handler refuses hosts whose DNS answers resolve only
-  to such addresses (cloud metadata, internal services). Behind an outbound proxy the target host
-  name is checked against local DNS and the proxy performs the final resolution.
+  to such addresses (cloud metadata, internal services). Direct connections use only the approved
+  public addresses. For an HTTPS tunnel, Meridian checks the destination against local DNS and
+  verifies that the host assigned the requested proxy. Mixed public and private answers are refused
+  for a proxied destination. The proxy performs final resolution and must enforce its own egress
+  restrictions. A connector cannot choose a proxy or change the tunnel destination header.
 - `GET` only. Unknown properties are rejected, so a definition cannot declare order submission,
   transfers or any other capability schema version 1 does not define. Declaring a capability grants
   nothing: the only runtime capabilities are read-only daily bars, read-only and review-only
