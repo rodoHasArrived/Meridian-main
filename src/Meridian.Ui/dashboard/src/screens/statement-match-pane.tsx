@@ -22,12 +22,19 @@ interface PaneRow {
 
 const GROUP_LABELS = { staged: "Staged · not yet recorded", recorded: "Confirmed" } as const;
 
-const REFERENCE_TAIL = 12;
+const REFERENCE_TAIL = 8;
 
-/** Long references usually differ only at the end, so the end stays visible and the start truncates. */
-function RecordReference({ value }: { value: string }) {
-  const split = value.length > REFERENCE_TAIL * 1.5 ? value.length - REFERENCE_TAIL : 0;
-  return <span className="flex min-w-0 font-mono text-muted-foreground" title={value}>
+/**
+ * The source's own transaction ID identifies a record best, so it stands in for the evidence reference when stated.
+ * Long values usually differ only at the end, so the end stays visible and the start truncates.
+ */
+function RecordReference({ record }: { record: StatementMatchCandidate }) {
+  const externalId = record.externalTransactionId?.trim();
+  const value = externalId || record.reference;
+  const split = Math.max(0, value.length - REFERENCE_TAIL);
+  return <span className="flex min-w-0 font-mono text-muted-foreground"
+    title={externalId ? `External ID ${externalId} · Reference ${record.reference}` : record.reference}>
+    {externalId ? <span className="flex-none whitespace-pre font-sans">ID </span> : null}
     {split ? <span className="truncate">{value.slice(0, split)}</span> : null}
     <span className={split ? "flex-none whitespace-pre" : "truncate"}>{value.slice(split)}</span>
   </span>;
@@ -73,8 +80,11 @@ export function StatementMatchPane({
             onCheckedChange={checked => onToggle(record.breakId, checked)} />
         : null
     },
-    { id: "tradeDate", label: "Trade date", sortable: true, className: "whitespace-nowrap font-mono",
-      render: ({ record }) => formatAccountingDate(record.tradeDate) },
+    { id: "tradeDate", label: "Trade date", sortable: true, className: "whitespace-nowrap",
+      render: ({ record }) => <span className="grid">
+        <span className="font-mono">{formatAccountingDate(record.tradeDate)}</span>
+        <span className="text-muted-foreground">{record.settlementDate ? `Settles ${formatAccountingDate(record.settlementDate)}` : "No settle date"}</span>
+      </span> },
     {
       id: "symbol", label: "Symbol", sortable: true, className: "statement-match-symbol",
       render: ({ record, state }) => <span className="grid grid-cols-[minmax(0,1fr)]">
@@ -83,11 +93,12 @@ export function StatementMatchPane({
           {state === "recorded" ? <Badge variant="success" className="statement-match-tag"><Lock className="h-3 w-3" aria-hidden="true" />Locked</Badge>
             : flaggedIds.has(record.breakId) ? <Badge variant="warning" className="statement-match-tag">Flagged</Badge> : null}
         </span>
-        <RecordReference value={record.reference} />
+        <RecordReference record={record} />
       </span>
     },
     { id: "units", label: "Units", numeric: true, sortable: true, hideable: true, render: ({ record }) => record.quantity },
     { id: "activity", label: "Type", hideable: true, render: ({ record }) => record.activity },
+    { id: "reference", label: "Reference", defaultHidden: true, className: "break-all font-mono", render: ({ record }) => record.reference },
     { id: "recordId", label: "Record ID", defaultHidden: true, className: "break-all font-mono", render: ({ record }) => record.recordId },
     { id: "amount", label: "Amount", numeric: true, sortable: true,
       render: ({ record }) => <FinancialValue value={record.amount} currency={record.currency} condition="confirmed"
@@ -104,7 +115,7 @@ export function StatementMatchPane({
     <div className="statement-match-filter">
       <Input type="search" value={filter} onChange={event => setFilter(event.target.value)} className="min-h-7 py-1 text-xs"
         leadingIcon={<Search className="h-3.5 w-3.5" />} aria-label={`Filter ${side.toLowerCase()} records`}
-        placeholder="Filter symbol, reference, type…" />
+        placeholder="Filter symbol, ID, reference…" />
       <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">{visible.length} / {open.length}</span>
     </div>
     <DenseDataTable

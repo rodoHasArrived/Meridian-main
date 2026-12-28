@@ -123,7 +123,8 @@ export function unambiguousMatches(
 
 export function matchesRecordFilter(row: StatementMatchCandidate, query: string): boolean {
   const text = query.trim().toLowerCase();
-  return !text || [row.symbol, row.comparedAs, row.reference, row.activity, row.tradeDate, row.currency, row.amount, row.recordId]
+  return !text || [row.symbol, row.comparedAs, row.reference, row.externalTransactionId, row.activity, row.tradeDate,
+    row.settlementDate, row.currency, row.amount, row.recordId]
     .some(value => value?.toLowerCase().includes(text));
 }
 

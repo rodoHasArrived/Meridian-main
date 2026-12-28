@@ -260,6 +260,24 @@ describe("StatementManualMatch", () => {
     expect(screen.queryByRole("checkbox", { name: /Ledger other/ })).not.toBeInTheDocument();
   });
 
+  it("shows and filters by settlement date and external transaction ID, and says when they are missing", async () => {
+    api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates: [
+      { ...candidate("row", "20", true), settlementDate: "2026-05-11", externalTransactionId: "BRK-778" }, candidate("other", "9", true)] });
+    render(<StatementManualMatch runId="imp" onSaved={vi.fn()} />);
+    const row = (await screen.findByRole("checkbox", { name: /Statement row/ })).closest("tr")!;
+    expect(row).toHaveTextContent("Settles May 11, 2026");
+    expect(row).toHaveTextContent("ID BRK-778");
+    const other = screen.getByRole("checkbox", { name: /Statement other/ }).closest("tr")!;
+    expect(other).toHaveTextContent("No settle date");
+    expect(within(other).getByTitle("other")).toBeInTheDocument();
+    const filter = within(screen.getByRole("region", { name: "Statement records" })).getByRole("searchbox");
+    for (const query of ["brk-778", "2026-05-11"]) {
+      fireEvent.change(filter, { target: { value: query } });
+      expect(screen.getByRole("checkbox", { name: /Statement row/ })).toBeInTheDocument();
+      expect(screen.queryByRole("checkbox", { name: /Statement other/ })).not.toBeInTheDocument();
+    }
+  });
+
   it("does not permit view-only operators to submit", async () => {
     api.getStatementManualMatch.mockResolvedValue({ ...workspace, canMatch: false });
     render(<StatementManualMatch runId="imp" onSaved={vi.fn()} />);
