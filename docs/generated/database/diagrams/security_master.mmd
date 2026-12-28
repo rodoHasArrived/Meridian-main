@@ -1543,6 +1543,13 @@ erDiagram
         text closed_by
         timestamp_with_time_zone closed_at
     }
+    security_master_security_master_import_batches {
+        uuid batch_id PK
+        text tenant_id
+        text company_id
+        timestamp_with_time_zone created_at
+        jsonb manifest
+    }
     security_master_security_master_quality_reports {
         bigint id PK
         timestamp_with_time_zone run_at
@@ -1582,6 +1589,9 @@ erDiagram
         text repair_evidence_sha256
         text reviewed_impact_receipt_id
         bigint reviewed_canonical_version
+        jsonb candidate_decision
+        jsonb import_member
+        text identifier_withdrawal_reason
     }
     security_master_security_master_terms_capability_floor {
         boolean singleton PK

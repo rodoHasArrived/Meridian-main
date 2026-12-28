@@ -57,7 +57,7 @@ public sealed class SecurityMasterExceptionCaseworkServiceTests
     }
 
     [Fact]
-    public async Task Endpoint_ResolveSecurityMasterConflict_GlobalMutation_DoesNotCreateMissingTenantCase()
+    public async Task Endpoint_GlobalIdentifierChoice_RequiresRepairAndDoesNotCreateTenantCase()
     {
         var root = CreateTempRoot();
         try
@@ -82,11 +82,11 @@ public sealed class SecurityMasterExceptionCaseworkServiceTests
                     "caller-controlled",
                     "CUSIP confirmed against custodian evidence."));
 
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-            var resolved = await conflictService.GetConflictAsync(conflict.ConflictId, CancellationToken.None);
-            resolved.Should().NotBeNull();
-            resolved!.Status.Should().Be("Resolved");
-            resolved.ResolvedBy.Should().Be("ops-user");
+            response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var unresolved = await conflictService.GetConflictAsync(conflict.ConflictId, CancellationToken.None);
+            unresolved.Should().NotBeNull();
+            unresolved!.Status.Should().Be("Open");
+            unresolved.ResolvedBy.Should().BeNull();
             (await repository.GetAllAsync()).Should().BeEmpty(
                 "a global conflict resolution has no canonical tenant/company owner to publish");
         }

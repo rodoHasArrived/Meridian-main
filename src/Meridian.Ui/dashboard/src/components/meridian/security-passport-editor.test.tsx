@@ -301,6 +301,7 @@ describe("SecurityPassportEditor", () => {
     const submit = vi.fn().mockResolvedValue({
       securityId: SECURITY_ID,
       revisionId: "rev-staged-1",
+      workflowId: "dedicated-review",
       newVersion: 3,
       state: "Submitted",
       changeEntry: {}
@@ -323,6 +324,7 @@ describe("SecurityPassportEditor", () => {
 
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("Draft staged");
+    expect(resolveConflict).toHaveBeenCalledWith(SECURITY_ID, expect.objectContaining({ fundProfileId: "reviewed-fund" }));
     expect(status).toHaveTextContent("Staged draft rev-staged-1 adopting vendor-a's value.");
     expect(screen.getByText("Awaiting draft rev-staged-1 — resolves when it is published")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^accept$/i })).toBeDisabled();
@@ -330,10 +332,13 @@ describe("SecurityPassportEditor", () => {
 
     // The staged draft is the working revision, so it submits through the ordinary approval path
     // under the selected fund profile (#3806 requires one for governed review).
-    await user.type(screen.getByLabelText(/approval workflow id/i), "wf-1");
+    await user.type(screen.getByLabelText(/accounting workflow id/i), "wf-1");
     await user.click(screen.getByRole("button", { name: "Submit for approval" }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0][1]).toMatchObject({ revisionId: "rev-staged-1", workflowId: "wf-1", fundProfileId: "reviewed-fund" });
+    expect(await screen.findByLabelText(/approval workflow id/i)).toHaveValue("dedicated-review");
+    expect(screen.getByLabelText(/expected workflow version/i)).toHaveValue(3);
+    expect(screen.queryByLabelText(/report pack/i)).not.toBeInTheDocument();
   });
 });
 

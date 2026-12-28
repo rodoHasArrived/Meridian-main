@@ -191,6 +191,9 @@ export interface OperatorOverridesPatchRequest {
 
 export interface SecurityMasterConflict {
   conflictId: string;
+  pendingRevisionId?: string | null;
+  contestedIdentifier?: string | null;
+  contestedProvider?: string | null;
   securityId: string;
   conflictKind: string;
   fieldPath: string;
@@ -199,10 +202,11 @@ export interface SecurityMasterConflict {
   providerB: string;
   valueB: string;
   detectedAt: string;
-  status: "Open" | "Resolved" | "Dismissed";
+  status: "Open" | "Resolved" | "Dismissed" | "Superseded";
 }
 
 export interface ResolveConflictRequest {
+  fundProfileId?: string | null;
   conflictId: string;
   resolution: "AcceptA" | "AcceptB" | "Dismiss";
   resolvedBy: string;

@@ -25,7 +25,10 @@ public sealed class SecurityMasterAccountingEventSourceRateUnitTests
             [new PortfolioPositionSummary("SYNTH", 1000000, 100m, 0, 0, false, reference)])
         {
             HasRetainedAccountingPositionPopulation = true,
-            AccountingPositions = [new("SYNTH", "synthetic-account", id, false, 1000000m, null, "FaceValue", 1m, "USD")]
+            AccountingPositions = [new("SYNTH", "synthetic-account", id, false, 1000000m, null, "FaceValue", 1m, "USD")
+            {
+                FaceChanges = [new(DateOnly.FromDateTime(start.UtcDateTime), 1_000_000m)]
+            }]
         };
         var detail = new StrategyRunDetail(summary, new Dictionary<string, string>(), portfolio, null);
         var economic = JsonSerializer.SerializeToElement(new

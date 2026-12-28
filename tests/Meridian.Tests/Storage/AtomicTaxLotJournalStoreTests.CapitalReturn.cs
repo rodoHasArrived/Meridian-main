@@ -181,7 +181,6 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         var retained = request.RetainedEvidence.ToArray();
         var eventRef = request.Projection.EconomicEvent! with
         { RetainedEvidence = retained, EvidenceLinks = retained.Select(item => item.EvidenceUri).ToArray() };
-        var original = fixture.Command();
         var key = "capital-return:" + Guid.NewGuid().ToString("N");
         var journalId = Guid.NewGuid();
         var date = eventRef.EffectiveDate;
@@ -214,14 +213,9 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 Reviewer: item.ReviewedBy, ReviewedAtUtc: item.ReviewedAtUtc, EffectiveDate: item.EffectiveDate,
                 EvidenceVersion: item.EvidenceVersion, ReviewStatus: item.ReviewStatus, SubjectType: item.SubjectType)).ToArray()
         };
-        var journal = original.Journal with
-        {
-            Entry = entry,
-            SourceEventId = eventRef.EventId,
-            PostingCommand = posting,
-            RuleId = "capital-return",
-            RuleVersion = "1"
-        };
+        var journal = new LedgerJournalEntryWrite(entry, fixture.BookId, fixture.Period.PeriodId,
+            AccountingBasis: position.BookContext.AccountingBasis, AccountingPolicyId: "amort-policy", AccountingPolicyVersion: "1",
+            RuleId: "capital-return", RuleVersion: "1", SourceEventId: eventRef.EventId, LedgerBookId: fixture.BookId, PostingCommand: posting);
         return AtomicTaxLotJournalCommand.Create(Guid.NewGuid(), fixture.BookId, journal, eventRef.EventId, key,
             fixture.Period.Version, AtomicTaxLotMutationKind.CapitalReturn, retained, capitalReturn: instruction);
     }

@@ -242,7 +242,7 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
         return (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? 0L);
     }
 
-    private static async Task LockStreamAsync(
+    internal static async Task LockStreamAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         Guid securityId,

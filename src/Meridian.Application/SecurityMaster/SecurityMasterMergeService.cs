@@ -48,7 +48,15 @@ public sealed class SecurityMasterMergeService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public async Task<MergeSecuritiesResult> MergeAsync(MergeSecuritiesRequest request, CancellationToken ct = default)
+    public Task<MergeSecuritiesResult> MergeAsync(MergeSecuritiesRequest request, CancellationToken ct = default)
+    {
+        if (_service is SecurityMasterService canonical)
+            canonical.EnsureDirectRetirementAllowed();
+        return MergeCoreAsync(request, null, null, null, ct);
+    }
+
+    internal async Task<MergeSecuritiesResult> MergeCoreAsync(MergeSecuritiesRequest request, Guid? revisionId,
+        long? survivorVersion, DateTimeOffset? effectiveAt, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Actor);
@@ -57,31 +65,53 @@ public sealed class SecurityMasterMergeService
         if (request.RetiredSecurityId == request.SurvivorSecurityId)
             throw new ArgumentException("A security cannot be merged into itself.", nameof(request));
 
+        return _redirects is PostgresSecurityMasterRedirectStore postgres
+            ? await postgres.ExecuteMergeAsync(request.RetiredSecurityId, request.SurvivorSecurityId,
+                () => MergeLockedAsync(request, revisionId, survivorVersion, effectiveAt, ct), ct).ConfigureAwait(false)
+            : await MergeLockedAsync(request, revisionId, survivorVersion, effectiveAt, ct).ConfigureAwait(false);
+    }
+
+    private async Task<MergeSecuritiesResult> MergeLockedAsync(MergeSecuritiesRequest request, Guid? revisionId,
+        long? survivorVersion, DateTimeOffset? effectiveAt, CancellationToken ct)
+    {
         var retired = await _store.GetProjectionAsync(request.RetiredSecurityId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Security '{request.RetiredSecurityId:D}' was not found.");
         var survivor = await _store.GetProjectionAsync(request.SurvivorSecurityId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Survivor security '{request.SurvivorSecurityId:D}' was not found.");
+        if (!string.Equals(SecurityAssetClassCatalog.Canonicalize(retired.AssetClass),
+                SecurityAssetClassCatalog.Canonicalize(survivor.AssetClass), StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(retired.Currency, survivor.Currency, StringComparison.OrdinalIgnoreCase))
+            throw new SecurityMasterWriteRefusedException("Merge requires the same asset class and currency on both securities.");
+        if (retired.Status is not (SecurityStatusDto.Active or SecurityStatusDto.Inactive))
+            throw new SecurityMasterWriteRefusedException("The duplicate security has an unsupported status.");
         if (survivor.Status != SecurityStatusDto.Active)
             throw new SecurityMasterWriteRefusedException($"Survivor security '{survivor.SecurityId:D}' is not active; merge into an active security.");
         if (await _redirects.ResolveSurvivorAsync(survivor.SecurityId, ct).ConfigureAwait(false) != survivor.SecurityId)
             throw new SecurityMasterWriteRefusedException($"Survivor security '{survivor.SecurityId:D}' has itself been merged; merge into its survivor instead.");
-        if (await _redirects.ResolveSurvivorAsync(survivor.SecurityId, ct).ConfigureAwait(false) == retired.SecurityId)
-            throw new SecurityMasterWriteRefusedException("The merge would create a redirect cycle.");
+        if (await _redirects.GetAsync(retired.SecurityId, ct).ConfigureAwait(false) is { } previous)
+        {
+            if (previous.SurvivorSecurityId != survivor.SecurityId)
+                throw new SecurityMasterWriteRefusedException($"Security '{retired.SecurityId:D}' was already merged into '{previous.SurvivorSecurityId:D}'.");
+            return new MergeSecuritiesResult(retired.SecurityId, survivor.SecurityId, false, previous.MergedAt);
+        }
+        if (survivorVersion is not null && survivorVersion != survivor.Version)
+            throw new SecurityMasterWriteRefusedException("The survivor changed after review. Stage a fresh proposal.");
+        if (retired.Version != request.ExpectedRetiredVersion)
+            throw new SecurityMasterWriteRefusedException("The duplicate security version changed. Reload before merging.");
 
-        var mergedAt = DateTimeOffset.UtcNow;
+        var mergedAt = effectiveAt ?? DateTimeOffset.UtcNow;
         var deactivated = false;
         if (retired.Status == SecurityStatusDto.Active)
         {
-            await _service.DeactivateAsync(
-                new DeactivateSecurityRequest(
-                    retired.SecurityId,
-                    request.ExpectedRetiredVersion,
-                    mergedAt,
-                    MergeSourceSystem,
-                    request.Actor,
-                    $"merge:{survivor.SecurityId:D}",
-                    $"MergedInto {survivor.SecurityId:D}: {request.Reason.Trim()}"),
-                ct).ConfigureAwait(false);
+            var retirement = new DeactivateSecurityRequest(
+                retired.SecurityId, request.ExpectedRetiredVersion, mergedAt,
+                revisionId.HasValue ? SecurityMasterWriteAuthority.WorkbenchSourceSystem : MergeSourceSystem,
+                request.Actor, revisionId?.ToString("D") ?? $"merge:{survivor.SecurityId:D}",
+                $"MergedInto {survivor.SecurityId:D}: {request.Reason.Trim()}");
+            if (revisionId.HasValue && _service is SecurityMasterService canonical)
+                await canonical.DeactivateCoreAsync(retirement, revisionId, ct).ConfigureAwait(false);
+            else
+                await _service.DeactivateAsync(retirement, ct).ConfigureAwait(false);
             deactivated = true;
         }
 

@@ -22,14 +22,17 @@ public sealed partial class OperationsContinuityWorkflow
         var submission = Approvals.Last();
         if (string.IsNullOrWhiteSpace(reviewer) || string.IsNullOrWhiteSpace(rationale))
             return new("APPROVAL_REASSIGN_METADATA_REQUIRED", "A reviewer and a reason are required.", OperationsGateKeyDto.Approval, "Error", []);
-        if (string.Equals(submission.Operator?.Trim(), reviewer.Trim(), StringComparison.OrdinalIgnoreCase))
-            return new("APPROVAL_INDEPENDENT_REVIEWER_REQUIRED", "The reviewer must differ from the original submitting operator.", OperationsGateKeyDto.Approval, "Error", []);
+        if (string.Equals(submission.Operator?.Trim(), reviewer.Trim(), StringComparison.OrdinalIgnoreCase)
+            || (Purpose == OperationsWorkflowPurposeDto.SecurityMasterRevision
+                && string.Equals(SubjectMaker?.Trim(), reviewer.Trim(), StringComparison.OrdinalIgnoreCase)))
+            return new("APPROVAL_INDEPENDENT_REVIEWER_REQUIRED", "The reviewer must differ from the submitting operator and the revision maker.", OperationsGateKeyDto.Approval, "Error", []);
         Approvals.Add(submission with
         {
             ApprovalId = Guid.NewGuid().ToString("N"),
             Status = OperationsApprovalStateDto.ReviewerAssigned,
             Reviewer = reviewer.Trim(),
-            Rationale = rationale.Trim(),
+            Rationale = Purpose == OperationsWorkflowPurposeDto.SecurityMasterRevision
+                ? $"{rationale.Trim()} [{SubjectReference}]" : rationale.Trim(),
             DecidedAtUtc = null
         });
         ApprovalState = OperationsApprovalStateDto.ReviewerAssigned;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { acceptCorporateActionInboxProposal, getCorporateActionInbox } from "@/lib/api";
+import { acceptCorporateActionInboxProposal, getCorporateActionInbox, rejectCorporateActionInboxProposal } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
 import type {
   CorporateActionCaseProjection,
@@ -33,6 +33,7 @@ export interface CorporateActionInboxRowModel {
   expectedVersion: number | null;
   acceptanceScope: CorporateActionCaseScope | null;
   canAcceptCanonicalFact: boolean;
+  canRejectProposal: boolean;
   acceptCanonicalFactDisabledReason: string | null;
   securityId: string;
   ticker: string;
@@ -227,6 +228,10 @@ function deriveCaseFields(
     expectedVersion,
     acceptanceScope,
     canAcceptCanonicalFact: explicitlyAllowed && contractComplete,
+    canRejectProposal: proposalAvailability?.canReject === true && !serverBlocker
+      && Boolean(proposalId?.trim()) && expectedVersion !== null && expectedVersion > 0
+      && !compactCase && !proposal.autoApplied
+      && (proposal.proposalState === "ReviewRequired" || proposal.proposalState === "Observed"),
     acceptCanonicalFactDisabledReason: explicitlyAllowed
       ? missingContractReason
       : authorizationDisabledReason,
@@ -314,6 +319,7 @@ function buildCaseOnlyRow(
     permissionLabel: "Case actions checked by server",
     expectedVersion: null,
     acceptanceScope: processingCase.scope,
+    canRejectProposal: false,
     canAcceptCanonicalFact: false,
     acceptCanonicalFactDisabledReason: "The canonical source proposal has already been accepted into this durable case.",
     securityId: processingCase.securityId,
@@ -445,6 +451,12 @@ export interface CorporateActionInboxViewModel {
   refresh: () => Promise<void>;
   acceptingKey: string | null;
   acceptErrors: Record<string, string>;
+  pendingRejection: CorporateActionInboxRowModel | null;
+  requestRejection: (row: CorporateActionInboxRowModel) => void;
+  cancelRejection: () => void;
+  confirmRejection: (reason: string) => Promise<void>;
+  rejectionError: string | null;
+  rejectionReceipt: string | null;
   pendingAcceptance: CorporateActionInboxRowModel | null;
   pendingAcceptanceRequest: CorporateActionInboxAcceptRequest | null;
   requestAcceptance: (row: CorporateActionInboxRowModel) => void;
@@ -463,7 +475,8 @@ export interface CorporateActionInboxViewModel {
 export function useCorporateActionInboxPanel(
   fetchInbox: CorporateActionInboxFetcher = getCorporateActionInbox,
   acceptProposal: CorporateActionInboxAccepter = acceptCorporateActionInboxProposal,
-  createIdempotencyKey: CorporateActionIdempotencyKeyFactory = defaultCorporateActionIdempotencyKey
+  createIdempotencyKey: CorporateActionIdempotencyKeyFactory = defaultCorporateActionIdempotencyKey,
+  rejectProposal: typeof rejectCorporateActionInboxProposal = rejectCorporateActionInboxProposal
 ): CorporateActionInboxViewModel {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -473,6 +486,10 @@ export function useCorporateActionInboxPanel(
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
   const [acceptingKey, setAcceptingKey] = useState<string | null>(null);
   const [acceptErrors, setAcceptErrors] = useState<Record<string, string>>({});
+  const [pendingRejection, setPendingRejection] = useState<CorporateActionInboxRowModel | null>(null);
+  const [rejectionError, setRejectionError] = useState<string | null>(null);
+  const [rejectionReceipt, setRejectionReceipt] = useState<string | null>(null);
+  const retry = useRef<{ reason: string; key: string } | null>(null);
   const [pendingAcceptance, setPendingAcceptance] = useState<CorporateActionInboxRowModel | null>(null);
   const [pendingAcceptanceRequest, setPendingAcceptanceRequest] = useState<CorporateActionInboxAcceptRequest | null>(null);
   const [acceptanceReceipt, setAcceptanceReceipt] = useState<CorporateActionAcceptanceReceipt | null>(null);
@@ -515,6 +532,44 @@ export function useCorporateActionInboxPanel(
     () => rows.find((row) => row.rowId === selectedRowKey) ?? rows[0] ?? null,
     [rows, selectedRowKey]
   );
+
+  function requestRejection(row: CorporateActionInboxRowModel) {
+    if (acceptingKey || pendingAcceptance || !row.canRejectProposal) return;
+    retry.current = null;
+    setRejectionReceipt(null);
+    setRejectionError(null);
+    setPendingRejection(row);
+  }
+
+  async function confirmRejection(rawReason: string) {
+    const row = pendingRejection;
+    const reason = rawReason.trim();
+    if (!row || acceptingKey || !reason || !row.canRejectProposal || row.expectedVersion === null) return;
+    const latest = modelRef.current?.rows.find((item) => item.rowId === row.rowId);
+    if (!latest?.canRejectProposal || latest.expectedVersion !== row.expectedVersion || latest.securityId !== row.securityId) {
+      setRejectionError("The proposal changed. Close this dialog and review the latest version.");
+      return;
+    }
+    if (retry.current?.reason !== reason) retry.current = { reason, key: createIdempotencyKey() };
+    setAcceptingKey(row.rowId);
+    setRejectionError(null);
+    try {
+      const result = await rejectProposal({
+        proposalId: row.proposalIdLabel, expectedVersion: row.expectedVersion,
+        reason, idempotencyKey: retry.current.key
+      });
+      if (result.proposal.proposalId !== row.proposalIdLabel || result.proposal.state !== "Rejected") {
+        throw new Error("Rejection was not confirmed for this proposal. Refresh the queue before retrying.");
+      }
+      setPendingRejection(null);
+      setRejectionReceipt(`${row.ticker} · ${row.actionType} from ${row.winningSource} · v${result.proposal.version}`);
+      await load(false);
+    } catch (error) {
+      setRejectionError(describeApiError(error, "The proposal could not be rejected.").summary);
+    } finally {
+      setAcceptingKey(null);
+    }
+  }
 
   const requestAcceptance = useCallback((row: CorporateActionInboxRowModel) => {
     if (!row.canAcceptCanonicalFact || !row.acceptanceScope || row.expectedVersion === null || isUnavailableLabel(row.proposalIdLabel)) return;
@@ -581,6 +636,12 @@ export function useCorporateActionInboxPanel(
     refresh,
     acceptingKey,
     acceptErrors,
+    pendingRejection,
+    requestRejection,
+    cancelRejection: () => { if (!acceptingKey) setPendingRejection(null); },
+    confirmRejection,
+    rejectionError,
+    rejectionReceipt,
     pendingAcceptance,
     pendingAcceptanceRequest,
     requestAcceptance,

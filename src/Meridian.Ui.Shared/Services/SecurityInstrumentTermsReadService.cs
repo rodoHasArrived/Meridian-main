@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.ReferenceData.SecurityMaster;
@@ -126,13 +127,34 @@ public sealed class SecurityInstrumentTermsReadService(
         if (economic is null)
             return new(SecurityInstrumentTermsSourceStatus.Unavailable, "Canonical terms are available; source provenance is unavailable for this version.", null);
         if (economic.SecurityId != detail.SecurityId || economic.Version != detail.Version
-            || !string.Equals(economic.AssetClass, detail.AssetClass, StringComparison.Ordinal)
+            || !MatchesInstrumentClass(detail.AssetClass, economic)
             || !string.Equals(economic.Currency, detail.Currency, StringComparison.Ordinal)
             || economic.EffectiveFrom != detail.EffectiveFrom || economic.EffectiveTo != detail.EffectiveTo)
             return new(SecurityInstrumentTermsSourceStatus.VersionMismatch, "Source metadata does not match the canonical terms version and has been withheld. Refresh before relying on provenance.", null);
         if (economic.Provenance.ValueKind is not JsonValueKind.Object || !economic.Provenance.EnumerateObject().Any())
             return new(SecurityInstrumentTermsSourceStatus.Unavailable, "No source provenance was retained for this canonical terms version.", null);
         return new(SecurityInstrumentTermsSourceStatus.Matched, "Retained economic provenance matches the canonical security identity, version and effective dates.", Raw(economic.Provenance));
+    }
+
+    private static bool MatchesInstrumentClass(string instrument, SecurityEconomicDefinitionRecord economic)
+    {
+        // The projection uses the concrete instrument name. Economic records may instead
+        // carry a broader class such as FixedIncome for both a bond and a pool.
+        if ((!string.IsNullOrWhiteSpace(economic.LegacyAssetClass) && economic.LegacyAssetClass != instrument)
+            || (!string.IsNullOrWhiteSpace(economic.TypeName) && economic.TypeName != instrument))
+            return false;
+
+        if (economic.AssetClass == instrument)
+        {
+            // Older flat records can omit the family. An explicit family still has to
+            // agree, since Equity is also the broad class of PrivateCompanyEquity.
+            return string.IsNullOrWhiteSpace(economic.AssetFamily)
+                || (SecurityClassificationTaxonomy.Current(instrument) is { } labels
+                    && ClassificationLabelReader.Normalize(economic.AssetFamily) == labels.AssetFamily);
+        }
+
+        return economic.TypeName == instrument
+            && SecurityClassificationTaxonomy.MatchesCurrent(instrument, economic.AssetClass, economic.AssetFamily);
     }
 
     private static SecurityAssetProfileDefinitionDto? ResolveProfile(JsonElement terms, ISecurityAssetProfileCatalog? profiles,

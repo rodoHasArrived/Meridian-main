@@ -11,6 +11,14 @@ last_reviewed: 2026-12-26
 
 # src/Meridian.Ui/dashboard
 
+Use Accounting → Security Master for duplicate review, file preview, independent batch
+decisions and restatement cases. The reference tab on a pool shows its factor history.
+The [operator procedure](../../../docs/operators/security-master-repairs-and-evidence.md)
+covers failed requests and activation order. Run `node scripts/e2e-security-integrity.mjs`
+with Chromium available for desktop browser checks against controlled responses. The script
+uses synthetic records and verifies the reviewer link, four batch writes for 500 rows,
+factor recovery and the staged identity action at both supported test widths.
+
 The Accounting screen keeps conflict review and chart account setup in their
 existing views. `SecurityMasterBulkReview` shows the server's decisions and
 `AccountingChartEditor` owns the configuration form. See the [scope and recovery
@@ -3799,7 +3807,13 @@ manual journal workbench query and are preserved on save, validate, submit, evid
 and lifecycle transition requests so scoped Accounting work cannot silently fall back to fund-level
 manual JE drafts. The journal composer adds a sticky health and command bar, keyboard-oriented
 line navigation with insert and duplicate actions, debounced governed draft autosave, and a scoped
-local recovery snapshot for changes that have not reached the server. Recovery state is explicitly
+local recovery snapshot for changes that have not reached the server. Selecting or clearing a
+security also updates the line's instrument dimension. Attach and Validate finish saving edits
+first. Submission uses the saved version that passed validation. A late save or validation
+response cannot replace another open entry. Each draft keeps its own recovery snapshot.
+Reselecting the original security cancels the local edit. If a save is in progress, the
+editor retains that selection against the returned version even after switching entries.
+The editor locks during approval submission. Recovery state is explicitly
 labelled as non-authoritative and can be discarded back to the loaded server draft. Validation
 issues retain their shared target identifiers and navigate operators to the affected header or line,
 while the selected-line inspector edits the existing line entity, allocation, tax-lot, Security

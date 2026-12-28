@@ -30870,6 +30870,26 @@
       "object": "column:security_master.security_master_held_amendments.status"
     },
     {
+      "fingerprint": "5c45a5847ecbc50fb2ddbca89e005533a2cffb365f2f30b3343408dba69d7be5",
+      "object": "column:security_master.security_master_import_batches.batch_id"
+    },
+    {
+      "fingerprint": "a097f3b4f51736d749e25bb881ea175248554a0ba8d80ce23c965ee7cfab2a29",
+      "object": "column:security_master.security_master_import_batches.company_id"
+    },
+    {
+      "fingerprint": "3046ec0096a448b1855f192bc1778084399b5efd895f5675eec43957acad792e",
+      "object": "column:security_master.security_master_import_batches.created_at"
+    },
+    {
+      "fingerprint": "2b8bf8b0adab9f8762c415ca84cdfae260125e6a152c42bd6e8025024b97b16f",
+      "object": "column:security_master.security_master_import_batches.manifest"
+    },
+    {
+      "fingerprint": "85dbc0fc36597916d01510a1466660d6fc78a5b6a002d073648aba5018a31b2a",
+      "object": "column:security_master.security_master_import_batches.tenant_id"
+    },
+    {
       "fingerprint": "dd504485c70cfcc14102c4a86b79882e2cc9e072b6dee02e32640a72a456f9cf",
       "object": "column:security_master.security_master_quality_reports.id"
     },
@@ -30910,6 +30930,10 @@
       "object": "column:security_master.security_master_revisions.base_version"
     },
     {
+      "fingerprint": "6c0c692e41fac094ca2d052cffddb6d19c2f5170c3fa89c7d55dd05e89c18299",
+      "object": "column:security_master.security_master_revisions.candidate_decision"
+    },
+    {
       "fingerprint": "655791b054dca6f1f23fe96d8592142ca26a6a0cb91fb63d30c8984be0ce71de",
       "object": "column:security_master.security_master_revisions.created_at"
     },
@@ -30948,6 +30972,14 @@
     {
       "fingerprint": "d2f889c188dd71ddfcfa524fedde3eabc2d21352827de59d5c79bc6e71f256e9",
       "object": "column:security_master.security_master_revisions.fund_profile_id"
+    },
+    {
+      "fingerprint": "bcdd911c74a9ed41b050fc2f9326837188b9c43ca9f8ad25268eb2a880496ed7",
+      "object": "column:security_master.security_master_revisions.identifier_withdrawal_reason"
+    },
+    {
+      "fingerprint": "78648958d944af4e96c90e65aa585dadda66937046793f4ed83d339786032c5d",
+      "object": "column:security_master.security_master_revisions.import_member"
     },
     {
       "fingerprint": "8f05ab124c8e21d965ca75bae6db5a3c0fb9c172b2a5dfb502a7d5d7513ccaf8",
@@ -37680,6 +37712,10 @@
     {
       "fingerprint": "a680daa4f324278caba01e9966214e6ca40045605bc81efc01e8eedea6f32c42",
       "object": "constraint:security_master.security_master_held_amendments.security_master_held_amendments_pkey"
+    },
+    {
+      "fingerprint": "c9602a9c9f3a095576d5157865f1bd226f950ef50f53e75f654b6e03de23893a",
+      "object": "constraint:security_master.security_master_import_batches.security_master_import_batches_pkey"
     },
     {
       "fingerprint": "7bf221cea70a4fb5e2d5599d325443c7bcb3512490b55e48cf729eba3ae2823a",
@@ -46894,6 +46930,10 @@
       "object": "index:security_master.ix_reconciliation_result_run"
     },
     {
+      "fingerprint": "fb34edf1da03ada01007d522e7a656c1601a8f08a7496f58ad50e6326d6e1505",
+      "object": "index:security_master.ix_securities_legacy_primary_claims"
+    },
+    {
       "fingerprint": "d1914cc223b0c5169a38fef5e2d9d0e8c592530ac150e39faadbb83f8187c15b",
       "object": "index:security_master.ix_securities_listing_mic"
     },
@@ -46912,6 +46952,10 @@
     {
       "fingerprint": "2a1c47fb52e9f6de91bb0450d73855d27832110d790dbcbb10d8a44c26862596",
       "object": "index:security_master.ix_security_alias_revisions_security_recorded"
+    },
+    {
+      "fingerprint": "b825c6bd7cc676a295b89314bf74c92be83b4c70f35d930a3079b028c88b1481",
+      "object": "index:security_master.ix_security_aliases_active_claims"
     },
     {
       "fingerprint": "3193d136adeaeadad9d39c31bd54babbc114282e2aec71d44ece37035c768156",
@@ -47430,6 +47474,10 @@
       "object": "index:security_master.security_master_held_amendments_pkey"
     },
     {
+      "fingerprint": "01e1ec65187fce0a594d32c9293f8f607f17b10dc200b738043ae995b4c33eab",
+      "object": "index:security_master.security_master_import_batches_pkey"
+    },
+    {
       "fingerprint": "c4354597a95d9caffbaa055df8fee56d4a82d3842fcfbeff64f0eb6d76c02bb0",
       "object": "index:security_master.security_master_quality_reports_pkey"
     },
@@ -47748,6 +47796,10 @@
     {
       "fingerprint": "a554335068fbb4693210fe1a6f102c320aa7fe3c1f3630383c59ec428dd87cb0",
       "object": "index:security_master.ux_security_master_exception_cases_open_key"
+    },
+    {
+      "fingerprint": "5925ca089652929cb213594ae19538109ac50bfd99f0d288d1ae8e5f8d2c2a45",
+      "object": "index:security_master.ux_security_master_import_row"
     },
     {
       "fingerprint": "e0c7da69ebaee08c4f72e7afd46544964860fa63a7d15cd7cb3416e6a6108f82",
@@ -49044,6 +49096,10 @@
     {
       "fingerprint": "a751a4f3279c74f3d9147ff26b01cd24a226079925ae143f0a32943f5ce100d4",
       "object": "rls:security_master.security_master_held_amendments"
+    },
+    {
+      "fingerprint": "eb3c27439bfb2f793e38891b260f56a15b656d970c1a4ef6bbb11e4fee24a945",
+      "object": "rls:security_master.security_master_import_batches"
     },
     {
       "fingerprint": "8d58819c3b833423d9e3a7312074c0476d2a0a6803ee2e1fbe84f50a8f204a96",
@@ -50422,7 +50478,7 @@
       "object": "table:security_master.schema_migrations"
     },
     {
-      "fingerprint": "ac18234c31ecb97235f14f99bb83b2823b206ed2e7432d3ba3a11eefa34cdd49",
+      "fingerprint": "33b986ad4161e104bc928a8507dfa1a669366d040aaad72252d87b44dfe57da6",
       "object": "table:security_master.securities"
     },
     {
@@ -50430,7 +50486,7 @@
       "object": "table:security_master.security_alias_revisions"
     },
     {
-      "fingerprint": "14fe3983807646ba55335511ffd078c0ebca3a1320f15948f27a1481f4befdc8",
+      "fingerprint": "584002fe8b7408ea1b90561933dcdba29595de800926ca50e1bf60a567cfc602",
       "object": "table:security_master.security_aliases"
     },
     {
@@ -50498,6 +50554,10 @@
       "object": "table:security_master.security_master_held_amendments"
     },
     {
+      "fingerprint": "271ab04d4e9d08c83a0f0c76e3c570dc5837e8e746888c4bbe50427e26946df0",
+      "object": "table:security_master.security_master_import_batches"
+    },
+    {
       "fingerprint": "a237a0d8f1b9f0375ff9478f2023f90c612cef22479e48a7294f5f172cc393d1",
       "object": "table:security_master.security_master_quality_reports"
     },
@@ -50506,7 +50566,7 @@
       "object": "table:security_master.security_master_redirects"
     },
     {
-      "fingerprint": "8038a31b4f240b1d01ea8687593fd1e0a3740b8a2ee0e3e278dd4a6e8bd6ad60",
+      "fingerprint": "5c0897b81808eff764cbe2ede9ccb6d287dee1cc1115716eb11c6c654333e345",
       "object": "table:security_master.security_master_revisions"
     },
     {
@@ -274097,10 +274157,33 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ac18234c31ecb97235f14f99bb83b2823b206ed2e7432d3ba3a11eefa34cdd49",
+          "fingerprint": "33b986ad4161e104bc928a8507dfa1a669366d040aaad72252d87b44dfe57da6",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_securities_legacy_primary_claims ON security_master.securities USING btree (normalized_primary_identifier_value, lower(primary_identifier_kind))",
+              "expression": "lower(primary_identifier_kind)",
+              "fingerprint": "fb34edf1da03ada01007d522e7a656c1601a8f08a7496f58ad50e6326d6e1505",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "normalized_primary_identifier_value",
+                "lower(primary_identifier_kind)"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_securities_legacy_primary_claims",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_securities_listing_mic ON security_master.securities USING btree (listing_mic) WHERE (listing_mic IS NOT NULL)",
@@ -275077,10 +275160,34 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "14fe3983807646ba55335511ffd078c0ebca3a1320f15948f27a1481f4befdc8",
+          "fingerprint": "584002fe8b7408ea1b90561933dcdba29595de800926ca50e1bf60a567cfc602",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_security_aliases_active_claims ON security_master.security_aliases USING btree (normalized_alias_value, lower(alias_kind), normalized_provider) WHERE (is_enabled = true)",
+              "expression": "lower(alias_kind)",
+              "fingerprint": "b825c6bd7cc676a295b89314bf74c92be83b4c70f35d930a3079b028c88b1481",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "normalized_alias_value",
+                "lower(alias_kind)",
+                "normalized_provider"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_security_aliases_active_claims",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "is_enabled = true",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_security_aliases_lookup ON security_master.security_aliases USING btree (alias_kind, alias_value, provider, is_enabled)",
@@ -281730,6 +281837,200 @@
             {
               "collation": null,
               "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "5c45a5847ecbc50fb2ddbca89e005533a2cffb365f2f30b3343408dba69d7be5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "batch_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "85dbc0fc36597916d01510a1466660d6fc78a5b6a002d073648aba5018a31b2a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "a097f3b4f51736d749e25bb881ea175248554a0ba8d80ce23c965ee7cfab2a29",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": true,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "now()",
+              "fingerprint": "3046ec0096a448b1855f192bc1778084399b5efd895f5675eec43957acad792e",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_at",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "2b8bf8b0adab9f8762c415ca84cdfae260125e6a152c42bd6e8025024b97b16f",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "manifest",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": null,
+          "constraints": [
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (batch_id)",
+              "delete_action": null,
+              "fingerprint": "c9602a9c9f3a095576d5157865f1bd226f950ef50f53e75f654b6e03de23893a",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_master_import_batches_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "271ab04d4e9d08c83a0f0c76e3c570dc5837e8e746888c4bbe50427e26946df0",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX security_master_import_batches_pkey ON security_master.security_master_import_batches USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "01e1ec65187fce0a594d32c9293f8f607f17b10dc200b738043ae995b4c33eab",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "security_master_import_batches_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "security_master_import_batches",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
               "data_type": "bigint",
               "default": "nextval('security_master.security_master_quality_reports_id_seq'::regclass)",
               "fingerprint": "dd504485c70cfcc14102c4a86b79882e2cc9e072b6dee02e32640a72a456f9cf",
@@ -282568,6 +282869,54 @@
               "security_labels": [],
               "type_name": "int8",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "6c0c692e41fac094ca2d052cffddb6d19c2f5170c3fa89c7d55dd05e89c18299",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "candidate_decision",
+              "nullable": true,
+              "ordinal_position": 24,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "78648958d944af4e96c90e65aa585dadda66937046793f4ed83d339786032c5d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "import_member",
+              "nullable": true,
+              "ordinal_position": 25,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "bcdd911c74a9ed41b050fc2f9326837188b9c43ca9f8ad25268eb2a880496ed7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "identifier_withdrawal_reason",
+              "nullable": true,
+              "ordinal_position": 26,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -282643,7 +282992,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8038a31b4f240b1d01ea8687593fd1e0a3740b8a2ee0e3e278dd4a6e8bd6ad60",
+          "fingerprint": "5c0897b81808eff764cbe2ede9ccb6d287dee1cc1115716eb11c6c654333e345",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -282687,6 +283036,29 @@
               "owner": "meridian",
               "predicate": null,
               "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_security_master_import_row ON security_master.security_master_revisions USING btree (((import_member ->> 'BatchId'::text)), (((import_member ->> 'SourceRowNumber'::text))::integer)) WHERE (import_member IS NOT NULL)",
+              "expression": "import_member ->> 'BatchId'::text, (import_member ->> 'SourceRowNumber'::text)::integer",
+              "fingerprint": "5925ca089652929cb213594ae19538109ac50bfd99f0d288d1ae8e5f8d2c2a45",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "(import_member ->> 'BatchId'::text)",
+                "((import_member ->> 'SourceRowNumber'::text)::integer)"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_security_master_import_row",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "import_member IS NOT NULL",
+              "primary": false,
               "ready": true,
               "security_labels": [],
               "unique": true,
@@ -294542,6 +294914,14 @@
           "forced": false,
           "policies": [],
           "relation": "security_master_held_amendments",
+          "schema": "security_master"
+        },
+        {
+          "enabled": false,
+          "fingerprint": "eb3c27439bfb2f793e38891b260f56a15b656d970c1a4ef6bbb11e4fee24a945",
+          "forced": false,
+          "policies": [],
+          "relation": "security_master_import_batches",
           "schema": "security_master"
         },
         {
@@ -330882,10 +331262,33 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ac18234c31ecb97235f14f99bb83b2823b206ed2e7432d3ba3a11eefa34cdd49",
+          "fingerprint": "33b986ad4161e104bc928a8507dfa1a669366d040aaad72252d87b44dfe57da6",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_securities_legacy_primary_claims ON security_master.securities USING btree (normalized_primary_identifier_value, lower(primary_identifier_kind))",
+              "expression": "lower(primary_identifier_kind)",
+              "fingerprint": "fb34edf1da03ada01007d522e7a656c1601a8f08a7496f58ad50e6326d6e1505",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "normalized_primary_identifier_value",
+                "lower(primary_identifier_kind)"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_securities_legacy_primary_claims",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_securities_listing_mic ON security_master.securities USING btree (listing_mic) WHERE (listing_mic IS NOT NULL)",
@@ -331862,10 +332265,34 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "14fe3983807646ba55335511ffd078c0ebca3a1320f15948f27a1481f4befdc8",
+          "fingerprint": "584002fe8b7408ea1b90561933dcdba29595de800926ca50e1bf60a567cfc602",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_security_aliases_active_claims ON security_master.security_aliases USING btree (normalized_alias_value, lower(alias_kind), normalized_provider) WHERE (is_enabled = true)",
+              "expression": "lower(alias_kind)",
+              "fingerprint": "b825c6bd7cc676a295b89314bf74c92be83b4c70f35d930a3079b028c88b1481",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "normalized_alias_value",
+                "lower(alias_kind)",
+                "normalized_provider"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_security_aliases_active_claims",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "is_enabled = true",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_security_aliases_lookup ON security_master.security_aliases USING btree (alias_kind, alias_value, provider, is_enabled)",
@@ -338356,6 +338783,200 @@
             {
               "collation": null,
               "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "5c45a5847ecbc50fb2ddbca89e005533a2cffb365f2f30b3343408dba69d7be5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "batch_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "85dbc0fc36597916d01510a1466660d6fc78a5b6a002d073648aba5018a31b2a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "a097f3b4f51736d749e25bb881ea175248554a0ba8d80ce23c965ee7cfab2a29",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": true,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "now()",
+              "fingerprint": "3046ec0096a448b1855f192bc1778084399b5efd895f5675eec43957acad792e",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_at",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "2b8bf8b0adab9f8762c415ca84cdfae260125e6a152c42bd6e8025024b97b16f",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "manifest",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": null,
+          "constraints": [
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (batch_id)",
+              "delete_action": null,
+              "fingerprint": "c9602a9c9f3a095576d5157865f1bd226f950ef50f53e75f654b6e03de23893a",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_master_import_batches_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "271ab04d4e9d08c83a0f0c76e3c570dc5837e8e746888c4bbe50427e26946df0",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX security_master_import_batches_pkey ON security_master.security_master_import_batches USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "01e1ec65187fce0a594d32c9293f8f607f17b10dc200b738043ae995b4c33eab",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "security_master_import_batches_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "security_master_import_batches",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
               "data_type": "bigint",
               "default": "nextval('security_master.security_master_quality_reports_id_seq'::regclass)",
               "fingerprint": "dd504485c70cfcc14102c4a86b79882e2cc9e072b6dee02e32640a72a456f9cf",
@@ -339141,6 +339762,54 @@
               "security_labels": [],
               "type_name": "int8",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "6c0c692e41fac094ca2d052cffddb6d19c2f5170c3fa89c7d55dd05e89c18299",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "candidate_decision",
+              "nullable": true,
+              "ordinal_position": 24,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "78648958d944af4e96c90e65aa585dadda66937046793f4ed83d339786032c5d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "import_member",
+              "nullable": true,
+              "ordinal_position": 25,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "bcdd911c74a9ed41b050fc2f9326837188b9c43ca9f8ad25268eb2a880496ed7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "identifier_withdrawal_reason",
+              "nullable": true,
+              "ordinal_position": 26,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -339216,7 +339885,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8038a31b4f240b1d01ea8687593fd1e0a3740b8a2ee0e3e278dd4a6e8bd6ad60",
+          "fingerprint": "5c0897b81808eff764cbe2ede9ccb6d287dee1cc1115716eb11c6c654333e345",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -339260,6 +339929,29 @@
               "owner": "meridian",
               "predicate": null,
               "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_security_master_import_row ON security_master.security_master_revisions USING btree (((import_member ->> 'BatchId'::text)), (((import_member ->> 'SourceRowNumber'::text))::integer)) WHERE (import_member IS NOT NULL)",
+              "expression": "import_member ->> 'BatchId'::text, (import_member ->> 'SourceRowNumber'::text)::integer",
+              "fingerprint": "5925ca089652929cb213594ae19538109ac50bfd99f0d288d1ae8e5f8d2c2a45",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "(import_member ->> 'BatchId'::text)",
+                "((import_member ->> 'SourceRowNumber'::text)::integer)"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_security_master_import_row",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "import_member IS NOT NULL",
+              "primary": false,
               "ready": true,
               "security_labels": [],
               "unique": true,

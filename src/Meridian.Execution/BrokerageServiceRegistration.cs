@@ -51,7 +51,8 @@ public static class BrokerageServiceRegistration
                     liveFeed: sp.GetService<Interfaces.ILiveFeedAdapter>(),
                     costOptions: sp.GetService<PaperMatching.PaperTradingCostOptions>(),
                     securityIdentity: sp.GetService<ISecurityIdentityQueryService>() ?? securityMaster,
-                    bondAnalytics: sp.GetService<Meridian.Contracts.FixedIncome.IBondAnalyticsService>());
+                    bondAnalytics: sp.GetService<Meridian.Contracts.FixedIncome.IBondAnalyticsService>(),
+                    securityResolver: sp.GetService<ISecurityResolver>());
             }
             return ResolveBrokerageGateway(sp, brokerageConfig.Gateway);
         });

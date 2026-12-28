@@ -234,6 +234,13 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `MoneyMarketFunds/InMemoryMoneyMarketFundService.cs`, and
   `MoneyMarketFunds/PostgresMoneyMarketFundService.cs` - money-market fund reference, liquidity,
   sweep-profile, fund-family, and rebuild projection services.
+  When Security Master is configured, the PostgreSQL service reads the canonical fund directory.
+  Treasury owns liquidity overrides and rebuild checkpoints. A standalone Treasury deployment
+  still uses its own fund rows. The master directory reads the effective terms as known at the
+  instant of the request. Future launches stay hidden, scheduled amendments wait for their
+  effective date and inactive funds cannot be swept. A rebuild replays the canonical security
+  and verifies the stored fund projection before recording a checkpoint. With no auxiliary
+  Treasury database, checkpoints last for the lifetime of the host.
   Both stores use `MoneyMarketFunds/MmfLiquidity.cs` for direct reads, search and the liquid list,
   and `MmfSearchRules` for reference filters, family normalization, and ordinal name/security-ID
   ordering before pagination and family/liquidity projection.

@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { SecurityIdentityRepair } from "./security-identity-repair";
 import { SecurityMasterBulkReview } from "./security-master-bulk-review";
 import { RefreshCcw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/design-system/status";
 import { cn } from "@/lib/utils";
@@ -9,7 +11,11 @@ import type { useSecurityMasterViewModel } from "@/screens/accounting-screen.vie
 import { SecurityConflictReview, type SecurityConflictDecision } from "./accounting-security-conflict-review";
 
 /** Open identifier conflicts across every security, each resolved through the reviewed decision dialog. */
-export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaster: ReturnType<typeof useSecurityMasterViewModel> }) {
+export function SecurityMasterConflictsPanel({ securityMaster, onDraftStaged }: {
+  securityMaster: ReturnType<typeof useSecurityMasterViewModel>;
+  onDraftStaged: () => void;
+}) {
+  const [reviewFund, setReviewFund] = useState("");
   const [conflictDecision, setConflictDecision] = useState<SecurityConflictDecision | null>(null);
   return (
     <Card className="panel-surface">
@@ -67,9 +73,22 @@ export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaste
             )}
           </div>
         )}
+        {securityMaster.conflictRows.some(row => row.isOpen && row.conflictKind !== "IdentifierAmbiguity") && (
+          securityMaster.repairFundProfileId
+            ? <p className="mb-3 break-all text-sm">Review fund · {securityMaster.repairFundProfileId}</p>
+            : <label className="mb-3 grid max-w-md gap-1 text-sm">
+                <span>Fund profile ID for provider changes</span>
+                <Input value={reviewFund} onChange={event => setReviewFund(event.target.value)} />
+                <span className="text-xs text-muted-foreground">Needed when a provider value requires a new draft.</span>
+              </label>
+        )}
         <SecurityConflictReview
           decision={conflictDecision}
-          resolve={securityMaster.resolveConflict}
+          resolve={async (id, action, reason) => {
+            const result = await securityMaster.resolveConflict(id, action, reason, reviewFund.trim());
+            if (result.ok && result.conflict.pendingRevisionId) onDraftStaged();
+            return result;
+          }}
           onClose={() => setConflictDecision(null)}
         />
         {securityMaster.conflictActionErrorText && (
@@ -111,6 +130,10 @@ export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaste
                       <span className="font-mono text-xs">{conflict.detectedLabel}</span>
                     </div>
                   </div>
+                  {conflict.isOpen && conflict.conflictKind === "IdentifierAmbiguity" && (
+                    <SecurityIdentityRepair key={conflict.conflictId + securityMaster.reviewKey} conflict={conflict}
+                      fundProfileId={securityMaster.repairFundProfileId} onDraftStaged={onDraftStaged} />
+                  )}
                   {conflict.actions.length > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {conflict.actions.map((action) => (
