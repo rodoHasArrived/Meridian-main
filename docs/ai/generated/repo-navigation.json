@@ -1028,6 +1028,7 @@
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Instruments",
+        "Meridian.Optimization",
         "Meridian.Platform",
         "Meridian.ProcessIsolation",
         "Meridian.Storage",
@@ -2670,6 +2671,7 @@
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Instruments",
+        "Meridian.Optimization",
         "Meridian.Platform",
         "Meridian.ProcessIsolation",
         "Meridian.Storage",
@@ -5190,6 +5192,11 @@
       "from": "Meridian.Backtesting",
       "to": "Meridian.Instruments",
       "reason": "Meridian.Backtesting references Meridian.Instruments directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
+      "to": "Meridian.Optimization",
+      "reason": "Meridian.Backtesting references Meridian.Optimization directly via project reference."
     },
     {
       "from": "Meridian.Backtesting",

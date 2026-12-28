@@ -8,7 +8,7 @@ namespace Meridian.Backtesting.ContractualIncome;
 /// A single entry, long-only study. Invalid evidence fails the study rather than silently changing
 /// the universe. Both scenarios evaluate the same whole-unit portfolio.
 /// </summary>
-public static class IncomeStrategy
+public static partial class IncomeStrategy
 {
     public static IncomeStudyResult Evaluate(IncomeStudy study, IReadOnlyList<IncomeCandidate> universe)
     {
@@ -19,7 +19,15 @@ public static class IncomeStrategy
         var ranked = universe.Select(candidate => Score(study, candidate))
             .OrderByDescending(d => d.Score)
             .ThenBy(d => d.Candidate.BaseRun.SubjectId)
-            .ThenBy(d => d.Candidate.BaseRun.SubjectKind, StringComparer.Ordinal);
+            .ThenBy(d => d.Candidate.BaseRun.SubjectKind, StringComparer.Ordinal)
+            .ToArray();
+        var greedy = AllocateGreedy(study, ranked);
+        return study.AllocationMethod == IncomeAllocationMethod.GreedyV1
+            ? greedy : Optimize(study, ranked, greedy);
+    }
+
+    private static IncomeStudyResult AllocateGreedy(IncomeStudy study, IncomeDecision[] ranked)
+    {
         var decisions = new List<IncomeDecision>();
         var cash = study.Budget;
         var positions = 0;
