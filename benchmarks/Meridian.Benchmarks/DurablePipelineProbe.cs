@@ -107,6 +107,12 @@ public static partial class DurablePipelineProbe
         await ledger.InitializeAsync();
         var latencies = rate > 0 ? new double[events] : [];
         var observed = 0;
+        var batches = 0;
+        double longestGapMs = 0;
+        double pauseInGapMs = 0;
+        var lastPause = GC.GetTotalPauseDuration();
+        long lastFlush = 0;
+        var sendDelays = rate > 0 ? new double[events] : [];
         long started = 0;
         long Intended(int index) => started + (long)index * Stopwatch.Frequency / rate;
         void Observe(int size)
@@ -114,6 +120,16 @@ public static partial class DurablePipelineProbe
             if (stallMs > 0)
                 Thread.Sleep(stallMs);
             var now = Stopwatch.GetTimestamp();
+            var pause = GC.GetTotalPauseDuration();
+            var gap = Stopwatch.GetElapsedTime(lastFlush, now).TotalMilliseconds;
+            if (gap > longestGapMs)
+            {
+                longestGapMs = gap;
+                pauseInGapMs = (pause - lastPause).TotalMilliseconds;
+            }
+            batches++;
+            lastFlush = now;
+            lastPause = pause;
             for (var i = 0; i < size; i++, observed++)
                 latencies[observed] = Stopwatch.GetElapsedTime(Intended(observed), now).TotalMilliseconds;
         }
@@ -127,14 +143,18 @@ public static partial class DurablePipelineProbe
         await pipeline.RecoverAsync();
 
         var allocated = GC.GetTotalAllocatedBytes(precise: true);
-        started = Stopwatch.GetTimestamp();
+        lastPause = GC.GetTotalPauseDuration();
+        lastFlush = started = Stopwatch.GetTimestamp();
         for (var i = 0; i < events; i++)
         {
             if (rate > 0)
             {
                 var due = Intended(i);
-                while (Stopwatch.GetTimestamp() < due)
+                long sent;
+                while ((sent = Stopwatch.GetTimestamp()) < due)
                     Thread.SpinWait(16);
+                // Diagnostic only. The gate still includes this delay from the intended send time.
+                sendDelays[i] = Stopwatch.GetElapsedTime(due, sent).TotalMilliseconds;
             }
             await pipeline.PublishAsync(workload[i]);
         }
@@ -146,10 +166,12 @@ public static partial class DurablePipelineProbe
         if (rate > 0 && observed != events)
             throw new InvalidOperationException($"Timed {observed} of {events} WAL records.");
         Array.Sort(latencies);
+        Array.Sort(sendDelays);
         double Percentile(double p) => rate == 0 ? 0 : latencies[(int)Math.Ceiling(p * events) - 1];
         return new Measurement(events, symbols, events / elapsed.TotalSeconds,
             (double)sink.GetStatistics().FsyncCount / events, (GC.GetTotalAllocatedBytes(precise: true) - allocated) / events,
-            rate, Percentile(0.5), Percentile(0.99), Percentile(0.999));
+            rate, Percentile(0.5), Percentile(0.99), Percentile(0.999), batches,
+            rate == 0 ? 0 : sendDelays[(int)Math.Ceiling(0.99 * events) - 1], longestGapMs, pauseInGapMs);
     }
 
     // Whatever format the sink writes for this configuration, the file already holds this much.
@@ -188,5 +210,6 @@ public static partial class DurablePipelineProbe
     }
 
     private sealed record Measurement(int Events, int Symbols, double EventsPerSecond, double FlushesPerEvent, long AllocatedBytesPerEvent,
-        int OfferedRate, double P50Ms, double P99Ms, double P999Ms);
+        int OfferedRate, double P50Ms, double P99Ms, double P999Ms,
+        int TimedBatches, double SendP99Ms, double LongestWalGapMs, double GcPauseInLongestGapMs);
 }

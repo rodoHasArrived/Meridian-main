@@ -157,6 +157,42 @@ public sealed class HistoricalBarsReaderEquivalenceTests : IDisposable
     }
 
     [Fact]
+    public async Task ClosedRange_ReopensOnlyWithTheSameQueryAndArchiveVersions()
+    {
+        var first = Store("Trade/2024-06-03.jsonl", Trade("2024-06-03T14:30:00Z", 10m), Trade("2024-06-03T14:36:00Z", 11m));
+        Store("Trade/2024-06-04.jsonl", Trade("2024-06-04T14:30:00Z", 12m));
+        var query = new HistoricalBarsQuery("AAPL", 60, new(2024, 6, 3), new(2024, 6, 5));
+        Task<HistoricalBarsResult> Read(HistoricalBarsQuery q) => new HistoricalDataQueryService(_root).GetBarsAsync(q);
+        var original = await Read(query);
+        var snapshot = Directory.GetFiles(_root, "*.chart").Single();
+        (await Read(query)).Should().BeEquivalentTo(original, options => options.Excluding(r => r.QueryTimeMs));
+        File.WriteAllText(snapshot, "damaged");
+        (await Read(query)).Bars.Should().Equal(original.Bars);
+        (await Read(query with { IntervalMinutes = 5 })).Bars.Should().HaveCount(3);
+        (await Read(query with { MaxBars = 1 })).Bars.Should().ContainSingle();
+        (await Read(query)).Bars.Should().Equal(original.Bars);
+
+        var stamp = File.GetLastWriteTimeUtc(first);
+        File.WriteAllText(first, File.ReadAllText(first).Replace("10", "13", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(first, stamp.AddSeconds(1));
+        (await Read(query)).Bars[0].Open.Should().Be(13m);
+        var third = Store("Trade/2024-06-05.jsonl", Trade("2024-06-05T14:30:00Z", 14m));
+        (await Read(query)).Bars.Should().HaveCount(3);
+        File.Delete(third);
+        (await Read(query)).Bars.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ClosedRange_DoesNotFreezeUndatedFiles()
+    {
+        Store("Trade/2024-06-03.jsonl", Trade("2024-06-03T14:30:00Z", 10m));
+        Store("Trade/current.jsonl", Trade("2024-06-04T14:30:00Z", 12m));
+        var query = new HistoricalBarsQuery("AAPL", 60, new(2024, 6, 3), new(2024, 6, 5));
+        (await new HistoricalDataQueryService(_root).GetBarsAsync(query)).Bars.Should().HaveCount(2);
+        Directory.GetFiles(_root, "*.chart").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ADayThatCanStillReceiveTrades_IsReadEveryTime()
     {
         Store("Trade/2024-06-03.jsonl", Trade("2024-06-03T14:30:00Z", 10m));

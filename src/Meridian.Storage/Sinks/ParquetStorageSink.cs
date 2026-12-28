@@ -152,7 +152,10 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
         MarketEventBuffer buffer;
         do
         {
-            buffer = _buffers.GetOrAdd(bufferKey, _ => new MarketEventBuffer(_parquetOptions.BufferSize));
+            // A checkpoint retires each drained buffer. Avoid reserving two full
+            // 10,000-row lists per symbol for windows with only a few dozen rows.
+            var capacity = _windowId is null ? _parquetOptions.BufferSize : Math.Min(128, _parquetOptions.BufferSize);
+            buffer = _buffers.GetOrAdd(bufferKey, static (_, size) => new MarketEventBuffer(size), capacity);
         }
         while (!buffer.TryAdd(evt));
 

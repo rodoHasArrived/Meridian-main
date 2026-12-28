@@ -326,15 +326,41 @@ public sealed class CompositeSink : IRecoverableStorageSink, IWalCheckpointSink
         if (Volatile.Read(ref _interruptedAppends) > 0)
             _appendProgress.TryGetValue(evt, out earlier);
 
+        // The checkpointed pair normally just buffers both writes synchronously.
+        // Start both before awaiting and still observe both on cancellation.
+        if (_sinks.Count == 2 && earlier is null)
+        {
+            var first = AppendToSinkAsync(0, evt, ct);
+            var second = AppendToSinkAsync(1, evt, ct);
+            if (first.IsCompletedSuccessfully && second.IsCompletedSuccessfully)
+            {
+                var left = first.Result;
+                var right = second.Result;
+                if (left.Accepted && right.Accepted)
+                    return;
+                await FinishAppendAsync(evt, [left, right], null, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var pair = await Task.WhenAll(first.AsTask(), second.AsTask()).ConfigureAwait(false);
+            await FinishAppendAsync(evt, pair, null, ct).ConfigureAwait(false);
+            return;
+        }
+
         var tasks = new Task<SinkWriteOutcome>[_sinks.Count];
         for (var i = 0; i < _sinks.Count; i++)
         {
             tasks[i] = earlier?.Succeeded[i] == true
                 ? Task.FromResult(SinkWriteOutcome.Success)
-                : AppendToSinkAsync(i, evt, ct);
+                : AppendToSinkAsync(i, evt, ct).AsTask();
         }
 
         var outcomes = await Task.WhenAll(tasks).ConfigureAwait(false);
+        await FinishAppendAsync(evt, outcomes, earlier, ct).ConfigureAwait(false);
+    }
+
+    private async ValueTask FinishAppendAsync(MarketEvent evt, SinkWriteOutcome[] outcomes, AppendProgress? earlier, CancellationToken ct)
+    {
         if (outcomes.Any(static outcome => outcome.Accepted))
         {
             if (_deliveries is not null)
@@ -427,7 +453,7 @@ public sealed class CompositeSink : IRecoverableStorageSink, IWalCheckpointSink
         public static SinkWriteOutcome Failed(Exception ex) => new(false, ex);
     }
 
-    private async Task<SinkWriteOutcome> AppendToSinkAsync(int i, MarketEvent evt, CancellationToken ct)
+    private async ValueTask<SinkWriteOutcome> AppendToSinkAsync(int i, MarketEvent evt, CancellationToken ct)
     {
         var breaker = _breakers[i];
         var status = breaker.Status;
