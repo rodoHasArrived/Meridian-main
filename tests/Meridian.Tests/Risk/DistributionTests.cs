@@ -229,6 +229,123 @@ public sealed class DistributionTests
     }
 
     [Fact]
+    public void DerivedLawsKeepShapeAcrossSubnormalAndUnrepresentableDimensionalPowers()
+    {
+        // For +/- x, skew = 0, excess = -2, k4 = -2 x^4. At exponent -269
+        // the fourth central moment rounds to one binary64 quantum, losing its significand.
+        const double mantissa = 1.375;
+        foreach (int e in new[] { -500, -360, -269, -268, -257, -255 })
+        {
+            double x = Math.ScaleB(mantissa, e);
+            var symmetric = Describe(-x, x);
+            var zero = Describe(0);
+            foreach (var same in new[]
+            {
+                Distribution.AffineTransform(symmetric, 1, 0),
+                Distribution.CombineIndependent(symmetric, zero, Dependence.Independent),
+                Distribution.CombineIndependent(zero, symmetric, Dependence.Independent)
+            })
+            {
+                Near(same.StandardDeviation, x, 0);
+                Near(same.Kurtosis, 1);
+                Near(same.ExcessKurtosis, -2);
+            }
+
+            // Independent sum has masses 1/4, 1/2, 1/4 at -2x, 0, 2x.
+            var sum = Distribution.CombineIndependent(symmetric, symmetric, Dependence.Independent);
+            Near(sum.Kurtosis, 2);
+            Near(sum.ExcessKurtosis, -1);
+            double c4 = Math.ScaleB(8 * Math.Pow(mantissa, 4), 4 * e);
+            if (c4 == 0)
+                sum.Central[3].Reason.Should().Be("Underflow");
+            else
+                Near(sum.Central[3], c4, double.Epsilon);
+
+            var signed = Describe(-x, -x, -x, 3 * x);
+            var doubled = Distribution.CombineIndependent(signed, signed, Dependence.Independent);
+            Near(doubled.Skewness, 2 / Math.Sqrt(6));
+            Near(doubled.ExcessKurtosis, -1d / 3);
+            var reflected = Distribution.AffineTransform(signed, -Math.ScaleB(1, -e), 0);
+            Check(reflected.Cumulants, 0, 3 * mantissa * mantissa, -6 * Math.Pow(mantissa, 3), -6 * Math.Pow(mantissa, 4));
+            Near(reflected.Central[3], 21 * Math.Pow(mantissa, 4));
+        }
+    }
+
+    [Fact]
+    public void IndependentPowersAlignBeforeRoundingAndCannotRecoverFromALostScale()
+    {
+        double x = Math.ScaleB(1.375, -500);
+        var small = Describe(-x, -x, -x, 3 * x);
+        var large = Describe(Fixture);
+        foreach (var sum in new[]
+        {
+            Distribution.CombineIndependent(small, large, Dependence.Independent),
+            Distribution.CombineIndependent(large, small, Dependence.Independent)
+        })
+        {
+            // The small terms are below half an ulp of the corresponding large terms.
+            Check(sum.Cumulants, 0, 3, 6, -6);
+            Near(sum.Skewness, 2 / Math.Sqrt(3));
+            Near(sum.ExcessKurtosis, -2d / 3);
+        }
+        var mirror = Distribution.CombineIndependent(small, Describe(x, x, x, -3 * x), Dependence.Independent);
+        mirror.Cumulants[2].Value.Should().Be(0);
+        mirror.Skewness.Value.Should().Be(0);
+        Near(mirror.ExcessKurtosis, -1d / 3);
+        Check(Distribution.AffineTransform(small, 1, 1).Raw, 1, 1, 1, 1);
+
+        // At the lower binary64 boundary the standard deviation itself is rounded.
+        // It cannot support either extrapolating the missing powers or inferring new shape.
+        const double q = double.Epsilon;
+        var promoted = Distribution.AffineTransform(Describe(-q, -q, -q, 3 * q), Math.ScaleB(1, 1023), 0);
+        promoted.StandardDeviation.Reason.Should().Be("Subnormal source deviation");
+        promoted.Cumulants.Skip(1).Should().OnlyContain(m => !m.Value.HasValue);
+        var low = Describe(-q, q);
+        var unavailable = Distribution.CombineIndependent(low, low, Dependence.Independent);
+        unavailable.Kurtosis.Value.Should().BeNull();
+        unavailable.ExcessKurtosis.Value.Should().BeNull();
+        unavailable.ExcessKurtosis.Reason.Should().Be("Underflow");
+    }
+
+    [Fact]
+    public void RepeatedConvolutionDoesNotAccumulateTheRoundingOfSubnormalFourthPowers()
+    {
+        const double mantissa = 1.375;
+        double x = Math.ScaleB(mantissa, -269);
+        var law = Describe(-x, x);
+        for (int copies = 1; copies <= 1024; copies *= 2)
+        {
+            // Independent additions give k4 = -2 n x^4. Round once after multiplying by n.
+            double k4 = Math.ScaleB(-2 * copies * Math.Pow(mantissa, 4), -1076);
+            law.Cumulants[3].Value.Should().Be(k4);
+            Distribution.AffineTransform(law, 1, 0).Cumulants[3].Value.Should().Be(k4);
+            Near(law.ExcessKurtosis, -2d / copies);
+            if (copies < 1024)
+                law = Distribution.CombineIndependent(law, law, Dependence.Independent);
+        }
+
+        const double q = double.Epsilon;
+        var smallest = Describe(-q, -q, -q, 3 * q);
+        var mixed = Distribution.CombineIndependent(smallest, Describe(Fixture), Dependence.Independent);
+        Check(mixed.Cumulants, 0, 3, 6, -6);
+        Near(mixed.Skewness, 2 / Math.Sqrt(3));
+        Near(mixed.ExcessKurtosis, -2d / 3);
+    }
+
+    [Fact]
+    public void MixedMassesKeepTheFourthCumulantAtTheNormalRangeBoundary()
+    {
+        static double Unit(double value) => Math.ScaleB(value, -259);
+        var x = Distribution.DescribeWeighted([Unit(10000004), Unit(10000020), Unit(10000003)], [9, 16, 11], "USD", "day");
+        var y = Distribution.DescribeWeighted([Unit(17), Unit(7), Unit(-10), Unit(-20)], [5, 3, 14, 15], "USD", "day");
+        // Rational enumeration of the integer supports gives -2499994465/279936
+        // and -9459192456/1874161 before the common fourth-power rescaling.
+        double expected = Math.ScaleB(-7333360625881681d / 524645133696d, -1036);
+        var combined = Distribution.CombineIndependent(x, y, Dependence.Independent);
+        combined.Cumulants[3].Value.Should().BeApproximately(expected, 4 * double.Epsilon);
+    }
+
+    [Fact]
     public void RareAdjacentOutcomeHasRepresentableMomentsEvenWhenItsRelativeSpreadIsTiny()
     {
         // The two values differ by 2^448. The second mass is 2^-1074.
