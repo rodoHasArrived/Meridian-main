@@ -286,7 +286,8 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
                     context.StatementPeriodEnd,
                     context.BaseCurrency)
                 {
-                    AccountingScope = context.AccountingScope
+                    AccountingScope = context.AccountingScope,
+                    FundAccountId = account.AccountId
                 },
                 ct)
             .ConfigureAwait(false) ?? [];

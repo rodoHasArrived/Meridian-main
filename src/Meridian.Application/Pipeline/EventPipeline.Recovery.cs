@@ -57,6 +57,9 @@ public sealed partial class EventPipeline
         _logger.LogInformation("Initializing WAL for pipeline recovery");
         await _wal.InitializeAsync(ct).ConfigureAwait(false);
 
+        if (_windowSink is not null)
+            await _windowSink.InitializeWindowAsync(_wal, ct).ConfigureAwait(false);
+
         // After taking the WAL's owner lock, and before replay so a sink gets older events first.
         await _sink.RecoverIfSupportedAsync(ct).ConfigureAwait(false);
 
@@ -246,6 +249,7 @@ public sealed partial class EventPipeline
 
                 // The previous run may have stored this event without committing it. Then only its
                 // flush and commit are outstanding; appending it again would duplicate it.
+                _windowSink?.TrackSequence(evt, walRecord.Sequence);
                 if (identityOf is not null && await recoveredSink!.HoldsSinceCheckpointAsync(evt, identityOf, ct).ConfigureAwait(false))
                 {
                     alreadyStored++;

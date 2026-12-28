@@ -1209,27 +1209,6 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
                     ? BrushRegistry.Warning
                     : BrushRegistry.Success
         };
-        yield return new ProviderManagementDiagnosticModel
-        {
-            Label = "Endpoint reachable",
-            StatusText = "Placeholder",
-            Detail = "Provider-specific reachability checks are a follow-up phase for the desktop provider workflow.",
-            StatusBrush = BrushRegistry.MutedText
-        };
-        yield return new ProviderManagementDiagnosticModel
-        {
-            Label = "Sample quote test",
-            StatusText = "Placeholder",
-            Detail = "Quote diagnostics will use provider-specific checks when shared diagnostics are wired here.",
-            StatusBrush = BrushRegistry.MutedText
-        };
-        yield return new ProviderManagementDiagnosticModel
-        {
-            Label = "Sample backfill test",
-            StatusText = "Placeholder",
-            Detail = "Backfill diagnostics will use provider-specific checks when shared diagnostics are wired here.",
-            StatusBrush = BrushRegistry.MutedText
-        };
     }
 
     private static string CredentialStateForProvider(

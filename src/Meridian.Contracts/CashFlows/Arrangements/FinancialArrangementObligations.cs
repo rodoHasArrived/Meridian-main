@@ -388,6 +388,9 @@ public static class FinancialArrangementObligations
             var expected = direction * preview.Totals.TotalPayments;
             var reconciles = own.Count > 0 && own.Where(l => l.Component != ArrangementObligationComponent.Advance).Sum(l => l.CashAmount) == expected;
             var sourceDiagnostics = preview.Diagnostics.ToList();
+            if (preview.EngineResult!.Evidence.Warnings.Any(w => w.StartsWith("CalendarCoverageExceeded:", StringComparison.Ordinal)))
+                sourceDiagnostics.Add(new("CalendarCoverageExceeded", ArrangementDiagnosticSeverity.Warning, "conventions",
+                    "Payment dates fall outside declared calendar coverage. Resolve calendar evidence before checking funding."));
             if (!reconciles)
             {
                 sourceDiagnostics.Add(new("LadderDoesNotReconcile", ArrangementDiagnosticSeverity.Error, "definition",

@@ -19,6 +19,7 @@ public sealed class WorkspaceShellHomeTemplateTests
         var descriptor = ShellNavigationCatalog.GetWorkspaceLayoutDescriptor(workspaceId);
         var xaml = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(relativePath));
 
+        xaml.Should().NotContain("WorkspaceAttentionRibbon").And.NotContain("{Binding AttentionRibbon}");
         xaml.Should().Contain($"AutomationProperties.AutomationId=\"{descriptor.HomeTemplateAutomationId}\"");
         xaml.Should().Contain($"AutomationProperties.AutomationId=\"{descriptor.EvidenceStripAutomationId}\"");
         xaml.Should().Contain($"AutomationProperties.AutomationId=\"{descriptor.CommandSurfaceAutomationId}\"");

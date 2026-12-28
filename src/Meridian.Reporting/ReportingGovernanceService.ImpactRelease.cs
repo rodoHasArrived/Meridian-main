@@ -6,10 +6,10 @@ namespace Meridian.Reporting;
 public sealed partial class ReportingGovernanceService
 {
     /// <summary>The serializable governance transaction protects this check and the release mutation together.</summary>
-    private async ValueTask VerifyImpactReviewsAsync(IFinancialRestatementTransaction store, GovernedReportingRun replacement,
+    private async ValueTask VerifyImpactReviewsAsync(IReportingGovernanceTransaction tx, GovernedReportingRun replacement,
         CancellationToken ct)
     {
-        var revisions = await store.ReadImpactsAsync(replacement.Scope.TenantId, replacement.SeriesId, ct);
+        var revisions = await ImpactStore(tx).ReadImpactsAsync(replacement.Scope.TenantId, replacement.SeriesId, ct);
         foreach (var item in revisions.GroupBy(row => row.ImpactId).Select(group => group.MaxBy(row => row.Version)!))
         {
             if (item.Scope != replacement.Scope || item.Publication.Revision >= replacement.Revision)
@@ -21,7 +21,12 @@ public sealed partial class ReportingGovernanceService
                 continue;
             }
             if (item.Status == "Completed" && MatchesReviewedReplacement(item, replacement))
+            {
+                var source = await GetRequiredRunAsync(tx, item.Scope.TenantId, item.SimulationRunId, ct);
+                var publication = await GetRequiredRunAsync(tx, item.Scope.TenantId, item.Publication.RunId, ct);
+                await VerifyCorrectionAsync(item, source, publication, replacement, true, ct).ConfigureAwait(false);
                 continue;
+            }
             if (item is { Status: "Documented", Materiality: { } materiality }
                 && materiality.CheckpointHash == replacement.Snapshot.SourceCheckpointHash)
             {
@@ -31,6 +36,31 @@ public sealed partial class ReportingGovernanceService
             }
             throw new ReportingGovernanceException("An affected report has an unresolved or stale correction review. Reassess it before release.");
         }
+    }
+
+    private async ValueTask<FinancialCorrectionProofDto> VerifyCorrectionAsync(FinancialImpactRevisionDto review,
+        GovernedReportingRun source, GovernedReportingRun publication, GovernedReportingRun replacement,
+        bool requireReviewedProof, CancellationToken ct)
+    {
+        if (_correctionProofs is null || publication.Release?.ManifestHash != review.Publication.ManifestHash ||
+            publication.Snapshot.SnapshotHash != review.Publication.SnapshotHash || publication.Scope != review.Scope ||
+            publication.SeriesId != replacement.SeriesId || publication.RunId != replacement.RestatementOfRunId ||
+            source.Scope != (publication.Scope with { PeriodId = source.Scope.PeriodId }) ||
+            publication.Snapshot.SnapshotHash == replacement.Snapshot.SnapshotHash)
+            throw new ReportingGovernanceException("A verified posted correction for this publication is required before release.");
+
+        var proof = await _correctionProofs.VerifyAsync(review, source, publication, replacement, ct).ConfigureAwait(false);
+        if (proof is null || string.IsNullOrWhiteSpace(proof.Method) || proof.SimulationId != review.SimulationId ||
+            proof.JournalEntryId != review.JournalEntryId || proof.PostedJournalIds.IsDefaultOrEmpty ||
+            proof.PostedJournalIds.Contains(Guid.Empty) || proof.PostedJournalIds.Contains(review.JournalEntryId) ||
+            proof.PostedJournalIds.Distinct().Count() != proof.PostedJournalIds.Length ||
+            !Sha256Digest.IsCanonical(proof.PreviousPopulationHash) || !Sha256Digest.IsCanonical(proof.ReplacementPopulationHash) ||
+            proof.PreviousPopulationHash == proof.ReplacementPopulationHash || !Sha256Digest.IsCanonical(proof.EffectHash))
+            throw new ReportingGovernanceException("The replacement has no verified accounting correction for this journal.");
+        if (requireReviewedProof && (review.CorrectionProof is null || review.CorrectionProof.ComputeHash() != review.EvidenceReference
+                || proof.ComputeHash() != review.EvidenceReference))
+            throw new ReportingGovernanceConcurrencyException("The posted correction proof changed. Reassess the impact and review the current replacement.");
+        return proof;
     }
 
     private static bool MatchesReviewedReplacement(FinancialImpactRevisionDto review, GovernedReportingRun replacement)

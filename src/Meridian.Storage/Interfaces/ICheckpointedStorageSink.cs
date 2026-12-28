@@ -42,3 +42,11 @@ public interface IRecoveredEventSink : IStorageSink
 
 /// <summary>Length in bytes of each file at a checkpoint, by full path.</summary>
 public sealed record SinkCheckpoint(IReadOnlyDictionary<string, long> FileLengths);
+
+/// <summary>Optional fan-out checkpoint support. Sequence numbers belong to the WAL, never the feed.</summary>
+public interface IWalCheckpointSink : ICheckpointedStorageSink
+{
+    bool SupportsCheckpoints { get; }
+    Task InitializeWindowAsync(Archival.WriteAheadLog wal, CancellationToken ct);
+    void TrackSequence(MarketEvent evt, long sequence);
+}

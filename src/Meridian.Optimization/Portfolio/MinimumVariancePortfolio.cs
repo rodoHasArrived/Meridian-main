@@ -70,21 +70,23 @@ public sealed class MinimumVariancePortfolio
             return new MinimumVarianceResult(invalid, null, null, null, null, assumptions);
         }
 
-        var result = _engine.Solve(problem!, tolerances, cancellationToken);
+        var result = _engine.Solve(problem!, tolerances, cancellationToken,
+            () => MinimumVarianceFeasibility.Contradictions(request));
         if (!result.IsUsable)
             return new MinimumVarianceResult(result, null, null, null, null, assumptions);
 
         var weights = result.Solution!;
         var n = request.Assets.Count;
-        var expectedReturn = 0.0;
+        var returnSum = new CompensatedSum();
         var variance = 0.0;
         for (var i = 0; i < n; i++)
         {
-            expectedReturn += request.Assets[i].ExpectedReturn * weights[i];
+            returnSum.AddProduct(request.Assets[i].ExpectedReturn, weights[i]);
             for (var j = 0; j < n; j++)
                 variance += weights[i] * request.Covariance[i, j] * weights[j];
         }
 
+        var expectedReturn = returnSum.Value;
         if (!double.IsFinite(expectedReturn) || !double.IsFinite(variance) || variance < 0)
         {
             const string reason = "Portfolio return or variance is non-finite, or the recomputed variance is negative; no allocation or zero-risk claim is published.";
@@ -112,6 +114,12 @@ public sealed class MinimumVariancePortfolio
         if (n == 0)
             issues.Add("At least one asset is required.");
 
+        if (assets.Any(a => a is null || string.IsNullOrWhiteSpace(a.Symbol)))
+        {
+            issues.Add("Each portfolio asset must have a symbol.");
+            return null;
+        }
+
         var duplicates = assets.GroupBy(static a => a.Symbol, StringComparer.Ordinal).Where(static g => g.Count() > 1).Select(static g => g.Key).ToList();
         if (duplicates.Count > 0)
             issues.Add($"Duplicate symbols: {string.Join(", ", duplicates)}.");
@@ -129,7 +137,12 @@ public sealed class MinimumVariancePortfolio
             .ToDictionary(static g => g.Key, static g => g.First().i, StringComparer.Ordinal);
         foreach (var group in request.GroupLimits ?? [])
         {
-            var unknown = group.Symbols.Where(s => !index.ContainsKey(s)).ToList();
+            if (group is null || string.IsNullOrWhiteSpace(group.Name) || group.Symbols is not { Count: > 0 })
+            {
+                issues.Add("Every group limit requires a name and at least one symbol.");
+                continue;
+            }
+            var unknown = group.Symbols.Where(s => string.IsNullOrWhiteSpace(s) || !index.ContainsKey(s)).ToList();
             if (unknown.Count > 0)
                 issues.Add($"Group '{group.Name}' references unknown symbols: {string.Join(", ", unknown)}.");
         }

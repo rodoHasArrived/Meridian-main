@@ -198,6 +198,36 @@ public sealed partial class StreamingObservationIntegrityTests
     }
 
     [Fact]
+    public async Task RetainedChart_ReplaysCorrectionsAfterRestartAcrossAClosedRange()
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original, Correction, Cancel,
+            Original.Replace("2026-12-07", "2026-12-08", StringComparison.Ordinal)
+                .Replace("\"i\":123", "\"i\":128", StringComparison.Ordinal));
+        var events = _publisher.PublishedEvents.Where(e => e.Payload is Trade or TradeAmendment).ToArray();
+        events.Should().HaveCount(4);
+        var options = new StorageOptions { RootPath = _root, NamingConvention = FileNamingConvention.BySymbol };
+        var first = new DateOnly(2026, 12, 7);
+        var query = new HistoricalBarsQuery("PREF", 1, first, first.AddDays(1), DataType: "Trade");
+        async Task<decimal[]> Reopen()
+        {
+            var chart = await new HistoricalDataQueryService(_root).GetBarsAsync(query);
+            chart.Success.Should().BeTrue();
+            return chart.Bars.Select(b => b.Volume).ToArray();
+        }
+
+        await WriteAsync(options, events[0], events[3]);
+        (await Reopen()).Should().Equal(1000m, 1000m);
+        await WriteAsync(options, events[1]);
+        (await Reopen()).Should().Equal(800m, 1000m);
+        await WriteAsync(options, events[2]);
+        (await Reopen()).Should().Equal(1000m);
+        Directory.GetFiles(_root, "*.chart").Should().BeEmpty();
+        Directory.GetFiles(_root, "*.minutes", SearchOption.AllDirectories).Should().BeEmpty();
+        (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(4);
+    }
+
+    [Fact]
     public async Task QuoteSnapshot_IdentifiesAProviderSequenceOnBothTheRowAndTheSelectedBook()
     {
         await using var client = AssetClient("stocks");

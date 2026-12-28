@@ -4688,7 +4688,9 @@ public sealed partial class OperationsContinuityWorkflowServiceTests
             LedgerBatchId: "ledger-batch-1",
             PostingKind: "period-close",
             PeriodOpen: true,
-            JournalCandidate: CreateJournalCandidate(workflow.FundAccountId)));
+            JournalCandidate: CreateJournalCandidate(workflow.FundAccountId,
+                Guid.TryParse(periodId, out var period) ? period : null)));
+        posted.Success.Should().BeTrue();
         return posted.Workflow!;
     }
 

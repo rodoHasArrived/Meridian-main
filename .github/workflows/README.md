@@ -282,7 +282,9 @@ has separate PR filters and a nightly schedule. Only manual Golden Path runs exe
 `WPF W4 Acceptance`. The stable `Pilot Acceptance Evidence` gate requires both Ubuntu jobs
 and exactly the expected Windows result (success on dispatch, skipped on PRs and schedule).
 Unknown events fail. Both filtered .NET suites must produce passing, skip-free TRX evidence.
-The pilot job also requires nonempty JSON and Markdown for the harness and dashboard.
+Before upload, the pilot job checks that the harness reports all stages ready, its Markdown
+identifies the same report pack and stage rows, and the dashboard JSON and Markdown match that evidence.
+Verification reads all four reports without regenerating them.
 Uploads still run on failure for diagnosis. Partial uploads cannot satisfy the gate.
 These scheduling changes require
 human governance review. Compare hosted job timings separately from runner queue delays before
@@ -426,6 +428,7 @@ python build/scripts/ci/validate-test-results.py --results-dir artifacts/test-re
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -c Release --filter "FullyQualifiedName~PilotAcceptanceHarnessTests" --logger "trx;LogFilePrefix=pilot-acceptance" --results-directory artifacts/test-results/pilot-acceptance /p:EnableWindowsTargeting=true
 python build/scripts/ci/validate-test-results.py --results-dir artifacts/test-results/pilot-acceptance --require-trx-prefix pilot-acceptance --output artifacts/test-results/pilot-acceptance/evidence.json
 python build/scripts/docs/generate-pilot-readiness-dashboard.py --output artifacts/pilot-acceptance/latest/pilot-readiness-dashboard.md --json-output artifacts/pilot-acceptance/latest/pilot-readiness-dashboard.json
+python build/scripts/docs/generate-pilot-readiness-dashboard.py --verify-pilot-reports
 python -m unittest build/scripts/docs/tests/test_pilot_readiness_dashboard.py
 ```
 

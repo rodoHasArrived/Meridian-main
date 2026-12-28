@@ -34,6 +34,14 @@ environment or configuration. Environment fallback is a Development/Test or expl
 migration path and is disabled by default for packaged/customer builds. See
 [environment controls](../reference/environment-variables.md).
 
+After you delete a local provider-wide record on a legacy host, check **Credential source**.
+If it shows `Environment`, the host can still use credentials from its settings. Remove those
+settings and restart the host to stop that fallback. Revoke the grant at the provider if you
+need to end access at its source.
+
+Deleting credentials for an owned connection leaves that connection without credentials.
+It cannot switch to a provider-wide record, an environment variable or another connection.
+
 Production and packaged/customer workstation compositions require an explicitly owned connection
 for credential-bearing providers, including providers with no previous owner. Provider-wide setup,
 legacy module credentials and execution paths that cannot carry a trusted owner refuse access;

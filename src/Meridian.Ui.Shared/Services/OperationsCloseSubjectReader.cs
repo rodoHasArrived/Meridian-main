@@ -38,11 +38,13 @@ public sealed class OperationsCloseSubjectReader(ILedgerBookService? books = nul
             AccountingCertificationStateDto? state = null;
             if (packages is not null && !string.IsNullOrWhiteSpace(reportId))
             {
-                var retained = await packages.ListPackagesAsync(book.FundProfileId, periodKey, bookId,
+                var retained = await packages.ListPackagesAsync(book.FundProfileId, null, bookId,
                     tenantId: tenant, companyId: company, ct: ct).ConfigureAwait(false);
                 var matches = retained.Where(p => p.TenantId == tenant && p.CompanyId == company
                     && p.CloseWorkflowId == workflowId && p.FinancialStatements.PackageId == reportId
-                    && p.FinancialStatements.LedgerBookId == bookId && p.FinancialStatements.PeriodId == periodKey
+                    && p.FinancialStatements.LedgerBookId == bookId
+                    && LedgerPeriodCloseControl.ResolvePeriod(periods, bookId, p.FinancialStatements.PeriodId)?.PeriodId == selected.PeriodId
+                    && OperationsReportPackAuthority.CoversWholeBook(book, p.FinancialStatements.Dimensions)
                     && p.FinancialStatements.FundProfileId == book.FundProfileId
                     && p.FinancialStatements.CertificationState == p.Certification.State).Take(2).ToArray();
                 if (matches.Length == 1)

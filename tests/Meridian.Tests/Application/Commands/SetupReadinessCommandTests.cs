@@ -140,6 +140,9 @@ public sealed class SetupReadinessCommandTests
         using var json = JsonDocument.Parse(output);
         var plan = json.RootElement.GetProperty("plan");
         Prerequisite(plan, "persistence-ledger").GetProperty("status").GetString().Should().Be("Satisfied");
+        Prerequisite(plan, "persistence-security-master").GetProperty("status").GetString().Should().Be("Satisfied");
+        Capability(plan, "security-master").GetProperty("status").GetString().Should().Be("Unverified");
+        Prerequisite(plan, "schema-security-master").GetProperty("status").GetString().Should().Be("Unverified");
         var schema = Prerequisite(plan, "schema-ledger");
         schema.GetProperty("status").GetString().Should().Be("Unverified");
         schema.GetProperty("detail").GetString().Should().Contain("does not connect to the database");

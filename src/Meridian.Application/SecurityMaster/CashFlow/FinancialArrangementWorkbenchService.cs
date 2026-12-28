@@ -26,6 +26,10 @@ public interface IFinancialArrangementWorkbenchService
     Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default);
     FinancialArrangementPutScenarios PutScenarios(ArrangementPutScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementRateShiftGrid> RateShiftGridAsync(FinancialArrangementRateShiftRequest request, CancellationToken ct = default);
+    Task<string> ExportStudyAsync(ArrangementStudyRequest request, CancellationToken ct = default);
+    Task<string> ExportValuationAsync(ArrangementValuationRequest request, CancellationToken ct = default);
+    string ReplayValuation(string packageJson, CancellationToken ct = default);
+    Task<ArrangementInterimResult> InterimAsync(ArrangementInterimRequest request, CancellationToken ct = default);
     Task<ArrangementValuation> ValueAsync(ArrangementValuationRequest request, CancellationToken ct = default);
     Task<ArrangementPortfolioRisk> RiskAsync(ArrangementRiskRequest request, CancellationToken ct = default);
     ArrangementAccountingPreview PreviewAccounting(ArrangementAccountingRequest request, CancellationToken ct = default);
@@ -37,7 +41,7 @@ public interface IFinancialArrangementWorkbenchService
 /// currency rules as the Security Master projection preview) and nothing else. It holds no state and
 /// writes nothing — no security, loan, run, ledger or cash record is created by any call.
 /// </summary>
-public sealed class FinancialArrangementWorkbenchService(
+public sealed partial class FinancialArrangementWorkbenchService(
     IBusinessDayCalendarSource? calendars = null,
     ISecurityCurveStore? curveStore = null) : IFinancialArrangementWorkbenchService
 {
@@ -250,6 +254,29 @@ public sealed class FinancialArrangementWorkbenchService(
         ct.ThrowIfCancellationRequested();
         var grid = FinancialArrangementRateShifts.Grid(request, calendars, curves);
         return issues.Count == 0 ? grid : grid with { Diagnostics = [.. issues, .. grid.Diagnostics] };
+    }
+
+    public async Task<ArrangementInterimResult> InterimAsync(ArrangementInterimRequest request, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (request.Request.CurvePins is { Count: > 0 })
+            throw new ArgumentException("Interim fixed cash interest does not use curve pins.");
+        var preview = await PreviewAsync(request.Request, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return FinancialArrangementInterim.Calculate(preview, request.Date, calendars);
+    }
+
+    public async Task<string> ExportStudyAsync(ArrangementStudyRequest request, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        FinancialArrangementEvidence.ValidateStudyRequest(request);
+        var asOf = request.History?.AsOfDate ?? request.History?.Original.StartDate ?? request.Ladder?.AsOfDate
+            ?? throw new ArgumentException("A study requires an as-of date.");
+        var (curves, issues) = await ResolveCurvesAsync(request.History?.CurvePins ?? request.Ladder?.CurvePins,
+            request.History?.Original.Currency, asOf, request.History?.KnowledgeCutoff ?? request.Ladder?.KnowledgeCutoff, ct).ConfigureAwait(false);
+        if (issues.Count != 0)
+            throw new ArgumentException(issues[0].Message);
+        return FinancialArrangementEvidence.ExportStudy(request, calendars, curves, ct);
     }
 
     /// <summary>

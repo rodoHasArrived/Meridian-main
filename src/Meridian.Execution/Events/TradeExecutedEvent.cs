@@ -67,6 +67,10 @@ public sealed record TradeExecutedEvent(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AccountingRunId { get; init; }
 
+    /// <summary>Forward-only origin proof captured from the admitted OMS attempt.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExecutionFillOrigin? Origin { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>? MarketDataEvidence { get; init; }
 
@@ -106,7 +110,8 @@ public sealed record TradeExecutedEvent(
     }
 
     internal bool HasSameEconomics(TradeExecutedEvent other)
-        => this with { Fees = null, BrokerActivityId = null, MarketDataEvidence = null } == other with { Fees = null, BrokerActivityId = null, MarketDataEvidence = null }
+        => this with { Fees = null, BrokerActivityId = null, MarketDataEvidence = null, Origin = null } == other with { Fees = null, BrokerActivityId = null, MarketDataEvidence = null, Origin = null }
+            && (Origin is null || other.Origin is null || Origin == other.Origin)
             && (BrokerActivityId is null || other.BrokerActivityId is null
                 || string.Equals(BrokerActivityId, other.BrokerActivityId, StringComparison.Ordinal))
             && (Fees ?? []).OrderBy(fee => fee.FeeId, StringComparer.Ordinal)

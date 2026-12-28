@@ -55,6 +55,37 @@ public sealed class HistoricalDataQueryServiceBarsTests : IDisposable
     }
 
     [Fact]
+    public async Task ClosedPairRange_PreservesDecimalVolumeAndCoverageInBothBinaryCaches()
+    {
+        const string pair = "SYN/USD";
+        var segment = JsonlStoragePolicy.SymbolPathSegment(pair);
+        var at = new DateTimeOffset(2024, 6, 3, 14, 30, 0, TimeSpan.Zero);
+        var fractional = BuildTradeJson(pair, at, 10m, 0, "ALPACA")
+            .Replace("\"size\":0", "\"size\":0,\"exactSize\":0.5", StringComparison.Ordinal);
+        WriteJsonl(segment, "2024-06-03", [fractional, BuildTradeJson(pair, at.AddSeconds(1), 25m, 1, "ALPACA")]);
+        WriteJsonlGz(segment, "2024-06-04", [BuildTradeJson(pair, at.AddDays(1), 30m, 1, "ALPACA")
+            .Replace("\"size\":1", "\"size\":1,\"exactSize\":1.000000001", StringComparison.Ordinal)]);
+        var query = new HistoricalBarsQuery(pair, 1, new(2024, 6, 3), new(2024, 6, 4)) { UseEncodedSymbolPath = true };
+        var original = await _service.GetBarsAsync(query);
+        original.Success.Should().BeTrue();
+        original.Bars.Select(b => b.Volume).Should().Equal(1.5m, 1.000000001m);
+        original.Bars.Select(b => b.Vwap).Should().Equal(20m, 30m);
+        original.Bars.Select(b => b.ExactSizeTradeCount).Should().Equal(1, 1);
+        original.Bars.Select(b => b.TradeCount).Should().Equal(2, 1);
+        Directory.GetFiles(_root, "*.minutes", SearchOption.AllDirectories).Should().HaveCount(2);
+        Directory.GetFiles(_root, "*.chart").Should().ContainSingle();
+
+        // A fresh reader reopens the chart. Changing the interval then forces a
+        // fold from the daily minute sidecars rather than the chart snapshot.
+        foreach (var interval in new[] { 1, 5 })
+        {
+            var reopened = await new HistoricalDataQueryService(_root).GetBarsAsync(query with { IntervalMinutes = interval });
+            reopened.Success.Should().BeTrue();
+            reopened.Bars.Should().Equal(original.Bars);
+        }
+    }
+
+    [Fact]
     public async Task StoredPair_UsesOneEncodedDirectoryAndMatchesTheLiteralProviderSymbol()
     {
         const string pair = "SYN/USD";

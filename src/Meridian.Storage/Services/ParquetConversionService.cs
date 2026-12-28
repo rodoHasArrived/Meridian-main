@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Contracts.Integrity;
 using Meridian.Core.Logging;
 using Meridian.Storage.Archival;
 using Parquet;
@@ -26,12 +27,13 @@ public sealed class ParquetConversionService
     /// Raise when a fix changes what a copy holds, so copies written before it are converted again.
     /// Version 2 stopped converting only one half of an archive stored both plain and compressed.
     /// </summary>
-    internal const string ConverterVersion = "3";
+    internal const string ConverterVersion = "4";
+    internal const string SourceDigestKey = "meridian.source.sha256";
     internal const string ConverterVersionKey = "meridian.converter.version";
 
     /// <summary>
     /// Test seam: invoked after each source line is read during schema discovery
-    /// (<c>"discover"</c>) and after each row group is written (<c>"row-group"</c>), so tests can
+    /// (<c>"discover"</c>), between passes (<c>"discovered"</c>) and after each row group is written (<c>"row-group"</c>), so tests can
     /// cancel at a deterministic point. Null in production.
     /// </summary>
     internal Action<string>? Checkpoint { get; set; }
@@ -95,7 +97,7 @@ public sealed class ParquetConversionService
                 if (File.Exists(parquetPath))
                 {
                     if (File.GetLastWriteTimeUtc(parquetPath) >= files.Max(File.GetLastWriteTimeUtc)
-                        && await IsCurrentVersionAsync(parquetPath, ct).ConfigureAwait(false))
+                        && await IsCurrentCopyAsync(parquetPath, jsonlPath, ct).ConfigureAwait(false))
                     {
                         summary.SkippedAlreadyConverted++;
                         continue;
@@ -218,18 +220,27 @@ public sealed class ParquetConversionService
         await using var proven = await JsonlArchiveFiles.OpenReadAsync(files[1], ct).ConfigureAwait(false);
     }
 
-    private static async Task<bool> IsCurrentVersionAsync(string parquetPath, CancellationToken ct)
+    private static async Task<bool> IsCurrentCopyAsync(string parquetPath, string source, CancellationToken ct)
     {
+        string? expected;
         try
         {
             await using var stream = File.OpenRead(parquetPath);
             await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-            return reader.CustomMetadata.TryGetValue(ConverterVersionKey, out var version) && version == ConverterVersion;
+            if (!reader.CustomMetadata.TryGetValue(ConverterVersionKey, out var version) || version != ConverterVersion
+                || !reader.CustomMetadata.TryGetValue(SourceDigestKey, out expected))
+                return false;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return false; // Unreadable: the source is still here, so write the copy again.
         }
+
+        // Restores and in-place corrections can preserve both timestamp and byte count.
+        // Hash decompressed bytes so equivalent archive encodings have the same identity.
+        await using var capture = await JsonlCapture.OpenSharedAsync(source, ct).ConfigureAwait(false);
+        var actual = await Sha256Digest.ComputeAsync(capture.Content, ct).ConfigureAwait(false);
+        return Sha256Digest.FixedEquals(expected, actual);
     }
 
     private async Task<(long Records, long UnparseableLines)> ConvertJsonlFileToParquetAsync(
@@ -239,7 +250,8 @@ public sealed class ParquetConversionService
     {
         Directory.CreateDirectory(Path.GetDirectoryName(parquetPath)!);
 
-        var schema = await DiscoverSchemaAsync(jsonlPath, ct).ConfigureAwait(false);
+        var (schema, digest) = await DiscoverSchemaAsync(jsonlPath, ct).ConfigureAwait(false);
+        Checkpoint?.Invoke("discovered");
         if (schema.Length == 0)
             return (0, 0);
 
@@ -252,13 +264,18 @@ public sealed class ParquetConversionService
         await AtomicFileWriter.WriteStreamAsync(parquetPath, async fileStream =>
         {
             await using var writer = await ParquetWriter.CreateAsync(new ParquetSchema(schema), fileStream, cancellationToken: ct).ConfigureAwait(false);
-            writer.CustomMetadata = new Dictionary<string, string> { [ConverterVersionKey] = ConverterVersion };
+            writer.CustomMetadata = new Dictionary<string, string>
+            {
+                [ConverterVersionKey] = ConverterVersion,
+                [SourceDigestKey] = digest
+            };
 
             var batch = new List<Dictionary<string, JsonElement>>(DefaultRowGroupSize);
 
             // The form named here may be compressed or removed meanwhile; the capture reads whichever remains.
             await using var capture = await JsonlCapture.OpenSharedAsync(jsonlPath, ct).ConfigureAwait(false);
-            using var reader = new StreamReader(capture.Content, leaveOpen: true);
+            using var hashed = new HashingReadStream(capture.Content);
+            using var reader = new StreamReader(hashed, leaveOpen: true);
             while (!reader.EndOfStream)
             {
                 // Throw rather than break: ending the loop quietly would commit a file that
@@ -285,6 +302,11 @@ public sealed class ParquetConversionService
                 }
             }
 
+            // Both passes must describe the same archive. Throw inside the atomic write so a
+            // new column or a replacement source cannot silently invalidate the discovered schema.
+            if (!Sha256Digest.FixedEquals(digest, Convert.ToHexStringLower(hashed.CurrentHash())))
+                throw new IOException("JSONL changed during conversion. Retry with a stable archive.");
+
             if (batch.Count > 0)
             {
                 await WriteRowGroupAsync(writer, schema, batch, ct).ConfigureAwait(false);
@@ -295,13 +317,14 @@ public sealed class ParquetConversionService
         return (convertedRecords, unparseableLines);
     }
 
-    private async Task<DataField[]> DiscoverSchemaAsync(string path, CancellationToken ct)
+    private async Task<(DataField[] Fields, string Digest)> DiscoverSchemaAsync(string path, CancellationToken ct)
     {
         var fieldTypes = new Dictionary<string, Type?>(StringComparer.Ordinal);
 
         // The form named here may be compressed or removed meanwhile; the capture reads whichever remains.
         await using var capture = await JsonlCapture.OpenSharedAsync(path, ct).ConfigureAwait(false);
-        using var reader = new StreamReader(capture.Content, leaveOpen: true);
+        using var hashed = new HashingReadStream(capture.Content);
+        using var reader = new StreamReader(hashed, leaveOpen: true);
         while (!reader.EndOfStream)
         {
             // A schema built from part of the file would drop columns, so cancel outright.
@@ -333,10 +356,11 @@ public sealed class ParquetConversionService
             }
         }
 
-        return fieldTypes
+        var fields = fieldTypes
             .OrderBy(kvp => kvp.Key, StringComparer.Ordinal)
             .Select(kvp => CreateDataField(kvp.Key, kvp.Value ?? typeof(string)))
             .ToArray();
+        return (fields, Convert.ToHexStringLower(hashed.CurrentHash()));
     }
 
     private static bool TryParseRecord(string line, out Dictionary<string, JsonElement> record)

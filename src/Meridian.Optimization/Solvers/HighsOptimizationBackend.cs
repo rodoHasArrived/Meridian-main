@@ -52,9 +52,11 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
         Require(solver.setBoolOptionValue("output_flag", 0), "output_flag");
         Require(solver.setDoubleOptionValue("time_limit", Math.Max(0.001, tolerances.TimeLimit.TotalSeconds)), "time_limit");
         Require(solver.setDoubleOptionValue("primal_feasibility_tolerance", tolerances.SolverPrimalFeasibility), "primal_feasibility_tolerance");
+        var budgetRow = ConstantQuadraticBudget(problem);
+        var passQuadratic = budgetRow < 0 && problem.HasQuadraticTerm;
         // The default QP regularization can dominate small gradient components after scaling.
         // Keep the solver perturbation below the verification budget and check the original Q.
-        if (problem.HasQuadraticTerm)
+        if (passQuadratic)
             Require(solver.setDoubleOptionValue("qp_regularization_value", QpRegularization), "qp_regularization_value");
         if (problem.HasIntegerVariables)
         {
@@ -74,7 +76,7 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
         if (passStatus == HighsStatus.kError)
             return new BackendRun(BackendTermination.Error, null, null, "passModel returned kError", 0);
 
-        if (problem.HasQuadraticTerm)
+        if (passQuadratic)
         {
             var hessianStatus = solver.passHessian(BuildLowerTriangularHessian(problem.Quadratic!, objectiveScale));
             if (hessianStatus == HighsStatus.kError)
@@ -88,6 +90,9 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
         long iterations = Math.Max(0, info.SimplexIterationCount) + Math.Max(0, info.IpmIterationCount)
             + Math.Max(0, info.PdlpIterationCount) + Math.Max(0L, info.NodeCount);
         var nativeStatus = $"{modelStatus} (run={runStatus})";
+
+        if (budgetRow >= 0)
+            nativeStatus += " (constant quadratic on unit budget reduced to LP)";
 
         if (runStatus == HighsStatus.kError)
             return new BackendRun(BackendTermination.Error, null, null, nativeStatus, iterations);
@@ -110,11 +115,12 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
         var objective = (solver.getObjectiveValue() - problem.ObjectiveOffset) * objectiveScale + problem.ObjectiveOffset;
         // HiGHS minimises (c·x + ½ xᵀQx) / scale + offset. Both kinds of marginal
         // value therefore need the same multiplier. Copy before disposing the native solver.
-        var run = new BackendRun(termination, solution.colvalue, objective, nativeStatus, iterations)
+        var curvature = budgetRow < 0 ? 0 : problem.Quadratic![0, 0];
+        var run = new BackendRun(termination, solution.colvalue, objective + 0.5 * curvature, nativeStatus, iterations)
         {
             Duals = problem.HasIntegerVariables || solution.rowdual is null || solution.coldual is null
                 ? null : new ContinuousDuals(
-                    solution.rowdual.Select(d => d * objectiveScale).ToArray(),
+                    solution.rowdual.Select((d, i) => d * objectiveScale + (i == budgetRow ? curvature : 0)).ToArray(),
                     solution.coldual.Select(d => d * objectiveScale).ToArray())
         };
         return PolishExactHedge(problem, run, tolerances);
@@ -174,6 +180,28 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
             return product >= Math.ScaleB(1d, -968) && product == b * weights[1] &&
                 Math.FusedMultiplyAdd(a, weights[0], -product) == Math.FusedMultiplyAdd(b, weights[1], -product);
         }
+    }
+
+    // Identical histories produce Q = k·11ᵀ. With 1ᵀx = 1, the quadratic is exactly
+    // k/2 and its gradient k·1 can be restored by adding k to the budget multiplier.
+    // Solve the unperturbed feasibility LP: regularization of a flat QP can otherwise
+    // create a nonzero reduced cost pointing at an inactive bound. Never infer this
+    // identity from a tolerance. The engine still verifies the original QP and duals.
+    internal static int ConstantQuadraticBudget(OptimizationProblem problem)
+    {
+        if (problem.Quadratic is not { Length: > 0 } q || q[0, 0] <= 0
+            || problem.HasIntegerVariables || problem.LinearObjective.Any(c => c != 0))
+            return -1;
+        foreach (var value in q)
+            if (value != q[0, 0])
+                return -1;
+        for (var i = 0; i < problem.Constraints.Count; i++)
+        {
+            var row = problem.Constraints[i];
+            if (row.Lower == 1 && row.Upper == 1 && row.Coefficients.All(v => v == 1))
+                return i;
+        }
+        return -1;
     }
 
     /// <summary>Largest absolute linear or quadratic objective coefficient (1 when the objective is zero).</summary>

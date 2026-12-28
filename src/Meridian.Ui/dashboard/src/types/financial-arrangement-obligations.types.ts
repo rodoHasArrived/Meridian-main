@@ -108,3 +108,34 @@ export interface FinancialArrangementObligationLadder {
   grantsTransactionAuthority: boolean;
   isComplete: boolean;
 }
+
+export interface ArrangementFunding {
+  currency: string;
+  date: string;
+  amount: string;
+}
+
+export interface ArrangementCoverage {
+  ladder: FinancialArrangementObligationLadder;
+  diagnostics: ArrangementDiagnostic[];
+  methodology: string;
+  isComplete: boolean;
+  currencies: {
+    currency: string;
+    firstShortfall: string | null;
+    peakShortfallDate: string | null;
+    additionalOpeningCash: string;
+    days: {
+      date: string;
+      funding: string;
+      interest: string;
+      principal: string;
+      fees: string;
+      contractual: string;
+      projectedFromCurve: string;
+      projectedFromAssumedDraws: string;
+      headroom: string;
+      extraCashIfFundingMissed: string | null;
+    }[];
+  }[];
+}

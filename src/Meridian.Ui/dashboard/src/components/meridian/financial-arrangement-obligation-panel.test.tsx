@@ -10,7 +10,7 @@ import type {
 } from "@/types/financial-arrangement-obligations.types";
 
 vi.mock("@/lib/api/financial-arrangement-obligations.api", () => ({
-  compareFinancialArrangementPeriods: vi.fn(), buildFinancialArrangementObligationLadder: vi.fn()
+  analyzeArrangementCoverage: vi.fn(), compareFinancialArrangementPeriods: vi.fn(), buildFinancialArrangementObligationLadder: vi.fn()
 }));
 const api = vi.mocked(obligationsApi);
 
@@ -70,6 +70,40 @@ const ladder: FinancialArrangementObligationLadder = {
 beforeEach(() => vi.resetAllMocks());
 
 describe("arrangement obligations panel", () => {
+  it("checks simultaneous borrower obligations with exact cash text and clears stale deficits on edit", async () => {
+    const borrower = { ...bullet, perspective: "Borrower" as const };
+    const complete: FinancialArrangementObligationLadder = {
+      ...ladder, isComplete: true, diagnostics: [], sources: [{ ...ladder.sources[0]!, perspective: "Borrower" }]
+    };
+    api.buildFinancialArrangementObligationLadder.mockResolvedValue(complete);
+    api.analyzeArrangementCoverage.mockResolvedValue({
+      ladder: complete, isComplete: true, methodology: "Gross cash", diagnostics: [],
+      currencies: [{ currency: "USD", firstShortfall: "2027-01-01", peakShortfallDate: "2027-01-01",
+        additionalOpeningCash: "0.00000001", days: [
+          { date: "2027-01-01", funding: "0", principal: "0", fees: "0", interest: "6000",
+            contractual: "6000", projectedFromCurve: "0", projectedFromAssumedDraws: "0", headroom: "-0.00000001", extraCashIfFundingMissed: null }
+        ] }]
+    });
+    const { container } = render(<FinancialArrangementObligationPanel alternatives={[borrower]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Build obligation ladder" }));
+    const opening = await screen.findByLabelText("USD opening cash");
+    const check = screen.getByRole("button", { name: "Check coverage" });
+    expect(check).toBeDisabled();
+    fireEvent.change(opening, { target: { value: "5999.99999999" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add USD funding" }));
+    fireEvent.change(screen.getByLabelText("USD funding 1"), { target: { value: "110000" } });
+    fireEvent.change(screen.getByLabelText("USD funding 1 date"), { target: { value: "2028-01-01" } });
+    fireEvent.click(check);
+    expect(await screen.findByText(/First shortfall 2027-01-01/)).toBeVisible();
+    expect(api.analyzeArrangementCoverage).toHaveBeenCalledWith(
+      { arrangements: [borrower], asOfDate: "2026-01-01", bucket: "Month" },
+      [{ currency: "USD", date: "2026-01-01", amount: "5999.99999999" },
+        { currency: "USD", date: "2028-01-01", amount: "110000" }], expect.anything());
+    expect((await axe(container)).violations).toEqual([]);
+    fireEvent.change(opening, { target: { value: "6000" } });
+    expect(screen.queryByText(/First shortfall/)).toBeNull();
+  });
+
   it("explains differences by payment date with a reconciliation to totals", async () => {
     api.compareFinancialArrangementPeriods.mockResolvedValue(periods);
     const { container } = render(<FinancialArrangementObligationPanel alternatives={[bullet, amortizing]} discountRate="5" rateUnit="Percent" />);

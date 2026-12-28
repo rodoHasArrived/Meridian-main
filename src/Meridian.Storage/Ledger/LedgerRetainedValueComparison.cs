@@ -29,9 +29,6 @@ internal static class LedgerRetainedValueComparison
            (retained.ChartAccount is null && candidate.ChartAccount is not null &&
             StandardChartOfAccounts.Instance.GetPostingReference(retained.Account) == candidate.ChartAccount);
 
-    /// <summary>Decimal scale of the ledger's durable numeric columns.</summary>
-    private const int StoredDecimalScale = 10;
-
     /// <summary>
     /// Compares two timestamps at the resolution the store actually keeps. Journal and leg timing
     /// is <c>timestamptz</c>, which is microsecond-resolution, while a CLR tick is 100ns — so a
@@ -65,7 +62,7 @@ internal static class LedgerRetainedValueComparison
     /// is what is mirrored here.
     /// </summary>
     public static bool AmountsMatch(decimal retained, decimal candidate)
-        => ToStoredScale(retained) == ToStoredScale(candidate);
+        => LedgerDecimal.StoredJournalValue(retained) == LedgerDecimal.StoredJournalValue(candidate);
 
     /// <summary>
     /// One-to-one comparison of external GL dimensions.
@@ -202,9 +199,6 @@ internal static class LedgerRetainedValueComparison
             PostgresEpochUtc.AddTicks(storedMicroseconds * TimeSpan.TicksPerMicrosecond),
             TimeSpan.Zero);
     }
-
-    private static decimal ToStoredScale(decimal value)
-        => Math.Round(value, StoredDecimalScale, MidpointRounding.AwayFromZero);
 
     private static bool TryFoldKeys(
         IReadOnlyDictionary<string, string> source,

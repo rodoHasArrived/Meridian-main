@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Calendars;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Contracts.CashFlows.Arrangements;
@@ -51,6 +52,35 @@ public static partial class FinancialArrangementEvidence
         if (read.Calls is null && read.Prepayment is null)
             throw new JsonException("Select a call or prepayment scenario to retain, or omit the scenario selection.");
         return (preview, read);
+    }
+
+    public static IBusinessDayCalendarSource RetainedCalendars(FinancialArrangementPreview preview)
+        => ContractualCashFlowEngine.ReplayCalendars(preview.EngineResult!.Evidence.Calendars);
+
+    public static JsonElement ValuationJson(ArrangementValuation value)
+        => JsonSerializer.SerializeToElement(value, FinancialArrangementEvidenceJsonContext.Default.ArrangementValuation);
+
+    public static JsonElement ValuationRequestJson(ArrangementValuationRequest request)
+        => JsonSerializer.SerializeToElement(request, FinancialArrangementEvidenceJsonContext.Default.ArrangementValuationRequest);
+
+    public static ArrangementCoverageRequest ReadCoverageRequest(JsonElement request)
+        => ReadAnalysis(request, FinancialArrangementEvidenceRequestJsonContext.Default.ArrangementCoverageRequest);
+
+    public static ArrangementValuationRequest ReadValuationRequest(JsonElement request)
+        => ReadAnalysis(request, FinancialArrangementEvidenceRequestJsonContext.Default.ArrangementValuationRequest);
+
+    public static ArrangementInterimRequest ReadInterimRequest(JsonElement request)
+        => ReadAnalysis(request, FinancialArrangementEvidenceRequestJsonContext.Default.ArrangementInterimRequest);
+
+    public static ArrangementStudyRequest ReadStudyRequest(JsonElement request)
+        => ReadAnalysis(request, FinancialArrangementEvidenceRequestJsonContext.Default.ArrangementStudyRequest);
+
+    private static T ReadAnalysis<T>(JsonElement request, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) where T : class
+    {
+        if (request.ValueKind != JsonValueKind.Object || Encoding.UTF8.GetByteCount(request.GetRawText()) > MaxPackageBytes)
+            throw new JsonException("A bounded arrangement request object is required.");
+        ValidateJsonShape(request);
+        return request.Deserialize(type) ?? throw new JsonException("Complete arrangement terms are required.");
     }
 
     private static void ValidateJsonShape(JsonElement element)
@@ -122,6 +152,10 @@ internal sealed class FinancialArrangementEvidenceDecimalConverter : JsonConvert
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true,
     Converters = [typeof(FinancialArrangementEvidenceDecimalConverter)])]
+[JsonSerializable(typeof(ArrangementValuation))]
+[JsonSerializable(typeof(ArrangementValuationRequest))]
+[JsonSerializable(typeof(ArrangementStudyPacket))]
+[JsonSerializable(typeof(ArrangementStudyContent))]
 [JsonSerializable(typeof(FinancialArrangementEvidencePacket))]
 [JsonSerializable(typeof(FinancialArrangementEvidenceContent))]
 [JsonSerializable(typeof(FinancialArrangementEvidenceReplay))]
@@ -142,4 +176,8 @@ internal sealed partial class FinancialArrangementEvidenceJsonContext : JsonSeri
     Converters = [typeof(FinancialArrangementRequestDecimalConverter)])]
 [JsonSerializable(typeof(FinancialArrangementPreviewRequest))]
 [JsonSerializable(typeof(FinancialArrangementEvidenceScenarioSelection))]
+[JsonSerializable(typeof(ArrangementCoverageRequest))]
+[JsonSerializable(typeof(ArrangementValuationRequest))]
+[JsonSerializable(typeof(ArrangementInterimRequest))]
+[JsonSerializable(typeof(ArrangementStudyRequest))]
 internal sealed partial class FinancialArrangementEvidenceRequestJsonContext : JsonSerializerContext;

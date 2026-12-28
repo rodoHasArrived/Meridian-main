@@ -77,7 +77,12 @@ public sealed record AccountingSystemConnectionMetadataDto(
     DateTimeOffset? LastConnectedAtUtc,
     string StatusLabel,
     string StatusDetail,
-    IReadOnlyList<string> MissingFields);
+    IReadOnlyList<string> MissingFields)
+{
+    /// <summary>Opaque scope within a company, such as a subsidiary and accounting book. Server use only.</summary>
+    [JsonIgnore]
+    public string? LedgerPartitionId { get; init; }
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<AccountingProductionReadinessStatusDto>))]
 public enum AccountingProductionReadinessStatusDto
@@ -1325,6 +1330,10 @@ public sealed record AccountingSystemImportSummaryDto(
     string? CompanyId = null,
     string? ContentHash = null)
 {
+    /// <summary>Present only after the provider has verified the whole posting population for this period.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AccountingSystemJournalCoverageDto? JournalCoverage { get; init; }
+
     /// <summary>Unresolved import defects, excluding informational provider scope notices. Null is unclassified.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? ReviewWarnings { get; init; }

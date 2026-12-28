@@ -24,7 +24,7 @@ const transfer = { packageId: "package-a", periodId: "period-a", currency: "USD"
   preparedBy: "maker", status: "PendingApproval", debits: "12.25", credits: "12.25", evidenceLinks: ["evidence-1"],
   documents: [{ journalId: "ledger-1", reference: "MRD-demo", accountingDate: period.startDate, lines: [] }] };
 
-function mockWorkspace(options: { admin?: boolean; failed?: boolean; approved?: boolean } = {}) {
+function mockWorkspace(options: { admin?: boolean; failed?: boolean; approved?: boolean; verified?: boolean } = {}) {
   const requests: { url: URL; method: string; body: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, "https://example.test");
@@ -35,7 +35,8 @@ function mockWorkspace(options: { admin?: boolean; failed?: boolean; approved?: 
         Response.json({ periods: [period], policies: [], history: { total: 1, offset: 0, limit: 50, revisions: [revision] },
           runs: [summary], transfers: [options.approved ? { ...transfer, status: "Approved", approvedBy: "reviewer" } : transfer],
           canCertify: options.admin ?? true });
-      case routes.ExternalGlReviewRevision: return Response.json({ revision, import: { chartAccounts: [
+      case routes.ExternalGlReviewRevision: return Response.json({ revision, import: {
+        summary: { journalCoverage: options.verified ? { source: "xero:journals:v1" } : null }, chartAccounts: [
         { externalAccountId: "100", accountCode: "100", displayName: "Deposits", currency: "USD", isActive: true }
       ], journalEntries: [], trialBalance: [] } });
       case routes.ExternalGlReviewRun:
@@ -74,15 +75,29 @@ describe("External ledger period review", () => {
     expect(requests.filter(r => r.url.pathname === routes.ExternalGlReviewStart)).toHaveLength(1);
   });
 
-  it("prevents a file-only trial balance from becoming a mandatory journal control", async () => {
+  it.each(["trial-balance-file", "quickbooks-fixture", "xero-fixture", "netsuite-fixture", "quickbooks"])(
+    "keeps %s without complete retained journal coverage out of mandatory controls", async providerId => {
     mockWorkspace();
-    const file = { ...providers[0], providerId: "trial-balance-file" };
+    const file = { ...providers[0], providerId };
     renderWithRouter(<ExternalGlReviewPanel providers={[file]} initial={{ ...initial, providerId: file.providerId }}/>);
     await screen.findByText("Source history");
     choose("Retained revision", revision.revisionId);
     fireEvent.click(await screen.findByText("Prepare a mapping from import 1"));
     expect(screen.getByRole("checkbox", { name: "Require reconciliation before closing this book" })).toBeDisabled();
-    expect(screen.queryByText("Import selected period")).not.toBeInTheDocument();
+    if (providerId === "trial-balance-file")
+      expect(screen.queryByText("Import selected period")).not.toBeInTheDocument();
+    else
+      expect(screen.getByText("Import selected period")).toBeInTheDocument();
+  });
+
+  it("permits a required mapping from a verified live revision", async () => {
+    mockWorkspace({ verified: true });
+    const live = { ...providers[0], providerId: "xero" };
+    renderWithRouter(<ExternalGlReviewPanel providers={[live]} initial={{ ...initial, providerId: live.providerId }}/>);
+    await screen.findByText("Source history");
+    choose("Retained revision", revision.revisionId);
+    fireEvent.click(await screen.findByText("Prepare a mapping from import 1"));
+    expect(screen.getByRole("checkbox", { name: "Require reconciliation before closing this book" })).toBeEnabled();
   });
 
   it("requires a retained chart and rejects duplicate source account names before drafting", async () => {
