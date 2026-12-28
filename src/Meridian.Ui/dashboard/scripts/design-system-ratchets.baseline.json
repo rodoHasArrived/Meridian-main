@@ -6,7 +6,7 @@
   "directIntlFormatting": {
     "src/components/accounting/TaxLotTable.tsx": 1,
     "src/components/meridian/asset-financial-summary.tsx": 1,
-    "src/components/meridian/historical-chart.view-model.ts": 6,
+    "src/components/meridian/historical-chart.view-model.ts": 3,
     "src/components/meridian/quant-notebook.view-model.ts": 2,
     "src/components/meridian/quant-plot.view-model.ts": 1,
     "src/components/meridian/run-execution-assumptions-panel.tsx": 2,
