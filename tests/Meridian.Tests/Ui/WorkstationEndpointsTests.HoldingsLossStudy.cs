@@ -114,9 +114,61 @@ public sealed partial class WorkstationEndpointsTests
         }
     }
 
-    private static async Task WriteLossBarsAsync(string root, string symbol, params (int Move, decimal Return)[] named)
+    [Fact]
+    public async Task LossStudy_DeclaredCurrencyReplaysTheSameSessionsAcrossTheWire()
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var root = Directory.CreateTempSubdirectory("meridian-loss-usd-http-").FullName;
+        try
+        {
+            var clock = new IntegrityClock(0);
+            var asOf = clock.GetUtcNow();
+            var date = DateOnly.FromDateTime(asOf.UtcDateTime);
+            var paper = new Meridian.Execution.Services.PaperTradingPortfolio(100_000m);
+            paper.TryOpenSampleHoldings(new Meridian.Contracts.Domain.AccountSnapshotRecord(
+                "distribution", "sample", "Sample", "Paper", Cash: 99_900m, MarginBalance: 0, UnrealisedPnl: 0, RealisedPnl: 0,
+                Positions: [new("AAA", 10m, 10m, 0m, 0m)], asOf), "USD").Should().BeTrue();
+            var moves = Enumerable.Range(1, 20).Select(i => (i, i % 4 == 0 ? -0.03m : 0.01m)).ToArray();
+            await WriteLossBarsAsync(root, "AAA", date, moves);
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterRunReadServices(services);
+                services.AddSingleton<TimeProvider>(clock);
+                services.AddSingleton<IPortfolioState>(paper);
+                services.AddSingleton(new HoldingsLossStudyService(new StrategyBuilderDiscoveryService(root), clock));
+            }, currentUserPermissions: UserPermission.ViewTrades);
+            using var client = app.GetTestClient();
+            using var response = await client.PostAsJsonAsync(LossStudyRoute,
+                new HoldingsLossStudyRequest(20, 0.90m, Trades: [new("AAA", -5)]), ServerJsonOptions);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var study = (await response.Content.ReadFromJsonAsync<HoldingsLossStudyDto>(ServerJsonOptions))!;
+            study.Series.Select(row => row.Date).Should().Equal(Enumerable.Range(-19, 20).Select(date.AddDays));
+            study.Holdings.Single().MarketValue.Should().Be(100m);
+            var d = study.Distribution!;
+            d.Currency.Should().Be("USD");
+            d.Sessions.Should().Be(20);
+            d.From.Should().Be(date.AddDays(-20));
+            d.To.Should().Be(date);
+            d.Current.MeanLoss.Value.Should().BeApproximately(0, 1e-10);
+            d.Current.StandardDeviation.Value.Should().BeApproximately(Math.Sqrt(3), 1e-10);
+            d.Proposed!.StandardDeviation.Value.Should().BeApproximately(Math.Sqrt(3) / 2, 1e-10);
+            d.Change!.StandardDeviation.Value.Should().BeApproximately(-Math.Sqrt(3) / 2, 1e-10);
+            d.Current.Skewness.Value.Should().BeApproximately(2 / Math.Sqrt(3), 1e-10);
+            d.Proposed.ExcessKurtosis.Value.Should().BeApproximately(-2d / 3, 1e-10);
+            d.ComparisonUnavailable.Should().BeNull();
+            paper.Positions["AAA"].ExactQuantity.Should().Be(10m);
+            paper.Cash.Should().Be(99_900m);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static Task WriteLossBarsAsync(string root, string symbol, params (int Move, decimal Return)[] named) =>
+        WriteLossBarsAsync(root, symbol, DateOnly.FromDateTime(DateTime.UtcNow), named);
+
+    private static async Task WriteLossBarsAsync(string root, string symbol, DateOnly today, (int Move, decimal Return)[] named)
+    {
         var price = 100m;
         var lines = new List<string>();
         for (var i = 0; i <= 20; i++)
