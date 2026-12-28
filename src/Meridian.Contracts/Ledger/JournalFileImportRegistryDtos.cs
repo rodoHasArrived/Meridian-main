@@ -48,7 +48,16 @@ public sealed record LedgerFileLayoutDto(
     IReadOnlyList<string> Columns,
     IReadOnlyList<IReadOnlyList<string>> SampleRows,
     IReadOnlyList<string> Notes,
-    string? Problem = null);
+    string? Problem = null)
+{
+    /// <summary>Columns whose headings match a known name for a field. The operator confirms each one.</summary>
+    public IReadOnlyList<LedgerColumnSuggestionDto> Suggestions { get; init; } = [];
+}
+
+/// <summary>The columns that could hold one field. More than one means the operator must choose between them.</summary>
+/// <param name="Field">The profile or contract field, as its file format names it.</param>
+/// <param name="Columns">Matching headings, exactly as the file writes them. Never empty.</param>
+public sealed record LedgerColumnSuggestionDto(string Field, IReadOnlyList<string> Columns);
 
 /// <summary>How far an acceptance got.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<JournalFileImportReceiptStateDto>))]
