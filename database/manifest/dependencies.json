@@ -96175,6 +96175,12 @@
       "kind": "contains",
       "label": "",
       "source": "schema:security_master",
+      "target": "database:security_master.security_master_import_batches"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:security_master",
       "target": "database:security_master.security_master_quality_reports"
     },
     {
@@ -141183,6 +141189,12 @@
       "id": "database:security_master.security_master_held_amendments.status",
       "kind": "database-object",
       "label": "security_master.security_master_held_amendments.status"
+    },
+    {
+      "id": "database:security_master.security_master_import_batches",
+      "kind": "database-table",
+      "label": "security_master.security_master_import_batches",
+      "schema": "security_master"
     },
     {
       "id": "database:security_master.security_master_quality_reports",
