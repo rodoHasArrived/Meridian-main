@@ -74,7 +74,7 @@ public static class FinancialArrangementEndpoints
                 {
                     return Results.Text(await service.ExportStudyAsync(FinancialArrangementEvidence.ReadStudyRequest(body), ct).ConfigureAwait(false), "application/json");
                 }
-                catch (Exception ex) when (IsAnalysisRefusal(ex))
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
                 {
                     return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
                 }
@@ -91,7 +91,7 @@ public static class FinancialArrangementEndpoints
                 {
                     return Results.Text(FinancialArrangementEvidence.ReplayStudy(body.PackageJson, ct), "application/json");
                 }
-                catch (Exception ex) when (IsAnalysisRefusal(ex))
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
                 {
                     return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
                 }
@@ -108,7 +108,7 @@ public static class FinancialArrangementEndpoints
                 {
                     return Results.Text(await service.ExportValuationAsync(FinancialArrangementEvidence.ReadValuationRequest(body), ct).ConfigureAwait(false), "application/json");
                 }
-                catch (Exception ex) when (IsAnalysisRefusal(ex))
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
                 {
                     return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
                 }
@@ -125,7 +125,7 @@ public static class FinancialArrangementEndpoints
                 {
                     return Results.Text(service.ReplayValuation(body.PackageJson, ct), "application/json");
                 }
-                catch (Exception ex) when (IsAnalysisRefusal(ex))
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
                 {
                     return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
                 }
@@ -142,7 +142,7 @@ public static class FinancialArrangementEndpoints
                 {
                     return Results.Json(await service.InterimAsync(FinancialArrangementEvidence.ReadInterimRequest(body), ct).ConfigureAwait(false), coverageJson);
                 }
-                catch (Exception ex) when (IsAnalysisRefusal(ex))
+                catch (Exception ex) when (ex is not OperationCanceledException && IsAnalysisRefusal(ex))
                 {
                     return Results.BadRequest(EndpointHelpers.RefusalDetail(ex));
                 }
