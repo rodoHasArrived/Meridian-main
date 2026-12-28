@@ -696,6 +696,8 @@ public static partial class WorkstationEndpoints
 
         // What a paper or live run has done so far. It reads retained observations and the trading
         // engine's current activity, and pauses, stops and writes nothing.
+        MapAccountingEvidence(group, jsonOptions);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.RunsMonitoring), async (string runId, DateTimeOffset? asOf, HttpContext context) =>
         {
             var monitoring = context.RequestServices.GetService<StrategyRunMonitoringService>();

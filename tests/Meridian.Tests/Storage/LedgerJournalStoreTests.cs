@@ -407,6 +407,14 @@ public sealed class LedgerJournalStoreTests
         var foreign = new PostgresLedgerJournalStore(database.Options, new FixedQueryTenantAccessor("tenant-beta"),
             TenantScopeEnforcementOptions.FailClosed);
         (await foreign.QueryAsync(new LedgerJournalEntryQuery(FillId: fillA))).Should().BeEmpty("a fill identifier must not bypass tenant scope");
+
+        var fee = Write(now.AddMinutes(3), new JournalEntryMetadata(ActivityType: "trade-commission", FillId: fillA));
+        await database.JournalStore.AppendAsync(fee);
+        var result = await LedgerExecutionPostings.ReadAsync(owner, book.LedgerBookId, "PO-1", [fillA, fillA]);
+        result.Select(p => p.Record.Entry.JournalEntryId).Should().BeEquivalentTo(
+            [taggedFill.Entry.JournalEntryId, fee.Entry.JournalEntryId]);
+        (await LedgerExecutionPostings.ReadAsync(foreign, book.LedgerBookId, "PO-1", [fillA])).Should().BeEmpty();
+        (await LedgerExecutionPostings.ReadAsync(owner, otherBook.LedgerBookId, "PO-1", [fillA])).Should().BeEmpty();
     }
 
     [LedgerDatabaseFact]

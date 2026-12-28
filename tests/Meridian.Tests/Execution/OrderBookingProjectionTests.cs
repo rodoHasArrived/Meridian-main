@@ -182,6 +182,37 @@ public sealed class OrderBookingProjectionTests
         await store.DidNotReceive().QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId != Book), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("trade-fill", "trade-commission")]
+    [InlineData("trade-commission", "trade-fill")]
+    public async Task UnionIncludesFillOnlyComponentEvenWhenOrderHasSameFill(string tagged, string fillOnly)
+    {
+        var first = Posting(FirstFill, 40m, tagged);
+        var second = Posting(FirstFill, 40m, fillOnly, omitOrder: true);
+        var result = await ReadAsync(Handoff(), first, second);
+        var row = result.Booking!.Fills.Single(f => f.FillId == FirstFill);
+        row.Entries.Select(e => e.JournalEntryId).Should().BeEquivalentTo(
+            [first.Entry.JournalEntryId, second.Entry.JournalEntryId]);
+        row.Status.Should().Be("Booked");
+    }
+
+    [Fact]
+    public async Task CanonicalFillAloneCannotEstablishOwnership()
+    {
+        var result = await ReadAsync(Handoff(), Posting(FirstFill, 40m, noAccount: true, omitOrder: true));
+        result.Booking!.BookedQuantity.Should().Be("0");
+        result.Booking.UnbookedQuantity.Should().BeNull();
+        result.Booking.Fills.Should().OnlyContain(f => f.Entries.Count == 0);
+    }
+
+    [Fact]
+    public async Task ConflictingDuplicateJournalCannotBeCredited()
+    {
+        var first = Posting(FirstFill, 40m);
+        var result = await ReadAsync(Handoff(), first, first with { PeriodId = Guid.NewGuid() });
+        Step(result).Status.Should().Be("NotChecked");
+    }
+
     private static OrderTimelineStepDto Step(OrderTimelineDto timeline) => timeline.Steps.Single(step => step.Stage == "Booking");
 
     private static async Task<OrderTimelineDto> ReadAsync(TradeFillAccountingHandoffStatus handoff, params LedgerJournalEntryRecord[] records) =>
@@ -215,7 +246,7 @@ public sealed class OrderBookingProjectionTests
     private static TradeFillAccountingHandoffFill Held(Guid fillId, decimal quantity, string? failure) =>
         new(fillId, "ord-1", Account.ToString("D"), quantity, TradeFillAccountingHandoffStage.LedgerPosting, T0, failure);
 
-    private static LedgerJournalEntryRecord Posting(Guid fillId, decimal quantity, string activity = "trade-fill", Guid? account = null, bool noAccount = false)
+    private static LedgerJournalEntryRecord Posting(Guid fillId, decimal quantity, string activity = "trade-fill", Guid? account = null, bool noAccount = false, bool omitOrder = false)
     {
         var id = Guid.NewGuid();
         var amount = quantity * 10m;
@@ -227,7 +258,7 @@ public sealed class OrderBookingProjectionTests
             FinancialAccountId: noAccount ? null : (account ?? Account).ToString("D"),
             Tags: new Dictionary<string, string>
             {
-                ["source.orderId"] = "ord-1",
+                [omitOrder ? "other" : "source.orderId"] = "ord-1",
                 ["tradeFill.quantity"] = quantity.ToString(System.Globalization.CultureInfo.InvariantCulture)
             })));
     }

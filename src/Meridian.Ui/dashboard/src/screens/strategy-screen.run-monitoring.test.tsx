@@ -104,3 +104,18 @@ describe("StrategyRunMonitoringPanel", () => {
     expect(await screen.findByText("Engine running it")).toBeInTheDocument();
   });
 });
+
+it("preserves the observation offset and ticks and rejects a different activation", async () => {
+  const observedAt = "2026-11-03T13:00:00.1234567-07:00";
+  respondWith(monitoring({ observations: [observation({ observedAt })] }));
+  render(<StrategyRunMonitoringPanel runId="paper-1" />);
+  await userEvent.selectOptions(await screen.findByRole("combobox", { name: /Investigate/ }), "o:a1-2");
+  const get = respondWith({
+    runId: "paper-1", strategyId: "s-1", runMode: "Paper", asOf: observedAt, observationId: "a1-2",
+    activationId: "different", sequence: 2, orders: [], currentRunJournals: [], coverage: []
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Read evidence" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Evidence unavailable");
+  expect(String(get.mock.calls[0][0])).toBe("/api/workstation/runs/paper-1/accounting-evidence?asOf=2026-11-03T13%3A00%3A00.1234567-07%3A00&observationId=a1-2");
+  expect(screen.getByText("Engine running it")).toBeInTheDocument();
+});

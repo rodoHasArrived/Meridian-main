@@ -1,0 +1,94 @@
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { apiGetJson } from "@/lib/api";
+import { workstationAccountingEvidenceEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
+import type { StrategyRunMonitoring } from "@/types";
+
+interface Page {
+  runId: string; strategyId: string; runMode: string; accountId: string;
+  asOf: string | null; observationId: string | null; activationId: string | null; sequence: number | null;
+  nextCursor: string | null;
+  coverage: { source: string; status: string; reason: string; ended: string }[];
+  orders: {
+    orderId: string; attemptId: string; environment: string; symbol: string; side: string; status: string;
+    ordered: string; executed: string | null; potentiallyWorking: string | null; cancelled: string | null;
+    admissionEventId: string; recordedAt: string; obligations: string[];
+    fills: {
+      fillId: string | null; eventId: string; recordedAt: string; quantity: string; unit: string | null;
+      price: string | null; commission: string | null; fees: string | null;
+    }[];
+  }[];
+  currentRunJournals: { bookId: string; periodId: string; journalId: string; activity: string | null; createdAt: string }[];
+}
+
+export function AccountingEvidence({ run }: { run: StrategyRunMonitoring }) {
+  const [selection, select] = useState("");
+  const [request, read] = useState<{ cursor: string | null } | null>(null);
+  const [page, show] = useState<Page | null>(null);
+  const [failed, fail] = useState(false);
+  const observation = run.observations.find(o => "o:" + o.observationId === selection);
+  const finding = run.findings.find(f => "f:" + f.code === selection);
+  const cut = observation?.observedAt ?? finding?.since ?? null;
+  const observationId = observation?.observationId ?? null;
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const url = workstationAccountingEvidenceEndpoint(run.runId, cut, observationId, request.cursor);
+    void apiGetJson<Page>(url, { signal, allowDevelopmentFallback: false }).then(result => {
+      if (signal.aborted) return;
+      if (result.runId !== run.runId || result.strategyId !== run.strategyId || result.runMode !== run.runMode ||
+          result.asOf !== cut || result.observationId !== observationId ||
+          result.activationId !== (observation?.activationId ?? null) || result.sequence !== (observation?.sequence ?? null) ||
+          !Array.isArray(result.orders) || !Array.isArray(result.coverage) || !Array.isArray(result.currentRunJournals)) {
+        fail(true);
+        return;
+      }
+      show(result);
+    }).catch(() => { if (!signal.aborted) fail(true); });
+    return () => controller.abort();
+  }, [run, request, cut, observationId, observation]);
+
+  function load(cursor: string | null) {
+    show(null);
+    fail(false);
+    read({ cursor });
+  }
+
+  return <section className="space-y-2 border-t border-border pt-2" aria-label="Accounting evidence">
+    <h5 className="font-semibold">Accounting evidence</h5>
+    <div className="flex flex-wrap items-center gap-2">
+      <label>Investigate <select className="max-w-full rounded border border-border bg-background p-1" value={selection}
+        onChange={e => { select(e.target.value); read(null); show(null); fail(false); }}>
+        <option value="">Current orders</option>
+        {run.findings.map(f => <option key={f.code} value={"f:" + f.code}>{f.summary} · {f.since ?? "Current"}</option>)}
+        {run.observations.map(o => <option key={o.observationId} value={"o:" + o.observationId}>{o.observedAt} · {o.activationId} · {o.sequence}</option>)}
+      </select></label>
+      <Button type="button" size="sm" variant="outline" onClick={() => load(null)}>{request ? "Refresh evidence" : "Read evidence"}</Button>
+    </div>
+    {failed ? <p role="alert">Evidence unavailable or changed. Refresh to start again.</p>
+      : request && !page ? <p role="status">Reading retained orders…</p> : null}
+    {page && <>
+      <p>{page.runMode} · {page.runId} · Account {page.accountId} · {cut ? "Orders recorded through " + cut : "Current orders"}</p>
+      <p>Findings provide context only. The activation of each order is unknown. Booking and settlement remain unverified.</p>
+      <ul>{page.coverage.map(c => <li key={c.source}><strong>{c.source} · {c.status}</strong> {c.reason} Read at {c.ended}</li>)}</ul>
+      <p>{page.orders.length} admitted attempts on this page</p>
+      {page.orders.map(o => <details key={o.attemptId + "/" + o.orderId} className="break-words border-t border-border py-1">
+        <summary className="cursor-pointer">{o.environment} · {o.orderId} · {o.side} {o.ordered} {o.symbol} · {o.status}</summary>
+        <p>Attempt {o.attemptId} · Admission {o.admissionEventId} · {o.recordedAt}</p>
+        <p>Executed {o.executed ?? "unknown"} · Potentially working {o.potentiallyWorking ?? "unknown"} · Cancelled {o.cancelled ?? "unknown"}</p>
+        <ul>{o.obligations.map(flag => <li key={flag}>{flag}</li>)}</ul>
+        {o.fills.map(f => <details key={f.eventId} className="pl-3">
+          <summary className="cursor-pointer">{f.quantity} {f.unit ?? "units unknown"} · Price {f.price ?? "unknown"} · {f.recordedAt}</summary>
+          <p>Fill {f.fillId ?? "identity unavailable"} · Event {f.eventId}</p>
+          <p>Commission {f.commission ?? "unknown"} · Other fees {f.fees ?? "unknown"} · Currency unverified</p>
+        </details>)}
+      </details>)}
+      {page.currentRunJournals.length > 0 && <details>
+        <summary className="cursor-pointer">Current run journals · Attempt linkage unverified</summary>
+        {page.currentRunJournals.map(j => <p key={j.journalId}>{j.activity} · {j.journalId} · Book {j.bookId} · Period {j.periodId} · Created {j.createdAt}</p>)}
+      </details>}
+      {page.nextCursor && <Button type="button" size="sm" variant="outline" onClick={() => load(page.nextCursor)}>Next orders</Button>}
+    </>}
+  </section>;
+}

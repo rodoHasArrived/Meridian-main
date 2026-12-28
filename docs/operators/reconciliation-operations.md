@@ -1374,3 +1374,10 @@ so a second comparison cannot create another monetary effect for the same fee. A
 response can retry the same request to recover the existing draft. Changed evidence for that same
 fee must be reviewed through the existing governed correction workflow. Independent journal
 approval and posting remain required, followed by another three-way comparison.
+
+## Strategy investigations
+
+The [strategy investigation](strategy-run-evidence.md#investigate-accounting-evidence)
+cannot certify a statement residual. Require a verified allocation to an immutable
+statement row in the same account, book, period and currency. A three-way diagnostic
+match or a closed case alone does not establish settlement.

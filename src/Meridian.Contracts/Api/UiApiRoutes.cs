@@ -1351,6 +1351,7 @@ public static class UiApiRoutes
     public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
     /// <summary>What a paper or live run has done so far, beside its research and its loss tolerance. Read-only.</summary>
     public const string RunsMonitoring = "/api/workstation/runs/{runId}/monitoring";
+    public const string RunsAccountingEvidence = "/api/workstation/runs/{runId}/accounting-evidence";
     /// <summary>The paper and live runs that need a reviewer, most pressing first. Read-only.</summary>
     public const string RunReviewQueue = "/api/workstation/run-reviews/queue";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";

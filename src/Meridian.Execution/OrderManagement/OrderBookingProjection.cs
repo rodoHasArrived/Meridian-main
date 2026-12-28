@@ -84,25 +84,25 @@ public static class OrderBookingProjection
         var retainedById = retained.Where(static fill => fill.FillId.HasValue)
             .GroupBy(static fill => fill.FillId!.Value).ToDictionary(static group => group.Key, static group => group.Sum(fill => fill.Quantity));
 
-        // Order ids are chosen by clients and can repeat. A record that names another account is not this
-        // order's. One that names no account counts only when it is one of this order's own fill ids.
+        // A canonical execution id may recur on another account or order.
         var unattributed = false;
-        bool BelongsHere(string? recordedAccount, Guid? fillId)
+        bool BelongsHere(string? recordedAccount, string? recordedOrder)
         {
-            if (!string.IsNullOrWhiteSpace(recordedAccount))
-                return string.Equals(recordedAccount.Trim(), account, StringComparison.OrdinalIgnoreCase);
-            if (fillId is { } id && retainedById.ContainsKey(id))
+            if (!string.IsNullOrWhiteSpace(recordedAccount)
+                && !string.Equals(recordedAccount.Trim(), account, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.IsNullOrWhiteSpace(recordedAccount) && (recordedOrder is null || recordedOrder == order.OrderId))
                 return true;
             unattributed = true;
             return false;
         }
 
         var postings = evidence.Postings
-            .Where(posting => posting.Record.Entry.Metadata is { FillId: not null } metadata && BelongsHere(metadata.FinancialAccountId, metadata.FillId))
+            .Where(posting => posting.Record.Entry.Metadata is { FillId: not null } metadata && BelongsHere(metadata.FinancialAccountId, metadata.Tags?.GetValueOrDefault("source.orderId")))
             .ToLookup(static posting => posting.Record.Entry.Metadata.FillId!.Value);
         var held = (evidence.HeldFills ?? [])
             .Where(fill => string.Equals(fill.OrderId, order.OrderId, StringComparison.Ordinal) || retainedById.ContainsKey(fill.FillId))
-            .Where(fill => BelongsHere(fill.FinancialAccountId, fill.FillId))
+            .Where(fill => BelongsHere(fill.FinancialAccountId, fill.OrderId))
             .GroupBy(static fill => fill.FillId)
             .ToDictionary(static group => group.Key, static group => group.OrderBy(static fill => fill.Failure is null).First());
 
@@ -128,7 +128,7 @@ public static class OrderBookingProjection
             var identified = unmatched.Length > 0 && unmatched.All(static fill => fill.FillId.HasValue)
                 && unmatched.Sum(static fill => fill.Quantity) == remainder;
             var gap = evidence.HeldFills is null ? "The queue of fills waiting to be posted could not be read, so this fill may still be in it."
-                : unattributed ? "A posting names this order but records no account, so it could not be matched."
+                : unattributed ? "Account or order ownership could not be verified."
                 : !identified ? "The individual fills are not kept here, so they could not be looked up in the ledger."
                 : null;
             foreach (var fill in identified ? unmatched : [new RetainedFill(null, remainder)])
@@ -154,7 +154,7 @@ public static class OrderBookingProjection
             : unbooked == 0m ? total
             : $"{total} {Exact(unbooked.Value)} not booked.";
         DateTimeOffset? at = stage == "Recorded"
-            ? evidence.Postings.Where(posting => posting.Record.Entry.Metadata.FillId is { } id && rows.Any(row => row.Row.FillId == id))
+            ? postings.SelectMany(group => group)
                 .Max(static posting => (DateTimeOffset?)posting.Record.CreatedAt)
             : null;
         return (new("Booking", stage, at, explanation, []), booking);

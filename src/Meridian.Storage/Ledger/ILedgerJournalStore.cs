@@ -383,6 +383,11 @@ public sealed record LedgerJournalEntryQuery(
     string? OrderId = null,
     Guid? SourceJournalEntryId = null)
 {
+    // One book-scoped, parameterized union for execution investigations.
+    internal string[]? ExecutionOrders { get; init; }
+    internal Guid[]? ExecutionFills { get; init; }
+    internal Guid[]? CorrectionParents { get; init; }
+
     public string? JournalEntryIdPrefix { get; init; }
 
     /// <summary>Journals with a line on one of these financial accounts. With an account name, the same line must match both.</summary>

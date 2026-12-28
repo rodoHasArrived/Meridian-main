@@ -617,9 +617,11 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<Meridian.Execution.Sdk.IOrderSessionPolicy>(sp => sp.GetRequiredService<EquityOrderSessionPolicy>());
         services.TryAddSingleton<Meridian.Execution.Sdk.IOrderInstrumentCoverageSource>(sp => sp.GetRequiredService<EquityOrderSessionPolicy>());
         services.TryAddSingleton<Meridian.Execution.Sdk.IOrderMarketReferenceSource, FeedOrderMarketReferenceSource>();
+        services.TryAddSingleton<ExecutionJournalView>();
         services.TryAddSingleton<ExecutionJournal>(sp => new ExecutionJournal(
             Path.Combine(ResolveWorkstationDataDirectory(sp), "execution", "journal"))
         {
+            InvestigationView = sp.GetRequiredService<ExecutionJournalView>(),
             PaperBookIdentitySource = () => (sp.GetService<Meridian.Execution.Models.IPortfolioState>() as PaperTradingPortfolio)?.BookId,
             OpeningEvidenceSource = (accountId, scope) =>
             {

@@ -677,3 +677,13 @@ The list below is kept as written for that change. Item 1 is addressed by [What 
 3. **Next: decision price on order intents**, so implementation shortfall can be measured for a paper or live fill.
 4. **Later: bounds from research.** Derive the comparison's ranges from the backtest's own period-to-period variation instead of fixed multiples.
 5. **Later: WPF.** Neither the preview nor the comparison has a desktop consumer.
+
+## Order evidence across activations
+
+[Run accounting evidence](../operators/strategy-run-evidence.md#investigate-accounting-evidence)
+retains the distinction between an observation cut and current journal references.
+It never uses an activation counter as the population of obligations. The posting
+queue reader can initialize storage and its held rows lack scoped attempt identity.
+This read path stops before that boundary. Statement allocation, effective cash and
+fully booked quantity remain unverified. Do not use this view to authorize retirement
+or resumption.
