@@ -2,10 +2,14 @@
 # Create a socket-only throwaway cluster. Never take a connection string from the caller.
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
+case "${1:-bench}" in
+  bench|base|audit) ;;
+  *) echo "Usage: bash benchmarks/InvestmentReview/postgres.sh [bench|base|audit]" >&2; exit 2 ;;
+esac
 work=$(mktemp -d)
 server=
 cleanup() {
-  if [[ -n "$server" ]]; then docker stop "$server" >/dev/null; fi
+  if [[ -n "$server" ]]; then docker stop "$server" >/dev/null || true; fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -44,7 +48,12 @@ for case in cases:
 PYTHON
   test "$(sql -Atc "SELECT count(*) FROM pg_tables WHERE tablename='retained_input'")" = 5
 else
-cp "$root"/src/Meridian.Ui.Shared/Services/InvestmentReview/*.cs "$work/"
+if [[ "${1:-bench}" == base ]]; then
+  git -C "$root" archive 91c5c83011423de7d8a47c63e92be2ed2dcf65eb src/Meridian.Ui.Shared/Services/InvestmentReview |
+    tar -x -C "$work" --strip-components=4
+else
+  cp "$root"/src/Meridian.Ui.Shared/Services/InvestmentReview/*.cs "$work/"
+fi
 cp "$root"/benchmarks/InvestmentReview/{Program,PostgresBench}.cs "$work/"
 driver="${NUGET_PACKAGES:-$HOME/.nuget/packages}/npgsql/10.0.4/lib/net10.0/Npgsql.dll"
 test -s "$driver" || { echo 'Restore Meridian.Ui.Shared in Release first.' >&2; exit 1; }
@@ -89,7 +98,7 @@ test "$before" = "$(fingerprint)"
 test "$(sql -Atc "SELECT n_tup_ins FROM pg_stat_user_tables WHERE relname='review_input'" )" = 68113
 fi
 sql <<'SQL'
-SELECT calls,rows,left(query,100) FROM pg_stat_statements WHERE userid='wave_reader'::regrole ORDER BY calls DESC;
+SELECT calls,rows,round(total_exec_time::numeric,2) AS execution_ms,left(query,100) FROM pg_stat_statements WHERE userid='wave_reader'::regrole ORDER BY calls DESC;
 DO $$
 BEGIN
  IF NOT EXISTS (SELECT FROM pg_stat_statements WHERE userid='wave_reader'::regrole AND calls>0)
