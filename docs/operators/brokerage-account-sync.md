@@ -9,6 +9,8 @@ positions, cash and activity, and judge whether the result is current. It also e
 synchronized data can and cannot be used for. Each provider has its own setup guide; this page
 links to them and does not repeat their procedures.
 
+To check provider access without saving a report, use the [opt-in account read](verify-financial-connections.md).
+
 ## Purpose and scope
 
 Brokerage sync reads account reports from a broker and retains a **read-only** view in the
