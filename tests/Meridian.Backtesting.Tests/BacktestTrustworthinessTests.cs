@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
@@ -214,6 +215,24 @@ public sealed class BacktestTrustworthinessTests : IDisposable
         var liquidation = result.Ledger.GetJournalEntries(new LedgerQuery(OrderId: Guid.Empty)).Should().ContainSingle().Subject;
         liquidation.IsBalanced.Should().BeTrue();
         liquidation.Lines.Should().OnlyContain(line => line.Account.Name != "Cash");
+
+        var cash = await _engine.RunAsync(request, new NoTradeStrategy());
+        StrategyStudyRun Study(string id, BacktestResult replay) =>
+            new(id, replay.ResearchWorkingSet?.DatasetIdentity ?? "delisting", "full-haircut", "USD", replay);
+        StrategyComparison Compare(BacktestResult trial) =>
+            StrategyStudy.Compare(Study("cash", cash), [Study("long", trial)], new(3));
+
+        var comparison = Assert.Single(Compare(result).Comparisons);
+        Assert.Equal(-1_000m, comparison.Change.Trading);
+        Assert.Equal(-1_000m - result.Metrics.TotalCommissions + comparison.Change.Funding, comparison.Change.Net);
+        Assert.Null(comparison.Change.ExecutionPrice);
+        Assert.Throws<ArgumentException>(() => Compare(result with { BiasDisclosure = null }));
+        var disclosure = result.BiasDisclosure!;
+        var exit = Assert.Single(disclosure.DelistingLiquidations);
+        Assert.Throws<ArgumentException>(() => Compare(result with
+        {
+            BiasDisclosure = disclosure with { DelistingLiquidations = [exit with { Quantity = -exit.Quantity }] }
+        }));
     }
 
     [Fact]
