@@ -50,25 +50,7 @@ public sealed record ExecutionComparison(ExecutionScenario Scenario, ExecutionAs
     public static ExecutionComparison Run(ExecutionScenario scenario, ExecutionAssumptions assumptions,
         IReadOnlyList<ExecutionDecision> decisions, IEnumerable<ExecutionFrame> frames)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(scenario.Symbol);
-        if (scenario.Cash < 0 || scenario.Reserved < 0 || scenario.Reserved > scenario.Cash ||
-            scenario.Shares < 0 || scenario.Shares > scenario.MaxShares || scenario.Tick <= 0 || scenario.Mark <= 0)
-            throw new ArgumentOutOfRangeException(nameof(scenario));
-        if (assumptions.Latency < TimeSpan.Zero || assumptions.MaximumAge < TimeSpan.Zero ||
-            assumptions.FeePerShare < 0 || assumptions.QueueAhead is < 0 or > 1 ||
-            assumptions.Participation is <= 0 or > 1 || assumptions.Levels < 1)
-            throw new ArgumentOutOfRangeException(nameof(assumptions));
-
-        decimal ideal = 0;
-        for (var i = 0; i < decisions.Count; i++)
-        {
-            var order = decisions[i];
-            if (order.Shares is 0 or long.MinValue || order.Reference <= 0 || order.Limit <= 0 ||
-                order.Submitted > scenario.Horizon || (i > 0 && order.Submitted < decisions[i - 1].Submitted))
-                throw new ArgumentException("Expected chronological whole-share decisions with positive prices.", nameof(decisions));
-            ideal += order.Shares * (scenario.Mark - order.Reference);
-        }
-
+        var ideal = ValidateInputs(scenario, assumptions, decisions);
         var cash = scenario.Cash - scenario.Reserved;
         var shares = scenario.Shares;
         decimal unsettled = 0;
@@ -178,6 +160,30 @@ public sealed record ExecutionComparison(ExecutionScenario Scenario, ExecutionAs
             results.Add(Miss(decisions[results.Count], scenario.Mark));
         var profit = cash + scenario.Reserved + unsettled - scenario.Cash + (shares - scenario.Shares) * scenario.Mark;
         return new(scenario, assumptions, results.AsReadOnly(), shares, cash, unsettled, ideal, profit);
+    }
+
+    internal static decimal ValidateInputs(ExecutionScenario scenario, ExecutionAssumptions assumptions,
+        IReadOnlyList<ExecutionDecision> decisions)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(scenario.Symbol);
+        if (scenario.Cash < 0 || scenario.Reserved < 0 || scenario.Reserved > scenario.Cash ||
+            scenario.Shares < 0 || scenario.Shares > scenario.MaxShares || scenario.Tick <= 0 || scenario.Mark <= 0)
+            throw new ArgumentOutOfRangeException(nameof(scenario));
+        if (assumptions.Latency < TimeSpan.Zero || assumptions.MaximumAge < TimeSpan.Zero ||
+            assumptions.FeePerShare < 0 || assumptions.QueueAhead is < 0 or > 1 ||
+            assumptions.Participation is <= 0 or > 1 || assumptions.Levels < 1)
+            throw new ArgumentOutOfRangeException(nameof(assumptions));
+
+        decimal ideal = 0;
+        for (var i = 0; i < decisions.Count; i++)
+        {
+            var order = decisions[i];
+            if (order.Shares is 0 or long.MinValue || order.Reference <= 0 || order.Limit <= 0 ||
+                order.Submitted > scenario.Horizon || (i > 0 && order.Submitted < decisions[i - 1].Submitted))
+                throw new ArgumentException("Expected chronological whole-share decisions with positive prices.", nameof(decisions));
+            ideal += order.Shares * (scenario.Mark - order.Reference);
+        }
+        return ideal;
     }
 
     private static DecisionResult Miss(ExecutionDecision order, decimal mark) =>
