@@ -401,18 +401,32 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
     {
         await using var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;
+        // Only the winning parent INSERT can record evidence. A replay
+        // cannot attach new amounts to a historical or foreign snapshot.
+        var projection = FitsObservedAmounts(snapshot)
+            ? "account_balance_snapshot_amounts"
+            : "account_balance_precision_exceptions";
         cmd.CommandText = $"""
-            INSERT INTO {Qualified("account_balance_snapshot")}
-                (snapshot_id, account_id, fund_id, as_of_date, currency,
-                 cash_balance, securities_market_value, accrued_interest,
-                 pending_settlement, source, recorded_at, external_reference,
-                 unrealized_pnl, realized_pnl, provider_balance_at, fetched_at)
-            VALUES
-                (@snapshot_id, @account_id, @fund_id, @as_of_date, @currency,
-                 @cash_balance, @securities_market_value, @accrued_interest,
-                 @pending_settlement, @source, @recorded_at, @external_reference,
-                 @unrealized_pnl, @realized_pnl, @provider_balance_at, @fetched_at)
-            ON CONFLICT (snapshot_id) DO NOTHING
+            WITH accepted AS (
+                INSERT INTO {Qualified("account_balance_snapshot")}
+                    (snapshot_id, account_id, fund_id, as_of_date, currency,
+                     cash_balance, securities_market_value, accrued_interest,
+                     pending_settlement, source, recorded_at, external_reference,
+                     unrealized_pnl, realized_pnl, provider_balance_at, fetched_at)
+                VALUES
+                    (@snapshot_id, @account_id, @fund_id, @as_of_date, @currency,
+                     @cash_balance, @securities_market_value, @accrued_interest,
+                     @pending_settlement, @source, @recorded_at, @external_reference,
+                     @unrealized_pnl, @realized_pnl, @provider_balance_at, @fetched_at)
+                ON CONFLICT (snapshot_id) DO NOTHING
+                RETURNING snapshot_id
+            )
+            INSERT INTO {Qualified(projection)}
+                (snapshot_id, cash_balance, securities_market_value, accrued_interest,
+                 pending_settlement, unrealized_pnl, realized_pnl)
+            SELECT snapshot_id, @cash_balance, @securities_market_value, @accrued_interest,
+                   @pending_settlement, @unrealized_pnl, @realized_pnl
+            FROM accepted
             """;
         cmd.Parameters.AddWithValue("snapshot_id", snapshot.SnapshotId);
         cmd.Parameters.AddWithValue("account_id", snapshot.AccountId);
@@ -431,6 +445,16 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
         cmd.Parameters.AddWithValue("provider_balance_at", snapshot.ProviderBalanceAt is { } balanceAt ? (object)balanceAt.ToUniversalTime() : DBNull.Value);
         cmd.Parameters.AddWithValue("fetched_at", snapshot.FetchedAt is { } fetchedAt ? (object)fetchedAt.ToUniversalTime() : DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    // During expansion keep over-scale inputs as separate exact evidence.
+    // Do not label a coerced numeric(38,10) as an exact source observation.
+    private static bool FitsObservedAmounts(AccountBalanceSnapshotDto snapshot)
+    {
+        static bool Fits(decimal? amount) => amount is null || Ledger.LedgerDecimal.FitsJournal(amount.Value);
+        return Fits(snapshot.CashBalance) && Fits(snapshot.SecuritiesMarketValue) &&
+               Fits(snapshot.AccruedInterest) && Fits(snapshot.PendingSettlement) &&
+               Fits(snapshot.UnrealizedPnl) && Fits(snapshot.RealizedPnl);
     }
 
     public async Task<AccountBalanceSnapshotDto?> GetLatestBalanceSnapshotAsync(Guid accountId, CancellationToken ct = default)

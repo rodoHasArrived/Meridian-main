@@ -2116,6 +2116,15 @@
       "sha256": "4ec784987c93c7f4998e0ab6e8a028554bbdca47f10f987e33ef8d23f9c17563"
     },
     {
+      "filename": "023_balance_snapshot_amounts.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/023_balance_snapshot_amounts.sql",
+      "schema": "fund_accounts",
+      "sha256": "7a5c716fdd2d98699220c6d31fedd46a8171e0c060e69fd660adfa90e7c5ce86"
+    },
+    {
       "filename": "001_banking.sql",
       "immutable": true,
       "migration_set_id": "banking",
@@ -2737,6 +2746,13 @@
       "path": "src/Meridian.Storage/DirectLending/Migrations/016_loan_event_guard.sql",
       "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (LoanEventGuardMigrationTests) attempts update, delete and truncate and verifies refusal.",
       "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/023_balance_snapshot_amounts.sql",
+      "reason": "Both TRUNCATE matches declare events for keep_snapshot_amounts and keep_snapshot_precision_exceptions. Their shared function raises SQLSTATE 55000 before any row removal. The migration contains no data removal statement. database/tests/balance_snapshot_upgrade.sql exercises the refusal against populated PostgreSQL.",
+      "review_after": "2027-06-28",
       "rule_id": "migration-truncate"
     },
     {

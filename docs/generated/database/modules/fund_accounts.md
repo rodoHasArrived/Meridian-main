@@ -2,15 +2,24 @@
 
 # `fund_accounts` schema
 
-- Relations: 39
-- Functions/procedures: 0
-- Triggers: 0
+- Relations: 41
+- Functions/procedures: 2
+- Triggers: 2
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
 
 ```mermaid
 erDiagram
+    fund_accounts_account_balance_precision_exceptions {
+        uuid snapshot_id PK,FK
+        numeric cash_balance
+        numeric securities_market_value
+        numeric accrued_interest
+        numeric pending_settlement
+        numeric unrealized_pnl
+        numeric realized_pnl
+    }
     fund_accounts_account_balance_snapshot {
         uuid snapshot_id PK
         uuid account_id FK
@@ -28,6 +37,16 @@ erDiagram
         text external_reference
         timestamp_with_time_zone provider_balance_at
         timestamp_with_time_zone fetched_at
+    }
+    fund_accounts_account_balance_snapshot_amounts {
+        uuid snapshot_id PK,FK
+        text provenance
+        numeric_38_10_ cash_balance
+        numeric_38_10_ securities_market_value
+        numeric_38_10_ accrued_interest
+        numeric_38_10_ pending_settlement
+        numeric_38_10_ unrealized_pnl
+        numeric_38_10_ realized_pnl
     }
     fund_accounts_account_definition {
         uuid account_id PK
@@ -454,6 +473,8 @@ erDiagram
         jsonb payload
         timestamp_with_time_zone retained_at
     }
+    fund_accounts_account_balance_snapshot ||--o{ fund_accounts_account_balance_precision_exceptions : "account_balance_precision_exceptions_snapshot_id_fkey"
+    fund_accounts_account_balance_snapshot ||--o{ fund_accounts_account_balance_snapshot_amounts : "account_balance_snapshot_amounts_snapshot_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_account_balance_snapshot : "account_balance_snapshot_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_account_margin_snapshot : "account_margin_snapshot_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_account_reconciliation_run : "account_reconciliation_run_account_id_fkey"
@@ -508,7 +529,9 @@ erDiagram
 
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
+| `account_balance_precision_exceptions` | table | 7 | `snapshot_id` | 1 | 1 | Exact source observations that exceed the money scale. Any exception blocks the balance read cutover. |
 | `account_balance_snapshot` | table | 16 | `snapshot_id` | 1 | 2 | - |
+| `account_balance_snapshot_amounts` | table | 8 | `snapshot_id` | 1 | 1 | Append-only balance observations keyed to an account snapshot. Legacy6 copies only the digits retained before cutover. Observed retains up to ten places from the source. |
 | `account_definition` | table | 23 | `account_id` | 0 | 6 | - |
 | `account_margin_snapshot` | table | 32 | `margin_snapshot_id` | 1 | 3 | - |
 | `account_reconciliation_breaks` | table | 13 | `result_id` | 2 | 3 | - |
