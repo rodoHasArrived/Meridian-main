@@ -45974,6 +45974,10 @@
       "object": "index:ledger.ux_journal_entries_fee_economic_identity"
     },
     {
+      "fingerprint": "e81f9d219aed675c73d85d4edb72b9f56f2e22d557d1c54af6692d7b4ccb39ee",
+      "object": "index:ledger.ux_journal_entries_normalized_identity"
+    },
+    {
       "fingerprint": "af620ce6dabea90b4042563b3f03f866784d95c440020cb627e09b1003276959",
       "object": "index:ledger.ux_ledger_books_consolidation_name"
     },
@@ -49742,7 +49746,7 @@
       "object": "table:ledger.intercompany_settlement_records"
     },
     {
-      "fingerprint": "366f06d79ae1f339faf17c5e13bd2f2fa94e2e04f780e1facf8917cbc0f706ab",
+      "fingerprint": "7e99be7f395bb252c59e869e054aaf6821900dbdc4525d7f261ceb1086a8bdfc",
       "object": "table:ledger.journal_entries"
     },
     {
@@ -142690,7 +142694,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "366f06d79ae1f339faf17c5e13bd2f2fa94e2e04f780e1facf8917cbc0f706ab",
+          "fingerprint": "7e99be7f395bb252c59e869e054aaf6821900dbdc4525d7f261ceb1086a8bdfc",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -143150,6 +143154,29 @@
               "options": [],
               "owner": "meridian",
               "predicate": "(metadata #>> '{tags,fee.economicBookId}'::text[]) IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_journal_entries_normalized_identity ON ledger.journal_entries USING btree (aggregate_id, lower(btrim((metadata ->> 'idempotencyKey'::text)))) WHERE (NULLIF(btrim((metadata ->> 'idempotencyKey'::text)), ''::text) IS NOT NULL)",
+              "expression": "lower(btrim(metadata ->> 'idempotencyKey'::text))",
+              "fingerprint": "e81f9d219aed675c73d85d4edb72b9f56f2e22d557d1c54af6692d7b4ccb39ee",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "aggregate_id",
+                "lower(btrim(metadata ->> 'idempotencyKey'::text))"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_journal_entries_normalized_identity",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "NULLIF(btrim(metadata ->> 'idempotencyKey'::text), ''::text) IS NOT NULL",
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -178242,7 +178269,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "366f06d79ae1f339faf17c5e13bd2f2fa94e2e04f780e1facf8917cbc0f706ab",
+          "fingerprint": "7e99be7f395bb252c59e869e054aaf6821900dbdc4525d7f261ceb1086a8bdfc",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -178702,6 +178729,29 @@
               "options": [],
               "owner": "meridian",
               "predicate": "(metadata #>> '{tags,fee.economicBookId}'::text[]) IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_journal_entries_normalized_identity ON ledger.journal_entries USING btree (aggregate_id, lower(btrim((metadata ->> 'idempotencyKey'::text)))) WHERE (NULLIF(btrim((metadata ->> 'idempotencyKey'::text)), ''::text) IS NOT NULL)",
+              "expression": "lower(btrim(metadata ->> 'idempotencyKey'::text))",
+              "fingerprint": "e81f9d219aed675c73d85d4edb72b9f56f2e22d557d1c54af6692d7b4ccb39ee",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "aggregate_id",
+                "lower(btrim(metadata ->> 'idempotencyKey'::text))"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_journal_entries_normalized_identity",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "NULLIF(btrim(metadata ->> 'idempotencyKey'::text), ''::text) IS NOT NULL",
               "primary": false,
               "ready": true,
               "security_labels": [],
