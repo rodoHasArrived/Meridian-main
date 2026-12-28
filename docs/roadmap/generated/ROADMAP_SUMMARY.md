@@ -5,7 +5,7 @@ generator_version: 3.0.0
 render_contract: meridian.generated-docs.v1
 schema_versions:
   - meridian.program-state@2.0.0
-  - meridian.roadmap-items@2.0.0
+  - meridian.roadmap-items@2.1.0
 inputs:
   - docs/roadmap/data/decision-log.yml
   - docs/roadmap/data/document-index.yml
@@ -19,7 +19,7 @@ do_not_edit: true
 
 # Roadmap Summary
 
-Snapshot date: 2026-12-23
+Snapshot date: 2026-12-28
 
 | ID | Title | Status | Health | Priority | Owner lane |
 | --- | --- | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ Snapshot date: 2026-12-23
 | W7-LIVE-001 | Live-readiness governance | done | green | medium | Accounting and Ledger |
 | W8-UX-CONSOL-001 | Browser workstation screen consolidation | in_progress | on_track | medium | Workstation Shell and UX |
 | W8-UX-TRUST-001 | Workstation trust-and-figures UX program | in_progress | green | medium | Workstation Shell and UX |
-| W8-WPF-PARITY-001 | WPF desktop workstation reactivation and web-UI parity | in_progress | on_track | high | Desktop Workstation |
+| W8-WPF-PARITY-001 | WPF desktop workstation reactivation and web-UI parity | paused | on_track | high | Desktop Workstation |
 | W9-TRUTH-001 | Loud fail-closed handling of simulated data and in-memory persistence | accepted | green | critical | Data Confidence and Validation |
 | W9-DEMO-002 | One-command seeded demo with durable storage | done | green | critical | Workstation Shell and UX |
 | W9-PAPER-003 | Paper-trading realism with limit/stop matching and costs | accepted | green | critical | Execution and Fund Accounts |
@@ -77,26 +77,26 @@ Snapshot date: 2026-12-23
 | W10-RECON-003 | Unified tolerance model and what-if replay workbench | in_progress | green | medium | Accounting and Ledger |
 | W10-RECON-004 | Operator-taught match rules with promotion gate | planned | green | medium | Accounting and Ledger |
 | W10-PERF-001 | Portfolio and investor return measurement | in_progress | green | high | Accounting and Ledger |
-| W10-CONSOL-001 | Intercompany elimination on consolidated ledger views | in_progress | green | medium | Accounting and Ledger |
+| W10-CONSOL-001 | Intercompany elimination on consolidated ledger views | paused | green | medium | Accounting and Ledger |
 | W10-LOT-002 | Security-identified open-lot convergence | in_progress | green | critical | Accounting and Ledger |
 | W11-PASSPORT-001 | Number Passport contract across amount surfaces | planned | green | high | Workstation Shell and UX |
 | W11-COVER-001 | Verified Coverage measurement and operator surface | planned | green | high | Accounting and Ledger |
-| W11-STAKE-001 | Governed stakeholder verification access on delivered packages | planned | green | medium | Platform Security and Governance |
+| W11-STAKE-001 | Governed stakeholder verification access on delivered packages | paused | green | medium | Platform Security and Governance |
 | W11-SHADOW-001 | Shadow-mode onboarding with opening-balance reconciliation | in_progress | green | medium | Data Confidence and Validation |
 | W11-PACK-001 | Runtime contract-pack governance for profile-backed Security Master classes | planned | green | medium | Accounting and Ledger |
 | W11-EXEC-001 | Trading and Execution bounded-context ownership | planned | green | low | Execution and Fund Accounts |
 | W11-PACK-002 | Generated Security Master class plumbing from one declaration | accepted | green | medium | Accounting and Ledger |
 | W12-BOOK-001 | Accounting book, basis, and FX control workbench | in_progress | green | medium | Accounting and Ledger |
-| W12-CAPITAL-001 | Governed investor capital and allocation lifecycle | in_progress | green | medium | Accounting and Ledger |
-| W12-CREDIT-001 | DirectLoan operations and evidence reconciliation | in_progress | green | medium | Accounting and Ledger |
+| W12-CAPITAL-001 | Governed investor capital and allocation lifecycle | paused | green | medium | Accounting and Ledger |
+| W12-CREDIT-001 | DirectLoan operations and evidence reconciliation | paused | green | medium | Accounting and Ledger |
 | W12-ENTITY-001 | Effective entity lifecycle and audited book-control migration | accepted | green | high | Accounting and Ledger |
 | W12-ENTMASTER-001 | Entity master adoption for OTC counterparties and fund-structure legal entities | in_progress | green | medium | Accounting and Ledger |
-| W12-EXTGL-001 | Governed external GL posting (QuickBooks Online) | in_progress | yellow | medium | Accounting and Ledger |
+| W12-EXTGL-001 | Governed external GL posting (QuickBooks Online) | paused | yellow | medium | Accounting and Ledger |
 | W12-FINRPT-001 | Ledger-backed financial statement control pack | planned | green | medium | Accounting and Ledger |
 | W12-ICACCRUAL-001 | Governed intercompany loan-interest accrual from structured terms | accepted | green | high | Accounting and Ledger |
 | W12-ICAGREE-001 | Intercompany accounting profiles and legacy attribution | accepted | green | high | Accounting and Ledger |
-| W12-ICAMEND-001 | Intercompany amendment and renewal workflow from obligation findings | in_progress | green | medium | Accounting and Ledger |
-| W12-ICBOUND-001 | Index floors and caps on floating intercompany loan interest | in_progress | green | medium | Accounting and Ledger |
+| W12-ICAMEND-001 | Intercompany amendment and renewal workflow from obligation findings | paused | green | medium | Accounting and Ledger |
+| W12-ICBOUND-001 | Index floors and caps on floating intercompany loan interest | paused | green | medium | Accounting and Ledger |
 | W12-ICCOMPOUND-001 | Periodic compounding of governed intercompany interest on posted accruals | accepted | green | medium | Accounting and Ledger |
 | W12-ICCONFIRM-001 | Reciprocal intercompany balance confirmation, advisory | accepted | green | high | Accounting and Ledger |
 | W12-ICFEE-001 | Governed fixed intercompany management fees from declared terms | accepted | green | high | Accounting and Ledger |
@@ -104,7 +104,7 @@ Snapshot date: 2026-12-23
 | W12-ICINCOME-001 | Policy-governed intercompany revenue and expense elimination | accepted | green | medium | Accounting and Ledger |
 | W12-ICPAIR-001 | Durable reviewed counterpart proposals and aged intercompany breaks | accepted | green | high | Accounting and Ledger |
 | W12-ICSCHEDULE-001 | Opt-in, reviewed intercompany accrual schedules | accepted | green | medium | Accounting and Ledger |
-| W12-ICSETTLE-001 | Governed intercompany settlement and netting from confirmed balances | in_progress | green | high | Accounting and Ledger |
+| W12-ICSETTLE-001 | Governed intercompany settlement and netting from confirmed balances | paused | green | high | Accounting and Ledger |
 | W12-INTEROP-001 | File-based financial interoperability for ledgers, holdings, statements and reference data | in_progress | green | medium | Accounting and Ledger |
 | W12-RULES-001 | Governed accounting rules with retained revisions and explainable policy selection | in_progress | green | medium | Accounting and Ledger |
 | W12-YEND-001 | Fiscal year-end close and opening-balance roll-forward | in_progress | green | medium | Accounting and Ledger |
@@ -113,3 +113,7 @@ Snapshot date: 2026-12-23
 | W13-OMS-001 | Governed order management and broker execution workbench | in_progress | green | medium | Execution and Fund Accounts |
 | W13-STRAT-001 | Governed strategy formulation and execution lifecycle | in_progress | green | medium | Strategy Analytics |
 | W14-ATTEST-001 | Single-principal attestation for governed approvals in the single-operator envelope | in_progress | yellow | medium | Platform Security and Governance |
+| W15-HOLDINGS-001 | One reconciled view of every account and entity with true returns | planned | green | critical | Accounting and Ledger |
+| W15-BOOKS-001 | Monthly entity close and accountant-ready tax package | planned | green | high | Accounting and Ledger |
+| W15-DECIDE-001 | Decision record for every meaningful position | planned | green | high | Strategy Analytics |
+| W15-LIVE-001 | First bounded live strategy that reconciles to the books | planned | green | medium | Execution and Fund Accounts |

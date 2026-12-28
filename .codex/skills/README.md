@@ -110,7 +110,7 @@ different work:
 - Every current Codex skill must include lightweight trigger and non-trigger examples so routing
   boundaries remain inspectable without running a full eval harness.
 - Treat `src/Meridian.Ui/dashboard/` and `/workstation/` as active browser workstation surfaces.
-  Treat `src/Meridian.Wpf/` as an active co-equal workstation lane and preserve shared service and
+  Treat `src/Meridian.Wpf/` as a paused workstation lane (`DEC-UI-LANE-004`) and preserve shared service and
   read-model ownership; use the current project context for its delivery priorities.
 - For browser workstation visual or interaction checks, keep package tests as the proof baseline
   and use the Codex Browser plugin only for scoped unauthenticated local routes or file-backed

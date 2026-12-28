@@ -4,7 +4,7 @@ generator: build/scripts/docs/render-roadmap-docs.py
 generator_version: 3.0.0
 render_contract: meridian.generated-docs.v1
 schema_versions:
-  - meridian.roadmap-items@2.0.0
+  - meridian.roadmap-items@2.1.0
 inputs:
   - docs/roadmap/data/decision-log.yml
   - docs/roadmap/data/document-index.yml
@@ -18,7 +18,7 @@ do_not_edit: true
 
 # Roadmap Register
 
-Snapshot date: 2026-12-23
+Snapshot date: 2026-12-28
 
 ## W1-DATA-001 - Provider trust gate and data confidence baseline
 | Field | Value |
@@ -1043,20 +1043,22 @@ W8-UX-TRUST-001: in_progress; health green; evidence in_progress. Anchors the 20
 | Field | Value |
 | --- | --- |
 | Wave | W8 |
-| Status | in_progress |
+| Status | paused |
 | Health | on_track |
 | Priority | high |
 | Owner lane | Desktop Workstation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-24 |
+| Last reviewed | 2026-12-28 |
 
 ### Current Summary
 
-W8-WPF-PARITY-001: in_progress; health on_track; evidence in_progress. WPF remains a co-equal lane. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Open: acceptance matrix and parity gaps in book comparison, account activity, tax lots, asset-liability and walk-forward evidence.
+W8-WPF-PARITY-001: paused; health on_track; evidence in_progress. Paused 2026-12-28. Phase 0 hygiene (#3894), live Settings status, a cost and fill preset editor, diagnostics bundles (#4014) and shared treasury projections (#4112) merged. Open: acceptance matrix and parity gaps in book comparison, account activity, tax lots, asset-liability and walk-forward evidence.
+
+**Resumes when:** The owner resumes desktop delivery, for example because a workflow in daily use needs a native Windows client.
 
 ### Status References
 
-- Decisions: none recorded
+- Decisions: DEC-UI-LANE-004
 - PR references (not inferred acceptance): [#3854](https://github.com/rodoHasArrived/Meridian-main/pull/3854), [#3894](https://github.com/rodoHasArrived/Meridian-main/pull/3894), [#3908](https://github.com/rodoHasArrived/Meridian-main/pull/3908), [#4014](https://github.com/rodoHasArrived/Meridian-main/pull/4014), [#4112](https://github.com/rodoHasArrived/Meridian-main/pull/4112), [#4434](https://github.com/rodoHasArrived/Meridian-main/pull/4434), [#4443](https://github.com/rodoHasArrived/Meridian-main/pull/4443)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W8-WPF-PARITY-001.md)
 - Evidence: [docs/engineering/plans/wpf-web-ui-alignment-plan.md](../../engineering/plans/wpf-web-ui-alignment-plan.md)
@@ -1073,7 +1075,7 @@ W8-WPF-PARITY-001: in_progress; health on_track; evidence in_progress. WPF remai
 
 ### Exit Criteria
 
-- The WPF lane is documented as active and co-equal with the browser workstation across the design charter, product README, CLAUDE.md, and desktop policy.
+- The WPF lane state is documented consistently across the design charter, product README, CLAUDE.md, and desktop policy.
 - Every browser workstation screen has a WPF equivalent page/view-model or an explicitly sequenced parity item, recorded in the WPF web-UI alignment plan.
 - New WPF parity surfaces consume shared contracts, read models, and workstation endpoints rather than inventing desktop-local product state.
 - Desktop parity work preserves existing WPF behavior, MVVM boundaries, cancellation flow, and shared-contract usage, validated through the desktop build and desktop-focused service tests.
@@ -2505,20 +2507,22 @@ W10-PERF-001: in_progress; health green; evidence in_progress. Shared return ker
 | Field | Value |
 | --- | --- |
 | Wave | W10 |
-| Status | in_progress |
+| Status | paused |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-24 |
+| Last reviewed | 2026-12-28 |
 
 ### Current Summary
 
-W10-CONSOL-001: in_progress; health green; evidence in_progress. Retained consolidation slices are bounded implementation; exact versioned policy, participating entities and acceptance requirements remain in the linked detail.
+W10-CONSOL-001: paused; health green; evidence in_progress. Retained consolidation slices are bounded implementation; exact versioned policy, participating entities and acceptance requirements remain in the linked detail.
+
+**Resumes when:** Two entities in the operation lend to, trade with or charge each other, so consolidated figures need eliminations.
 
 ### Status References
 
-- Decisions: DEC-CONSOL-MAJORITY-001
+- Decisions: DEC-PRINCIPAL-OFFICE-001, DEC-CONSOL-MAJORITY-001
 - PR references (not inferred acceptance): [#4684](https://github.com/rodoHasArrived/Meridian-main/pull/4684), [#4727](https://github.com/rodoHasArrived/Meridian-main/pull/4727)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W10-CONSOL-001.md)
 - Evidence: [src/Meridian.Storage/Ledger/ConsolidationRuleVersions.cs](../../../src/Meridian.Storage/Ledger/ConsolidationRuleVersions.cs)
@@ -2783,20 +2787,22 @@ W11-COVER-001: planned; health green; evidence planned_evidence. Implement deter
 | Field | Value |
 | --- | --- |
 | Wave | W11 |
-| Status | planned |
+| Status | paused |
 | Health | green |
 | Priority | medium |
 | Owner lane | Platform Security and Governance |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-10-16 |
+| Last reviewed | 2026-12-28 |
 
 ### Current Summary
 
-W11-STAKE-001: planned; health green; evidence planned_evidence. Planned read-only package evidence drill-through for recipients; retained authority and acceptance boundaries apply.
+W11-STAKE-001: paused; health green; evidence planned_evidence. Planned read-only package evidence drill-through for recipients; retained authority and acceptance boundaries apply.
+
+**Resumes when:** Someone outside the operation, such as an auditor, investor or adviser, has to verify a delivered package themselves.
 
 ### Status References
 
-- Decisions: DEC-CHARTER-DIRECTION-001
+- Decisions: DEC-PRINCIPAL-OFFICE-001, DEC-CHARTER-DIRECTION-001
 - PR references (not inferred acceptance): none recorded
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W11-STAKE-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
@@ -3047,20 +3053,22 @@ W12-BOOK-001: in_progress; health green; evidence in_progress. Multi-book founda
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | in_progress |
+| Status | paused |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-23 |
+| Last reviewed | 2026-12-28 |
 
 ### Current Summary
 
-W12-CAPITAL-001: in_progress; health green; evidence in_progress. Deepens capital-account and share-class seams with retained controls. Unit dealing priced only on a complete valuation, largest-remainder allocation and protected sleeve reservations merged (#3985). Operator workflow and acceptance remain open.
+W12-CAPITAL-001: paused; health green; evidence in_progress. Deepens capital-account and share-class seams with retained controls. Unit dealing priced only on a complete valuation, largest-remainder allocation and protected sleeve reservations merged (#3985). Operator workflow and acceptance remain open.
+
+**Resumes when:** The outside-investor stage of DEC-PRINCIPAL-OFFICE-001 opens.
 
 ### Status References
 
-- Decisions: DEC-FUND-OPERATIONS-DIRECTION-001
+- Decisions: DEC-PRINCIPAL-OFFICE-001, DEC-FUND-OPERATIONS-DIRECTION-001
 - PR references (not inferred acceptance): [#3985](https://github.com/rodoHasArrived/Meridian-main/pull/3985), [#4570](https://github.com/rodoHasArrived/Meridian-main/pull/4570), [#4595](https://github.com/rodoHasArrived/Meridian-main/pull/4595)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W12-CAPITAL-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
@@ -3099,20 +3107,22 @@ W12-CAPITAL-001: in_progress; health green; evidence in_progress. Deepens capita
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | in_progress |
+| Status | paused |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-28 |
 
 ### Current Summary
 
-W12-CREDIT-001: in_progress; health green; evidence in_progress. Direct lending shows what each obligation expected, what receipts covered and what is outstanding (#3986), and servicer statements are imported and applied once (#3966). Cutover snapshot, PIK, covenant review and acceptance remain open.
+W12-CREDIT-001: paused; health green; evidence in_progress. Direct lending shows what each obligation expected, what receipts covered and what is outstanding (#3986), and servicer statements are imported and applied once (#3966). Cutover snapshot, PIK, covenant review and acceptance remain open.
+
+**Resumes when:** The operation holds a loan that needs servicing records.
 
 ### Status References
 
-- Decisions: DEC-FUND-OPERATIONS-DIRECTION-001
+- Decisions: DEC-PRINCIPAL-OFFICE-001, DEC-FUND-OPERATIONS-DIRECTION-001
 - PR references (not inferred acceptance): [#3966](https://github.com/rodoHasArrived/Meridian-main/pull/3966), [#3986](https://github.com/rodoHasArrived/Meridian-main/pull/3986)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W12-CREDIT-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
@@ -3251,20 +3261,22 @@ W12-ENTMASTER-001: in_progress; health green; evidence partial. Stages 1 and 2 o
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | in_progress |
+| Status | paused |
 | Health | yellow |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-12-28 |
 
 ### Current Summary
 
-W12-EXTGL-001: in_progress; health yellow; evidence in_progress. Registered 2026-11-25 after PR 3703 merged without a roadmap anchor. First write path from Meridian to a third-party ledger; supported envelope, failure recovery evidence and owner acceptance remain open. Implementation presence confers no acceptance.
+W12-EXTGL-001: paused; health yellow; evidence in_progress. Registered 2026-11-25 after PR 3703 merged without a roadmap anchor. First write path from Meridian to a third-party ledger; supported envelope, failure recovery evidence and owner acceptance remain open. Implementation presence confers no acceptance.
+
+**Resumes when:** An accountant or a reporting duty needs Meridian journals in an external general ledger.
 
 ### Status References
 
-- Decisions: none recorded
+- Decisions: DEC-PRINCIPAL-OFFICE-001
 - PR references (not inferred acceptance): [#3703](https://github.com/rodoHasArrived/Meridian-main/pull/3703)
 - Evidence: [src/Meridian.FinancialOperations/AccountingSystem/ExternalGlPostingService.cs](../../../src/Meridian.FinancialOperations/AccountingSystem/ExternalGlPostingService.cs)
 - Evidence: [src/Meridian.ProviderSdk/AccountingSystem/IExternalGlPostingProvider.cs](../../../src/Meridian.ProviderSdk/AccountingSystem/IExternalGlPostingProvider.cs)
@@ -3441,20 +3453,22 @@ W12-ICAGREE-001: accepted; health green; evidence complete. Accepted by the repo
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | in_progress |
+| Status | paused |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | partial |
-| Last reviewed | 2026-11-30 |
+| Last reviewed | 2026-12-28 |
 
 ### Current Summary
 
-W12-ICAMEND-001: in_progress; health green; evidence partial. First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 was accepted by the owner on 2026-12-01. Synthetic evidence only.
+W12-ICAMEND-001: paused; health green; evidence partial. First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 was accepted by the owner on 2026-12-01. Synthetic evidence only.
+
+**Resumes when:** Two entities in the operation have an intercompany agreement to amend or renew.
 
 ### Status References
 
-- Decisions: DEC-IC-AMEND-001
+- Decisions: DEC-PRINCIPAL-OFFICE-001, DEC-IC-AMEND-001
 - PR references (not inferred acceptance): [#3870](https://github.com/rodoHasArrived/Meridian-main/pull/3870)
 - Evidence: [docs/adr/036-intercompany-amendment-and-renewal-workflow.md](../../adr/036-intercompany-amendment-and-renewal-workflow.md)
 - Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyAmendmentService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyAmendmentService.cs)
@@ -3489,20 +3503,22 @@ W12-ICAMEND-001: in_progress; health green; evidence partial. First increment im
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | in_progress |
+| Status | paused |
 | Health | green |
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | partial |
-| Last reviewed | 2026-12-24 |
+| Last reviewed | 2026-12-28 |
 
 ### Current Summary
 
-W12-ICBOUND-001: in_progress; health green; evidence partial. Implemented under DEC-IC-FLOAT-002 (rule intercompany-accrual-v4): declared floors and caps in both workstations' term editors, the bounded rate in the accrual kernel and its evidence guard. Synthetic evidence only; hosted lanes and the Windows WPF lane passed on PR 4727.
+W12-ICBOUND-001: paused; health green; evidence partial. Implemented under DEC-IC-FLOAT-002 (rule intercompany-accrual-v4): declared floors and caps in both workstations' term editors, the bounded rate in the accrual kernel and its evidence guard. Synthetic evidence only; hosted lanes and the Windows WPF lane passed on PR 4727.
+
+**Resumes when:** Two entities in the operation have a floating-rate loan with a floor or cap.
 
 ### Status References
 
-- Decisions: DEC-IC-FLOAT-002
+- Decisions: DEC-PRINCIPAL-OFFICE-001, DEC-IC-FLOAT-002
 - PR references (not inferred acceptance): [#4727](https://github.com/rodoHasArrived/Meridian-main/pull/4727)
 - Evidence: [src/Meridian.Contracts/FundStructure/IntercompanyAccrualDtos.cs](../../../src/Meridian.Contracts/FundStructure/IntercompanyAccrualDtos.cs)
 - Evidence: [src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs](../../../src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs)
@@ -3894,20 +3910,22 @@ W12-ICSCHEDULE-001: accepted; health green; evidence complete. Accepted by the r
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | in_progress |
+| Status | paused |
 | Health | green |
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | partial |
-| Last reviewed | 2026-12-24 |
+| Last reviewed | 2026-12-28 |
 
 ### Current Summary
 
-W12-ICSETTLE-001: in_progress; health green; evidence partial. Implemented under DEC-IC-SETTLE-001 and ADR-039: maker-checker settlement instructions, draft-only journals, opt-in netting runs and a settled-awaiting-confirmation close finding. Netting permissions and runs are API-only. Synthetic evidence; hosted lanes and the Windows WPF lane passed on PR 4727.
+W12-ICSETTLE-001: paused; health green; evidence partial. Implemented under DEC-IC-SETTLE-001 and ADR-039: maker-checker settlement instructions, draft-only journals, opt-in netting runs and a settled-awaiting-confirmation close finding. Netting permissions and runs are API-only. Synthetic evidence; hosted lanes and the Windows WPF lane passed on PR 4727.
+
+**Resumes when:** Two entities in the operation have confirmed balances to settle or net.
 
 ### Status References
 
-- Decisions: DEC-IC-SETTLE-001
+- Decisions: DEC-PRINCIPAL-OFFICE-001, DEC-IC-SETTLE-001
 - PR references (not inferred acceptance): [#4727](https://github.com/rodoHasArrived/Meridian-main/pull/4727)
 - Evidence: [docs/adr/039-intercompany-settlement-and-netting.md](../../adr/039-intercompany-settlement-and-netting.md)
 - Evidence: [src/Meridian.Contracts/Ledger/IntercompanySettlementDtos.cs](../../../src/Meridian.Contracts/Ledger/IntercompanySettlementDtos.cs)
@@ -4330,3 +4348,162 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 - `SRC-UI-SERVICES`
 - `SRC-UI-DASHBOARD`
 - `SRC-WPF`
+
+## W15-HOLDINGS-001 - One reconciled view of every account and entity with true returns
+| Field | Value |
+| --- | --- |
+| Wave | W15 |
+| Status | planned |
+| Health | green |
+| Priority | critical |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | planned_evidence |
+| Last reviewed | 2026-12-28 |
+
+### Current Summary
+
+W15-HOLDINGS-001: planned; health green; evidence planned_evidence. Registered 2026-12-28. The household balance sheet, ownership graph, brokerage sync and statement import exist. Read-only brokerage comparisons stay outside household totals, so an account can be connected and still missing from the total.
+
+### Status References
+
+- Decisions: DEC-PRINCIPAL-OFFICE-001
+- PR references (not inferred acceptance): none recorded
+- Evidence: [src/Meridian.Ui.Shared/Services/FamilyOfficeReadService.cs](../../../src/Meridian.Ui.Shared/Services/FamilyOfficeReadService.cs)
+- Evidence: [src/Meridian.Ui/dashboard/src/screens/family-office-screen.tsx](../../../src/Meridian.Ui/dashboard/src/screens/family-office-screen.tsx)
+
+
+### Exit Criteria
+
+- Every in-scope account appears once in the household view with its owner entity, source, as-of date and reconciliation state; an account that cannot be read is listed as missing and never left out silently.
+- An account with no complete live connection can enter totals through a reviewed statement import, and a read-only comparison enters totals only through a reviewed, recorded promotion.
+- Positions and cash agree with the source statement for each account at a declared date, or each difference is an open break.
+- Balances between two in-scope entities are not counted twice, and any balance that cannot be classified is shown as unresolved.
+- Money-weighted and time-weighted returns are shown per account, per entity and in total, with external cash flows identified and missing history named.
+- Privately held assets carry a dated valuation, its method and a retained document, and a valuation past its declared age is flagged.
+- Listed equities, funds and cash are accepted first; options and bonds are accepted as separate slices.
+
+### Source Modules
+
+- `SRC-UI-SHARED`
+- `SRC-UI-DASHBOARD`
+- `SRC-INFRASTRUCTURE`
+- `SRC-DESIGN-PORTFOLIO-RECORDS`
+- `SRC-DESIGN-FINANCIAL-OPERATIONS`
+- `SRC-CONTRACTS`
+
+## W15-BOOKS-001 - Monthly entity close and accountant-ready tax package
+| Field | Value |
+| --- | --- |
+| Wave | W15 |
+| Status | planned |
+| Health | green |
+| Priority | high |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | planned_evidence |
+| Last reviewed | 2026-12-28 |
+
+### Current Summary
+
+W15-BOOKS-001: planned; health green; evidence planned_evidence. Registered 2026-12-28. Ledger, lots, reconciliation, close and report packs exist. Depends on lot convergence (W10-LOT-002), the tax surface (W10-TAX-001) and labeled self-approval (W14-ATTEST-001).
+
+### Status References
+
+- Decisions: DEC-PRINCIPAL-OFFICE-001
+- PR references (not inferred acceptance): none recorded
+- Evidence: [src/Meridian.FinancialOperations/README.md](../../../src/Meridian.FinancialOperations/README.md)
+- Evidence: [src/Meridian.Reporting/README.md](../../../src/Meridian.Reporting/README.md)
+
+
+### Exit Criteria
+
+- One entity completes three consecutive monthly closes on durable storage, from source statements to a tied trial balance, without editing stored data by hand.
+- Self-approved steps show the attested, not independently reviewed label in the close and in every exported package.
+- A year-to-date package lists open and closed lots, realized gains by holding period, wash-sale flags, income by type and the source document for each figure, and names every unsupported case.
+- Package totals agree with the posted ledger and with broker year-end tax statements, or each difference is listed.
+- The package states that it supports preparation by a tax professional and is not tax advice.
+
+### Source Modules
+
+- `SRC-LEDGER`
+- `SRC-DESIGN-FINANCIAL-OPERATIONS`
+- `SRC-DESIGN-REPORTING`
+- `SRC-UI-SHARED`
+- `SRC-UI-DASHBOARD`
+- `SRC-CONTRACTS`
+
+## W15-DECIDE-001 - Decision record for every meaningful position
+| Field | Value |
+| --- | --- |
+| Wave | W15 |
+| Status | planned |
+| Health | green |
+| Priority | high |
+| Owner lane | Strategy Analytics |
+| Evidence posture | planned_evidence |
+| Last reviewed | 2026-12-28 |
+
+### Current Summary
+
+W15-DECIDE-001: planned; health green; evidence planned_evidence. Registered 2026-12-28. Investment theses with review and retirement exist for strategies. Positions chosen directly by the operator have no equivalent record.
+
+### Status References
+
+- Decisions: DEC-PRINCIPAL-OFFICE-001
+- PR references (not inferred acceptance): none recorded
+- Evidence: [src/Meridian.Strategies/Services/InvestmentThesisService.cs](../../../src/Meridian.Strategies/Services/InvestmentThesisService.cs)
+
+
+### Exit Criteria
+
+- A position chosen by the operator can carry a thesis, intended size, risk limit, exit conditions and review date before or after the order, and a record added after the trade is labeled as such.
+- The record is versioned; later edits never change what was written at the time of the decision.
+- The portfolio lists positions with no decision record and reviews that are overdue.
+- A review compares the recorded reasoning with the realized result and its cost, and keeps the outcome with the original record.
+- The existing thesis service is extended; no second thesis store is created, and a decision record never places an order.
+
+### Source Modules
+
+- `SRC-STRATEGIES`
+- `SRC-DESIGN-PORTFOLIO-RECORDS`
+- `SRC-UI-SHARED`
+- `SRC-UI-DASHBOARD`
+- `SRC-CONTRACTS`
+
+## W15-LIVE-001 - First bounded live strategy that reconciles to the books
+| Field | Value |
+| --- | --- |
+| Wave | W15 |
+| Status | planned |
+| Health | green |
+| Priority | medium |
+| Owner lane | Execution and Fund Accounts |
+| Evidence posture | planned_evidence |
+| Last reviewed | 2026-12-28 |
+
+### Current Summary
+
+W15-LIVE-001: planned; health green; evidence planned_evidence. Registered 2026-12-28. Starts only after W15-HOLDINGS-001 and W15-BOOKS-001 are met for the account being traded. This row grants no live authority.
+
+### Status References
+
+- Decisions: DEC-PRINCIPAL-OFFICE-001
+- PR references (not inferred acceptance): none recorded
+- Evidence: [src/Meridian.Execution/Services/ExecutionOperatorControlService.cs](../../../src/Meridian.Execution/Services/ExecutionOperatorControlService.cs)
+
+
+### Exit Criteria
+
+- The account being traded meets the W15-HOLDINGS-001 criteria and has completed the W15-BOOKS-001 closes before the first live order.
+- One strategy, one account and one fixed capital limit are recorded in a dated owner decision before activation, and orders outside them are refused.
+- The same strategy version has retained backtest and paper results, and the paper results are compared with its assumptions.
+- Loss limit, kill switch, cancel-all and recovery after a lost connection are rehearsed on paper for that account and strategy.
+- Every live fill reconciles to the broker statement and the ledger, and live results are compared with paper results before the limit is raised.
+
+### Source Modules
+
+- `SRC-EXECUTION`
+- `SRC-RISK`
+- `SRC-STRATEGIES`
+- `SRC-UI-SHARED`
+- `SRC-UI-DASHBOARD`
+- `SRC-CONTRACTS`

@@ -21,7 +21,7 @@ Registered modules have local READMEs that explain purpose, ownership, boundarie
 
 The source tree separates host composition, application orchestration, domain and contract foundations, provider/storage infrastructure, and financial-operations and trading modules.
 
-The browser workstation and WPF desktop workstation are active, co-equal operator UI lanes. Both consume shared contracts, API endpoints, and read models through `Meridian.Ui.Services` and `Meridian.Ui.Shared` so their presentation layers do not fork product state or business rules.
+The browser workstation is the lead operator UI lane; the WPF desktop workstation is paused and maintained (`DEC-UI-LANE-004`). Both consume shared contracts, API endpoints, and read models through `Meridian.Ui.Services` and `Meridian.Ui.Shared` so their presentation layers do not fork product state or business rules.
 
 ## Key folders and files
 
