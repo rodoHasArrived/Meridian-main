@@ -132,6 +132,13 @@ The probe reports channel timestamps and control state. Keep run output private.
 response, an authenticated WebSocket and a channel acknowledgment answer different questions.
 None of these establishes complete historical coverage or access for another credential.
 
+On explicit disconnect, the shared WebSocket manager stops dispatching new observations
+and allows a pending read to receive the peer's close reply. The default shutdown budget
+is ten seconds. An earlier caller cancellation, a blocked write or an unresponsive peer
+can force an abort. A frame still decoding on the old socket cannot establish activity
+or readiness for its replacement. [Loopback tests](../../tests/Meridian.Tests/Infrastructure/Resilience/WebSocketReceiveLifetimeTests.cs)
+cover rejection during initialization and delayed frames during reconnect.
+
 Stream diagnostics retain the legacy `Entitlement` label. Alpaca fills it from configuration.
 Compare `RequestedSubscriptions` with `AcknowledgedSubscriptions` on the observed stream.
 Each count refers to local subscription IDs. A request counts as acknowledged only when
@@ -149,6 +156,13 @@ Alpaca's [latest bars](https://docs.alpaca.markets/us/reference/stocklatestbars-
 `delayed_sip` and `overnight`. Its v2 range APIs reject those feed names, regardless of
 the observation's age. [Select a separate historical feed](../reference/appsettings-schema.md)
 before testing reconciliation. Access to older SIP data cannot certify real-time SIP.
+
+For option pricing, check the underlying stock trade independently of the options feed.
+[Alpaca identifies IEX by exchange code `V`](https://docs.alpaca.markets/us/docs/market-data-faq).
+When a latest-trade response to an IEX request supplies a different or invalid `x`, Meridian
+reports `underlying-exchange-mismatch` before selecting strikes or returning an option quote.
+SIP can include multiple venues. Older responses that omit `x` remain readable but provide
+no independent venue confirmation. The original sale timestamp still determines age.
 
 Alpaca's [stock quote REST schema](https://docs.alpaca.markets/us/reference/stockquotes-1)
 reports sizes in shares from November 3, 2025, and round lots before that Eastern date.
