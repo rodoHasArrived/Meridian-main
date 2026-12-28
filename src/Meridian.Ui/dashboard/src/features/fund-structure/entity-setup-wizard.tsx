@@ -1,10 +1,11 @@
-import { useState, type ChangeEvent } from "react";
+import { useState, type ChangeEventHandler } from "react";
 import { CheckCircle2, GitBranch, LoaderCircle, Network, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { formatEnumLabel } from "@/lib/display-labels";
 import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { createFundStructureSetupDraft, validateFundStructureSetupDraft, type FundStructureSetupDraft, type FundStructureSetupPreview, type FundStructureSetupResult } from "@/lib/api";
 
@@ -110,7 +111,7 @@ export function EntitySetupWizard() {
           ? "Resolve blocking validation issues before creating records."
           : null;
 
-  const update = (key: DraftKey) => (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const update = (key: DraftKey): ChangeEventHandler<HTMLInputElement | HTMLSelectElement> => (event) => {
     const value = event.target.value;
     setFields((current) => ({ ...current, [key]: value }));
     setPreview(null);
@@ -238,13 +239,13 @@ export function EntitySetupWizard() {
           <CardContent className="space-y-3 p-4">
             {(preview?.nodes ?? []).map((node) => (
               <div key={node.nodeId} className="rounded-sm border border-border/70 p-2 text-sm">
-                <div className="font-medium">{node.kind}: {node.code}</div>
+                <div className="font-medium">{formatEnumLabel(node.kind)}: {node.code}</div>
                 <div className="text-muted-foreground">{node.name}</div>
               </div>
             ))}
             {(preview?.ownershipLinks ?? []).map((link, index) => (
               <div key={`${link.parent}-${link.child}-${index}`} className="font-mono text-xs text-muted-foreground">
-                {link.parent} → {link.child} ({link.relationshipType})
+                {formatEnumLabel(link.parent)} → {formatEnumLabel(link.child)} ({formatEnumLabel(link.relationshipType)})
               </div>
             ))}
             {result ? <div className="rounded-sm border border-success/50 bg-success/10 p-3 text-sm">Created graph with {result.graph.nodes.length} nodes and {result.graph.ownershipLinks.length} ownership links.</div> : null}
@@ -287,8 +288,4 @@ function buildDraft(fields: DraftFields): FundStructureSetupDraft {
     accountHandoff: { accountCode: fields.accountCode, displayName: fields.accountDisplayName, accountType: fields.accountType, baseCurrency: fields.baseCurrency },
     initialOwnershipLinks: []
   };
-}
-
-function formatEnumLabel(value: string) {
-  return value.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
 }

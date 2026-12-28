@@ -61,6 +61,11 @@ describe("EntitySetupWizard", () => {
 
   it("validates only explicit entries, invalidates an edit and creates the reviewed draft once", async () => {
     const user = userEvent.setup();
+    validate.mockResolvedValueOnce({
+      ...valid,
+      nodes: [{ nodeId: "portfolio", kind: "InvestmentPortfolio", code: "PF-A", name: "Income Portfolio" }],
+      ownershipLinks: [{ parent: "Vehicle", child: "InvestmentPortfolio", relationshipType: "AllocatesTo" }]
+    });
     render(<EntitySetupWizard />);
     fillRequired();
     enter("Fund code", "   ");
@@ -68,6 +73,8 @@ describe("EntitySetupWizard", () => {
     enter("Fund code", "FND-A");
     await user.click(validateButton());
     await waitFor(() => expect(createButton()).toBeEnabled());
+    expect(screen.getByText("Investment portfolio: PF-A")).toBeVisible();
+    expect(screen.getByText("Vehicle → Investment portfolio (Allocates to)")).toBeVisible();
     expect(validate.mock.calls[0][0]).toMatchObject({
       businessLane: { businessKind: "Hybrid", baseCurrency: "CAD" },
       legalEntity: { name: "Example Holdings", entityType: "Vehicle", legalForm: "Corporation",
@@ -78,6 +85,7 @@ describe("EntitySetupWizard", () => {
     expect(validate.mock.calls[0][0].requestedBy ?? null).toBeNull();
     enter("Registration number", "ON-2721");
     expect(createButton()).toBeDisabled();
+    expect(screen.queryByText("Investment portfolio: PF-A")).not.toBeInTheDocument();
     expect(field("Legal entity name")).toHaveValue("Example Holdings");
     enter("Beneficial owner", "Example Partner");
     enter("Owner percent", "0");
