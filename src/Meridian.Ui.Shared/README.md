@@ -1660,6 +1660,15 @@ actor with `ManageProviders` and `ModifyConfig`. A relaxation requires a reason 
 confirmation. A reset removes the override. The profile and its before/after audit entry are
 saved together, and a stale requested revision returns a conflict before either can change.
 
+## Bank links and investment observations
+
+The pending link panel in **Your connections** uses session-scoped management endpoints.
+An interrupted exchange can be checked using its retained token. An uncertain removal
+cannot be repeated. Investment reviews use a separate single-account mapping and
+read a retained direct-broker projection only for the configured active link.
+See [Plaid provider operations](../../docs/operators/plaid-provider-operations.md)
+for consent, access loss and local cleanup.
+
 ## Plaid balance evidence
 
 Plaid Item sync reports whether each mapped bank account received current balance evidence. The

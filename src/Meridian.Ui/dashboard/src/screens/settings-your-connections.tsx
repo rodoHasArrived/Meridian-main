@@ -13,6 +13,8 @@ import { refreshFirstSyncProgress } from "@/lib/first-run/activation";
 import { BrokerageRefresh } from "./brokerage-refresh";
 import { formatCount, formatTimestamp } from "@/lib/format";
 import { settingsProviderSetupRoute } from "@/lib/workspace";
+import { PlaidInvestmentReviews } from "./plaid-investment-review";
+import { PendingBankLinks } from "./pending-bank-links";
 import { BankAccessRenewal } from "./bank-access-renewal";
 import { BANK_SETUP_ROUTE } from "./data-screen.bank-setup-link";
 import { buildYourConnections, readSource, sourceGaps, type ConnectionPermission, type ConnectionSources, type YourConnection } from "./settings-your-connections.view-model";
@@ -93,6 +95,8 @@ export function SettingsYourConnections({ load = loadConnectionSources, now = ()
 }) {
   const [view, setView] = useState<{ rows: YourConnection[]; gaps: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bankEpoch, setBankEpoch] = useState(0);
+  const [investmentEpoch, setInvestmentEpoch] = useState(0);
   const [connecting, setConnecting] = useState(false);
   const request = useRef<AbortController | null>(null);
   const clock = useRef(now);
@@ -164,6 +168,8 @@ export function SettingsYourConnections({ load = loadConnectionSources, now = ()
             getRowId={row => row.id} getRowAriaLabel={row => row.name} maxVisibleRows={null}
             emptyText={view.gaps.length ? "No connections found in the sources that loaded." : "Nothing is connected yet. Choose Connect to add the first one."} />
         </>}
+        <PendingBankLinks key={"pending-" + bankEpoch} onChange={() => { setInvestmentEpoch(value => value + 1); return reload(); }} />
+        <PlaidInvestmentReviews key={"investments-" + investmentEpoch} onChange={() => { setBankEpoch(value => value + 1); return reload(); }} />
         <PanelReload what="your connections" failed={Boolean(view?.gaps.length)} busy={busy} reload={reload} />
         <BrokerageRefresh />
       </CardContent>

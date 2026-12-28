@@ -7,7 +7,10 @@ namespace Meridian.Contracts.Integrations;
 [JsonConverter(typeof(JsonStringEnumConverter<FinancialOperation>))]
 public enum FinancialOperation { Added, Modified, Removed, Superseded }
 
-/// <summary>Provider-native evidence. Cash movement is derived only for booked bank activity.</summary>
+/// <summary>
+/// Bank activity uses debit-positive amounts. The source converts the provider's convention once,
+/// without rounding, guessing a currency or treating pending transactions as cash.
+/// </summary>
 public sealed record FinancialObservation(
     string ExternalAccountId, string TransactionId, FinancialOperation Operation, DateOnly? BookingDate = null,
     DateOnly? AuthorizedDate = null, decimal? ProviderAmount = null, string? Currency = null, bool? Pending = null,

@@ -586,7 +586,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<IFinancialSyncCaller>(),
                 sp.GetService<IFundAccountService>(), sp.GetRequiredService<PlaidOptions>(),
                 PlaidConnectionBinding.Read(configuration), sp.GetRequiredService<ProviderCredentialOwnershipPolicy>(),
-                PlaidLinkTarget.Read(configuration));
+                PlaidLinkTarget.Read(configuration), PlaidSyncScopeResolver.ReadRemovalConfirmations(configuration),
+                sp.GetService<IFundProfileTenancyRegistry>());
         });
         services.TryAddSingleton(sp => new PlaidWorkstationService(
             sp.GetRequiredService<IPlaidClient>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
@@ -595,6 +596,7 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<PlaidSyncScopeResolver>(), sp.GetService<Meridian.Storage.FundAccounts.IFinancialSyncStore>()));
         services.TryAddSingleton<IPlaidIngestionService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
         services.AddHostedService<FinancialSyncRecoveryWorker>();
+        services.AddSingleton<IFinancialActivityDelivery>(sp => sp.GetRequiredService<PlaidSyncScopeResolver>());
         services.AddHostedService<FinancialActivityDispatcher>();
         services.TryAddSingleton<IPlaidTransferService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
         services.TryAddSingleton(sp => new BankFeedTransportService(
@@ -611,6 +613,13 @@ public static partial class WorkstationServiceCollectionExtensions
                 RootDirectory = Path.Combine(ResolveWorkstationDataDirectory(sp), "brokerage-sync")
             });
         services.TryAddSingleton<BrokeragePortfolioSyncService>();
+        services.TryAddSingleton(sp => new PlaidInvestmentReviewService(
+            sp.GetRequiredService<PlaidSyncScopeResolver>(), sp.GetRequiredService<IFinancialSyncCaller>(),
+            sp.GetRequiredService<IFundAccountService>(), sp.GetRequiredService<IFundProfileTenancyRegistry>(),
+            sp.GetRequiredService<IPlaidClient>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
+            sp.GetRequiredService<PlaidOptions>(),
+            PlaidInvestmentTarget.Read(hostConfiguration ?? sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()),
+            (account, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().GetActivityForActiveLinkAsync(account, ct)));
         services.TryAddSingleton<BrokerageExecutionReconciliationService>();
         services.TryAddScoped(sp => new BrokerageRefreshSchedule(sp.GetRequiredService<BrokeragePortfolioSyncOptions>(),
             sp.GetRequiredService<BrokeragePortfolioSyncService>(), sp.GetService<IAccountQueryService>(),

@@ -12,6 +12,143 @@ public sealed class PlaidHttpClientTransferTests
 {
     private static readonly PlaidClientCredentials SandboxCredentials = new("client-id", "secret", PlaidEnvironmentDto.Sandbox);
 
+    [Theory]
+    [InlineData("USD", null, "USD")]
+    [InlineData("CAD", null, "CAD")]
+    [InlineData(null, null, null)]
+    [InlineData("GBp", null, null)]
+    [InlineData("ZZZ", null, null)]
+    [InlineData("USD", "BTC", null)]
+    public async Task Investments_RequireUnambiguousMajorCurrencyOnBothReads(string? iso, string? unofficial, string? expected)
+    {
+        var record = new
+        {
+            account_id = "one",
+            security_id = "s",
+            quantity = 1.002m,
+            institution_value = 10.001m,
+            iso_currency_code = iso,
+            unofficial_currency_code = unofficial,
+            investment_transaction_id = "trade",
+            name = "Synthetic",
+            type = "buy",
+            date = "2026-12-20",
+            amount = 10.001m
+        };
+        var body = JsonSerializer.Serialize(new
+        {
+            request_id = "read",
+            item = new { item_id = "item" },
+            accounts = new[] { new { account_id = "one", type = "investment" } },
+            holdings = new[] { record },
+            investment_transactions = new[] { record },
+            securities = Array.Empty<object>()
+        });
+        using var http = new HttpClient(new RecordingHandler(body));
+        var client = new PlaidHttpClient(http);
+        var read = await client.ReadHoldingsAsync(SandboxCredentials, "synthetic", "item", "one", default);
+        var holding = read.Holdings.Should().ContainSingle().Subject;
+        holding.Currency.Should().Be(expected);
+        holding.MarketValue.Should().Be(10.001m);
+        var legacy = await client.GetInvestmentsAsync(SandboxCredentials, "synthetic", default);
+        legacy.Holdings.Should().ContainSingle().Which.Currency.Should().Be(expected);
+        legacy.Transactions.Should().ContainSingle().Which.Currency.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("1e-29", "1")]
+    [InlineData("1", "1.00000000000000000000000000001")]
+    [InlineData("1", "1e40")]
+    public async Task Holdings_DoesNotRetainARoundedQuantityOrMarketValue(string quantity, string value)
+    {
+        var body = $$"""
+            {"request_id":"read","item":{"item_id":"item"},
+             "accounts":[{"account_id":"one","type":"investment"}],
+             "holdings":[{"account_id":"one","security_id":"s","quantity":{{quantity}},"institution_value":{{value}}}],
+             "securities":[]}
+            """;
+        using var http = new HttpClient(new RecordingHandler(body));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new PlaidHttpClient(http).ReadHoldingsAsync(SandboxCredentials, "synthetic", "item", "one", default));
+    }
+
+    [Fact]
+    public async Task Holdings_ReadsOnlyOneVerifiedAccount_PreservesMissingCurrencyAndTheReportedDate()
+    {
+        const string body = """
+            {"request_id":"read","item":{"item_id":"item"},
+             "accounts":[{"account_id":"one","type":"investment"}],
+             "holdings":[{"account_id":"one","security_id":"s","quantity":1.2501,"institution_price_as_of":"2026-12-20"}],
+             "securities":[{"security_id":"s","ticker_symbol":"AAA","isin":"reported-id"}]}
+            """;
+        var handler = new RecordingHandler(body);
+        using var http = new HttpClient(handler);
+        var client = new PlaidHttpClient(http);
+        var result = await client.ReadHoldingsAsync(SandboxCredentials, "synthetic", "item", "one", default);
+        handler.LastUri!.AbsolutePath.Should().Be("/investments/holdings/get");
+        using var request = JsonDocument.Parse(handler.LastBody!);
+        request.RootElement.GetProperty("options").GetProperty("account_ids").EnumerateArray()
+            .Select(a => a.GetString()).Should().Equal("one");
+        var row = result.Holdings.Should().ContainSingle().Subject;
+        row.Currency.Should().BeNull();
+        row.Quantity.Should().Be(1.2501m);
+        row.Symbol.Should().Be("AAA");
+        row.Isin.Should().Be("reported-id");
+        row.PriceDate.Should().Be(new DateOnly(2026, 12, 20));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            client.ReadHoldingsAsync(SandboxCredentials, "synthetic", "other", "one", default));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            client.ReadHoldingsAsync(SandboxCredentials, "synthetic", "item", "two", default));
+        using var missingQuantity = new HttpClient(new RecordingHandler(body.Replace("1.2501", "null", StringComparison.Ordinal)));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new PlaidHttpClient(missingQuantity).ReadHoldingsAsync(SandboxCredentials, "synthetic", "item", "one", default));
+    }
+
+    [Theory]
+    [InlineData("\"error\":{\"error_code\":\"ITEM_LOGIN_REQUIRED\"}")]
+    [InlineData("\"consent_expiration_time\":\"2020-01-01T00:00:00Z\"")]
+    public async Task Holdings_VerifiedAccessLossInSuccessResponseDisablesItem(string status)
+    {
+        var body = "{\"item\":{\"item_id\":\"item\"," + status + "}}";
+        using var http = new HttpClient(new RecordingHandler(body));
+        var client = new PlaidHttpClient(http);
+        var failure = await Assert.ThrowsAsync<PlaidProviderException>(() =>
+            client.ReadHoldingsAsync(SandboxCredentials, "synthetic", "item", "one", default));
+        failure.ItemAccessLost.Should().BeTrue();
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            client.ReadHoldingsAsync(SandboxCredentials, "synthetic", "different", "one", default));
+    }
+
+    [Theory]
+    [InlineData("depository", "one", true)]
+    [InlineData("investment", "one", false)]
+    [InlineData("unknown", "one", false)]
+    [InlineData("depository", "two", false)]
+    public async Task BankApprovalVerifiesTheItemAndEveryDepositoryAccount(string type, string id, bool allowed)
+    {
+        var body = JsonSerializer.Serialize(new { item = new { item_id = "item" }, accounts = new[] { new { account_id = id, type } } });
+        var handler = new RecordingHandler(body);
+        using var http = new HttpClient(handler);
+        var client = new PlaidHttpClient(http);
+        (await client.VerifyDepositsAsync(SandboxCredentials, "synthetic", "item", new HashSet<string> { "one" }, default))
+            .Matches.Should().Be(allowed);
+        handler.LastUri!.AbsolutePath.Should().Be("/accounts/get");
+    }
+
+    [Fact]
+    public async Task RemoveItem_RequiresAConfirmedResponse()
+    {
+        var handler = new RecordingHandler("""{"request_id":"revocation-receipt"}""");
+        using var client = new HttpClient(handler);
+        var result = await new PlaidHttpClient(client).RemoveItemAsync(SandboxCredentials, "synthetic", default);
+        result.Should().Be("revocation-receipt");
+        handler.LastUri!.AbsolutePath.Should().Be("/item/remove");
+        using var malformed = new HttpClient(new RecordingHandler("{}"));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new PlaidHttpClient(malformed).RemoveItemAsync(SandboxCredentials, "synthetic", default));
+    }
+
     [Fact]
     public async Task AuthorizeTransfer_SendsIdempotencyKeyAndAccountHolderLegalName()
     {

@@ -69,6 +69,16 @@ Extracts and local directory deliveries are staged before guarded replacement, s
 remove stale files and failed copies retain the previous output. Source/destination overlap is rejected;
 replacing an existing local extract requires `OverwriteIfExists`.
 
+## Account activity sources
+
+`IFinancialActivitySource` represents one authorized account feed. A reader declares
+its exact scope, renews before provider reads, stages each page including the terminal
+one and restarts pagination from the committed cursor when necessary.
+`PlaidActivitySource` adapts Plaid without exposing its client or access token to the
+durable orchestration path. A second source must provide its own consent and identity
+checks. The common store retains the run, verification and publication evidence.
+
+
 ## External GL providers
 
 `QuickBooksOnlinePostingProvider` creates and queries journals through the provider-neutral

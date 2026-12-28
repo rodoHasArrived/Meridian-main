@@ -23,7 +23,7 @@ public sealed partial class PlaidWorkstationService
             if (bound is not null)
             {
                 var item = await _repository.GetItemAsync(bound.Binding.ItemId, ct).ConfigureAwait(false);
-                if (item?.PendingExternalAccountId is not null)
+                if (item?.PendingExternalAccountId is not null || item?.InvestmentBindingKey is not null)
                     throw PlaidSyncScopeResolver.Denied();
                 return (bound.Credentials, null, bound);
             }
@@ -34,12 +34,17 @@ public sealed partial class PlaidWorkstationService
     }
 
     /// <summary>Apply only the mapping the host has reviewed. No request-supplied account or entity is trusted.</summary>
-    public async Task<PlaidItemDto> ApproveMappingAsync(string itemId, CancellationToken ct = default)
+    public Task<PlaidItemDto> ApproveMappingAsync(string itemId, CancellationToken ct = default) =>
+        ApproveReviewedMappingAsync(itemId, null, ct);
+
+    public async Task<PlaidItemDto> ApproveReviewedMappingAsync(string itemId, string? mappingVersion, CancellationToken ct)
     {
         if (_scopes is null || _syncStore is null)
             throw PlaidSyncScopeResolver.Denied();
 
         var access = await _scopes.ResolveAsync(itemId, false, ct).ConfigureAwait(false);
+        if (mappingVersion is not null && mappingVersion != access.Version)
+            throw new InvalidOperationException("Account mapping changed. Refresh the review.");
         if (!await _scopes.CanManageAsync(access, ct).ConfigureAwait(false))
             throw PlaidSyncScopeResolver.Denied();
         await using var lease = await _repository.AcquireItemSyncLeaseAsync(itemId, ct).ConfigureAwait(false);
@@ -50,7 +55,7 @@ public sealed partial class PlaidWorkstationService
             throw PlaidSyncScopeResolver.Denied();
 
         var linked = item with { PendingExternalAccountId = null, Status = PlaidItemStatusDto.Linked };
-        _ = access.AccessToken(linked);
+        var token = access.AccessToken(linked);
         var accounts = await _repository.ListAccountsAsync(itemId, ct).ConfigureAwait(false);
         if (accounts.Count != access.Accounts.Count ||
             accounts.Select(a => a.PlaidAccountId).Distinct(StringComparer.Ordinal).Count() != accounts.Count)
@@ -58,13 +63,23 @@ public sealed partial class PlaidWorkstationService
         var mapped = accounts.Select(a =>
         {
             var target = access.Accounts.SingleOrDefault(t => t.ExternalAccountId == a.PlaidAccountId);
-            if (a.ItemId != itemId || a.MeridianAccountId.HasValue || a.EntityId.HasValue || target is null)
+            if (a.ItemId != itemId || !string.Equals(a.Type, "depository", StringComparison.OrdinalIgnoreCase) ||
+                a.MeridianAccountId.HasValue || a.EntityId.HasValue || target is null)
                 throw PlaidSyncScopeResolver.Denied();
             return a with { MeridianAccountId = target.AccountId, EntityId = target.EntityId };
         }).ToArray();
         await _syncStore.VerifyAccountsAsync(new FinancialSyncRequest(access.Binding.Scope, Guid.NewGuid(),
             access.Actor, access.Version, access.Version, access.Accounts), ct).ConfigureAwait(false);
 
+        if (_client is not IPlaidBankAccountVerifier verifier)
+            throw PlaidSyncScopeResolver.Denied();
+        var verification = await verifier.VerifyDepositsAsync(access.Credentials, token, itemId,
+            accounts.Select(a => a.PlaidAccountId).ToHashSet(StringComparer.Ordinal), ct).ConfigureAwait(false);
+        if (verification is not { Matches: true })
+            throw PlaidSyncScopeResolver.Denied();
+        if (verification.ConsentExpiresAt is { } expires && (linked.ConsentExpiresAt is null || expires < linked.ConsentExpiresAt))
+            linked = linked with { ConsentExpiresAt = expires };
+        _ = access.AccessToken(linked);
         using var authority = await _scopes.RecheckAsync(access, false, ct).ConfigureAwait(false);
         if (!_scopes.CanManageLinks || !await _scopes.CanManageAsync(access, ct).ConfigureAwait(false))
             throw PlaidSyncScopeResolver.Denied();

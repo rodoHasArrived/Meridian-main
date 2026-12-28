@@ -72,9 +72,10 @@ activate a host runtime binding.
 - For IB Flex statement fetches, store `Token` and `QueryId` under the `ib-flex` provider id. These
   credentials are separate from TWS/Gateway socket configuration and must remain in the credential
   vault.
-- For Plaid, configure `PLAID_ENV`, `PLAID_CLIENT_ID`, and `PLAID_SECRET`, but keep access tokens
-  and item secrets in the Meridian credential store only. Plaid access tokens must not be written
-  to user environment variables, docs, support bundles, or logs.
+- For [governed Plaid connections](#governed-plaid-synchronization), use the scoped provider
+  vault. For the local development fallback, configure `PLAID_ENV`, `PLAID_CLIENT_ID` and
+  `PLAID_SECRET`. Keep access tokens and item secrets in the credential store.
+  Never copy them to user environment variables, docs, support bundles or logs.
 
 See concrete variable names and binding keys in [Environment Variables](../reference/environment-variables.md).
 
@@ -186,10 +187,11 @@ QuickBooks journal posting uses the scoped vault connection pinned in its
 [book policy](external-gl-providers.md#set-the-book-policy). Posting rechecks the retained realm
 and environment and rotates credentials in that exact connection.
 
-Plaid linking and sync work with an owned connection only when the host's
-[`Plaid:FinancialSync:Bindings`](#governed-plaid-synchronization) name it; every other owned Plaid
-connection is refused before provider calls or fallback to configured options. Plaid transfers are
-legacy-only and refuse every owned connection, including one those bindings name.
+For Plaid, the host authorizes a [new link](plaid-provider-operations.md#first-governed-link)
+through `Plaid:FinancialSync:LinkTargets`. Plaid returns the item ID at token exchange.
+Bank sync requires a [binding](#governed-plaid-synchronization) for that item and approval
+of the pending mapping. Owned connections cannot fall back to global credentials.
+Plaid transfers remain unavailable on owned connections, including those authorized for sync.
 The legacy-only restriction also applies to default IB Flex remote statement retrieval and provider-module
 compatibility testing. IB Flex file import remains available without remote credentials. Module tests
 refuse before configuring or probing a provider, and module credential status cannot borrow environment
@@ -257,7 +259,7 @@ sequence while affected provider activity remains stopped:
 5. Verify through `POST /api/providers/alpaca/verify?connectionId=paper-a` and reread the selected
    connection. Retain actual upstream account/environment evidence and the credential generation used
    for verification. Resolve pending audit or storage failures, then obtain the authorized operator's
-   release decision. The legacy-only accounting, Plaid, IB Flex remote-fetch and module-test paths
+   release decision. The legacy-only accounting, Plaid transfer, IB Flex remote-fetch and module-test paths
    described above remain unavailable for owned families.
 
 For interrupted commands, first retry the original provider, scope, migration identity and expected
@@ -519,7 +521,7 @@ and in the `runtime` field of both reports.
 | Orders | The gateway configured for execution, or Meridian's paper simulator. An Alpaca or Robinhood gateway starts with the selected connection's keys, but order routing does not check the selection again. It does check whether the connection is enabled: see [Turning a connection off](#turning-a-connection-off). |
 | Accounting import | QuickBooks, Xero and NetSuite. Import uses provider-wide credentials only, so it refuses every connection once the provider has an owned one. QuickBooks journal posting is separate and uses the connection named in the book policy. |
 | Statement download | Interactive Brokers Flex. Download follows the same rule as accounting import. Importing a statement file needs no credentials and still works. |
-| Bank linking and sync | Plaid. The host's [`Plaid:FinancialSync:Bindings`](#governed-plaid-synchronization) must name the connection. The selection is not consulted. An authorized connection shows **Not confirmed**, because its credentials and mapped accounts are checked on each link or sync. |
+| Bank linking and sync | Plaid uses the host's [link target](plaid-provider-operations.md#first-governed-link) for a new item and its [binding](#governed-plaid-synchronization) for bank sync. Host selection does not apply. **Not confirmed** means Meridian checks the credentials and the applicable mapping at use time. |
 | Bank transfers | Plaid. Transfers follow the same rule as accounting import, even for a connection authorized for sync. |
 
 | State | Meaning |
@@ -970,7 +972,7 @@ For ownership migration or rollback, also retain:
 | Reconstruction | Affected activity was stopped, in-flight requests drained and old provider instances discarded; reconstructed instances use the retained host binding. |
 | Recovery drill | On the supported Windows user/host, interrupted publication and restart preserve the selected ownership, current replacement and recovery copy; no unassigned/config/environment fallback occurs. |
 | Refusals | Wrong tenant/account, concurrent ownership change, stale generation and rollback after replacement refuse without changing unrelated records. |
-| Runtime eligibility | Owned accounting imports, Plaid transfers, Plaid linking and sync without a host binding, IB Flex remote retrieval and module compatibility tests remain blocked until their tenant-aware runtime paths are implemented and reviewed. |
+| Runtime eligibility | Governed Plaid links need a host target for enrollment and an approved mapping before sync. Owned accounting imports, Plaid transfers, IB Flex remote retrieval and module compatibility tests remain blocked. |
 
 Use this in the support/evidence handoff index for promotion decisions.
 
@@ -1038,7 +1040,14 @@ governed flow if the decision still matters; the new version records the signed-
 
 ## Governed Plaid synchronization
 
-A host can authorize a financial connection through `Plaid:FinancialSync:Bindings`.
+Use [Plaid provider operations](plaid-provider-operations.md) for the initial link,
+pending item recovery and confirmed removal. [Investment comparisons](plaid-provider-operations.md#investment-holdings)
+require an explicit scoped investment mapping and separate consent for each read.
+
+For a new bank, start with [`Plaid:FinancialSync:LinkTargets`](plaid-provider-operations.md#first-governed-link).
+Wait for the item and account IDs from Link. The host administrator then configures
+`Plaid:FinancialSync:Bindings` for bank sync. A pending item stays blocked until an
+authorized operator confirms the displayed mapping. Existing active bindings keep working.
 Each entry pins `TenantId`, `CompanyId`, `ConnectionId`, `ExternalAccountId`,
 `Environment`, `ItemId` and an `Accounts` array of external account IDs and Meridian
 account IDs. These are identifiers only. Keep credentials in the scoped provider vault.

@@ -994,6 +994,7 @@ export function useDataViewModel(
   const [providerPhase, setProviderPhase] = useState<ProviderSetupPhase>("idle");
   const [providerSetupResult, setProviderSetupResult] = useState<ProviderSetupResult | null>(null);
   const [providerSetupError, setProviderSetupError] = useState<ApiErrorDisplay | null>(null);
+  const [investmentOnly, setInvestmentOnly] = useState(false);
   const [plaidConnectionId, setPlaidConnectionId] = useState("");
   const [plaidInstitutionQuery, setPlaidInstitutionQuery] = useState("");
   const [plaidInstitutionResults, setPlaidInstitutionResults] = useState<PlaidInstitution[]>([]);
@@ -1614,6 +1615,7 @@ export function useDataViewModel(
     setProviderSetupError(null);
     setProviderPhase("idle");
     setPlaidConnectionId("");
+    setInvestmentOnly(false);
     resetPlaidInstitutionSearch();
   }, [nextProviderSetupCommandRevision, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
@@ -1627,6 +1629,7 @@ export function useDataViewModel(
     setProviderSetupError(null);
     setProviderPhase("idle");
     setPlaidConnectionId("");
+    setInvestmentOnly(false);
     resetPlaidInstitutionSearch();
   }, [nextProviderSetupCommandRevision, providerPhase, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
@@ -1654,6 +1657,7 @@ export function useDataViewModel(
     setProviderSetupError(null);
     if (field === "kind" || field === "environment") {
       setPlaidConnectionId("");
+      setInvestmentOnly(false);
       resetPlaidInstitutionSearch();
     }
   }, [providerSupportsDraft, resetPlaidInstitutionSearch, resetProviderDraftTest]);
@@ -1685,7 +1689,7 @@ export function useDataViewModel(
 
     try {
       const result = plaidConnectionId
-        ? await workstationApi.searchPlaidInstitutions(query, { connectionId: plaidConnectionId })
+        ? await workstationApi.searchPlaidInstitutions(query, { connectionId: plaidConnectionId, ...(investmentOnly && { investmentOnly }) })
         : await workstationApi.searchPlaidInstitutions(query);
       if (plaidInstitutionSearchRevisionRef.current !== revision) {
         return;
@@ -1705,7 +1709,7 @@ export function useDataViewModel(
       ));
       setPlaidInstitutionPhase("error");
     }
-  }, [plaidConnectionId, plaidInstitutionQuery, resetPlaidLink]);
+  }, [plaidConnectionId, plaidInstitutionQuery, resetPlaidLink, investmentOnly]);
 
   const plaidConnections = (providerEvidence.providerRoutingConnections ?? []).filter(connection =>
     connection.enabled && connection.tenantId && connection.providerFamilyId.toLowerCase() === "plaid");
@@ -1721,7 +1725,7 @@ export function useDataViewModel(
     }
     const selectedInstitution = plaidInstitutionResults.find((item) => item.institutionId === selectedPlaidInstitutionId);
     if (!selectedInstitution) {
-      setPlaidLinkTokenError(buildDataErrorState("Select a supported financial institution before opening the secure bank connection."));
+      setPlaidLinkTokenError(buildDataErrorState("Select a supported financial institution before opening Plaid Link."));
       setPlaidLinkTokenPhase("error");
       return;
     }
@@ -1740,7 +1744,7 @@ export function useDataViewModel(
         clientName: "Meridian",
         language: "en",
         countryCodes: ["US"],
-        products: ["Transactions", "Auth", "Identity", "Investments"],
+        products: investmentOnly ? ["Investments"] : ["Transactions", "Auth", "Identity"],
         institutionId: selectedInstitution.institutionId,
         institutionName: selectedInstitution.name
       });
@@ -1792,7 +1796,7 @@ export function useDataViewModel(
       ));
       setPlaidLinkTokenPhase("error");
     }
-  }, [plaidConnectionId, savedEnvironment, plaidInstitutionResults, providerForm, selectedPlaidInstitutionId]);
+  }, [plaidConnectionId, savedEnvironment, plaidInstitutionResults, providerForm, selectedPlaidInstitutionId, investmentOnly]);
 
   function buildPlaidAccountLinkRequests(metadata: PlaidLinkSuccessMetadata) {
     return (metadata.accounts ?? []).map((account) => ({
@@ -1937,6 +1941,7 @@ export function useDataViewModel(
       buildPlaidInstitutionSearchState({
         form: providerForm,
         connectionEnvironment: savedEnvironment,
+        investmentOnly,
         query: plaidInstitutionQuery,
         phase: plaidInstitutionPhase,
         results: plaidInstitutionResults,
@@ -1950,6 +1955,7 @@ export function useDataViewModel(
     ),
     [
       savedEnvironment,
+      investmentOnly,
       plaidInstitutionError,
       plaidInstitutionPhase,
       plaidInstitutionQuery,
@@ -2040,9 +2046,15 @@ export function useDataViewModel(
     updateProviderForm,
     plaidConnectionId,
     plaidConnections,
+    investmentOnly,
+    selectInvestmentOnly: (selected: boolean) => {
+      resetPlaidInstitutionSearch();
+      setInvestmentOnly(selected && !!plaidConnectionId);
+    },
     selectPlaidConnection: (id: string) => {
       resetPlaidInstitutionSearch();
       setProviderForm(current => ({ ...current, liveAcknowledged: false }));
+      setInvestmentOnly(false);
       setPlaidConnectionId(id);
     },
     plaidInstitutionQuery,
