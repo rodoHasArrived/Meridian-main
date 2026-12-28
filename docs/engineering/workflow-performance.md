@@ -73,8 +73,13 @@ surface only on a visible page, preserving the prior authorization and failure b
 
 ## Historical chart projections
 
-Set `MERIDIAN_CHART_PROJECTION_DIRECTORY` to a trusted per-user directory outside the data root.
-Leave it unset to use the default in-memory cache. For long histories, request the desired range
+By default, the reader caches closed days in memory and writes disposable minute files beside
+the archive. A closed multi-day chart can also reuse the last matching view for its symbol.
+These caches use lengths and modification times and cannot detect edits preserving both.
+The workflow probe passes an explicit null projection directory for its memory-only baseline.
+
+For digest verification, set `MERIDIAN_CHART_PROJECTION_DIRECTORY` to a trusted per-user directory
+outside the data root. This bypasses both default disk caches. For long histories, request the desired range
 once before interactive use. Only completed scans of closed dated files with at most 1,440 minutes
 and a serialized projection of at most 4 MiB qualify. The first build scans and hashes the file.
 After restart a read still hashes the source, including compressed bytes, but can skip inflation
