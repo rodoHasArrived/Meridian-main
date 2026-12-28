@@ -68,7 +68,7 @@ public enum FailurePolicy : byte
 /// counted. Redelivery is at least once and does not preserve order relative to newer events.
 /// </para>
 /// </summary>
-public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
+public sealed class CompositeSink : IRecoverableStorageSink, IWalCheckpointSink
 {
     // Redelivery runs inside a flush, which the pipeline's consumer waits for.
     private static readonly TimeSpan RedeliveryBudget = TimeSpan.FromSeconds(5);
@@ -153,6 +153,29 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
     /// sink position in <see cref="_sinks"/>.
     /// </summary>
     private readonly CircuitBreaker[] _breakers;
+
+    private ParquetStorageSink? _parts;
+
+    // Only opt in for a composition where every child can prove what it published on replay.
+    bool IWalCheckpointSink.SupportsCheckpoints =>
+        _sinks is [JsonlStorageSink, ParquetStorageSink];
+
+    async Task IWalCheckpointSink.InitializeWindowAsync(Archival.WriteAheadLog wal, CancellationToken ct)
+    {
+        var parts = (ParquetStorageSink)_sinks[1];
+        await parts.InitializeWindowAsync(wal, ct).ConfigureAwait(false);
+        _parts = parts;
+        if (_deliveries is not null)
+            _deliveries[1].Backlog.Parts = parts;
+    }
+
+    void IWalCheckpointSink.TrackSequence(MarketEvent evt, long sequence) => _parts?.TrackSequence(evt, sequence);
+
+    SinkCheckpoint ICheckpointedStorageSink.CaptureCheckpoint() =>
+        ((ICheckpointedStorageSink)_sinks[0]).CaptureCheckpoint();
+
+    Task ICheckpointedStorageSink.SaveCheckpointAsync(SinkCheckpoint checkpoint, CancellationToken ct) =>
+        ((ICheckpointedStorageSink)_sinks[0]).SaveCheckpointAsync(checkpoint, ct);
 
     public CompositeSink(
         IEnumerable<IStorageSink> sinks,
@@ -303,15 +326,50 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         if (Volatile.Read(ref _interruptedAppends) > 0)
             _appendProgress.TryGetValue(evt, out earlier);
 
+        // The checkpointed pair normally just buffers both writes synchronously.
+        // Start both before awaiting and still observe both on cancellation.
+        if (_sinks.Count == 2 && earlier is null)
+        {
+            var first = AppendToSinkAsync(0, evt, ct);
+            var second = AppendToSinkAsync(1, evt, ct);
+            if (first.IsCompletedSuccessfully && second.IsCompletedSuccessfully)
+            {
+                var left = first.Result;
+                var right = second.Result;
+                if (left.Accepted && right.Accepted)
+                {
+                    // Both children may only have buffered the event. Keep it available
+                    // for redelivery if either circuit opens before a successful flush.
+                    if (_deliveries is not null)
+                    {
+                        _deliveries[0].Accepted(evt);
+                        _deliveries[1].Accepted(evt);
+                    }
+                    return;
+                }
+                await FinishAppendAsync(evt, [left, right], null, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var pair = await Task.WhenAll(first.AsTask(), second.AsTask()).ConfigureAwait(false);
+            await FinishAppendAsync(evt, pair, null, ct).ConfigureAwait(false);
+            return;
+        }
+
         var tasks = new Task<SinkWriteOutcome>[_sinks.Count];
         for (var i = 0; i < _sinks.Count; i++)
         {
             tasks[i] = earlier?.Succeeded[i] == true
                 ? Task.FromResult(SinkWriteOutcome.Success)
-                : AppendToSinkAsync(i, evt, ct);
+                : AppendToSinkAsync(i, evt, ct).AsTask();
         }
 
         var outcomes = await Task.WhenAll(tasks).ConfigureAwait(false);
+        await FinishAppendAsync(evt, outcomes, earlier, ct).ConfigureAwait(false);
+    }
+
+    private async ValueTask FinishAppendAsync(MarketEvent evt, SinkWriteOutcome[] outcomes, AppendProgress? earlier, CancellationToken ct)
+    {
         if (outcomes.Any(static outcome => outcome.Accepted))
         {
             if (_deliveries is not null)
@@ -404,7 +462,7 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         public static SinkWriteOutcome Failed(Exception ex) => new(false, ex);
     }
 
-    private async Task<SinkWriteOutcome> AppendToSinkAsync(int i, MarketEvent evt, CancellationToken ct)
+    private async ValueTask<SinkWriteOutcome> AppendToSinkAsync(int i, MarketEvent evt, CancellationToken ct)
     {
         var breaker = _breakers[i];
         var status = breaker.Status;
@@ -552,7 +610,8 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         for (var i = 0; i < _sinks.Count; i++)
         {
             if (_sinks[i] is IRecoveredEventSink child &&
-                await child.HoldsSinceCheckpointAsync(evt, identity, ct).ConfigureAwait(false))
+                (child is ParquetStorageSink parts && parts.OwnedByBacklog(evt) ||
+                 await child.HoldsSinceCheckpointAsync(evt, identity, ct).ConfigureAwait(false)))
             {
                 (held ??= new bool[_sinks.Count])[i] = true;
             }
@@ -571,7 +630,13 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
         if (Array.TrueForAll(held, static stored => stored))
             return true;
 
-        RememberInterruptedAppend(evt, held, earlier: null);
+        if (_failurePolicy == FailurePolicy.FailOnAnyFailure)
+        {
+            var progress = _appendProgress.GetValue(evt, _ => new AppendProgress(_sinks.Count));
+            held.CopyTo(progress.Succeeded, 0);
+        }
+        else
+            RememberInterruptedAppend(evt, held, earlier: null);
         return false;
     }
 
@@ -756,6 +821,8 @@ public sealed class CompositeSink : IRecoverableStorageSink, IRecoveredEventSink
                 result = await delivery.Backlog.RedeliverAsync(
                     async (evt, token) =>
                     {
+                        if (_sinks[index] is ParquetStorageSink parts && await parts.AlreadyDeliveredAsync(evt, token).ConfigureAwait(false))
+                            return new RedeliveryOutcome(true, true);
                         var outcome = await AppendToSinkAsync(index, evt, token).ConfigureAwait(false);
                         return new RedeliveryOutcome(outcome.Accepted, _breakers[index].Status != CircuitStatus.Open);
                     },

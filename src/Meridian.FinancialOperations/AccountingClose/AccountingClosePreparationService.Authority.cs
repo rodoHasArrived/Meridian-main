@@ -24,7 +24,7 @@ public sealed partial class AccountingClosePreparationService
             throw new InvalidOperationException("The source close plan lacks an exact authoritative book/workflow scope.");
         var book = await books!.GetBookAsync(bookId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The source ledger book was not found.");
-        if (book.LedgerBookId != bookId || book.FundStructureNodeId != workflow.FundAccountId
+        if (book.LedgerBookId != bookId
             || (plan.FundAccountId is { } accountId && accountId != workflow.FundAccountId))
             throw new InvalidOperationException("The source ledger book does not belong to the workflow's exact account.");
         LedgerAccountingPeriod? period;
@@ -38,6 +38,8 @@ public sealed partial class AccountingClosePreparationService
         }
         if (period is null || period.LedgerBookId != bookId || period.StartDate > period.EndDate)
             throw new InvalidOperationException("The source period cannot be resolved uniquely in its authoritative ledger book.");
+        if (!await CloseBookOwnership.IncludesAsync(book, ToDto(book, period), workflow.FundAccountId, bookMembers, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The source ledger book does not belong to the workflow's exact account.");
         if (plan.Tasks.Count == 0)
             throw new InvalidOperationException("The source plan contains no reusable tasks.");
         var workflowTaskIds = workflow.CloseChecklist.Select(task => task.TaskId).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -60,7 +62,7 @@ public sealed partial class AccountingClosePreparationService
             throw new InvalidOperationException("The authoritative target period does not belong to the selected ledger book.");
         if (!Same(book.FundProfileId, template.FundProfileId))
             throw new InvalidOperationException("The target ledger book does not belong to the source fund profile.");
-        if (book.FundStructureNodeId != template.FundAccountId)
+        if (!await CloseBookOwnership.IncludesAsync(book, ToDto(book, period), template.FundAccountId, bookMembers, ct).ConfigureAwait(false))
             throw new InvalidOperationException("The target ledger book has an unresolved account mapping; select a book for the source account.");
         if (period.StartDate > period.EndDate || string.IsNullOrWhiteSpace(book.AccountingPolicyId)
             || string.IsNullOrWhiteSpace(book.AccountingPolicyVersion))

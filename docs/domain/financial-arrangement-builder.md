@@ -2,7 +2,7 @@
 
 **Status:** hypothetical calculations, value and risk estimates, an account forecast overlay, an amortized-cost preview, call, put and prepayment scenarios, a floating-rate shift grid, fixing requirements, account funding analysis and portable evidence (optionally with retained call and prepayment scenarios). No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
-**Reviewed:** 2026-12-22
+**Reviewed:** 2026-12-28
 
 The builder lets an analyst describe a supported financial arrangement — a fixed-rate bullet bond or
 loan, an amortizing loan, an interest-only-then-amortizing loan, a floating-rate loan, or a fixed- or floating-rate delayed-draw loan — from a
@@ -471,7 +471,7 @@ offers only the timing and basis pairs its template calculates. A saved fee keep
 file the server has reproduced. The original stays as it was. An evidence file's as-of date, forward curves and
 saved scenarios are not copied.
 
-Some valid definitions still hold terms the form has no field for, such as declared calendars, dated fee changes, a named prepayment
+Some valid definitions still hold terms the form has no field for, such as advanced roll policies, dated fee changes, a named prepayment
 fee or a payment frequency the form does not list. The form is then left unchanged and those terms are
 listed. **Preview as saved** calculates the file as written, and the result is labelled as not
 being the terms in the form. If the server does not know a stated term, no result is shown and the term is named. The file stays
@@ -587,6 +587,11 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/obligation-ladder` — `{ "arrangements": [...], "asOfDate", "bucket": "Month" | "Quarter" | "Year", "knowledgeCutoff", "rateScenario", "curvePins" }`; one to 25 arrangements, `asOfDate` required.
 - `POST /api/financial-arrangements/amendments/preview` — `{ "original": {...}, "amendment": { "effectiveDate", "reason", "newRate", "newMaturityDate", "newSpread", "cancelCommitment", "newFee", "newBounds", "reamortization" }, "knowledgeCutoff", "asOfDate", "curvePins" }`
 - `POST /api/financial-arrangements/revisions/history` — `{ "original": {...}, "originalRecordedOn", "amendments": [{ "revisionId", "recordedOn", "amendment": {...} }], "asRecordedOn", "knowledgeCutoff", "asOfDate", "curvePins" }`; at most 50 amendments.
+- `POST /api/financial-arrangements/study/export` — supply `history` and optional `funding`, or supply `ladder` and required `funding`. Use the same inputs as the history and coverage routes.
+- `POST /api/financial-arrangements/study/replay` — send the original file as the string `packageJson`.
+- `POST /api/financial-arrangements/value/export` — use the valuation request with explicit pins and spread.
+- `POST /api/financial-arrangements/value/replay` — send the original valuation file as the string `packageJson`.
+- `POST /api/financial-arrangements/interim` — supply `request` with the fixed-rate preview terms and `date` for measurement.
 - `POST /api/financial-arrangements/evidence/export` — the same request as preview, plus an optional `scenarios` selection (see *Retained call and prepayment scenarios*); returns the complete package as JSON bytes after successful calculation and reproduction.
 - `POST /api/financial-arrangements/call-scenarios` — `{ "definition": {...}, "asOfDate", "exerciseDates", "discountRate", "discountRateUnit" }`
 - `POST /api/financial-arrangements/fixing-requirements` — the same request as preview.
@@ -648,6 +653,58 @@ Call rights are listed as excluded contingencies and never assumed exercised.
 The ladder is modeled obligations only. It is not settled cash, available liquidity, fair value or
 an instruction, and it reserves, posts or pays nothing. It complements the account-scoped
 asset-liability analysis below, which places one borrower arrangement against accepted holdings.
+
+## Borrower cash coverage
+
+In Loan Book, open the arrangement builder, choose **Borrower**, preview each arrangement and use **Add to comparison**. Build the obligation ladder with an explicit as-of date. For coverage, every selected arrangement counts as a simultaneous liability, including repeated entries. To compare mutually exclusive offers, run separate plans.
+
+On a complete borrower ladder, enter opening cash in each currency, even when zero. Add any later contributions and choose **Check coverage**. Read the first shortfall, peak gap date and extra opening cash needed in each currency. A positive ending balance can hide an earlier gap. The table separates interest, principal and fees. The curve and assumed-draw columns identify portions of those payments, with assumed draws taking precedence when both apply. Each missing-contribution estimate removes only that contribution and shows the increase over the original opening cash requirement.
+
+For example, preview an annual 30/360 bullet from 2026-01-01 to 2028-01-01 for USD 100,000 at 6 percent with a 1 percent upfront fee. Enter USD 5,000 at inception and USD 110,000 on 2028-01-01.
+
+| Date | Funds added | Fees | Interest | Principal | Cash after payments |
+|---|---:|---:|---:|---:|---:|
+| 2026-01-01 | 5,000 | 1,000 | 0 | 0 | 4,000 |
+| 2027-01-01 | 0 | 0 | 6,000 | 0 | −2,000 |
+| 2028-01-01 | 110,000 | 0 | 6,000 | 100,000 | 2,000 |
+
+An extra USD 2,000 at inception covers the gap. If the final contribution fails, the need rises by USD 106,000 to USD 108,000. Contributions arrive before payments that day. Signed balances carry without interest or assumed cures. All amounts use model precision. The analysis excludes proceeds, receipts and noncash capitalization. Accreted principal counts when payable. Contingent rights remain unexercised. No FX, settlement, covenant, intraday liquidity, fair value or accounting conclusion follows.
+
+### API and retention
+
+POST `/api/financial-arrangements/coverage` with `ladder` containing the existing obligation ladder request and `funding` containing entries such as `{"currency":"USD","date":"2026-01-01","amount":"5000"}`. The server rebuilds the ladder. Requests require Security Master or Direct Lending view permission. Use API curve pins for projected floating rates. The browser ladder has no curve selector.
+
+Use one entry per currency and date, up to 1,000 entries, from the inclusive as-of date through each currency's last gross payment. Use positive invariant decimal strings below 10^16 with at most eight fractional digits. Opening cash may be zero. Gross service per currency is bounded at 10^19 with at most eight fractional digits per line. Strict request admission rejects unknown and duplicate properties, missing required terms and inexact decimals. Invalid plans and incomplete sources yield no coverage rows. Correct the named funding entry or inspect the returned ladder diagnostics. No payment in a currency also blocks coverage.
+
+Funding stays in the browser until you explicitly save a study. See the [assessment and hand calculations](../engineering/arrangement-borrower-coverage.md).
+
+## Saving and replaying a study
+
+The builder can retain a full recorded revision history, a history with funding, or simultaneous borrower arrangements with funding. The browser downloads a versioned JSON file. Sessions have no server-side draft store.
+
+1. Preview an arrangement, enter recording and effective dates and reconstruct its revision history. Choose **Save revision history** to retain the original, every supplied amendment, the reconstruction cutoff, cash changes and terms in force. **The file includes later amendments even if you select an earlier recording date.** The cutoff chooses the revision for the calculation and provides no access control or redaction.
+2. For a borrower history, enter cash assumptions below the reconstructed terms and check coverage. For simultaneous obligations, use the comparison ladder instead. Choose **Save funding study** to include the original terms, dated funding, currency paths and missed-contribution results. A history uses only the terms in force for the funding calculation. The server derives them from the submitted history.
+3. Use **Replay a revision or funding study** to check the complete file independently of any open draft. The browser displays the reconstructed history or cash paths only after the server has reproduced the result. An original forecast remains hypothetical even when its payment dates have passed.
+
+Example with three annual 30/360 periods from January 1, 2026 and USD 100,000 principal. A 5% bullet owes USD 115,000 in all. Record a change on November 30, 2026 to 6% effective January 1, 2027. With USD 115,000 available at inception, the November 29 recording view has no deficit. The November 30 view owes 5,000, 6,000 and 106,000, leaving a 2,000 shortfall at maturity. Both views retain the original terms.
+
+The study schema starts at 1, independently of the existing preview evidence schemas. Saving recalculates with installed dependencies and verifies replay before sending any bytes. Replay uses saved curve versions and holiday answers, checks the content digest and compares the complete recalculation, including computed authority flags. A matching digest cannot authenticate the source or prove that a fixing was published at a particular time. Use the original complete file. Retain files securely since they can contain financial assumptions and revision reasons.
+
+Each study must fit 4 MiB. Each declared calendar needs a retained date range that covers all uses of that ID, including superseded maturities. Split a study if no such window exists. Insufficient source coverage blocks funding analysis and evidence export. Floating studies require matching forward index, currency and version, with at most one pin per arrangement. The existing portable preview restrictions on negative interest and unsupported source versions apply. New files leave existing definitions and preview packets unchanged.
+
+## Business days and interim interest
+
+Enter installed payment calendar IDs separated by commas. Joint calendars require business days in all members. Use WEEKENDS only for a weekends-only agreement. The calendar source resolves IDs on preview and does not expose a list for selection. The form supports unadjusted, following, modified following, preceding and modified preceding. Choose separately whether accrual dates move. A positive lag of up to 3,660 business days runs from the accrual end without first applying a payment roll. Review the returned accrual and payment dates and the source coverage warning before relying on a schedule.
+
+**Interim cash interest** uses the same day-count apportionment as valuation. For an annual 6% USD 100,000 30/360 coupon beginning January 1, July 1 shows USD 3,000 accrued and zero due. On the next unadjusted coupon date USD 6,000 is due and that coupon contributes no unpaid accrual. Amounts are signed for the selected perspective. Same-day fees and principal appear separately.
+
+Use a date within the term, on or after the preview date. This calculation requires fixed cash interest, covered calendar dates, distinct payments on or after accrual ends and no rate or balance changes within an open period. It excludes PIK, delayed draws and floating resets. This contractual preview does not determine effective-interest accounting, fee amortization, financial statement recognition or a month-end journal.
+
+## Saving a valuation
+
+After **Value and measure risk**, choose **Recalculate and download valuation evidence**. Use one pinned Discount curve, a stated credit spread and its source, plus a matching forward curve if needed. **Open valuation evidence** replays the projection, discounts its cash and reproduces the reported risk and exclusions without accessing current curves or calendars. A partial estimate stays partial. This separate schema 1 file includes the valuation date, cutoff, spread basis, curve snapshots, projection evidence, method version and calculation results. The 4 MiB limit and preview evidence restrictions apply.
+
+For a two-year 6% annual USD 100,000 lender bullet and zero spread, discount factors 0.95 and 0.90 give 6,000 × 0.95 + 106,000 × 0.90 = USD 101,100. The central one-basis-point sensitivity is about USD 19.65. Neither calculation establishes an observable market price.
 
 ## Account asset-liability analysis
 

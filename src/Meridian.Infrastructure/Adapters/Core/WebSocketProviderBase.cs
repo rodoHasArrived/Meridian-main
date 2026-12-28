@@ -41,6 +41,32 @@ public abstract class WebSocketProviderBase :
 {
     private readonly WebSocketConnectionManager _connectionManager;
     private Uri? _wsUri;
+    private volatile StreamControlRejection _lastControlRejection;
+
+    /// <summary>Last classified refusal on this transport, without the provider's response text.</summary>
+    public StreamControlRejection LastControlRejection
+    {
+        get => _lastControlRejection;
+        protected set => _lastControlRejection = value;
+    }
+
+    /// <summary>Attach channel evidence only to the stream this adapter actually observes.</summary>
+    protected static WebSocketConnectionDiagnostics WithSubscriptionEvidence(
+        WebSocketConnectionDiagnostics snapshot, IReadOnlyList<ProviderStreamDiagnostics> streams,
+        MarketDataAssetClass observed, int requested, int acknowledged, StreamControlRejection rejection)
+    {
+        var active = snapshot.IsConnected && rejection == StreamControlRejection.None ? acknowledged : 0;
+        return snapshot with
+        {
+            ActiveSubscriptions = active,
+            Streams = streams.Select(stream => stream.AssetClass != observed ? stream : stream with
+            {
+                RequestedSubscriptions = requested,
+                AcknowledgedSubscriptions = active,
+                LastControlRejection = rejection == StreamControlRejection.None ? null : rejection.ToString()
+            }).ToArray()
+        };
+    }
 
     /// <summary>
     /// Logger instance for the derived provider.
@@ -273,6 +299,7 @@ public abstract class WebSocketProviderBase :
 
     private async Task InitializeConnectionAsync(CancellationToken ct)
     {
+        LastControlRejection = StreamControlRejection.None;
         await AuthenticateAsync(ct).ConfigureAwait(false);
         await ResubscribeAsync(ct).ConfigureAwait(false);
         _connectionManager.StartReceiveLoop(HandleMessageAsync);

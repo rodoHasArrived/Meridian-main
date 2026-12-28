@@ -7,6 +7,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
 using Meridian.Storage;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Sinks;
 using Meridian.Storage.Services;
 using Meridian.Tests.Infrastructure;
@@ -27,6 +28,24 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
 {
     private readonly ManualClock _clock = new(new DateTimeOffset(2026, 1, 5, 10, 0, 0, TimeSpan.Zero));
     private ParquetStorageSink? _sink;
+
+    [Fact]
+    public void SharedPathPolicy_SeparatesHourlyPartitionsSymbolsAndSources()
+    {
+        var policy = new JsonlStoragePolicy(new StorageOptions
+        {
+            RootPath = TestDataRoot,
+            NamingConvention = FileNamingConvention.BySource,
+            DatePartition = DatePartition.Hourly
+        });
+        var at = new DateTimeOffset(2026, 1, 5, 23, 0, 0, TimeSpan.Zero);
+        var trade = CreateTradeEvent("SPY") with { Timestamp = at, Source = "feed-a" };
+        var path = policy.GetPath(trade);
+        policy.GetPath(trade with { Timestamp = at.AddMinutes(59) }).Should().Be(path);
+        policy.GetPath(trade with { Timestamp = at.AddHours(1) }).Should().NotBe(path);
+        policy.GetPath(trade with { Source = "feed-b" }).Should().NotBe(path);
+        policy.GetPath(trade with { CanonicalSymbol = "BRK/B" }).Should().NotBe(path);
+    }
 
     [Theory]
     [InlineData(FileNamingConvention.Flat, "SPY")]

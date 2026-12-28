@@ -115,7 +115,8 @@ public sealed class UiServerLoggingTests : IDisposable
         var serilog = new CollectingSink();
         var previous = Serilog.Log.Logger;
         using var processLogger = new Serilog.LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(serilog).CreateLogger();
-        using var environment = DevelopmentEnvironmentScope.Enable();
+        // The file-backed inventory excludes the separate confirmation from a configured terms store.
+        using var environment = UiServerDevelopmentEnvironmentScope.Enable();
         Serilog.Log.Logger = processLogger;
         try
         {
@@ -230,30 +231,6 @@ public sealed class UiServerLoggingTests : IDisposable
         => logEvent.Properties.TryGetValue("SourceContext", out var value) && value is ScalarValue { Value: string category }
             ? category
             : null;
-
-    // The environment the other UiServer composition tests run under: in-memory governance, Development.
-    private sealed class DevelopmentEnvironmentScope : IDisposable
-    {
-        private static readonly string[] Names = ["MERIDIAN_USE_INMEMORY_GOVERNANCE", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"];
-        private readonly string?[] _original = Names.Select(Environment.GetEnvironmentVariable).ToArray();
-
-        private DevelopmentEnvironmentScope()
-        {
-            Environment.SetEnvironmentVariable("MERIDIAN_USE_INMEMORY_GOVERNANCE", "true");
-            Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", Environments.Development);
-            Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", Environments.Development);
-        }
-
-        public static DevelopmentEnvironmentScope Enable() => new();
-
-        public void Dispose()
-        {
-            for (var i = 0; i < Names.Length; i++)
-            {
-                Environment.SetEnvironmentVariable(Names[i], _original[i]);
-            }
-        }
-    }
 
     private sealed class CollectingSink : Serilog.Core.ILogEventSink
     {

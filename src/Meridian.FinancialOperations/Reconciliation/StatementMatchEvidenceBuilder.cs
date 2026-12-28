@@ -102,7 +102,8 @@ internal sealed class StatementMatchEvidenceBuilder(string baseCurrency, bool re
         NormalizedStatementTransaction row => new(item.MatchId, item.EvidenceReference, row.SecurityId, row.TradeDate,
             row.SettlementDate, row.Quantity, row.NetAmount, row.Currency, row.Price, row.TransactionType, row.ExternalTransactionId),
         InternalLedgerTransaction row => new(item.MatchId, item.EvidenceReference, row.SecurityId, row.TradeDate,
-            row.SettlementDate, row.Quantity, row.NetAmount, row.Currency, row.Price, row.TransactionType, row.ExternalTransactionId),
+            row.SettlementDate, row.Quantity, row.NetAmount, row.Currency, row.Price, row.TransactionType, row.ExternalTransactionId,
+            LedgerOperand: row.LedgerOperand),
         _ => throw new InvalidOperationException($"Unsupported statement match operand '{item.GetType().Name}'.")
     };
 
@@ -111,11 +112,11 @@ internal sealed class StatementMatchEvidenceBuilder(string baseCurrency, bool re
 
     private sealed record Operand(string Id, string Reference, string? Instrument, DateOnly Date, DateOnly? Settlement,
         decimal? Quantity, decimal? Amount, string? Currency, decimal? Price = null, string? TransactionType = null, string? ExternalTransactionId = null,
-        StatementFxConversion? Fx = null)
+        StatementFxConversion? Fx = null, StatementLedgerOperand? LedgerOperand = null)
     {
         public StatementMatchAllocation ToAllocation() => new(Id, Reference, Instrument, Date, Settlement,
             Format(Quantity), Format(Amount), Amount is null && Price is null ? null : Currency,
             Format(Price), TransactionType, ExternalTransactionId)
-        { FxConversion = Fx };
+        { FxConversion = Fx, LedgerOperand = LedgerOperand };
     }
 }

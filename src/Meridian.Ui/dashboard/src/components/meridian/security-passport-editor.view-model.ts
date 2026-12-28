@@ -9,12 +9,29 @@
 
 import type {
   SecurityMasterPendingRevision,
+  SecurityMasterPublishResult,
   SecurityMasterRevisionState,
   WorkbenchWriteError
 } from "@/lib/api/security-master-workbench.api";
 import type { SecurityMasterConflictAssessment } from "@/types";
 
 export type PassportLifecycleAction = "save-draft" | "submit" | "approve" | "publish";
+
+/** The decision belongs to the published revision. An empty candidate list does not clear it. */
+export function readSecurityPublication(result: SecurityMasterPublishResult, securityId: string, revisionId: string) {
+  if (!result || typeof result.securityId !== "string" || result.securityId.toLowerCase() !== securityId.toLowerCase()
+    || typeof result.revisionId !== "string" || result.revisionId.toLowerCase() !== revisionId.toLowerCase()
+    || !Number.isSafeInteger(result.newVersion) || result.newVersion < 0) {
+    throw new Error("Could not confirm publication of this revision. Check its history before retrying.");
+  }
+  return {
+    version: result.newVersion,
+    required: typeof result.restatementRequired === "boolean" ? result.restatementRequired : null,
+    candidates: Array.isArray(result.restatementCandidates) ? result.restatementCandidates.length : null
+  };
+}
+
+export type SecurityPublication = ReturnType<typeof readSecurityPublication>;
 
 export interface PassportActionViewModel {
   action: PassportLifecycleAction;

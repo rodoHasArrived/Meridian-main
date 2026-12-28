@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.Core.Config;
 
@@ -19,7 +20,7 @@ namespace Meridian.Core.Config;
 public sealed record AlpacaOptions(
     string KeyId = "",
     string SecretKey = "",
-    string Feed = "iex",            // stocks: iex, sip, delayed_sip, boats, overnight, otc; streams also support test
+    string Feed = "iex",            // US equities: iex, sip, delayed_sip, boats, overnight. OTC is historical only.
     bool UseSandbox = false,        // stream.data.sandbox.alpaca.markets / paper-api.alpaca.markets
     bool SubscribeQuotes = false,   // if true, subscribes to quotes too (currently not wired to L2 collector)
     string? OptionsFeed = null,     // null retains explicit indicative compatibility; opra requires entitlement
@@ -28,6 +29,9 @@ public sealed record AlpacaOptions(
     string OptionsUnderlyingFeed = "iex" // independent options underlying trade source: iex, sip or delayed_sip
 )
 {
+    /// <summary>Documented US stock feeds for a production stream. Access is checked by the provider.</summary>
+    public static bool IsEquityMarketFeed(string? feed) => UsEquityTradeDate.IsAlpacaStockFeed(feed);
+
     /// <summary>Request minute, updated minute and daily equity bars for subscribed trade symbols.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SubscribeBars { get; init; }

@@ -3,9 +3,9 @@ using System.Text.Json;
 namespace Meridian.ProviderSdk.Declarative;
 
 /// <summary>
-/// A constrained, inspectable JSON path: <c>$</c> followed by up to 16 <c>.name</c> or
-/// <c>[index]</c> segments. There are no wildcards, filters, recursion or expressions, so a
-/// mapping can only read the value it names.
+/// A constrained, inspectable JSON path: <c>$</c> followed by up to 16 <c>.name</c>,
+/// <c>["literal.name"]</c> or <c>[index]</c> segments. Every segment names one value.
+/// There are no wildcards, filters, recursion or expressions.
 /// </summary>
 public sealed class DeclarativeJsonPath
 {
@@ -55,6 +55,37 @@ public sealed class DeclarativeJsonPath
 
                 segments.Add(new Segment(text[start..i], -1));
             }
+            else if (text[i] == '[' && i + 1 < text.Length && text[i + 1] == '"')
+            {
+                // Valet and similar feeds use periods inside a single JSON property name.
+                // Permit the same name components as dot notation, with no escape sequences.
+                i += 2;
+                var start = i;
+                while (true)
+                {
+                    var component = i;
+                    while (i < text.Length && IsNameChar(text[i]))
+                        i++;
+                    if (i == component)
+                    {
+                        error = $"Expected a property name at position {component}.";
+                        return false;
+                    }
+
+                    if (i >= text.Length || text[i] != '.')
+                        break;
+                    i++;
+                }
+
+                if (i + 1 >= text.Length || text[i] != '"' || text[i + 1] != ']')
+                {
+                    error = $"Invalid quoted property at position {start}.";
+                    return false;
+                }
+
+                segments.Add(new Segment(text[start..i], -1));
+                i += 2;
+            }
             else if (text[i] == '[')
             {
                 var start = ++i;
@@ -71,7 +102,7 @@ public sealed class DeclarativeJsonPath
             }
             else
             {
-                error = $"Unsupported character '{text[i]}' at position {i}. Only '.name' and '[index]' segments are allowed.";
+                error = $"Unsupported character '{text[i]}' at position {i}. Expected a property or array index.";
                 return false;
             }
         }

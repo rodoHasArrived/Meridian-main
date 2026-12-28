@@ -16,7 +16,11 @@ public sealed record SetupSchemaEvidence(
     bool DirectLendingReady = false,
     bool BankingReady = false,
     bool MoneyMarketReady = false,
-    bool AssetOperationsReady = false);
+    bool AssetOperationsReady = false)
+{
+    public bool SecurityMasterSchemaReady { get; init; }
+    public bool SecurityMasterTermsVerified { get; init; }
+}
 
 /// <summary>
 /// Connection evidence for one provider, taken from the host's provider readiness read model
@@ -144,6 +148,7 @@ public static class SetupAssistantPlanner
         new("persistence-banking", "Banking database connection", SetupConfigurationAuthority.HostEnvironment),
         new("persistence-money-market", "Money-market database connection", SetupConfigurationAuthority.HostEnvironment),
         new("persistence-asset-operations", "Asset operations database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-security-master", "Security Master schema and terms compatibility", SetupConfigurationAuthority.HostEnvironment),
         new("schema-ledger", "Ledger schema migrated", SetupConfigurationAuthority.HostEnvironment),
         new("schema-fund-accounts", "Fund accounts schema migrated", SetupConfigurationAuthority.HostEnvironment),
         new("schema-fund-structure", "Fund structure schema migrated", SetupConfigurationAuthority.HostEnvironment),
@@ -165,6 +170,7 @@ public static class SetupAssistantPlanner
     // as separate work (a schema cannot be migrated before its database is configured).
     private static readonly IReadOnlyDictionary<string, string[]> BlockedUntil = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
+        ["schema-security-master"] = ["persistence-security-master"],
         ["schema-ledger"] = ["persistence-ledger"],
         ["schema-fund-accounts"] = ["persistence-fund-accounts"],
         ["schema-fund-structure"] = ["persistence-fund-structure"],
@@ -185,7 +191,7 @@ public static class SetupAssistantPlanner
         new("market-data-collection", "Market data collection", "Collect, store, and compare market data.",
             ["data-root", "market-data-source"], ["persistence-security-master"], "Open Data", "/data"),
         new("security-master", "Security Master", "Keep durable instrument identities and terms.",
-            ["persistence-security-master"], [], "Open Security Master", "/data/security-master"),
+            ["persistence-security-master", "schema-security-master"], [], "Open Security Master", "/data/security-master"),
         new("portfolio-records", "Portfolio records", "Track accounts, positions, and holdings durably.",
             ["persistence-fund-accounts", "schema-fund-accounts"], [], "Open Portfolio", "/portfolio"),
         new("investment-accounting", "Investment accounting", "Post to books, reconcile, and close periods with retained evidence.",
@@ -417,6 +423,7 @@ public static class SetupAssistantPlanner
             "schema-banking" => EvaluateSchema(evidence, "banking", schemas => schemas.BankingReady),
             "schema-money-market" => EvaluateSchema(evidence, "money-market", schemas => schemas.MoneyMarketReady),
             "schema-asset-operations" => EvaluateSchema(evidence, "asset-operations", schemas => schemas.AssetOperationsReady),
+            "schema-security-master" => EvaluateSecurityMaster(evidence),
             "schema-ledger" => EvaluateSchema(evidence, "ledger", schemas => schemas.LedgerReady),
             "schema-fund-accounts" => EvaluateSchema(evidence, "fund-accounts", schemas => schemas.FundAccountsReady),
             "schema-fund-structure" => EvaluateSchema(evidence, "fund-structure", schemas => schemas.FundStructureReady),
@@ -582,7 +589,25 @@ public static class SetupAssistantPlanner
         _ => "This host has no database-backed store for it."
     };
 
-    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateSchema(
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateSecurityMaster(SetupAssistantEvidence evidence)
+    {
+        var schema = EvaluateSchema(evidence, "security-master", schemas => schemas.SecurityMasterSchemaReady);
+        if (schema.Status != SetupPrerequisiteStatus.Satisfied)
+            return schema;
+
+        if (evidence.Schemas?.SecurityMasterTermsVerified != true)
+        {
+            return (SetupPrerequisiteStatus.Unverified,
+                "The host migrated the Security Master schema. It has not confirmed terms compatibility at startup.",
+                Remediate("Check the startup log and the active Security Master terms capability floor. Setup cannot activate it.",
+                    "Open Diagnostics", "/settings/diagnostics", [], requiresRestart: false, SecurityMasterActivationDocumentation));
+        }
+
+        return (SetupPrerequisiteStatus.Satisfied,
+            "The host confirmed the Security Master schema and verified terms compatibility at startup.", null);
+    }
+
+    private static (SetupPrerequisiteStatus Status, string Detail, SetupRemediationDto? Remediation) EvaluateSchema(
         SetupAssistantEvidence evidence,
         string domain,
         Func<SetupSchemaEvidence, bool> isReady)
@@ -600,7 +625,7 @@ public static class SetupAssistantPlanner
             return (SetupPrerequisiteStatus.Pending, "Database startup is still running; schema readiness is not yet known.", null);
         }
 
-        if (evidence.Schemas is null)
+        if (evidence.IsOffline || evidence.Schemas is null)
         {
             return (SetupPrerequisiteStatus.Unverified,
                 evidence.IsOffline

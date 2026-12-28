@@ -9,9 +9,9 @@ namespace Meridian.Storage.Sinks;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Flushes append row groups to a part file named
-/// <c>{day file}.h{HH}.{instance}-{seq}.parquet-part</c>, so each copy-on-write append copies at
-/// most an hour of one symbol's rows instead of the whole day file. The extension is deliberately
+/// Standalone flushes append to <c>{day file}.h{HH}.{instance}-{seq}.parquet-part</c>.
+/// WAL checkpoint parts also carry a generation and sequence range and are never reused.
+/// The extension is deliberately
 /// not <c>.parquet</c>: query, export, retention, quota and tier services match <c>*.parquet</c>
 /// and must never see a part that is still being written.
 /// </para>
@@ -80,6 +80,11 @@ public sealed partial class ParquetStorageSink
     private async Task CompactPartsAsync(bool includeOpenParts, CancellationToken ct)
     {
         var hourKey = CurrentHourKey();
+        while (_windowParts.TryPeek(out var item) && (includeOpenParts || item.Hour != hourKey))
+        {
+            _closedParts[item.Path] = item.Day;
+            _windowParts.Dequeue();
+        }
         foreach (var (dayPath, open) in _openParts.ToArray())
         {
             if (includeOpenParts || open.HourKey != hourKey)
@@ -118,7 +123,7 @@ public sealed partial class ParquetStorageSink
 
     private async Task CompactIntoDayFileAsync(string dayPath, IReadOnlyList<string> partPaths, CancellationToken ct)
     {
-        var parts = new List<(string Path, string Name, ParquetSchema Schema, ParquetDataColumn[] Columns)>();
+        var parts = new List<(string Path, string Name, ParquetSchema Schema, ParquetDataColumn[] Columns, string? Sequences)>();
         foreach (var partPath in partPaths)
         {
             if (!File.Exists(partPath))
@@ -141,7 +146,7 @@ public sealed partial class ParquetStorageSink
                 throw new InvalidDataException($"Parquet part '{partPath}' has a different schema from the other parts for '{dayPath}'.");
             }
 
-            parts.Add((partPath, Path.GetFileName(partPath), part.Value.Schema, part.Value.Columns));
+            parts.Add((partPath, Path.GetFileName(partPath), part.Value.Schema, part.Value.Columns, part.Value.Sequences));
         }
 
         if (parts.Count == 0)
@@ -174,7 +179,11 @@ public sealed partial class ParquetStorageSink
         if (pending.Count > 0)
         {
             foreach (var part in pending)
+            {
                 merged.Add(part.Name);
+                if (part.Sequences is not null)
+                    metadata[SequenceKey + part.Name] = part.Sequences;
+            }
             metadata[CompactedPartsMetadataKey] = string.Join('|', merged.OrderBy(static n => n, StringComparer.Ordinal));
 
             await _writeAtomicallyAsync(dayPath, async tempStream =>
@@ -198,12 +207,13 @@ public sealed partial class ParquetStorageSink
                     append: appendToExisting,
                     cancellationToken: ct).ConfigureAwait(false);
                 writer.CustomMetadata = metadata;
-                foreach (var part in pending)
+                // Keep the compacted day free of tiny per-checkpoint row groups.
+                using var rowGroupWriter = writer.CreateRowGroup();
+                for (var i = 0; i < pending[0].Columns.Length; i++)
                 {
-                    // One row group per merged hour, instead of one per flush.
-                    using var rowGroupWriter = writer.CreateRowGroup();
-                    foreach (var column in part.Columns)
-                        await rowGroupWriter.WriteColumnAsync(column, ct).ConfigureAwait(false);
+                    var column = pending.Count == 1 ? pending[0].Columns[i]
+                        : ParquetDataColumn.Concat(pending.Select(part => part.Columns[i]).ToArray());
+                    await rowGroupWriter.WriteColumnAsync(column, ct).ConfigureAwait(false);
                 }
             }, ct).ConfigureAwait(false);
 
@@ -219,7 +229,7 @@ public sealed partial class ParquetStorageSink
     /// quarantined (never deleted) and <see langword="null"/> is returned. A read that failed for a
     /// reason outside the file throws, and the parts stay queued.
     /// </summary>
-    private async Task<(ParquetSchema Schema, ParquetDataColumn[] Columns)?> TryReadPartAsync(string partPath, CancellationToken ct)
+    private async Task<(ParquetSchema Schema, ParquetDataColumn[] Columns, string? Sequences)?> TryReadPartAsync(string partPath, CancellationToken ct)
     {
         try
         {
@@ -227,7 +237,7 @@ public sealed partial class ParquetStorageSink
             {
                 var fields = reader.Schema.GetDataFields();
                 if (reader.RowGroupCount == 0)
-                    return (reader.Schema, Array.Empty<ParquetDataColumn>());
+                    return (reader.Schema, Array.Empty<ParquetDataColumn>(), (string?)null);
 
                 var perField = fields.Select(static _ => new List<ParquetDataColumn>()).ToArray();
                 for (var group = 0; group < reader.RowGroupCount; group++)
@@ -238,7 +248,8 @@ public sealed partial class ParquetStorageSink
                 }
 
                 var columns = perField.Select(static columns => columns.Count == 1 ? columns[0] : ParquetDataColumn.Concat(columns)).ToArray();
-                return (reader.Schema, columns);
+                reader.CustomMetadata.TryGetValue(SequenceKey, out var sequences);
+                return (reader.Schema, columns, sequences);
             }, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

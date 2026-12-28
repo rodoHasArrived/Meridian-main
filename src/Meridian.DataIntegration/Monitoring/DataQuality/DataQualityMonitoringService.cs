@@ -214,7 +214,7 @@ public sealed class DataQualityMonitoringService : IAsyncDisposable
             GapsLast5Minutes: recentGaps,
             SequenceErrorsLast5Minutes: recentErrors,
             AnomaliesLast5Minutes: recentAnomalies,
-            AverageLatencyMs: Math.Round(LatencyHistogram.GetStatistics().GlobalMeanMs, 2),
+            AverageLatencyMs: Math.Round(LatencyHistogram.GlobalMeanMs(), 2),
             SymbolsWithIssues: symbolsWithIssues,
             SymbolHealth: symbolHealth
         );

@@ -120,9 +120,20 @@ internal static class StatementRunComparisonEvidence
 
     /// <summary>Compare with the fields present on an earlier retained policy. Never update the retained result.</summary>
     internal static StatementRunMatchArtifact ForDecisionReplay(StatementRunMatchArtifact current, StatementRunMatchArtifact retained)
-        => retained.ExecutedTolerancePolicy is { Aggregate: null } && current.ExecutedTolerancePolicy is { } policy
+    {
+        var comparable = retained.ExecutedTolerancePolicy is { Aggregate: null } && current.ExecutedTolerancePolicy is { } policy
             ? current with { ExecutedTolerancePolicy = policy with { Aggregate = null } }
             : current;
+        // Earlier artifacts did not carry native cash line identities. Reproduce only their
+        // retained shape; never erase some identities from a partially populated new artifact.
+        if (!(retained.CaseMatchEvidence?.Values ?? []).Concat(retained.MatchGroupAllocations?.Values ?? [])
+            .SelectMany(m => m.LedgerAllocations.Concat(m.SourceAllocations)).Any(row => row.LedgerOperand is not null))
+            comparable = ProjectEvidence(comparable, match => match with
+            {
+                LedgerAllocations = match.LedgerAllocations.Select(row => row with { LedgerOperand = null }).ToArray()
+            });
+        return comparable;
+    }
 
     /// <summary>
     /// Drops the rate table's content revision for comparison only. Any edit to the table changes it,

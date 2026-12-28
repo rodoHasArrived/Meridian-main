@@ -17,6 +17,16 @@ preview. `AccountingChartAccountViewModel` owns the chart draft and save command
 The parent view models keep the public bindings. See the [scope and recovery
 guide](../../docs/architecture/modularity-presentation.md).
 
+## Workspace status and shortcuts
+
+The seven workspace shells show their own context, warnings and evidence. The shared
+status banner with a fixed timestamp has been removed. In the **More** menu, Trading
+keeps **Choose Context** and Data keeps **Open Quality**. The Portfolio decision
+queue and the other command bars retain their existing destinations.
+
+Provider diagnostics show available credential and provider checks. Endpoint,
+sample quote and sample backfill checks stay hidden until a service supplies results.
+
 ## Review financial evidence and recover interrupted work
 
 These desktop workflows support `W8-WPF-PARITY-001`. The shared contracts cover
@@ -685,6 +695,11 @@ artifact path, and exposes a retry command after the operator corrects file acce
 configuration failure no longer terminates the entire desktop process.
 
 The Accounting workspace includes a dedicated `FundStructureSetupPage` and `FundStructureSetupViewModel` for operator entity setup. It uses the shared `FundStructureSetupWorkflowService` so desktop setup validation, graph preview, review-and-create, and account handoff behavior match `/api/fund-structure`.
+Desktop entity setup starts with empty business and account fields. The requester starts with the Windows username.
+Choose the business kind, client or fund, legal classifications, lifecycle, and account type before reviewing the preview.
+Client setup also creates an operating fund. For a named owner, choose whether the owner is a control person.
+A blank ownership percentage stays unknown. Only an explicit zero records 0%. Creation uses the current time
+and stores the result on this workstation.
 Security Master open-lot rows show Long, Short, or Unknown alongside the always-positive quantity. A legacy lot whose direction cannot be recovered from its scoped position shows Unknown.
 `FundAccountingConfigure` now routes to `AccountingConfigurePage` and `AccountingConfigureViewModel`
 instead of a generic ledger page. The page opens on compact action chrome instead of a duplicate
@@ -1442,6 +1457,11 @@ saying why. "Use Scope" selects the matching operating context (account, else fu
 when the desktop context catalog has one; it does not create contexts or change the scope model.
 
 ## Security Master governance controls (2026-11)
+
+The passport editor shows the published version and the server's restatement decision beside
+the approval actions. A required restatement still needs review in Reporting when no candidate
+packs were returned. A missing decision appears as unavailable. A failed or mismatched receipt
+does not clear the working revision. Publication does not restate reports.
 
 - **Desktop honours governed term amendments.** The desktop binds the `SecurityMasterWorkbench` configuration section and calls `AddSecurityMasterGovernanceRequirements`, which registers the shared requirements seam, `IGovernedTermAmendmentPolicy` over it, and the startup guard that refuses a configuration contradicting the governance profile ahead of the shell. When governed term amendments are required (`RequireGovernedTermAmendments` on, `GovernanceProfile` set to `Institutional`, or a production composition of the desktop's own service collection; once Institutional, the desktop stays Institutional until it restarts), `SecurityMasterEditViewModel` refuses a direct amendment with the shared guidance instead of bypassing the gate the web API enforces. The service enforces the requirement too, and the editor reports that refusal, so a desktop composed without the policy still cannot write directly.
 - **Desktop honours governed creation.** The create form and the bulk import go through `ISecurityMasterCreationGate`, which the same registration composes. Under the Institutional profile the desktop composes no workbench command service, so both refuse a new security with `GovernedCreationRequired` and name the browser route that stages a draft. If a host composes one, the draft is staged and shown as awaiting approval; `SaveCompleted` is raised only for a security that exists.

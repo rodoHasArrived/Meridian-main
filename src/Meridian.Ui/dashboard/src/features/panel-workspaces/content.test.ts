@@ -76,6 +76,17 @@ describe("panel content", () => {
     expect(JSON.stringify(content.table?.rows[0].cells)).toContain("10.50");
   });
 
+  it("uses the comparison source date instead of treating an empty comparison as an empty account", async () => {
+    responses = [["portfolio/household", 200, {
+      providerId: "all", asOf: "2026-01-15T00:00:00Z", currencyTotals: [], positions: [], warnings: [],
+      accounts: [{ fundAccountId: account.id, providerId: "schwab", health: "Stale", syncedAt: "2026-01-14T00:00:00Z",
+        comparisonAsOf: "2026-01-10T10:20:00Z", warnings: [] }]
+    }]];
+    const content = await load("account-positions", { account });
+    expect(content.basis).toBe("Read-only comparison of 2026-01-10 10:20 UTC");
+    expect(content.table?.empty).toBe("No positions available in this report.");
+  });
+
   it("dates positions by the broker sync, not by when they were read", async () => {
     responses = [["portfolio/household", 200, {
       providerId: "all", asOf: "2026-01-15T00:00:00Z", currencyTotals: [], positions: [], warnings: [],

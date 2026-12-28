@@ -94,6 +94,9 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         bookSource.GetBookAsync(workflow.LedgerBookId!.Value, Arg.Any<CancellationToken>())
             .Returns(new LedgerBookDto(workflow.LedgerBookId!.Value, "fund-alpha", IntercompanyProposalTestData.EntityA,
                 default, "Close book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+        bookSource.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns(
+            new LedgerPeriodDto[] { new(Guid.NewGuid(), workflow.LedgerBookId.Value, 2026, 6, workflow.PeriodId!,
+                new(2026, 6, 1), new(2026, 6, 30), LedgerPeriodStatusDto.SoftClosed, DateTimeOffset.UtcNow, null, 1) });
         var controlReady = true;
         var control = new FinancialControl(_ => controlReady
             ? new("Ready", DateTimeOffset.UtcNow, ["reviewed-revision"])

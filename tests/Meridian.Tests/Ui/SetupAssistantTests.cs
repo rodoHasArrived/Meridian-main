@@ -85,6 +85,39 @@ public sealed class SetupAssistantTests
     }
 
     [Fact]
+    public void SecurityMaster_RequiresItsOwnStartupEvidenceAndIgnoresItOffline()
+    {
+        var schemas = new SetupSchemaEvidence(true, true, true, true, true, true, true)
+        {
+            SecurityMasterSchemaReady = true,
+            SecurityMasterTermsVerified = true
+        };
+        var selected = SetupAssistantProgress.Empty with { AdditionalCapabilityIds = ["security-master"] };
+        var host = MinimalEvidence() with { PersistenceConfiguredDomains = ["security-master"], Schemas = schemas };
+        SetupAssistantPlanDto Plan(SetupAssistantEvidence evidence) => SetupAssistantPlanner.Build(evidence, selected, Now);
+
+        var missing = Plan(host with { PersistenceConfiguredDomains = [] });
+        Capability(missing, "security-master").Status.Should().Be(SetupCapabilityStatus.NotConfigured);
+        missing.Plan.Select(step => step.PrerequisiteId).Should().Contain("persistence-security-master").And.NotContain("schema-security-master");
+
+        var offline = Plan(host with { EvaluatedBy = SetupAssistantPlanner.OfflineEvaluator });
+        Capability(offline, "security-master").Status.Should().Be(SetupCapabilityStatus.Unverified);
+        Prerequisite(offline, "persistence-security-master").Status.Should().Be(SetupPrerequisiteStatus.Satisfied);
+        Prerequisite(offline, "schema-security-master").Detail.Should().Contain("does not connect");
+
+        var pending = Plan(host with { LifecycleChecks = WithCheck(host.LifecycleChecks!, "postgresql", LifecycleCheckStatus.Pending, "Starting") });
+        Prerequisite(pending, "schema-security-master").Status.Should().Be(SetupPrerequisiteStatus.Pending);
+        Capability(Plan(host with { Schemas = null }), "security-master").Status.Should().Be(SetupCapabilityStatus.Unverified);
+        var failed = Plan(host with { Schemas = schemas with { SecurityMasterSchemaReady = false } });
+        Capability(failed, "security-master").Status.Should().Be(SetupCapabilityStatus.ConfigurationInvalid);
+        var migrated = Plan(host with { Schemas = schemas with { SecurityMasterTermsVerified = false } });
+        Capability(migrated, "security-master").Status.Should().Be(SetupCapabilityStatus.Unverified);
+        Prerequisite(migrated, "schema-security-master").Remediation!.DocumentationPath
+            .Should().Be(SetupAssistantPlanner.SecurityMasterActivationDocumentation);
+        Capability(Plan(host), "security-master").Status.Should().Be(SetupCapabilityStatus.Ready);
+    }
+
+    [Fact]
     public void DatabaseStartupStillRunning_SchemaIsPendingNotReady()
     {
         var evidence = MinimalEvidence() with
@@ -660,6 +693,8 @@ public sealed class SetupAssistantCredentialProtectionTests : IDisposable
         LedgerStartup.IsConfigured().Should().BeTrue("the composition switch sees the unified URL");
         plan.Prerequisites.Single(item => item.Id == "persistence-ledger").Status.Should().Be(SetupPrerequisiteStatus.Satisfied);
         // No migration receipt is registered, so schema compatibility is unverified, not assumed.
+        plan.Prerequisites.Single(item => item.Id == "schema-security-master").Status.Should().Be(SetupPrerequisiteStatus.Unverified);
+        plan.Capabilities.Single(item => item.Id == "security-master").Status.Should().Be(SetupCapabilityStatus.Unverified);
         plan.Prerequisites.Single(item => item.Id == "schema-ledger").Status.Should().Be(SetupPrerequisiteStatus.Unverified);
         plan.Capabilities.Single(item => item.Id == "investment-accounting").Status.Should().NotBe(SetupCapabilityStatus.Ready);
 

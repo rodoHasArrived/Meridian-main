@@ -54,9 +54,11 @@ public sealed class QuickBooksOnlineAccountingProvider :
         [
             "QuickBooksAccount",
             "QuickBooksJournalEntry",
-            "QuickBooksTrialBalance"
+            "QuickBooksTrialBalance",
+            "QuickBooksGeneralLedger"
         ],
-        RequiresCredentials: true);
+        RequiresCredentials: true)
+    { JournalPopulationSource = "quickbooks:general-ledger:v1" };
 
     public Task<AccountingSystemConnectionMetadataDto> GetConnectionMetadataAsync(CancellationToken ct = default)
         => _connectionStore.GetMetadataAsync(ct);
@@ -166,7 +168,8 @@ public sealed class QuickBooksOnlineAccountingProvider :
                 evidence.EvidenceReferences,
                 BuildReadOnlyWarnings(connection, token.Warnings.Concat(evidence.Warnings)))
             {
-                ReviewWarnings = [.. token.Warnings, .. evidence.Warnings]
+                ReviewWarnings = [.. token.Warnings, .. evidence.Warnings],
+                JournalCoverage = evidence.JournalCoverage
             };
 
             return new AccountingSystemImportDetailDto(
@@ -313,7 +316,10 @@ public sealed record QuickBooksOnlineCompanyEvidence(
     IReadOnlyList<AccountingSystemJournalEntryDto> JournalEntries,
     IReadOnlyList<AccountingSystemTrialBalanceLineDto> TrialBalance,
     IReadOnlyList<string> EvidenceReferences,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    public AccountingSystemJournalCoverageDto? JournalCoverage { get; init; }
+}
 
 /// <summary>Implements QuickBooks OAuth and accounting API requests for sandbox and production environments.</summary>
 public sealed partial class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
@@ -441,21 +447,26 @@ public sealed partial class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
         var accounts = await ReadAccountsAsync(connection, accessToken, ct).ConfigureAwait(false);
         var accountLookup = accounts.ToDictionary(static row => row.ExternalAccountId, StringComparer.OrdinalIgnoreCase);
         var journalEntries = await ReadJournalEntriesAsync(connection, accessToken, accountLookup, periodStart, periodEnd, ct).ConfigureAwait(false);
-        var trialBalance = await ReadTrialBalanceAsync(connection, accessToken, accountLookup, periodStart, periodEnd, ct).ConfigureAwait(false);
-
-        var evidenceRefs = new[]
+        var (balances, currency) = await ReadTrialBalanceAsync(connection, accessToken, accountLookup, periodStart, periodEnd, ct).ConfigureAwait(false);
+        var evidenceRefs = new List<string>
         {
             $"quickbooks:company:{connection.RealmId}:chart-of-accounts",
             $"quickbooks:company:{connection.RealmId}:journal",
             $"quickbooks:company:{connection.RealmId}:trial-balance"
         };
+        if (currency is null)
+            return new(accounts, journalEntries, balances, evidenceRefs,
+                ["QuickBooks supplied no report header. This manual journal preview cannot establish ledger completeness, basis or reporting currency."]);
 
-        return new QuickBooksOnlineCompanyEvidence(
-            accounts,
-            journalEntries,
-            trialBalance,
-            evidenceRefs,
-            Warnings: []);
+        var chart = accounts.Select(a => string.IsNullOrWhiteSpace(a.Currency) ? a with { Currency = currency } : a).ToArray();
+        var allPostings = await ReadGeneralLedgerAsync(connection, accessToken, accountLookup, journalEntries, currency,
+            periodStart, periodEnd, ct).ConfigureAwait(false);
+        evidenceRefs.Add($"quickbooks:company:{connection.RealmId}:general-ledger:accrual:{periodStart:yyyy-MM-dd}:{periodEnd:yyyy-MM-dd}");
+        return new QuickBooksOnlineCompanyEvidence(chart, allPostings, balances, evidenceRefs, [])
+        {
+            JournalCoverage = AccountingSystemJournalCoverageDto.FromRead("quickbooks:general-ledger:v1",
+                periodStart, periodEnd, currency, allPostings)
+        };
     }
 
     private async Task<IReadOnlyList<AccountingSystemChartAccountDto>> ReadAccountsAsync(
@@ -474,7 +485,7 @@ public sealed partial class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
                 id);
             var displayName = FirstNonBlank(ReadString(account, "Name"), ReadString(account, "FullyQualifiedName"), accountCode);
             var accountType = FirstNonBlank(ReadString(account, "Classification"), ReadString(account, "AccountType"), "Unknown");
-            var currency = ReadReferenceValue(account, "CurrencyRef") ?? "USD";
+            var currency = ReadReferenceValue(account, "CurrencyRef") ?? string.Empty;
             var parentId = ReadReferenceValue(account, "ParentRef");
 
             rows.Add(new AccountingSystemChartAccountDto(
@@ -509,7 +520,7 @@ public sealed partial class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
                 ?? throw new InvalidOperationException("A QuickBooks journal has no valid posting date.");
             if (accountingDate < periodStart || accountingDate > periodEnd)
                 throw new InvalidOperationException("A QuickBooks journal is outside the selected accounting period.");
-            var currency = ReadReferenceValue(entry, "CurrencyRef") ?? "USD";
+            var currency = ReadReferenceValue(entry, "CurrencyRef") ?? string.Empty;
             var lines = ReadJournalLines(connection, id.Trim(), entry, accountLookup, currency);
             if (lines.Count < 2 || lines.Select(l => l.ExternalLineId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != lines.Count)
                 throw new InvalidOperationException("A QuickBooks journal has incomplete or duplicate lines.");
@@ -583,7 +594,7 @@ public sealed partial class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
         return lines;
     }
 
-    private async Task<IReadOnlyList<AccountingSystemTrialBalanceLineDto>> ReadTrialBalanceAsync(
+    private async Task<(IReadOnlyList<AccountingSystemTrialBalanceLineDto> Balances, string? Currency)> ReadTrialBalanceAsync(
         QuickBooksOnlineConnection connection,
         string accessToken,
         IReadOnlyDictionary<string, AccountingSystemChartAccountDto> accountLookup,
@@ -596,71 +607,24 @@ public sealed partial class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
             accessToken,
             ct).ConfigureAwait(false);
 
+        var report = document.RootElement;
+        var currency = TryGetProperty(report, "Header", out _)
+            ? RequireReportHeader(report, "TrialBalance", periodStart, periodEnd) : null;
+        var columns = ReadReportColumns(report, currency is not null);
         var rows = new List<AccountingSystemTrialBalanceLineDto>();
-        if (TryGetProperty(document.RootElement, "Rows", out var rowsElement))
+        foreach (var row in ReportRows(report, columns, requireTotals: currency is not null))
         {
-            CollectTrialBalanceRows(connection, rowsElement, accountLookup, periodEnd, rows);
+            var accountId = row.AccountId;
+            if (!accountLookup.TryGetValue(accountId, out var account))
+                throw new InvalidOperationException("The QuickBooks trial balance contains an unknown chart account.");
+            rows.Add(new(accountId, account.AccountCode, account.DisplayName, account.AccountType, row.Debit,
+                row.Credit, currency ?? account.Currency, periodEnd,
+                EvidenceRef: $"quickbooks:company:{connection.RealmId}:trial-balance:{SanitizeEvidenceId(accountId)}"));
         }
-
-        return rows;
-    }
-
-    private static void CollectTrialBalanceRows(
-        QuickBooksOnlineConnection connection,
-        JsonElement element,
-        IReadOnlyDictionary<string, AccountingSystemChartAccountDto> accountLookup,
-        DateOnly asOfDate,
-        List<AccountingSystemTrialBalanceLineDto> rows)
-    {
-        if (TryGetProperty(element, "Row", out var rowArray) && rowArray.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var row in rowArray.EnumerateArray())
-            {
-                CollectTrialBalanceRows(connection, row, accountLookup, asOfDate, rows);
-            }
-
-            return;
-        }
-
-        if (TryGetProperty(element, "Rows", out var nestedRows))
-        {
-            CollectTrialBalanceRows(connection, nestedRows, accountLookup, asOfDate, rows);
-        }
-
-        if (!TryGetProperty(element, "ColData", out var colData) || colData.ValueKind != JsonValueKind.Array)
-        {
-            return;
-        }
-
-        var columns = colData.EnumerateArray().ToArray();
-        if (columns.Length < 3)
-        {
-            return;
-        }
-
-        var accountName = ReadString(columns[0], "value");
-        if (string.IsNullOrWhiteSpace(accountName) ||
-            string.IsNullOrWhiteSpace(ReadString(columns[0], "id")) && accountName.Trim().Equals("total", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        var externalAccountId = ReadString(columns[0], "id") ?? accountName.Trim();
-        var debit = ReadBalance(columns[1]);
-        var credit = ReadBalance(columns[2]);
-        accountLookup.TryGetValue(externalAccountId, out var account);
-        var accountCode = account?.AccountCode ?? accountName.Trim();
-
-        rows.Add(new AccountingSystemTrialBalanceLineDto(
-            externalAccountId,
-            accountCode,
-            account?.DisplayName ?? accountName.Trim(),
-            account?.AccountType ?? "Unknown",
-            debit,
-            credit,
-            account?.Currency ?? "USD",
-            asOfDate,
-            EvidenceRef: $"quickbooks:company:{connection.RealmId}:trial-balance:{SanitizeEvidenceId(externalAccountId)}"));
+        if (rows.Count == 0 || rows.DistinctBy(r => r.ExternalAccountId).Count() != rows.Count ||
+            currency is not null && rows.Sum(r => r.Debit) != rows.Sum(r => r.Credit))
+            throw new InvalidOperationException("The QuickBooks trial balance is empty, duplicated or out of balance.");
+        return (rows, currency);
     }
 
     private async Task<JsonDocument> GetJsonAsync(Uri uri, string accessToken, CancellationToken ct)
@@ -688,7 +652,8 @@ public sealed partial class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
         DateOnly periodStart,
         DateOnly periodEnd)
         => new(
-            $"{AccountingBaseUrl(connection)}/v3/company/{Uri.EscapeDataString(connection.RealmId)}/reports/{reportName}?start_date={periodStart:yyyy-MM-dd}&end_date={periodEnd:yyyy-MM-dd}");
+            $"{AccountingBaseUrl(connection)}/v3/company/{Uri.EscapeDataString(connection.RealmId)}/reports/{reportName}?start_date={periodStart:yyyy-MM-dd}&end_date={periodEnd:yyyy-MM-dd}&accounting_method=Accrual" +
+            (reportName == "GeneralLedger" ? "&columns=tx_date,txn_type,doc_num,memo,klass_name,dept_name,debt_amt,credit_amt" : ""));
 
     private static string AccountingBaseUrl(QuickBooksOnlineConnection connection)
         => string.Equals(connection.Environment, "production", StringComparison.OrdinalIgnoreCase)
@@ -767,16 +732,25 @@ public sealed partial class QuickBooksOnlineHttpClient : IQuickBooksOnlineClient
             return null;
         }
 
+        // Both journal and report debit/credit cells are unsigned. Validate grouping explicitly.
+        // Invariant decimal parsing alone accepts misplaced thousands separators and rounds excess precision.
         var value = raw.Trim();
-        var negative = value.StartsWith('(') && value.EndsWith(')');
-        value = value.Trim('(', ')').Replace(",", string.Empty, StringComparison.Ordinal);
-        return decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
-            ? negative ? -parsed : parsed
-            : null;
+        var parts = value.Split('.');
+        if (parts.Length > 2 || parts.Length == 2 && (parts[1].Length == 0 || !parts[1].All(char.IsAsciiDigit)))
+            return null;
+        var groups = parts[0].Split(',');
+        if (groups[0].Length == 0 || groups.Length > 1 && groups[0].Length > 3 ||
+            groups.Skip(1).Any(g => g.Length != 3) || groups.Any(g => !g.All(char.IsAsciiDigit)))
+            return null;
+        var digits = string.Concat(groups).TrimStart('0');
+        var fraction = parts.Length == 1 ? "" : parts[1].TrimEnd('0');
+        var normalized = (digits.Length == 0 ? "0" : digits) + (fraction.Length == 0 ? "" : "." + fraction);
+        return decimal.TryParse(normalized, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed) &&
+            parsed.ToString(CultureInfo.InvariantCulture) == normalized ? parsed : null;
     }
 
     private static DateOnly? ParseDateOnly(string? raw)
-        => DateOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+        => DateOnly.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
             ? parsed
             : null;
 

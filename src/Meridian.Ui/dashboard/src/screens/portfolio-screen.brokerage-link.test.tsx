@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrokerageLinkFlow } from "./portfolio-screen.brokerage-link";
-import { BrokerageSyncNow } from "./portfolio-screen.brokerage-sync-run";
+import { BrokerageSyncNow, BrokerageSyncOutcome } from "./portfolio-screen.brokerage-sync-run";
 
 const FUND_A = "11111111-1111-1111-1111-111111111111";
 const FUND_B = "22222222-2222-2222-2222-222222222222";
@@ -74,6 +74,18 @@ const fact = (label: string) => within(screen.getByRole("group", { name: "Sync r
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("BrokerageLinkFlow", () => {
+  it("opens a dated comparison for the exact account and provider while leaving activity unavailable", () => {
+    const comparisonAsOf = "2026-06-05T18:35:00Z";
+    render(<MemoryRouter><BrokerageSyncOutcome status={{ ...synced, providerId: "snaptrade", health: "Stale",
+      activityReceived: false, activityComplete: null, portfolioComplete: false, cashTransactionsSupported: false,
+      comparisonAsOf, isStale: true, environment: "live" }} /></MemoryRouter>);
+    expect(screen.getByText("Stale portfolio comparison")).toBeVisible();
+    expect(screen.getByText("Unavailable for comparison accounts")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Review comparison positions" })).toHaveAttribute(
+      "href", `/portfolio/brokerage-sync?fundAccountId=${FUND_A}&positionProvider=snaptrade`);
+    expect(document.querySelector("time")?.dateTime).toBe(comparisonAsOf);
+  });
+
   it("contacts no broker until asked, then links with the account's connection and environment and runs the first sync", async () => {
     const { calls, request } = serve();
     const onSynced = vi.fn();
@@ -133,6 +145,21 @@ describe("BrokerageLinkFlow", () => {
     await userEvent.click(screen.getByRole("checkbox"));
     await choose(/LV-9/, /Operating/);
     expect(screen.getByRole("checkbox")).not.toBeChecked();
+  });
+
+  it("warns before replacing a working link with a comparison that provides no activity", async () => {
+    const { calls } = serve({
+      [statusPath(FUND_A)]: linked(FUND_A, "PA-7"),
+      "/api/fund-accounts/brokerage-sync/accounts": [{ ...live, providerId: "snaptrade" }]
+    });
+    await open();
+    await choose(/LV-9/, /Operating/);
+    const review = screen.getByRole("group", { name: "Review the link" });
+    expect(review).toHaveTextContent("Read-only comparison");
+    expect(review).toHaveTextContent("This comparison will replace alpaca account PA-7");
+    expect(review).toHaveTextContent("choose a separate fund account");
+    expect(within(review).getByRole("button", { name: "Replace link with LIVE account and sync" })).toBeDisabled();
+    expect(calls(linkPath)).toHaveLength(0);
   });
 
   it("makes a live account unmistakable", async () => {

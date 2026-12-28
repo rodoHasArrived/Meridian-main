@@ -353,7 +353,7 @@ const brokeragePositionColumns: DenseDataTableColumn<PortfolioBrokeragePositionR
     render: (row) => (
       <span className="block min-w-0">
         <span className="block font-semibold text-foreground">{row.accountKind}</span>
-        <span className="block truncate text-xs text-muted-foreground">{row.accountLabel}</span>
+        <span className="block text-xs text-muted-foreground">{row.accountLabel}</span>
       </span>
     )
   },
@@ -603,7 +603,7 @@ function PortfolioScreenContent({
     id: brokerageAccount.fundAccountId,
     name: brokerageAccount.displayName,
     status: brokerageAccount.health,
-    asOf: brokerageAccount.syncedAt,
+    asOf: brokerageAccount.comparisonAsOf ?? brokerageAccount.syncedAt,
     trust: brokerageAccount.health === "Healthy" && brokerageAccount.warnings.length === 0 ? "Sync healthy" : "Sync review required",
     trustTone: brokerageAccount.health === "Healthy" && brokerageAccount.warnings.length === 0 ? "ready" : "review",
     scope: { fundAccountId: brokerageAccount.fundAccountId, provider: brokerageAccount.providerId }
@@ -622,6 +622,7 @@ function PortfolioScreenContent({
       symbol: brokeragePosition.symbol,
       side: brokeragePosition.quantity < 0 ? "Short" : "Long"
     }, presentMarkFreshness(brokeragePosition.markFreshness), brokeragePosition.fundAccountId),
+    ...(brokeragePosition.comparisonAsOf ? { asOf: brokeragePosition.comparisonAsOf, status: "Comparison only" } : {}),
     assetClass: brokeragePosition.security?.assetClass ?? brokeragePosition.assetClass,
     scope: {
       symbol: brokeragePosition.symbol,
@@ -769,7 +770,8 @@ function PortfolioScreenContent({
     : `Observed ${formatDateTime(earliest)}`;
   const freshnessDetail = !hasLiveFigures ? "No Portfolio observations were supplied."
     : headlineRefreshFailed ? "The latest refresh did not complete. Last loaded figures are shown."
-    : showBrokerageSync && brokeragePortfolio?.asOf ? `Latest brokerage portfolio snapshot · ${formatDateTime(brokeragePortfolio.asOf)}`
+    : showBrokerageSync && brokerageAccount?.comparisonAsOf ? `Comparison only · ${formatDateTime(brokerageAccount.comparisonAsOf)}`
+    : showBrokerageSync && scopedBrokeragePortfolio?.asOf ? `Latest brokerage portfolio snapshot · ${formatDateTime(scopedBrokeragePortfolio.asOf)}`
     : earliest && headlineFreshness === "fresh" ? "Earliest observation among the displayed amounts."
     : "Observation times and valuation coverage are stated per figure.";
   const registryIdsByLegacyId: Record<string, KpiId> = {

@@ -185,7 +185,7 @@ public sealed record StatementLineageDelivery(
 /// delivery against it. Identity is the external account plus the source transaction id; the
 /// economics are every field that changes what the transaction means (kind, symbol, quantity,
 /// price, cash amount, fees, dates, currency, activity type and category, related ids). The
-/// description and provider code are compared but reported as non-economic.
+/// description, provider code and allocation references also affect classification and posting.
 /// </summary>
 public static class StatementTransactionLineage
 {
@@ -202,7 +202,7 @@ public static class StatementTransactionLineage
         var unidentified = 0;
         foreach (var delivery in ordered)
         {
-            var seenInDelivery = new Dictionary<LineageKey, EconomicView>();
+            var seenInDelivery = new Dictionary<LineageKey, string>();
             foreach (var record in delivery.Records)
             {
                 if (!IsActivity(record.Kind) || !InAccount(record, externalAccountId))
@@ -214,7 +214,7 @@ public static class StatementTransactionLineage
                 }
 
                 var key = new LineageKey(Account(record), id);
-                var view = EconomicView.From(record);
+                var view = FinancialEventIdentity.Revision(record);
                 if (!builders.TryGetValue(key, out var builder))
                     builders[key] = builder = new HistoryBuilder(key);
                 if (seenInDelivery.TryGetValue(key, out var earlier))
@@ -284,10 +284,9 @@ public static class StatementTransactionLineage
                 continue;
             }
 
-            var view = EconomicView.From(record);
             if (Id(record) is not { } id)
             {
-                rows.Add(retainedViews.Contains(view)
+                rows.Add(retainedViews.Contains(EconomicView.From(record))
                     ? Row(index, record, StatementTransactionLineageStatus.UnidentifiedMatchesPrior, null, [], [],
                         "No source transaction id, and a retained row has the same economics. It may repeat that row or be a distinct transaction; it is not removed.")
                     : Row(index, record, StatementTransactionLineageStatus.Unidentified, null, [], [],
@@ -299,7 +298,7 @@ public static class StatementTransactionLineage
             var group = candidateGroups[key];
             if (group.Length > 1)
             {
-                var distinct = group.Select(static pair => EconomicView.From(pair.record)).Distinct().Count();
+                var distinct = group.Select(static pair => FinancialEventIdentity.Revision(pair.record)).Distinct().Count();
                 if (distinct > 1)
                 {
                     rows.Add(Row(index, record, StatementTransactionLineageStatus.InFileConflict, null, [], [],
@@ -323,8 +322,8 @@ public static class StatementTransactionLineage
             }
 
             var current = entry.Revisions.Single(static revision => revision.IsCurrent);
-            var currentView = EconomicView.From(current.Record);
-            var matching = entry.Revisions.FirstOrDefault(revision => EconomicView.From(revision.Record) == view);
+            var view = FinancialEventIdentity.Revision(record);
+            var matching = entry.Revisions.FirstOrDefault(revision => FinancialEventIdentity.Revision(revision.Record) == view);
             var status = matching switch
             {
                 null => StatementTransactionLineageStatus.Revision,
@@ -332,7 +331,6 @@ public static class StatementTransactionLineage
                 _ => StatementTransactionLineageStatus.MatchesSupersededRevision
             };
             var changes = status == StatementTransactionLineageStatus.Repeat ? [] : Diff(current.Record, record);
-            var nonEconomic = NonEconomicDiff(current.Record, record);
             var detail = status switch
             {
                 StatementTransactionLineageStatus.Repeat =>
@@ -345,7 +343,7 @@ public static class StatementTransactionLineage
             if (entry.Status == StatementTransactionHistoryStatus.Contested)
                 detail += " Retained history for this id is already contested.";
 
-            rows.Add(Row(index, record, status, entry, changes, nonEconomic, detail, current));
+            rows.Add(Row(index, record, status, entry, changes, [], detail, current));
         }
 
         // Which retained deliveries this one overlaps, by shared source transaction ids.
@@ -433,7 +431,7 @@ public static class StatementTransactionLineage
                     {
                         var effect = For(record.Currency);
                         effect.NewRows++;
-                        effect.NewCash += record.CashAmount;
+                        effect.NewCash += record.CashMovement;
                         if (record.FeesCommission is { } fees)
                             effect.NewFees += fees;
                         else
@@ -449,14 +447,14 @@ public static class StatementTransactionLineage
                             // not a delta of mixed units.
                             var removed = For(current.Currency);
                             removed.RevisedRows++;
-                            removed.RevisionCash -= current.CashAmount;
+                            removed.RevisionCash -= current.CashMovement;
                             if (current.FeesCommission is { } removedFees)
                                 removed.RevisionFees -= removedFees;
                             else
                                 removed.RevisionUnknownFees++;
                             var added = For(record.Currency);
                             added.RevisedRows++;
-                            added.RevisionCash += record.CashAmount;
+                            added.RevisionCash += record.CashMovement;
                             if (record.FeesCommission is { } addedFees)
                                 added.RevisionFees += addedFees;
                             else
@@ -466,7 +464,7 @@ public static class StatementTransactionLineage
                         {
                             var effect = For(record.Currency);
                             effect.RevisedRows++;
-                            effect.RevisionCash += record.CashAmount - current.CashAmount;
+                            effect.RevisionCash += record.CashMovement - current.CashMovement;
                             AddFeeDelta(effect, record.FeesCommission, current.FeesCommission);
                         }
 
@@ -476,14 +474,14 @@ public static class StatementTransactionLineage
                     {
                         var effect = For(record.Currency);
                         effect.RepeatRows++;
-                        effect.RepeatCash += record.CashAmount;
+                        effect.RepeatCash += record.CashMovement;
                         break;
                     }
                 case StatementTransactionLineageStatus.Unidentified or StatementTransactionLineageStatus.UnidentifiedMatchesPrior:
                     {
                         var effect = For(record.Currency);
                         effect.UnidentifiedRows++;
-                        effect.UnidentifiedCash += record.CashAmount;
+                        effect.UnidentifiedCash += record.CashMovement;
                         break;
                     }
                 case StatementTransactionLineageStatus.InFileConflict:
@@ -609,17 +607,15 @@ public static class StatementTransactionLineage
         Compare("relatedTransactionId", a.RelatedTransactionId, b.RelatedTransactionId, static value => value);
         Compare("orderId", a.OrderId, b.OrderId, static value => value);
         Compare("securityId", a.SecurityId, b.SecurityId, static value => value?.ToString("D"));
+        Compare("description", current.Description, proposed.Description, static value => value);
+        Compare("providerActivityCode", current.ProviderActivityCode, proposed.ProviderActivityCode, static value => value);
+        Compare("receiptAllocations", current.ReceiptAllocations, proposed.ReceiptAllocations, static value => value);
+        Compare("obligationKey", current.ObligationKey, proposed.ObligationKey, static value => value);
+        Compare("projectedCashFlowId", current.ProjectedCashFlowId, proposed.ProjectedCashFlowId, static value => value?.ToString("D"));
+        Compare("journalPreview", FinancialEventIdentity.PreviewFingerprint(current.JournalPreview),
+            FinancialEventIdentity.PreviewFingerprint(proposed.JournalPreview), static value => value);
+        Compare("bankSource", FinancialEventIdentity.BankFingerprint(current), FinancialEventIdentity.BankFingerprint(proposed), static value => value);
         return changes;
-    }
-
-    private static IReadOnlyList<string> NonEconomicDiff(StatementCanonicalRecord current, StatementCanonicalRecord proposed)
-    {
-        var changed = new List<string>();
-        if (!string.Equals(TextPrimitives.NormalizeOptional(current.Description), TextPrimitives.NormalizeOptional(proposed.Description), StringComparison.Ordinal))
-            changed.Add("description");
-        if (!string.Equals(TextPrimitives.NormalizeOptional(current.ProviderActivityCode), TextPrimitives.NormalizeOptional(proposed.ProviderActivityCode), StringComparison.Ordinal))
-            changed.Add("providerActivityCode");
-        return changed;
     }
 
     private static List<StatementLineageDelivery> Order(IEnumerable<StatementLineageDelivery> deliveries)
@@ -685,13 +681,13 @@ public static class StatementTransactionLineage
 
     private sealed class HistoryBuilder(LineageKey key)
     {
-        private readonly List<(EconomicView View, StatementCanonicalRecord Record, StatementLineageDelivery First, StatementLineageDelivery Last, int Deliveries)> _versions = [];
+        private readonly List<(string View, StatementCanonicalRecord Record, StatementLineageDelivery First, StatementLineageDelivery Last, int Deliveries)> _versions = [];
         private int _latestVersion = -1;
         private string? _firstAccount;
 
         public bool Contested { get; set; }
 
-        public void Observe(EconomicView view, StatementCanonicalRecord record, StatementLineageDelivery delivery)
+        public void Observe(string view, StatementCanonicalRecord record, StatementLineageDelivery delivery)
         {
             _firstAccount ??= record.Account.Trim();
             var existing = _versions.FindIndex(version => version.View == view);

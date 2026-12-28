@@ -503,6 +503,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 StrategyArtifactId = OrderAuthorityResolver.Root(prepared.Authority).StrategyArtifactId,
                 OrderId = orderId,
                 JournalAttemptId = journalAttemptId,
+                AdmittedJournalScope = _journal is not null && admission.AccountingRunId is not null ? JournalScope : null,
                 PaperSessionId = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId,
                 Symbol = safeRequest.Symbol,
                 AccountingSecurityId = admission.AccountingSecurityId,

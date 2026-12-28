@@ -253,6 +253,11 @@ until the receipt matching that security, revision and fund has been loaded and 
 displayed identifier does not establish inspection, and the server rechecks canonical and dependency
 authority. Server `Impact*` refusals render as an impact-review banner.
 
+The review inbox and passport editor show the restatement decision returned for the published
+security and revision. A required restatement stays visible even when the server names no report
+packs. An omitted decision is unavailable. Review the affected period in Reporting before taking
+any further action. Publishing a correction does not restate a report.
+
 ## Cancel-all incident history
 
 Trading → Risk includes account-scoped retained cancel-all history, with recent incident selection
@@ -871,6 +876,13 @@ public contracts. Gate criteria, retained evidence requirements and command tran
 Reference Data probe payload classification lives in `lib/reference-data-probe.ts`; probe
 orchestration lives in `lib/api/system-overview.api.ts`, and the `lib/api.ts` facade keeps the
 established public type exports.
+
+Entity setup starts blank. Enter the organization, business, fund, legal entity, vehicle, portfolio
+and account details from your records. Registration and ownership are optional. A named owner
+requires an explicit control-person decision. A blank percentage stays unknown and zero stays zero.
+Validate the current draft and review the graph before creating records. Edits invalidate the
+preview. The server records the signed-in operator. If creation is unconfirmed, check the existing
+records before validating again.
 
 Fund Structure setup contracts live in `lib/api/fund-structure-setup.contracts.ts` and the setup
 request functions in `lib/api/fund-structure-setup.api.ts`; `lib/api.ts` re-exports both. Pure order-ticket form,

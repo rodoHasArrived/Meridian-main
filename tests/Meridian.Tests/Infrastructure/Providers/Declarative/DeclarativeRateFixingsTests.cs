@@ -76,13 +76,10 @@ public sealed class DeclarativeRateFixingsTests
     [Fact]
     public async Task BankOfCanadaValet_AdmitsTheShippedCorraDefinitionWithoutCredentialsOrAssumedDates()
     {
-        var file = new DirectoryInfo(AppContext.BaseDirectory);
-        while (file is not null && !File.Exists(Path.Combine(file.FullName, "Meridian.sln")))
-            file = file.Parent;
-        var definition = await File.ReadAllTextAsync(Path.Combine(file!.FullName, "config", "connectors", "bank-of-canada-corra.json"));
+        var definition = await File.ReadAllTextAsync(ShippedDefinitionPath("bank-of-canada-corra.json"));
         using var handler = StubHandler.Json("""
-            {"observations":[{"d":"2026-11-27","CORRA":{"v":"2.3145"},"OTHER":{"v":"7.0"}},
-                             {"d":"2026-11-30","CORRA":{"v":"0.0000"}}]}
+            {"observations":[{"d":"2026-11-27","AVG.INTWO":{"v":"2.3145"},"AVG":{"INTWO":{"v":"7.0"}},"CORRA":{"v":"9.9"}},
+                             {"d":"2026-11-30","AVG.INTWO":{"v":"0.0000"}}]}
             """);
         using var runtime = Runtime(handler);
         using var source = Source(runtime, definition, Bank("cad-overnight"));
@@ -96,7 +93,7 @@ public sealed class DeclarativeRateFixingsTests
         var request = handler.Requests.Single();
         request.Authorization.Should().BeNullOrEmpty();
         request.Uri.ToString().Should().Be(
-            "https://www.bankofcanada.ca/valet/observations/CORRA/json?start_date=2026-11-27&end_date=2026-11-30");
+            "https://www.bankofcanada.ca/valet/observations/AVG.INTWO/json?start_date=2026-11-27&end_date=2026-11-30");
     }
 
     [Fact]

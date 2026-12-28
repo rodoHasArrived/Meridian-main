@@ -25,9 +25,10 @@ internal sealed class HostedProviderRuntimeBindingSource(
             object? sync = services.GetServices<IBrokeragePortfolioSync>().FirstOrDefault(adapter => IsFamily(adapter.ProviderId, family));
             sync ??= services.GetServices<IBrokerageActivitySync>().FirstOrDefault(adapter => IsFamily(adapter.ProviderId, family));
 
+            var perConnection = services.GetService<IConnectionBrokerageSyncSource>()?.Supports(family) == true;
             var (route, gatewayId, registered, gateway) = ReadOrderGateway(family);
             return new ProviderBrokerageRuntimeFacts(
-                SyncAdapterRegistered: sync is not null,
+                SyncAdapterRegistered: sync is not null || perConnection,
                 SyncEnvironment: (sync as IBrokerageSyncEnvironment)?.SyncEnvironment,
                 SyncAccount: ConfiguredOrderConnectionAuthority.MatchAccount(sync, externalAccountId),
                 OrderRoute: route,
@@ -36,7 +37,7 @@ internal sealed class HostedProviderRuntimeBindingSource(
                 OrderEnvironment: (gateway as IBrokerageSyncEnvironment)?.SyncEnvironment,
                 OrderAccount: ConfiguredOrderConnectionAuthority.MatchAccount(gateway, externalAccountId))
             {
-                SyncOpensPerConnection = services.GetService<IConnectionBrokerageSyncSource>()?.Supports(family) == true
+                SyncOpensPerConnection = perConnection
             };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

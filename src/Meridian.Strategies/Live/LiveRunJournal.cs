@@ -34,6 +34,8 @@ internal sealed class LiveRunJournal : IAsyncDisposable
     private const string VariationMarginAtNotionalTag = "strategyRun.variationMarginAtNotional";
     private const string ValueFactorTag = "strategyRun.valueFactor";
     private const string NotionalTag = "strategyRun.notional";
+    // The commission as reported: absent when the report stated none, and negative for a rebate.
+    private const string CommissionTag = "strategyRun.commission";
     private const string OmittedCostsTag = "strategyRun.omittedFeesOrSlippage";
 
     private readonly string _runId;
@@ -78,6 +80,9 @@ internal sealed class LiveRunJournal : IAsyncDisposable
     /// <summary>Every entry posted so far, including entries retained by earlier activations.</summary>
     public Meridian.Ledger.Ledger Ledger { get; }
 
+    /// <summary>The run's metrics cover every activation in this journal, not only the latest.</summary>
+    public bool MetricsCoverWholeRun { get; set; }
+
     /// <summary>What the journal cannot vouch for, or disagrees with the run's metrics about.</summary>
     public IReadOnlyList<string> CoverageWarnings
     {
@@ -86,7 +91,9 @@ internal sealed class LiveRunJournal : IAsyncDisposable
             var warnings = new List<string>();
             if (_startsAtRecovery)
                 warnings.Add("The run journal starts at a recovery: fills and holdings from before it are not included.");
-            if (_recovered && !_openedEmpty)
+            if (MetricsCoverWholeRun)
+                warnings.Add(LiveRunCoverage.ContinuedBookWarning);
+            else if (_recovered && !_openedEmpty)
                 warnings.Add("The run journal continues across activations, but the metrics start at the latest one; fills executed while the host was down are journaled only if the broker redelivered them.");
             if (_untrackedFills > 0)
                 warnings.Add($"The run journal includes {_untrackedFills.ToString(CultureInfo.InvariantCulture)} fill(s) of orders this activation was not tracking; the metrics do not.");
@@ -239,6 +246,8 @@ internal sealed class LiveRunJournal : IAsyncDisposable
             [NotionalTag] = (report.FilledQuantity * price * valueFactor).ToString("G29", CultureInfo.InvariantCulture),
             ["orderId"] = report.ClientOrderId ?? report.OrderId
         };
+        if (report.Commission is { } reported)
+            tags[CommissionTag] = reported.ToString("G29", CultureInfo.InvariantCulture);
         if (report.BookedVariationMargin == true)
             tags[VariationMarginAtNotionalTag] = "true";
         if (report.Fees is > 0m || report.SlippageCost is > 0m)
@@ -267,6 +276,53 @@ internal sealed class LiveRunJournal : IAsyncDisposable
             _untrackedFills++;
         ReadCoverage(entry);
         return true;
+    }
+
+    /// <summary>
+    /// The capital and the fills the journal retains, in posting order, or null and the reason they
+    /// cannot stand for the whole run.
+    /// </summary>
+    public (LiveRunHistory? History, string? Gap) ReadHistory()
+    {
+        if (_log is null || Ledger.JournalEntryCount == 0)
+            return (null, "no journal retains its earlier fills.");
+        if (_startsAtRecovery)
+            return (null, "its journal starts after it had already been active.");
+
+        var cash = _policy.Chart.Resolve(LedgerAccountRole.Cash, _accountId);
+        var entries = Ledger.Journal.OrderBy(ReadSequence).ToArray();
+        if (entries[0].Metadata.ActivityType != OpeningActivity)
+            return (null, "its journal does not state the capital it began with.");
+
+        var fills = new List<LiveRunRetainedFill>(entries.Length - 1);
+        foreach (var entry in entries.Skip(1))
+        {
+            var tags = entry.Metadata.Tags;
+            if (!TryReadFigures(tags, out var valueFactor, out var notional) || valueFactor <= 0m
+                || entry.Metadata is not { FillId: { } fillId, OrderId: { } orderId, Symbol: { } symbol }
+                || !SecurityTradePositionEvidence.TryRead(entry, out var effect, out _, _policy.Chart))
+                return (null, "its journal has a fill without the figures its value needs, or of an order it was no longer tracking.");
+            var quantity = effect!.LongQuantityChange - effect.ShortQuantityChange;
+            if (quantity == 0m || quantity != decimal.Truncate(quantity) || Math.Abs(quantity) > long.MaxValue)
+                return (null, "its journal has a fill of a fractional quantity.");
+
+            // A fill's cash is its notional, paid or received, less its commission.
+            var charged = -CashChange(entry) - Math.Sign(quantity) * notional;
+            var stated = tags!.GetValueOrDefault(CommissionTag);
+            var commission = decimal.TryParse(stated, NumberStyles.Number, CultureInfo.InvariantCulture, out var reported) ? reported : charged;
+            fills.Add(new LiveRunRetainedFill(
+                new FillEvent(fillId, orderId, symbol, decimal.ToInt64(quantity), notional / (Math.Abs(quantity) * valueFactor),
+                    commission, entry.Timestamp, _accountId)
+                {
+                    ObservedCosts = new(notional, stated is not null || charged != 0m)
+                },
+                valueFactor));
+        }
+
+        return (new LiveRunHistory(CashChange(entries[0]), entries[0].Timestamp, fills), null);
+
+        decimal CashChange(JournalEntry entry) =>
+            entry.Lines.Where(line => line.Account == cash).Sum(static line => line.Debit - line.Credit);
     }
 
     /// <summary>
@@ -334,9 +390,7 @@ internal sealed class LiveRunJournal : IAsyncDisposable
             return;
         var tags = entry.Metadata.Tags;
         var orderId = tags?.GetValueOrDefault("orderId");
-        if (tags is null || string.IsNullOrEmpty(orderId)
-            || !decimal.TryParse(tags.GetValueOrDefault(ValueFactorTag), NumberStyles.Number, CultureInfo.InvariantCulture, out var valueFactor)
-            || !decimal.TryParse(tags.GetValueOrDefault(NotionalTag), NumberStyles.Number, CultureInfo.InvariantCulture, out var notional))
+        if (string.IsNullOrEmpty(orderId) || !TryReadFigures(tags, out var valueFactor, out var notional))
         {
             _budget.MarkIncomplete("an earlier fill was recorded without the figures a budget needs.", symbol, signedQuantity, orderId);
             return;
@@ -345,6 +399,13 @@ internal sealed class LiveRunJournal : IAsyncDisposable
         var cash = _policy.Chart.Resolve(LedgerAccountRole.Cash, _accountId);
         _budget.Apply(orderId, symbol, signedQuantity, valueFactor,
             entry.Lines.Where(line => line.Account == cash).Sum(static line => line.Debit - line.Credit), notional);
+    }
+
+    private static bool TryReadFigures(IReadOnlyDictionary<string, string>? tags, out decimal valueFactor, out decimal notional)
+    {
+        notional = 0m;
+        return decimal.TryParse(tags?.GetValueOrDefault(ValueFactorTag), NumberStyles.Number, CultureInfo.InvariantCulture, out valueFactor)
+            && decimal.TryParse(tags?.GetValueOrDefault(NotionalTag), NumberStyles.Number, CultureInfo.InvariantCulture, out notional);
     }
 
     private void ReadCoverage(JournalEntry entry)

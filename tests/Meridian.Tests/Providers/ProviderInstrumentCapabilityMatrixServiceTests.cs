@@ -141,14 +141,14 @@ public sealed class ProviderInstrumentCapabilityMatrixServiceTests
     }
 
     [Fact]
-    public void GetMatrix_PolygonRetainsHistoricalCoverageWithoutUnsupportedStreamingClaims()
+    public void GetMatrix_PolygonStreamsSupportedAssetFeedsAndKeepsIndexesHistorical()
     {
         var polygon = new ProviderInstrumentCapabilityMatrixService().GetMatrix().Providers.Single(row => row.ProviderId == "polygon");
         foreach (var instrument in new[] { "Forex", "Crypto", "Index" })
         {
             var cell = polygon.Cells.Single(cell => cell.InstrumentType == instrument);
             cell.Backfill.Should().BeTrue();
-            cell.Stream.Should().BeFalse("the current Polygon client handles stock/option channel messages only");
+            cell.Stream.Should().Be(instrument != "Index");
         }
         polygon.Cells.Single(cell => cell.InstrumentType == "Equity").Stream.Should().BeTrue();
         polygon.Cells.Single(cell => cell.InstrumentType == "EquityOption").Stream.Should().BeTrue();

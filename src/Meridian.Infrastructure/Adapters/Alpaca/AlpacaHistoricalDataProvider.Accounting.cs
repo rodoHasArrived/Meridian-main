@@ -16,6 +16,7 @@ public sealed partial class AlpacaHistoricalDataProvider
         ThrowIfDisposed();
         ValidateSymbol(symbol);
         ValidateCredentials();
+        RequireRangeFeed();
         if (to < from || to == DateOnly.MaxValue)
             throw new ArgumentException("Accounting close dates require an ordered, bounded session window.");
 

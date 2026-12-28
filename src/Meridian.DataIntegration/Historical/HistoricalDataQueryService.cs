@@ -19,17 +19,18 @@ public sealed class HistoricalDataQueryService
 {
     private readonly ILogger<HistoricalDataQueryService> _log;
     private readonly string _dataRoot;
-    private readonly JsonSerializerOptions _jsonOptions;
     private readonly Func<string, Stream> _openRead;
     private readonly TimeProvider _timeProvider;
     private readonly string? _projectionDirectory;
-    private readonly TradeMinuteCache _minuteCache = new();
+    private readonly bool _useArchive = true;
+    private readonly Lazy<TradeMinuteCache> _minuteCache = new(static () => new());
 
     public HistoricalDataQueryService(
         string dataRoot,
         ILogger<HistoricalDataQueryService>? log = null)
         : this(dataRoot, log, Environment.GetEnvironmentVariable("MERIDIAN_CHART_PROJECTION_DIRECTORY"))
     {
+        _useArchive = string.IsNullOrWhiteSpace(_projectionDirectory);
     }
 
     public HistoricalDataQueryService(string dataRoot, ILogger<HistoricalDataQueryService>? log, string? projectionDirectory)
@@ -37,7 +38,10 @@ public sealed class HistoricalDataQueryService
         : this(dataRoot, log, static path => new FileStream(
             path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
     {
+        // Explicit null requests a memory-only reader. Configured projections must
+        // verify the source digest even when length and modification time match.
         _projectionDirectory = projectionDirectory;
+        _useArchive = false;
     }
 
     internal HistoricalDataQueryService(
@@ -47,11 +51,6 @@ public sealed class HistoricalDataQueryService
         _dataRoot = dataRoot;
         _openRead = openRead;
         _log = log ?? NullLogger<HistoricalDataQueryService>.Instance;
-        _jsonOptions = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        };
     }
 
     /// <summary>
@@ -235,6 +234,22 @@ public sealed class HistoricalDataQueryService
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
+        var candidates = FindDataFilesForSymbol(query.Symbol);
+        var snapshot = _useArchive ? ClosedChartSnapshot.Create(_dataRoot, candidates, query, _timeProvider) : null;
+        if (snapshot?.Read(query) is { } cached)
+        {
+            ct.ThrowIfCancellationRequested();
+            cached.QueryTimeMs = stopwatch.ElapsedMilliseconds;
+            return cached;
+        }
+
+        return await AggregateBarsAsync(query, candidates, snapshot, stopwatch, ct).ConfigureAwait(false);
+    }
+
+    private async Task<HistoricalBarsResult> AggregateBarsAsync(
+        HistoricalBarsQuery query, List<string> candidates, ClosedChartSnapshot? snapshot,
+        System.Diagnostics.Stopwatch stopwatch, CancellationToken ct)
+    {
         var fileQuery = new HistoricalDataQuery(
             Symbol: query.Symbol,
             From: query.From,
@@ -242,7 +257,7 @@ public sealed class HistoricalDataQueryService
             DataType: query.DataType);
 
         // Only trades make bars. Files the layout names as another event type are not opened.
-        var files = FindDataFiles(fileQuery)
+        var files = FindDataFiles(fileQuery, candidates)
             .Where(file => !HoldsOtherEventType(Path.GetRelativePath(_dataRoot, file), query.Symbol))
             .ToList();
         var bars = new SortedDictionary<DateTimeOffset, BarAccumulator>();
@@ -264,32 +279,52 @@ public sealed class HistoricalDataQueryService
             .Select(file => (File: file, Date: ExtractDateFromPath(Path.GetRelativePath(_dataRoot, file))))
             .OrderBy(static item => item.Date ?? DateOnly.MinValue)
             .ToList();
-        for (var index = 0; index < ordered.Count; index++)
+        // Bound prefetch and fold in file order, including partial results from damaged gzip files.
+        var width = Math.Clamp(Environment.ProcessorCount, 1, 4);
+        for (var index = 0; index < ordered.Count && skipped == 0; index += width)
         {
             ct.ThrowIfCancellationRequested();
-            var (file, date) = ordered[index];
-            if (date is { } day && bars.Count >= maxBars && maxBars > 0 && StartsAfter(day, bars.Keys.ElementAt(maxBars - 1)))
+            var batch = ordered.GetRange(index, Math.Min(width, ordered.Count - index));
+            var reads = await Task.WhenAll(batch.Select(async item =>
             {
-                skipped = ordered.Count - index;
-                break;
-            }
+                IReadOnlyList<TradeMinute> minutes = [];
+                try
+                {
+                    await ReadTradeMinutesAsync(item.File, item.Date, query.Symbol, value => minutes = value, ct)
+                        .ConfigureAwait(false);
+                    return (Minutes: minutes, Failure: (Exception?)null);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    return (Minutes: minutes, Failure: (Exception?)ex);
+                }
+            })).ConfigureAwait(false);
 
-            try
+            for (var offset = 0; offset < reads.Length; offset++)
             {
-                await ReadTradeMinutesAsync(
-                    file, date, query.Symbol,
-                    minutes => AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary),
-                    ct).ConfigureAwait(false);
-                filesProcessed++;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _log.LogWarning(ex, "Failed to aggregate bars from file {File}", file);
-                failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), ex.Message));
+                var (file, date) = batch[offset];
+                if (date is { } day && maxBars > 0 && bars.Count >= maxBars && StartsAfter(day, bars.Keys.ElementAt(maxBars - 1)))
+                {
+                    skipped = ordered.Count - index - offset;
+                    break;
+                }
+
+                var (minutes, failure) = reads[offset];
+                try
+                {
+                    AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary);
+                    if (failure is null)
+                        filesProcessed++;
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+                if (failure is not null)
+                {
+                    _log.LogWarning(failure, "Failed to aggregate bars from file {File}", file);
+                    failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), failure.Message));
+                }
             }
         }
 
@@ -320,7 +355,7 @@ public sealed class HistoricalDataQueryService
             distinctSources.UnionWith(accumulator.Sources);
         }
 
-        return new HistoricalBarsResult
+        var result = new HistoricalBarsResult
         {
             Success = failures.Count == 0,
             IsPartial = failures.Count > 0 && orderedBars.Count > 0,
@@ -339,6 +374,11 @@ public sealed class HistoricalDataQueryService
                 ? $"Aggregated {orderedBars.Count} bars from {filesProcessed} file(s)"
                 : $"Historical query incomplete: {failures.Count} of {files.Count} file(s) failed; {orderedBars.Count} bars recovered."
         };
+        // Undated files may still be receiving trades despite the closed query range.
+        if (snapshot is not null && result.Success && filesProcessed == files.Count && files.Count > 1 &&
+            ordered.All(static item => item.Date.HasValue))
+            snapshot.Write(result);
+        return result;
     }
 
     /// <summary>
@@ -364,9 +404,16 @@ public sealed class HistoricalDataQueryService
         var isClosed = date is { } day && day.AddDays(1) < DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
         var version = isClosed ? StoredFileVersion.TryRead(filePath) : null;
         if (version is { } fast && string.IsNullOrWhiteSpace(_projectionDirectory) &&
-            _minuteCache.Find(filePath, symbol, fast) is { } warm)
+            _minuteCache.Value.Find(filePath, symbol, fast) is { } warm)
         {
             onRead(warm);
+            return;
+        }
+
+        if (_useArchive && version is { } stamp && TradeMinuteArchive.Read(filePath, symbol, stamp) is { } saved)
+        {
+            _minuteCache.Value.Add(filePath, symbol, stamp, saved);
+            onRead(saved);
             return;
         }
 
@@ -379,7 +426,7 @@ public sealed class HistoricalDataQueryService
             file.Position = 0;
         }
 
-        if (projection is not null && version is { } known && _minuteCache.Find(filePath, symbol, known) is { } cached)
+        if (projection is not null && version is { } known && _minuteCache.Value.Find(filePath, symbol, known) is { } cached)
         {
             onRead(cached);
             return;
@@ -389,7 +436,7 @@ public sealed class HistoricalDataQueryService
             await projection.ReadAsync(digest, ct).ConfigureAwait(false) is { } restored &&
             StoredFileVersion.TryRead(filePath) == (identified with { Digest = null }))
         {
-            _minuteCache.Add(filePath, symbol, identified, restored);
+            _minuteCache.Value.Add(filePath, symbol, identified, restored);
             onRead(restored);
             return;
         }
@@ -424,7 +471,9 @@ public sealed class HistoricalDataQueryService
                 }
                 await projection.SaveAsync(hash, scanner.Minutes, ct).ConfigureAwait(false);
             }
-            _minuteCache.Add(filePath, symbol, before, scanner.Minutes);
+            _minuteCache.Value.Add(filePath, symbol, before, scanner.Minutes);
+            if (_useArchive)
+                TradeMinuteArchive.Write(filePath, symbol, before, scanner.Minutes);
         }
     }
 
@@ -550,9 +599,9 @@ public sealed class HistoricalDataQueryService
         }
     }
 
-    private List<string> FindDataFiles(HistoricalDataQuery query)
+    private List<string> FindDataFiles(HistoricalDataQuery query, List<string>? candidates = null)
     {
-        var files = FindDataFilesForSymbol(query.Symbol);
+        var files = candidates ?? FindDataFilesForSymbol(query.Symbol);
 
         // Filter by data type if specified
         if (!string.IsNullOrWhiteSpace(query.DataType))

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { workstationRouteWithQuery } from "@/lib/workspace";
 import { DetailFields } from "@/components/meridian/detail-pane";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +46,9 @@ function cashTransactions(status: WorkstationBrokerageSyncStatus) {
 }
 
 function verdict(status: WorkstationBrokerageSyncStatus) {
+  if (status.comparisonAsOf && status.portfolioReceived && status.health !== "Failed") {
+    return { tone: "warning" as const, title: status.isStale ? "Stale portfolio comparison" : "Read-only portfolio comparison" };
+  }
   const complete = status.portfolioReceived === true && status.portfolioComplete === true
     && status.activityReceived === true && status.activityComplete === true;
   switch (status.health) {
@@ -82,12 +87,17 @@ export function BrokerageSyncOutcome({ status, listedAt }: {
           : status.activityReceived ? "Broker returned this account's activity only"
             : listed ? `Listed ${listed}. Not confirmed by this sync` : "Not confirmed by this sync" },
         { label: "Portfolio", value: received(status.portfolioReceived, status.portfolioComplete) },
-        { label: "Activity", value: received(status.activityReceived, status.activityComplete) },
+        { label: "Activity", value: status.comparisonAsOf ? "Unavailable for comparison accounts" : received(status.activityReceived, status.activityComplete) },
         { label: "Positions", value: receivedCount(status.positionCount, status.portfolioReceived, status.portfolioComplete) },
         { label: "Cash transactions", value: cashTransactions(status) },
         { label: "Sync attempted", value: status.lastAttemptedSyncAt ? formatTimestamp(status.lastAttemptedSyncAt) : VALUE_STATE_LABELS.unavailable },
         { label: "Last successful sync", value: status.lastSuccessfulSyncAt ? formatTimestamp(status.lastSuccessfulSyncAt) : "None recorded" }
       ]} />
+      {status.comparisonAsOf && status.providerId ? <div className="flex flex-wrap gap-3 text-xs">
+        <span>Comparison as of <time dateTime={status.comparisonAsOf}>{formatTimestamp(status.comparisonAsOf)}</time></span>
+        <Link className="underline underline-offset-4" to={workstationRouteWithQuery("portfolioBrokerageSync",
+          { fundAccountId: status.fundAccountId, positionProvider: status.providerId })}>Review comparison positions</Link>
+      </div> : null}
       {status.warnings.length > 0 ? (
         <ul aria-label="Sync warnings" className="list-disc space-y-1 pl-5 text-warning">
           {status.warnings.map(warning => <li key={warning}>{warning}</li>)}

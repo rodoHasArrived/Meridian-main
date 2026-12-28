@@ -62,6 +62,57 @@ describe("FinancialArrangementBuilder", () => {
     expect((await axe(document.body)).violations).toEqual([]);
   });
 
+  it("rolls a holiday payment independently, displays source coverage and clears old cash on an accrual edit", async () => {
+    api.listFinancialArrangementTemplates.mockResolvedValue(templates);
+    const preview = calculated("Synthetic holiday");
+    preview.cashFlows[0].date = "2027-01-04";
+    preview.engineResult = {
+      isCalculated: true, isPostable: false, events: [], exerciseCalculations: [], exerciseEligibility: [], blockers: [],
+      evidence: {
+        engineVersion: "test", mappingVersion: "", prepaymentVersion: "", kernelVersion: "", inputHash: "", outputHash: "",
+        sourceTermsHash: "", sourceVersion: "", hasContractOverride: false, curves: [],
+        calendars: [{ calendarId: "SYN", coverageStart: "2026-01-01", coverageEnd: "2028-01-03", sourceCoverageStart: "2026-01-01", sourceCoverageEnd: "2027-12-31" }],
+        warnings: ["CalendarCoverageExceeded:SYN:2026-01-01:2028-01-03"]
+      }
+    };
+    api.previewFinancialArrangement.mockResolvedValue(preview);
+    await fillBullet();
+    const submit = screen.getByRole("button", { name: "Preview cash flows" });
+    fireEvent.change(screen.getByLabelText("Business-day convention"), { target: { value: "Following" } });
+    fireEvent.click(submit);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Name the installed payment calendar");
+    expect(api.previewFinancialArrangement).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Payment calendar IDs"), { target: { value: "SYN" } });
+    fireEvent.change(screen.getByLabelText("Accrual boundaries"), { target: { value: "false" } });
+    fireEvent.click(submit);
+    expect(await screen.findByLabelText("Resolved payment calendars")).toHaveTextContent("source coverage 2026-01-01 to 2027-12-31");
+    expect(screen.getByRole("alert")).toHaveTextContent("Holiday coverage is incomplete");
+    expect(screen.getByLabelText("Arrangement contractual cash flows")).toHaveTextContent("2027-01-04");
+    expect(screen.getByLabelText("Arrangement contractual cash flows")).toHaveTextContent("2026-01-01 to 2027-01-01");
+    expect(api.previewFinancialArrangement.mock.calls[0][0].definition.conventions).toMatchObject({
+      paymentCalendars: ["SYN"], businessDayConvention: "Following", accrualAdjusted: false, paymentLagBusinessDays: null
+    });
+    fireEvent.change(screen.getByLabelText("Accrual boundaries"), { target: { value: "true" } });
+    expect(screen.queryByLabelText("Arrangement totals")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Payment lag (business days)"), { target: { value: "2" } });
+    fireEvent.click(submit);
+    await screen.findByLabelText("Arrangement totals");
+    expect(api.previewFinancialArrangement.mock.calls[1][0].definition.conventions).toMatchObject({ accrualAdjusted: true, paymentLagBusinessDays: 2 });
+  });
+
+  it.each([
+    ["SYN, syn", "0", "only once"], ["SYN,", "2", "Enter calendar IDs"], ["WEEKENDS", "1.5", "whole payment lag"],
+    ["WEEKENDS", "3661", "whole payment lag"], ["", "1", "Name the installed payment calendar"]
+  ])("blocks an invalid calendar or lag (%s, %s) before submission", async (ids, lag, problem) => {
+    api.listFinancialArrangementTemplates.mockResolvedValue(templates);
+    await fillBullet();
+    fireEvent.change(screen.getByLabelText("Payment calendar IDs"), { target: { value: ids } });
+    fireEvent.change(screen.getByLabelText("Payment lag (business days)"), { target: { value: lag } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(problem);
+    expect(api.previewFinancialArrangement).not.toHaveBeenCalled();
+  });
+
   it("shows floating terms only for the floating template and keeps the fixing provenance", async () => {
     api.listFinancialArrangementTemplates.mockResolvedValue(templates);
     render(<FinancialArrangementBuilder />);

@@ -71,15 +71,18 @@ public sealed class AlpacaProviderModule : ConfigurableProviderModuleBase, IProv
         var feed = GetSetting("feed") ?? "iex";
         var useSandbox = bool.TryParse(GetSetting("useSandbox"), out var sbVal) && sbVal;
         var subscribeQuotes = bool.TryParse(GetSetting("subscribeQuotes"), out var sqVal) && sqVal;
+        var context = Context;
 
         // ----------------------------------------------------------------
         // Historical backfill provider
         // ----------------------------------------------------------------
         services.AddSingleton<AlpacaHistoricalDataProvider>(sp =>
         {
-            var providers = sp.GetService<AppConfig>()?.Backfill?.Providers;
+            var config = sp.GetService<AppConfig>();
+            var providers = config?.Backfill?.Providers;
             var options = BackfillProviderRuntimeOptions.FromConfig(providers, "alpaca");
-            return new AlpacaHistoricalDataProvider(keyId: keyId, secretKey: secretKey, feed: feed,
+            var history = AlpacaBackfillConfig.ResolveFeed(context?.GetSetting("feed"), providers?.Alpaca?.Feed, config?.Alpaca?.Feed);
+            return new AlpacaHistoricalDataProvider(keyId: keyId, secretKey: secretKey, feed: history,
                 adjustment: providers?.Alpaca?.Adjustment ?? "all", priority: options.Priority,
                 rateLimitPerMinute: options.Requests!.Value);
         });
@@ -102,20 +105,20 @@ public sealed class AlpacaProviderModule : ConfigurableProviderModuleBase, IProv
         // ----------------------------------------------------------------
         if (!string.IsNullOrWhiteSpace(keyId) && !string.IsNullOrWhiteSpace(secretKey))
         {
-            var streamingOptions = new AlpacaOptions(
-                KeyId: keyId,
-                SecretKey: secretKey,
-                Feed: feed,
-                UseSandbox: useSandbox,
-                SubscribeQuotes: subscribeQuotes);
+            // Reuse the factory's stream settings but keep the selected credential pair together.
+            AlpacaOptions StreamOptions(IServiceProvider sp) =>
+                AlpacaStreamProfiles.ApplySettings(sp.GetService<AppConfig>()?.Alpaca ?? new AlpacaOptions(), context)
+                    with
+                { KeyId = keyId, SecretKey = secretKey };
 
             services.AddSingleton<AlpacaMarketDataClient>(sp =>
             {
                 var tradeCollector = sp.GetRequiredService<TradeDataCollector>();
                 var quoteCollector = sp.GetRequiredService<QuoteCollector>();
-                return new AlpacaMarketDataClient(tradeCollector, quoteCollector, streamingOptions,
-                    ProviderValidationProfile.Resolve(sp.GetService<AppConfig>()?.Backfill, "alpaca"),
-                    sp.GetService<AppConfig>()?.DataSources?.MaxReconnectAttempts
+                var config = sp.GetService<AppConfig>();
+                return new AlpacaMarketDataClient(tradeCollector, quoteCollector, StreamOptions(sp),
+                    ProviderValidationProfile.Resolve(config?.Backfill, "alpaca"),
+                    config?.DataSources?.MaxReconnectAttempts
                         ?? Resilience.ProviderConnectionSupervisor.UnlimitedReconnectAttempts);
             });
 
@@ -126,13 +129,13 @@ public sealed class AlpacaProviderModule : ConfigurableProviderModuleBase, IProv
             // adapter as its compatibility default; operators and future routing can resolve the
             // other streams without treating their entitlements as equivalent.
             services.AddSingleton<AlpacaOptionsMarketDataClient>(sp => new(
-                sp.GetRequiredService<TradeDataCollector>(), sp.GetRequiredService<QuoteCollector>(), streamingOptions));
+                sp.GetRequiredService<TradeDataCollector>(), sp.GetRequiredService<QuoteCollector>(), StreamOptions(sp)));
             services.AddSingleton<AlpacaCryptoMarketDataClient>(sp => new(
-                sp.GetRequiredService<TradeDataCollector>(), sp.GetRequiredService<QuoteCollector>(), streamingOptions));
+                sp.GetRequiredService<TradeDataCollector>(), sp.GetRequiredService<QuoteCollector>(), StreamOptions(sp)));
             services.AddSingleton<AlpacaNewsEventBuffer>();
             services.AddSingleton<IAlpacaNewsEventSink>(sp => sp.GetRequiredService<AlpacaNewsEventBuffer>());
             services.AddSingleton<AlpacaNewsMarketDataClient>(sp => new(
-                sp.GetRequiredService<TradeDataCollector>(), sp.GetRequiredService<QuoteCollector>(), streamingOptions,
+                sp.GetRequiredService<TradeDataCollector>(), sp.GetRequiredService<QuoteCollector>(), StreamOptions(sp),
                 sp.GetRequiredService<IAlpacaNewsEventSink>()));
             services.AddSingleton<IAlpacaAssetStream>(sp => sp.GetRequiredService<AlpacaMarketDataClient>());
             services.AddSingleton<IAlpacaAssetStream>(sp => sp.GetRequiredService<AlpacaOptionsMarketDataClient>());

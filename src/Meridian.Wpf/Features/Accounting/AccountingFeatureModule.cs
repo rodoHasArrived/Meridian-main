@@ -246,7 +246,8 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<IFundProfileTenancyRegistry>(),
                 sp.GetService<IReconciliationBreakQueueRepository>(),
                 sp.GetService<IOperationsContinuityWorkflowService>(),
-                sp.GetService<IReportingReleaseConsistencyGate>()));
+                sp.GetService<IReportingReleaseConsistencyGate>(),
+                bookMembers: sp.GetService<ICloseReadinessSubjectSource>() as ISharedBookCloseSource));
         // The desktop registers only the deterministic worker seams. The scheduler host
         // loops (DailyValuationSchedulerHostedService / AutomatedJournalSchedulerHostedService)
         // run server-side via WorkstationServiceCollectionExtensions; running them in this
@@ -289,6 +290,7 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<IDailyValuationScheduleStatusSource>(),
                 sp.GetService<IAutomatedJournalScheduleStatusSource>(),
                 sp.GetService<IRecurringJournalQueueSource>()));
+        services.TryAddSingleton<Func<IOperationsReportPackAuthority?>>(sp => () => sp.GetService<IOperationsReportPackAuthority>());
         services.TryAddSingleton<ICloseReadinessSubjectSource, CloseReadinessSubjectSource>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFinancialCloseContributor, LedgerPeriodCloseControl>());
         services.TryAddSingleton<IWorkstationTenantContextAccessor, DesktopWorkstationTenantContextAccessor>();

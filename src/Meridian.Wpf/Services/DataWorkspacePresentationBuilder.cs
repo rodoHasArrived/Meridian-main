@@ -727,6 +727,7 @@ public static class DataWorkspacePresentationBuilder
         SecondaryCommands =
         [
             new WorkspaceCommandItem { Id = "Provider", Label = "Providers", Description = "Open providers", Glyph = "\uEC05" },
+            new WorkspaceCommandItem { Id = "DataQuality", Label = "Open Quality", Description = "Review validation signals and data integrity.", Glyph = "\uE9D2" },
             new WorkspaceCommandItem { Id = "Symbols", Label = "Symbols", Description = "Open symbols", Glyph = "\uE8AB" },
             new WorkspaceCommandItem { Id = "Storage", Label = "Storage", Description = "Open storage", Glyph = "\uEE94" },
             new WorkspaceCommandItem { Id = "CollectionSessions", Label = "Collection Sessions", Description = "Open sessions", Glyph = "\uE8EF" },

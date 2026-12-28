@@ -102,6 +102,8 @@ public sealed record MarketEvent(
         )
         {
             ExactVolume = bar.ExactVolume,
+            QuoteActivity = bar.QuoteActivity,
+            EndTimeDerived = bar.EndTimeDerived,
             VwapUnavailable = bar.VwapUnavailable,
             TradeCountUnavailable = bar.TradeCountUnavailable,
             AccumulatedVolume = bar.AccumulatedVolume,
