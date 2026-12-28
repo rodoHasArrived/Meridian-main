@@ -89,49 +89,6 @@ public sealed partial class BrokeragePortfolioSyncService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public async Task<WorkstationBrokerageSyncStatusDto> GetStatusAsync(Guid fundAccountId, CancellationToken ct = default,
-        string? tenantId = null, string? companyId = null)
-    {
-        var projection = await LoadProjectionAsync(fundAccountId, ct, tenantId, companyId).ConfigureAwait(false);
-        if (projection is not null)
-        {
-            return RefreshStatus(projection.Status);
-        }
-
-        WorkstationBrokerageAccountLinkDto? link;
-        try
-        {
-            link = await ResolveLinkAsync(fundAccountId, request: null, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or UnauthorizedAccessException)
-        {
-            return UnlinkedStatus(fundAccountId, "The brokerage account link could not be verified. Inspect the retained link before retrying.");
-        }
-        if (link is null || !MatchesLinkOwner(link, tenantId, companyId))
-        {
-            return UnlinkedStatus(fundAccountId, "Fund account is not linked to a brokerage account.");
-        }
-
-        return new WorkstationBrokerageSyncStatusDto(
-            FundAccountId: fundAccountId,
-            ProviderId: link.ProviderId,
-            ExternalAccountId: link.ExternalAccountId,
-            Health: WorkstationBrokerageSyncHealth.Stale,
-            IsLinked: true,
-            IsStale: true,
-            LastAttemptedSyncAt: null,
-            LastSuccessfulSyncAt: null,
-            LastError: null,
-            PositionCount: 0,
-            OpenOrderCount: 0,
-            FillCount: 0,
-            CashTransactionCount: 0,
-            SecurityMissingCount: 0,
-            Warnings: ["Brokerage account is linked, but no sync has been run."],
-            AccountKind: link.AccountKind)
-        { Environment = link.Environment, LinkId = link.LinkId };
-    }
-
     private async Task<WorkstationBrokerageSyncStatusDto> SyncAccountAsync(Guid fundAccountId,
         WorkstationBrokerageSyncRunRequestDto request, string? passportTenantId, string? passportCompanyId, CancellationToken ct,
         WorkstationBrokerageAccountLinkDto? scheduledLink, Func<CancellationToken, Task<bool>>? authorize)
@@ -176,15 +133,32 @@ public sealed partial class BrokeragePortfolioSyncService
                 throw new UnauthorizedAccessException("The scheduled account link or its authorization changed.");
             checkingAuthority = false;
         }
+
+        // An assignment can be revoked before opening the reader or between provider calls.
+        // Keep the failed attempt only for the same owner and link, never for a stale request.
+        async Task<WorkstationBrokerageSyncStatusDto> RefuseAsync(string reason)
+        {
+            var failure = FailedStatus(fundAccountId, link, attemptedAt, reason);
+            if (ComparisonProvider(link.ProviderId) && MatchesRequest(link, request)
+                && MatchesLinkOwner(link, passportTenantId, passportCompanyId)
+                && await IsStillLinkedAsync(link, ct).ConfigureAwait(false)
+                && await BuildPassportScopeAsync(fundAccountId, passportTenantId, passportCompanyId, ct).ConfigureAwait(false) == link.ComparisonScope)
+            {
+                await RecheckAsync(ct).ConfigureAwait(false);
+                await PersistFailureProjectionAsync(fundAccountId, link, failure, attemptedAt, ct).ConfigureAwait(false);
+            }
+            return failure;
+        }
+
         await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var runtime, link.ConnectionId, link.ExternalAccountId)
             || !MatchesRequest(link, request)
             || link.ConnectionId != runtime.ConnectionId || link.Environment != runtime.Environment
             || runtime.ExternalAccountId is not null && runtime.ExternalAccountId != link.ExternalAccountId)
         {
-            return FailedStatus(fundAccountId, link, attemptedAt, runtime.AccountSyncOff && runtime.ConnectionId == link.ConnectionId
+            return await RefuseAsync(runtime.AccountSyncOff && runtime.ConnectionId == link.ConnectionId
                 ? "Account sync is turned off for this account on its connection. Turn it on there before syncing."
-                : "Brokerage scope could not be verified. Check the active account, connection and environment before syncing.");
+                : "Brokerage scope could not be verified. Check the active account, connection and environment before syncing.").ConfigureAwait(false);
         }
 
         await using var ownLogin = runtime.OwnLogin is { } own
@@ -239,6 +213,12 @@ public sealed partial class BrokeragePortfolioSyncService
                 if (portfolio is { IsComplete: false, CompletenessIssues.Count: > 0 })
                     warnings.Add("The broker reported an incomplete portfolio. Review account evidence before use.");
             }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && ComparisonProvider(link.ProviderId))
+            {
+                // Continue through the same authority rechecks and persistence as other refused reads.
+                connectionFailure = AccountSyncFailureKindDto.Timeout;
+                warnings.Add("The portfolio comparison timed out. Check the connection before retrying.");
+            }
             catch (OperationCanceledException)
             {
                 // A provider timeout surfaces as a cancellation the caller did not ask for.
@@ -262,8 +242,7 @@ public sealed partial class BrokeragePortfolioSyncService
         await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var beforeActivity, link.ConnectionId, link.ExternalAccountId) || beforeActivity != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
-            return FailedStatus(fundAccountId, link, attemptedAt,
-                "The brokerage connection changed during synchronization. Verify the active link and retry.");
+            return await RefuseAsync("The brokerage connection changed during synchronization. Verify the active link and retry.").ConfigureAwait(false);
         if (activityAdapter is not null)
         {
             var reader = new ScopedActivityReader(activityAdapter, _timeProvider, RecheckAsync,
@@ -307,8 +286,7 @@ public sealed partial class BrokeragePortfolioSyncService
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var after, link.ConnectionId, link.ExternalAccountId) || after != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
         {
-            return FailedStatus(fundAccountId, link, attemptedAt,
-                "The brokerage connection changed during synchronization. Verify the active link and retry.");
+            return await RefuseAsync("The brokerage connection changed during synchronization. Verify the active link and retry.").ConfigureAwait(false);
         }
 
         // With the activity unread for a local reason, this sync neither proves nor disproves the connection.
@@ -318,7 +296,7 @@ public sealed partial class BrokeragePortfolioSyncService
             : await BuildPassportScopeAsync(fundAccountId, passportTenantId, passportCompanyId, ct).ConfigureAwait(false);
         if (portfolio is not null && (portfolio.ComparisonOnly != ComparisonProvider(link.ProviderId)
             || (portfolio.ComparisonOnly && (passportScope is null || passportScope != link.ComparisonScope))))
-            return FailedStatus(fundAccountId, link, attemptedAt, "The comparison scope changed. Check the account link.");
+            return await RefuseAsync("The comparison scope changed. Check the account link.").ConfigureAwait(false);
         var raw = new BrokerageRawSyncSnapshot(
             CapturedAt: attemptedAt,
             ProviderId: link.ProviderId,

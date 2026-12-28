@@ -183,7 +183,7 @@ public sealed partial class BrokeragePortfolioSyncService
         Guid accountId, string field, CancellationToken ct)
     {
         var history = new List<AmountPassportRecordDto> { new("original", identity.SubjectId, "Original snapshot observation", ContentHash: identity.Revision) };
-        var current = (await TryLoadPriorProjectionAsync(accountId, ct).ConfigureAwait(false))?.AmountPassportSnapshot;
+        var current = (await TryLoadPriorProjectionAsync(accountId, ct, snapshot.Scope).ConfigureAwait(false))?.AmountPassportSnapshot;
         if (current is null || current.Scope != snapshot.Scope || current.CapturedAt <= snapshot.CapturedAt)
             return history;
 

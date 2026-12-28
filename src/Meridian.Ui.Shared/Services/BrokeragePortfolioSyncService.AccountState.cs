@@ -12,6 +12,49 @@ namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class BrokeragePortfolioSyncService
 {
+    public async Task<WorkstationBrokerageSyncStatusDto> GetStatusAsync(Guid fundAccountId, CancellationToken ct = default,
+        string? tenantId = null, string? companyId = null)
+    {
+        var projection = await LoadProjectionAsync(fundAccountId, ct, tenantId, companyId).ConfigureAwait(false);
+        if (projection is not null)
+        {
+            return RefreshStatus(projection.Status);
+        }
+
+        WorkstationBrokerageAccountLinkDto? link;
+        try
+        {
+            link = await ResolveLinkAsync(fundAccountId, request: null, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or UnauthorizedAccessException)
+        {
+            return UnlinkedStatus(fundAccountId, "The brokerage account link could not be verified. Inspect the retained link before retrying.");
+        }
+        if (link is null || !MatchesLinkOwner(link, tenantId, companyId))
+        {
+            return UnlinkedStatus(fundAccountId, "Fund account is not linked to a brokerage account.");
+        }
+
+        return new WorkstationBrokerageSyncStatusDto(
+            FundAccountId: fundAccountId,
+            ProviderId: link.ProviderId,
+            ExternalAccountId: link.ExternalAccountId,
+            Health: WorkstationBrokerageSyncHealth.Stale,
+            IsLinked: true,
+            IsStale: true,
+            LastAttemptedSyncAt: null,
+            LastSuccessfulSyncAt: null,
+            LastError: null,
+            PositionCount: 0,
+            OpenOrderCount: 0,
+            FillCount: 0,
+            CashTransactionCount: 0,
+            SecurityMissingCount: 0,
+            Warnings: ["Brokerage account is linked, but no sync has been run."],
+            AccountKind: link.AccountKind)
+        { Environment = link.Environment, LinkId = link.LinkId };
+    }
+
     private WorkstationBrokerageSyncStatusDto RefreshStatus(WorkstationBrokerageSyncStatusDto status)
     {
         if (!status.IsLinked || status.LastSuccessfulSyncAt is null)
@@ -193,8 +236,8 @@ public sealed partial class BrokeragePortfolioSyncService
         // A null set is reserved for the existing administrator-only unlinked account list.
         // Empty scoped results must never fall back to that path.
         var listed = runtime.ListedAccounts?.Split('\n');
-        if (listed is null && runtime.OwnLogin is { } login && ProviderCredentialCatalog.Find(providerId) is { SnapshotOnly: true })
-            listed = [login.ExternalAccountId];
+        if (listed is null && runtime.OwnLogin is { } ownScope && ProviderCredentialCatalog.Find(providerId) is { SnapshotOnly: true })
+            listed = [ownScope.ExternalAccountId];
         var eligible = links?.Where(link =>
             string.Equals(link.ConnectionId, runtime.ConnectionId, StringComparison.Ordinal)
             && link.Environment == runtime.Environment

@@ -174,6 +174,15 @@ public sealed class HostedSnapshotBrokerageTests : IDisposable
         (await sync.GetPositionsAsync(id, default, Tenant, Company)).Should().ContainSingle();
         (await sync.GetLinkHistoryAsync(id, default, Tenant, Company)).Should().NotBeNull();
 
+        var original = (await sync.GetHouseholdAsync("schwab", AllowLocalAccounts, default, Tenant, Company))
+            .Positions.Single().AmountPassports!["quantity"].Identity;
+        await sync.RunSyncAsync(id, passportTenantId: Tenant, passportCompanyId: Company);
+        var newer = (await sync.GetHouseholdAsync("schwab", AllowLocalAccounts, default, Tenant, Company))
+            .Positions.Single().AmountPassports!["quantity"].Identity;
+        newer.Should().NotBe(original);
+        var evidence = await sync.GetPositionPassportAsync(original, default);
+        evidence!.History.Should().Contain(item => item.Passport == newer);
+
         var saved = (await sync.GetActivityAsync(id, default, Tenant, Company))!;
         var unowned = saved with { AmountPassportSnapshot = null };
         await File.WriteAllTextAsync(saved.ProjectionPath, System.Text.Json.JsonSerializer.Serialize(unowned));
@@ -210,13 +219,74 @@ public sealed class HostedSnapshotBrokerageTests : IDisposable
         saved.AmountPassportSnapshot!.Scope.Should().Be(saved.Link.ComparisonScope);
     }
 
-    private static async Task<Guid> CreateComparisonAsync(ServiceProvider host)
+    [Fact]
+    public async Task ComparisonTimeout_PersistsFailureButCallerCancellationDoesNotReplaceAnAttempt()
+    {
+        await using var host = await HostAsync("schwab", "1234", "live");
+        var sync = host.GetRequiredService<BrokeragePortfolioSyncService>();
+        var id = await CreateComparisonAsync(host);
+        await SaveAsync(host.GetRequiredService<ProviderConnectionLifecycleService>().ForConnection(Connection, Tenant, "schwab"), "schwab");
+        _http.BeforeReply = () => throw new TaskCanceledException("Synthetic transport timeout");
+        var timedOut = await sync.RunSyncAsync(id, passportTenantId: Tenant, passportCompanyId: Company);
+
+        timedOut.Health.Should().Be(WorkstationBrokerageSyncHealth.Failed);
+        var failed = await sync.GetStatusAsync(id, default, Tenant, Company);
+        failed.LastError.Should().Contain("timed out");
+        failed.LastAttemptedSyncAt.Should().Be(timedOut.LastAttemptedSyncAt);
+        failed.ComparisonAsOf.Should().BeNull();
+        failed.LastSuccessfulSyncAt.Should().BeNull();
+        (await sync.GetActivityAsync(id, default, Tenant, Company))!.Balance.Should().BeNull();
+
+        using var cancellation = new CancellationTokenSource();
+        _http.BeforeReply = () =>
+        {
+            cancellation.Cancel();
+            return Task.FromCanceled(cancellation.Token);
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            sync.RunSyncAsync(id, ct: cancellation.Token, passportTenantId: Tenant, passportCompanyId: Company));
+        (await sync.GetStatusAsync(id, default, Tenant, Company)).LastAttemptedSyncAt.Should().Be(timedOut.LastAttemptedSyncAt);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GatewayRevocation_RetainsTheAttemptOnlyForTheLinkedAccount(bool duringRead)
+    {
+        await using var host = await HostAsync("ibkr-web", "U1", "gateway");
+        var id = await CreateComparisonAsync(host, "ibkr-web", "U1");
+        var sync = host.GetRequiredService<BrokeragePortfolioSyncService>();
+        var store = host.GetRequiredService<ConfigStore>();
+        Task RevokeAsync() => store.UpdateRequiredAsync(config => (config with
+        {
+            IBClientPortal = AssignedGateway with { AccountSyncBinding = null }
+        }, true));
+        if (duringRead)
+            _http.BeforeReply = RevokeAsync;
+        else
+            await RevokeAsync();
+
+        var result = await sync.RunSyncAsync(id, passportTenantId: Tenant, passportCompanyId: Company);
+        result.Health.Should().Be(WorkstationBrokerageSyncHealth.Failed);
+        _http.Requests.Should().HaveCount(duringRead ? 1 : 0);
+        var failed = await sync.GetStatusAsync(id, default, Tenant, Company);
+        failed.LastAttemptedSyncAt.Should().NotBeNull().And.Be(result.LastAttemptedSyncAt);
+        failed.LastError.Should().NotBeNullOrEmpty();
+        failed.ComparisonAsOf.Should().BeNull();
+        (await sync.GetPositionsAsync(id, default, Tenant, Company)).Should().BeEmpty();
+
+        await sync.RunSyncAsync(id, new(ExternalAccountId: "another"), passportTenantId: Tenant, passportCompanyId: Company);
+        (await sync.GetStatusAsync(id, default, Tenant, Company)).LastAttemptedSyncAt.Should().Be(failed.LastAttemptedSyncAt);
+        (await sync.GetStatusAsync(id, default, "other", Company)).IsLinked.Should().BeFalse();
+    }
+
+    private static async Task<Guid> CreateComparisonAsync(ServiceProvider host, string provider = "schwab", string account = "1234")
     {
         var id = Guid.NewGuid();
         await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
             id, AccountTypeDto.Brokerage, id.ToString("N"), "Comparison", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
         var sync = host.GetRequiredService<BrokeragePortfolioSyncService>();
-        (await sync.LinkAccountAsync(id, new("schwab", "1234", ConnectionId: Connection), default, Tenant, Company)).Should().NotBeNull();
+        (await sync.LinkAccountAsync(id, new(provider, account, ConnectionId: Connection), default, Tenant, Company)).Should().NotBeNull();
         return id;
     }
 
