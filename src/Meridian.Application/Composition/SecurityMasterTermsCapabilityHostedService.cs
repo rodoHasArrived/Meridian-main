@@ -36,6 +36,8 @@ internal sealed class SecurityMasterTermsCapabilityHostedService : IHostedServic
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        var receipt = _services.GetService<DatabaseMigrationReadinessReceipt>();
+        receipt?.SetSecurityMasterTermsVerified(false);
         cancellationToken.ThrowIfCancellationRequested();
         await _services.GetRequiredService<Meridian.Application.SecurityMaster.ISecurityMasterTermsCapabilityVerifier>()
             .VerifyAsync(cancellationToken).ConfigureAwait(false);
@@ -70,6 +72,10 @@ internal sealed class SecurityMasterTermsCapabilityHostedService : IHostedServic
             Meridian.Contracts.CashFlows.ContractualCashFlowVersions.Engine,
             Meridian.Contracts.CashFlows.ContractualCashFlowVersions.Mapping,
             Meridian.Contracts.CashFlows.ContractualCashFlowVersions.Prepayment);
+
+        // The verifier also returns successfully for hosts without a configured writer.
+        if (receipt is not null && !string.IsNullOrWhiteSpace(_services.GetService<SecurityMasterOptions>()?.ConnectionString))
+            receipt.SetSecurityMasterTermsVerified(true);
     }
 
     internal static bool WritesDeclaredTerms()

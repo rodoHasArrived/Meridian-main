@@ -7,9 +7,9 @@ using Meridian.Testing;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using EnvironmentVariableScope = Meridian.Tests.Identity.EnvironmentVariableScope;
 
 namespace Meridian.Tests.Ui;
 
@@ -21,27 +21,16 @@ namespace Meridian.Tests.Ui;
 [Collection("Sequential")]
 public sealed class UiServerMissingConfigurationTests : IDisposable
 {
-    private static readonly string[] Names =
-        ["MERIDIAN_USE_INMEMORY_GOVERNANCE", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT", "MERIDIAN_DATABASE_URL", "MDC_DATA_ROOT"];
-
-    private readonly string?[] _original = Names.Select(Environment.GetEnvironmentVariable).ToArray();
     private readonly TestArtifactDirectory _artifacts = TestArtifactDirectory.Create(nameof(UiServerMissingConfigurationTests));
-
-    public UiServerMissingConfigurationTests()
-    {
-        Environment.SetEnvironmentVariable("MERIDIAN_USE_INMEMORY_GOVERNANCE", "true");
-        Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", Environments.Development);
-        Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", Environments.Development);
-        Environment.SetEnvironmentVariable("MERIDIAN_DATABASE_URL", null);
-        Environment.SetEnvironmentVariable("MDC_DATA_ROOT", null);
-    }
+    private readonly UiServerDevelopmentEnvironmentScope _host = UiServerDevelopmentEnvironmentScope.Enable();
+    private readonly EnvironmentVariableScope _dataRoot = new EnvironmentVariableScope().Set("MDC_DATA_ROOT", null);
 
     private string ConfigPath => Path.Combine(_artifacts.RootPath, "appsettings.json");
 
     public void Dispose()
     {
-        for (var i = 0; i < Names.Length; i++)
-            Environment.SetEnvironmentVariable(Names[i], _original[i]);
+        _dataRoot.Dispose();
+        _host.Dispose();
         _artifacts.Dispose();
     }
 
