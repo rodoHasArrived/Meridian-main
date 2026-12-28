@@ -35,6 +35,62 @@ public sealed class FinancialArrangementRevisionTests
     private static decimal[] Interest(FinancialArrangementPreview p)
         => p.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest).Select(l => l.Amount).ToArray();
 
+    [Theory]
+    [InlineData("2026-11-29", 0, 115000, 0)]
+    [InlineData("2026-11-30", 1, 117000, 2000)]
+    public async Task ReplayStudy_RecordedRepricingUsesOnlySelectedTermsForFunding(string recordingDate, int selected, int total, int gap)
+    {
+        var history = new FinancialArrangementRevisionHistoryRequest(
+            Bullet() with { Perspective = ArrangementPerspective.Borrower }, OriginalRecorded, [Repricing, Repricing],
+            DateOnly.ParseExact(recordingDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        var request = new ArrangementStudyRequest(history, Funding: [new("USD", Start, "115000")]);
+        var path = Path.GetTempFileName();
+        try
+        {
+            var package = FinancialArrangementEvidence.ExportStudy(request);
+            await File.WriteAllTextAsync(path, package);
+            var replay = FinancialArrangementEvidence.ReplayStudy(await File.ReadAllTextAsync(path));
+            replay.Should().Be(package);
+            var content = Study(replay);
+            content.History!.Revisions.Should().HaveCount(2);
+            content.History.Revisions[0].Totals.TotalPayments.Should().Be(115000);
+            content.History.RevisionInForce.Should().Be(selected);
+            content.History.TermsInForce!.Totals!.TotalPayments.Should().Be(total);
+            content.Coverage!.Currencies.Single().AdditionalOpeningCash.Should().Be(gap);
+            content.Coverage.Ladder.Sources.Single().DefinitionHash.Should().Be(content.History.TermsInForce.DefinitionHash);
+            content.IsPostable.Should().BeFalse();
+            content.GrantsTransactionAuthority.Should().BeFalse();
+            var changed = package.Replace("115000\"", "115001\"", StringComparison.Ordinal);
+            Assert.Throws<ArgumentException>(() => FinancialArrangementEvidence.ReplayStudy(changed));
+            Assert.Throws<ArgumentException>(() => FinancialArrangementEvidence.ReplayStudy(package.Replace(
+                "\"isPostable\":false", "\"isPostable\":true", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ReplayStudy_HistoryWithoutFundingRetainsOriginalAndExtensionAndRejectsConflictingInputs()
+    {
+        var request = new ArrangementStudyRequest(new(Bullet(), OriginalRecorded, [Repricing, Extension]));
+        var saved = FinancialArrangementEvidence.ExportStudy(request);
+        var replay = Study(FinancialArrangementEvidence.ReplayStudy(saved));
+        replay.Coverage.Should().BeNull();
+        replay.History!.Revisions.Select(r => r.Definition.MaturityDate).Should().Equal(Y3, Y3, Y4);
+        var conflict = request with { Ladder = new([Bullet()], Start) };
+        Assert.Throws<ArgumentException>(() => FinancialArrangementEvidence.ExportStudy(conflict));
+        Assert.Throws<OperationCanceledException>(() => FinancialArrangementEvidence.ReplayStudy(saved, new CancellationToken(true)));
+        Assert.Throws<ArgumentException>(() => FinancialArrangementEvidence.ReplayStudy(saved.Replace(
+            "\"schemaVersion\":1", "\"schemaVersion\":2", StringComparison.Ordinal)));
+    }
+
+    private static ArrangementStudyContent Study(string json) =>
+        System.Text.Json.JsonSerializer.Deserialize<ArrangementStudyPacket>(json, new System.Text.Json.JsonSerializerOptions(
+            System.Text.Json.JsonSerializerDefaults.Web)
+        { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!.Content;
+
     [Fact]
     public void A_recorded_repricing_keeps_the_original_and_applies_only_from_its_effective_date()
     {

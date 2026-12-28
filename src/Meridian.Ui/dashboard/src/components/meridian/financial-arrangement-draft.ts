@@ -32,6 +32,10 @@ export interface ArrangementDraft extends ArrangementDelayedDrawDraft {
   maturityDate: string;
   /** End of a short first period; blank means every period is regular from the start date. */
   firstRegularDate?: string;
+  paymentCalendarIds?: string;
+  businessDayConvention?: string;
+  accrualAdjusted?: boolean | null;
+  paymentLag?: string;
   principal: string;
   paymentMonths: string;
   dayCount: string;
@@ -80,6 +84,7 @@ export interface ArrangementDraft extends ArrangementDelayedDrawDraft {
 
 export const initialDraft: ArrangementDraft = {
   templateId: "", name: "Hypothetical arrangement", currency: "USD", startDate: "", maturityDate: "", firstRegularDate: "", principal: "",
+  paymentCalendarIds: "", businessDayConvention: "", accrualAdjusted: null, paymentLag: "",
   paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "", indexName: "", spread: "", floor: "", cap: "",
   floorCapBasis: "AllInRate", spreadStepDate: "", spreadStepRate: "", spreadStepReason: "", moreFixings: [], moreSpreadSteps: [], otherFees: [], moreCalls: [], morePuts: [], rateRevisions: [],
   fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", installments: [], upfrontFee: "", firstCallDate: "", callPrice: "", firstPutDate: "", putPrice: "",
@@ -88,6 +93,29 @@ export const initialDraft: ArrangementDraft = {
 };
 
 const optional = (value: string) => (value.trim() === "" ? null : value.trim());
+
+export const PAYMENT_RULES = [
+  ["Unadjusted", "Unadjusted"], ["Following", "Following"], ["ModifiedFollowing", "Modified following"],
+  ["Preceding", "Preceding"], ["ModifiedPreceding", "Modified preceding"]
+] as const;
+
+const calendarIds = (draft: ArrangementDraft) => draft.paymentCalendarIds?.trim()
+  ? draft.paymentCalendarIds.split(",").map((id) => id.trim()) : [];
+
+/** Validate form syntax only. Installed calendars, coverage and adjusted dates belong to the server. */
+export function calendarInputError(draft: ArrangementDraft): string | null {
+  const ids = calendarIds(draft);
+  const rule = draft.businessDayConvention;
+  const lag = draft.paymentLag;
+  if (rule && !PAYMENT_RULES.some(([value]) => value === rule)) return "Choose a supported business-day convention.";
+  if (lag && (!/^\d{1,4}$/.test(lag) || Number(lag) > 3660)) return "Use a whole payment lag from 0 through 3660 business days.";
+  if (ids.some((id) => !/^[a-z][a-z0-9]{1,15}$/i.test(id))) return "Enter calendar IDs of 2 to 16 letters or digits starting with a letter, separated by commas.";
+  if (new Set(ids.map((id) => id.toUpperCase())).size !== ids.length) return "Enter each payment calendar ID only once.";
+  const rolls = rule && rule !== "Unadjusted";
+  if ((rolls || Number(lag) > 0) && !ids.length) return "Name the installed payment calendar for adjustment or payment lag.";
+  if (draft.accrualAdjusted && !rolls) return "Choose a business-day adjustment for accrual boundaries or leave them unadjusted.";
+  return null;
+}
 
 /** Builds the portable definition exactly as entered; the server validates every component. */
 export function toArrangementDefinition(draft: ArrangementDraft, template: FinancialArrangementTemplate | undefined): FinancialArrangementDefinition {
@@ -181,10 +209,12 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
           : {})
       } }
       : {}),
-    ...(draft.firstRegularDate
+    ...(draft.firstRegularDate || draft.businessDayConvention || draft.paymentCalendarIds?.trim() || draft.paymentLag || draft.accrualAdjusted != null
       ? { conventions: {
-        businessDayConvention: null, accrualAdjusted: null, paymentCalendars: [], paymentLagBusinessDays: null, rollConvention: null, endOfMonthRule: null,
-        firstRegularDate: draft.firstRegularDate, lastRegularDate: null, direction: null, stubPolicy: null, couponRateUnit: null, couponCashBasis: null
+        businessDayConvention: draft.businessDayConvention || null, accrualAdjusted: draft.accrualAdjusted ?? null,
+        paymentCalendars: calendarIds(draft), paymentLagBusinessDays: draft.paymentLag ? Number(draft.paymentLag) : null,
+        rollConvention: null, endOfMonthRule: null,
+        firstRegularDate: draft.firstRegularDate || null, lastRegularDate: null, direction: null, stubPolicy: null, couponRateUnit: null, couponCashBasis: null
       } }
       : {}),
     perspective: draft.perspective,
@@ -247,11 +277,14 @@ export function ignoredTerms(sent: FinancialArrangementDefinition, returned: Fin
 function differences(definition: FinancialArrangementDefinition, draft: ArrangementDraft, template: FinancialArrangementTemplate): string[] {
   const saved = flatten(definition);
   const rebuilt = flatten(toArrangementDefinition(draft, template));
+  // The shared server record also serializes this derived member. It is never an input.
+  if (saved.get("conventions.isEmpty") === "false" && rebuilt.has("conventions")) saved.delete("conventions.isEmpty");
   for (const [path, value, parent] of SERVER_DEFAULTS)
     if (saved.has(parent) && !saved.has(path)) saved.set(path, value);
   const paths = [...new Set([...saved.keys(), ...rebuilt.keys()])].filter((path) => saved.get(path) !== rebuilt.get(path));
   // A missing block explains its own members, so only the outermost differing path is listed.
   const outer = paths.filter((path) => !paths.some((other) => other !== path && (path.startsWith(`${other}.`) || path.startsWith(`${other}[`))));
+  if (calendarInputError(draft)) outer.push("conventions");
   if (!template.repayments.includes(draft.repayment)) outer.push("repayment.kind");
   if (!ARRANGEMENT_FREQUENCIES.some(([months]) => months === draft.paymentMonths)) outer.push("paymentMonths");
   if (!ARRANGEMENT_DAY_COUNTS.some((dayCount) => dayCount === draft.dayCount)) outer.push("dayCount");
@@ -320,6 +353,10 @@ export function readArrangementDefinition(text: string, templates: readonly Fina
     ...initialDraft,
     templateId: definition.templateId, name: word(definition.name), currency: word(definition.currency),
     startDate: word(definition.startDate), maturityDate: word(definition.maturityDate), firstRegularDate: word(definition.conventions?.firstRegularDate),
+    paymentCalendarIds: Array.isArray(definition.conventions?.paymentCalendars) ? definition.conventions.paymentCalendars.map(word).join(", ") : "",
+    businessDayConvention: word(definition.conventions?.businessDayConvention),
+    accrualAdjusted: typeof definition.conventions?.accrualAdjusted === "boolean" ? definition.conventions.accrualAdjusted : null,
+    paymentLag: word(definition.conventions?.paymentLagBusinessDays),
     principal: word(definition.principal), paymentMonths: word(definition.paymentMonths), dayCount: word(definition.dayCount),
     rateUnit: definition.rateUnit ?? "Percent", fixedRate: word(definition.fixedRate),
     indexName: word(definition.floating?.indexName), spread: word(definition.floating?.spread), floor: word(definition.floating?.floor), cap: word(definition.floating?.cap),

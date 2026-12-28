@@ -1,3 +1,5 @@
+import { saveValuationEvidence } from "@/lib/api/financial-arrangement-valuation-evidence.api";
+import { downloadValuation } from "./financial-arrangement-valuation-evidence";
 import { useEffect, useRef, useState } from "react";
 import { ExactCurveInputs } from "@/components/meridian/exact-curve-inputs";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
@@ -38,7 +40,7 @@ export function FinancialArrangementFinancialsPanel({ definition, others = NONE 
   const [portfolio, setPortfolio] = useState<ArrangementPortfolioRisk | null>(null);
   const [accounting, setAccounting] = useState<ArrangementAccountingPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"value" | "portfolio" | "accounting" | null>(null);
+  const [busy, setBusy] = useState<"value" | "portfolio" | "accounting" | "download" | null>(null);
   const inFlight = useRef<AbortController | null>(null);
 
   function cancel() {
@@ -74,7 +76,7 @@ export function FinancialArrangementFinancialsPanel({ definition, others = NONE 
     };
   }
 
-  async function run<T>(kind: "value" | "portfolio" | "accounting", call: (signal: AbortSignal) => Promise<T>, accept: (result: T) => void) {
+  async function run<T>(kind: "value" | "portfolio" | "accounting" | "download", call: (signal: AbortSignal) => Promise<T>, accept: (result: T) => void) {
     cancel();
     const controller = new AbortController();
     inFlight.current = controller;
@@ -93,6 +95,11 @@ export function FinancialArrangementFinancialsPanel({ definition, others = NONE 
     const request = valuationRequest(definition);
     if (typeof request === "string") { setError(request); return; }
     void run("value", (signal) => valueFinancialArrangement(request, { signal }), setValuation);
+  }
+  function download() {
+    const request = valuationRequest(definition);
+    if (typeof request === "string") { setError(request); return; }
+    void run("download", (signal) => saveValuationEvidence(request, { signal }), downloadValuation);
   }
   function measureTogether() {
     const requests: ArrangementValuationRequest[] = [];
@@ -143,6 +150,9 @@ export function FinancialArrangementFinancialsPanel({ definition, others = NONE 
           <Diagnostics items={valuation.diagnostics} />
           {valuation.isCalculated && risk ? (
             <>
+              <Button type="button" className="justify-self-start" size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "download"} onClick={download}>
+                {busy === "download" ? "Verifying…" : "Recalculate and download valuation evidence"}
+              </Button>
               <p className="font-mono" aria-label="Discounted value">
                 {valuation.isCompleteEstimate ? "Estimated value" : "Partial value"} {bondDecimalText(valuation.value)} {valuation.currency} · accrued {bondDecimalText(valuation.accruedInterest)} ·
                 clean {bondDecimalText(valuation.cleanValue)} · {bondDecimalText(valuation.cleanPricePercentOfOutstanding)}% of {bondDecimalText(valuation.outstandingPrincipal)} outstanding ·

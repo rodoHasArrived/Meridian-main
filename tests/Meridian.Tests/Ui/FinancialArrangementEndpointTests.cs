@@ -34,6 +34,65 @@ public sealed class FinancialArrangementEndpointTests
         """;
 
     [Fact]
+    public async Task Study_FundedRevisionRetainsCashPathAcrossHostsAndRejectsMissingTerms()
+    {
+        const string export = "/api/financial-arrangements/study/export";
+        const string replay = "/api/financial-arrangements/study/replay";
+        var definition = JsonSerializer.Deserialize<FinancialArrangementDefinition>(BulletJson, Json)! with
+        {
+            Perspective = ArrangementPerspective.Borrower
+        };
+        var start = definition.StartDate;
+        var study = new ArrangementStudyRequest(new(definition, start,
+            [new("repricing", start.AddMonths(6), new(start.AddYears(1), "Step down", NewRate: 5m))]),
+            Funding: [new("USD", start, "111999.99999999")]);
+
+        string package;
+        await using (var app = await CreateApp(UserPermission.ViewDirectLending))
+        {
+            using var client = app.GetTestClient();
+            var response = await client.PostAsJsonAsync(export, study, Json);
+            package = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, package);
+            var missing = JsonSerializer.SerializeToNode(study, Json)!;
+            missing["history"]!["amendments"]![0]!.AsObject().Remove("recordedOn");
+            (await client.PostAsJsonAsync(export, missing, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+        await using var second = await CreateApp(UserPermission.ViewSecurityMaster);
+        using var offline = second.GetTestClient();
+        var verified = await offline.PostAsJsonAsync(replay, new { packageJson = package }, Json);
+        (await verified.Content.ReadAsStringAsync()).Should().Be(package);
+        using var file = JsonDocument.Parse(package);
+        var content = file.RootElement.GetProperty("content");
+        // 1,000 upfront + 6,000 + 105,000 is one hundred-millionth over opening cash.
+        content.GetProperty("coverage").GetProperty("currencies")[0].GetProperty("additionalOpeningCash")
+            .GetString().Should().Be("0.00000001");
+        content.GetProperty("history").GetProperty("revisionInForce").GetInt32().Should().Be(1);
+        var edited = package.Replace("111999.99999999", "112000", StringComparison.Ordinal);
+        (await offline.PostAsJsonAsync(replay, new { packageJson = edited }, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await using var denied = await CreateApp((UserPermission)0);
+        (await denied.GetTestClient().PostAsJsonAsync(replay, new { packageJson = package }, Json)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Interim_Thirty360HalfYearSeparatesUnpaidInterestFromCashDue()
+    {
+        const string route = "/api/financial-arrangements/interim";
+        var definition = JsonSerializer.Deserialize<FinancialArrangementDefinition>(BulletJson, Json)!;
+        var date = new DateOnly(2026, 7, 1);
+        var request = new FinancialArrangementPreviewRequest(definition, date);
+        await using var app = await CreateApp(UserPermission.ViewDirectLending);
+        using var client = app.GetTestClient();
+        var result = await client.PostAsJsonAsync(route, new { request, date }, Json);
+        result.StatusCode.Should().Be(HttpStatusCode.OK);
+        var interim = await result.Content.ReadFromJsonAsync<ArrangementInterimResult>(Json);
+        interim!.AccruedCashInterest.Should().Be(3000m);
+        interim.CashInterestDue.Should().Be(0m);
+        interim.IsPostable.Should().BeFalse();
+        (await client.PostAsJsonAsync(route, new { request }, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Coverage_RebuildsBorrowerLadderAndPreservesAnEarlierGapDespiteLaterFunding()
     {
         const string route = "/api/financial-arrangements/coverage";

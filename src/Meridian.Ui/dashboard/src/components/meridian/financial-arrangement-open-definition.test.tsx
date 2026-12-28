@@ -29,6 +29,10 @@ const common = { currency: "USD", startDate: "2026-01-01", maturityDate: "2029-0
 const bullet: FinancialArrangementDefinition = { ...common, templateId: "fixed-rate-bullet", name: "Saved bullet", repayment: { kind: "Bullet", interestOnlyPeriods: null } };
 
 const saved: Record<string, FinancialArrangementDefinition> = {
+  "a joint payment calendar, a short first period and a business-day lag": { ...bullet, conventions: {
+    paymentCalendars: ["SYN", "WEEKENDS"], businessDayConvention: "ModifiedFollowing", accrualAdjusted: true, paymentLagBusinessDays: 2,
+    firstRegularDate: "2026-04-01", lastRegularDate: null, rollConvention: null, endOfMonthRule: null, direction: null, stubPolicy: null, couponRateUnit: null, couponCashBasis: null
+  } },
   "a bullet with a call, a put and a prepayment right": { ...bullet, calls: [{ firstCallDate: "2027-01-01", cleanPricePercentOfPar: "102" }], puts: [{ firstPutDate: "2028-01-01", cleanPricePercentOfPar: "99.5" }], prepayment: { feeRate: "2" } },
   "an explicit schedule with an opening-balance fee": { ...common, templateId: "fixed-rate-amortizing-loan", name: "Sculpted",
     repayment: { kind: "ExplicitSchedule", interestOnlyPeriods: null, schedule: [{ paymentDate: "2027-01-01", amount: "20000.10" }, { paymentDate: "2028-01-01", amount: "30000" }] },
@@ -67,7 +71,7 @@ describe("readArrangementDefinition", () => {
     ["a named prepayment fee", { prepayment: { feeRate: "1", feeId: "make-whole" } }, "prepayment.feeId"],
     ["an unknown term", { covenant: "x" }, "covenant"],
     ["an unlisted frequency", { paymentMonths: 2 }, "paymentMonths"],
-    ["a declared calendar", { conventions: { paymentCalendars: ["WEEKENDS"] } as never }, "conventions"],
+    ["a custom roll", { conventions: { paymentCalendars: ["WEEKENDS"], rollConvention: "EndOfMonth" } as never }, "conventions.rollConvention"],
     ["a term its template refuses", { delayedDraw: { commitmentTerminationDate: "2027-01-01", draws: [] } }, "delayedDraw"]
   ])("names %s instead of dropping it, and keeps the whole definition", (_, change, path) => {
     const definition = { ...bullet, ...change };

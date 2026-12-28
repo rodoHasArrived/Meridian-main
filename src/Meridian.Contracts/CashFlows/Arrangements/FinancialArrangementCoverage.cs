@@ -34,6 +34,8 @@ public sealed record ArrangementCoverage(
 /// <summary>Consumes a server-calculated ladder. Calendar display buckets never change the path.</summary>
 public static class FinancialArrangementCoverage
 {
+    public const string MethodVersion = "borrower-gross-service-v1";
+
     public static ArrangementCoverage Analyze(FinancialArrangementObligationLadder ladder,
         IReadOnlyList<ArrangementFunding>? funding, CancellationToken ct = default)
     {
@@ -44,6 +46,8 @@ public static class FinancialArrangementCoverage
 
         if (!ladder.IsComplete || ladder.AsOfDate is not { } start)
             return Refuse("IncompleteLadder", "ladder", "Resolve all ladder and source diagnostics before testing coverage.");
+        if (ladder.Sources.Any(s => s.Diagnostics.Any(d => d.Code == "CalendarCoverageExceeded")))
+            return Refuse("CalendarCoverageExceeded", "ladder", "Provide calendars covering all payment schedules before checking funding.");
         if (ladder.Sources.Any(s => s.Perspective != ArrangementPerspective.Borrower))
             return Refuse("BorrowersOnly", "ladder", "Select only borrower arrangements for this funding plan.");
         if (funding is null || funding.Count is 0 or > 1000)
