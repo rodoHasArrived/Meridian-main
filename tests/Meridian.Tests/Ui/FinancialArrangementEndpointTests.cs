@@ -393,6 +393,51 @@ public sealed class FinancialArrangementEndpointTests
         }
     }
 
+    [Theory]
+    [InlineData(UserPermission.ViewSecurityMaster)]
+    [InlineData(UserPermission.ViewDirectLending)]
+    public async Task Repayment_design_round_trips_exact_workstation_forecasts_and_obligations(UserPermission permission)
+    {
+        const string route = "/api/financial-arrangements/repayment-design";
+        await using var app = await CreateApp(permission);
+        using var client = app.GetTestClient();
+        using var study = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "fixtures", "repayment-design.json")));
+        var draft = study.RootElement.GetProperty("draft");
+        var expected = study.RootElement.GetProperty("expected");
+        var web = await client.PostAsJsonAsync(route, new { draft }, Json);
+        web.StatusCode.Should().Be(HttpStatusCode.OK);
+        var desktop = await web.Content.ReadFromJsonAsync<RepaymentDesignResponse>(Meridian.Ui.Services.DesktopJsonOptions.Api);
+        desktop!.Errors.Should().BeEmpty();
+        desktop.TotalPayments.Should().Be(expected.GetProperty("totalPayments").GetString());
+        desktop.InterestDelta.Should().Be(expected.GetProperty("interestDelta").GetString());
+        desktop.Periods.Should().BeEquivalentTo(expected.GetProperty("periods").Deserialize<RepaymentDesignPeriod[]>(Json),
+            options => options.WithStrictOrdering());
+        var reopened = await client.PostAsJsonAsync(route, new RepaymentDesignRequest(Packet: desktop.Packet),
+            Meridian.Ui.Services.DesktopJsonOptions.Api);
+        var replay = await reopened.Content.ReadFromJsonAsync<RepaymentDesignResponse>(Json);
+        replay.Should().BeEquivalentTo(desktop);
+        var definition = JsonSerializer.Deserialize(desktop.DefinitionJson!, FinancialArrangementJsonContext.Default.FinancialArrangementDefinition);
+        var ladder = FinancialArrangementObligations.Ladder(new([definition!], definition!.StartDate));
+        ladder.IsComplete.Should().BeTrue();
+        ladder.Lines.Where(l => l.Date == definition.MaturityDate).Sum(l => l.CashAmount).Should().Be(-84900);
+    }
+
+    [Fact]
+    public async Task Repayment_design_rejects_ambiguous_inputs_and_requires_permission()
+    {
+        const string route = "/api/financial-arrangements/repayment-design";
+        await using var denied = await CreateApp((UserPermission)0);
+        using var unauthorized = denied.GetTestClient();
+        (await unauthorized.PostAsJsonAsync(route, new { packet = "{}" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await using var allowed = await CreateApp(UserPermission.ViewDirectLending);
+        using var client = allowed.GetTestClient();
+        foreach (var invalid in new[] { """{"packet":"{}", "packet":"{}"}""", """{"draft":{"principal":1000}}""", """{"execute":true}""" })
+        {
+            using var body = new StringContent(invalid, System.Text.Encoding.UTF8, "application/json");
+            (await client.PostAsync(route, body)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+    }
+
     private static async Task<WebApplication> CreateApp(UserPermission permissions)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });

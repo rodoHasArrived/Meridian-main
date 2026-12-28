@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using CommunityToolkit.Mvvm.Input;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.CashFlows;
+using Meridian.Contracts.CashFlows.Arrangements;
 using Meridian.Contracts.DirectLending;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Models;
@@ -329,10 +331,14 @@ public sealed partial class DirectLendingViewModel : BindableBase
 
     // ── Constructor ──────────────────────────────────────────────────────────
 
+    public CashFlows.RepaymentDesignViewModel RepaymentDesign { get; }
+
     internal DirectLendingViewModel(ApiClientService apiClient)
     {
         _apiClient = apiClient;
         _cashFlowClient = new Services.WorkstationContractualCashFlowApiClient(_apiClient);
+        RepaymentDesign = new((request, ct) => _apiClient.PostWithResponseAsync<RepaymentDesignResponse>(
+            UiApiRoutes.FinancialArrangementRepaymentDesign, request, ct), new Services.RepaymentDesignFiles());
 
         LoansTable = new WorkstationTableModel<LoanSummaryDto>(
             Loans,

@@ -5608,6 +5608,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesign"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignCash"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignDraft"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignPeriod"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.BondExerciseNoticeDto"
     },
     {
@@ -53507,6 +53543,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementTemplates",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementTemplateDescriptor"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignDraft",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignCash"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignDraft"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignResponse",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignDraft"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignResponse",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignPeriod"
     },
     {
       "kind": "contract-reference",
@@ -101816,6 +101876,42 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementVersions",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementVersions"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesign",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.RepaymentDesign"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignCash",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignCash"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignDraft",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignDraft"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignPeriod",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignPeriod"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignRequest"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.RepaymentDesignResponse"
     },
     {
       "classification": "dto",

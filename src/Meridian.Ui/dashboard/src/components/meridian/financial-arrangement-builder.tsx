@@ -1,3 +1,4 @@
+import { RepaymentDesignPanel } from "@/components/meridian/repayment-design-panel";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { FinancialArrangementBreakEvenPanel } from "@/components/meridian/financial-arrangement-break-even-panel";
@@ -202,6 +203,7 @@ export function FinancialArrangementBuilder() {
         </p>
       </div>
 
+      <RepaymentDesignPanel />
       <FinancialArrangementOpenDefinition templates={templates} disabled={busy !== null}
         onEdit={(opened) => { setError(null); setDiscountRate(""); setComparison(null); update(opened); }} onPreviewAsSaved={(definition) => void calculate(definition, true)} />
 

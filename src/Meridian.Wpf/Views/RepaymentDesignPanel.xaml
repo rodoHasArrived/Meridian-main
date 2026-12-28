@@ -1,0 +1,138 @@
+<UserControl x:Class="Meridian.Wpf.Views.RepaymentDesignPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="Repayment design">
+    <Border Style="{StaticResource CardStyle}">
+        <StackPanel>
+            <TextBlock Text="Hypothetical fixed-rate borrowing" Style="{StaticResource CardHeaderStyle}" />
+            <TextBlock Text="Independent of the selected loan. No borrowing, posting, settlement or fair value. Use a decimal point and dates in YYYY-MM-DD. Full 30/360 periods, unadjusted, starting and ending on the first of the month."
+                       Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
+            <StackPanel DataContext="{Binding Editor}" Margin="0,10,0,0">
+                <WrapPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Project" />
+                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Project" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Forecast source" />
+                        <TextBox Text="{Binding ForecastSource, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Forecast source" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Forecast revision" />
+                        <TextBox Text="{Binding ForecastRevision, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Forecast revision" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Forecast as of" />
+                        <TextBox Text="{Binding ForecastAsOf, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Forecast as of" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Currency (USD, EUR, GBP)" />
+                        <TextBox Text="{Binding Currency, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Currency (USD, EUR, GBP)" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Original principal" />
+                        <TextBox Text="{Binding Principal, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Original principal" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Loan start" />
+                        <TextBox Text="{Binding StartDate, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Loan start" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Maturity" />
+                        <TextBox Text="{Binding MaturityDate, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Maturity" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Payment months (1, 3, 6, 12)" />
+                        <TextBox Text="{Binding PaymentMonths, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Payment months (1, 3, 6, 12)" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Annual interest (%)" />
+                        <TextBox Text="{Binding AnnualRatePercent, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Annual interest (%)" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Fee per payment" />
+                        <TextBox Text="{Binding FeePerPayment, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Fee per payment" />
+                    </StackPanel>
+                    <StackPanel Width="185" Margin="0,0,10,8">
+                        <TextBlock Text="Target coverage (≥ 1×)" />
+                        <TextBox Text="{Binding TargetCoverage, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Target coverage (≥ 1×)" />
+                    </StackPanel>
+                </WrapPanel>
+                <TextBlock Text="Enter 2–60 payment dates in order. Use cash available before debt service in the loan currency. No cash carries forward. Downside cash cannot exceed base cash."
+                           Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" />
+                <Grid Margin="0,8,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition /><ColumnDefinition /><ColumnDefinition /><ColumnDefinition Width="100" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Payment date" />
+                    <TextBlock Grid.Column="1" Text="Base cash" />
+                    <TextBlock Grid.Column="2" Text="Downside cash" />
+                </Grid>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="215">
+                    <ItemsControl ItemsSource="{Binding Forecast}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition /><ColumnDefinition /><ColumnDefinition /><ColumnDefinition Width="100" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Text="{Binding PaymentDate, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" AutomationProperties.Name="Payment date" />
+                                    <TextBox Grid.Column="1" Text="{Binding Available, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" AutomationProperties.Name="Base cash" />
+                                    <TextBox Grid.Column="2" Text="{Binding DownsideAvailable, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" AutomationProperties.Name="Downside cash" />
+                                    <Button Grid.Column="3" Content="Remove" CommandParameter="{Binding}"
+                                            Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <Button Content="Add date" Command="{Binding AddCommand}" HorizontalAlignment="Left" Margin="0,4,0,12" />
+            </StackPanel>
+            <WrapPanel>
+                <WrapPanel IsEnabled="{Binding IsIdle}">
+                    <Button Content="Calculate" Command="{Binding RunCommand}" CommandParameter="calculate" Margin="0,0,8,6" />
+                    <Button Content="Reopen packet" Command="{Binding RunCommand}" CommandParameter="reopen" Margin="0,0,8,6" />
+                    <Button Content="Save packet" Command="{Binding SaveCommand}" CommandParameter="packet" Margin="0,0,8,6" />
+                    <Button Content="Export terms only" Command="{Binding SaveCommand}" CommandParameter="definition" Margin="0,0,8,6" />
+                </WrapPanel>
+                <Button Content="Cancel" Command="{Binding RunCancelCommand}" Margin="0,0,0,6" />
+            </WrapPanel>
+            <TextBlock Text="{Binding Status}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <StackPanel Margin="0,12,0,0">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Result}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Style="{StaticResource CardHeaderStyle}" TextWrapping="Wrap">
+                    Total payments <Run Text="{Binding Result.TotalPayments, Mode=OneWay}" /> <Run Text="{Binding Result.Draft.Currency, Mode=OneWay}" />
+                    · Interest difference vs equal principal <Run Text="{Binding Result.InterestDelta, Mode=OneWay}" />
+                </TextBlock>
+                <TextBlock Text="Payments are positive costs. Coverage is cash divided by debt service. Downside headroom measures cash above the target. Shortfall measures unpaid service under the same schedule."
+                           Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap" Margin="0,4,0,8" />
+                <ListView ItemsSource="{Binding Result.Periods}" MaxHeight="265" AutomationProperties.Name="Projected debt service">
+                    <ListView.View>
+                        <GridView AllowsColumnReorder="False">
+                            <GridViewColumn Header="Due date" DisplayMemberBinding="{Binding PaymentDate}" />
+                            <GridViewColumn Header="Opening" DisplayMemberBinding="{Binding OpeningBalance}" />
+                            <GridViewColumn Header="Interest" DisplayMemberBinding="{Binding Interest}" />
+                            <GridViewColumn Header="Fee" DisplayMemberBinding="{Binding Fee}" />
+                            <GridViewColumn Header="Principal" DisplayMemberBinding="{Binding Principal}" />
+                            <GridViewColumn Header="Closing" DisplayMemberBinding="{Binding ClosingBalance}" />
+                            <GridViewColumn Header="Debt service" DisplayMemberBinding="{Binding DebtService}" />
+                            <GridViewColumn Header="Base ×" DisplayMemberBinding="{Binding Coverage, TargetNullValue=—}" />
+                            <GridViewColumn Header="Downside ×" DisplayMemberBinding="{Binding DownsideCoverage, TargetNullValue=—}" />
+                            <GridViewColumn Header="Downside headroom" DisplayMemberBinding="{Binding DownsideHeadroom}" />
+                            <GridViewColumn Header="Downside shortfall" DisplayMemberBinding="{Binding DownsideShortfall}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+                <TextBlock Text="{Binding Result.Fingerprint, StringFormat=Packet fingerprint {0}}" TextWrapping="Wrap" Margin="0,6,0,0" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>
