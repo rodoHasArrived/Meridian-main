@@ -21,6 +21,25 @@ public sealed class PerformanceReturnFiguresTests
         => new(id, category.ToUpperInvariant(), category, amount, currency, new DateTimeOffset(date.ToDateTime(new TimeOnly(15, 0)), TimeSpan.Zero));
 
     [Fact]
+    public void MeasureBrokerage_OneVisibleRootWithAnotherOutsideRange_WithholdsReturn()
+    {
+        // 200(1+r)^2 - 221(1+r) + 1.10 = 0 has roots 10% and -99.5%, below the -99% floor.
+        var start = new DateOnly(2025, 1, 1);
+        var end = start.AddYears(2);
+        var figures = PerformanceReturnFigures.MeasureBrokerage(
+            [(start, 200m, "USD"), (end, 0m, "USD")],
+            [Cash("withdrawal", "Withdrawal", -221m, start.AddYears(1)), Cash("deposit", "Deposit", 1.10m, end)],
+            "USD");
+
+        var mwr = figures.Single(f => f.Convention == "MoneyWeighted");
+        mwr.CandidateRates.Should().Equal(0.10m);
+        mwr.XirrStatus.Should().Be("Unresolved");
+        mwr.Status.Should().Be("ReviewRequired");
+        mwr.Value.Should().BeNull();
+        mwr.AnnualizedValue.Should().BeNull();
+    }
+
+    [Fact]
     public void MeasureBrokerage_DepositIsExternalCapital_NotPerformance()
     {
         var figures = PerformanceReturnFigures.MeasureBrokerage(
