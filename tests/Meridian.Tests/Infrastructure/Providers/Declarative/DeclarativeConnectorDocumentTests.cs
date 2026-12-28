@@ -194,6 +194,17 @@ public sealed class DeclarativeConnectorDocumentTests
     [InlineData("$.data", true)]
     [InlineData("$.result[0].bars", true)]
     [InlineData("$.a-b.c_d", true)]
+    [InlineData("$[0][\"AVG.INTWO\"].v", true)]
+    [InlineData("$[\"\"]", false)]
+    [InlineData("$[\".name\"]", false)]
+    [InlineData("$[\"name.\"]", false)]
+    [InlineData("$[\"a..b\"]", false)]
+    [InlineData("$[\"*\"]", false)]
+    [InlineData("$[\"a.b\"", false)]
+    [InlineData("$[\"a.b]", false)]
+    [InlineData("$[\"a.b\",\"c\"]", false)]
+    [InlineData("$[\"a\\.b\"]", false)]
+    [InlineData("$.a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p[\"a.b\"]", false)]
     [InlineData("data", false)]
     [InlineData("$.data[*]", false)]
     [InlineData("$..close", false)]
@@ -201,19 +212,23 @@ public sealed class DeclarativeConnectorDocumentTests
     public void JsonPath_AcceptsOnlyTheConstrainedSubset(string path, bool valid)
         => DeclarativeJsonPath.TryParse(path, out _, out _).Should().Be(valid);
 
+    [Fact]
+    public void JsonPath_QuotedMemberNeverFallsBackToNestedNames()
+    {
+        using var row = System.Text.Json.JsonDocument.Parse("""{"AVG":{"INTWO":17}}""");
+        DeclarativeJsonPath.Parse("$[\"AVG.INTWO\"]").TryRead(row.RootElement, out _).Should().BeFalse();
+        DeclarativeJsonPath.Parse("$.AVG.INTWO").TryRead(row.RootElement, out var value).Should().BeTrue();
+        value.GetInt32().Should().Be(17);
+    }
+
     [Theory]
+    [InlineData("bank-of-canada-corra.json")]
     [InlineData("example-rest-daily-bars.json")]
     [InlineData("example-rest-fx-fixings.json")]
     [InlineData("example-rest-rate-fixings.json")]
     public void ShippedExampleDefinition_IsValid(string file)
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "config", "connectors", file)))
-            dir = dir.Parent;
-        dir.Should().NotBeNull("the example definition ships under config/connectors");
-
-        var result = DeclarativeConnectorDocument.Parse(
-            File.ReadAllText(Path.Combine(dir!.FullName, "config", "connectors", file)));
+        var result = DeclarativeConnectorDocument.Parse(File.ReadAllText(ShippedDefinitionPath(file)));
 
         result.Diagnostics.Should().BeEmpty();
     }

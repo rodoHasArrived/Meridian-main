@@ -51,6 +51,6 @@ public sealed partial class SecurityMasterService
             return true;
         }, ct).ConfigureAwait(false);
         await OnProjectionCommittedAsync(projection.SecurityId).ConfigureAwait(false);
-        await SaveSnapshotIfNeededAsync(economic, _serviceCts.Token).ConfigureAwait(false);
+        await SaveSnapshotIfNeededAsync(economic, _serviceToken).ConfigureAwait(false);
     }
 }

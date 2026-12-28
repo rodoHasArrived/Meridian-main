@@ -61,6 +61,9 @@ internal static class BondWorkflowServiceRegistration
         services.TryAddSingleton<IAssetLiabilityDedicationService>(sp => new AssetLiabilityDedicationService(
             sp.GetRequiredService<IBondPortfolioRiskService>(), sp.GetRequiredService<IBondWorkflowService>(),
             Meridian.Optimization.OptimizationEngine.CreateDefault(), sp.GetService<IBondReferenceService>()));
+        services.TryAddSingleton(sp => new AssetLiabilityScenarioMatchingService(
+            sp.GetRequiredService<IBondAnalyticsService>(), Meridian.Optimization.OptimizationEngine.CreateDefault(),
+            sp.GetService<TimeProvider>()));
         services.TryAddSingleton<IBondScreeningService, BondScreeningService>();
         services.TryAddSingleton<IBondOpportunityService, BondOpportunityService>();
         services.TryAddSingleton<IBondOpportunityStudyStore>(sp =>
