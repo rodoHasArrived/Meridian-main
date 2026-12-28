@@ -53,6 +53,26 @@ public sealed class ContractualLoanTests
     }
 
     [Fact]
+    public void StraightLine_AfterLeapMonthInterestOnly_RetainsAnchorAndConservesPrincipal()
+    {
+        var terms = Terms with
+        {
+            OriginationDate = new DateOnly(2024, 1, 31),
+            MaturityDate = new DateOnly(2024, 5, 31),
+            AmortizationType = AmortizationType.StraightLine,
+            InterestOnlyMonths = 1
+        };
+
+        var payments = ContractualLoan.Project(terms, Drawn(100m), terms.OriginationDate);
+
+        payments.Select(p => p.Due).Should().Equal(
+            new DateOnly(2024, 2, 29), new DateOnly(2024, 3, 31),
+            new DateOnly(2024, 4, 30), new DateOnly(2024, 5, 31));
+        payments.Select(p => p.Principal).Should().Equal(0m, 33.33m, 33.34m, 33.33m);
+        payments.Select(p => p.Basis).Should().Equal(100m, 100m, 66.67m, 33.33m);
+    }
+
+    [Fact]
     public void HalfCentTies_RoundOnceAfterMultiplyingByDayCount()
     {
         var state = Drawn(18.25m);

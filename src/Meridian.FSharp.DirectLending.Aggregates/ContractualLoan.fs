@@ -132,7 +132,9 @@ module ContractualLoan =
             // The first amortizing payment is strictly after the interest-only window.
             let firstPrincipal =
                 if not amortizing then last
-                else indexAt step issue (issue.AddMonths terms.InterestOnlyMonths) |> max first |> min last
+                else
+                    let cutoff = (ScheduleTenor.Months 1).Advance(issue, terms.InterestOnlyMonths)
+                    indexAt step issue cutoff |> max first |> min last
             let payments = decimal (last - firstPrincipal + 1)
             let mutable outstanding = initial
             let mutable anchor = step.Advance(issue, first)
