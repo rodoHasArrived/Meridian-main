@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FinancialValue } from "@/components/meridian/financial-value";
 import { Button } from "@/components/ui/button";
 import { FormRow } from "@/components/ui/form";
@@ -13,7 +13,7 @@ import type { StatementManualMatchWorkspace, StatementMatchCandidate } from "@/t
 import { ManualMatchLineage } from "./manual-match-lineage";
 import { flagBreaks, flagRestriction, isFlaggedBreak } from "./statement-break-flag";
 import { StatementMatchPane } from "./statement-match-pane";
-import { compareSelection, exactPlaces, isLikelyCounterpart, MATCH_MAX_CASES } from "./statement-match-selection";
+import { compareSelection, exactPlaces, isLikelyCounterpart, MATCH_MAX_CASES, unambiguousMatches } from "./statement-match-selection";
 import "@/styles/statement-match.css";
 
 const TOLERANCES = ["0", "1", "2"].map(value => ({ value, label: `T+${value}` }));
@@ -21,6 +21,10 @@ const NO_CASES: readonly ReconciliationBreakQueueItem[] = [];
 
 function versionedCases(rows: readonly StatementMatchCandidate[]) {
   return Array.from(new Map(rows.map(row => [row.breakId, row.version])), ([breakId, version]) => ({ breakId, version }));
+}
+
+function recordKey(row: StatementMatchCandidate): string {
+  return JSON.stringify([row.breakId, row.isStatement, row.recordId]);
 }
 
 function errorText(reason: unknown, fallback: string): string {
@@ -31,8 +35,10 @@ function errorText(reason: unknown, fallback: string): string {
  * Split-pane settlement matcher. Match stages a balanced group locally; Confirm records each staged group
  * through the governed match endpoint, which re-checks it. Nothing is resolved before Confirm.
  */
-export function StatementManualMatch({ runId, accountId, operatorId = null, cases = NO_CASES, onSaved }: {
-  runId: string; accountId?: string | null; operatorId?: string | null;
+export function StatementManualMatch({ runId, accountId, focusBreakId = null, operatorId = null, cases = NO_CASES, onSaved }: {
+  runId: string; accountId?: string | null;
+  /** The case the operator arrived from. It starts selected. */
+  focusBreakId?: string | null; operatorId?: string | null;
   /** Queue rows for the current scope, which carry each case's owner and lifecycle state. */
   cases?: readonly ReconciliationBreakQueueItem[]; onSaved: () => void;
 }) {
@@ -47,14 +53,14 @@ export function StatementManualMatch({ runId, accountId, operatorId = null, case
   const [reload, setReload] = useState(0);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const focusedRef = useRef<string | null>(null);
+  const stagedRef = useRef(staged);
+  useEffect(() => { stagedRef.current = staged; }, [staged]);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setWorkspace(null);
-    setSelected([]);
-    setStaged([]);
-    setReason("");
     setFlagReason(null);
     setError("");
     setMessage("");
@@ -63,12 +69,31 @@ export function StatementManualMatch({ runId, accountId, operatorId = null, case
       if (data.runId.toLowerCase() !== runId.toLowerCase()
           || (accountId && data.fundAccountId.toLowerCase() !== accountId.toLowerCase()))
         throw new Error("The selected statement scope changed. Refresh casework.");
+      // Prepared work survives a refresh only while every case in it is unchanged.
+      const versions = new Map(data.candidates.map(row => [recordKey(row), row.version]));
+      const kept = stagedRef.current.filter(group => group.every(row => versions.get(recordKey(row)) === row.version));
+      const released = stagedRef.current.length - kept.length;
+      const available = new Set(data.candidates.map(row => row.breakId));
+      setStaged(kept);
+      setSelected(ids => ids.filter(id => available.has(id)));
+      if (!kept.length) setReason("");
+      if (released) setMessage(`${pluralizeCount(released, "staged match", { plural: "staged matches" })} released because the cases changed. Review them again.`);
       setWorkspace(data);
     }).catch(reason => {
       if (!controller.signal.aborted) setError(errorText(reason, "Could not load retained allocations."));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [runId, accountId, reload]);
+
+  useEffect(() => {
+    if (!workspace?.canMatch || !focusBreakId || focusedRef.current === focusBreakId) return;
+    focusedRef.current = focusBreakId;
+    if (workspace.candidates.some(row => row.breakId === focusBreakId)
+        && !stagedRef.current.flat().some(row => row.breakId === focusBreakId)) {
+      setSelected([focusBreakId]);
+      setFlagReason(null);
+    }
+  }, [workspace, focusBreakId]);
 
   const casesById = useMemo(() => new Map(cases.map(item => [item.breakId, item])), [cases]);
   const stagedRows = staged.flat();
@@ -83,11 +108,14 @@ export function StatementManualMatch({ runId, accountId, operatorId = null, case
     return item && isFlaggedBreak(item);
   }).map(row => row.breakId));
   const comparison = compareSelection(chosen);
+  // Flagged cases are under investigation, so they are only matched by an explicit selection.
+  const exactPairs = unambiguousMatches(openRows.filter(row => !flaggedIds.has(row.breakId)), Number(tolerance));
 
   const permission = !workspace?.canMatch ? "Matching requires an authorized human operator." : null;
   const matchUnavailable = permission ?? (!chosen.length ? "Select records on both sides." : comparison.issue
     ?? (selected.length > MATCH_MAX_CASES ? `Select at most ${MATCH_MAX_CASES} cases.` : null));
   const flagUnavailable = permission ?? flagRestriction(versionedCases(chosen), casesById, operatorId);
+  const exactUnavailable = permission ?? (!exactPairs.length ? "No unambiguous one-to-one matches at this date tolerance." : null);
   const confirmUnavailable = permission ?? (!reason.trim() ? "Enter a match rationale." : null);
 
   const totalRecords = openRows.length + stagedRows.length + recordedRows.length;
@@ -98,10 +126,16 @@ export function StatementManualMatch({ runId, accountId, operatorId = null, case
     setSelected(values => checked ? [...values, breakId] : values.filter(id => id !== breakId));
   }
 
-  function stage() {
-    if (matchUnavailable || busy) return;
-    setStaged(groups => [...groups, chosen]);
+  function clearSelection() {
     setSelected([]);
+    setFlagReason(null);
+  }
+
+  function stage(added: StatementMatchCandidate[][]) {
+    if (busy || permission) return;
+    const taken = new Set(added.flat().map(row => row.breakId));
+    setStaged(groups => [...groups, ...added]);
+    setSelected(ids => ids.filter(id => !taken.has(id)));
     setFlagReason(null);
     setMessage("");
     setError("");
@@ -204,27 +238,30 @@ export function StatementManualMatch({ runId, accountId, operatorId = null, case
           <span>Date tolerance</span>
           <SegmentedControl size="sm" aria-label="Date tolerance for likely counterparts" options={TOLERANCES} value={tolerance} onChange={setTolerance} />
         </div>
-        <div className="statement-match-end">
-          <dl className="statement-match-readout" aria-live="polite" aria-label="Selection totals">
-            <div><dt>Statement</dt><dd>{amount(comparison.source)}</dd></div>
-            <div><dt>Internal</dt><dd>{amount(comparison.ledger)}</dd></div>
-            <div className="statement-match-delta"><dt>Δ Delta</dt>
-              <dd className={comparison.residual === null ? undefined : balanced ? "text-[var(--green-dim)]" : "text-[var(--red-dim)]"}>{amount(comparison.residual, true)}</dd></div>
-            {unitsDiffer ? <div><dt>Δ Units</dt><dd className="text-[var(--red-dim)]">{comparison.units}</dd></div> : null}
-          </dl>
-          <div className="statement-match-actions">
-            <Button size="sm" disabled={busy || Boolean(matchUnavailable)} disabledReason={matchUnavailable} onClick={stage}>Match</Button>
-            <Button size="sm" variant="destructive" disabled={busy || Boolean(flagUnavailable)} disabledReason={flagUnavailable}
-              onClick={() => setFlagReason("")}>Flag break</Button>
-            {staged.length ? <Button size="sm" variant="outline" disabled={busy || Boolean(confirmUnavailable)} disabledReason={confirmUnavailable}
-              onClick={() => void confirmAll()}>Confirm {pluralizeCount(staged.length, "match", { plural: "matches" })}</Button> : null}
-          </div>
+        <Button size="sm" variant="outline" className="ml-auto" disabled={busy || Boolean(exactUnavailable)} disabledReason={exactUnavailable}
+          onClick={() => stage(exactPairs)}>{exactPairs.length ? `Stage ${pluralizeCount(exactPairs.length, "exact pair")}` : "Stage exact pairs"}</Button>
+      </div>
+      <div className="statement-match-selection">
+        <dl className="statement-match-readout" aria-live="polite" aria-label="Selection totals">
+          <div><dt>Statement</dt><dd>{amount(comparison.source)}</dd></div>
+          <div><dt>Internal</dt><dd>{amount(comparison.ledger)}</dd></div>
+          <div className="statement-match-delta"><dt>Δ Delta</dt>
+            <dd className={comparison.residual === null ? undefined : balanced ? "text-[var(--green-dim)]" : "text-[var(--red-dim)]"}>{amount(comparison.residual, true)}</dd></div>
+          {unitsDiffer ? <div><dt>Δ Units</dt><dd className="text-[var(--red-dim)]">{comparison.units}</dd></div> : null}
+        </dl>
+        <p role="status" className="statement-match-guidance">{permission
+          ?? (chosen.length ? matchUnavailable ?? "Selection balances. Match to stage it." : "Select records on both sides. Records in the same case are selected together.")}</p>
+        <div className="statement-match-actions">
+          {chosen.length ? <Button size="sm" variant="ghost" disabled={busy} onClick={clearSelection}>Clear selection</Button> : null}
+          <Button size="sm" disabled={busy || Boolean(matchUnavailable)} disabledReason={matchUnavailable} onClick={() => stage([chosen])}>Match</Button>
+          <Button size="sm" variant="destructive" disabled={busy || Boolean(flagUnavailable)} disabledReason={flagUnavailable}
+            onClick={() => setFlagReason("")}>Flag break</Button>
         </div>
       </div>
       {flagReason !== null ? <div className="statement-match-decision">
         <FormRow label="Break reason" labelFor="flag-reason"
           hint="Starts an investigation on the selected cases. Unowned cases are assigned to you. They stay available to match.">
-          <TextArea id="flag-reason" rows={2} maxLength={2000} value={flagReason} disabled={busy} onChange={event => setFlagReason(event.target.value)} />
+          <TextArea id="flag-reason" autoFocus rows={2} maxLength={2000} value={flagReason} disabled={busy} onChange={event => setFlagReason(event.target.value)} />
         </FormRow>
         <div className="flex gap-2">
           <Button size="sm" variant="destructive" disabled={busy || Boolean(flagUnavailable) || !flagReason.trim()}
@@ -233,8 +270,8 @@ export function StatementManualMatch({ runId, accountId, operatorId = null, case
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setFlagReason(null)}>Cancel</Button>
         </div>
       </div> : null}
-      {staged.length ? <div className="statement-match-decision">
-        <ul className="grid gap-1 text-xs" aria-label="Staged matches">
+      {staged.length ? <div className="statement-match-decision statement-match-staged">
+        <ul className="statement-match-staged-list" aria-label="Staged matches">
           {staged.map((group, index) => {
             const totals = compareSelection(group);
             return <li key={group[0].recordId} className="flex flex-wrap items-center gap-2">
@@ -246,26 +283,28 @@ export function StatementManualMatch({ runId, accountId, operatorId = null, case
             </li>;
           })}
         </ul>
-        <FormRow label="Match rationale" labelFor="match-rationale"
+        <div className="grid content-start gap-2"><FormRow label="Match rationale" labelFor="match-rationale"
           hint="Kept with every match in this batch. Confirming resolves the matched cases. Sign-off remains separate.">
           <TextArea id="match-rationale" rows={2} maxLength={2000} value={reason} disabled={busy || Boolean(permission)} onChange={event => setReason(event.target.value)} />
         </FormRow>
+          <Button size="sm" className="justify-self-end" disabled={busy || Boolean(confirmUnavailable)} disabledReason={confirmUnavailable}
+            onClick={() => void confirmAll()}>Confirm {pluralizeCount(staged.length, "match", { plural: "matches" })}</Button>
+        </div>
       </div> : null}
       <div className="statement-match-panes">
         {(["Statement", "Ledger"] as const).map(side => {
           const onSide = (row: StatementMatchCandidate) => row.isStatement === (side === "Statement");
           return <StatementMatchPane key={side} side={side} {...paneProps}
-            source={side === "Statement" ? `Account ${workspace.externalAccountId}` : "Multi-select"}
+            source={side === "Statement" ? `Account ${workspace.externalAccountId}` : "Meridian ledger"}
             open={openRows.filter(onSide)} staged={stagedRows.filter(onSide)} recorded={recordedRows.filter(onSide)} />;
         })}
       </div>
       <div className="statement-match-foot">
-        <span>{pluralizeCount(workspace.groups.length, "match", { plural: "matches" })} · {pluralizeCount(flaggedIds.size, "flagged break")} · {openRows.length} unmatched</span>
-        <span>{reconciledPercent}% of records matched</span>
+        <span>{recordedRows.length} of {pluralizeCount(totalRecords, "record")} matched ({reconciledPercent}%)</span>
         <span>{staged.length ? `${staged.length} pending confirm` : "Nothing pending"}</span>
-        <span role="status">{permission ?? (chosen.length ? matchUnavailable ?? "Selection balances. Match to stage it." : "Records in the same case are selected together.")}</span>
       </div>
     </div> : null}
+    {workspace?.groups.length ? <h4 className="pt-1 text-sm font-semibold">Match history</h4> : null}
     {workspace?.groups.map(group => <div key={group.matchGroupId} className="space-y-2">
       {workspace.pendingGroupIds?.includes(group.matchGroupId) ? <StatusBanner tone="warning"
         title="Statement evidence handoff pending" detail={workspace.retryableGroupIds?.includes(group.matchGroupId)

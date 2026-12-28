@@ -67,6 +67,34 @@ export function isLikelyCounterpart(
     && daysApart(item.tradeDate, row.tradeDate) <= toleranceDays);
 }
 
+/**
+ * One-to-one groups that balance exactly and have no other candidate on either side, within the date tolerance.
+ * Records without an instrument are left out: equal cash amounts alone do not identify a counterpart.
+ */
+export function unambiguousMatches(
+  rows: readonly StatementMatchCandidate[], toleranceDays: number
+): StatementMatchCandidate[][] {
+  const caseSizes = new Map<string, number>();
+  for (const row of rows) caseSizes.set(row.breakId, (caseSizes.get(row.breakId) ?? 0) + 1);
+  const buckets = new Map<string, StatementMatchCandidate[]>();
+  for (const row of rows) {
+    // A case that carries several records is matched as a whole, so it is not a one-to-one candidate.
+    if (!instrumentKey(row)) continue;
+    const key = JSON.stringify([instrumentKey(row), row.currency.toUpperCase(), row.activity.toUpperCase()]);
+    buckets.set(key, [...(buckets.get(key) ?? []), row]);
+  }
+  const groups: StatementMatchCandidate[][] = [];
+  for (const bucket of buckets.values()) {
+    const pairs = bucket.filter(row => row.isStatement).flatMap(source => bucket
+      .filter(row => isLikelyCounterpart(row, [source], toleranceDays) && !compareSelection([source, row]).issue)
+      .map(ledger => [source, ledger]));
+    const uses = new Map<StatementMatchCandidate, number>();
+    for (const row of pairs.flat()) uses.set(row, (uses.get(row) ?? 0) + 1);
+    groups.push(...pairs.filter(pair => pair.every(row => uses.get(row) === 1 && caseSizes.get(row.breakId) === 1)));
+  }
+  return groups;
+}
+
 export function matchesRecordFilter(row: StatementMatchCandidate, query: string): boolean {
   const text = query.trim().toLowerCase();
   return !text || [row.symbol, row.comparedAs, row.reference, row.activity, row.tradeDate, row.currency, row.amount, row.recordId]

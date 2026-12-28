@@ -181,6 +181,76 @@ describe("StatementManualMatch", () => {
       ["row", "leg1", "leg2"].map(breakId => ({ breakId, version: 2 })), "Retained rationale");
   });
 
+  it("stages only unambiguous exact pairs", async () => {
+    const aapl = { symbol: "AAPL" }; const msft = { symbol: "MSFT" }; const tsla = { symbol: "TSLA" };
+    api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates: [
+      { ...candidate("a", "20", true), ...aapl }, { ...candidate("a2", "20.00"), ...aapl },
+      { ...candidate("m", "30", true), ...msft }, { ...candidate("m2", "30"), ...msft }, { ...candidate("m3", "30"), ...msft },
+      { ...candidate("t", "40", true), ...tsla }, { ...candidate("t2", "40"), ...tsla, tradeDate: "2026-05-09" },
+      candidate("cash", "50", true), candidate("cash2", "50")] });
+    render(<StatementManualMatch runId="imp" onSaved={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Stage 1 exact pair" }));
+    expect(within(screen.getByRole("list", { name: "Staged matches" })).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.queryByRole("checkbox", { name: /Statement a / })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Statement m / })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stage exact pairs" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("tab", { name: "T+1" }));
+    expect(screen.getByRole("button", { name: "Stage 1 exact pair" })).toBeEnabled();
+    expect(api.recordStatementManualMatch).not.toHaveBeenCalled();
+  });
+
+  it("does not stage a flagged case as an exact pair", async () => {
+    api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates: [
+      { ...candidate("a", "20", true), symbol: "AAPL" }, { ...candidate("a2", "20"), symbol: "AAPL" }] });
+    const item = { breakId: "a", version: 2, lifecycleState: "Investigating" } as ReconciliationBreakQueueItem;
+    render(<StatementManualMatch runId="imp" cases={[item]} onSaved={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: "Stage exact pairs" })).toBeDisabled();
+  });
+
+  it("keeps staged groups and rationale through a refresh, and releases groups whose cases changed", async () => {
+    const candidates = [candidate("a", "20", true), candidate("a2", "20")];
+    api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates });
+    render(<StatementManualMatch runId="imp" onSaved={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Statement a / }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Ledger a2/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Match" }));
+    fireEvent.change(screen.getByLabelText("Match rationale"), { target: { value: "Net" } });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh cases" }));
+    expect(await screen.findByRole("button", { name: "Confirm 1 match" })).toBeEnabled();
+    expect(screen.getByLabelText("Match rationale")).toHaveValue("Net");
+
+    api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates: [candidates[0], { ...candidates[1], version: 3 }] });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh cases" }));
+    expect(await screen.findByText(/1 staged match released because the cases changed/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Confirm/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Statement a / })).toBeInTheDocument();
+  });
+
+  it("starts with the arriving case selected, follows a case change and keeps staged groups", async () => {
+    api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates: [
+      candidate("a", "20", true), candidate("a2", "20"), candidate("b", "30", true)] });
+    const view = render(<StatementManualMatch runId="imp" focusBreakId="a" onSaved={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Statement a / })).toBeChecked());
+    fireEvent.click(screen.getByRole("checkbox", { name: /Ledger a2/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Match" }));
+    view.rerender(<StatementManualMatch runId="imp" focusBreakId="b" onSaved={vi.fn()} />);
+    expect(screen.getByRole("checkbox", { name: /Statement b / })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Confirm 1 match" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByRole("checkbox", { name: /Statement b / })).not.toBeChecked();
+    expect(api.getStatementManualMatch).toHaveBeenCalledOnce();
+  });
+
+  it("narrows the other pane to likely counterparts", async () => {
+    api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates: [
+      { ...candidate("row", "20", true), symbol: "AAPL" }, { ...candidate("near", "9"), symbol: "AAPL" },
+      { ...candidate("other", "9"), symbol: "MSFT" }] });
+    render(<StatementManualMatch runId="imp" focusBreakId="row" onSaved={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Only likely counterparts (1)" }));
+    expect(screen.getByRole("checkbox", { name: /Ledger near/ })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Ledger other/ })).not.toBeInTheDocument();
+  });
+
   it("does not permit view-only operators to submit", async () => {
     api.getStatementManualMatch.mockResolvedValue({ ...workspace, canMatch: false });
     render(<StatementManualMatch runId="imp" onSaved={vi.fn()} />);

@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { Lock, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { FinancialValue } from "@/components/meridian/financial-value";
 import {
@@ -8,6 +8,7 @@ import {
   type DenseDataTableSortState
 } from "@/components/meridian/ui-kit-primitives";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { StatementMatchCandidate } from "@/types/statement-run-detail.types";
@@ -20,6 +21,17 @@ interface PaneRow {
 }
 
 const GROUP_LABELS = { staged: "Staged · not yet recorded", recorded: "Confirmed" } as const;
+
+const REFERENCE_TAIL = 12;
+
+/** Long references usually differ only at the end, so the end stays visible and the start truncates. */
+function RecordReference({ value }: { value: string }) {
+  const split = value.length > REFERENCE_TAIL * 1.5 ? value.length - REFERENCE_TAIL : 0;
+  return <span className="flex min-w-0 font-mono text-muted-foreground" title={value}>
+    {split ? <span className="truncate">{value.slice(0, split)}</span> : null}
+    <span className={split ? "flex-none whitespace-pre" : "truncate"}>{value.slice(split)}</span>
+  </span>;
+}
 
 export interface StatementMatchPaneProps {
   side: "Statement" | "Ledger";
@@ -40,7 +52,12 @@ export function StatementMatchPane({
 }: StatementMatchPaneProps) {
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<DenseDataTableSortState>({ columnId: "tradeDate", direction: "asc" });
-  const visible = useMemo(() => sortRecords(open.filter(row => matchesRecordFilter(row, filter)), sort), [open, filter, sort]);
+  const [likelyOnly, setLikelyOnly] = useState(false);
+  const likelyCount = open.filter(row => likelyIds.has(row.recordId)).length;
+  const narrowed = likelyOnly && likelyCount > 0;
+  const visible = useMemo(() => sortRecords(open.filter(row => matchesRecordFilter(row, filter)
+    && (!narrowed || likelyIds.has(row.recordId) || selectedIds.has(row.breakId))), sort),
+  [open, filter, sort, narrowed, likelyIds, selectedIds]);
   const rows: PaneRow[] = [
     ...visible.map(record => ({ record, state: "open" as const })),
     ...staged.map(record => ({ record, state: "staged" as const })),
@@ -63,10 +80,10 @@ export function StatementMatchPane({
       render: ({ record, state }) => <span className="grid grid-cols-[minmax(0,1fr)]">
         <span className="flex flex-wrap items-center gap-1.5 font-semibold">
           {record.symbol || record.activity}
-          {state === "recorded" ? <Badge variant="success" className="min-h-0 px-1.5 py-0">Locked</Badge>
-            : flaggedIds.has(record.breakId) ? <Badge variant="warning" className="min-h-0 px-1.5 py-0">Flagged</Badge> : null}
+          {state === "recorded" ? <Badge variant="success" className="statement-match-tag"><Lock className="h-3 w-3" aria-hidden="true" />Locked</Badge>
+            : flaggedIds.has(record.breakId) ? <Badge variant="warning" className="statement-match-tag">Flagged</Badge> : null}
         </span>
-        <span className="truncate font-mono text-muted-foreground" title={record.reference}>{record.reference}</span>
+        <RecordReference value={record.reference} />
       </span>
     },
     { id: "units", label: "Units", numeric: true, sortable: true, hideable: true, render: ({ record }) => record.quantity },
@@ -80,7 +97,9 @@ export function StatementMatchPane({
   return <section className="statement-match-pane" aria-label={`${side} records`}>
     <header className="statement-match-pane-head">
       <h4>{side === "Statement" ? "Statement source" : "Internal book"}</h4>
-      <span className="truncate font-mono text-xs text-muted-foreground" title={source}>{source}</span>
+      {likelyCount ? <Button size="sm" variant="ghost" className="statement-match-likely" aria-pressed={narrowed}
+        onClick={() => setLikelyOnly(!narrowed)}>Only likely counterparts ({likelyCount})</Button>
+        : <span className="truncate font-mono text-xs text-muted-foreground" title={source}>{source}</span>}
     </header>
     <div className="statement-match-filter">
       <Input type="search" value={filter} onChange={event => setFilter(event.target.value)} className="min-h-7 py-1 text-xs"
