@@ -86,7 +86,11 @@ public sealed partial class SecurityMasterService
         await _termsCapabilityVerifier.VerifyAsync(ct).ConfigureAwait(false);
         var revision = evt.RevisionId.ToString("D");
         await EnsureApprovedRevisionAuthorityAsync(request.SecurityId, revision, "restoration", ct).ConfigureAwait(false);
-        var previous = await _store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
+        if (_revisionStore is PostgresSecurityMasterRevisionStore revisions)
+            await revisions.LockApprovedRevisionAsync(request.SecurityId, evt.RevisionId, ct).ConfigureAwait(false);
+        if (_store is not PostgresSecurityMasterStore postgres)
+            throw new SecurityMasterWriteRefusedException("Restoration requires the canonical PostgreSQL Security Master.");
+        var previous = await postgres.LockIdentityProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
         var current = await _rebuilder.RebuildEconomicDefinitionAsync(request.SecurityId, previous, ct).ConfigureAwait(false);
         if (current is not { Status: SecurityStatusDto.Inactive } || current.Version != request.ExpectedVersion
             || previous?.Version != current.Version || previous.Status != SecurityStatusDto.Inactive)
@@ -117,6 +121,10 @@ public sealed partial class SecurityMasterService
             source, request.Reason, restored.Version, validFrom: now, approvedRevisionId: evt.RevisionId);
         await _canonicalWriteScope.ExecuteAsync(request.SecurityId, async () =>
         {
+            // Two different retired streams can claim the same symbol. Serialize on the
+            // normalized identities and re-read ownership after the competing commit.
+            if (await SecurityLifecycleProposal.HasRestoreConflictAsync(_store, projection, now, ct, lockClaims: true).ConfigureAwait(false))
+                throw new SecurityMasterWriteRefusedException(SecurityLifecycleProposal.RestoreConflictMessage);
             await _eventStore.AppendAsync(request.SecurityId, current.Version, [envelope], ct).ConfigureAwait(false);
             await _store.UpsertProjectionAsync(projection, ct).ConfigureAwait(false);
             return true;

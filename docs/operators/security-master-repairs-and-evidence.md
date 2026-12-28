@@ -163,7 +163,11 @@ recorded on the canonical security must finish publication. Verify the other cla
 
 Retirements take effect when recorded or on the reviewed historical effective date. A
 future date is refused. A governed restore adds a new assertion for a mistaken ordinary
-retirement. It cannot undo a merge. Verify identifier ownership before restoring.
+retirement. It cannot undo a merge. Check the identifiers and enabled aliases before
+restoring. A current or scheduled overlap with another active security blocks the restore.
+Meridian checks ownership again at publication. If a new claim blocks an approved restore,
+the approving reviewer can withdraw the unapplied proposal using the same inbox controls.
+Correct the assignment and stage a new restore only after checking the ownership dates.
 
 Keep existing lots under the original security and book. Use those keys for a sale,
 factor paydown, capital return or predecessor relief. Rebuild a stale draft against the

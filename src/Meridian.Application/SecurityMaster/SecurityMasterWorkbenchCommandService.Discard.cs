@@ -16,7 +16,9 @@ public sealed partial class SecurityMasterWorkbenchCommandService
     private async Task VerifyBlockedIdentifierWithdrawalAsync(SecurityMasterRevisionRecord revision,
         DiscardSecurityMasterRevisionRequest request, CancellationToken ct)
     {
-        var change = SecurityMasterIdentifierChange.Parse(revision.RevisionId, revision.FieldValue);
+        var change = SecurityMasterIdentifierChange.IsChangeRevision(revision)
+            ? SecurityMasterIdentifierChange.Parse(revision.RevisionId, revision.FieldValue) : null;
+        var proposer = change?.ProposedBy ?? SecurityLifecycleProposal.Read(revision).Actor;
         // Earlier hosts recorded a reconciliation caller in Actor after interrupted approval.
         // Only the bound workflow identifies the reviewer who actually approved the change.
         var workflow = revision.WorkflowId is Guid workflowId
@@ -26,11 +28,11 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             : null;
         if (string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(request.Actor)
             || !string.Equals(request.Actor.Trim(), reviewer?.Trim(), StringComparison.OrdinalIgnoreCase)
-            || string.Equals(request.Actor.Trim(), change.ProposedBy.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(request.Actor.Trim(), proposer.Trim(), StringComparison.OrdinalIgnoreCase)
             || string.Equals(request.Actor.Trim(), revision.DraftedBy?.Trim(), StringComparison.OrdinalIgnoreCase)
             || string.Equals(request.Actor.Trim(), revision.SubmittedBy?.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new SecurityMasterRevisionStateException(revision.RevisionId,
-                "only the independent approving reviewer may withdraw a blocked identifier change, with a reason.");
+                "only the independent approving reviewer may withdraw a blocked identifier change or restore, with a reason.");
 
         // A Submitted revision cannot publish. If a concurrent retry promotes it, the withdrawal's
         // compare-and-set on Submitted fails. An Approved revision can publish and must be locked.
@@ -39,8 +41,18 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         var history = await _eventStore.LoadAsync(request.SecurityId, ct).ConfigureAwait(false);
         var store = _projectionStore ?? throw new InvalidOperationException("Security Master unavailable.");
         var current = await store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
-        if (current is null || history.Any(e => SecurityMasterWriteAuthority.BelongsToRevision(e, request.RevisionId))
-            || SecurityMasterIdentifierChange.FindClosedAt(current.Identifiers, change.Kind, change.OldValue,
+        if (current is null || history.Any(e => SecurityMasterWriteAuthority.BelongsToRevision(e, request.RevisionId)))
+            throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                "withdrawal requires an unapplied change. Retry publication for an applied change.");
+        if (change is null)
+        {
+            if (current.Status != SecurityStatusDto.Inactive
+                || !await SecurityLifecycleProposal.HasRestoreConflictAsync(store, current, DateTimeOffset.UtcNow, ct).ConfigureAwait(false))
+                throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                    "withdrawal requires an unapplied restore blocked by an overlapping identifier or alias.");
+            return;
+        }
+        if (SecurityMasterIdentifierChange.FindClosedAt(current.Identifiers, change.Kind, change.OldValue,
                 change.Provider, change.EffectiveAt) is not null
             || (current.Status == SecurityStatusDto.Active
                 && !await SecurityMasterIdentifierChange.HasOtherClaimAsync(store, request.SecurityId, change.Kind,
@@ -88,7 +100,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         // the withdrawal instead of stranding a Pending overlay value behind an unretryable
         // state precondition.
         var withdrawBlockedChange = revision.State == SecurityMasterRevisionStateDto.Approved
-            && SecurityMasterIdentifierChange.IsChangeRevision(revision);
+            && SecurityLifecycleProposal.IsWithdrawalCandidate(revision);
         if (!withdrawBlockedChange && revision.State is not (SecurityMasterRevisionStateDto.Draft
             or SecurityMasterRevisionStateDto.Submitted
             or SecurityMasterRevisionStateDto.Rejected))
@@ -104,7 +116,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         // approval endpoint (which does not consult the revision) could later record approval
         // evidence for an abandoned change. Fail closed — a workflow that cannot be retired keeps
         // the revision Submitted. An already approved workflow normally requires approval
-        // reconciliation. Only an unapplied and blocked identifier replacement can be withdrawn.
+        // reconciliation. Only an unapplied and blocked replacement or restore can be withdrawn.
         if (revision.State == SecurityMasterRevisionStateDto.Submitted && revision.WorkflowId is Guid boundWorkflowId)
         {
             var boundWorkflow = await _approvalWorkflow.GetAsync(boundWorkflowId, ct).ConfigureAwait(false);
@@ -113,7 +125,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 // A collision or retirement between the gate decision and the revision transition
                 // can make an approval retry impossible. Permit only the same narrowly checked
                 // withdrawal as for a completed approval. Never create a publishable intermediate state.
-                if (!SecurityMasterIdentifierChange.IsChangeRevision(revision))
+                if (!SecurityLifecycleProposal.IsWithdrawalCandidate(revision))
                     throw new SecurityMasterRevisionStateException(
                         request.RevisionId,
                         "its bound approval workflow is already Approved; retry the approval to reconcile the revision " +
@@ -549,7 +561,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 
         return BuildLifecycleResult(request.SecurityId, request.RevisionId, currentVersion,
             SecurityMasterRevisionStateDto.Rejected, request.Actor, request.Reason, "operator-field-edit-discarded",
-            withdrawBlockedChange ? "The blocked identifier change was withdrawn before publication."
+            withdrawBlockedChange ? "The blocked identity proposal was withdrawn before publication."
                 : "Staged revision discarded; the staged override value was withdrawn.");
     }
 

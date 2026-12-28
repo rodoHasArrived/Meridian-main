@@ -846,6 +846,13 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                     await handler.HandleAsync(evt, ct).ConfigureAwait(false);
                 invalidated.Add(handlerName);
             }
+            catch (SecurityMasterWriteRefusedException) when (handler is ApprovedSecurityLifecycleHandler)
+            {
+                // A lifecycle precondition (for example, a competing claim on restore)
+                // refused the canonical write. Return its actionable conflict to the reviewer
+                // and do not dispatch later handlers for a change that never took effect.
+                throw;
+            }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 failedHandlers.Add(handlerName);

@@ -6,6 +6,14 @@ export function isIdentityReview(row: SecurityMasterPendingRevision) {
   return row.fieldPath === "security.lifecycle" || row.fieldPath === "identifiers.change";
 }
 
+export function isRestoreReview(row: SecurityMasterPendingRevision) {
+  return row.fieldPath === "security.lifecycle" && values(row.fieldValue).Action === "Restore";
+}
+
+export function canRequestIdentityWithdrawal(row: SecurityMasterPendingRevision) {
+  return row.fieldPath === "identifiers.change" || isRestoreReview(row);
+}
+
 function values(raw: string | null): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(raw ?? "");

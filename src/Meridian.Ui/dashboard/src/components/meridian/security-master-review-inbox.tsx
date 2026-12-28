@@ -12,7 +12,7 @@ import {
 } from "@/lib/api/security-master-workbench.api";
 
 import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
-import { isIdentityReview } from "./security-identity-review";
+import { canRequestIdentityWithdrawal, isIdentityReview, isRestoreReview } from "./security-identity-review";
 import { isCreationRevision, SecurityRevisionReview, type SecurityRevisionReviewService } from "./security-revision-review";
 
 /**
@@ -157,13 +157,13 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
                         Open security
                       </Button>
                     )}
-                    {(row.state === "Approved" || row.state === "Submitted") && row.fieldPath === "identifiers.change" && (
+                    {(row.state === "Approved" || row.state === "Submitted") && canRequestIdentityWithdrawal(row) && (
                       <Button size="sm" variant="ghost" disabled={busyRevisionId !== null}
                         onClick={() => { setWithdrawing(row); setWithdrawalReason(""); setNotice(null); }}>
                         {row.state === "Submitted" ? "Withdraw change" : "Withdraw blocked change"}
                       </Button>
                     )}
-                    {(row.state === "Draft" || (row.state === "Submitted" && row.fieldPath !== "identifiers.change")) && (
+                    {(row.state === "Draft" || (row.state === "Submitted" && !canRequestIdentityWithdrawal(row))) && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -181,11 +181,14 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
         )}
         {withdrawing && (
           <fieldset disabled={busyRevisionId !== null} className="grid gap-2 rounded-md border border-border p-3 text-sm">
-            <legend>Withdraw an identifier change</legend>
+            <legend>{isRestoreReview(withdrawing) ? "Withdraw a restore proposal" : "Withdraw an identifier change"}</legend>
             <p className="break-words">{withdrawing.proposedSummary ?? withdrawing.fieldPath} · {withdrawing.securityId}</p>
             {withdrawing.state === "Submitted" && <p>A pending submission will be rejected by its assigned reviewer.</p>}
-            <p>After approval, only the approving reviewer can withdraw this change, and only if the security was retired or
-              another security claimed the replacement. If the change already took effect, retry publication.</p>
+            <p>After approval, only the approving reviewer can withdraw this change, and only if{" "}
+              {isRestoreReview(withdrawing)
+                ? "another active security claims an identifier or alias this restore would reactivate."
+                : "the security was retired or another security claimed the replacement."}{" "}
+              If the change already took effect, retry publication.</p>
             <label>Reason for withdrawal
               <Input value={withdrawalReason} onChange={event => setWithdrawalReason(event.target.value)} />
             </label>

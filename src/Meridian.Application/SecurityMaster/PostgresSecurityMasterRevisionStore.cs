@@ -156,7 +156,7 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         return record;
     }
 
-    /// <summary>Serialize the last publication check with cancellation of an unapplied identifier change.</summary>
+    /// <summary>Serialize the last publication check with withdrawal of a blocked replacement or restore.</summary>
     internal async Task LockApprovedRevisionAsync(Guid securityId, Guid revisionId, CancellationToken ct)
     {
         if (!PostgresSecurityMasterMutation.IsActiveFor(_options, securityId))
@@ -323,10 +323,10 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         if (expected is not (SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved))
-            throw new SecurityMasterRevisionStateException(revisionId, "only a pending identifier change can be withdrawn.");
+            throw new SecurityMasterRevisionStateException(revisionId, "only a pending identifier change or restore can be withdrawn.");
         var revision = await GetAsync(revisionId, ct).ConfigureAwait(false);
-        if (revision is null || !SecurityMasterIdentifierChange.IsChangeRevision(revision))
-            throw new SecurityMasterRevisionStateException(revisionId, "only identifier changes can be withdrawn.");
+        if (revision is null || !SecurityLifecycleProposal.IsWithdrawalCandidate(revision))
+            throw new SecurityMasterRevisionStateException(revisionId, "only identifier changes and restores can be withdrawn.");
         return await PostgresSecurityMasterMutation.ExecuteAsync(_options, revision.SecurityId,
             () => TransitionCoreAsync(revisionId, expected, SecurityMasterRevisionStateDto.Rejected,
                 actor, null, ct, reason.Trim()), ct).ConfigureAwait(false);

@@ -71,6 +71,32 @@ describe("SecurityMasterReviewInboxPanel", () => {
     await waitFor(() => expect(screen.queryByText("Confirm withdrawal")).not.toBeInTheDocument());
   });
 
+  it.each(["Submitted", "Approved"] as const)("requires a reason to withdraw a %s restore", async state => {
+    const row = { ...submitted, state, fieldPath: "security.lifecycle", fieldValue: JSON.stringify({ Action: "Restore" }) };
+    const load = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+    const discard = vi.fn().mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<SecurityMasterReviewInboxPanel load={load} discard={discard} />);
+    const name = state === "Submitted" ? "Withdraw change" : "Withdraw blocked change";
+    await user.click(await screen.findByRole("button", { name }));
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Withdraw a restore proposal" })).toHaveTextContent("identifier or alias");
+    const confirm = screen.getByRole("button", { name: "Confirm withdrawal" });
+    expect(confirm).toBeDisabled();
+    await user.type(screen.getByLabelText("Reason for withdrawal"), "  Another listing uses this ticker  ");
+    await user.click(confirm);
+    await waitFor(() => expect(discard).toHaveBeenCalledWith(row, "Another listing uses this ticker"));
+    await waitFor(() => expect(screen.queryByText("Confirm withdrawal")).not.toBeInTheDocument());
+  });
+
+  it.each(["Merge", "Retire", "EndIdentifier", null])("keeps approved %s lifecycle decisions out of withdrawal", async action => {
+    const row = { ...submitted, state: "Approved" as const, fieldPath: "security.lifecycle",
+      fieldValue: action ? JSON.stringify({ Action: action }) : "unreadable" };
+    render(<SecurityMasterReviewInboxPanel load={() => Promise.resolve([row])} />);
+    expect(await screen.findByText("Approved")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /withdraw|discard/i })).not.toBeInTheDocument();
+  });
+
   it("formats waiting time compactly", () => {
     expect(formatRevisionAge(0.4)).toBe("under 1h");
     expect(formatRevisionAge(5)).toBe("5h");

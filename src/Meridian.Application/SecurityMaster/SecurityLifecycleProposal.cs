@@ -17,6 +17,39 @@ public sealed record SecurityLifecycleProposal(
     internal const string Field = "security.lifecycle";
     internal static bool IsPath(string? path) => string.Equals(path?.Trim(), Field, StringComparison.OrdinalIgnoreCase);
 
+    internal static bool IsWithdrawalCandidate(SecurityMasterRevisionRecord revision)
+        => SecurityMasterIdentifierChange.IsChangeRevision(revision)
+            || IsPath(revision.FieldPath) && Read(revision).Action == "Restore";
+
+    internal const string RestoreConflictMessage =
+        "Another active security claims an identifier or alias this restore would reactivate. Verify ownership and resolve the overlap before restoring.";
+
+    internal static async Task<bool> HasRestoreConflictAsync(ISecurityMasterStore store, SecurityProjectionRecord record,
+        DateTimeOffset now, CancellationToken ct, bool lockClaims = false)
+    {
+        // Include the legacy primary and enabled aliases. The retirement date no longer
+        // bounds the primary, but the dated assignments retain their individual windows.
+        var claims = SecurityMasterConflictDetection.IdentityClaims(record with { EffectiveTo = null })
+            .Where(id => (id.ValidTo is null || id.ValidTo > now) && !SecurityIdentifierNormalizer.IsExcludedFromAmbiguityPairing(id.Kind))
+            .ToArray();
+        if (lockClaims)
+        {
+            if (store is not ISecurityIdentityClaimGuard guard)
+                throw new SecurityMasterWriteRefusedException("Restoration requires transactional identifier ownership checks.");
+            await guard.LockIdentityClaimsAsync(record.SecurityId, claims, ct).ConfigureAwait(false);
+        }
+
+        foreach (var id in claims)
+        {
+            var start = id.ValidFrom > now ? id.ValidFrom : now;
+            var owners = store is ISecurityIdentityClaimGuard intervals
+                ? await intervals.FindOverlappingClaimsAsync(id.Kind, id.Value, id.Provider, start, id.ValidTo, ct).ConfigureAwait(false)
+                : await store.FindIdentityClaimsAsync(id.Kind, id.Value, id.Provider, start, ignoreValidityWindow: true, ct).ConfigureAwait(false);
+            if (owners.Any(other => other.SecurityId != record.SecurityId && other.IsActive))
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>Summarize the retained proposal without treating its staging time as publication.</summary>
     public static string? DescribeIdentityChange(SecurityMasterRevisionRecord revision)
@@ -114,7 +147,10 @@ public sealed record SecurityLifecycleProposal(
         switch (Action)
         {
             case "Retire":
+                return null;
             case "Restore":
+                if (await HasRestoreConflictAsync(store, current, now, ct).ConfigureAwait(false))
+                    throw new SecurityMasterWriteRefusedException(RestoreConflictMessage);
                 return null;
             case "Merge" when SurvivorSecurityId is { } id && id != SecurityId:
                 var survivor = await store.GetProjectionAsync(id, ct).ConfigureAwait(false);

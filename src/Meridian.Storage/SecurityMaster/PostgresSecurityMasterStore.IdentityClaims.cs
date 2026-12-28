@@ -12,6 +12,20 @@ public interface ISecurityIdentityClaimGuard
 
 public sealed partial class PostgresSecurityMasterStore : ISecurityIdentityClaimGuard
 {
+    /// <summary>Hold the parent lock used by standalone alias writers before reading the aliases to restore.</summary>
+    public async Task<SecurityProjectionRecord?> LockIdentityProjectionAsync(Guid securityId, CancellationToken ct)
+    {
+        if (!PostgresSecurityMasterMutation.IsActiveFor(_options, securityId))
+            throw new InvalidOperationException("A projection lock requires the canonical write transaction.");
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.CommandText = $"select security_id from {Qualified("securities")} where security_id = @id for update;";
+        command.Parameters.AddWithValue("id", securityId);
+        if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is null)
+            return null;
+        return await GetProjectionCoreAsync(lease.Connection, securityId, ct).ConfigureAwait(false);
+    }
+
     public Task<IReadOnlyList<SecurityIdentityClaim>> FindOverlappingClaimsAsync(SecurityIdentifierKind kind, string value,
         string? provider, DateTimeOffset from, DateTimeOffset? until, CancellationToken ct)
     {

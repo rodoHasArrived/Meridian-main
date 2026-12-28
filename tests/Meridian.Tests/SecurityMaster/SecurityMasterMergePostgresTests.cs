@@ -319,6 +319,176 @@ public sealed class SecurityMasterMergePostgresTests : IClassFixture<SecurityMas
             .LoadAsync(id)).Select(row => row.EventType).Should().Equal("SecurityCreated", "SecurityDeactivated", "SecurityRestored");
     }
 
+    [SecurityMasterDatabaseFact]
+    public async Task RestoreRefusesAnAliasClaimedAfterApprovalAndOnlyItsReviewerCanWithdrawIt()
+    {
+        var revisions = new PostgresSecurityMasterRevisionStore(_fixture.Options);
+        var (service, store, redirects) = Compose(revisions);
+        var ticker = Ticker("RX");
+        var retired = await CreateEquityAsync(service, ticker);
+        await service.DeactivateAsync(new(retired, 1, DateTimeOffset.UtcNow, "test", "maker", null, "delisted"));
+        var (workbench, revisionId) = await ApproveRestoreAsync(retired, revisions, service, store, redirects);
+        var withdraw = new DiscardSecurityMasterRevisionRequest(retired, revisionId, "reviewer", "Ticker reassigned");
+        await FluentActions.Invoking(() => workbench.DiscardRevisionAsync(withdraw))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>().WithMessage("*blocked*");
+
+        var other = await CreateEquityAsync(service, Ticker("RA"));
+        var now = DateTimeOffset.UtcNow;
+        await store.UpsertAliasAsync(new(Guid.NewGuid(), other, "tIcKeR", ticker.ToLowerInvariant(), "feed",
+            SecurityAliasScope.Execution, "New assignment", "operator", now, now, null, true));
+        var publish = new PublishSecurityMasterRevisionRequest(retired, revisionId, "publisher", "reviewer");
+        await FluentActions.Invoking(() => workbench.PublishRevisionAsync(publish))
+            .Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*identifier or alias*");
+        await FluentActions.Invoking(() => workbench.ProposeLifecycleAsync(
+                new(retired, 2, "Restore", "Retry", Actor: "maker")))
+            .Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*identifier or alias*");
+        var resolver = new SecurityResolver(store, redirects);
+        var resolved = await resolver.ResolveCanonicalAsync(new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, ticker, null, null, ActiveOnly: true));
+        resolved.Status.Should().Be(SecurityResolutionStatus.Resolved);
+        resolved.SecurityId.Should().Be(other);
+        var current = await store.GetProjectionAsync(retired);
+        current!.Status.Should().Be(SecurityStatusDto.Inactive);
+        current.Version.Should().Be(2);
+        (await new PostgresSecurityMasterEventStore(_fixture.Options).LoadAsync(retired)).Should().HaveCount(2);
+        foreach (var invalid in new[] { withdraw with { Actor = "maker" }, withdraw with { Actor = "other" }, withdraw with { Reason = " " } })
+        {
+            await FluentActions.Invoking(() => workbench.DiscardRevisionAsync(invalid))
+                .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        }
+        (await revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
+        (await workbench.DiscardRevisionAsync(withdraw)).State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
+        (await revisions.GetAsync(revisionId))!.IdentifierWithdrawalReason.Should().Be(withdraw.Reason);
+        await FluentActions.Invoking(() => workbench.PublishRevisionAsync(publish))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task RestoreChecksFutureAliasWindowsAndProviderScopeAndRecoversAnAppliedDecision()
+    {
+        var revisions = new PostgresSecurityMasterRevisionStore(_fixture.Options);
+        var (service, store, redirects) = Compose(revisions);
+        var retired = await CreateEquityAsync(service, Ticker("RW"));
+        var other = await CreateEquityAsync(service, Ticker("RO"));
+        var now = DateTimeOffset.UtcNow;
+        var start = now.AddDays(2);
+        var end = start.AddDays(4);
+        var ticker = Ticker("WA");
+        var symbol = Ticker("PR");
+        var future = new SecurityAliasDto(Guid.NewGuid(), retired, "Ticker", ticker, "a",
+            SecurityAliasScope.Execution, "Scheduled", "maker", now, start, end, true);
+        await store.UpsertAliasAsync(future);
+        await store.UpsertAliasAsync(future with { AliasId = Guid.NewGuid(), AliasKind = "ProviderSymbol", AliasValue = symbol });
+        await service.DeactivateAsync(new(retired, 1, now, "test", "maker", null, "delisted"));
+        var next = future with { AliasId = Guid.NewGuid(), SecurityId = other, Provider = "b", ValidFrom = end, ValidTo = null };
+        await store.UpsertAliasAsync(next);
+        await store.UpsertAliasAsync(next with { AliasId = Guid.NewGuid(), ValidFrom = now, ValidTo = start });
+        await store.UpsertAliasAsync(next with { AliasId = Guid.NewGuid(), ValidFrom = now, IsEnabled = false });
+        await store.UpsertAliasAsync(next with { AliasId = Guid.NewGuid(), ValidFrom = now, AliasKind = "ProviderSymbol", AliasValue = symbol });
+        var (workbench, revisionId) = await ApproveRestoreAsync(retired, revisions, service, store, redirects);
+        var publish = new PublishSecurityMasterRevisionRequest(retired, revisionId, "publisher", "reviewer");
+        await store.UpsertAliasAsync(next with { ValidFrom = end.AddSeconds(-1) });
+        await FluentActions.Invoking(() => workbench.PublishRevisionAsync(publish))
+            .Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*identifier or alias*");
+        await store.UpsertAliasAsync(next);
+        var handler = new ApprovedSecurityLifecycleHandler(revisions, service, store, redirects);
+        await handler.HandleAsync(new(retired, revisionId, 2, DateTimeOffset.UtcNow, ["security.lifecycle"], null!, [], "publisher", null));
+        (await store.GetProjectionAsync(retired))!.Status.Should().Be(SecurityStatusDto.Active);
+
+        // A late overlap does not undo a committed restoration, even after a later retirement.
+        await service.DeactivateAsync(new(retired, 3, DateTimeOffset.UtcNow, "test", "maker", null, "closed again"));
+        await store.UpsertAliasAsync(next with { ValidFrom = end.AddSeconds(-1) });
+        await FluentActions.Invoking(() => workbench.DiscardRevisionAsync(new(retired, revisionId, "reviewer", "Late conflict")))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>().WithMessage("*applied*");
+        var recovered = await workbench.PublishRevisionAsync(publish);
+        recovered.CanonicalMerge!.Outcome.Should().Be(SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical);
+        var events = await new PostgresSecurityMasterEventStore(_fixture.Options).LoadAsync(retired);
+        events.Should().ContainSingle(row => row.EventType == "SecurityRestored");
+        (await store.GetProjectionAsync(retired))!.Status.Should().Be(SecurityStatusDto.Inactive);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task CompetingRestoresOfASharedAliasLeaveOneActiveOwner()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = timeout.Token;
+        var ticker = Ticker("RC");
+        async Task<(Guid Security, Func<Task<bool>> Restore)> PrepareAsync()
+        {
+            var revisions = new PostgresSecurityMasterRevisionStore(_fixture.Options);
+            var (service, store, redirects) = Compose(revisions);
+            var retired = await CreateEquityAsync(service, Ticker("CR"));
+            var now = DateTimeOffset.UtcNow;
+            await service.DeactivateAsync(new(retired, 1, now, "test", "maker", null, "delisted"), ct);
+            await store.UpsertAliasAsync(new(Guid.NewGuid(), retired, "Ticker", ticker, "feed",
+                SecurityAliasScope.Execution, "Former listing", "maker", now, now, null, true), ct);
+            var (workbench, revisionId) = await ApproveRestoreAsync(retired, revisions, service, store, redirects);
+            async Task<bool> TryRestoreAsync()
+            {
+                try
+                {
+                    await workbench.PublishRevisionAsync(new(retired, revisionId, "publisher", "reviewer"), ct);
+                    return true;
+                }
+                catch (SecurityMasterWriteRefusedException ex) when (ex.Message.Contains("identifier or alias", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+            return (retired, TryRestoreAsync);
+        }
+
+        var a = await PrepareAsync();
+        var b = await PrepareAsync();
+        var results = await Task.WhenAll(a.Restore(), b.Restore());
+        results.Should().ContainSingle(success => success);
+        var (_, projections, redirects) = Compose();
+        var winner = results[0] ? a.Security : b.Security;
+        var loser = results[0] ? b.Security : a.Security;
+        (await projections.GetProjectionAsync(winner, ct))!.Status.Should().Be(SecurityStatusDto.Active);
+        (await projections.GetProjectionAsync(loser, ct))!.Status.Should().Be(SecurityStatusDto.Inactive);
+        var lookup = await new SecurityResolver(projections, redirects).ResolveCanonicalAsync(
+            new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, ticker, null, null, ActiveOnly: true), ct);
+        lookup.Status.Should().Be(SecurityResolutionStatus.Resolved);
+        lookup.SecurityId.Should().Be(winner);
+    }
+
+    private async Task<(SecurityMasterWorkbenchCommandService Workbench, Guid RevisionId)> ApproveRestoreAsync(
+        Guid retired, PostgresSecurityMasterRevisionStore revisions, SecurityMasterService service,
+        PostgresSecurityMasterStore store, PostgresSecurityMasterRedirectStore redirects)
+    {
+        var workflowId = Guid.NewGuid();
+        var workflow = SecurityMasterTestReviewGate.Create();
+        workflow.SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
+        workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 2));
+        var periods = Substitute.For<IPeriodAwareRestatementResolver>();
+        periods.ResolveAsync(Arg.Any<SecurityMasterRevisionPublishedEvent>(), Arg.Any<CancellationToken>())
+            .Returns(new SecurityMasterRestatementDecision(false, []));
+        var handler = new ApprovedSecurityLifecycleHandler(revisions, service, store, redirects);
+        var workbench = new SecurityMasterWorkbenchCommandService(
+            new PostgresSecurityMasterEventStore(_fixture.Options), new PostgresOperatorOverridesStore(_fixture.Options),
+            Substitute.For<ISecurityMasterConflictAuthorityPolicy>(), Substitute.For<ISecurityMasterConflictService>(),
+            Substitute.For<ISecurityMasterWorkbenchQueryService>(), workflow, revisions, periods,
+            Substitute.For<IAffectedLedgerBookResolver>(), [handler], NullLogger<SecurityMasterWorkbenchCommandService>.Instance,
+            projectionStore: store, redirects: redirects);
+        var draft = await workbench.ProposeLifecycleAsync(new(retired, 2, "Restore", "Listing verified", Actor: "maker"));
+        await workbench.SubmitForApprovalAsync(new(retired, draft.RevisionId, "maker", "Ownership checked",
+            WorkflowId: workflowId, ExpectedWorkflowVersion: 0, Reviewer: "reviewer"));
+        await workbench.ApproveRevisionAsync(new(retired, draft.RevisionId, workflowId, 1,
+            "reviewer", "reviewer", "Same listing", "rp-sm"));
+        var now = DateTimeOffset.UtcNow;
+        workflow.GetAsync(workflowId, Arg.Any<CancellationToken>()).Returns(new OperationsContinuityWorkflowDto(
+            workflowId, Guid.NewGuid(), "2026-12", null, "custodian", now, now, 2,
+            OperationsWorkflowStatusDto.ApprovalPending, OperationsBrokerIntakeStateDto.Complete,
+            OperationsSecurityMasterStateDto.Complete, OperationsLedgerPostingStateDto.Complete,
+            OperationsReconciliationStateDto.Complete, OperationsApprovalStateDto.Approved, [], [], [], null,
+            [new OperationsApprovalDto("decision", OperationsApprovalStateDto.Approved, "maker",
+                "reviewer", "Same listing", now, now, [])],
+            new OperationsReportPackReadinessDto(true, "rp", null, []), [], [], [], []));
+        return (workbench, draft.RevisionId);
+    }
+
     private (SecurityMasterService, PostgresSecurityMasterStore, PostgresSecurityMasterRedirectStore) Compose(ISecurityMasterRevisionStore? revisions = null)
     {
         var eventStore = new PostgresSecurityMasterEventStore(_fixture.Options, NullLogger<PostgresSecurityMasterEventStore>.Instance);

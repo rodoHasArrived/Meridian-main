@@ -288,7 +288,7 @@ public sealed class InMemorySecurityMasterRevisionStore(TimeProvider? timeProvid
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         if (expected is not (SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved))
-            throw new SecurityMasterRevisionStateException(revisionId, "only a pending identifier change can be withdrawn.");
+            throw new SecurityMasterRevisionStateException(revisionId, "only a pending identifier change or restore can be withdrawn.");
         return TransitionCore(revisionId, expected, SecurityMasterRevisionStateDto.Rejected,
             actor, null, reason.Trim());
     }
@@ -311,8 +311,8 @@ public sealed class InMemorySecurityMasterRevisionStore(TimeProvider? timeProvid
                 revisionId, $"no such revision (expected state {expected}).");
         }
 
-        if (withdrawalReason is not null && !SecurityMasterIdentifierChange.IsChangeRevision(existing))
-            throw new SecurityMasterRevisionStateException(revisionId, "only identifier changes can be withdrawn.");
+        if (withdrawalReason is not null && !SecurityLifecycleProposal.IsWithdrawalCandidate(existing))
+            throw new SecurityMasterRevisionStateException(revisionId, "only identifier changes and restores can be withdrawn.");
         if (existing.State != expected)
         {
             throw new SecurityMasterRevisionStateException(
