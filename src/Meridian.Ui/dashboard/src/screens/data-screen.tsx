@@ -1281,7 +1281,7 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
     <>
       {vm.plaidConnections.length > 0 ? (
         <label className="grid gap-1 text-sm">
-          Plaid connection for a new bank
+          {vm.investmentOnly ? "Plaid connection for an investment account" : "Plaid connection for a new bank"}
           <Select value={vm.plaidConnectionId} onChange={event => vm.selectPlaidConnection(event.currentTarget.value)}
             disabled={bankSearch.linkTokenAction.busy || vm.providerPhase === "submitting"}>
             <option value="">Use host settings</option>
@@ -1328,7 +1328,7 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
             <DialogDescription id={vm.providerSetupDialogState.descriptionId}>
               {pending ? bankSearch?.linkTokenStatusLabel : connection
                 ? `Plaid Link uses the credentials saved for ${connection.displayName} (${connection.credentialEnvironment ?? "unknown environment"}).`
-                : linking ? "Complete the secure bank connection in Plaid Link."
+                : linking ? "Complete the connection in Plaid Link."
                 : "Register a data or brokerage provider with Meridian and seed routing for selected capabilities."}
             </DialogDescription>
           </DialogHeader>
@@ -1700,7 +1700,7 @@ function ProviderSetupInstitutionSearch({
     <div
       className="rounded-lg border border-border/70 bg-secondary/20 px-3 py-3"
       role="region"
-      aria-label="Bank connection institution search"
+      aria-label={state.connectionKind === "investment" ? "Investment connection institution search" : "Bank connection institution search"}
     >
       <label htmlFor={state.id} className="grid gap-1 text-sm">
         {state.label}
@@ -1767,18 +1767,20 @@ function ProviderSetupInstitutionSearch({
       ) : null}
       {state.selectedInstitutionLabel ? (
         <div className="mt-3 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-xs leading-5 text-[var(--severity-ready-fg)]">
-          {state.selectedInstitutionLabel} is selected for the next bank connection step.
+          {state.selectedInstitutionLabel} is selected for the next {state.connectionKind} connection step.
         </div>
       ) : null}
       <div
         className="mt-3 rounded-md border border-border/70 bg-background/55 px-3 py-3"
         role="region"
-        aria-label={state.sandboxGuide ? "Plaid sandbox bank connection" : "Plaid bank connection"}
+        aria-label={`Plaid ${state.sandboxGuide ? "sandbox " : ""}${state.connectionKind} connection`}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <div className="text-sm font-medium text-foreground">Secure bank connection</div>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">{state.linkTokenStatusLabel}</p>
+            <div className="text-sm font-medium text-foreground">Secure {state.connectionKind} connection</div>
+            {state.linkTokenPhase !== "error" && (
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">{state.linkTokenStatusLabel}</p>
+            )}
           </div>
           <Button
             type="button"
@@ -1797,7 +1799,7 @@ function ProviderSetupInstitutionSearch({
             <FieldTile field={{ id: "plaid-link-token", label: "Link token", value: state.linkTokenResult.linkTokenPreview }} />
             <FieldTile field={{ id: "plaid-link-environment", label: "Link environment", value: state.linkTokenResult.environmentLabel }} />
             <FieldTile field={{ id: "plaid-requested-products", label: "Requested products", value: state.linkTokenResult.requestedProducts }} />
-            <FieldTile field={{ id: "plaid-link-institution", label: "Institution", value: state.linkTokenResult.institutionLabel ?? "Selected bank" }} />
+            <FieldTile field={{ id: "plaid-link-institution", label: "Institution", value: state.linkTokenResult.institutionLabel ?? "Selected institution" }} />
             <FieldTile field={{ id: "plaid-link-expiration", label: "Link token expiry", value: state.linkTokenResult.expirationLabel }} />
           </div>
         ) : null}
@@ -1824,7 +1826,7 @@ function ProviderSetupInstitutionSearch({
           </div>
         ) : null}
         {state.linkTokenPhase === "error" && state.linkTokenStatusLabel ? (
-          <p className="mt-3 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-xs leading-5 text-[var(--severity-blocked-fg)]">
+          <p role="alert" className="mt-3 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-xs leading-5 text-[var(--severity-blocked-fg)]">
             {state.linkTokenStatusLabel}
           </p>
         ) : null}

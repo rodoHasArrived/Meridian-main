@@ -1725,7 +1725,7 @@ export function useDataViewModel(
     }
     const selectedInstitution = plaidInstitutionResults.find((item) => item.institutionId === selectedPlaidInstitutionId);
     if (!selectedInstitution) {
-      setPlaidLinkTokenError(buildDataErrorState("Select a supported financial institution before opening the secure bank connection."));
+      setPlaidLinkTokenError(buildDataErrorState("Select a supported financial institution before opening Plaid Link."));
       setPlaidLinkTokenPhase("error");
       return;
     }
@@ -1941,6 +1941,7 @@ export function useDataViewModel(
       buildPlaidInstitutionSearchState({
         form: providerForm,
         connectionEnvironment: savedEnvironment,
+        investmentOnly,
         query: plaidInstitutionQuery,
         phase: plaidInstitutionPhase,
         results: plaidInstitutionResults,
@@ -1954,6 +1955,7 @@ export function useDataViewModel(
     ),
     [
       savedEnvironment,
+      investmentOnly,
       plaidInstitutionError,
       plaidInstitutionPhase,
       plaidInstitutionQuery,

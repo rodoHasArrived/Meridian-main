@@ -37,6 +37,7 @@ export function plaidLinkAccess(form: ProviderSetupFormState, savedEnvironment?:
 export function buildPlaidInstitutionSearchState({
   form,
   connectionEnvironment,
+  investmentOnly = false,
   query,
   phase,
   results,
@@ -49,6 +50,7 @@ export function buildPlaidInstitutionSearchState({
 }: {
   form: ProviderSetupFormState;
   connectionEnvironment?: string;
+  investmentOnly?: boolean;
   query: string;
   phase: ProviderSetupInstitutionSearchPhase;
   results: PlaidInstitution[];
@@ -63,6 +65,8 @@ export function buildPlaidInstitutionSearchState({
     return null;
   }
 
+  const connectionKind = investmentOnly ? "investment" : "bank";
+  const openLabel = `Open secure ${connectionKind} connection`;
   const trimmedQuery = query.trim();
   const linking = linkTokenPhase === "creating" || linkTokenPhase === "opening" || linkTokenPhase === "exchanging";
   const disabledReason = linking ? "Finish or exit Plaid Link before changing the institution." : null;
@@ -72,7 +76,7 @@ export function buildPlaidInstitutionSearchState({
   const selectedInstitution = results.find((institution) => institution.institutionId === selectedInstitutionId);
   const linkTokenDisabledReason = selectedInstitution
     ? plaidLinkAccess(form, connectionEnvironment).blocked
-    : "Select a supported financial institution before opening the secure bank connection.";
+    : "Select a supported financial institution before opening Plaid Link.";
   const linkInstitutionName = exchangeResult?.item.institutionName ?? linkTokenResult?.institutionName ?? selectedInstitution?.name ?? "the selected institution";
   const statusName = exchangeResult?.item.statusName ?? String(exchangeResult?.item.status);
   const pendingMapping = statusName === "PendingMapping" || statusName === "4";
@@ -81,9 +85,9 @@ export function buildPlaidInstitutionSearchState({
   const sandbox = linkTokenPhase !== "error" && plaidEnvironment(environment) === "Sandbox";
   const linked = linkedEvidence?.item.status === "Linked";
   const linkTokenStatusLabel = linkTokenPhase === "creating"
-    ? "Preparing the secure bank connection."
+    ? "Preparing Plaid Link."
     : linkTokenPhase === "opening"
-      ? `Plaid Link is open for ${linkInstitutionName}. Complete the secure bank login in the modal.`
+      ? `Plaid Link is open for ${linkInstitutionName}. Sign in with your institution in that window.`
       : linkTokenPhase === "exchanging"
         ? "Plaid Link returned a public token. Meridian is exchanging it on the server."
         : linkTokenPhase === "linked"
@@ -93,27 +97,28 @@ export function buildPlaidInstitutionSearchState({
               ? `${linkInstitutionName} account evidence was linked and stored by Meridian.`
               : "Link status could not be confirmed. Review saved Plaid connections before trying again."
           : linkTokenPhase === "ready"
-            ? `Secure bank connection is ready for ${linkInstitutionName}.`
+            ? `Plaid Link is ready for ${linkInstitutionName}.`
             : linkTokenPhase === "error"
-              ? linkTokenError?.summary ?? "Secure bank connection could not be prepared."
+              ? linkTokenError?.summary ?? "Plaid Link could not be prepared."
               : selectedInstitution
                 ? `Open Plaid Link for ${selectedInstitution.name} to review consent in the secure connection window.`
-                : "Select a supported institution to prepare the bank connection.";
+                : "Select a supported institution to prepare Plaid Link.";
   const statusLabel = phase === "searching"
     ? "Searching supported financial institutions."
     : phase === "error"
-      ? error?.summary ?? "Bank search failed."
+      ? error?.summary ?? "Institution search failed."
       : phase === "success"
         ? results.length === 0
           ? `No supported institutions matched "${trimmedQuery}".`
           : `${results.length} supported institution${results.length === 1 ? "" : "s"} found for "${trimmedQuery}".`
-        : "Search Plaid-supported institutions before opening the bank connection flow.";
+        : "Find a supported institution before opening Plaid Link.";
 
   return {
+    connectionKind,
     id: "provider-setup-plaid-institution",
     label: "Financial institution",
     ariaLabel: "Search supported financial institutions",
-    placeholder: "Search for your bank",
+    placeholder: investmentOnly ? "Search for your institution" : "Search for your bank",
     description: "The listed products describe institution support. Review requested access and give consent in Plaid Link.",
     value: query,
     disabled: Boolean(disabledReason),
@@ -126,7 +131,7 @@ export function buildPlaidInstitutionSearchState({
         ? `Search supported financial institutions unavailable: ${searchDisabledReason}`
         : `Search supported financial institutions for ${trimmedQuery}`,
       disabled: phase === "searching" || searchDisabledReason !== null,
-      disabledReason: phase === "searching" ? "Bank search is already running." : searchDisabledReason,
+      disabledReason: phase === "searching" ? "Institution search is already running." : searchDisabledReason,
       busy: phase === "searching"
     },
     results: linking ? [] : results.map((institution) => ({
@@ -151,15 +156,15 @@ export function buildPlaidInstitutionSearchState({
             ? "Linking..."
             : linkTokenPhase === "linked"
               ? pendingMapping ? "Awaiting mapping" : linked ? "Linked" : "Review required"
-              : "Open secure bank connection",
+              : openLabel,
       ariaLabel: linkTokenDisabledReason
-        ? `Open secure bank connection unavailable: ${linkTokenDisabledReason}`
-        : `Open secure bank connection for ${selectedInstitution?.name}`,
+        ? `${openLabel} unavailable: ${linkTokenDisabledReason}`
+        : `${openLabel} for ${selectedInstitution?.name}`,
       disabled: linking || linkTokenPhase === "linked" || linkTokenDisabledReason !== null,
       disabledReason: linking
-        ? "Secure bank connection is already in progress."
+        ? "Plaid Link is already in progress."
         : linkTokenPhase === "linked"
-          ? pendingMapping ? "Ask the host administrator to review the account mapping." : "Bank account evidence is already linked."
+          ? pendingMapping ? "Ask the host administrator to review the account mapping." : "Account evidence is already linked."
           : linkTokenDisabledReason,
       busy: linking
     },
@@ -196,7 +201,7 @@ export function buildPlaidInstitutionSearchState({
     sandboxGuide: sandbox
       ? {
           title: "Sandbox login",
-          detail: "Use these Plaid Sandbox credentials inside the secure bank connection after Link opens.",
+          detail: "Use these Plaid Sandbox credentials when Plaid Link opens.",
           username: "user_good",
           password: "pass_good"
         }

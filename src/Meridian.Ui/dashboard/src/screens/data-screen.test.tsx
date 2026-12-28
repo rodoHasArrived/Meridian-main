@@ -1029,10 +1029,52 @@ describe("DataScreen", () => {
       const exchange = vi.spyOn(api, "exchangePlaidPublicToken").mockRejectedValue(new Error("Unexpected exchange"));
       const user = await selectBank();
       await user.click(screen.getByRole("button", { name: "Open secure bank connection for Sample" }));
-      expect((await screen.findAllByText(/Plaid Link stayed closed/))[0]).toHaveTextContent("Check the saved credentials for Sandbox");
+      const refusal = await screen.findByText(/Plaid Link stayed closed/);
+      expect(refusal).toHaveTextContent("Check the saved credentials for Sandbox");
+      expect(refusal).toHaveAttribute("role", "alert");
       expect(open).not.toHaveBeenCalled();
       expect(exchange).not.toHaveBeenCalled();
       expect(screen.queryByText(/private-test-link|user_good/)).not.toBeInTheDocument();
+    });
+
+    it("names investment access throughout Link and requests only the selected product", async () => {
+      const search = vi.spyOn(api, "searchPlaidInstitutions").mockResolvedValue({
+        query: "Sample",
+        institutions: [{ institutionId: "sample", name: "Sample", products: ["Investments"], countryCodes: ["US"] }]
+      });
+      const create = vi.spyOn(api, "createPlaidLinkToken").mockResolvedValue({
+        linkToken: "test-investment-link", products: ["Investments"], environment: "Sandbox"
+      });
+      const open = vi.spyOn(plaidLink, "openPlaidLink").mockRejectedValue(new Error("Closed without linking"));
+      const exchange = vi.spyOn(api, "exchangePlaidPublicToken").mockRejectedValue(new Error("Unexpected exchange"));
+      const user = userEvent.setup();
+      renderWithRouter(<DataScreen data={data} providerRoutingConnections={[{
+        ...polygonOwnedConnection, providerFamilyId: "plaid", displayName: "Sample",
+        connectionId: "owned", credentialEnvironment: "sandbox"
+      }]} />, { initialEntries: ["/data/providers"] });
+      await user.click(screen.getByRole("button", { name: /configure a new data provider/i }));
+      await user.click(screen.getByRole("button", { name: "Configure manually" }));
+      await user.selectOptions(screen.getByLabelText("Select provider type"), "plaid");
+      await user.selectOptions(screen.getByLabelText("Plaid connection for a new bank"), "owned");
+      const access = screen.getByLabelText(/Account access/);
+      await user.selectOptions(access, "investments");
+      const dialog = screen.getByRole("dialog", { name: "Link an investment account" });
+      expect(dialog).not.toHaveTextContent(/bank connection|new bank/i);
+      expect(within(dialog).getByRole("region", { name: "Plaid sandbox investment connection" })).toBeInTheDocument();
+      const input = within(dialog).getByRole("searchbox", { name: "Search supported financial institutions" });
+      await user.type(input, "Sample{Enter}");
+      await user.click(await screen.findByRole("row", { name: "Select Sample" }));
+      expect(search).toHaveBeenCalledWith("Sample", { connectionId: "owned", investmentOnly: true });
+      await user.click(screen.getByRole("button", { name: "Open secure investment connection for Sample" }));
+      await waitFor(() => expect(open).toHaveBeenCalledOnce());
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({
+        connectionId: "owned", institutionId: "sample", products: ["Investments"]
+      }));
+      expect(exchange).not.toHaveBeenCalled();
+      await user.selectOptions(access, "bank");
+      expect(input).toHaveValue("");
+      expect(screen.getByRole("button", { name: /Open secure bank connection unavailable/ })).toBeDisabled();
+      expect(screen.queryByRole("row", { name: "Select Sample" })).not.toBeInTheDocument();
     });
 
     it("requires live acknowledgement and discards the callback after withdrawal", async () => {
