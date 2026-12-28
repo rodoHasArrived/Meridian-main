@@ -172,7 +172,9 @@ public sealed partial class ParquetStorageSink
                 !ContractFor(dayPath).Schema.Equals(part.Value.Schema))
                 throw new InvalidDataException($"Parquet part changed during compaction: {partPath}");
 
-            parts.Add((partPath, Path.GetFileName(partPath), part.Value.Schema, part.Value.Columns, part.Value.Sequences));
+            var name = Path.GetFileName(partPath);
+            ValidateMembership(name, part.Value.Sequences);
+            parts.Add((partPath, name, part.Value.Schema, part.Value.Columns, part.Value.Sequences));
         }
 
         if (parts.Count == 0)
@@ -192,11 +194,10 @@ public sealed partial class ParquetStorageSink
                 var receipts = names.Split('|').ToHashSet(StringComparer.Ordinal);
                 foreach (var part in parts.Where(p => receipts.Contains(p.Name)))
                 {
-                    if (!await ReadParquetFileAsync(sealedPath, (reader, _) =>
-                        Task.FromResult(contract.Matches(reader)), ct).ConfigureAwait(false))
-                        throw new InvalidDataException("Incompatible partition claims a pending part.");
+                    await FooterRowsAsync(sealedPath, contract, ct).ConfigureAwait(false);
                     CheckReceipt(footer, part.Name, part.Sequences);
-                    previous.Add(part.Name);
+                    if (!previous.Add(part.Name))
+                        throw new InvalidDataException("Two published partitions claim one source part.");
                 }
             }
         }
@@ -211,8 +212,12 @@ public sealed partial class ParquetStorageSink
             ? new HashSet<string>(list.Split('|'), StringComparer.Ordinal)
             : new HashSet<string>(StringComparer.Ordinal);
 
+        if (merged.Overlaps(previous))
+            throw new InvalidDataException("Duplicate compaction evidence across generations.");
         foreach (var part in parts.Where(p => merged.Contains(p.Name)))
             CheckReceipt(metadata, part.Name, part.Sequences);
+        if (parts.Any(p => merged.Contains(p.Name)))
+            await FooterRowsAsync(dayPath, contract, ct).ConfigureAwait(false);
         contract.Stamp(metadata);
         // A part already listed was merged before a crash stopped its delete: do not merge it twice.
         var pending = parts.Where(p => !merged.Contains(p.Name) && !previous.Contains(p.Name)).ToList();
@@ -220,6 +225,7 @@ public sealed partial class ParquetStorageSink
         {
             var before = appendToExisting ? await FooterRowsAsync(dayPath, contract, ct).ConfigureAwait(false) : 0L;
             var expected = checked(before + pending.Sum(p => (long)p.Columns[0].Data.Length));
+            metadata["meridian.compacted-rows"] = expected.ToString(System.Globalization.CultureInfo.InvariantCulture);
             foreach (var part in pending)
             {
                 merged.Add(part.Name);
@@ -292,6 +298,9 @@ public sealed partial class ParquetStorageSink
                 using var group = reader.OpenRowGroupReader(i);
                 rows = checked(rows + group.RowCount);
             }
+            if (reader.CustomMetadata.TryGetValue("meridian.compacted-rows", out var recorded) &&
+                recorded != rows.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                throw new InvalidDataException("Parquet receipt does not match the physical row count.");
             return Task.FromResult(rows);
         }, ct);
 

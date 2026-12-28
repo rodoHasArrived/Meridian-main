@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using Meridian.Contracts.Integrity;
-using Meridian.Storage.Archival;
 using Parquet;
 using Parquet.Schema;
 
@@ -51,14 +50,12 @@ public sealed partial class ParquetStorageSink
 
     // These are the five flat writer layouts. Keep decimal and clock conventions
     // pinned to the writer revision, never infer semantics from a retained footer.
-    private static readonly ConcurrentDictionary<string, Contract> Contracts = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Contract> RegisteredContracts = new(StringComparer.Ordinal);
 
     internal static string LogicalDay(string path)
     {
         var stem = Path.GetFileNameWithoutExtension(path);
-        var revision = stem.LastIndexOf(".revision-", StringComparison.Ordinal);
-        if (revision > 0 && int.TryParse(stem[(revision + 10)..], out var number) && number > 0)
-            stem = stem[..revision];
+        stem = Policies.JsonlStoragePolicy.StripRevision(stem);
         var marker = stem.LastIndexOf(".schema-", StringComparison.Ordinal);
         if (marker > 0 && Sha256Digest.IsCanonical(stem[(marker + 8)..]))
             stem = stem[..marker];
@@ -81,7 +78,7 @@ public sealed partial class ParquetStorageSink
         if (!Enum.TryParse<Meridian.Contracts.Domain.Enums.MarketEventType>(type, true, out var parsed) ||
             parsed.ToString().ToLowerInvariant() != type || !Enum.IsDefined(parsed))
             throw new InvalidDataException("Unknown Parquet partition type.");
-        return Contracts.GetOrAdd(type + "/" + version, _ =>
+        return RegisteredContracts.GetOrAdd(type + "/" + version, _ =>
         {
             var schema = (type, version) switch
             {

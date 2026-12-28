@@ -105,6 +105,7 @@ public sealed partial class ParquetStorageSink
                                 throw new InvalidDataException("Conflicting WAL receipts for one Parquet part.");
                             return;
                         }
+                        ValidateMembership(name, encoded);
                         receipts.Add(name, encoded);
                         Decode(encoded, held);
                     }
@@ -168,6 +169,26 @@ public sealed partial class ParquetStorageSink
         var dash = name.LastIndexOf('-');
         return dash >= 0 && end > dash && long.TryParse(name.AsSpan(dash + 1, end - dash - 1), out var last)
             && last <= _wal!.RecoveredThrough;
+    }
+
+    // The filename's range is only a consistency check, never evidence for a gap.
+    private static void ValidateMembership(string name, string? encoded)
+    {
+        var tokens = name.Split('.');
+        if (tokens.Length < 4 || !Guid.TryParseExact(tokens[^3], "N", out _))
+        {
+            if (encoded is not null)
+                throw new InvalidDataException("Checkpoint evidence without a WAL generation.");
+            return;
+        }
+        var limits = tokens[^2].Split('-');
+        if (encoded is null || limits.Length != 2 || !long.TryParse(limits[0], out var first) ||
+            !long.TryParse(limits[1], out var last))
+            throw new InvalidDataException("Incomplete WAL checkpoint evidence.");
+        var members = new HashSet<long>();
+        Decode(encoded, members);
+        if (members.Count == 0 ? first != 0 || last != 0 : members.Min() != first || members.Max() != last)
+            throw new InvalidDataException("WAL sequence bounds disagree with exact membership.");
     }
 
     private static void Decode(string encoded, HashSet<long> held)

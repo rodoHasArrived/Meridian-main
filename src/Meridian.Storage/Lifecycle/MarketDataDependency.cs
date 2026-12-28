@@ -65,6 +65,11 @@ public sealed record MarketDataPartitionScope(
         };
         if (parts.Length != expected || parts.Any(part => part is "" or "." or ".."))
             return new MarketDataPartitionScope(null, null, null, null);
+        // Preserve the actual path for sealing and hashing. Only the policy's
+        // partition parser should see the canonical name of a recovery sibling.
+        if (parts[^1].EndsWith(".parquet", StringComparison.Ordinal) &&
+            parts[^1].Contains(".schema-", StringComparison.Ordinal))
+            parts[^1] = Sinks.ParquetStorageSink.LogicalDay(parts[^1]);
         var parseRoot = string.IsNullOrWhiteSpace(options.RootPath) ? "data" : options.RootPath;
         var parsePath = Path.Combine(parseRoot, Path.Combine(parts));
 
