@@ -1,5 +1,5 @@
 import type { AlmAlternativeResult, AlmFundingStress } from "@/types/asset-liability.types";
-import { parseExactDecimal, subtractExactDecimals } from "./exact-financial-value";
+import { equalExactDecimals, parseExactDecimal, subtractExactDecimals } from "./exact-financial-value";
 import { isIsoDate } from "./reporting-periods";
 
 export function stressLevers(stress: AlmFundingStress) {
@@ -15,7 +15,7 @@ export function stressLevers(stress: AlmFundingStress) {
 
 type StressPair = NonNullable<AlmAlternativeResult["fundingStressComparisons"]>[number];
 
-function validClose(value: StressPair["baseClosing"]) {
+function validAmount(value: StressPair["baseClosing"] | undefined) {
   // Do not compare a legacy JSON number unless it is a safe integer.
   return typeof value === "number" ? Number.isSafeInteger(value) : parseExactDecimal(value) !== null;
 }
@@ -23,7 +23,7 @@ function validClose(value: StressPair["baseClosing"]) {
 /** Both legs use the same hypothetical stress, currency and horizon. */
 export function compareFundingStress(pair: StressPair) {
   const { baseFirstShortfall: before, alternativeFirstShortfall: after, baseClosing, alternativeClosing } = pair;
-  if (!pair.isComplete || !validClose(baseClosing) || !validClose(alternativeClosing)
+  if (!pair.isComplete || !validAmount(baseClosing) || !validAmount(alternativeClosing)
     || (before !== null && !isIsoDate(before)) || (after !== null && !isIsoDate(after))) return null;
 
   const change = subtractExactDecimals(alternativeClosing, baseClosing);
@@ -35,4 +35,58 @@ export function compareFundingStress(pair: StressPair) {
   // ISO calendar dates at UTC midnight avoid local daylight-saving offsets.
   const days = (Date.parse(after) - Date.parse(before)) / 86_400_000;
   return { change, timing: `${Math.abs(days)} ${Math.abs(days) === 1 ? "day" : "days"} ${days < 0 ? "earlier" : "later"}` };
+}
+
+/** The engine already rounds required top-ups upward in native minor units. */
+export function fundingChange(pair: StressPair) {
+  const { baseRequiredFunding: base, alternativeRequiredFunding: alternative, requiredFundingChange: reported } = pair;
+  if (!compareFundingStress(pair) || !validAmount(base) || !validAmount(alternative)) return null;
+  const before = parseExactDecimal(base);
+  const after = parseExactDecimal(alternative);
+  if (!before || !after || before.coefficient < 0n || after.coefficient < 0n
+    || (before.coefficient === 0n) !== (pair.baseFirstShortfall === null)
+    || (after.coefficient === 0n) !== (pair.alternativeFirstShortfall === null)) return null;
+  const change = subtractExactDecimals(alternative, base);
+  return reported == null || (validAmount(reported) && equalExactDecimals(change, reported)) ? change : null;
+}
+
+type Peak = { amount: string; stresses: string[] };
+
+function includeStress(peak: Peak | undefined, amount: string, name: string): Peak {
+  if (!peak) return { amount, stresses: [name] };
+  const difference = subtractExactDecimals(amount, peak.amount);
+  if (equalExactDecimals(amount, peak.amount)) peak.stresses.push(name);
+  else if (difference && !difference.startsWith("-")) return { amount, stresses: [name] };
+  return peak;
+}
+
+/** Compare independent maxima over the same named stresses. Never pool currencies or sum scenarios. */
+export function fundingPeaks(pairs: readonly StressPair[]) {
+  const names = new Set(pairs.map(p => p.definition.name));
+  const currencies = new Map<string, StressPair[]>();
+  for (const pair of pairs) {
+    const group = currencies.get(pair.currency) ?? [];
+    group.push(pair);
+    currencies.set(pair.currency, group);
+  }
+  return Array.from(currencies, ([currency, rows]) => {
+    const blocked: string[] = [];
+    const seen = new Set<string>();
+    let base: Peak | undefined;
+    let alternative: Peak | undefined;
+    for (const pair of rows) {
+      const name = pair.definition.name;
+      if (!name.trim() || seen.has(name) || !pair.methodologyVersion || pair.methodologyVersion !== rows[0].methodologyVersion
+        || fundingChange(pair) === null) blocked.push(name);
+      else {
+        base = includeStress(base, String(pair.baseRequiredFunding), name);
+        alternative = includeStress(alternative, String(pair.alternativeRequiredFunding), name);
+      }
+      seen.add(name);
+    }
+    for (const name of names) if (!seen.has(name)) blocked.push(name);
+    const peaks = !blocked.length && base && alternative
+      ? { base, alternative, change: subtractExactDecimals(alternative.amount, base.amount) } : null;
+    return { currency, peaks, blocked };
+  });
 }

@@ -1,4 +1,4 @@
-import { compareFundingStress, stressLevers } from "@/lib/alm-funding-stress";
+import { compareFundingStress, fundingChange, fundingPeaks, stressLevers } from "@/lib/alm-funding-stress";
 import { useEffect, useId, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -95,8 +95,21 @@ function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
       ]}
     />)}
     {row.fundingStressComparisons?.length ? <DenseDataTable
+      ariaLabel={`${name} maximum retained funding`} caption="Maximum cash top-up across listed stresses · held through horizon · each portfolio may peak under a different stress"
+      rows={fundingPeaks(row.fundingStressComparisons)} getRowId={item => item.currency} emptyText="No stress results."
+      columns={[
+        { id: "currency", label: "Currency", render: item => item.currency },
+        { id: "base", label: "Base maximum", render: ({ peaks }) => peaks
+          ? <>{decimalText(peaks.base.amount)}<div className="text-xs">{peaks.base.stresses.join(", ")}</div></> : VALUE_STATE_LABELS.unavailable },
+        { id: "alternative", label: "Alternative maximum", render: ({ peaks }) => peaks
+          ? <>{decimalText(peaks.alternative.amount)}<div className="text-xs">{peaks.alternative.stresses.join(", ")}</div></> : VALUE_STATE_LABELS.unavailable },
+        { id: "change", label: "Alternative minus base", render: ({ peaks, blocked }) => peaks
+          ? decimalText(peaks.change) : `Check funding evidence for ${blocked.join(", ")}` }
+      ]}
+    /> : null}
+    {row.fundingStressComparisons?.length ? <DenseDataTable
       ariaLabel={`${name} funding stresses`} caption="Same stress on both portfolios · closing change is alternative minus base · first breach dates do not measure peak need"
-      emptyText="No stress results." rows={row.fundingStressComparisons.map((pair) => ({ ...pair, comparison: compareFundingStress(pair) }))}
+      emptyText="No stress results." rows={row.fundingStressComparisons.map((pair) => ({ ...pair, comparison: compareFundingStress(pair), fundingDelta: fundingChange(pair) }))}
       getRowId={(item) => JSON.stringify([item.definition.name, item.currency])}
       columns={[
         { id: "scenario", label: "Stress", render: (item) => <>
@@ -115,8 +128,8 @@ function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
           <div className="text-xs">Alternative {item.alternativeFirstShortfall ?? (item.comparison ? "None" : VALUE_STATE_LABELS.unavailable)}</div>
         </> },
         { id: "funding", label: "Retained funding change", align: "right", className: "font-mono", render: (item) =>
-          item.comparison && item.baseRequiredFunding != null && item.alternativeRequiredFunding != null ? <>
-            <div>{decimalText(item.requiredFundingChange)}</div>
+          item.fundingDelta !== null ? <>
+            <div>{decimalText(item.fundingDelta)}</div>
             <div className="text-xs">Base {decimalText(item.baseRequiredFunding)}</div>
             <div className="text-xs">Alternative {decimalText(item.alternativeRequiredFunding)}</div>
           </> : VALUE_STATE_LABELS.unavailable },
@@ -125,7 +138,7 @@ function AlternativeOutcome({ row }: { row: AlmAlternativeResult }) {
           <div className="text-xs">Base {decimalText(item.baseClosing)}</div>
           <div className="text-xs">Alternative {decimalText(item.alternativeClosing)}</div>
         </> },
-        { id: "coverage", label: "Evidence", render: (item) => item.issues.join(" ") || (item.comparison ? "Complete" : VALUE_STATE_LABELS.unavailable) }
+        { id: "coverage", label: "Evidence", render: (item) => item.issues.join(" ") || (item.comparison ? (item.fundingDelta === null ? "Funding unavailable" : "Complete") : VALUE_STATE_LABELS.unavailable) }
       ]}
     /> : null}
     {row.trades.length ? <DenseDataTable
