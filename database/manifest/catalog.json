@@ -12109,6 +12109,18 @@
       "target_schema": "reporting"
     },
     {
+      "fingerprint": "53688e13ab03001a988b23009744f8bc2ea06049fb85115c68c2f2312aa9f110",
+      "kind": "normal",
+      "source": "reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_database_principals.access_kind",
+      "target_kind": "table column",
+      "target_name": "reporting_database_principals",
+      "target_schema": "reporting"
+    },
+    {
       "fingerprint": "c6a7d4a95193b8271f4b8aba38a21f818da8164a7358a1ba884adf774a6db83f",
       "kind": "normal",
       "source": "reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies",
@@ -12286,6 +12298,30 @@
       "target": "reporting.reporting_financial_impact_revisions.version",
       "target_kind": "table column",
       "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "af42e1764e3277479d57ea429c12004908278c8248f60cac5d7446ea263dde23",
+      "kind": "normal",
+      "source": "reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_database_principals.access_kind",
+      "target_kind": "table column",
+      "target_name": "reporting_database_principals",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "f7795bd41bed87b476d5f5e06a8ab216069451f036d6a7e082cf3fd0be03035e",
+      "kind": "normal",
+      "source": "reporting.reporting_principal_scope on reporting.reporting_database_principals",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_database_principals.tenant_id",
+      "target_kind": "table column",
+      "target_name": "reporting_database_principals",
       "target_schema": "reporting"
     },
     {
@@ -24946,6 +24982,22 @@
       "object": "column:reporting.reporting_artifact_packages.tenant_id"
     },
     {
+      "fingerprint": "2fd911a69c2de9f8ea07250ca6850ecb3a5e1b3a99c1422759019e6e81eaff7b",
+      "object": "column:reporting.reporting_database_principals.access_kind"
+    },
+    {
+      "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+      "object": "column:reporting.reporting_database_principals.login_name"
+    },
+    {
+      "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+      "object": "column:reporting.reporting_database_principals.login_oid"
+    },
+    {
+      "fingerprint": "1292a91a2aac1f5672190bb8470dd16969d81e402acbfbe9802555cc4c80f2b3",
+      "object": "column:reporting.reporting_database_principals.tenant_id"
+    },
+    {
       "fingerprint": "e53d541131af4cde54c48925537b2b0596bb7785ce1678d63aeae9f186d04119",
       "object": "column:reporting.reporting_delivery_jobs.access_grant_id"
     },
@@ -32662,6 +32714,10 @@
       "object": "comment:table:reconciliation_casework.reconciliation_break_queue_state"
     },
     {
+      "fingerprint": "b5d3a2f5ac3655a646da28044eaf33164f65c7dccd8e39c7ccf65edec514da0c",
+      "object": "comment:table:reporting.reporting_database_principals"
+    },
+    {
       "fingerprint": "f18d891764aecf7838980cfe1f5b458c5fdf09ca2360ed65b2994eb53d180b0f",
       "object": "comment:table:reporting.reporting_financial_dependencies"
     },
@@ -35740,6 +35796,22 @@
     {
       "fingerprint": "356786295c1ee216567d5f2d848d830a7f0045208da7d8d855c142d269d0e60e",
       "object": "constraint:reporting.reporting_artifact_packages.reporting_artifact_packages_pkey"
+    },
+    {
+      "fingerprint": "a04ce2e3c66012b6310483a3dd1ab0752cabb9bfa307b6e8a4f8f7221a321f89",
+      "object": "constraint:reporting.reporting_database_principals.reporting_database_principals_access_kind_check"
+    },
+    {
+      "fingerprint": "f8edde425267cadd42d9f5a3e021614b7ac1c5a48b4102aed95f552a7c5d709c",
+      "object": "constraint:reporting.reporting_database_principals.reporting_database_principals_login_name_key"
+    },
+    {
+      "fingerprint": "84f2579e58dfd467ba75bba4e882ff45d279b8724839e16b51117387ce8a2aaf",
+      "object": "constraint:reporting.reporting_database_principals.reporting_database_principals_pkey"
+    },
+    {
+      "fingerprint": "7b5231d7d0c54f8f051b33f4dac55ba3fda205dd8f4487792bff21e040d59c6f",
+      "object": "constraint:reporting.reporting_database_principals.reporting_principal_scope"
     },
     {
       "fingerprint": "4d24e5ed17d2042301193cbe4a468866f22c176a74c44016e1d808a34cc55fd4",
@@ -42026,6 +42098,10 @@
       "object": "dependency:reporting.fk_reporting_statement_revision_previous_blob on reporting.reporting_statement_reconciliation_document_revisions->reporting.reporting_artifact_blobs_pkey:normal"
     },
     {
+      "fingerprint": "53688e13ab03001a988b23009744f8bc2ea06049fb85115c68c2f2312aa9f110",
+      "object": "dependency:reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals->reporting.reporting_database_principals.access_kind:normal"
+    },
+    {
       "fingerprint": "c6a7d4a95193b8271f4b8aba38a21f818da8164a7358a1ba884adf774a6db83f",
       "object": "dependency:reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies->reporting.reporting_financial_dependencies.link_count:normal"
     },
@@ -42084,6 +42160,14 @@
     {
       "fingerprint": "c538b40940962e069d1c6316b98f8b11cb09de481190833631248e710f57f321",
       "object": "dependency:reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.version:normal"
+    },
+    {
+      "fingerprint": "af42e1764e3277479d57ea429c12004908278c8248f60cac5d7446ea263dde23",
+      "object": "dependency:reporting.reporting_principal_scope on reporting.reporting_database_principals->reporting.reporting_database_principals.access_kind:normal"
+    },
+    {
+      "fingerprint": "f7795bd41bed87b476d5f5e06a8ab216069451f036d6a7e082cf3fd0be03035e",
+      "object": "dependency:reporting.reporting_principal_scope on reporting.reporting_database_principals->reporting.reporting_database_principals.tenant_id:normal"
     },
     {
       "fingerprint": "caf418184b811124c825b6128cdca4813e7d2fd79c38635c87cb8404db2f5e10",
@@ -44098,6 +44182,10 @@
       "object": "function:reconciliation_casework.reject_reconciliation_break_audit_change()"
     },
     {
+      "fingerprint": "960876c6ee2ddb526f53f4982a0e5f02ab34d4e643ce9ca65e37d0c4baae65a2",
+      "object": "function:reporting.activate_reporting_login_isolation()"
+    },
+    {
       "fingerprint": "e3f5581e1f70e5d262784ddecd85580b407383845b3a1eeafcdb2387c2a9097f",
       "object": "function:reporting.enforce_reporting_artifact_audit_append()"
     },
@@ -44160,6 +44248,14 @@
     {
       "fingerprint": "4f869706fd9ece2758b89ebf3604f2e2ac5ddf8079e5a387bcf2c3f7478ee9b4",
       "object": "function:reporting.reject_reporting_statement_revision_truncate()"
+    },
+    {
+      "fingerprint": "5161ac203de90fd42cd377bee6278a43deb18dd51a84b36a9240dbf629207a9b",
+      "object": "function:reporting.reporting_reader_tenant()"
+    },
+    {
+      "fingerprint": "df6e56c87e87b8f0e58a02a4f465debab3f437b26b9257aa737c5b2fbf0e7da1",
+      "object": "function:reporting.reporting_service_login()"
     },
     {
       "fingerprint": "e86cbce430a1afe855258536dc97ce956bab8ba6c06f389f1f2b7444a527745c",
@@ -46256,6 +46352,14 @@
     {
       "fingerprint": "da0c200bff50ecd9d21220ce571628d8b6ec29486c96caa058cd9b9e03b87df1",
       "object": "index:reporting.reporting_artifact_packages_pkey"
+    },
+    {
+      "fingerprint": "820a93745288ee10fe38e09358b14879a2d5b689df11142899a7cad85b70025d",
+      "object": "index:reporting.reporting_database_principals_login_name_key"
+    },
+    {
+      "fingerprint": "ba3ef0d8965bb60d2aeb0c9b3a8bfaf0e85db0855fd732a929658969b8872778",
+      "object": "index:reporting.reporting_database_principals_pkey"
     },
     {
       "fingerprint": "f1039eab7849e41bd3933facea789c8d0de6b5e1f0dde74b3855efc655940ef4",
@@ -48534,6 +48638,10 @@
       "object": "rls:reporting.reporting_artifact_packages"
     },
     {
+      "fingerprint": "c90f02997256e50efc0a805043a98b09f53224cad3d2c2ad0dfd381b172f8d3c",
+      "object": "rls:reporting.reporting_database_principals"
+    },
+    {
       "fingerprint": "09ac19d46b30677448e406ffd8709fd408f505e31f6c2a9e2b2627a6284f4201",
       "object": "rls:reporting.reporting_delivery_jobs"
     },
@@ -49984,6 +50092,10 @@
     {
       "fingerprint": "ab4da5b7fa0276d84a694ccb4282e0cac162cdd0afe8213b2bff0fb9b46041a1",
       "object": "table:reporting.reporting_artifact_packages"
+    },
+    {
+      "fingerprint": "daa0fa1a96559ffac5fcb02529b97d42ed3f8d4f8d768ac5d0c844ac299b5a45",
+      "object": "table:reporting.reporting_database_principals"
     },
     {
       "fingerprint": "4fb5b45ba20e4c862adaf8cd3728c2d34d0671fa6cfb0ba14f254cd5bef266bf",
@@ -206169,6 +206281,12 @@
       "comment": null,
       "comments": [
         {
+          "comment": "Owner-managed login bindings for the opt-in reporting database boundary. The role name and OID must both match the authenticated PostgreSQL session.",
+          "fingerprint": "b5d3a2f5ac3655a646da28044eaf33164f65c7dccd8e39c7ccf65edec514da0c",
+          "object": "reporting.reporting_database_principals",
+          "object_type": "table"
+        },
+        {
           "comment": "Rebuildable, scoped membership index for retained financial report dependencies.",
           "fingerprint": "f18d891764aecf7838980cfe1f5b458c5fdf09ca2360ed65b2994eb53d180b0f",
           "object": "reporting.reporting_financial_dependencies",
@@ -208884,6 +209002,18 @@
           "target_schema": "reporting"
         },
         {
+          "fingerprint": "53688e13ab03001a988b23009744f8bc2ea06049fb85115c68c2f2312aa9f110",
+          "kind": "normal",
+          "source": "reporting.reporting_database_principals_access_kind_check on reporting.reporting_database_principals",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_database_principals.access_kind",
+          "target_kind": "table column",
+          "target_name": "reporting_database_principals",
+          "target_schema": "reporting"
+        },
+        {
           "fingerprint": "c6a7d4a95193b8271f4b8aba38a21f818da8164a7358a1ba884adf774a6db83f",
           "kind": "normal",
           "source": "reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies",
@@ -209062,6 +209192,30 @@
           "target_kind": "table column",
           "target_name": "reporting_financial_impact_revisions",
           "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "af42e1764e3277479d57ea429c12004908278c8248f60cac5d7446ea263dde23",
+          "kind": "normal",
+          "source": "reporting.reporting_principal_scope on reporting.reporting_database_principals",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_database_principals.access_kind",
+          "target_kind": "table column",
+          "target_name": "reporting_database_principals",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "f7795bd41bed87b476d5f5e06a8ab216069451f036d6a7e082cf3fd0be03035e",
+          "kind": "normal",
+          "source": "reporting.reporting_principal_scope on reporting.reporting_database_principals",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_database_principals.tenant_id",
+          "target_kind": "table column",
+          "target_name": "reporting_database_principals",
+          "target_schema": "reporting"
         }
       ],
       "domains": [],
@@ -209070,6 +209224,31 @@
       "extensions": [],
       "foreign_tables": [],
       "functions": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "1ae7daafadaa6490a6e5f9cf51f35df3222a50f6550c732e383e25f9e23b1330",
+          "fingerprint": "960876c6ee2ddb526f53f4982a0e5f02ab34d4e643ce9ca65e37d0c4baae65a2",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "activate_reporting_login_isolation",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "void",
+          "schema": "reporting",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "activate_reporting_login_isolation()",
+          "strict": false,
+          "volatility": "volatile"
+        },
         {
           "acl": [
             {
@@ -209565,6 +209744,68 @@
           "signature": "reject_reporting_statement_revision_truncate()",
           "strict": false,
           "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "a7b0a96bd734113ba0ddc3c6ccb947cc62ed1eea3de4820debd11d4654f650c3",
+          "fingerprint": "5161ac203de90fd42cd377bee6278a43deb18dd51a84b36a9240dbf629207a9b",
+          "kind": "function",
+          "language": "sql",
+          "name": "reporting_reader_tenant",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "text",
+          "schema": "reporting",
+          "security_definer": true,
+          "security_labels": [],
+          "signature": "reporting_reader_tenant()",
+          "strict": false,
+          "volatility": "stable"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "d03d8bdd2604a8cfe34b8bf1e187ba867d2dcf644ee1b65828935bec96937a87",
+          "fingerprint": "df6e56c87e87b8f0e58a02a4f465debab3f437b26b9257aa737c5b2fbf0e7da1",
+          "kind": "function",
+          "language": "sql",
+          "name": "reporting_service_login",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "boolean",
+          "schema": "reporting",
+          "security_definer": true,
+          "security_labels": [],
+          "signature": "reporting_service_login()",
+          "strict": false,
+          "volatility": "stable"
         },
         {
           "acl": [
@@ -212350,6 +212591,267 @@
               "timing": "before"
             }
           ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "oid",
+              "default": null,
+              "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_oid",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "oid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.C",
+              "comment": null,
+              "data_type": "name",
+              "default": null,
+              "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_name",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "name",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "2fd911a69c2de9f8ea07250ca6850ecb3a5e1b3a99c1422759019e6e81eaff7b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "access_kind",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "1292a91a2aac1f5672190bb8470dd16969d81e402acbfbe9802555cc4c80f2b3",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Owner-managed login bindings for the opt-in reporting database boundary. The role name and OID must both match the authenticated PostgreSQL session.",
+          "constraints": [
+            {
+              "columns": [
+                "access_kind"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (access_kind = ANY (ARRAY['TenantReader'::text, 'Service'::text]))",
+              "delete_action": null,
+              "fingerprint": "a04ce2e3c66012b6310483a3dd1ab0752cabb9bfa307b6e8a4f8f7221a321f89",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_access_kind_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "access_kind",
+                "tenant_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (access_kind = 'Service'::text AND tenant_id IS NULL OR access_kind = 'TenantReader'::text AND tenant_id IS NOT NULL AND length(tenant_id) >= 1 AND length(tenant_id) <= 256 AND tenant_id = btrim(tenant_id) AND lower(tenant_id) <> 'all'::text)",
+              "delete_action": null,
+              "fingerprint": "7b5231d7d0c54f8f051b33f4dac55ba3fda205dd8f4487792bff21e040d59c6f",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_principal_scope",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_oid"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (login_oid)",
+              "delete_action": null,
+              "fingerprint": "84f2579e58dfd467ba75bba4e882ff45d279b8724839e16b51117387ce8a2aaf",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_name"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (login_name)",
+              "delete_action": null,
+              "fingerprint": "f8edde425267cadd42d9f5a3e021614b7ac1c5a48b4102aed95f552a7c5d709c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_login_name_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "daa0fa1a96559ffac5fcb02529b97d42ed3f8d4f8d768ac5d0c844ac299b5a45",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_database_principals_login_name_key ON reporting.reporting_database_principals USING btree (login_name)",
+              "expression": null,
+              "fingerprint": "820a93745288ee10fe38e09358b14879a2d5b689df11142899a7cad85b70025d",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_name"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_database_principals_login_name_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_database_principals_pkey ON reporting.reporting_database_principals USING btree (login_oid)",
+              "expression": null,
+              "fingerprint": "ba3ef0d8965bb60d2aeb0c9b3a8bfaf0e85db0855fd732a929658969b8872778",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_oid"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_database_principals_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "reporting_database_principals",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": false,
+          "schema": "reporting",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
         },
         {
           "acl": [
@@ -220511,6 +221013,14 @@
           "schema": "reporting"
         },
         {
+          "enabled": true,
+          "fingerprint": "c90f02997256e50efc0a805043a98b09f53224cad3d2c2ad0dfd381b172f8d3c",
+          "forced": false,
+          "policies": [],
+          "relation": "reporting_database_principals",
+          "schema": "reporting"
+        },
+        {
           "enabled": false,
           "fingerprint": "09ac19d46b30677448e406ffd8709fd408f505e31f6c2a9e2b2627a6284f4201",
           "forced": false,
@@ -223345,6 +223855,267 @@
               "timing": "before"
             }
           ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "oid",
+              "default": null,
+              "fingerprint": "b2add313b0c0208dcf0140b7044134218d737cba7026800c274dc3bc49a70daf",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_oid",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "oid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.C",
+              "comment": null,
+              "data_type": "name",
+              "default": null,
+              "fingerprint": "9c2ac0918c6f6bf5557e2a590f283d705568baa198c44e514cb9fc4682933ef7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "login_name",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "name",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "2fd911a69c2de9f8ea07250ca6850ecb3a5e1b3a99c1422759019e6e81eaff7b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "access_kind",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "1292a91a2aac1f5672190bb8470dd16969d81e402acbfbe9802555cc4c80f2b3",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": true,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Owner-managed login bindings for the opt-in reporting database boundary. The role name and OID must both match the authenticated PostgreSQL session.",
+          "constraints": [
+            {
+              "columns": [
+                "access_kind"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (access_kind = ANY (ARRAY['TenantReader'::text, 'Service'::text]))",
+              "delete_action": null,
+              "fingerprint": "a04ce2e3c66012b6310483a3dd1ab0752cabb9bfa307b6e8a4f8f7221a321f89",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_access_kind_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "access_kind",
+                "tenant_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (access_kind = 'Service'::text AND tenant_id IS NULL OR access_kind = 'TenantReader'::text AND tenant_id IS NOT NULL AND length(tenant_id) >= 1 AND length(tenant_id) <= 256 AND tenant_id = btrim(tenant_id) AND lower(tenant_id) <> 'all'::text)",
+              "delete_action": null,
+              "fingerprint": "7b5231d7d0c54f8f051b33f4dac55ba3fda205dd8f4487792bff21e040d59c6f",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_principal_scope",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_oid"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (login_oid)",
+              "delete_action": null,
+              "fingerprint": "84f2579e58dfd467ba75bba4e882ff45d279b8724839e16b51117387ce8a2aaf",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "login_name"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (login_name)",
+              "delete_action": null,
+              "fingerprint": "f8edde425267cadd42d9f5a3e021614b7ac1c5a48b4102aed95f552a7c5d709c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_database_principals_login_name_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "daa0fa1a96559ffac5fcb02529b97d42ed3f8d4f8d768ac5d0c844ac299b5a45",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_database_principals_login_name_key ON reporting.reporting_database_principals USING btree (login_name)",
+              "expression": null,
+              "fingerprint": "820a93745288ee10fe38e09358b14879a2d5b689df11142899a7cad85b70025d",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_name"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_database_principals_login_name_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_database_principals_pkey ON reporting.reporting_database_principals USING btree (login_oid)",
+              "expression": null,
+              "fingerprint": "ba3ef0d8965bb60d2aeb0c9b3a8bfaf0e85db0855fd732a929658969b8872778",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "login_oid"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_database_principals_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "reporting_database_principals",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": false,
+          "schema": "reporting",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
         },
         {
           "acl": [
