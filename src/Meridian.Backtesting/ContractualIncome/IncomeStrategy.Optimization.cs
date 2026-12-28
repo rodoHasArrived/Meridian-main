@@ -17,11 +17,11 @@ public static partial class IncomeStrategy
         {
             var d = ranked[i];
             var units = checked((int)Math.Round(solved.Solution![i]));
-            var reason = units > 0 ? "Selected" : d.Score <= study.MinimumScore ? "BelowHurdle"
-                : d.Candidate.AvailableUnits == 0 ? "NoLiquidity" : "NotSelected";
+            var reason = units > 0 ? "Selected" : d.Exclusion(study)
+                ?? (d.Candidate.AvailableUnits == 0 ? "NoLiquidity" : "NotSelected");
             var allocation = d with { Units = units, Reason = reason };
             if (units < 0 || units > d.Candidate.AvailableUnits || allocation.Invested > study.Budget * study.MaxWeight
-                || (units > 0 && d.Score <= study.MinimumScore))
+                || (units > 0 && d.Exclusion(study) is not null))
                 throw new InvalidOperationException("Invalid optimized income holding.");
             decisions.Add(allocation);
         }
@@ -80,7 +80,7 @@ public static partial class IncomeStrategy
         {
             var d = ranked[i];
             var c = d.Candidate;
-            var limit = d.Score <= study.MinimumScore ? 0
+            var limit = d.Exclusion(study) is not null ? 0
                 : Math.Min(c.AvailableUnits, decimal.Floor(study.Budget * study.MaxWeight / c.UnitCost));
             variables[i] = new($"units-{i}", 0, (double)limit, true);
             variables[n + i] = new($"held-{i}", 0, 1, true);
