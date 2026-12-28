@@ -26374,6 +26374,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossDistributionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossHoldingDto"
     },
     {
@@ -26398,6 +26404,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossShapeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceComparisonDto"
     },
     {
@@ -26405,6 +26417,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossStatisticDto"
     },
     {
       "kind": "contract-set-member",
@@ -73983,6 +74001,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsLossDistributionDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossShapeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsLossShapeDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossStatisticDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceComparisonDto",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceDto"
     },
@@ -73997,6 +74027,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.HoldingsLossStudyDto",
       "target": "contract:Meridian.Contracts.Workstation.HoldingsLossDayDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.HoldingsLossStudyDto",
+      "target": "contract:Meridian.Contracts.Workstation.HoldingsLossDistributionDto"
     },
     {
       "kind": "contract-reference",
@@ -122507,6 +122543,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsLossDistributionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsLossDistributionDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsLossHoldingDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsLossHoldingDto"
@@ -122531,6 +122573,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsLossShapeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsLossShapeDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceComparisonDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsLossSourceComparisonDto"
@@ -122540,6 +122588,12 @@
       "id": "contract:Meridian.Contracts.Workstation.HoldingsLossSourceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.HoldingsLossSourceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.HoldingsLossStatisticDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.HoldingsLossStatisticDto"
     },
     {
       "classification": "dto",

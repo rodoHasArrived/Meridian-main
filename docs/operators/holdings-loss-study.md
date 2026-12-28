@@ -36,6 +36,20 @@ selected, or only a fund is, it studies every position you can read, and the pan
 
 Below 20 usable days, or when the worst share is less than one day, no figure is given.
 
+### Compare all days
+
+**Daily loss distribution** uses every included session, even a gain or a flat day.
+A positive mean is a loss. Standard deviation measures the spread in the book currency.
+Positive skew means that moves above the mean loss dominate when deviations are cubed.
+Excess kurtosis is the standardized fourth moment minus three. A normal law has zero excess.
+These shape measures have no currency unit and can change sharply with a few observations.
+
+**Proposed minus current** compares the same sessions before rounding. Selling everything
+can leave a zero deviation, in which case skew and kurtosis are undefined. A smaller shape
+number alone does not mean a safer portfolio. These are historical moves applied to current
+holdings. They are neither actual account performance nor a forecast.
+See the [method and worked example](../engineering/distribution-analytics.md).
+
 ## What is left out, and why
 
 A holding that cannot be measured is listed with its reason. Its loss is never taken as zero, so a
