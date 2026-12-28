@@ -152,6 +152,41 @@ insufficient subscription (409), symbol limit (405), connection limit (406) and 
 authentication (402). Polygon's `not_authorized` identifies an access refusal without naming
 the plan. A missing rejection or `None` provides no evidence of access.
 
+For [historical trades](https://docs.alpaca.markets/us/reference/stocktrades-1)
+and [quotes](https://docs.alpaca.markets/us/reference/stockquotes-1), Meridian sends
+the original bounds in UTC on every page, including up to seven fractional digits.
+Rounding both bounds down to whole seconds can make a short interval look empty.
+Both bounds are inclusive. A record even one nanosecond past the end invalidates
+the result. To establish no activity, the response must contain a symbol map, and
+the last page must supply a null continuation token. A 404, duplicate keys,
+repeated symbol groups or a blank token cannot establish an empty interval.
+
+Meridian numbers rows afresh on each Alpaca retrieval. For these ticks the
+persistent ledger checks the requested feed, source instant and observed content.
+A trade also carries its trading date and native identity when supplied. A print
+without an ID, venue or tape gets a distinct arrival ID that survives replay. Historical
+quotes include both venues, conditions, tape and the reported size unit.
+The feed records the request and says nothing about a live subscription.
+
+Old archive rows stay unchanged. Legacy rows without a feed stay unattributed.
+A sequence-only ledger entry cannot prove the new tick is already durable, so
+replaying an old log across this upgrade can retain another copy. Check the
+archive for coverage gaps from older acquisitions before using it for research.
+Effective replay, time-series alignment and Lean exports collapse matching native
+trades. They reject conflicting economics, mixed feeds in a session and ambiguous
+overlaps. Separate feeds before running those projections. Changing the display
+time zone or crossing a UTC file boundary does not reset a native trading date.
+
+The [Alpaca historical trade schema](https://docs.alpaca.markets/us/reference/stocktrades-1)
+defines an optional `f` field from December 14, 2026. Preserve this SIP reporting
+facility code verbatim. A single space denotes FINRA ADF. A missing code gives
+no facility evidence. The optional `u` field reports an update to a trade.
+Raw history and retrieval counts include these observations. In a financial
+view, `canceled` and `incorrect` retire matching originals, and `corrected`
+is an effective print. The field provides no link to another native ID.
+Never infer one from price or timestamp. A replay cutoff uses the retained
+receipt time, so a later invalidation cannot change an earlier view.
+
 Alpaca's [latest bars](https://docs.alpaca.markets/us/reference/stocklatestbars-1) accept
 `delayed_sip` and `overnight`. Its v2 range APIs reject those feed names, regardless of
 the observation's age. [Select a separate historical feed](../reference/appsettings-schema.md)
@@ -173,6 +208,8 @@ An absent side or crossed historical quote cannot supply a usable midpoint or sp
 Alpaca timestamps must carry an offset. Meridian truncates the base clock to 100 ns
 at ingestion, so a publication cannot round into the following minute or trading date.
 Streaming quotes retain the final two digits as `nanosecondRemainder` in their origin.
+Historical trades and quotes carry the remainder directly on the payload. Event-time
+replay orders those digits before breaking ties by sequence or file position.
 When execution time resolves only to the same clock tick, a nonzero remainder means
 that the quote cannot establish trade direction.
 

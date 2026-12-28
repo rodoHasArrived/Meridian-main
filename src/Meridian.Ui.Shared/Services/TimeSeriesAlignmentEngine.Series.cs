@@ -32,6 +32,7 @@ internal sealed partial class TimeSeriesAlignmentEngine
         foreach (var group in observations.GroupBy(item => item.Record.Slot))
         {
             var ordered = group.OrderBy(item => item.Record.Timestamp)
+                .ThenBy(item => item.Record.NanosecondRemainder)
                 .ThenBy(item => item.Record.Sequence).ThenBy(item => item.Record.Receipt)
                 .ThenBy(item => item.Record.SourceId, StringComparer.Ordinal).ToArray();
             if (plan.InputKind == DatasetKind.AggregateBars)

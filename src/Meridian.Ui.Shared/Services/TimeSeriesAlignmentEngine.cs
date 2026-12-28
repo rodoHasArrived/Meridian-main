@@ -256,6 +256,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         var archive = new JsonlMarketDataStore(storageOptions.RootPath);
         var candidates = new List<RetainedMarketEvent>();
         var seriesFeeds = new Dictionary<(SeriesKey Series, MarketEventType Type, DateOnly Date), string>();
+        var historical = new Dictionary<SeriesKey, HistoricalTradeIndex>();
         // The Polygon subscription supplies both second and minute bars. Use a
         // single source population throughout the series, even when one bar is absent.
         AggregateTimeframe? inputTimeframe = plan.InputKind != DatasetKind.AggregateBars ? null :
@@ -325,15 +326,29 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             {
                 AggregateBarPayload bar => bar.Feed,
                 Trade print => print.Origin?.Feed,
-                HistoricalTrade print => print.Origin?.Feed,
                 _ => null
             };
             var population = (key, evt.Type, plan.Slots[slot].Date);
             if (feed is not null && !seriesFeeds.TryAdd(population, feed) && seriesFeeds[population] != feed)
                 throw new InvalidDataException("A provider series mixes feeds for the same date. Select a single feed to prevent double counting.");
+            if (evt.Payload is HistoricalTrade execution)
+            {
+                if (!historical.TryGetValue(key, out var index))
+                    historical.Add(key, index = new HistoricalTradeIndex());
+                index.Add(evt.Source, execution, out var group, plan.Slots[slot].Date);
+                // Keep every supporting source ID. AlignSeries collapses only equal rows.
+                sample = sample with { DuplicateKey = FormattableString.Invariant($"historical:{group}"), HistoricalGroup = group };
+            }
             if (!records.TryGetValue(key, out var observations))
                 records.Add(key, observations = []);
             observations.Add(sample with { Slot = slot, EventType = evt.Type });
+        }
+        foreach (var (key, index) in historical)
+        {
+            index.Verify(ct);
+            records[key].RemoveAll(row => row.HistoricalGroup is { } group && !index.IsActive(group));
+            if (records[key].Count == 0)
+                records.Remove(key);
         }
         return new(records, outsideCalendar);
     }
@@ -358,10 +373,9 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
                 id, $"window:{bar.StartTime.UtcTicks}:{bar.EndTime.UtcTicks}", bar.StartTime, bar.EndTime, null,
                 evt.Sequence, Basis.Unknown, bar.Open, bar.High, bar.Low, bar.Close, bar.TradedQuantity),
             HistoricalTrade trade when evt.Type == MarketEventType.HistoricalTrade && trade.Timestamp != default => new(
-                id, trade.Origin is { TradeId: not null } origin
-                    ? NativeKey(origin, trade.Exchange)
-                    : $"trade:{trade.Timestamp.UtcDateTime.Date.Ticks}:{trade.Exchange}:{trade.TradeId}",
-                trade.Timestamp, null, null, evt.Sequence, Basis.Raw, trade.Price, trade.Price, trade.Price, trade.Price, trade.Quantity),
+                id, string.Empty, trade.Timestamp, null, null, evt.Sequence, Basis.Raw,
+                trade.Price, trade.Price, trade.Price, trade.Price, trade.Quantity)
+            { NanosecondRemainder = trade.SourceNanosecondRemainder },
             Trade trade when evt.Type == MarketEventType.Trade && trade.Timestamp != default => new(
                 id, trade.Origin is { TradeId: not null } native
                     ? NativeKey(native, trade.Venue)
@@ -443,6 +457,8 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         decimal Low, decimal Close, decimal? Volume, int Slot = -1, MarketEventType EventType = MarketEventType.Unknown)
     {
         public (long Ticks, long Monotonic) Receipt { get; init; }
+        public byte NanosecondRemainder { get; init; }
+        public int? HistoricalGroup { get; init; }
     }
     private sealed record AlignedValue(decimal Open, decimal High, decimal Low, decimal Close, decimal? Volume,
         string Status, string[] SourceIds);

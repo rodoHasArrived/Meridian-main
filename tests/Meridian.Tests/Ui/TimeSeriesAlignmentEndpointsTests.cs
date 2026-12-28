@@ -212,6 +212,101 @@ public sealed class TimeSeriesAlignmentEndpointsTests : IDisposable
         observed.SourceIds.Should().HaveCount(2);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task HistoricalTicks_UseSourceTimeAndCollapseOnlyProvenOverlap(bool reverse, bool mixFeeds)
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        MarketEvent Tick(string id, byte remainder, decimal price, long row, string feed = "iex", string venue = "V")
+        {
+            var trade = new HistoricalTrade("AAPL", at, venue, price, 10, id, ["@"], "A", "ALPACA", row,
+                HistoricalTradeIdSource.ProviderNative)
+            {
+                Origin = new(feed, day, id, "A"),
+                NanosecondRemainder = remainder
+            };
+            return new(at, "AAPL", MarketEventType.HistoricalTrade, trade, row, "ALPACA");
+        }
+        var ticks = new[] { Tick("8", 99, 26, 1), Tick("7", 1, 25, 2), Tick("7", 1, 25, 3) };
+        foreach (var item in reverse ? ticks.Reverse() : ticks)
+            await WriteAsync(item);
+        var comparison = new HistoricalTrade("AAPL", at, "N", 25, 2, "7", Source: "POLYGON");
+        await WriteAsync(new MarketEvent(at, "AAPL", MarketEventType.HistoricalTrade, comparison, Source: "POLYGON"));
+
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["AAPL"], day, day,
+            Interval: "Minute5", Timezone: "America/New_York", InputKind: "HistoricalTrades");
+        var result = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate, request);
+        var observed = result.Rows.Single(row => row.Provider == "ALPACA" && row.ValueStatus == "Observed");
+        observed.Open.Should().Be(25);
+        observed.Close.Should().Be(26);
+        observed.Volume.Should().Be(20);
+        observed.SourceIds.Should().HaveCount(3);
+
+        var canceled = ticks[0] with { Payload = ((HistoricalTrade)ticks[0].Payload) with { ProviderUpdate = "canceled" } };
+        await WriteAsync(canceled);
+        var restated = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate, request);
+        var active = restated.Rows.Single(row => row.Provider == "ALPACA" && row.ValueStatus == "Observed");
+        active.Close.Should().Be(25);
+        active.Volume.Should().Be(10);
+        observed.Volume.Should().Be(20);
+
+        await WriteAsync(mixFeeds ? Tick("7", 1, 25, 1, "sip") : Tick("7", 1, 25, 1, venue: ""));
+        using var ambiguous = await client.PostAsJsonAsync(UiApiRoutes.AlignmentPreview, request);
+        ambiguous.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public async Task HistoricalTrades_FullyCanceledPopulationCannotSupplyAComparisonProvider()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var sale = new HistoricalTrade("AAPL", at, "V", 25, 1, "7", Source: "ALPACA")
+        { Origin = new("iex", day, "7", "A") };
+        var item = new MarketEvent(at, "AAPL", MarketEventType.HistoricalTrade, sale, Source: "ALPACA");
+        await WriteAsync(item);
+        await WriteAsync(new MarketEvent(at, "AAPL", MarketEventType.HistoricalTrade,
+            new HistoricalTrade("AAPL", at, "N", 25, 2, "1", Source: "POLYGON"), Source: "POLYGON"));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["AAPL"], day, day,
+            Interval: "Minute5", Timezone: "America/New_York", InputKind: "HistoricalTrades");
+        await PostAsync<TimeSeriesAlignmentPreview>(client, UiApiRoutes.AlignmentPreview, request);
+        await WriteAsync(item with { Payload = sale with { ProviderUpdate = "canceled" } });
+        using var canceled = await client.PostAsJsonAsync(UiApiRoutes.AlignmentPreview, request);
+        canceled.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Theory]
+    [InlineData("America/New_York")]
+    [InlineData("UTC")]
+    public async Task HistoricalTradeDate_AConflictAcrossMidnightCannotDependOnDisplayZone(string zone)
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var midnight = new DateTimeOffset(2026, 12, 7, 5, 0, 0, TimeSpan.Zero);
+        MarketEvent Execution(DateTimeOffset at, string source)
+        {
+            var trade = new HistoricalTrade("AAPL", at, "V", 25, 10, "7", ["@"], "A", source, 1,
+                HistoricalTradeIdSource.ProviderNative)
+            { Origin = new(source == "ALPACA" ? "sip" : "stocks:rest", day, "7", "A") };
+            return new(at, "AAPL", MarketEventType.HistoricalTrade, trade, 1, source);
+        }
+
+        await WriteAsync(Execution(midnight.AddSeconds(-1), "ALPACA"));
+        await WriteAsync(Execution(midnight, "POLYGON"));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["AAPL"], day.AddDays(-1), day, Interval: "Hour1",
+            Timezone: zone, MarketHoursOnly: false, InputKind: "HistoricalTrades");
+        await PostAsync<TimeSeriesAlignmentPreview>(client, UiApiRoutes.AlignmentPreview, request);
+        await WriteAsync(Execution(midnight.AddSeconds(1), "ALPACA"));
+        using var conflict = await client.PostAsJsonAsync(UiApiRoutes.AlignmentPreview, request);
+        conflict.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
     [Fact]
     public async Task CorporateActionBasis_LabelsUnverifiedDifferencesAndRejectsMixedSeries()
     {

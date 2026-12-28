@@ -671,9 +671,10 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
             Contracts.Domain.Models.OrderFlowStatistics { CauseId: { } cause } when Sha256Digest.IsCanonical(cause) =>
                 resolvedPrefix + "flow:v1:" + cause,
 
-            Contracts.Domain.Models.HistoricalTrade { Origin: { } native } print => resolvedPrefix +
-                Sha256Digest.ComputeUtf8(FormattableString.Invariant(
-                    $"tick:v1|{native.Feed}|{native.TradingDate:yyyyMMdd}|{native.Exchange?.Id}|{native.ReportingFacilityId}|{print.TradeId.Length}:{print.TradeId}|{native.SipNanoseconds}|{print.SequenceNumber}|{print.Price:G29}|{print.Size}|{print.ExactSize:G29}")),
+            Contracts.Domain.Models.HistoricalTrade print when print.Origin is not null || HistoricalTickIdentity.IsAlpaca(print.Source) =>
+                resolvedPrefix + HistoricalTickIdentity.Trade(print),
+            Contracts.Domain.Models.HistoricalQuote snapshot when snapshot.Feed is not null || HistoricalTickIdentity.IsAlpaca(snapshot.Source) =>
+                resolvedPrefix + HistoricalTickIdentity.Quote(snapshot),
 
             Contracts.Domain.Models.Trade trade => CreateTradeKey(resolvedPrefix, trade),
 

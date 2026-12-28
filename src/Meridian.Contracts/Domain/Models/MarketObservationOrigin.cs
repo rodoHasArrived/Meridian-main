@@ -26,7 +26,11 @@ public sealed record TradeOrigin(string Feed, DateOnly TradingDate, string? Trad
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ProviderReceivedTime { get; init; }
 
-    public bool? IsOffExchange => ReportingFacilityId.HasValue || Exchange?.IsReportingFacility is true
+    /// <summary>Native SIP facility code. A single space denotes FINRA ADF.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReportingFacilityCode { get; init; }
+
+    public bool? IsOffExchange => ReportingFacilityId.HasValue || ReportingFacilityCode is not null || Exchange?.IsReportingFacility is true
         ? true : Exchange?.Type == "exchange" ? false : null;
 }
 

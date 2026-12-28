@@ -175,20 +175,7 @@ public partial class AlpacaMarketDataClient
             ? text : throw new JsonException("Invalid source identifier.");
     }
 
-    // Match REST and amendment decoding. DateTimeOffset.TryParse rounds an
-    // eight- or nine-digit fraction and can move a print into the next session.
-    private static bool TryReadSourceTime(JsonElement message, out DateTimeOffset timestamp)
-    {
-        timestamp = default;
-        if (!message.TryGetProperty("t", out var value) || value.ValueKind != JsonValueKind.String ||
-            !value.TryGetDateTimeOffset(out timestamp))
-            return false;
-        var text = value.GetString()!;
-        return text.Length >= 20 && text[10] == 'T' &&
-               (text[^1] == 'Z' || text.Length >= 25 && text[^6] is '+' or '-' && text[^3] == ':');
-    }
-
-    private static DateTimeOffset SourceTime(JsonElement message) => TryReadSourceTime(message, out var time)
+    private static DateTimeOffset SourceTime(JsonElement message) => AlpacaObservationTime.TryRead(message, out var time, out _)
         ? time : throw new JsonException("Invalid source time.");
 
     private void HandleAmendment(JsonElement message, string kind)

@@ -182,6 +182,7 @@ public sealed partial class JsonlReplayer
         SpoolRunWriter? spoolWriter = null;
         SpoolPageReader? pages = null;
         var lifecycle = EffectiveObservations ? new TradeLifecycle() : null;
+        var history = EffectiveObservations ? new HistoricalReplay() : null;
         var originals = EffectiveObservations || OrderByReceipt
             ? new NativeTradeIndex(verifyDuplicateContent: TradePartitions is not null) : null;
         var replayCompleted = false;
@@ -240,6 +241,7 @@ public sealed partial class JsonlReplayer
                         item = item with { Timestamp = bar.EndTime };
                     if (OrderByReceipt && item.ReceivedAtUtc > item.Timestamp &&
                         (item.Payload is Trade { Origin: not null } or BboQuotePayload { Origin: not null } or TradeAmendment or
+                            HistoricalTrade { Origin: not null } or HistoricalQuote { Feed: not null } or
                             OrderFlowStatistics { CauseId: not null } ||
                             AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload { Feed: not null }))
                         item = item with { Timestamp = item.ReceivedAtUtc };
@@ -298,7 +300,7 @@ public sealed partial class JsonlReplayer
                     }
                     if (pending is { Count: > 0 } && pending[0].Timestamp != evt.Timestamp)
                     {
-                        foreach (var selected in SelectWindow(pending))
+                        foreach (var selected in SelectWindow(pending, history!, ct))
                             yield return selected;
                         pending.Clear();
                     }
@@ -316,14 +318,14 @@ public sealed partial class JsonlReplayer
                             continue;
                         item = evt with { Payload = resolution.Effective };
                     }
-                    if (pending is { Count: > 0 } || AggregateRevision.IsStreaming(item))
+                    if (pending is { Count: > 0 } || AggregateRevision.IsStreaming(item) || item.Payload is HistoricalTrade)
                         (pending ??= []).Add(item);
                     else
                         yield return item;
                 }
             }
             if (pending is { Count: > 0 })
-                foreach (var selected in SelectWindow(pending))
+                foreach (var selected in SelectWindow(pending, history!, ct))
                     yield return selected;
 
             replayCompleted = true;
@@ -595,10 +597,12 @@ public sealed partial class JsonlReplayer
         }
     }
 
-    private static IEnumerable<MarketEvent> SelectWindow(List<MarketEvent> window)
+    private static IEnumerable<MarketEvent> SelectWindow(List<MarketEvent> window, HistoricalReplay history, CancellationToken ct)
     {
-        var latest = AggregateRevision.Current(window.Where(AggregateRevision.IsStreaming)).ToHashSet(ReferenceEqualityComparer.Instance);
-        return window.Where(item => !AggregateRevision.IsStreaming(item) || latest.Remove(item));
+        var latest = AggregateRevision.Current(window.Where(AggregateRevision.IsStreaming)).ToHashSet<MarketEvent>(ReferenceEqualityComparer.Instance);
+        if (window.Any(item => item.Payload is HistoricalTrade))
+            history.Select(window, latest, ct);
+        return window.Where(item => (item.Payload is not HistoricalTrade && !AggregateRevision.IsStreaming(item)) || latest.Remove(item));
     }
 
     private bool IsInWindow(MarketEvent evt)
@@ -610,11 +614,19 @@ public sealed partial class JsonlReplayer
     }
 
     private SpoolKey SortKey(MarketEvent evt, int fileIndex, long lineNumber) =>
-        new(evt.Timestamp.UtcTicks, SymbolRank(evt),
+        new(evt.Timestamp.UtcTicks, OrderByReceipt ? (byte)0 : SourceRemainder(evt), SymbolRank(evt),
             TradePartitions is not null && evt.Payload is Trade trade
                 ? NativeTradeIndex.TimestampOrder(evt, trade)
                 : (0L, 0L, OrderByReceipt && evt.ReceivedAtUtc != default ? evt.ReceivedAtMonotonic : 0L),
             fileIndex, lineNumber);
+
+    private static byte SourceRemainder(MarketEvent evt) => evt.Payload switch
+    {
+        HistoricalTrade trade when trade.Timestamp == evt.Timestamp => trade.SourceNanosecondRemainder,
+        HistoricalQuote quote when quote.Timestamp == evt.Timestamp => quote.NanosecondRemainder,
+        BboQuotePayload quote when quote.Timestamp == evt.Timestamp => quote.Origin?.NanosecondRemainder ?? 0,
+        _ => 0
+    };
 
     // Without a rank map every rank is zero, so ordering falls through to file and line position.
     private int SymbolRank(MarketEvent evt) => _symbolOrder is null ? 0 : _symbolOrder[evt.EffectiveSymbol];

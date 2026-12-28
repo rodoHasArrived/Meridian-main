@@ -15,7 +15,7 @@ namespace Meridian.Tests.Infrastructure.Providers;
 /// each defect is one Alpaca's Market Data API declares impossible (a required field missing, an
 /// instrument that was not requested) and must fail the retrieval rather than shrink it silently.
 /// </summary>
-public sealed class AlpacaHistoricalAdmissionTests
+public sealed partial class AlpacaHistoricalAdmissionTests
 {
     private static readonly DateOnly Session = new(2026, 11, 5);
     private static readonly DateTimeOffset Start = new(2026, 11, 5, 15, 0, 0, TimeSpan.Zero);

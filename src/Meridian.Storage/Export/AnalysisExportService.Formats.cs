@@ -312,7 +312,7 @@ public sealed partial class AnalysisExportService
         var lifecycle = new TradeLifecycle();
         foreach (var file in sourceFiles.Where(f => string.Equals(f.EventType, "TradeAmendment", StringComparison.OrdinalIgnoreCase)))
         {
-            await foreach (var row in ReadLeanRowsAsync(file, ct))
+            await foreach (var row in ReadLeanRowsAsync(file, historical: false, ct))
             {
                 if (row.Event?.Payload is not TradeAmendment amendment)
                     throw new InvalidDataException("An amendment partition contained a different payload.");
@@ -327,6 +327,7 @@ public sealed partial class AnalysisExportService
         foreach (var group in groups)
         {
             var (symbol, eventType) = group.Key;
+            var history = eventType == "historicaltrade" ? new LeanHistory(symbol) : null;
             var scratch = Directory.CreateTempSubdirectory("meridian-lean-");
             try
             {
@@ -346,7 +347,9 @@ public sealed partial class AnalysisExportService
                         await using (var writer = new StreamWriter(archive.CreateEntry(name + ".csv").Open(), new UTF8Encoding(false)))
                         {
                             var daily = new SourceFile { Path = LeanDayFile(scratch.FullName, day) };
-                            count = await WriteLeanDayAsync(daily, writer, lifecycle, ct);
+                            count = history is null
+                                ? await WriteLeanDayAsync(daily, writer, lifecycle, ct)
+                                : await history.WriteAsync(daily, DateOnly.FromDateTime(day), writer, ct);
                         }
                         ct.ThrowIfCancellationRequested();
                         CommitStagedExportArtifact(staged, zipPath, request.OverwriteExisting, outputSnapshot);
@@ -419,7 +422,7 @@ public sealed partial class AnalysisExportService
         // rotations can otherwise evict an older session before its final copy.
         var seen = new NativeTradeIndex();
         long count = 0;
-        await foreach (var (at, rawPrice, rawQuantity, item) in ReadLeanRowsAsync(file, ct))
+        await foreach (var (at, rawPrice, rawQuantity, item) in ReadLeanRowsAsync(file, historical: false, ct))
         {
             var (price, quantity) = (rawPrice, rawQuantity);
             if (item?.Payload is Trade trade)
@@ -428,8 +431,6 @@ public sealed partial class AnalysisExportService
                     continue;
                 (price, quantity) = (effective.Price, effective.Quantity);
             }
-            else if (item?.Payload is HistoricalTrade historical)
-                (price, quantity) = (historical.Price, historical.Quantity);
             else if (item is not null)
                 throw new InvalidDataException("Unexpected observation in a trade partition.");
 
@@ -471,7 +472,7 @@ public sealed partial class AnalysisExportService
     }
 
     private static async IAsyncEnumerable<(string Timestamp, decimal Price, decimal Quantity, MarketEvent? Event)> ReadLeanRowsAsync(
-        SourceFile file, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        SourceFile file, bool historical, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         await using var input = File.OpenRead(file.ReadPath);
         using var reader = new StreamReader(CompressedJsonlStream.Decompress(input, file.ReadPath), new UTF8Encoding(false, true));
@@ -488,6 +489,11 @@ public sealed partial class AnalysisExportService
                 var item = root.Deserialize<MarketEvent>(MarketDataJsonContext.HighPerformanceOptions)
                     ?? throw new InvalidDataException("Missing trade envelope.");
                 yield return (timestamp, 0, 0, item);
+                continue;
+            }
+            if (historical && LeanHistory.ReadFlatTrade(root) is { } historicalEvent)
+            {
+                yield return (timestamp, 0, 0, historicalEvent);
                 continue;
             }
 
