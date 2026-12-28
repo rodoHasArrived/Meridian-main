@@ -202,10 +202,19 @@ public sealed class FloatingLegScenarioFixingTests
             AssetClass = "Bond",
             AssetSpecificTerms = JsonSerializer.SerializeToElement(new
             {
-                termsFormat = SecurityTermsFormats.Flat, assetClassTermsVersion = 2, subclass = "FloatingRate", isCallable = false,
-                issueDate = "2026-01-15", maturity = "2026-07-15", couponType = "Floating", floatingIndex = "SOFR",
-                paymentFrequency = "SemiAnnual", dayCount = "30/360", par = 1_000_000m,
-                floorRate = 0.05m, capRate = 0.02m,
+                termsFormat = SecurityTermsFormats.Flat,
+                assetClassTermsVersion = 2,
+                subclass = "FloatingRate",
+                isCallable = false,
+                issueDate = "2026-01-15",
+                maturity = "2026-07-15",
+                couponType = "Floating",
+                floatingIndex = "SOFR",
+                paymentFrequency = "SemiAnnual",
+                dayCount = "30/360",
+                par = 1_000_000m,
+                floorRate = 0.05m,
+                capRate = 0.02m,
                 scheduleConventions = new { accrualAdjusted = false, couponRateUnit = "Fraction", couponCashBasis = "Level" },
                 resetSchedule = new[] { new { resetDate = "2026-01-15", fixingRate = 0.03m } }
             })
@@ -247,9 +256,16 @@ public sealed class FloatingLegScenarioFixingTests
         const string start = "2026-01-15";
         var leg = new Dictionary<string, object>
         {
-            ["legId"] = "float", ["legType"] = "Floating", ["currency"] = "USD", ["direction"] = "Receive",
-            ["index"] = "SOFR", ["notional"] = 1_000_000m, ["paymentFrequency"] = "SemiAnnual",
-            ["dayCount"] = "30/360", ["spreadBps"] = spreadBps, ["exchangesPrincipal"] = false
+            ["legId"] = "float",
+            ["legType"] = "Floating",
+            ["currency"] = "USD",
+            ["direction"] = "Receive",
+            ["index"] = "SOFR",
+            ["notional"] = 1_000_000m,
+            ["paymentFrequency"] = "SemiAnnual",
+            ["dayCount"] = "30/360",
+            ["spreadBps"] = spreadBps,
+            ["exchangesPrincipal"] = false
         };
         if (stepped)
             leg["notionalSchedule"] = new[] { new { effectiveDate = "2026-04-15", notional = 500_000m } };
@@ -266,9 +282,14 @@ public sealed class FloatingLegScenarioFixingTests
         {
             AssetSpecificTerms = JsonSerializer.SerializeToElement(new
             {
-                termsFormat = SecurityTermsFormats.Flat, assetClassTermsVersion = 4,
-                rateUnit = problem == "unit" ? null : "Fraction", effectiveDate = start, issueDate = start,
-                maturityDate = maturity, maturity, legs
+                termsFormat = SecurityTermsFormats.Flat,
+                assetClassTermsVersion = 4,
+                rateUnit = problem == "unit" ? null : "Fraction",
+                effectiveDate = start,
+                issueDate = start,
+                maturityDate = maturity,
+                maturity,
+                legs
             })
         };
     }
