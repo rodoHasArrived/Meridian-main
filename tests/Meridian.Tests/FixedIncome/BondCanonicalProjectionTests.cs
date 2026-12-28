@@ -70,8 +70,8 @@ public sealed class BondCanonicalProjectionTests
     {
         var security = Canonical(new
         {
-            issueDate = "2026-01-15",
-            maturity = "2027-01-15",
+            issueDate = "2026-01-16", // Future reset isolates cap units from historical fixing requirements.
+            maturity = "2027-01-16",
             couponType = "Floating",
             floatingIndex = "SOFR",
             spreadBps = 100m,
