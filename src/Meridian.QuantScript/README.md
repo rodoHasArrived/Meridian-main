@@ -15,6 +15,10 @@ last_reviewed: 2026-12-21
 
 QuantScript provides scripting and strategy analytics tooling for strategy development, analysis, and operator-facing strategy workflows.
 
+Order-book price and size are decimal on both sides of the book. Recompile scripts that
+explicitly typed size as a long. Deploy the host and worker together because protocol version 2
+carries fractional depth. Existing integer sizes in JSONL remain readable.
+
 ## Layer responsibility
 
 This layer should support strategy research workflows without bypassing strategy lineage, validation, or promotion evidence.
