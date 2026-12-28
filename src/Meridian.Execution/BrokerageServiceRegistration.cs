@@ -135,6 +135,7 @@ public static class BrokerageServiceRegistration
                 "A trade-fill publisher or posting store is already registered. Compose multiple ledger scopes explicitly instead of allowing one registration to shadow another.");
         }
 
+        services.TryAddSingleton<TradeFillInvestigation>();
         services.AddSingleton<ITradeFillPostingStore>(sp =>
         {
             var store = postingStoreFactory(sp)
@@ -157,6 +158,8 @@ public static class BrokerageServiceRegistration
                     $"Trade-fill posting store scope identity '{storeScopeIdentity}' does not match ledger scope identity '{expectedScopeIdentity}'.");
             }
 
+            if (store is WalTradeFillPostingStore wal)
+                sp.GetRequiredService<TradeFillInvestigation>().Attach(wal);
             return store;
         });
         services.AddSingleton<ITradeFillLedgerPostingTarget>(postingTargetFactory);
@@ -182,6 +185,8 @@ public static class BrokerageServiceRegistration
                     $"Handoff-failure store scope identity '{storeScopeIdentity}' does not match ledger scope identity '{expectedScopeIdentity}'.");
             }
 
+            if (store is AtomicTradeFillHandoffFailureStore failures)
+                sp.GetRequiredService<TradeFillInvestigation>().Attach(failures);
             return store;
         });
         services.AddSingleton<LedgerPostingConsumer>(sp =>
