@@ -37,14 +37,21 @@ Instrument cash flows are taken as supplied; projecting them from governed terms
   spectral residuals and eigenvector orthogonality and records the package/source/runtime version.
   It never shifts a diagonal, clips an eigenvalue, or replaces the supplied financial matrix.
 - `OptimizationEngine` — the only entry point workflows use. It returns an `OptimizationResult`
-  with an `OptimizationStatus` (`Optimal`, `Infeasible`, `Unbounded`, `InvalidProblem`,
+  with an `OptimizationStatus` (`Optimal`, `Infeasible`, `Unbounded`, `InfeasibleOrUnbounded`, `InvalidProblem`,
   `SolverUnavailable`, `SolverFailed`, `VerificationFailed`, `Cancelled`) and never throws for
   solver-side failures. A solution is exposed only when the solver reported optimality **and**
   `SolutionVerifier` re-checked every bound, integrality, constraint row, and the objective.
-  Continuous models also require `ContinuousOptimality` to accept the dual evidence.
+  Linear constraint checks and reported portfolio returns use compensated sums
+  with fused multiply-add product residuals to preserve small exposures between
+  large opposing terms. Continuous models also require `ContinuousOptimality`
+  to accept the dual evidence.
 - `Solvers/HighsOptimizationBackend` — thin translation to the official HiGHS .NET wrapper. It
   records the loaded native runtime version and git hash so results carry version evidence.
   Its QP regularization is set to `1e-10` in scaled solver units to reduce gradient distortion.
+  When every Hessian entry is exactly the same positive value `k`, all linear costs
+  are zero and an equality fixes the sum of the weights at one, the quadratic term
+  is constant. The adapter reports the reduction in `SolverModelStatus`, solves the
+  feasibility LP, restores `k/2` to its objective and adds `k` to the budget dual.
   For a fully invested two-asset hedge, regularization can perturb a zero optimum enough to
   fail the relative gap check. The adapter can refine a nearby solution when only the budget
   multiplier is nonzero and within the scaled perturbation. It checks exact cancellation
@@ -53,7 +60,15 @@ Instrument cash flows are taken as supplied; projecting them from governed terms
   records the refinement. Independent checks still use the original financial coefficients
   and native objective with unchanged feasibility and optimality tolerances.
 - `Portfolio/MinimumVariancePortfolio` — fully-invested minimum-variance QP with per-asset bounds,
-  optional target return, and group limits.
+  optional target return, and group limits. After numerical admission, the engine
+  checks summed floors and caps against the budget, each group against the capacity
+  inside and outside it, and the target against an upper bound under individual
+  limits. For three assets capped at 0.30, the 0.90 capacity leaves a 0.10 gap.
+  Contradictions return `Infeasible` with the reason, no allocation and no solver
+  invocation. Rounding expands the bounds to protect boundary cases. Passing these
+  checks leaves coupled constraints, optimality and verification to the usual solver
+  path. An ambiguous backend termination returns `InfeasibleOrUnbounded`.
+  These checks do not compute a general infeasibility certificate.
 - `Portfolio/ExpectedShortfallPortfolio` — probability-weighted scenario loss minimization (LP),
   with a return floor, expected-shortfall ceiling and per-asset/group limits. It independently
   sorts the original decimal losses, consumes fractional probability at the tail cutoff, and

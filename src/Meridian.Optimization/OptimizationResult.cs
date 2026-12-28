@@ -12,7 +12,7 @@ public enum OptimizationStatus
     /// <summary>The constraints admit no solution. No recommendation may be produced.</summary>
     Infeasible,
 
-    /// <summary>The objective is unbounded (or the solver could not distinguish infeasible from unbounded).</summary>
+    /// <summary>The objective is unbounded.</summary>
     Unbounded,
 
     /// <summary>The problem failed structural validation before reaching a solver.</summary>
@@ -29,6 +29,9 @@ public enum OptimizationStatus
 
     /// <summary>The caller cancelled before a result was accepted.</summary>
     Cancelled,
+
+    /// <summary>The solver did not distinguish infeasibility from an unbounded objective.</summary>
+    InfeasibleOrUnbounded,
 }
 
 /// <summary>Identity and provenance of the solver that produced (or failed to produce) a result.</summary>

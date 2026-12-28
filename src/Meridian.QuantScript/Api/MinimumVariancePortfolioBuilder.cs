@@ -79,10 +79,9 @@ public static partial class PortfolioBuilder
     public static SolverAvailability OptimizerAvailability() => DefaultEngine.Value.Probe();
 
     /// <summary>
-    /// Fully-invested minimum-variance portfolio solved exactly as a convex QP by HiGHS, with every
-    /// bound, budget, target-return and group constraint independently re-verified. Unlike
-    /// <see cref="EfficientFrontier"/>, infeasible constraints and an unavailable solver are reported
-    /// explicitly instead of silently falling back to equal weights.
+    /// Fully invested minimum-variance portfolio solved as a convex QP by HiGHS. The report
+    /// includes solver status and independent numerical verification of every bound, budget,
+    /// target-return and group constraint. Only verified outcomes include portfolios.
     /// <para>
     /// Inputs: mean daily simple returns and the sample covariance computed over adjacent intervals common to
     /// every series (so the covariance is positive semidefinite by construction).
@@ -105,21 +104,32 @@ public static partial class PortfolioBuilder
 
         var sample = PortfolioObservations.Align(series);
         var common = sample.Ends;
-        var mu = sample.Streams.Select(r => r.Length > 0 ? r.Average() : 0.0).ToArray();
+        var mu = sample.Streams.Select(MeanReturn).ToArray();
+        var issues = new List<string>();
+        if (common.Length < 2)
+            issues.Add($"Only {common.Length} daily return observation(s) are common to every series. At least 2 are required.");
+        // The dictionary supplied by a caller may use a looser symbol comparer.
+        var limits = constraints.WeightOverrides?.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
+        if (limits is not null)
+        {
+            var symbols = series.Select(s => s.Symbol).ToHashSet(StringComparer.Ordinal);
+            foreach (var key in limits.Keys.Where(key => !symbols.Contains(key)))
+                issues.Add($"Weight override '{key}' does not match an input symbol exactly.");
+        }
         var assets = series.Select((s, i) =>
         {
-            var (min, max) = constraints.WeightOverrides is { } overrides && overrides.TryGetValue(s.Symbol, out var bounds)
+            var (min, max) = limits is not null && limits.TryGetValue(s.Symbol, out var bounds)
                 ? bounds
                 : (constraints.MinWeight, constraints.MaxWeight);
             return new PortfolioAsset(s.Symbol, mu[i], min, max);
         }).ToArray();
 
         MinimumVarianceResult result;
-        if (common.Length < 2)
+        if (issues.Count != 0)
         {
             var invalid = new OptimizationResult("minimum-variance-portfolio", OptimizationStatus.InvalidProblem, null, null, null, null, null, null,
                 OptimizationTolerances.Default,
-                [$"Only {common.Length} daily return observation(s) are common to every series; at least 2 are required."],
+                issues,
                 0, TimeSpan.Zero);
             result = new MinimumVarianceResult(invalid, null, null, null, null, []);
         }
@@ -139,5 +149,22 @@ public static partial class PortfolioBuilder
 
         return new PortfolioOptimizationReport(result, portfolio, common.Length,
             common.Length > 0 ? common[0] : null, common.Length > 0 ? common[^1] : null);
+    }
+
+    private static double MeanReturn(double[] returns)
+    {
+        if (returns.Length == 0)
+            return 0;
+        // Preserve small offsets in the sum and the division remainder. In particular,
+        // a constant stream must retain its own value at a binding return target.
+        double sum = 0, correction = 0;
+        foreach (var x in returns)
+        {
+            var next = sum + x;
+            correction += Math.Abs(sum) >= Math.Abs(x) ? (sum - next) + x : (x - next) + sum;
+            sum = next;
+        }
+        var mean = sum / returns.Length;
+        return mean + (Math.FusedMultiplyAdd(-mean, returns.Length, sum) + correction) / returns.Length;
     }
 }
