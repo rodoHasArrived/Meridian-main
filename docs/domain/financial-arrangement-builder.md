@@ -2,7 +2,7 @@
 
 **Status:** hypothetical calculations, value and risk estimates, an account forecast overlay, an amortized-cost preview, call, put and prepayment scenarios, a floating-rate shift grid, fixing requirements, account funding analysis and portable evidence (optionally with retained call and prepayment scenarios). No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
-**Reviewed:** 2026-12-22
+**Reviewed:** 2026-12-28
 
 The builder lets an analyst describe a supported financial arrangement — a fixed-rate bullet bond or
 loan, an amortizing loan, an interest-only-then-amortizing loan, a floating-rate loan, or a fixed- or floating-rate delayed-draw loan — from a
@@ -648,6 +648,30 @@ Call rights are listed as excluded contingencies and never assumed exercised.
 The ladder is modeled obligations only. It is not settled cash, available liquidity, fair value or
 an instruction, and it reserves, posts or pays nothing. It complements the account-scoped
 asset-liability analysis below, which places one borrower arrangement against accepted holdings.
+
+## Borrower cash coverage
+
+In Loan Book, open the arrangement builder, choose **Borrower**, preview each arrangement and use **Add to comparison**. Build the obligation ladder with an explicit as-of date. For coverage, every selected arrangement counts as a simultaneous liability, including repeated entries. To compare mutually exclusive offers, run separate plans.
+
+On a complete borrower ladder, enter opening cash in each currency, even when zero. Add any later contributions and choose **Check coverage**. Read the first shortfall, peak gap date and extra opening cash needed in each currency. A positive ending balance can hide an earlier gap. The table separates interest, principal and fees. The curve and assumed-draw columns identify portions of those payments, with assumed draws taking precedence when both apply. Each missing-contribution estimate removes only that contribution and shows the increase over the original opening cash requirement.
+
+For example, preview an annual 30/360 bullet from 2026-01-01 to 2028-01-01 for USD 100,000 at 6 percent with a 1 percent upfront fee. Enter USD 5,000 at inception and USD 110,000 on 2028-01-01.
+
+| Date | Funds added | Fees | Interest | Principal | Cash after payments |
+|---|---:|---:|---:|---:|---:|
+| 2026-01-01 | 5,000 | 1,000 | 0 | 0 | 4,000 |
+| 2027-01-01 | 0 | 0 | 6,000 | 0 | −2,000 |
+| 2028-01-01 | 110,000 | 0 | 6,000 | 100,000 | 2,000 |
+
+An extra USD 2,000 at inception covers the gap. If the final contribution fails, the need rises by USD 106,000 to USD 108,000. Contributions arrive before payments that day. Signed balances carry without interest or assumed cures. All amounts use model precision. The analysis excludes proceeds, receipts and noncash capitalization. Accreted principal counts when payable. Contingent rights remain unexercised. No FX, settlement, covenant, intraday liquidity, fair value or accounting conclusion follows.
+
+### API and retention
+
+POST `/api/financial-arrangements/coverage` with `ladder` containing the existing obligation ladder request and `funding` containing entries such as `{"currency":"USD","date":"2026-01-01","amount":"5000"}`. The server rebuilds the ladder. Requests require Security Master or Direct Lending view permission. Use API curve pins for projected floating rates. The browser ladder has no curve selector.
+
+Use one entry per currency and date, up to 1,000 entries, from the inclusive as-of date through each currency's last gross payment. Use positive invariant decimal strings below 10^16 with at most eight fractional digits. Opening cash may be zero. Gross service per currency is bounded at 10^19 with at most eight fractional digits per line. Strict request admission rejects unknown and duplicate properties, missing required terms and inexact decimals. Invalid plans and incomplete sources yield no coverage rows. Correct the named funding entry or inspect the returned ladder diagnostics. No payment in a currency also blocks coverage.
+
+Funding inputs are session-only. Save the request and response separately if needed. Existing exported arrangement evidence covers the underlying economics only. Recalculation requires the original inputs and applicable dependencies. There is no server-side funding history, balance update or authority to act. See the [assessment and hand calculations](../engineering/arrangement-borrower-coverage.md).
 
 ## Account asset-liability analysis
 

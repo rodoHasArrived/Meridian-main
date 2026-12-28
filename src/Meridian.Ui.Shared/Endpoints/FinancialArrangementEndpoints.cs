@@ -66,6 +66,34 @@ public static class FinancialArrangementEndpoints
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementPeriodComparison>().Produces(StatusCodes.Status400BadRequest);
 
+        var coverageJson = FixedIncomeHttpJson.Options(jsonOptions);
+        group.MapPost(UiApiRoutes.FinancialArrangementCoverage, async (JsonElement body,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                try
+                {
+                    var request = FinancialArrangementEvidence.ReadCoverageRequest(body);
+                    var ladder = await service.BuildObligationLadderAsync(request.Ladder, ct).ConfigureAwait(false);
+                    return Results.Json(FinancialArrangementCoverage.Analyze(ladder, request.Funding, ct), coverageJson);
+                }
+                catch (JsonException)
+                {
+                    return Results.BadRequest("Supply complete ladder terms and dated funding. Check required fields, duplicate or unknown terms and exact decimal amounts.");
+                }
+                catch (OverflowException)
+                {
+                    return Results.BadRequest("The combined amounts exceed the supported decimal range.");
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return Results.BadRequest("Check the date range of the schedule and ladder buckets.");
+                }
+            })
+            .WithName("AnalyzeFinancialArrangementCoverage")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<ArrangementCoverage>().Produces(StatusCodes.Status400BadRequest);
+
         group.MapPost(UiApiRoutes.FinancialArrangementObligationLadder, async (FinancialArrangementObligationLadderRequest? request,
                 [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
             {

@@ -53,6 +53,16 @@ public static partial class FinancialArrangementEvidence
         return (preview, read);
     }
 
+    /// <summary>Use the same strict economic admission for every definition in a borrower plan.</summary>
+    public static ArrangementCoverageRequest ReadCoverageRequest(JsonElement request)
+    {
+        if (request.ValueKind != JsonValueKind.Object || Encoding.UTF8.GetByteCount(request.GetRawText()) > MaxPackageBytes)
+            throw new JsonException("A bounded coverage request object is required.");
+        ValidateJsonShape(request);
+        return request.Deserialize(FinancialArrangementEvidenceRequestJsonContext.Default.ArrangementCoverageRequest)
+            ?? throw new JsonException("A ladder and dated funding assumptions are required.");
+    }
+
     private static void ValidateJsonShape(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Object)
@@ -142,4 +152,5 @@ internal sealed partial class FinancialArrangementEvidenceJsonContext : JsonSeri
     Converters = [typeof(FinancialArrangementRequestDecimalConverter)])]
 [JsonSerializable(typeof(FinancialArrangementPreviewRequest))]
 [JsonSerializable(typeof(FinancialArrangementEvidenceScenarioSelection))]
+[JsonSerializable(typeof(ArrangementCoverageRequest))]
 internal sealed partial class FinancialArrangementEvidenceRequestJsonContext : JsonSerializerContext;
