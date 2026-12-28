@@ -35,7 +35,7 @@ public sealed record BrokeragePortfolioSyncOptions(
 
 /// <summary>
 /// Pulls read-only broker account, portfolio, order, fill, and cash activity snapshots into
-/// a durable workstation projection. This service is operator-triggered and intentionally
+/// a durable workstation projection. This service supports manual and daily account reads and
 /// avoids live-trading readiness decisions.
 /// </summary>
 public sealed partial class BrokeragePortfolioSyncService
@@ -131,28 +131,9 @@ public sealed partial class BrokeragePortfolioSyncService
         { Environment = link.Environment, LinkId = link.LinkId };
     }
 
-    public async Task<WorkstationBrokerageSyncStatusDto> RunSyncAsync(
-        Guid fundAccountId,
-        WorkstationBrokerageSyncRunRequestDto? request = null,
-        CancellationToken ct = default,
-        string? passportTenantId = null,
-        string? passportCompanyId = null)
-    {
-        ct.ThrowIfCancellationRequested();
-        var gate = _accountGates.GetOrAdd(fundAccountId, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            return await SyncAccountAsync(fundAccountId, request ?? new(), passportTenantId, passportCompanyId, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
-
     private async Task<WorkstationBrokerageSyncStatusDto> SyncAccountAsync(Guid fundAccountId,
-        WorkstationBrokerageSyncRunRequestDto request, string? passportTenantId, string? passportCompanyId, CancellationToken ct)
+        WorkstationBrokerageSyncRunRequestDto request, string? passportTenantId, string? passportCompanyId, CancellationToken ct,
+        WorkstationBrokerageAccountLinkDto? scheduledLink, Func<CancellationToken, Task<bool>>? authorize)
     {
         var attemptedAt = _timeProvider.GetUtcNow();
         WorkstationBrokerageAccountLinkDto? link;
@@ -178,6 +159,20 @@ public sealed partial class BrokeragePortfolioSyncService
             return status;
         }
 
+        // The account gate is shared with explicit relinking. Check again after waiting
+        // for it so yesterday's schedule can never discover or read a replacement link.
+        var checkingAuthority = false;
+        async Task RecheckAsync(CancellationToken token)
+        {
+            if (scheduledLink is null)
+                return;
+            // Never absorb an authorization failure as a partial provider response.
+            checkingAuthority = true;
+            if (scheduledLink != link || authorize is null || !await authorize(token).ConfigureAwait(false))
+                throw new UnauthorizedAccessException("The scheduled account link or its authorization changed.");
+            checkingAuthority = false;
+        }
+        await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var runtime, link.ConnectionId, link.ExternalAccountId)
             || !MatchesRequest(link, request)
             || link.ConnectionId != runtime.ConnectionId || link.Environment != runtime.Environment
@@ -191,6 +186,7 @@ public sealed partial class BrokeragePortfolioSyncService
         await using var ownLogin = runtime.OwnLogin is { } own
             ? await OpenOwnLoginAsync(link.ProviderId, own, ct).ConfigureAwait(false)
             : null;
+        await RecheckAsync(ct).ConfigureAwait(false);
         var portfolioAdapter = runtime.OwnLogin is null ? _portfolioAdapters.GetValueOrDefault(link.ProviderId) : ownLogin?.Portfolio;
         var activityAdapter = runtime.OwnLogin is null ? _activityAdapters.GetValueOrDefault(link.ProviderId) : ownLogin?.Activity;
         if (portfolioAdapter is null && activityAdapter is null)
@@ -259,13 +255,14 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Provider '{link.ProviderId}' has no portfolio sync adapter registered.");
         }
 
+        await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var beforeActivity, link.ConnectionId, link.ExternalAccountId) || beforeActivity != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
             return FailedStatus(fundAccountId, link, attemptedAt,
                 "The brokerage connection changed during synchronization. Verify the active link and retry.");
         if (activityAdapter is not null)
         {
-            var reader = new ScopedActivityReader(activityAdapter, _timeProvider,
+            var reader = new ScopedActivityReader(activityAdapter, _timeProvider, RecheckAsync,
                 () => TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var active, link.ConnectionId, link.ExternalAccountId) && active == runtime);
             try
             {
@@ -277,14 +274,14 @@ public sealed partial class BrokeragePortfolioSyncService
                 if (activity.Cursor?.IsComplete == false)
                     warnings.Add("The broker returned partial activity. Retry synchronization before using totals.");
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (!checkingAuthority)
             {
                 // A provider timeout surfaces as a cancellation the caller did not ask for.
                 if (!ct.IsCancellationRequested)
                     await RecordSyncOutcomeAsync(runtime, passportTenantId, ownLogin, AccountSyncFailureKindDto.Timeout, ct).ConfigureAwait(false);
                 throw;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!checkingAuthority)
             {
                 warnings.Add($"Activity snapshot failed: {SanitizeProviderFailureMessage(ex)}");
                 localActivityFault = reader.IsLocalFault(ex);
@@ -298,6 +295,7 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Provider '{link.ProviderId}' has no activity sync adapter registered.");
         }
 
+        await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var after, link.ConnectionId, link.ExternalAccountId) || after != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
         {
@@ -322,6 +320,7 @@ public sealed partial class BrokeragePortfolioSyncService
             LinkId: link.LinkId,
             ConnectionId: link.ConnectionId,
             Environment: link.Environment);
+        await RecheckAsync(ct).ConfigureAwait(false);
         var (rawPath, passportSnapshot) = await RetainRawSnapshotAsync(raw, ct).ConfigureAwait(false);
 
         var projection = await BuildProjectionAsync(
@@ -345,6 +344,7 @@ public sealed partial class BrokeragePortfolioSyncService
         if (coveredIntervals.Count > 0)
             projection = projection with { CashHistoryChecksum = CashHistoryChecksum(retainedCash, coveredIntervals, holdingTransfers) };
 
+        await RecheckAsync(ct).ConfigureAwait(false);
         await PersistProjectionAsync(projection, ct).ConfigureAwait(false);
         if (portfolio is not null)
         {

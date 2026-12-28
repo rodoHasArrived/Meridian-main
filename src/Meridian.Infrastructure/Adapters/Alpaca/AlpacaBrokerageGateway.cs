@@ -42,7 +42,7 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [ImplementsAdr("ADR-010", "Uses IHttpClientFactory for HTTP connections")]
-public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokerageSyncEnvironment, IBrokerageAccountCatalog, IBrokeragePortfolioSync, IBrokerageActivitySync, INotionalOrderSizingGateway, IFaceValueOrderSizingGateway, IExplicitOrderCancellationGateway, IExplicitOrderModificationGateway, IGuardedOrderModificationGateway, IBrokerageConnectionState, IBrokerageAccountIdentity, IBrokerageOrderRecoveryGateway, IBrokerageOrderAmendmentRecoveryGateway
+public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokerageSyncEnvironment, IBrokerageAccountCatalog, IBrokerageReadinessSource, IBrokerageActivitySync, INotionalOrderSizingGateway, IFaceValueOrderSizingGateway, IExplicitOrderCancellationGateway, IExplicitOrderModificationGateway, IGuardedOrderModificationGateway, IBrokerageConnectionState, IBrokerageAccountIdentity, IBrokerageOrderRecoveryGateway, IBrokerageOrderAmendmentRecoveryGateway
 {
     /// <inheritdoc />
     public bool UsesFaceValuePercentageOfPar(OrderRequest request)
@@ -148,6 +148,14 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
 
     /// <inheritdoc />
     public string GatewayId => "alpaca";
+
+    public static BrokerageReadinessContract PortfolioEvidence { get; } = new("alpaca",
+        BrokerageReadinessEvidence.AccountIdentity | BrokerageReadinessEvidence.TradingRestrictions |
+        BrokerageReadinessEvidence.CashEquityAndBuyingPower | BrokerageReadinessEvidence.ValuedPositions |
+        BrokerageReadinessEvidence.OpenOrderReconciliation, AlpacaAssetClassCodes.UsEquity, AlpacaAssetClassCodes.UsOption)
+    { AccountIdsIgnoreCase = true, SupportsLegacyLinks = true, TransferOnlyRestriction = TransferRestriction };
+
+    BrokerageReadinessContract? IBrokerageReadinessSource.ReadinessContract => PortfolioEvidence;
 
     /// <inheritdoc />
     public bool IsConnected => _connected;
@@ -557,7 +565,11 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 return BrokerHealthStatus.Unhealthy("Not connected");
             if (_tradeUpdates is not null && !_tradeUpdates.IsHealthy)
                 return BrokerHealthStatus.Unhealthy(_tradeUpdates.UnhealthyReason!);
-            var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
+            var evidence = new Dictionary<string, string>(StringComparer.Ordinal);
+            var (account, _) = await ReadAccountAsync(null, ct, evidence).ConfigureAwait(false);
+            if (account.TradingBlocked is null ||
+                evidence.GetValueOrDefault(BrokerageReadinessContract.AccountBlockReportedAttribute) != "true")
+                return BrokerHealthStatus.Unhealthy("Account trading restrictions were not reported.");
             return string.Equals(account.Status, "active", StringComparison.OrdinalIgnoreCase)
                 && account.TradingBlocked == false && !account.AccountBlocked
                 ? BrokerHealthStatus.Healthy($"Account {account.AccountId} active")
@@ -1506,13 +1518,15 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         }
     }
 
+    private const string TransferRestriction = "Transfers blocked";
+
     private static IReadOnlyList<string> BuildAccountRestrictions(AccountInfo account)
     {
         var restrictions = new List<string>();
         if (account.TradingBlocked == true)
             restrictions.Add("Trading blocked");
         if (account.TransfersBlocked)
-            restrictions.Add("Transfers blocked");
+            restrictions.Add(TransferRestriction);
         if (account.AccountBlocked)
             restrictions.Add("Account blocked");
         if (!string.Equals(account.Status, "active", StringComparison.OrdinalIgnoreCase))

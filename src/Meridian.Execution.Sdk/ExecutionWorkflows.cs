@@ -79,7 +79,11 @@ public interface IOrderInstrumentCoverageSource
 
 /// <summary>Broker observations for the currently bound account. Available units exclude working sells.</summary>
 public sealed record OrderAccountPermissions(DateTimeOffset AsOf, bool IsFresh, bool? TradingBlocked,
-    bool? ShortingEnabled, int? OptionsApprovedLevel, decimal? AvailableUnits);
+    bool? ShortingEnabled, int? OptionsApprovedLevel, decimal? AvailableUnits)
+{
+    public int? OptionsTradingLevel { get; init; }
+    public bool HasUnresolvedRestrictions { get; init; }
+}
 
 public interface IOrderAccountPermissionSource
 {

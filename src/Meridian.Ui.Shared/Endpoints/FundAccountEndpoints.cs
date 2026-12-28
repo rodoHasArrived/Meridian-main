@@ -25,6 +25,7 @@ public static partial class FundAccountEndpoints
     {
         MapThreeWayReconciliationEndpoints(app, jsonOptions);
         MapMarginLoanHistory(app, jsonOptions);
+        MapBrokerageRefresh(app, jsonOptions);
         var group = app.MapGroup("/api/fund-accounts").WithTags("Fund Accounts");
 
         // The brokerage-sync READ routes are mapped on app rather than through this group. Their own

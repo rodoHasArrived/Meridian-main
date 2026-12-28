@@ -123,9 +123,15 @@ public sealed class BrokerageContractMultiplierTests
                 new(1000m, 1000m + marketValue, 800m, "USD"),
                 [new(Symbol, 2m, 2m, 3m, marketValue, 20m, "us_option", Currency: "USD")], Now,
                 new("alpaca", "broker-a", Now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                    1000m, 1000m + marketValue, 800m, TradingBlocked: false), IsComplete: true);
-            var gateway = Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
+                    1000m, 1000m + marketValue, 800m, TradingBlocked: false,
+                SourceAttributes: new Dictionary<string, string> { [BrokerageReadinessContract.AccountBlockReportedAttribute] = "true" }), IsComplete: true);
+            var gateway = Substitute.For<IBrokerageGateway, IBrokerageReadinessSource, IBrokerageConnectionState>();
+            ((IBrokerageConnectionState)gateway).IsExecutionStreamHealthy.Returns(true);
+            ((IBrokerageConnectionState)gateway).VerifiedDispatchAccountId.Returns("broker-a");
+            ((IBrokerageConnectionState)gateway).ScopeIdentity.Returns("paper:broker-a");
             gateway.GatewayId.Returns("alpaca");
+            ((IBrokerageReadinessSource)gateway).ReadinessContract.Returns(Meridian.Infrastructure.Adapters.Alpaca.AlpacaBrokerageGateway.PortfolioEvidence);
+            ((IBrokeragePortfolioSync)gateway).ProviderId.Returns("alpaca");
             gateway.IsConnected.Returns(true);
             gateway.CheckHealthAsync(Arg.Any<CancellationToken>()).Returns(BrokerHealthStatus.Healthy());
             gateway.GetOpenOrdersAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<BrokerOrder>());

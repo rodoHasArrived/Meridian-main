@@ -77,16 +77,13 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
     private IReadOnlyList<Requirement> Classify(OrderRequest request, PortfolioExposureSnapshot snapshot)
     {
         var requirements = new List<Requirement>();
-        if (IsOptionOrder(request))
+        if (OptionsEntitlement.RequiredLevel(request) is int requiredLevel)
         {
-            var requiredLevel = (request.Legs?.Count ?? 0) > 1
-                ? 3
-                : OpensLongOption(request.Side, PositionIntentMetadata.Resolve(request)) ||
-                  (request.Legs ?? []).Any(static leg => OpensLongOption(leg.Side, leg.PositionIntent))
-                    ? 2
-                    : 1;
             requirements.Add(new Requirement(RequirementKind.Options, requiredLevel));
-            return requirements;
+            // A position intent alone does not establish instrument identity. Preserve
+            // the short and margin checks when the instrument may be equity.
+            if (OptionsEntitlement.HasOptionIdentity(request))
+                return requirements;
         }
 
         if (request.Legs is { Count: > 0 })
@@ -130,41 +127,6 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
         return exposureProvider.TryGetExecutablePrice(request.Symbol, OrderSide.Sell) is { } price && price > 0m
             ? dollars / price
             : null;
-    }
-
-    /// <summary>
-    /// Classifies the instrument that will actually route: an explicit contract, an option leg, an
-    /// option asset class in metadata, or an OCC option symbol the broker adapter would infer.
-    /// </summary>
-    private static bool IsOptionOrder(OrderRequest request)
-        => request.OptionContract is not null ||
-           (request.Legs ?? []).Any(static leg => leg.OptionContract is not null || OrderNotionalResolver.IsOccOptionSymbol(leg.Symbol)) ||
-           (TryReadMetadata(request.Metadata, out var assetClass, "asset_class", "assetClass", "alpaca:asset_class") &&
-            assetClass.Contains("option", StringComparison.OrdinalIgnoreCase)) ||
-           OrderNotionalResolver.IsOccOptionSymbol(request.Symbol);
-
-    // A buy with no stated intent may open a long option, so it needs the level that allows one.
-    private static bool OpensLongOption(OrderSide side, PositionIntent? intent)
-        => intent == PositionIntent.BuyToOpen || (intent is null && side == OrderSide.Buy);
-
-    private static bool TryReadMetadata(IReadOnlyDictionary<string, string>? metadata, out string value, params string[] keys)
-    {
-        value = string.Empty;
-        if (metadata is null)
-            return false;
-        foreach (var key in keys)
-        {
-            foreach (var (candidateKey, candidateValue) in metadata)
-            {
-                if (string.Equals(candidateKey, key, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(candidateValue))
-                {
-                    value = candidateValue;
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     private static Decision Evaluate(Requirement requirement, BrokerageAccountEntitlements entitlements)

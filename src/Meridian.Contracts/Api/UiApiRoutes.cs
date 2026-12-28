@@ -1762,6 +1762,8 @@ public static class UiApiRoutes
     public const string FundAccountExternalLiabilityTotals = "/api/fund-accounts/external-liabilities/totals";
     public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
+    public const string FundAccountBrokerageReview = "/api/fund-accounts/brokerage-sync/review";
+    public const string FundAccountBrokerageRefresh = "/api/fund-accounts/{accountId}/brokerage-sync/refresh-schedule";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";
     public const string FundAccountBrokerageSyncLink = "/api/fund-accounts/{accountId}/brokerage-sync/link";
     public const string FundAccountBrokerageSyncRun = "/api/fund-accounts/{accountId}/brokerage-sync/run";

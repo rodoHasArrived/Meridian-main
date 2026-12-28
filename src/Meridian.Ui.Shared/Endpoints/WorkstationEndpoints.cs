@@ -384,13 +384,13 @@ public static partial class WorkstationEndpoints
             }
 
             var link = await links.GetStatusAsync(request.FundAccountId, context.RequestAborted).ConfigureAwait(false);
-            if (!link.IsLinked || !string.Equals(link.ProviderId, "alpaca", StringComparison.OrdinalIgnoreCase)
+            if (!links.HasRecoveryLink(link) || !sync.CanRecover(link)
                 || string.IsNullOrWhiteSpace(link.ExternalAccountId))
             {
-                return Results.Conflict(new { error = "Link this account to the active Alpaca brokerage account before recovery." });
+                return Results.Conflict(new { error = "Link this account to the active broker with verified recovery support before retrying." });
             }
 
-            await sync.SynchronizeAsync(request.FundAccountId, link.ExternalAccountId, context.RequestAborted)
+            await sync.SynchronizeAsync(request.FundAccountId, link.ExternalAccountId, context.RequestAborted, link.ProviderId)
                 .ConfigureAwait(false);
             var readiness = await GetTradingOperatorReadinessAsync(request.FundAccountId, context).ConfigureAwait(false);
             return Results.Json(readiness, jsonOptions);
