@@ -169,6 +169,9 @@ write_ci_summary() {
     summary_args+=(--github-step-summary "$GITHUB_STEP_SUMMARY")
   fi
   "$python_cmd" build/scripts/ci/summarize-ci-artifacts.py "${summary_args[@]}" >/dev/null || true
+  if [[ -n "${ci_step_log:-}" ]]; then
+    rm -f "$ci_step_log"
+  fi
   exit "$status"
 }
 trap write_ci_summary EXIT
@@ -177,9 +180,13 @@ trap write_ci_summary EXIT
 # the checks page. The running step's output is also kept (outside the uploaded artifacts) so
 # that, when it fails, report-failed-step.py can annotate its finding and add it to the lane
 # summary. Local runs keep their output unchanged.
+# Each scripts/ci.sh process gets its own capture file. Script tests that run scripts/ci.sh inherit
+# RUNNER_TEMP, and with one fixed name per lane their run_step deleted the outer lane's capture
+# while its step was still running, so every failed script-test step was reported as "printed
+# nothing" (cicd-optimization-029).
 ci_step_log=""
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-  ci_step_log="${RUNNER_TEMP:-/tmp}/meridian-ci-${selected_lane}-step.log"
+  ci_step_log="$(mktemp "${RUNNER_TEMP:-/tmp}/meridian-ci-${selected_lane}-step.XXXXXX")"
 fi
 ci_failed_step_report="${ci_summary_dir}/failed-step.md"
 rm -f "$ci_failed_step_report"
