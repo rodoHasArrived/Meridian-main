@@ -256,9 +256,13 @@ and contract quotes are scaled by the declared multiplier. Cost, value, and P&L 
 those conventions; retained exact monetary basis is never scaled again.
 
 Three small rules have one owner here, and code outside the SDK calls them instead of spelling them
-again. `OrderStatusFacts.IsTerminal` (filled, cancelled, rejected, expired) and
+again. `OrderStatusFacts.IsTerminal` (filled, cancelled, rejected, expired, interrupted) and
 `OrderStatusFacts.IsWorking` (pending new, accepted, partially filled, pending cancel) classify an
-order status; `AwaitingApproval` is neither, because a parked intent has not reached a gateway.
+order status. `AwaitingApproval` is neither, because a parked intent has not reached a gateway.
+`Interrupted` applies only to local simulated orders whose remaining quantity stopped working
+when the simulator restarted. It preserves earlier fills and makes no claim about a broker.
+`OrderResult.PaperOrderInterrupted` identifies this case on a retained receipt even when the
+transport encodes statuses as numbers. Success still describes the original admission.
 `ContractSizing.MultiplierOrOne` values a row whose stamped multiplier is zero or negative as an
 outright (multiplier 1). It is only that floor: `OptionContractSizing.ResolveMultiplier` still
 assumes 100 for an option contract with no usable multiplier, and the paper book still refuses a
