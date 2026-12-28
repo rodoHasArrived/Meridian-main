@@ -19,7 +19,8 @@ import {
 import type { OperationsContinuityWorkflow, OperationsContinuityWorkflowSummary } from "@/types";
 import { SecurityCorrectionWindowNotice } from "./security-correction-window";
 import { SecurityImpactPreview } from "./security-impact-preview";
-import { buildWorkbenchErrorBanner } from "./security-passport-editor.view-model";
+import { buildWorkbenchErrorBanner, readSecurityPublication, type SecurityPublication } from "./security-passport-editor.view-model";
+import { SecurityPublicationNotice } from "./security-publication-notice";
 
 /** Reserved path of a proposed new security, which has no record, history or downstream impact yet. */
 export const SECURITY_CREATION_PATH = "security.create";
@@ -67,7 +68,7 @@ export interface SecurityRevisionReviewProps {
  */
 export function SecurityRevisionReview(props: SecurityRevisionReviewProps) {
   // A revision that moved on is a different review: nothing inspected or acknowledged carries over.
-  return <RevisionReview key={`${props.revision.revisionId}:${props.revision.state}`} {...props} />;
+  return <RevisionReview key={`${props.revision.securityId}:${props.revision.revisionId}:${props.revision.state}`} {...props} />;
 }
 
 function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevisionReviewProps) {
@@ -86,7 +87,7 @@ function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevis
   const [inspected, setInspected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [published, setPublished] = useState<{ version: number } | null>(null);
+  const [published, setPublished] = useState<SecurityPublication | null>(null);
   const [carried, setCarried] = useState(false);
 
   const fail = useCallback((cause: unknown) => {
@@ -180,7 +181,7 @@ function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevis
         });
       } else {
         const result = await client.publish(securityId, { revisionId, ...impact, ...acknowledgement });
-        setPublished({ version: result.newVersion });
+        setPublished(readSecurityPublication(result, securityId, revisionId));
       }
       onChanged?.();
     });
@@ -232,7 +233,7 @@ function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevis
 
       {published ? (
         <div className="space-y-2">
-          <p role="status">Published as version {published.version}.</p>
+          <SecurityPublicationNotice publication={published} />
           {until && !carried ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => carryForward(until)}>Carry the value forward as a new draft</Button>
           ) : null}
