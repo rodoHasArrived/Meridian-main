@@ -15,6 +15,10 @@ quality tail 9s p90 2,367. Prior Dec 24 run 3 median 2,525s, very different queu
 Golden Path latest 100 completed, 64 first-attempt green PRs, gate 576.5/1,774s, pilot 397.5/537,
 browser 29/35. Classic protection 403. No manual WPF sample.
 
+PR follow-up only, Dec 28 06:14:45–06:47:16 UTC, n=1, 52237811013. Both gates 1,951s.
+.NET 1,457s, docs/workflows 688, browser 781, integration 998, quality 3 after 483s scheduling delay.
+65.45 raw runner-min. No Golden Path measurement on a draft.
+
 ### 2026-12-24 run 3 (Dec 25 05:40Z) · main 9f501e3da25f4f4d4d665ffff365c6221c44af4a · week 4
 
 - UTC [Dec 11 05:41, Dec 25 05:32], 84 four-hour partitions, 23,002 runs. Jobs read for completed Meridian
@@ -80,7 +84,7 @@ PR cancelled share 14%. Last day ~23,800 runner-min and up to 20 concurrent jobs
 - **cicd-optimization-031** New. Synthetic push accepted with WPF skipped. Require known events,
   both filtered suites' passing TRX and four regular nonempty pilot reports. Baseline 52222308482
   ten pilot passes, five files. Verify next manual WPF. Reliability only, no hosted false pass proven.
-- Both raised/reviewed Dec 27. in draft [#4962](https://github.com/rodoHasArrived/Meridian-main/pull/4962) at 4ea1a90cea. Human CI governance review required. Unverified on main.
+- Both raised/reviewed Dec 27 in draft [#4962](https://github.com/rodoHasArrived/Meridian-main/pull/4962) at edad69a49f. Both Meridian gates green. Human CI governance review required. Unverified on main.
 - 023 verified 8.5s median, 026 #4849 merged Dec 25, contracts through test start 96s (proxy),
   024 integration script 514.5s. Latest 30 full PR logs e.g. 52220555660. No causal comparison.
   #4596, #4741 merged. 012 weekly still pending. 014 green twice then four findings 52208265100,
@@ -235,7 +239,12 @@ New findings therefore start at 011. Search both places before numbering.
 Reviewed 37 workflows, especially Golden Path, Windows, Meridian, repair, docs, release and certification.
 Compared Dec 24 runs and neighboring ledgers (dev-pace absent). All 32 prior referenced PRs merged.
 030/031 in draft [#4962](https://github.com/rodoHasArrived/Meridian-main/pull/4962) at 4ea1a90cea. 119 targeted tests passed, actionlint and hygiene clean. Docs regen exit 1 only for LFS-equivalent PNGs and Graphviz comments, excluded.
-No full local CI, Windows, PostgreSQL, release or dispatch. Hosted 52229785803 queued at PR creation, Golden Path skipped as draft.
+No full local CI, Windows, PostgreSQL, release or manual validation dispatch.
+Follow-up Dec 27 Phoenix. 52229785803 failed workflow hygiene and quality-gate on the new fixture.
+Reproduced test_temporary_directory_cleanup_tolerance locally. edad69a49f adds ignore_cleanup_errors=True.
+Both affected modules passed 16/16 locally and hosted. Full script suite 3,772 total, 29 local skips,
+18 hosted skips, no failures after fix. 52237811013 all five jobs passed. Maintenance 52237810923 passed.
+Golden Path 52237811089, CI and CodeQL skipped on draft. PR remains draft for human governance review.
 Defer binary reuse, benchmark scope and capacity. Next verify 030/031, 012 and nightly findings.
 
 ### 2026-12-24 runs 2–3 · week 4 (compressed)
