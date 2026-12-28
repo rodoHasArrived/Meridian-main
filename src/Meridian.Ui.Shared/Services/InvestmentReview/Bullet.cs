@@ -43,18 +43,9 @@ public sealed record Bullet(string CostBook, string FairBook, decimal? ApprovedC
         r.Add("Approved impairment", -Impairment);
         cost -= BasisReduction + Impairment;
         Require(cost >= 0);
-        var disposed = 0m;
-        var remaining = Units;
-        var sales = Disposals ?? (Sold == 0 ? [] : [new Disposal("election", Sold)]);
-        Require(sales.Sum(x => x.Units) == Sold && sales.Select(x => x.Id).Distinct().Count() == sales.Length);
-        foreach (var sale in sales)
-        {
-            Require(!string.IsNullOrWhiteSpace(sale.Id) && sale.Units > 0 && sale.Units <= remaining);
-            var slice = sale.Units == remaining ? cost - disposed : Money((cost - disposed) * sale.Units / remaining);
-            disposed += slice;
-            remaining -= sale.Units;
-            r.Add("Lot relief", -slice, source: sale.Id);
-        }
+        var disposed = Disposals == null
+            ? Sold == Units ? cost : Money(cost * Sold / Units)
+            : AllocateSales(Disposals, cost, r);
         r.Add("Disposed basis", -disposed);
         r.Add("Sold accrued", SoldAccrued);
         r.Add("Clean proceeds", Proceeds);
@@ -81,5 +72,22 @@ public sealed record Bullet(string CostBook, string FairBook, decimal? ApprovedC
             (RecordedFair.HasValue && fair.HasValue && RecordedFair != fair ? 1 : 0), "observed exceptions");
         r.Add("Comparable books", (RecordedCost.HasValue ? 1 : 0) +
             (RecordedFair.HasValue && fair.HasValue ? 1 : 0), "of 2");
+    }
+
+    private decimal AllocateSales(Disposal[] sales, decimal cost, Review report)
+    {
+        decimal disposed = 0, remaining = Units;
+        var identities = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sale in sales)
+        {
+            Require(!string.IsNullOrWhiteSpace(sale.Id) && identities.Add(sale.Id) &&
+                sale.Units > 0 && sale.Units <= remaining);
+            var slice = sale.Units == remaining ? cost - disposed : Money((cost - disposed) * sale.Units / remaining);
+            disposed += slice;
+            remaining -= sale.Units;
+            report.Add("Lot relief", -slice, source: sale.Id);
+        }
+        Require(Units - remaining == Sold);
+        return disposed;
     }
 }
