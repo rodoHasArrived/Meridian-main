@@ -4353,7 +4353,7 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 | Field | Value |
 | --- | --- |
 | Wave | W15 |
-| Status | planned |
+| Status | in_progress |
 | Health | green |
 | Priority | critical |
 | Owner lane | Accounting and Ledger |
@@ -4362,7 +4362,7 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 
 ### Current Summary
 
-W15-HOLDINGS-001: planned; health green; evidence planned_evidence. Delivery plan drafted 2026-12-28. The household balance sheet, brokerage sync and statement import exist, but an imported brokerage statement does not reach the total, and read-only comparisons stay outside it. First slice: account coverage.
+W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slice 1 of 8 is implemented: every account shows whether it counts in the total, and possible duplicate links are left out. Imported brokerage statements still do not reach the total; reviewed statement promotion is next.
 
 ### Status References
 

@@ -5098,11 +5098,11 @@ items:
       - Portfolio
       - Data
     owner_lane: Accounting and Ledger
-    status: planned
+    status: in_progress
     health: green
     priority: critical
     evidence_posture: planned_evidence
-    status_note: "Delivery plan drafted 2026-12-28. The household balance sheet, brokerage sync and statement import exist, but an imported brokerage statement does not reach the total, and read-only comparisons stay outside it. First slice: account coverage."
+    status_note: "Slice 1 of 8 is implemented: every account shows whether it counts in the total, and possible duplicate links are left out. Imported brokerage statements still do not reach the total; reviewed statement promotion is next."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []

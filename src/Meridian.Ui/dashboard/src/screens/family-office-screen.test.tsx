@@ -135,6 +135,19 @@ describe("FamilyOfficeScreen", () => {
     expect(getFamilyOfficeOverview.mock.calls.at(-1)![1]).toBe(choices[1].clientId);
   });
 
+it("lists every account with its inclusion state and next step", async () => {
+  getFamilyOfficeOverview.mockResolvedValue(buildFamilyOfficeOverviewFixture());
+  renderWithRouter(<FamilyOfficeScreen />, { initialEntries: ["/portfolio/family-office"] });
+  const table = await screen.findByRole("table", { name: "Household account coverage" });
+  const section = screen.getByRole("region", { name: "Account coverage" });
+  expect(section).toHaveTextContent("2 of 3 accounts included in the total (1 out of date).");
+  expect(within(table).getByText("Included, out of date")).toBeInTheDocument();
+  const unlinked = within(table).getByText("account-unlinked custody").closest("tr")!;
+  expect(unlinked).toHaveTextContent("Not linked to a client");
+  expect(unlinked).toHaveTextContent("Unassigned action.");
+  expect(unlinked).toHaveTextContent("No owner recorded");
+});
+
 it("does not report complete source confidence when the host qualifies retained balances", async () => {
   const overview = buildFamilyOfficeOverviewFixture();
   overview.readiness.blockers = ["Private-capital source is unavailable; balances are excluded."];

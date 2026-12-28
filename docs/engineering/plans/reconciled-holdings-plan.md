@@ -1,8 +1,8 @@
 # Reconciled Holdings Delivery Plan
 
-**Status:** draft
+**Status:** active; slice 1 implemented, slices 2 to 8 not started
 **Owner:** Accounting and Ledger
-**Reviewed:** 2026-12-28 (source read at `6ec1c0fff`; nothing here is implemented yet)
+**Reviewed:** 2026-12-28 (source read at `6ec1c0fff`, before slice 1)
 **Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
 
 This plan delivers `W15-HOLDINGS-001`: every account and entity in one view that matches its statements,
@@ -27,6 +27,8 @@ from a strategy run when there is no snapshot. Only three paths write a snapshot
 position rows (`StatementPublicationPlanBuilder`).
 
 ## 2. What exists and what is missing
+
+This section describes the source before slice 1.
 
 | Exit criterion | Exists | Missing |
 | --- | --- | --- |
@@ -54,11 +56,12 @@ Three hazards to design around:
 ### 3.1 One total
 
 `FamilyOfficeReadService` is the only consolidated total. The brokerage household view stays as a
-connection view and is labeled that way. Its duplicate-link check moves to a shared helper that both use.
+connection view and is labeled that way. The consolidated view asks it for duplicate links and
+comparison status, so the rule has one owner.
 
 ### 3.2 Every account has an inclusion state
 
-The overview gains an additive `AccountCoverage` list with one row per account the caller may see:
+The overview has an additive `AccountCoverage` list with one row per account:
 
 | State | Meaning | In total |
 | --- | --- | --- |
@@ -69,10 +72,17 @@ The overview gains an additive `AccountCoverage` list with one row per account t
 | `OtherCurrency` | Listed in its own currency | No |
 | `ComparisonOnly` | A read-only observation exists and is not promoted | No |
 | `DuplicateLink` | Shares an external account with another row | Neither, until resolved |
-| `OutsideHousehold` | Visible to the caller but not linked to the selected client | No |
+| `CurrencyUnknown` | The balance declares no currency | No |
+| `Unassigned` | Linked to no client | No |
 
 Each row carries the owner entity, source, as-of date, reconciliation state and the next action. The
-screen states "7 of 9 accounts included" beside the total. A total is never shown without that count.
+screen states "7 of 9 accounts included" beside the total.
+
+An account that belongs to another client is not listed, because that would disclose one client's accounts
+in another client's view. In a multi-tenant deployment, an
+account with no structural link at all is also not listed, because nothing proves whose it is.
+Duplicate detection comes from the brokerage service and needs a completed sync,
+so two links that have never synced are not yet compared.
 
 ### 3.3 Statement promotion
 
@@ -143,16 +153,17 @@ with a tagged counterparty.
 | Multi-currency accounts | Refused by name in slice 2; per-currency balances need their own design |
 | Real statements reaching the public repository | Synthetic fixtures only (`RISK-PRIVATE-DATA-001`); the data root stays outside the checkout |
 | Read-only connection behavior is unproven against live accounts | Slice 6 comes after statements, which can check it |
+| Paper and live brokerage accounts in one household are summed | The connection view already refuses this; the consolidated view must do the same before real accounts are linked (slice 2) |
 | Overlap with open work on statement files (#5027) | It changes the evidence reader and close checks; rebase slice 2 on it |
 
 ## 6. Owner decisions
 
-Work can start on slice 1 with none of these settled.
+Accepted by the owner on 2026-12-28.
 
-| Decision | Recommendation | Needed by |
+| Decision | Outcome | Applies from |
 | --- | --- | --- |
 | D1. Who may promote a statement when one person runs the office? | The same person, labeled self-attested and not independently reviewed (`W14-ATTEST-001`) | Slice 2 |
-| D2. How old may a balance be before it is flagged? | 2 days for synced accounts (today's rule), 35 days for statement accounts, 100 days for private assets | Slice 1 uses today's rule; the rest by slice 2 |
+| D2. How old may a balance be before it is flagged? | 2 days for synced accounts, 35 days for statement accounts, 100 days for private assets | Slice 1 uses 2 days for every account; the rest arrive with their sources |
 | D3. Should a stale balance stay in the total? | Yes, flagged. Removing it would make net worth jump for no real reason | Slice 1 |
 
 ## 7. Not in this plan

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/data/empty-state";
 import { OperationalTrustSummary } from "@/components/meridian/operational-trust-summary";
+import { FamilyOfficeAccountCoverage } from "@/screens/family-office-account-coverage";
 import { FamilyOwnershipGraph } from "@/screens/family-ownership-graph";
 import { FamilyOfficeRelationshipTable } from "@/screens/family-office-ownership-graph";
 import { PrivateCapitalLifecyclePanel } from "@/features/private-capital-lifecycle/private-capital-lifecycle-panel";
@@ -179,7 +180,7 @@ export function FamilyOfficeScreen({ entityStructure }: { entityStructure?: Fami
       description={vm.route.description}
     >
       {entityStructure === undefined && availableClients.length > 0 ? <label className="block text-sm">Family office
-        <Select className="ml-3" value={familyOfficeId || (availableClients.length === 1 ? availableClients[0].clientId : "")} onChange={(event) => {
+        <Select className="ml-3" value={familyOfficeId || (availableClients.length === 1 ? availableClients[0].clientId : resolvedStructure?.familyOfficeId ?? "")} onChange={(event) => {
           updateQuery((current) => { const next = new URLSearchParams(current); next.set("familyOfficeId", event.target.value); next.delete("ownershipNode"); return next; });
         }}><option value="">Select a family office</option>{availableClients.map((client) => <option key={client.clientId} value={client.clientId}>{client.displayName}</option>)}</Select>
       </label> : null}
@@ -264,6 +265,10 @@ export function FamilyOfficeScreen({ entityStructure }: { entityStructure?: Fami
           <FamilyOfficePanel key={panel.id} panel={panel} />
         ))}
       </section>
+      ) : null}
+
+      {resolvedStructure?.accountCoverage ? (
+        <FamilyOfficeAccountCoverage coverage={resolvedStructure.accountCoverage} scopeKey={resolvedStructure.familyOfficeId} />
       ) : null}
 
       {!vm.notConnected ? (
