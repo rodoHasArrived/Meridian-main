@@ -58,6 +58,19 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         await fixture.Store.AppendAsync(fixture.Write(rebook));
         (await fixture.Store.GetConsumedCouponAllocationAsync(fixture.Scope, "shared-allocation"))
             .Should().Be(new BondCouponAllocationConsumptionDto(90m, 100m, 6m, 4m));
+        // Reopen the immutable observation, reversal and replacement through a new store.
+        var restarted = fixture.Restart(fixture.Options);
+        var lotId = fixture.Lots[0].TaxLotRecordId;
+        var historical = await restarted.GetCouponRecognitionReceiptAsync(fixture.Scope, lotId, receipt!.ReceiptId);
+        historical!.JournalEntryId.Should().Be(receipt.JournalEntryId);
+        historical.Instruction.Cash.Single().Allocation.NetAmount.Should().Be(45m);
+        var current = await restarted.GetLatestCouponRecognitionAsync(fixture.Scope, lotId);
+        current!.Instruction.Request.RunId.Should().Be("rebook-lot-one");
+        current.Instruction.PreviousReceiptId.Should().Be(reversalReceipt.ReceiptId);
+        (await restarted.GetConsumedCouponAllocationAsync(fixture.Scope, "shared-allocation"))
+            .Should().Be(new BondCouponAllocationConsumptionDto(90m, 100m, 6m, 4m));
+        (await restarted.GetCouponRecognitionReceiptAsync(fixture.Scope, fixture.Lots[1].TaxLotRecordId, receipt.ReceiptId))
+            .Should().BeNull();
         var after = await fixture.Store.GetTaxLotsByIdsAsync(fixture.BookId, fixture.Lots.Select(lot => lot.TaxLotRecordId).ToArray());
         after.Select(lot => lot.Version).Should().Equal(1, 1);
         after.Sum(lot => lot.OpenQuantity).Should().Be(200m);
