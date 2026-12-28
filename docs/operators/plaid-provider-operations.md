@@ -16,8 +16,9 @@ Use Plaid for:
 - Recording bank balance snapshots into fund-account evidence.
 - Importing depository transactions as bank statement lines for reconciliation.
 - Retaining identity/auth verification status as masked account evidence.
-- Reading investment holdings and transactions to check that Plaid returns them. Meridian counts
-  them and keeps nothing; see [Investment holdings](#investment-holdings).
+- Comparing [investment holdings](#investment-holdings) for one separately mapped account.
+  Confirm each read. Meridian keeps the latest snapshot for comparison. Bank sync skips
+  investments, and the comparison never requests investment transactions.
 - Testing Plaid transfer authorization and creation in Sandbox or Development only.
 
 Plaid does not make ledger postings authoritative. Accounting entries still require Meridian
@@ -74,9 +75,9 @@ complete Plaid Link, and exchange the returned public token through Meridian.
    terminal 1 and the workstation in a separate window. Installed releases use the lifecycle
    supervisor and its generated loopback URL.
 
-The server stores Plaid access tokens in `IProviderCredentialStore`. Normal read models contain
-only item ids, account ids, institution/name/mask metadata, status, freshness, and verification
-state.
+The server stores Plaid access tokens in `IProviderCredentialStore`. The connection list shows
+item and account identifiers, institution, name, mask, status, freshness and verification state.
+The [investment review](#investment-holdings) has separate access and retention controls.
 
 Before Link starts, browser setup can search supported financial institutions through Meridian's
 `/api/plaid/institutions/search` endpoint. The browser never calls Plaid directly; Meridian uses
@@ -215,7 +216,8 @@ again. Keep the original file intact. Never copy tokens into configuration or su
 
 ## Sync Procedure
 
-Once an item is linked and mapped, run item sync from the shared Plaid endpoint flow.
+Once a bank item is linked and its mapping is approved, run item sync from the shared
+Plaid endpoint flow. For an investment item, use [Investment holdings](#investment-holdings).
 
 - Balance sync records a current deposit balance only when Plaid reports a `depository` account,
   the response Item and account IDs match the link exactly, and the currency is recognized and
