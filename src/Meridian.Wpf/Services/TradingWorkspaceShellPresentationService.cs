@@ -548,7 +548,7 @@ public sealed class TradingWorkspaceShellPresentationService : IWorkspaceScopedS
             OperatorWorkItemKindDto.ReconciliationBreak => "FundReconciliation",
             OperatorWorkItemKindDto.ReportPackApproval => "FundReportPack",
             OperatorWorkItemKindDto.ProviderTrustGate => "ProviderHealth",
-            OperatorWorkItemKindDto.ExecutionControl => "RunRisk",
+            OperatorWorkItemKindDto.ExecutionControl or OperatorWorkItemKindDto.RiskEscalationApproval => "RunRisk",
             _ => "NotificationCenter"
         };
     }

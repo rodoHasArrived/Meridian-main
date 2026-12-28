@@ -6,6 +6,7 @@ import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import userEvent from "@testing-library/user-event";
 import { resolveTradingRouteView, TradingScreen } from "@/screens/trading-screen";
 import * as api from "@/lib/api";
+import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import { getExecutionOrderTerms, previewExecutionOrder } from "@/lib/api/execution-workflows.api";
 import { paperOrderTerms, ticketAccount, ticketPreview } from "@/test/order-ticket";
 import { renderWithRouter, TestMemoryRouter, waitForAsyncEffects } from "@/test/render";
@@ -768,6 +769,19 @@ describe("TradingScreen", () => {
     expect(within(controls).getByText("Bypass order controls (AAPL)")).toBeInTheDocument();
   });
 
+  it("keeps the kill switch reachable when the trading host sends a list of brokerage notes", async () => {
+    await renderTradingScreen({
+      ...data,
+      brokerage: {
+        ...data.brokerage,
+        notes: [" Portfolio balances are reported by the selected book. ", "", "Live promotion remains blocked."]
+      }
+    }, "/trading/risk");
+
+    expect(screen.getByText("Portfolio balances are reported by the selected book. Live promotion remains blocked.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /open the execution circuit breaker to halt submission/i })).toBeEnabled();
+  });
+
   it("exposes a reachable kill switch on the browser lane and routes it through the confirmation gate", async () => {
     const user = userEvent.setup();
     await renderTradingScreen(data, "/trading/risk");
@@ -794,6 +808,39 @@ describe("TradingScreen", () => {
     ));
     // Settling the action re-reads the controls snapshot so the rendered breaker state is server truth.
     await waitFor(() => expect(api.getExecutionControls).toHaveBeenCalledTimes(2));
+  });
+
+  it("requires a fresh broker acknowledgement in the reset dialog after an unresolved sweep", async () => {
+    const user = userEvent.setup();
+    const controls = await api.getExecutionControls();
+    vi.mocked(api.getExecutionControls).mockResolvedValueOnce({
+      ...controls, circuitBreaker: { ...controls.circuitBreaker, isOpen: true }
+    });
+    const update = vi.mocked(api.updateExecutionCircuitBreaker)
+      .mockRejectedValueOnce(createApiErrorFromResponseBody("/api/execution/controls/circuit-breaker", 409, JSON.stringify({
+        type: "urn:meridian:execution:unresolved-kill-switch-sweep",
+        detail: "One order needs verification at the broker.",
+        reviewedHalt: "4/123/"
+      })))
+      .mockResolvedValueOnce(controls);
+
+    await renderTradingScreen(data, "/trading/risk");
+    await user.click(await screen.findByRole("button", { name: /reset the execution circuit breaker/i }));
+    const dialog = within(await screen.findByRole("dialog", { name: /reset execution circuit breaker/i }));
+    const confirm = () => dialog.getByRole("button", { name: "Confirm reset execution circuit breaker" });
+    await user.click(dialog.getByRole("checkbox"));
+    await user.click(confirm());
+
+    const review = await dialog.findByRole("checkbox", { name: /I have verified at the broker/i });
+    expect(review).not.toBeChecked();
+    expect(confirm()).toBeDisabled();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenNthCalledWith(1, expect.not.objectContaining({ acknowledgeUnresolvedSweep: true }));
+    await user.click(review);
+    await user.click(confirm());
+    await waitFor(() => expect(update).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      isOpen: false, acknowledgeUnresolvedSweep: true, reviewedHalt: "4/123/"
+    })));
   });
 
   it("renders guardrail utilization bars from the live rule registry", async () => {
@@ -875,7 +922,9 @@ describe("TradingScreen", () => {
     expect(screen.getByText("Paper: Not paper ready")).toBeInTheDocument();
     expect(screen.getByText("Brokerage: No account sync")).toBeInTheDocument();
     expect(screen.getByText("As of: Apr 26, 2026, 16:00 UTC")).toBeInTheDocument();
-    expect(screen.getByText("Replay verified")).toBeInTheDocument();
+    // A failing gate is titled by its problem, never by the condition it should meet.
+    expect(screen.getByText("Replay check blocked")).toBeInTheDocument();
+    expect(screen.queryByText("Replay verified")).not.toBeInTheDocument();
     expect(screen.getAllByText("Blocked").length).toBeGreaterThan(0);
     expect(screen.getByText("Replay mismatch in server gate.")).toBeInTheDocument();
     expect(screen.getByText("DK1 trust gate")).toBeInTheDocument();

@@ -104,7 +104,8 @@ internal static partial class BankStatementCsv
         }
 
         var culture = string.IsNullOrWhiteSpace(profile.Culture) ? CultureInfo.InvariantCulture : CultureInfo.GetCultureInfo(profile.Culture);
-        var mapper = new RowMapper(profile, culture, columns, required, document.ExternalAccountId);
+        var mapper = new RowMapper(profile, culture, columns, required, document.ExternalAccountId,
+            document.RetainedReplay);
         var records = new List<StatementCanonicalRecord>();
         var sourceLines = new List<int>();
         var rejected = new Dictionary<int, string?>();

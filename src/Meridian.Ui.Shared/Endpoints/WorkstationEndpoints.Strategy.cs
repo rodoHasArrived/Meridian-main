@@ -13,6 +13,7 @@ using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
+using Meridian.Strategies.Research;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -223,6 +224,24 @@ public static partial class WorkstationEndpoints
         .Produces<StrategyDesignPreviewResult>(200)
         .Produces(400)
         .Produces(501);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerReplay),
+            () => Results.Json(DesignerReplay.Template(), jsonOptions))
+            .WithName("GetDesignerObservationTemplate")
+            .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+            .Produces<StrategyDesignDocument>(200);
+
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerReplay), (
+            DesignerReplayRequest request, CancellationToken ct) =>
+        {
+            var replay = DesignerReplay.Run(request, ct);
+            return Results.Json(replay, jsonOptions, statusCode: replay.Error is null ? 200 : 400);
+        })
+        .WithName("ReplayDesignerObservations")
+        .DeclareNonMutating("Evaluates only supplied observations in memory without persisting runs or submitting orders.")
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<DesignerReplayResult>(200)
+        .Produces<DesignerReplayResult>(400);
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerRunBacktest), async (
             StrategyDesignRunBacktestRequest? request,
@@ -585,9 +604,8 @@ public static partial class WorkstationEndpoints
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.RunsPortfolioStudy), async (StrategyRunPortfolioStudyRequest? request, HttpContext context) =>
         {
-            var repository = context.RequestServices.GetService<IStrategyRepository>();
             var readService = context.RequestServices.GetService<StrategyRunReadService>();
-            if (repository is null || readService is null)
+            if (readService is null)
             {
                 return Results.Problem("Strategy run service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
             }
@@ -599,7 +617,7 @@ public static partial class WorkstationEndpoints
 
             try
             {
-                var study = await new StrategyRunPortfolioStudyService(repository, readService)
+                var study = await new StrategyRunPortfolioStudyService(readService)
                     .StudyAsync(request, ResolveStrategyRunReadScope(context), context.RequestAborted)
                     .ConfigureAwait(false);
                 return study is null
@@ -611,7 +629,7 @@ public static partial class WorkstationEndpoints
                 return Results.BadRequest(new { error = ex.Message.Split(" (Parameter", 2)[0] });
             }
         })
-        .WithName("StudyRunsAsPortfolio").DeclareNonMutating("Adds the daily values several retained strategy runs already hold and returns the result; StrategyRunPortfolioStudyService reads through IStrategyRepository.GetRunByIdAsync and StrategyRunReadService.IsRunAccessibleAsync and writes nothing.")
+        .WithName("StudyRunsAsPortfolio").DeclareNonMutating("Adds the daily values several retained strategy runs already hold and returns the result; StrategyRunPortfolioStudyService reads through StrategyRunReadService.GetAuthorizedRunAsync and writes nothing.")
         .Produces<StrategyRunPortfolioStudyDto>(200)
         .Produces(400)
         .Produces(404)

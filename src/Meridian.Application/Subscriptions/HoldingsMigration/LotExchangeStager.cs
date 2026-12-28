@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.FinancialOperations.FileExchange;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
@@ -217,8 +218,9 @@ public static class LotExchangeStager
         var idType = Text(LotExchangeSchema.InstrumentIdType)?.ToUpperInvariant();
         var instrument = Text(LotExchangeSchema.InstrumentId)?.ToUpperInvariant();
         var lotId = Text(LotExchangeSchema.LotId, required: false);
-        var currency = Text(LotExchangeSchema.Currency)?.ToUpperInvariant();
-        if (currency is not null && !(currency.Length == 3 && currency.All(char.IsAsciiLetterUpper)))
+        if (!ProviderCurrencyCodes.TryNormalizeMajorUnit(Text(LotExchangeSchema.Currency), out var currency, out var refusal))
+            Block(LotExchangeSchema.Currency, "MinorUnitCurrency", refusal!);
+        else if (currency is not null && !(currency.Length == 3 && currency.All(char.IsAsciiLetterUpper)))
         {
             Block(LotExchangeSchema.Currency, "InvalidCurrency", $"'{currency}' is not an ISO 4217 alphabetic currency code.");
             currency = null;

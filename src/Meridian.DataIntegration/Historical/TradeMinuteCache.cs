@@ -1,7 +1,7 @@
 namespace Meridian.DataIntegration.Historical;
 
 /// <summary>Identifies the content a file had when it was read.</summary>
-internal readonly record struct StoredFileVersion(long Length, DateTime LastWriteUtc)
+internal readonly record struct StoredFileVersion(long Length, DateTime LastWriteUtc, string? Digest = null)
 {
     public static StoredFileVersion? TryRead(string path)
     {

@@ -2402,6 +2402,24 @@ describe("SettingsScreen", () => {
     });
     expect(await within(workbench).findByText("CSV dry-run completed: 1 accepted / 0 quarantined.")).toBeInTheDocument();
 
+    apiMocks.runRestProviderIntegrationDryRun.mockResolvedValueOnce({
+      syncRunId: "settings-rest-refused",
+      rawPayloadId: "raw-rest-refused",
+      capability: "Positions",
+      recordsReceived: 0,
+      recordsAccepted: 0,
+      recordsQuarantined: 0,
+      status: "Blocked",
+      issues: [{
+        code: "http.status.failed",
+        severity: "Critical",
+        message: "Provider endpoint returned HTTP 401.",
+        suggestedFix: "No credential was sent. Set the synthetic variable."
+      }]
+    });
+    await user.click(within(workbench).getByRole("button", { name: "Run provider integration REST dry-run for Polygon.io" }));
+    expect(await within(workbench).findByText("Provider endpoint returned HTTP 401. No credential was sent. Set the synthetic variable.")).toBeInTheDocument();
+
     await user.click(within(workbench).getByRole("button", { name: "Run provider integration REST dry-run for Polygon.io" }));
     await waitFor(() => {
       expect(apiMocks.runRestProviderIntegrationDryRun).toHaveBeenCalledWith(expect.objectContaining({

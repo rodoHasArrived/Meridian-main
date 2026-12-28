@@ -29,7 +29,7 @@ internal static class OtherSecurityAssetModule
                     SecurityIdentifierKind.Figi
                 ],
                 SupportsProfileBackedTerms: true)
-            { AccountingOutsideSlice = true },
+            { AccountingOutsideSlice = true, IsTradeable = false },
             Fields: [
                 Req("category", SecurityAssetTermFieldType.String),
                 Opt("subType", SecurityAssetTermFieldType.String),

@@ -397,12 +397,15 @@ public sealed class IncomeStrategyTests
         covered.Coverage.Last().BaseCash.Should().Be(covered.Base.EndingCash - 500);
     }
 
-    [Fact]
-    public void Reserve_sizes_whole_units_and_accounts_for_horizon_funding()
+    [Theory]
+    [InlineData(IncomeAllocationMethod.GreedyV1)]
+    [InlineData(IncomeAllocationMethod.ScenarioOptimizedV1)]
+    public void Reserve_sizes_whole_units_and_accounts_for_horizon_funding(IncomeAllocationMethod method)
     {
         var candidate = Candidate(Bond, Fixed) with { AvailableUnits = 4 };
         var needs = Study with
         {
+            AllocationMethod = method,
             Budget = 4000,
             FundingRate = .01m,
             Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 1100 }
@@ -442,5 +445,120 @@ public sealed class IncomeStrategyTests
         var constrained = IncomeStrategy.Evaluate(higher, [loan, bullet]);
         constrained.Decisions.Last().Reason.Should().Be("CashReserve");
         constrained.Coverage.First().BaseCash.Should().Be(459);
+    }
+
+    private static IncomeCandidate[] Complementary(decimal rate)
+    {
+        var stream = new ContractualCashFlowStream("main", 100, 6, DayCountConvention.Thirty360, rate);
+        ContractualExerciseEntry[] terms = [new(CashFlowExerciseSide.Call, Half, null, CashFlowExerciseStyle.European, 100, "main")];
+        var called = Request with { Exercises = [new(CashFlowExerciseSide.Call, Half, "main", Half, Half, 100)] };
+        var other = new Guid("00000000-0000-0000-0000-000000000003");
+        return [
+            new(Run(Bond, stream, called, terms), 100, Cutoff, "fixture", 1, StressRun: Run(Bond, stream, Request, terms)),
+            new(Run(other, stream, Request, terms), 100, Cutoff, "fixture", 1, StressRun: Run(other, stream, called, terms))
+        ];
+    }
+
+    private static IncomeStudy Joint(decimal withdrawal = 110) => Study with
+    {
+        AllocationMethod = IncomeAllocationMethod.ScenarioOptimizedV1,
+        Objective = IncomeObjective.LowerScenarioReturn,
+        Budget = 200,
+        MaxPositions = 2,
+        Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = withdrawal }
+    };
+
+    [Fact]
+    public void Complementary_calls_cover_a_need_neither_holding_can_fund_alone()
+    {
+        var pair = Complementary(.10m);
+        var study = Joint();
+        IncomeStrategy.Evaluate(study with { AllocationMethod = IncomeAllocationMethod.GreedyV1 }, pair)
+            .Uninvested.Should().Be(200);
+        foreach (var candidate in pair)
+            IncomeStrategy.Evaluate(study, [candidate]).Uninvested.Should().Be(200);
+        foreach (var order in new[] { pair, pair.Reverse().ToArray() })
+        {
+            var result = IncomeStrategy.Evaluate(study, order);
+            result.Decisions.Select(d => d.Units).Should().Equal(1, 1);
+            result.Coverage.Should().Equal(new IncomeCoverage(Half, 110, 0, 0), new IncomeCoverage(End, 0, 105, 105));
+            result.Base.Return.Should().Be(.075m);
+            result.Stress.Totals.Profit.Should().Be(15);
+            result.Optimization!.Solver.RuntimeVersion.Should().NotBeNullOrEmpty();
+        }
+    }
+
+    [Fact]
+    public void Joint_limits_and_settlement_dates_can_force_cash()
+    {
+        var pair = Complementary(.10m);
+        foreach (var study in new[]
+        {
+            Joint(110.01m), Joint() with { MaxPositions = 1 }, Joint() with { MaxWeight = .49m },
+            Joint() with { MinimumScore = .05m },
+            Joint() with { Withdrawals = new Dictionary<DateOnly, decimal> { [Half.AddDays(-1)] = 110 } }
+        })
+            IncomeStrategy.Evaluate(study, pair).Uninvested.Should().Be(200);
+        IncomeStrategy.Evaluate(Joint(105), [pair[0]]).Uninvested.Should().Be(100);
+    }
+
+    [Fact]
+    public void Generated_portfolios_match_independent_whole_unit_enumeration()
+    {
+        var random = new Random(4905);
+        for (var i = 0; i < 100; i++)
+        {
+            var coupon = random.Next(1, 1001) / 100m;
+            var withdrawal = 100 + 2 * coupon;
+            var study = Joint(withdrawal);
+            var result = IncomeStrategy.Evaluate(study, Complementary(coupon / 50));
+            var profits = from a in new[] { 0, 1 }
+                          from b in new[] { 0, 1 }
+                          let cash = 200 - 100 * (a + b) + coupon * (a + b) - withdrawal
+                          where cash + 100 * a >= 0 && cash + 100 * b >= 0
+                          select coupon * Math.Min(a + 2 * b, 2 * a + b);
+            Math.Min(result.Base.Totals.Profit, result.Stress.Totals.Profit).Should().Be(profits.Max());
+        }
+    }
+
+    [Theory]
+    [InlineData(IncomeObjective.NetCashIncome, 2)]
+    [InlineData(IncomeObjective.CarryAndRoll, 2)]
+    [InlineData(IncomeObjective.LowerScenarioReturn, 1)]
+    public void Objective_applies_to_the_same_portfolio_across_paths(IncomeObjective objective, int expectedSecond)
+    {
+        var pair = Complementary(.10m).Select(c => c with { AvailableUnits = 2 }).ToArray();
+        var result = IncomeStrategy.Evaluate(Joint() with { Objective = objective, Withdrawals = null }, pair);
+        result.Decisions.Single(d => d.Candidate == pair[1]).Units.Should().Be(expectedSecond);
+    }
+
+    [Fact]
+    public void Residual_marks_cannot_pay_funding_even_without_withdrawals()
+    {
+        var candidate = Candidate(Bond, Fixed) with { DirtyCost = 800 };
+        var study = Study with
+        {
+            AllocationMethod = IncomeAllocationMethod.ScenarioOptimizedV1,
+            Budget = 800,
+            Horizon = Half,
+            FundingRate = .12m
+        };
+        var result = IncomeStrategy.Evaluate(study, [candidate]);
+        result.Decisions.Single().Score.Should().BePositive();
+        result.Uninvested.Should().Be(800);
+        result.Coverage.Should().Equal(new IncomeCoverage(Half, 0, 800, 800));
+    }
+
+    [Fact]
+    public void Net_income_excludes_principal_gains_and_deducts_entry_costs()
+    {
+        var discount = Candidate(Bond, Fixed with { FixedRate = .04m }) with { DirtyCost = 900 };
+        var income = Candidate(Loan, Fixed) with { EntryCostBps = 100 };
+        var study = Study with { AllocationMethod = IncomeAllocationMethod.ScenarioOptimizedV1 };
+        var carry = IncomeStrategy.Evaluate(study, [discount, income]);
+        carry.Optimization!.Objective.Should().Be(140);
+        var net = IncomeStrategy.Evaluate(study with { Objective = IncomeObjective.NetCashIncome }, [discount, income]);
+        net.Optimization!.Objective.Should().Be(70);
+        net.Uninvested.Should().Be(90);
     }
 }

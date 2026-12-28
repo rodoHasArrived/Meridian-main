@@ -71,7 +71,7 @@ public static partial class ExecutionEndpoints
         KillSwitchSweepResult? sweepOutcome = null;
         if (context.RequestServices.GetService<IOrderManager>() is { } oms)
         {
-            sweepOutcome = await SweepForKillSwitchAsync(context, oms, auditTrail, request, actor).ConfigureAwait(false);
+            sweepOutcome = await SweepForKillSwitchAsync(context, oms, auditTrail, request, actor, opened.Snapshot.CircuitBreaker.ChangedAt).ConfigureAwait(false);
         }
 
         // The activation response carries what the sweep achieved. Returning the plain snapshot
@@ -105,10 +105,11 @@ public static partial class ExecutionEndpoints
         IOrderManager oms,
         ExecutionAuditTrailService? auditTrail,
         UpdateExecutionCircuitBreakerRequest request,
-        string actor)
+        string actor,
+        DateTimeOffset? openedAt)
     {
         var logger = GetLogger(context.RequestServices);
-        var openCount = oms.GetOpenOrders().Count;
+        // A preliminary order listing can fail before cancel-all gets a chance to run.
         KillSwitchSweepResult sweep;
         string? failureReason = null;
         try
@@ -119,7 +120,7 @@ public static partial class ExecutionEndpoints
                 actor,
                 string.IsNullOrWhiteSpace(request.CorrelationId) ? GenerateActionId() : request.CorrelationId);
             sweep = await oms.CancelAllAsync(new OrderCancelAllCommand(killSwitch), CancellationToken.None).ConfigureAwait(false)
-                ?? KillSwitchSweepResult.Unestablished(openCount);
+                ?? KillSwitchSweepResult.Unestablished();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -128,7 +129,7 @@ public static partial class ExecutionEndpoints
                 "Circuit breaker opened by {Actor} but the cancel-all sweep failed; open orders may remain working",
                 actor);
             failureReason = ex.Message;
-            sweep = KillSwitchSweepResult.Unestablished(openCount);
+            sweep = KillSwitchSweepResult.Unestablished();
         }
 
         // Outcome, not invocation: a broker that merely refuses a cancellation does not throw.
@@ -158,10 +159,10 @@ public static partial class ExecutionEndpoints
                     correlationId: request.CorrelationId,
                     message: failureReason is null
                         ? sweep.Describe()
-                        : $"Kill-switch cancel-all failed with {openCount} open order(s); manual cancellation is required.",
+                        : "Kill-switch cancel-all failed. Check the broker book because manual cancellation is required.",
                     reason: failureReason,
                     metadata: ExecutionAuditTrailService.CircuitBreakerSweepMetadata(
-                        failureReason is not null || sweep.RequiresOperatorAction),
+                        failureReason is not null || sweep.RequiresOperatorAction, openedAt),
                     ct: CancellationToken.None))
                 .ConfigureAwait(false);
         }
@@ -188,14 +189,25 @@ public static partial class ExecutionEndpoints
         if (reason.Length > CircuitBreakerReasonMaxLength)
             return Results.BadRequest(new { error = $"Reason must be at most {CircuitBreakerReasonMaxLength} characters." });
 
-        var current = controls.GetSnapshot().CircuitBreaker;
+        var inspected = controls.GetSnapshot();
+        var current = inspected.CircuitBreaker;
+        var pendingTrip = controls.PendingTripRevision;
+        var halt = FormattableString.Invariant($"{inspected.Version}/{current.ChangedAt?.UtcTicks}/{pendingTrip}");
+        if (request.AcknowledgeUnresolvedSweep == true && !string.Equals(request.ReviewedHalt, halt, StringComparison.Ordinal))
+        {
+            return Results.Problem("Review the current halt before resetting it.",
+                statusCode: StatusCodes.Status409Conflict,
+                title: "The circuit breaker changed",
+                type: CircuitBreakerChangedProblemType);
+        }
+
         var unresolved = current.IsOpen
             ? await FindUnresolvedKillSwitchSweepAsync(context, current, context.RequestAborted).ConfigureAwait(false)
             : null;
         // A demanded halt whose save failed leaves a marker even while the breaker reads closed
         // (the automated trip's durable flip failed, for example). A reset would delete that marker,
         // so a restart before the risk engine's retry lands would lose the halt.
-        if (unresolved is null && controls.HasPendingTripMarker)
+        if (unresolved is null && pendingTrip is not null)
             unresolved = "A circuit-breaker trip was demanded but never saved; its pending-trip marker is still on disk.";
         if (unresolved is not null && request.AcknowledgeUnresolvedSweep != true)
         {
@@ -203,14 +215,27 @@ public static partial class ExecutionEndpoints
                 $"{unresolved} Verify the broker book, then reset again acknowledging the unresolved sweep.",
                 statusCode: StatusCodes.Status409Conflict,
                 title: "The last kill-switch sweep is unresolved",
-                type: UnresolvedKillSwitchSweepProblemType);
+                type: UnresolvedKillSwitchSweepProblemType,
+                extensions: new Dictionary<string, object?> { ["reviewedHalt"] = halt });
+        }
+
+        // Require evidence of the override decision before releasing the halt.
+        if (unresolved is not null)
+        {
+            var trail = context.RequestServices.GetService<ExecutionAuditTrailService>();
+            if (trail is null)
+                return Results.Problem("The override requires an execution audit trail.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            await trail.RecordAsync("controls", "CircuitBreakerOverrideRequested", "Acknowledged",
+                actor: actor, correlationId: request.CorrelationId, message: unresolved, reason: reason,
+                metadata: new Dictionary<string, string> { ["reviewedHalt"] = halt }, ct: CancellationToken.None)
+                .ConfigureAwait(false);
         }
 
         // The reset is decided against the halt read above. If another open landed in between, this
         // reset was never about it: refuse rather than close a halt nobody examined. Past this point
         // the decision is committed, so the request's cancellation no longer applies.
         var snapshot = await controls
-            .CloseCircuitBreakerIfCurrentAsync(current.IsOpen, current.ChangedAt, reason, actor, request.CorrelationId, CancellationToken.None)
+            .CloseCircuitBreakerIfCurrentAsync(current.IsOpen, current.ChangedAt, reason, actor, request.CorrelationId, pendingTrip, CancellationToken.None)
             .ConfigureAwait(false);
         if (snapshot is null)
         {
@@ -262,6 +287,10 @@ public static partial class ExecutionEndpoints
             .ConfigureAwait(false);
         var sweep = entries.FirstOrDefault(entry =>
             entry.OccurredAt >= openedAt
+            && breaker.ChangedAt.HasValue
+            && entry.Metadata is { } evidence
+            && evidence.TryGetValue(ExecutionAuditTrailService.SweepOpenedAtKey, out var receipt)
+            && receipt == openedAt.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture)
             && string.Equals(entry.Action, ExecutionAuditTrailService.CircuitBreakerSweepAction, StringComparison.Ordinal));
 
         if (sweep is null)

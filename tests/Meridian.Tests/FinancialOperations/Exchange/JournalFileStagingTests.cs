@@ -55,6 +55,47 @@ public sealed class JournalFileStagingTests
     }
 
     [Fact]
+    public void Stage_PenceCurrencyColumn_IsRefusedInsteadOfPostedAsPounds()
+    {
+        var result = JournalFileStaging.Stage(DebitCreditProfile(), Csv(Header,
+            "JE-1,2026-03-31,1200,250,,GBp,Buy",
+            "JE-1,2026-03-31,1000,,250,GBp,Cash"));
+
+        var journal = result.Journals.Should().ContainSingle().Subject;
+        journal.IsValid.Should().BeFalse();
+        journal.Currency.Should().NotBe("GBP");
+        journal.Issues.Where(issue => issue.Code == "currency-minor-unit").Should().HaveCount(2)
+            .And.OnlyContain(issue => issue.Message.Contains("GBp"));
+    }
+
+    [Fact]
+    public void Stage_JournalMixingPenceAndPounds_ReportsNoPoundTotal()
+    {
+        var journal = JournalFileStaging.Stage(DebitCreditProfile(), Csv(Header,
+            "JE-1,2026-03-31,1200,250,,GBp,Buy",
+            "JE-1,2026-03-31,1000,,250,GBP,Cash")).Journals.Should().ContainSingle().Subject;
+
+        journal.IsValid.Should().BeFalse();
+        (journal.Currency, journal.TotalDebits, journal.TotalCredits).Should().Be((null, null, null));
+    }
+
+    [Theory]
+    [InlineData("GBp")]
+    [InlineData("GBX")]
+    [InlineData("ZAr")]
+    public void Stage_ProfileFixedToAMinorUnit_IsRefused(string currency)
+    {
+        var profile = DebitCreditProfile() with { CurrencyColumn = null, FixedCurrency = currency };
+        var stage = () => JournalFileStaging.Stage(profile, Csv("je_id,posting_date,gl_account,debit,credit,memo",
+            "JE-1,2026-03-31,1200,250,,Buy", "JE-1,2026-03-31,1000,,250,Cash"));
+
+        stage.Should().Throw<ArgumentException>().WithMessage($"*{currency}*");
+        JournalFileStaging.ProfileFingerprint(JournalFileStaging.Normalize(profile with { FixedCurrency = "gbp" }))
+            .Should().Be(JournalFileStaging.ProfileFingerprint(JournalFileStaging.Normalize(profile with { FixedCurrency = "GBP" })),
+                "an ordinary fixed currency keeps the fingerprint its retained previews used");
+    }
+
+    [Fact]
     public void Stage_UnbalancedJournal_IsRejectedWithTheDifferenceAndNeverPlugged()
     {
         // Fixture E: debit 10,000 against credit 9,500.

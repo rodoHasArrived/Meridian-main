@@ -30,6 +30,7 @@ internal static class RealEstateHoldingAssetModule
                 SupportsProfileBackedTerms: true)
             {
                 AccountingOutsideSlice = true,
+                IsTradeable = false,
                 ClassificationLabels = ["RealEstate", "RealEstateInterest"],
                 ReclassifyingProfileIds = ["real-estate-holding"]
             },

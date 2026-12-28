@@ -9,6 +9,6 @@ it("requests only the exact retained run and prohibits development fallback", ()
   getReportAmountBindings("run / & two", { signal, allowDevelopmentFallback: true });
   expect(apiGetJson).toHaveBeenCalledWith(
     "/api/fund-structure/reporting/runs/run%20%2F%20%26%20two/amounts",
-    { signal, allowDevelopmentFallback: false }
+    { signal, allowDevelopmentFallback: false, requireCompleteResponse: true }
   );
 });

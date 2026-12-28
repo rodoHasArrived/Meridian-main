@@ -7,6 +7,7 @@ import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-s
 import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
+import { LinkedRunNotice, useLinkedStrategyRun } from "./strategy-screen.linked-run";
 import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation } from "./strategy-screen.review-sources";
 import { PromotionReviewBlockers, PromotionReviewForm } from "./strategy-screen.promotion-review-form";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
@@ -274,14 +275,16 @@ export function StrategyScreen(props: StrategyScreenProps) {
 
 function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenProps) {
   const history = useRunHistory(recent, fundAccountId);
-  const data = history.data;
-  const vm = useStrategyRunLibraryViewModel(data);
+  const library = history.data;
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const routeView = resolveStrategyRouteView(pathname);
   const routeCopy = strategyRouteViewCopy[routeView];
   const showLab = routeView === "lab";
   const showRuns = routeView === "promotions";
+  const linkedRun = useLinkedStrategyRun(search, showRuns, library);
+  const data = linkedRun.data;
+  const vm = useStrategyRunLibraryViewModel(data);
   const comparisonResults = useRef<HTMLDivElement>(null);
   const comparisonLink = useRef<HTMLButtonElement>(null);
   const plotToolTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -795,6 +798,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
 
       {showRuns ? (
       <>
+      <LinkedRunNotice status={linkedRun.status} runId={linkedRun.requested} onRetry={linkedRun.retry} />
       <StrategyRunReviewQueuePanel canOpenRun={(runId) => vm.runs.some((run) => run.id === runId)} onOpenRun={vm.openRunDetailById}
         refreshKey={vm.selectedRunDetail?.runId ?? ""} />
       <Card>
@@ -1614,6 +1618,7 @@ function PlotToolDistributionChart({ bars }: { bars: number[] }) {
             showMean={false}
             valueFmt={() => ""}
             ariaLabel="PlotTool distribution"
+            accessibleData={{ columns: ["Bucket", "Reported value"], rows: bars.map((value, index) => [index + 1, value]) }}
             inspection={inspection}
           />
         </div>

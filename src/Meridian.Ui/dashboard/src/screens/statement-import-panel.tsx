@@ -27,6 +27,7 @@ import { FinancialBatchPanel } from "@/screens/financial-batch-panel";
 import { StatementFetchPanel } from "@/screens/statement-fetch-panel";
 import type { StatementFetchPanelServices } from "@/screens/statement-fetch-panel.view-model";
 import { StatementImportPreviewDetails } from "@/screens/statement-import-preview";
+import { StatementReportContinuation, StatementReportPage } from "./statement-import-panel.report";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 
 export interface StatementImportPanelProps extends UseStatementImportPanelOptions {
@@ -34,6 +35,11 @@ export interface StatementImportPanelProps extends UseStatementImportPanelOption
 }
 
 export function StatementImportPanel(options: StatementImportPanelProps = {}) {
+  const [search] = useSearchParams();
+  return search.has("statementReport") ? <StatementReportPage search={search} /> : <StatementImportForm {...options} />;
+}
+
+function StatementImportForm(options: StatementImportPanelProps) {
   const viewModel = useStatementImportPanelViewModel(options);
   const [search] = useSearchParams();
   const location = useLocation();
@@ -671,10 +677,11 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
           title="Duplicate statement detected"
           detail={`This statement was already imported as run ${result.runId}. No new records were committed. ${result.nextAction}`}
         />
-        <StatementImportOutcomes key={result.reviewId ?? result.runId} result={result} />
+        <StatementImportOutcomes key={`outcomes:${result.reviewId ?? result.runId}`} result={result} />
+        <StatementReportContinuation key={`report:${result.runId}:${result.statementReconciliationReportWorkflowId ?? ""}`} result={result} form={viewModel.commitForm} />
         <TrustedCloseHandoff result={result} />
         <CommitResultActions result={result} />
-        <MatchingPreview key={result.runId} runId={result.runId} />
+        <MatchingPreview key={`matches:${result.runId}`} runId={result.runId} />
       </PanelSurface>
     );
   }
@@ -709,11 +716,12 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
           ))}
         </ul>
       ) : null}
-      <StatementImportOutcomes key={result.reviewId ?? result.runId} result={result} />
+      <StatementImportOutcomes key={`outcomes:${result.reviewId ?? result.runId}`} result={result} />
       <CommitCaseLinks result={result} />
+      <StatementReportContinuation key={`report:${result.runId}:${result.statementReconciliationReportWorkflowId ?? ""}`} result={result} form={viewModel.commitForm} />
       <TrustedCloseHandoff result={result} />
       <CommitResultActions result={result} />
-      <MatchingPreview key={result.runId} runId={result.runId} />
+      <MatchingPreview key={`matches:${result.runId}`} runId={result.runId} />
     </PanelSurface>
   );
 }
@@ -759,7 +767,7 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
         role="alert"
         tone="warning"
         title="Trusted close workflow unavailable"
-        detail="The import result did not include an exact Operations Continuity workflow and accounting scope. Retry the import before continuing to close."
+        detail="The receipt lacks an exact Operations Continuity workflow and accounting scope. Verify the import with an authorized operator before continuing to close."
       />
     );
   }

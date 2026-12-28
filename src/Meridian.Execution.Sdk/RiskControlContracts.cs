@@ -6,6 +6,13 @@ public interface IRiskCircuitBreakerControl
     bool IsCircuitBreakerOpen { get; }
     Task SetCircuitBreakerAsync(bool isOpen, string? reason, string? changedBy,
         string? correlationId = null, CancellationToken ct = default);
+    /// <summary>Returns the opening instant captured under the mutation lock, when available.</summary>
+    async Task<DateTimeOffset?> TripWithReceiptAsync(string reason, string changedBy, CancellationToken ct)
+    {
+        await SetCircuitBreakerAsync(true, reason, changedBy, ct: ct).ConfigureAwait(false);
+        return null;
+    }
+
     Task<bool> TryRecordPendingCircuitBreakerTripAsync(string? reason, CancellationToken ct = default);
 }
 
@@ -23,4 +30,8 @@ public interface IRiskControlAuditWriter
     Task RecordCircuitBreakerSweepAsync(string outcome, string? actor, string? message,
         string? reason, bool requiresOperatorAction, CancellationToken ct = default) =>
         RecordCircuitBreakerSweepAsync(outcome, actor, message, reason, ct);
+
+    Task RecordCircuitBreakerSweepAsync(string outcome, string? actor, string? message,
+        string? reason, bool requiresOperatorAction, DateTimeOffset? openedAt, CancellationToken ct = default) =>
+        RecordCircuitBreakerSweepAsync(outcome, actor, message, reason, requiresOperatorAction, ct);
 }

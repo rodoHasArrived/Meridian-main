@@ -300,6 +300,17 @@ held, other bonds held from the same issuer, and the issuer's share of the accou
 **Accounting → Bond opportunities** on the desktop uses the same routes for screening, studies, schedules and
 holdings. Inbox items for bond studies open it. The side-by-side bond comparison remains in the browser.
 
+### Screens dated in the past
+
+A screen with a past date shows the terms that applied on that date, using what is known now. Later
+corrections are therefore included.
+
+- A bond that had no terms on that date is left out and listed as a gap.
+- A bond whose maturity on that date was outside the range is left out.
+- Candidates are found by their current maturity. A bond that matched only under earlier terms can be missing.
+- If a bond's terms have changed since, pricing says that the screen matched a different version and gives
+  no figures.
+
 ### Call protection and quote evidence
 
 Call protection considers future European and Bermudan exercise dates relative to the screening
@@ -885,7 +896,7 @@ refused. A proposal is analytical: it creates no order, holding, journal, transf
 **Test portfolio alternatives** (below the dedicated funding proposal) answers: *if I made these trades, or
 this bond were called, which liability measures would improve and which would worsen?* It starts from one
 retained asset-liability run, so the liabilities, discount basis, dates and stated assumptions stay the same.
-The methodology is `alm-alternatives-v2`, routed at
+The methodology is `alm-alternatives-v3`, routed at
 `POST /api/ledger/books/{book}/accounts/{account}/asset-liability-alternatives`, with `GET` on the same route
 for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for one request and result.
 
@@ -906,7 +917,13 @@ for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for 
   principal is received at the declared price and later interest is lost. The redemption appears under
   forecast receipts because the exercise is not confirmed. Only funding is evaluated: economic value, surplus
   and rate exposure are unavailable. Floating, inflation-linked and mid-coupon exercises are refused, including
-  a call moved off its coupon date by a business-day calendar. The base run's funding stresses are not re-run.
+  a call moved off its coupon date by a business-day calendar. Version 3 reruns the same funding stresses on each changed portfolio. Compare each scenario with its stressed base by currency. Check the notes for an unaffected scenario, for example a default on a sold security. Earlier evaluations have no stress comparison. Reopen the original result for history or evaluate again for new evidence.
+- **Read the stress comparison.** Check the assumptions and currency first. The first shortfall compares
+  end-of-day reserve breaches in calendar days. Closing change subtracts the stressed base close from the
+  stressed alternative close in that currency. With receipts delayed ten days, selling 100 face at par
+  can raise cash from 460 to 560 before a payment of 500. This avoids a shortfall of 40 even though
+  forgone coupons reduce the horizon close from 1,060 to 1,050 (change -10). Identical breach dates
+  can hide different peak needs. Incomplete pairs show no derived comparison.
 - **Results.** For each currency: the largest shortfall, funding headroom (since `alm-alternatives-v2`), surplus
   including cash, net DV01 and the largest net key-rate DV01, each marked improved, unchanged, worsened or unavailable. Immunization checks that change
   status are listed. Measures are not weighted or scored, and no alternative is recommended.

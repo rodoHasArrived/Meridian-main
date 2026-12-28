@@ -29,6 +29,16 @@ public sealed class SecurityMasterCsvParserTests
     }
 
     [Fact]
+    public void ARowStatedInPence_IsRecordedInPence_AndAnUnsupportedMinorUnitIsRefused()
+    {
+        var pence = Parse($"{Header}\nVOD,Vodafone Group plc,Equity,GBp,XLON,GB00BH4HKS39,,");
+        ReadString(pence.Should().ContainSingle().Subject.CommonTerms, "currency").Should().Be("GBX");
+
+        new SecurityMasterCsvParser().Parse($"{Header}\nNPN,Naspers,Equity,ZAr,XJSE,,,", out var errors, TestActor).Should().BeEmpty();
+        errors.Should().ContainSingle().Which.Should().Contain("Row 2").And.Contain("'ZAr'").And.Contain("minor unit");
+    }
+
+    [Fact]
     public void ParsedRow_StampsTheAssetSpecificTermsSchemaVersion()
     {
         var parsed = Parse($"{Header}\nAAPL,Apple Inc.,Equity,USD,,,,");

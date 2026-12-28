@@ -26,7 +26,7 @@ public sealed class FinancialSyncMonitorService(PlaidSyncScopeResolver scopes, I
             {
                 var access = await scopes.ResolveAsync(binding.ItemId, false, ct).ConfigureAwait(false);
                 var item = await repository.GetItemAsync(binding.ItemId, ct).ConfigureAwait(false);
-                if (item is null || item.Environment != access.Credentials.Environment ||
+                if (item is null || item.PendingExternalAccountId is not null || item.Environment != access.Credentials.Environment ||
                     (item.FinancialOwnerKey is not null && item.FinancialOwnerKey != binding.Scope.Key))
                     continue;
                 var health = await Store.HealthAsync(new(binding.Scope, access.Accounts), ct).ConfigureAwait(false);
@@ -70,7 +70,7 @@ public sealed class FinancialSyncMonitorService(PlaidSyncScopeResolver scopes, I
         var guidance = (run.FailureCode, run.Status, run.Verification) switch
         {
             _ when !completed && !checkpointCurrent => "A newer run published this window. Inspect the latest publication.",
-            ("consent-required", _, _) => "Reconnect the institution in provider setup, then retry.",
+            (FinancialSyncOrchestrator.ConsentRequiredCode, _, _) => "In the browser, choose Sign in to bank again for this bank under Settings, Your connections. Then retry.",
             ("ownership-changed", _, _) => "Check the connection owner, credentials and bank account mappings.",
             (_, FinancialSyncStatus.NeedsReview, _) => "Review the affected source rows. Correct mappings before revalidation.",
             (_, FinancialSyncStatus.Completed, FinancialVerification.Variance) => "Published with a difference. Reconcile the bank account.",

@@ -74,6 +74,32 @@ public sealed class DeclarativeRateFixingsTests
     private static string AsDistributor(string definition) => definition.Replace("\"authority\": \"administrator\"", "\"authority\": \"distributor\"");
 
     [Fact]
+    public async Task BankOfCanadaValet_AdmitsTheShippedCorraDefinitionWithoutCredentialsOrAssumedDates()
+    {
+        var file = new DirectoryInfo(AppContext.BaseDirectory);
+        while (file is not null && !File.Exists(Path.Combine(file.FullName, "Meridian.sln")))
+            file = file.Parent;
+        var definition = await File.ReadAllTextAsync(Path.Combine(file!.FullName, "config", "connectors", "bank-of-canada-corra.json"));
+        using var handler = StubHandler.Json("""
+            {"observations":[{"d":"2026-11-27","CORRA":{"v":"2.3145"},"OTHER":{"v":"7.0"}},
+                             {"d":"2026-11-30","CORRA":{"v":"0.0000"}}]}
+            """);
+        using var runtime = Runtime(handler);
+        using var source = Source(runtime, definition, Bank("cad-overnight"));
+        handler.Requests.Should().BeEmpty();
+        source.RequiresCredential.Should().BeFalse();
+        source.IsPublisherOfRecord.Should().BeTrue();
+        var observations = await source.GetRateObservationsAsync("CORRA", Friday, Monday);
+        observations.Select(o => (o.ObservationDate, o.Value)).Should().Equal((Friday, 2.3145m), (Monday, 0m));
+        observations.Should().OnlyContain(o => o.SeriesId == "CORRA" && o.Unit == SecurityRateUnit.Percent && o.Currency == "CAD"
+            && o.Kind == SecurityRateObservationKind.ObservedFixing && o.PublishedAt == null);
+        var request = handler.Requests.Single();
+        request.Authorization.Should().BeNullOrEmpty();
+        request.Uri.ToString().Should().Be(
+            "https://www.bankofcanada.ca/valet/observations/CORRA/json?start_date=2026-11-27&end_date=2026-11-30");
+    }
+
+    [Fact]
     public async Task UnknownPublisher_ConfiguredOnly_IsARateSource_WithDeclaredUnitCurrencyAndTraceableRevision()
     {
         using var handler = StubHandler.Json(Body(Row(Friday, "4.7031"), Row(Monday, "4.7025")));
@@ -430,6 +456,8 @@ public sealed class DeclarativeRateFixingsTests
     [InlineData("\"unit\": \"percent\", ", "", "undeclared-unit")]
     [InlineData("\"unit\": \"percent\"", "\"unit\": \"indexLevel\"", "undeclared-unit")]
     [InlineData("\"currency\": \"EUR\"", "\"currency\": \"EURO\"", "required")]
+    [InlineData("\"currency\": \"EUR\"", "\"currency\": \"ZAr\"", "unsupported-minor-unit")]
+    [InlineData("\"currency\": \"EUR\"", "\"currency\": \"GBp\"", "unsupported-minor-unit")]
     [InlineData("\"to\": \"{{endDate}}\"", "\"window\": \"1m\"", "unbounded-request")]
     [InlineData("/v1/series/{{series}}", "/v1/series/all", "ambiguous-request")]
     [InlineData("/v1/series/{{series}}", "/v1/series/{{symbol}}", "unknown-placeholder")]

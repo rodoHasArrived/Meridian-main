@@ -1,4 +1,5 @@
 import { HISTORICAL_PRICE_BASES, type DailyBarRequest } from "@/lib/api/declarative-connectors.api";
+import { statedCurrencyCode } from "@/lib/stated-currency";
 
 export const barFields = ["date", "symbol", "currency", "open", "high", "low", "close", "volume"] as const;
 export const maxPages = 10;
@@ -38,7 +39,7 @@ export function buildDailyBarDraft(data: FormData) {
       fields: Object.fromEntries(barFields.map(field => [field, read("field-" + field) || undefined])),
       pagination: cursorPath ? { type: "cursor", cursorPath, cursorParameter: "cursor", maxPages } : undefined,
       semantics: {
-        interval: "daily", priceBasis, currency: read("currency").toUpperCase(),
+        interval: "daily", priceBasis, currency: statedCurrencyCode(read("currency")),
         timestampMeaning: read("meaning"),
         ...(unix ? { exchangeTimeZone: zone } : { dateFormat: "yyyy-MM-dd" })
       }

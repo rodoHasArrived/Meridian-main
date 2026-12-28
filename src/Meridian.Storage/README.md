@@ -362,6 +362,9 @@ range are still refused. Reads and same-timestamp idempotence use `COALESCE(pric
 so quotes that share a rounded mirror remain distinct. Existing rows keep null exact prices and
 unknown quotation metadata: no missing historical digits are backfilled. Nullable metadata is
 omitted from legacy canonical serialization, and retained receipt payloads and hashes stay unchanged.
+Security Master migration 084 adds a nullable `quote_currency` to `security_raw_prices`. Null means the
+source did not say; nothing is backfilled, and an unstated currency is omitted from serialized receipts,
+so their hashes do not change. A retry that restates the currency is refused like any other change.
 Curve point JSON can retain typed rate observations and reviewed construction
 evidence; only evidence-bearing versions add it to content hashes, preserving legacy curve hashes.
 Typed-rate retries compare all retained source and construction facts except retrieval time under
@@ -1615,7 +1618,10 @@ lookup paths, and evidence trails those layers rely on.
   records, and fund-structure persistence. Banking transaction persistence keeps bank-side evidence
   amounts, dates, external references, void posture, and retaining operator identity durable for
   cash-reconciliation audit packages. Banking migration `004_payment_book_binding.sql` adds nullable
-  `tenant_id`, `company_id` and `ledger_book_id` to pending payments (all set or all null). `FundStructure` owns the local JSON and in-memory
+  `tenant_id`, `company_id` and `ledger_book_id` to pending payments. `007_payment_company_scope.sql` lets a
+  payment record its tenant and company without a book (a book still needs both) and indexes pending rows
+  by company; earlier rows are not backfilled. `GetPendingPaymentsForCompanyAsync` returns one company's
+  pending rows and refuses a blank or `all` id. `FundStructure` owns the local JSON and in-memory
   fund-structure state stores, while PostgreSQL fund-structure service persistence stays in the
   storage-backed rows and migrations.
 - `Reporting/` - tenant-bound PostgreSQL storage for immutable report bytes and catalogs, governed
@@ -2076,6 +2082,8 @@ and idempotent replay preserves the original approval actor, reference, rational
 current position and economic states. It backfills lineage still present in those rows and rejects
 conflicting retained run identities; it cannot reconstruct standalone lineage overwritten before
 the migration. New writes retain lineage in the same transaction as the position update.
+`008_asset_accounting_event_security_revision.sql` indexes accounting event projections by security, version
+and ledger book for the Security Master revision-usage read; it changes no rows.
 `004_asset_accounting_event_spine.sql` adds append-only, fingerprinted versions of the canonical
 Acquisition, Capitalization, Valuation, Income, Corporate Action, Impairment,
 Depreciation/Amortization, and Disposal spine. Store writes require exact prior spine and current

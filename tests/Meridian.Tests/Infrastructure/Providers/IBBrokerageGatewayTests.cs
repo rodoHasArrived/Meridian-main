@@ -618,6 +618,9 @@ public sealed partial class IBBrokerageGatewayTests
         var portfolio = await ((IBrokeragePortfolioSync)sut).GetPortfolioSnapshotAsync("DU123456");
         var activity = await ((IBrokerageActivitySync)sut).GetActivitySnapshotAsync("DU123456", now.AddMinutes(-1));
 
+        var kit = new Conformance.BrokerageAccountSyncConformance("ibkr", "DU123456");
+        kit.Portfolio(portfolio, 25000m, 125000m, 50000m, "USD");
+        kit.Activity(activity, false, null, null);
         accounts.Should().ContainSingle(account => account.ProviderId == "ibkr" && account.AccountId == "DU123456");
         portfolio.Positions.Should().ContainSingle(position => position.Symbol == "IEF" && position.AssetClass == "bond");
         activity.Fills.Should().ContainSingle(fill =>

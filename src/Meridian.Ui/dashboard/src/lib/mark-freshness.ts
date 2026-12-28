@@ -17,7 +17,7 @@ export function presentMarkFreshness(assessment?: MarkFreshnessAssessmentDto | n
           ? `Age ${age}`
           : "No mark observed",
     reviewRequired,
-    label: reviewRequired ? "Review required" : "Current",
+    label: assessment?.status === "ValuedElsewhere" ? "Valued elsewhere" : reviewRequired ? "Review required" : "Current",
     tone: reviewRequired ? "warning" as const : "success" as const,
     observedOn: assessment?.observedOn ?? "Unknown",
     age: assessment?.ageDays == null ? "Unknown" : `${assessment.ageDays} day(s)`,

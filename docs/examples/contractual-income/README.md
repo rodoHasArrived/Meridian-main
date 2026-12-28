@@ -28,7 +28,7 @@ The call leaves just 40 of coupon against a 50 purchase premium and 5.21 of fina
 - Use the [contractual cash-flow workbench and run store](../../domain/contractual-cash-flow-projection.md) for a security or loan. Supply the complete retained `ContractualCashFlowRun` as `baseRun`, with projection horizon omitted. For `stressRun`, use a distinct run ID with the same subject, terms version, currency and cutoffs with different selected exercise, reset scenario or prepayment assumptions. Omitting it reuses the base payments. Unselected options remain unexercised.
 - Set the study date, same-day UTC knowledge cutoff and a later study horizon. Supply a same-day Discount definition and version from `ISecurityCurveStore` as `discountCurve`. Projection curves stay pinned inside each packet. Economic dates and recording times must respect the study cutoffs. A run can be computed later using these inputs. Replay checks consistency, and cannot authenticate the source or establish that the universe was historically investable.
 - Enter a sourced, timestamped dirty purchase amount in contract currency for **one complete projected stream**, with accrued interest included. Convert percentage quotes and lot sizes before entry. `availableUnits` limits the number of identical streams that can be bought. Use one for an indivisible loan. Entry costs are basis points of dirty cost. Quotes, capacity and spread assumptions are researcher inputs. No price-history fallback is used.
-- Set the budget, maximum number of positions, per-subject budget fraction, funding rate and optional minimum score. Rates, weights and returns are fractions except fields ending in `Bps`. A score must strictly exceed the hurdle. Scores sort descending with subject ID then kind as tie breakers. The engine buys whole units up to liquidity, cash and weight limits in rank order. Unallocated cash stays visible.
+- Set the budget, maximum number of positions, per-subject budget fraction, funding rate and optional minimum score. Rates, weights and returns are fractions except fields ending in `Bps`. A score must strictly exceed the hurdle. Scores sort descending with subject ID then kind as tie breakers. By default the engine buys whole units up to liquidity, cash and weight limits in rank order. Unallocated cash stays visible.
 
 ## Interpretation
 
@@ -86,5 +86,39 @@ coupons and subsequent repayments cannot cover earlier payments.
 Coverage includes the horizon even without a payment due then. Its closing cash
 equals scenario ending cash less cumulative withdrawals. The existing portfolio
 returns and ending values measure investment results before external withdrawals.
-The rule preserves rank order and does not search for an optimal combination or
+The default greedy rule preserves rank order and does not search for an optimal combination or
 revisit previously rejected candidates.
+
+## Joint allocation across scenarios
+
+Run the synthetic two-bond case with the existing HiGHS backend.
+
+```sh
+dotnet run --file docs/examples/contractual-income/Study.cs -- --complementary
+```
+
+Each bond costs 100 and pays a semiannual coupon of 5. Exactly one pays back
+100 at midyear in each supplied path. With 200 to spend, either purchase on
+its own leaves a shortfall of 5 in one path after withdrawing 110. Buying
+both leaves **zero cash cushion** on that date in both paths. The remaining
+bond pays 105 at year end. Profit is 15 (7.5% of the budget). These exercise
+paths are synthetic assumptions. If both bonds continue, the pair cannot
+meet that withdrawal.
+
+Omitting `study.allocationMethod` selects `GreedyV1`. Set it to
+`ScenarioOptimizedV1` to jointly choose quantities subject to the same strict
+per-candidate hurdle, inventory, weight, budget and position limits. Both
+paths must cover every withdrawal and horizon funding, even when there are
+no withdrawals. Only settled cash counts. The objectives use study currency.
+
+- `NetCashIncome` maximizes base cash interest less entry and funding costs.
+- `CarryAndRoll` maximizes base investment profit including residual marks.
+- `LowerScenarioReturn` maximizes the smaller of the two portfolio profits.
+  The fixed budget makes this equivalent to maximizing the lower return.
+
+The optimized study retains solver identity and tolerances. It fails closed
+on solver failure, a dense model over four million coefficients, a decimal
+constraint breach, a profit or income discrepancy of half a cent or more,
+or a result worse than cash or a feasible greedy allocation. Decimal replay
+checks feasibility and accounting. Optimality relies on the solver within
+its tolerances. Equivalent optima may have different holdings.

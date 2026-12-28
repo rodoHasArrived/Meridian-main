@@ -349,6 +349,32 @@ public sealed partial class AlpacaBrokerageGatewayTests
     }
 
     [Fact]
+    public async Task PortfolioSnapshot_OmittedAccountBlockIsExplicitlyUnreportedEvenWhenTradingIsNotBlocked()
+    {
+        var sut = CreateSut(new CapturingStubHandler(_ => { }, request =>
+            request.RequestUri!.AbsolutePath == "/v2/account"
+                ? BuildJson(new
+                {
+                    id = "trading-only",
+                    currency = "USD",
+                    status = "active",
+                    cash = "0",
+                    equity = "0",
+                    buying_power = "0",
+                    trading_blocked = false
+                })
+                : BuildJson(Array.Empty<object>())));
+        await sut.ConnectAsync();
+        (await sut.CheckHealthAsync()).IsHealthy.Should().BeFalse();
+        var snapshot = await sut.GetPortfolioSnapshotAsync("trading-only");
+
+        snapshot.IsComplete.Should().BeFalse();
+        snapshot.AccountSnapshot!.TradingBlocked.Should().BeFalse();
+        snapshot.AccountSnapshot.SourceAttributes!["accountBlockReported"].Should().Be("false");
+        snapshot.CompletenessIssues.Should().Contain(issue => issue.Contains("trading restrictions"));
+    }
+
+    [Fact]
     public async Task PortfolioSnapshot_MissingBalances_CannotCertifyZeroCashOrBuyingPower()
     {
         var sut = CreateSut(new CapturingStubHandler(_ => { }, request =>
@@ -401,7 +427,7 @@ public sealed partial class AlpacaBrokerageGatewayTests
         account.ExcessLiquidity.Should().BeNull("unreported equity cannot establish a margin shortfall");
         account.MaintenanceMargin.Should().Be(2500.50m);
         account.SourceAttributes!["transferBlockReported"].Should().Be("false");
-        account.SourceAttributes.Should().NotContainKey("accountBlockReported");
+        account.SourceAttributes!["accountBlockReported"].Should().Be("true");
         account.TradingBlocked.Should().BeTrue();
     }
 
@@ -441,6 +467,7 @@ public sealed partial class AlpacaBrokerageGatewayTests
             request.RequestUri!.AbsolutePath == "/v2/account" ? BuildAccountResponse() : BuildJson(Array.Empty<object>())));
         var snapshot = await sut.GetPortfolioSnapshotAsync("TEST123");
         snapshot.IsComplete.Should().BeTrue();
+        snapshot.AccountSnapshot!.SourceAttributes!["accountBlockReported"].Should().Be("true");
         snapshot.Positions.Should().BeEmpty();
     }
 

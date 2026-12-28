@@ -17,10 +17,12 @@ public sealed class HistoricalEndpointTests : IDisposable, IClassFixture<Endpoin
     // The historical reads answer ViewHistoricalData, the same permission the alignment routes in this
     // family already require. These cover query shape and validation, so the caller holds it.
     private readonly HttpClient _historicalReadClient;
+    private readonly string _dataRoot;
 
     public HistoricalEndpointTests(EndpointTestFixture fixture)
     {
         _historicalReadClient = fixture.CreatePermittedClient(UserPermission.ViewHistoricalData);
+        _dataRoot = fixture.DataRoot;
     }
 
     public void Dispose() => _historicalReadClient.Dispose();
@@ -229,6 +231,26 @@ public sealed class HistoricalEndpointTests : IDisposable, IClassFixture<Endpoin
     }
 
     #endregion
+
+    [Theory]
+    [InlineData("", 1_000, true)]
+    [InlineData("&limit=20", 20, true)]
+    [InlineData("&limit=0", 1, true)]
+    [InlineData("&limit=1000000", 5_000, true)]
+    [InlineData("&limit=1000000&skip=5000", 1, false)]
+    public async Task QueryHistoricalData_ReturnsOneBoundedPageAndSaysWhetherMoreFollow(string page, int expected, bool hasMore)
+    {
+        var directory = Path.Combine(_dataRoot, "PAGED", "Trade");
+        Directory.CreateDirectory(directory);
+        await File.WriteAllLinesAsync(Path.Combine(directory, "2024-06-03.jsonl"), Enumerable.Repeat(
+            """{"timestamp":"2024-06-03T14:30:00Z","symbol":"PAGED","type":3,"payload":{"price":1,"size":1}}""", 5_001));
+
+        using var doc = JsonDocument.Parse(await _historicalReadClient.GetStringAsync("/api/historical?symbol=PAGED" + page));
+
+        doc.RootElement.GetProperty("totalRecords").GetInt32().Should().Be(expected);
+        doc.RootElement.GetProperty("records").GetArrayLength().Should().Be(expected);
+        doc.RootElement.GetProperty("hasMore").GetBoolean().Should().Be(hasMore);
+    }
 
     #region GET /api/historical/{symbol}/bars - Aggregated OHLCV
 

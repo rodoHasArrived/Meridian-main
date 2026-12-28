@@ -1992,7 +1992,7 @@ public static partial class FundStructureEndpoints
             manifest.ReportWriterDatasetSourceLabel,
             manifest.ReportWriterDatasetRowCount);
 
-    private static ReportAccessQueryContext BuildReportAccessQueryContext(HttpContext context)
+    internal static ReportAccessQueryContext BuildReportAccessQueryContext(HttpContext context)
     {
         var actor = EndpointAuthorization.TryResolveActor(context, out var resolvedActor)
             ? resolvedActor

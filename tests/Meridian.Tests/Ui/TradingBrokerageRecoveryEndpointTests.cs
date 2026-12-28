@@ -126,6 +126,24 @@ public sealed partial class TradingBrokerageRecoveryEndpointTests
         harness.AssertNoBrokerIo();
     }
 
+    [Fact]
+    public async Task Recovery_RequiresAnExplicitLinkForAnotherGatewayAndDoesNotMutateOrders()
+    {
+        await using var harness = await Harness.CreateAsync(linkedProvider: "synthetic");
+        using var inferred = await harness.RecoverAsync();
+        inferred.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        harness.AssertNoBrokerIo();
+        var links = harness.App.Services.GetRequiredService<BrokeragePortfolioSyncService>();
+        var saved = await links.LinkAccountAsync(harness.AccountId, new("synthetic", LinkedExternalAccount));
+        saved!.LinkId.Should().NotBeNull();
+        using var response = await harness.RecoverAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var status = harness.App.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>().GetStatus(harness.AccountId);
+        status.IsReady.Should().BeTrue();
+        status.ProviderId.Should().Be("synthetic");
+        harness.AssertNoOrderMutation();
+    }
+
     [Theory]
     [InlineData(UserPermission.ExecuteTrades)]
     [InlineData(UserPermission.ManageOrders)]
@@ -452,40 +470,50 @@ public sealed partial class TradingBrokerageRecoveryEndpointTests
             }
 
             var now = DateTimeOffset.UtcNow;
+            var attributes = new Dictionary<string, string> { [BrokerageReadinessContract.AccountBlockReportedAttribute] = "true" };
+            if (study)
+                attributes["environment"] = "paper";
             var snapshot = new BrokeragePortfolioSnapshotDto(
                 new BrokerageExternalAccountDto("alpaca", LinkedExternalAccount, "Paper account", "active", "USD", now),
                 new BrokerageBalanceSnapshotDto(10_000m, 10_500m, 20_000m, "USD"),
                 [new BrokeragePositionSnapshotDto("AAPL", 5m, 100m, 100m, 500m, 0m, "us_equity", Currency: "USD")], now,
                 new BrokerageAccountSnapshotDto("alpaca", LinkedExternalAccount, now, "USD", "active",
-                    BrokerageMarginRegime.RegulationT, 10_000m, 10_500m, 20_000m, TradingBlocked: false),
+                    BrokerageMarginRegime.RegulationT, 10_000m, 10_500m, 20_000m, TradingBlocked: false,
+                    SourceAttributes: attributes),
                 IsComplete: true);
-            var gateway = study
-                ? Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync, IBrokerageConnectionState>()
-                : Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
+            var gateway = Substitute.For<IBrokerageGateway, IBrokerageReadinessSource, IBrokerageConnectionState>();
+            var state = (IBrokerageConnectionState)gateway;
+            state.IsExecutionStreamHealthy.Returns(true);
+            state.ScopeIdentity.Returns("paper:" + LinkedExternalAccount);
+            state.VerifiedDispatchAccountId.Returns(LinkedExternalAccount);
             if (study)
             {
-                var state = (IBrokerageConnectionState)gateway;
-                state.IsExecutionStreamHealthy.Returns(true);
-                state.ScopeIdentity.Returns("paper:" + LinkedExternalAccount);
                 snapshot = snapshot with
                 {
                     Balance = snapshot.Balance with { Equity = 9500m },
-                    AccountSnapshot = snapshot.AccountSnapshot! with
-                    {
-                        Equity = 9500m,
-                        SourceAttributes = new Dictionary<string, string> { ["environment"] = "paper" }
-                    },
+                    AccountSnapshot = snapshot.AccountSnapshot! with { Equity = 9500m },
                     Positions = [snapshot.Positions[0] with { Quantity = -5m, MarketValue = -500m }]
                 };
             }
-            gateway.GatewayId.Returns("alpaca");
+            var second = linkedProvider == "synthetic";
+            var gatewayProvider = second ? linkedProvider : "alpaca";
+            if (second)
+                snapshot = snapshot with
+                {
+                    Account = snapshot.Account with { ProviderId = gatewayProvider },
+                    AccountSnapshot = snapshot.AccountSnapshot! with { ProviderId = gatewayProvider }
+                };
+            gateway.GatewayId.Returns(gatewayProvider);
+            ((IBrokerageReadinessSource)gateway).ReadinessContract.Returns(second
+                ? new BrokerageReadinessContract(gatewayProvider, BrokerageReadinessContract.Required, "us_equity")
+                : Meridian.Infrastructure.Adapters.Alpaca.AlpacaBrokerageGateway.PortfolioEvidence);
             gateway.BrokerDisplayName.Returns("Alpaca Markets");
             gateway.IsConnected.Returns(true);
             gateway.CheckHealthAsync(Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(BrokerHealthStatus.Healthy("ready")));
             gateway.GetOpenOrdersAsync(Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult<IReadOnlyList<BrokerOrder>>([]));
-            ((IBrokeragePortfolioSync)gateway).ProviderId.Returns("alpaca");
+            ((IBrokeragePortfolioSync)gateway).ProviderId.Returns(gatewayProvider);
             ((IBrokeragePortfolioSync)gateway).GetPortfolioSnapshotAsync(
                     Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(snapshot));
@@ -543,7 +571,7 @@ public sealed partial class TradingBrokerageRecoveryEndpointTests
                         NullLogger<BrokerageExecutionReconciliationService>.Instance));
                     services.AddSingleton(provider => new BrokeragePortfolioSyncService(
                         new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
-                        [], study ? [adapter] : [], [], provider, NullLogger<BrokeragePortfolioSyncService>.Instance));
+                        [], study || second ? [adapter] : [], [], provider, NullLogger<BrokeragePortfolioSyncService>.Instance));
                     services.AddSingleton(provider => new LiveBrokeragePortfolioSyncService(
                         () => gateway, () => oms, provider.GetRequiredService<BrokerageExecutionReconciliationService>()));
                     if (registerBrokerPortfolio)

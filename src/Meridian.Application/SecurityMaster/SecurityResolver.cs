@@ -91,6 +91,11 @@ public sealed class SecurityResolver : ISecurityResolver
             : resolution;
     }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, CancellationToken ct = default)
+        => _store.FindIdentityClaimWindowsAsync(kind, value, provider: null, ct);
+
     private static bool UsesCanonicalPath(ResolveSecurityRequest request)
         => string.IsNullOrWhiteSpace(request.Provider);
 

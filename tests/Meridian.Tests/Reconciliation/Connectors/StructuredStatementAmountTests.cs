@@ -54,6 +54,7 @@ public sealed class StructuredStatementAmountTests : IDisposable
     [Theory]
     [InlineData("USD", "ReadyToImport", 4)]
     [InlineData("EUR", "NeedsAttention", 0)]
+    [InlineData("USd", "NeedsAttention", 0)]
     public async Task FlexBondPurchase_PreservesMeasuredSourceFieldsAndRefusesMixedCurrency(
         string commissionCurrency, string status, int lines)
     {

@@ -657,7 +657,7 @@ internal static partial class ReconciliationWorkstationEndpoints
                     schedule.AccountingScope.AsOfDate),
             schedule.RollForward);
 
-    private static bool IsStatementFetchScheduleOwnedBy(
+    internal static bool IsStatementFetchScheduleOwnedBy(
         StatementFetchSchedule schedule,
         WorkstationTenantContext tenant)
         => !string.IsNullOrWhiteSpace(schedule.TenantId)
@@ -695,7 +695,7 @@ internal static partial class ReconciliationWorkstationEndpoints
     /// identifiers (account code, custodian sub-account, bank account number or IBAN). Returns
     /// <c>null</c> (forbidden) when the tenant context or the ownership registries are unavailable.
     /// </summary>
-    private static async Task<Dictionary<Guid, HashSet<string>>?> ResolveTenantMarginAccountIdsAsync(HttpContext context)
+    internal static async Task<Dictionary<Guid, HashSet<string>>?> ResolveTenantMarginAccountIdsAsync(HttpContext context)
     {
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         var accounts = context.RequestServices.GetService<IAccountQueryService>();

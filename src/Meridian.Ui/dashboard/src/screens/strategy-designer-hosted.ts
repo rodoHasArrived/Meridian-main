@@ -8,6 +8,7 @@ import {
   validateStrategyDesignerDocument,
   saveStrategyDesignerDraft
 } from "@/lib/api";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { ApiError } from "@/lib/api-errors";
 import { getCostAndFillPresetCatalog } from "@/lib/api/cost-and-fill-presets.api";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
@@ -77,6 +78,13 @@ function hasConflictingResponseAccount(outcome: StrategyDesignRunBacktestRespons
   return typeof retained !== "string"
     || normalizeFundAccountGuid(retained)?.toLowerCase() !== submittedAccount.toLowerCase();
 }
+
+export const DISCARD_DRAFT_CONFIRMATION = {
+  title: "Discard unsaved changes to this draft?",
+  consequence: "The editor will show the other draft. Changes you have not saved will be lost.",
+  confirmLabel: "Discard changes",
+  destructive: true
+} as const;
 
 export function useHostedDesigner(
   document: StrategyBuilderDocument,
@@ -197,9 +205,10 @@ export function useHostedDesigner(
     setRunReceipt(null);
   }
 
-  function newDraft(source: StrategyDesignDocument | null) {
+  async function newDraft(source: StrategyDesignDocument | null) {
     if (!source || busy) return;
-    if (document.dirty && !window.confirm("Discard unsaved changes to this draft?")) return;
+    if (document.dirty && !await requestConfirmation(DISCARD_DRAFT_CONFIRMATION)) return;
+    if (pending.current || !mounted.current) return;
     replaceDraft(fromStrategyDesignDocument({
       ...source,
       documentId: "strategy-design-" + crypto.randomUUID(),
@@ -231,8 +240,14 @@ export function useHostedDesigner(
     });
   }
 
-  function openDraft(documentId: string) {
-    if (!documentId || pending.current || (document.dirty && !window.confirm("Discard unsaved changes to this draft?"))) return false;
+  /** Whether the draft is being opened. A promise means the operator is deciding about unsaved changes. */
+  function openDraft(documentId: string): boolean | Promise<boolean> {
+    if (!documentId || pending.current) return false;
+    if (!document.dirty) return readDraft(documentId);
+    return requestConfirmation(DISCARD_DRAFT_CONFIRMATION).then(confirmed => confirmed && !pending.current && readDraft(documentId));
+  }
+
+  function readDraft(documentId: string) {
     void command("opening", async () => {
       const saved = await getStrategyDesignerDraft(documentId);
       if (saved.documentId !== documentId) throw new Error("The host returned a different draft.");

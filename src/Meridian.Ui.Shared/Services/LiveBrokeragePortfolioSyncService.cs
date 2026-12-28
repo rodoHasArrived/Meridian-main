@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution;
+using Meridian.Contracts.Workstation;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 
@@ -21,8 +23,11 @@ public sealed record LiveBrokeragePortfolioStatus(
     DateTimeOffset? LastSuccessfulSyncAt,
     BrokeragePortfolioSnapshotDto? Snapshot,
     BrokerageExecutionReconciliationReport? Reconciliation,
-    IReadOnlyList<string> BlockingReasons)
+    IReadOnlyList<string> BlockingReasons) : IBrokerageExposureReadiness
 {
+    internal BrokerageReadinessContract? Contract { get; init; }
+    internal bool IsOption(string? assetClass) => Contract?.IsOption(assetClass) == true;
+
     internal IReadOnlyDictionary<string, LiveBrokeragePortfolioSyncService.ObservedOptionContract> OptionContracts { get; init; }
         = new Dictionary<string, LiveBrokeragePortfolioSyncService.ObservedOptionContract>(StringComparer.OrdinalIgnoreCase);
 
@@ -35,7 +40,7 @@ public sealed record LiveBrokeragePortfolioStatus(
 /// Restart, disconnect, stale evidence, and subsequent order/fill changes require a fresh sync.
 /// No cached snapshot is restored as trading authority after a restart.
 /// </summary>
-public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPermissionSource
+public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPermissionSource, IBrokerageExposureSource
 {
     private readonly Func<IBrokerageGateway?> _gatewayAccessor;
     private readonly Func<IOrderManager?> _orderManagerAccessor;
@@ -80,6 +85,20 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
             && ReferenceEquals(orders, _orderManagerAccessor());
 
     public bool IsActive => _gatewayAccessor() is not null;
+
+    internal bool SupportsReadiness(string? provider) =>
+        _gatewayAccessor() is { } gateway && Evidence(gateway) is { } evidence && evidence.Supports(provider);
+
+    internal bool CanRecover(WorkstationBrokerageSyncStatusDto link) =>
+        link.IsLinked && Evidence(_gatewayAccessor()) is { } evidence && evidence.Supports(link.ProviderId) &&
+        (evidence.SupportsLegacyLinks || link.LinkId is { } id && id != Guid.Empty);
+
+    private static BrokerageReadinessContract? Evidence(IBrokerageGateway? gateway) =>
+        gateway is IBrokerageConnectionState && gateway is IBrokerageReadinessSource source && source.ReadinessContract is { } contract &&
+        contract.Supports(gateway.GatewayId) && contract.Supports(source.ProviderId) ? contract : null;
+
+    /// <inheritdoc />
+    IBrokerageExposureReadiness IBrokerageExposureSource.GetExposureReadiness(Guid fundAccountId) => GetStatus(fundAccountId);
 
     public TimeSpan MaximumAge => _maxAge;
 
@@ -136,13 +155,14 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
     {
         var binding = _bindings.GetValueOrDefault(fundAccountId);
         return ReferenceEquals(entry.Gateway, gateway)
+            && entry.Status.Contract is { } evidence && evidence == Evidence(gateway)
             && entry.Status.Snapshot is { } snapshot
             && (binding?.Generation ?? 0L) == entry.BindingGeneration
             && string.Equals(snapshot.Account.ProviderId, gateway.GatewayId, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(snapshot.Account.AccountId, entry.Status.ExternalAccountId, StringComparison.OrdinalIgnoreCase)
+            && evidence.SameAccount(snapshot.Account.AccountId, entry.Status.ExternalAccountId)
             && (binding is null
                 || string.Equals(binding.ProviderId, snapshot.Account.ProviderId, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(binding.ExternalAccountId, snapshot.Account.AccountId, StringComparison.OrdinalIgnoreCase));
+                    && evidence.SameAccount(binding.ExternalAccountId, snapshot.Account.AccountId));
     }
 
     public AccountPermissionOverrideScope? GetOverrideScope(Guid fundAccountId, IExecutionGateway gateway)
@@ -167,43 +187,12 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
         else if (!string.Equals(binding.ProviderId, gateway.GatewayId, StringComparison.OrdinalIgnoreCase))
             return null;
 
-        if (linkedId is null || !(string.Equals(linkedId, externalId, StringComparison.OrdinalIgnoreCase) ||
+        if (linkedId is null || gateway is not IBrokerageGateway broker || Evidence(broker) is not { } evidence ||
+            !(evidence.SameAccount(linkedId, externalId) ||
             gateway is IBrokerageAccountIdentity identity && identity.IdentifiesConnectedAccount(linkedId)))
             return null;
 
         return new(gateway.GatewayId, externalId, scope, session.ConnectionGeneration, binding?.Generation ?? 0L, _hostEpoch);
-    }
-
-    public OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol, string? excludingOrderId = null)
-    {
-        if (!_entries.TryGetValue(fundAccountId, out var entry) || entry.PermissionScope is not { } scope ||
-            !ReferenceEquals(scope.Gateway, _gatewayAccessor()) || !scope.Gateway.IsConnected ||
-            scope.Gateway is IBrokerageConnectionState connection &&
-                (!connection.IsExecutionStreamHealthy || connection.ConnectionGeneration != scope.ConnectionGeneration) ||
-            (_bindings.GetValueOrDefault(fundAccountId)?.Generation ?? 0L) != scope.BindingGeneration ||
-            entry.Status.Snapshot is not { } snapshot ||
-            !string.Equals(snapshot.Account.ProviderId, scope.Gateway.GatewayId, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(snapshot.Account.AccountId, entry.Status.ExternalAccountId, StringComparison.OrdinalIgnoreCase) ||
-            snapshot.AccountSnapshot is not { } account ||
-            !string.Equals(account.AccountId, snapshot.Account.AccountId, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(account.ProviderId, snapshot.Account.ProviderId, StringComparison.OrdinalIgnoreCase))
-            return null;
-
-        decimal? available = null;
-        if (account.ShortingEnabled != true && _orderManagerAccessor() is { } orders)
-        {
-            var held = snapshot.Positions.Where(p => string.Equals(p.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
-                .Sum(p => p.Quantity);
-            var sells = orders.GetUnitReservingOrders().Where(o => (o.FundAccountId == fundAccountId || o.FundAccountId is null) &&
-                o.OrderId != excludingOrderId && o.Side == OrderSide.Sell && string.Equals(o.Symbol, symbol, StringComparison.OrdinalIgnoreCase)).ToArray();
-            // Read reservations before validating the holdings fingerprint. A fill during
-            // these reads must never free units against the pre-fill broker position.
-            if (sells.All(o => o.RoutedNotional is null) && EvaluateStatus(fundAccountId, entry, scope.Gateway).IsReady)
-                available = Math.Max(0m, held - sells.Sum(o => OrderQuantities.Unfilled(o.Quantity, o.FilledQuantity)));
-        }
-
-        return new(account.AsOf, IsFresh(snapshot), account.TradingBlocked, account.ShortingEnabled,
-            account.OptionsApprovedLevel, available);
     }
 
     public BrokeragePortfolioSnapshotDto? GetRiskSnapshot(Guid fundAccountId) =>
@@ -258,7 +247,7 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
         var gateway = _gatewayAccessor();
         if (!_entries.TryGetValue(fundAccountId, out var entry))
         {
-            return new(fundAccountId, gateway?.GatewayId ?? "alpaca", null,
+            return new(fundAccountId, gateway?.GatewayId ?? string.Empty, null,
                 gateway?.IsConnected == true, false, false, false, false,
                 null, null, null, null, ["Synchronize and reconcile this account before placing orders."]);
         }
@@ -271,12 +260,14 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
         var status = entry.Status;
         var reasons = status.BlockingReasons.ToList();
         var connected = gateway?.IsConnected == true && ReferenceEquals(entry.Gateway, gateway)
-            && (gateway is not IBrokerageConnectionState connection ||
-                connection.IsExecutionStreamHealthy && connection.ConnectionGeneration == entry.ConnectionGeneration);
+            && entry.PermissionScope is { } session && session.Current()
+            && session.ConnectionGeneration == entry.ConnectionGeneration;
         var fresh = status.Snapshot is { } snapshot && IsFresh(snapshot);
         var unchanged = _orderManagerAccessor() is { } oms
             && string.Equals(entry.OrderFingerprint, Fingerprint(oms, fundAccountId), StringComparison.Ordinal);
         var bindingUnchanged = (_bindings.GetValueOrDefault(fundAccountId)?.Generation ?? 0L) == entry.BindingGeneration;
+        if (status.Contract is null || status.Contract != Evidence(gateway))
+            reasons.Add("The gateway cannot supply the required portfolio evidence or its contract changed.");
         if (!connected)
             reasons.Add("Broker connection is unavailable or changed; synchronize after reconnecting.");
         if (!fresh)
@@ -300,7 +291,7 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
     public async Task<LiveBrokeragePortfolioStatus> SynchronizeAsync(
         Guid fundAccountId,
         string externalAccountId,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? expectedProviderId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(externalAccountId);
         if (fundAccountId == Guid.Empty)
@@ -328,53 +319,93 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
             _entries[fundAccountId] = pendingEntry;
             try
             {
-                if (!string.Equals(gateway?.GatewayId, "alpaca", StringComparison.OrdinalIgnoreCase)
-                    || gateway is not IBrokeragePortfolioSync portfolioSync)
-                    throw new InvalidOperationException("The selected gateway must support Alpaca portfolio synchronization.");
+                if (gateway is not IBrokerageReadinessSource portfolioSync || Evidence(gateway) is not { } contract ||
+                    expectedProviderId is not null && !contract.Supports(expectedProviderId))
+                    throw new InvalidOperationException("The selected gateway cannot supply the required portfolio evidence.");
                 if (binding is not null && (!binding.Committed || !string.Equals(binding.ProviderId, gateway.GatewayId, StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(binding.ExternalAccountId, externalAccountId, StringComparison.OrdinalIgnoreCase)))
+                    || !contract.SameAccount(binding.ExternalAccountId, externalAccountId)))
                     throw new InvalidOperationException("The requested account no longer matches the retained account binding.");
                 if (!gateway.IsConnected)
                     await gateway.ConnectAsync(ct).ConfigureAwait(false);
                 if (!gateway.IsConnected)
-                    throw new InvalidOperationException("Alpaca did not establish a broker connection.");
-                var generation = (gateway as IBrokerageConnectionState)?.ConnectionGeneration ?? 0L;
-                // A broker may name one account in more than one way; the gateway decides whether
-                // the linked identifier is one of the connected account's names.
+                    throw new InvalidOperationException("The gateway did not establish a broker connection.");
                 var identity = gateway as IBrokerageAccountIdentity;
-                if (gateway is IBrokerageConnectionState bound &&
-                    (bound.ScopeIdentity is not { } scope
-                        || !(scope.EndsWith($":{externalAccountId}", StringComparison.OrdinalIgnoreCase)
-                            || identity?.IdentifiesConnectedAccount(externalAccountId) == true)))
+                if (gateway is not IBrokerageConnectionState
+                    {
+                        IsExecutionStreamHealthy: true,
+                        ScopeIdentity: { } scope, VerifiedDispatchAccountId: { } verified
+                    } session ||
+                    string.IsNullOrWhiteSpace(scope) || string.IsNullOrWhiteSpace(verified) ||
+                    !(contract.SameAccount(verified, externalAccountId) || identity?.IdentifiesConnectedAccount(externalAccountId) == true))
                     throw new InvalidOperationException("The connected brokerage scope does not match the linked account.");
+                var generation = session.ConnectionGeneration;
+                var observationScope = new ObservationScope(gateway, generation, bindingGeneration, scope, verified);
+                void RequireCurrentSession()
+                {
+                    if (!ReferenceEquals(gateway, _gatewayAccessor()) || !observationScope.Current() ||
+                        Evidence(gateway) != contract || (_bindings.GetValueOrDefault(fundAccountId)?.Generation ?? 0L) != bindingGeneration)
+                        throw new InvalidOperationException("The broker session changed during synchronization.");
+                }
+                // A failed follow-up read must not turn an explicit refusal into an overridable
+                // unknown. Keep only denials from this session until full reconciliation succeeds.
+                var deniedDuringAttempt = false;
+                void RetainDenial(BrokeragePortfolioSnapshotDto read)
+                {
+                    if (LimitsFrom(read, externalAccountId, observationScope, contract) is { } limits)
+                    {
+                        if (pendingEntry.Limits is { } priorLimits &&
+                            CurrentScope(fundAccountId, priorLimits.Scope, priorLimits.Evidence))
+                            limits = CombineLimits(priorLimits, limits);
+                        pendingEntry = pendingEntry with { Limits = limits };
+                    }
+                    if (DenialFrom(read, externalAccountId, observationScope, contract) is { } denied)
+                    {
+                        deniedDuringAttempt = true;
+                        if (pendingEntry.Denial is not { } existing || !CurrentScope(fundAccountId, existing.Scope, existing.Evidence)
+                            || existing.RestrictionAt <= denied.RestrictionAt)
+                            pendingEntry = pendingEntry with { Denial = denied };
+                    }
+                    _entries[fundAccountId] = pendingEntry;
+                }
                 if (oms is null)
                     throw new InvalidOperationException("The retained order manager is unavailable.");
                 // Two names for one broker account must not bind it to two local accounts.
                 if (_entries.Any(pair => pair.Key != fundAccountId && pair.Value.Status.LastSuccessfulSyncAt.HasValue &&
                     pair.Value.Status.Snapshot?.Account.AccountId is { } boundAccountId &&
-                    (string.Equals(boundAccountId, externalAccountId, StringComparison.OrdinalIgnoreCase)
+                    (contract.SameAccount(boundAccountId, externalAccountId)
                         || identity is not null && ReferenceEquals(pair.Value.Gateway, gateway)
                             && identity.IdentifiesConnectedAccount(boundAccountId)
                             && identity.IdentifiesConnectedAccount(externalAccountId))))
                     throw new InvalidOperationException("This broker account is already bound to another local account.");
 
                 var beforeOrders = Fingerprint(oms, fundAccountId);
+                RequireCurrentSession();
                 var before = await portfolioSync.GetPortfolioSnapshotAsync(externalAccountId, ct).ConfigureAwait(false);
-                if (!string.Equals(before.Account.AccountId, externalAccountId, StringComparison.OrdinalIgnoreCase)
+                if (!contract.SameAccount(before.Account.AccountId, externalAccountId)
                     || !string.Equals(before.Account.ProviderId, gateway.GatewayId, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Broker evidence does not prove the linked account identity.");
+                RequireCurrentSession();
+                RetainDenial(before);
+                var firstAccount = before.AccountSnapshot;
                 if (oms is OrderManagementSystem recovering)
                 {
                     await _reconciliation.RecoverOrdersAsync(gateway, recovering, fundAccountId, ct).ConfigureAwait(false);
                     beforeOrders = Fingerprint(oms, fundAccountId);
                     before = await portfolioSync.GetPortfolioSnapshotAsync(externalAccountId, ct).ConfigureAwait(false);
+                    RequireCurrentSession();
+                    RetainDenial(before);
                 }
+                RequireCurrentSession();
                 var initialReport = await _reconciliation.ReconcileOpenOrdersAsync(gateway, oms, fundAccountId, ct).ConfigureAwait(false);
+                RequireCurrentSession();
                 var snapshot = await portfolioSync.GetPortfolioSnapshotAsync(externalAccountId, ct).ConfigureAwait(false);
                 // Holdings and cash do not reflect an unfilled order that appears while the
                 // portfolio is being read. Bracket that read with the same reconciliation
                 // service and require the entire observed broker order book to remain stable.
+                RequireCurrentSession();
+                RetainDenial(snapshot);
                 var report = await _reconciliation.ReconcileOpenOrdersAsync(gateway, oms, fundAccountId, ct).ConfigureAwait(false);
+                RequireCurrentSession();
                 var brokerOrdersUnchanged = initialReport.BrokerOrderSnapshotFingerprint is { } initialBrokerOrders
                     && string.Equals(initialBrokerOrders, report.BrokerOrderSnapshotFingerprint, StringComparison.Ordinal);
                 // Neither the host portfolio nor the exposure snapshot can represent an absent
@@ -392,17 +423,37 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                     };
                     return GetStatus(fundAccountId);
                 }
-                var observedContracts = await ResolveContractMultipliersAsync(snapshot, ct).ConfigureAwait(false);
-                var initialContracts = await ResolveContractMultipliersAsync(before, ct).ConfigureAwait(false);
+                var observedContracts = await ResolveContractMultipliersAsync(snapshot, contract, ct).ConfigureAwait(false);
+                var initialContracts = await ResolveContractMultipliersAsync(before, contract, ct).ConfigureAwait(false);
                 var capturedOrders = ReadOrders(oms).Where(o => o.FundAccountId == fundAccountId).ToArray();
                 var capturedExposure = oms.GetExposureReservingOrders().Where(o => o.FundAccountId == fundAccountId).ToArray();
                 var afterOrders = Fingerprint(oms, fundAccountId);
-                var issues = Validate(snapshot, externalAccountId, observedContracts);
-                var beforeIssues = Validate(before, externalAccountId, initialContracts);
+                var issues = Validate(snapshot, externalAccountId, contract, observedContracts);
+                var beforeIssues = Validate(before, externalAccountId, contract, initialContracts);
+                if (deniedDuringAttempt || pendingEntry.Denial is { } prior &&
+                    CurrentScope(fundAccountId, prior.Scope, prior.Evidence) &&
+                    (before.AccountSnapshot?.AsOf <= prior.RestrictionAt || snapshot.AccountSnapshot?.AsOf <= prior.RestrictionAt ||
+                        before.Account.RetrievedAt <= prior.RestrictionAt || snapshot.Account.RetrievedAt <= prior.RestrictionAt))
+                    issues.Add("A broker restriction requires a new reconciliation with later account evidence.");
+                if (contract != Evidence(gateway))
+                    issues.Add("The gateway portfolio evidence contract changed during synchronization.");
                 if (!ContractMultipliersMatch(initialContracts, observedContracts))
                     issues.Add("Security Master option contracts changed during synchronization; reconcile again.");
                 if (beforeIssues.Count > 0)
                     issues.Add("The initial portfolio observation was incomplete or inconsistent.");
+                if (previousEntry?.Limits is { } held && CurrentScope(fundAccountId, held.Scope, held.Evidence) &&
+                    (RelaxesLimits(held, before.AccountSnapshot) || RelaxesLimits(held, snapshot.AccountSnapshot)))
+                    issues.Add("Earlier broker limits require later explicit account evidence. Refresh and reconcile again.");
+                if (firstAccount?.AsOf > before.AccountSnapshot?.AsOf ||
+                    before.AccountSnapshot?.AsOf > snapshot.AccountSnapshot?.AsOf)
+                    issues.Add("Broker account observations moved backwards in time. Refresh and reconcile again.");
+                if (firstAccount?.OptionsApprovedLevel != before.AccountSnapshot?.OptionsApprovedLevel ||
+                    firstAccount?.OptionsTradingLevel != before.AccountSnapshot?.OptionsTradingLevel ||
+                    firstAccount?.ShortingEnabled != before.AccountSnapshot?.ShortingEnabled ||
+                    before.AccountSnapshot?.OptionsApprovedLevel != snapshot.AccountSnapshot?.OptionsApprovedLevel ||
+                    before.AccountSnapshot?.OptionsTradingLevel != snapshot.AccountSnapshot?.OptionsTradingLevel ||
+                    before.AccountSnapshot?.ShortingEnabled != snapshot.AccountSnapshot?.ShortingEnabled)
+                    issues.Add("Account permissions changed during synchronization. Refresh and reconcile again.");
                 if (!string.Equals(EconomicFingerprint(before), EconomicFingerprint(snapshot), StringComparison.Ordinal))
                     issues.Add("Broker holdings or cash changed during synchronization; retry reconciliation.");
                 if (!string.Equals(beforeOrders, afterOrders, StringComparison.Ordinal))
@@ -415,9 +466,7 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                     issues.Add("Broker open orders changed during portfolio synchronization; retry reconciliation.");
                 if ((_bindings.GetValueOrDefault(fundAccountId)?.Generation ?? 0L) != bindingGeneration)
                     issues.Add("Account binding changed during synchronization; reconcile the current link.");
-                if (!ReferenceEquals(gateway, _gatewayAccessor()) || !gateway.IsConnected
-                    || gateway is IBrokerageConnectionState connection &&
-                        (!connection.IsExecutionStreamHealthy || connection.ConnectionGeneration != generation))
+                if (!ReferenceEquals(gateway, _gatewayAccessor()) || !observationScope.Current() || Evidence(gateway) != contract)
                     issues.Add("Broker disconnected or changed during synchronization.");
 
                 var consistent = issues.Count == 0;
@@ -427,12 +476,13 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                     pending.LastAttemptAt, consistent ? _timeProvider.GetUtcNow() : previous.LastSuccessfulSyncAt,
                     snapshot, report, issues.ToArray())
                 {
+                    Contract = contract,
                     OptionContracts = observedContracts
                 };
-                var observationScope = new ObservationScope(gateway, generation, bindingGeneration);
                 _entries[fundAccountId] = consistent
                     ? new(status, gateway, afterOrders, generation,
-                        capturedOrders, capturedExposure, snapshot, bindingGeneration, observedContracts, observationScope)
+                        capturedOrders, capturedExposure, snapshot, bindingGeneration, observedContracts, observationScope,
+                        Limits: LimitsFrom(snapshot, externalAccountId, observationScope, contract))
                     : pendingEntry with
                     {
                         Status = status,
@@ -467,25 +517,27 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
     }
 
     private List<string> Validate(BrokeragePortfolioSnapshotDto snapshot, string externalAccountId,
-        IReadOnlyDictionary<string, ObservedOptionContract> contracts)
+        BrokerageReadinessContract evidence, IReadOnlyDictionary<string, ObservedOptionContract> contracts)
     {
         var issues = new List<string>();
         if (!snapshot.IsComplete)
             issues.AddRange(snapshot.CompletenessIssues is { Count: > 0 } details ? details : ["Provider did not certify complete portfolio evidence."]);
-        if (!string.Equals(snapshot.Account.ProviderId, "alpaca", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(snapshot.Account.AccountId, externalAccountId, StringComparison.OrdinalIgnoreCase)
+        if (!string.Equals(snapshot.Account.ProviderId, evidence.ProviderId, StringComparison.OrdinalIgnoreCase)
+            || !evidence.SameAccount(snapshot.Account.AccountId, externalAccountId)
             || snapshot.AccountSnapshot is not { } account
-            || !string.Equals(account.AccountId, externalAccountId, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(account.ProviderId, "alpaca", StringComparison.OrdinalIgnoreCase))
+            || !evidence.SameAccount(account.AccountId, externalAccountId)
+            || !string.Equals(account.ProviderId, evidence.ProviderId, StringComparison.OrdinalIgnoreCase))
             issues.Add("Broker portfolio identity does not match the linked account.");
         if (!IsFresh(snapshot))
             issues.Add("Broker portfolio timestamp is stale or invalid.");
         if (snapshot.AccountSnapshot is not { TradingBlocked: false, AccountBlocked: false } accountState
-            || !string.Equals(accountState.Status, "active", StringComparison.OrdinalIgnoreCase))
+            || !ReportedBlocks(accountState) || !Active(accountState.Status) || !Active(snapshot.Account.Status))
             issues.Add("The brokerage account is not active for trading.");
+        if (snapshot.AccountSnapshot is { } restrictions && evidence.HasUnresolvedRestrictions(restrictions))
+            issues.Add("The broker reported account restrictions that require review.");
         if (snapshot.Balance.Currency != "USD" || snapshot.Account.Currency != "USD"
             || snapshot.AccountSnapshot?.Currency != "USD" || snapshot.Positions.Any(p => p.Currency != "USD"))
-            issues.Add("Complete USD currency evidence is required for the supported Alpaca account lane.");
+            issues.Add("Complete USD currency evidence is required for live portfolio synchronization.");
         if (snapshot.AccountSnapshot is { } balances &&
             (balances.Cash != snapshot.Balance.Cash || balances.Equity != snapshot.Balance.Equity
                 || balances.BuyingPower != snapshot.Balance.BuyingPower))
@@ -494,15 +546,14 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
             issues.Add("Broker positions contain duplicate symbols.");
         foreach (var position in snapshot.Positions)
         {
-            var isOption = IsAlpacaOptionCode(position.AssetClass);
+            var isOption = evidence.IsOption(position.AssetClass);
             var multiplier = isOption
                 ? string.IsNullOrWhiteSpace(position.Symbol) ? null : contracts.GetValueOrDefault(position.Symbol)?.Multiplier
                 : 1m;
             if (isOption && multiplier is null)
                 issues.Add($"The Security Master contract multiplier is unresolved for broker option '{position.Symbol}'.");
             if (string.IsNullOrWhiteSpace(position.Symbol) || position.Quantity == 0m || position.MarketPrice <= 0m
-                || !(isOption || ProviderAssetClassCodeCatalog.IsExactCode(
-                    ProviderAssetClassCodeProviders.Alpaca, position.AssetClass, SecurityAssetClassNames.Equity))
+                || !(isOption || position.AssetClass == evidence.EquityAssetCode)
                 || multiplier is not { } knownMultiplier
                 || Math.Abs(position.MarketValue - position.Quantity * position.MarketPrice * knownMultiplier) > 0.01m)
                 issues.Add("A broker holding has unsupported or inconsistent quantity, valuation, or asset evidence.");
@@ -554,9 +605,16 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
         long ConnectionGeneration = 0L, IReadOnlyList<OrderState>? CapturedOrders = null,
         IReadOnlyList<OrderState>? CapturedExposureOrders = null, BrokeragePortfolioSnapshotDto? RiskSnapshot = null,
         long BindingGeneration = 0L,
-        IReadOnlyDictionary<string, ObservedOptionContract>? ObservedContracts = null, ObservationScope? PermissionScope = null);
+        IReadOnlyDictionary<string, ObservedOptionContract>? ObservedContracts = null, ObservationScope? PermissionScope = null,
+        ScopedDenial? Denial = null, ScopedDenial? Limits = null);
 
-    private sealed record ObservationScope(IBrokerageGateway Gateway, long ConnectionGeneration, long BindingGeneration);
+    private sealed record ObservationScope(IBrokerageGateway Gateway, long ConnectionGeneration, long BindingGeneration,
+        string ScopeIdentity, string DispatchAccount)
+    {
+        public bool Current() => Gateway.IsConnected && Gateway is IBrokerageConnectionState state &&
+            state.IsExecutionStreamHealthy && state.ConnectionGeneration == ConnectionGeneration &&
+            state.ScopeIdentity == ScopeIdentity && state.VerifiedDispatchAccountId == DispatchAccount;
+    }
 
     private sealed record AccountBinding(string ProviderId, string ExternalAccountId, long Generation, bool Committed);
 }

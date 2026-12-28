@@ -36,6 +36,11 @@ Funds, ETFs, ETNs, listed notes, warrants, rights, units, test issues and names 
 cannot place are never created. A security that is already mastered is counted as skipped. A
 directory file without its `File Creation Time` trailer is refused as possibly truncated.
 
+Under the Institutional governance profile nothing is created. Each new listing becomes a creation draft
+that a second person approves, or is refused when the host cannot stage drafts. The run needs a validated
+CLI authority, recorded as the proposer. See
+[New securities and the governance profile](cli-reference.md#new-securities-and-the-governance-profile).
+
 ## What a created security holds
 
 - Asset class `Equity`. Every term written is one the Equity contract declares.
@@ -94,7 +99,7 @@ Tiingo's convention. Parse that form only with an explicit `NasdaqIntegrated` co
 
 | Metric | Meaning |
 | --- | --- |
-| `mdc_reference_import_rows_total{source="nasdaq-trader",outcome}` | Rows imported, skipped (already mastered) or failed. |
+| `mdc_reference_import_rows_total{source="nasdaq-trader",outcome}` | Rows imported, staged (creation drafts awaiting approval), skipped (already mastered, or already staged) or failed. |
 | `mdc_reference_import_last_success_timestamp_seconds{source="nasdaq-trader"}` | Unix time of the last run with no failed rows. Alert on its age. |
 
 ## Freshness for illiquid listings

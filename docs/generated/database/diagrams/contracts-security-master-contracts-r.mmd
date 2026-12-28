@@ -56,6 +56,7 @@ classDiagram
         +decimal Price
         +DateTimeOffset PriceAsOf
         +SecurityPriceQuotationEvidence? Quotation
+        +string? QuoteCurrency
         +string RecordedBy
         +Guid SecurityId
         +string SourceId
@@ -123,7 +124,21 @@ classDiagram
         +SecurityStatusDto? Status
         +long? StreamVersion
         +string Symbol
-        +DateTimeOffset Through
+        +ReplayTermsRecordedLater? TermsRecordedLater
+    }
+    class Meridian_Contracts_SecurityMaster_ReplaySecurityResolution["ReplaySecurityResolution"] {
+        +string? OwnerUnknown
+        +IReadOnlyList~SecurityAppliedTerms~ RecordedLater
+        +string? Refusal
+        +Guid? RefusedSecurityId
+        +SecurityDetailDto? Security
+        +DateTimeOffset? TickerRecordedFrom
+    }
+    class Meridian_Contracts_SecurityMaster_ReplayTermsRecordedLater["ReplayTermsRecordedLater"] {
+        +DateTimeOffset AppliesFrom
+        +SecurityAppliedTermsBasis Basis
+        +DateTimeOffset? RecordedAt
+        +DateTimeOffset? TickerRecordedFrom
     }
     class Meridian_Contracts_SecurityMaster_ReplayTickChange["ReplayTickChange"] {
         +DateTimeOffset EffectiveAt
@@ -178,5 +193,6 @@ classDiagram
     Meridian_Contracts_SecurityMaster_RecordedIdentifierResult --> Meridian_Contracts_SecurityMaster_RecordedIdentifierLookup
     Meridian_Contracts_SecurityMaster_RecordedIdentifierResult --> Meridian_Contracts_SecurityMaster_RecordedIdentifierStatus
     Meridian_Contracts_SecurityMaster_ReplaySecurityInput --> Meridian_Contracts_SecurityMaster_ReplayIdentityLookup
+    Meridian_Contracts_SecurityMaster_ReplaySecurityInput --> Meridian_Contracts_SecurityMaster_ReplayTermsRecordedLater
     Meridian_Contracts_SecurityMaster_ReplaySecurityInput --> Meridian_Contracts_SecurityMaster_ReplayTickChange
     Meridian_Contracts_SecurityMaster_ReplaySecurityInput --> Meridian_Contracts_SecurityMaster_ReplayTickLookup

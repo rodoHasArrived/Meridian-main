@@ -73,7 +73,10 @@ export interface SecurityMasterExceptionSyncResult {
 export type SecurityMasterQualityScanSummary = Pick<
   import("@/types").SecurityMasterQualityReport,
   "runAt" | "securitiesScanned" | "violationCount"
->;
+> & {
+  /** Every finding; Info findings are shown after a scan because they open no case. */
+  violations?: import("@/types").SecurityMasterQualityViolation[];
+};
 
 export function listSecurityMasterHeldAmendments(
   filter: { securityId?: string | null; status?: SecurityMasterHeldAmendmentStatus | null } = {},

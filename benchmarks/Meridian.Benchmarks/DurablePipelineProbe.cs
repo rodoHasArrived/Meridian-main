@@ -93,8 +93,8 @@ public static partial class DurablePipelineProbe
     private static string? Option(string[] args, string name) =>
         Array.IndexOf(args, name) is >= 0 and var index && index + 1 < args.Length ? args[index + 1] : null;
 
-    private static async Task<Measurement> MeasureAsync(string root, int events, int symbols, int existingMegabytes,
-        bool parquet = false, int rate = 0, int stallMs = 0)
+    internal static async Task<Measurement> MeasureAsync(string root, int events, int symbols, int existingMegabytes,
+        Func<Task>? ready = null, Action? flushed = null, bool parquet = false, int rate = 0, int stallMs = 0)
     {
         var options = new StorageConfig().ToStorageOptions(root, compress: null);
         var policy = new JsonlStoragePolicy(options);
@@ -142,6 +142,8 @@ public static partial class DurablePipelineProbe
         };
         await pipeline.RecoverAsync();
 
+        if (ready is not null)
+            await ready();
         var allocated = GC.GetTotalAllocatedBytes(precise: true);
         lastPause = GC.GetTotalPauseDuration();
         lastFlush = started = Stopwatch.GetTimestamp();
@@ -160,6 +162,7 @@ public static partial class DurablePipelineProbe
         }
         await pipeline.FlushAsync();
         var elapsed = Stopwatch.GetElapsedTime(started);
+        flushed?.Invoke();
         if (pipeline.ConsumedCount != events)
             throw new InvalidOperationException($"Stored {pipeline.ConsumedCount} of {events} events.");
 
@@ -209,7 +212,7 @@ public static partial class DurablePipelineProbe
         return events;
     }
 
-    private sealed record Measurement(int Events, int Symbols, double EventsPerSecond, double FlushesPerEvent, long AllocatedBytesPerEvent,
+    internal sealed record Measurement(int Events, int Symbols, double EventsPerSecond, double FlushesPerEvent, long AllocatedBytesPerEvent,
         int OfferedRate, double P50Ms, double P99Ms, double P999Ms,
         int TimedBatches, double SendP99Ms, double LongestWalGapMs, double GcPauseInLongestGapMs);
 }

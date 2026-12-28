@@ -89,6 +89,8 @@ public sealed partial class PlaidWorkstationServiceTests
     [InlineData("depository", null, null, "10", "MissingOrUnsupportedCurrency", null)]
     [InlineData("depository", null, "BTC", "10", "MissingOrUnsupportedCurrency", null)]
     [InlineData("depository", "USD", "BTC", "10", "MissingOrUnsupportedCurrency", null)]
+    [InlineData("depository", "USd", null, "250", "MissingOrUnsupportedCurrency", null)]
+    [InlineData("depository", "GBp", null, "250", "MissingOrUnsupportedCurrency", null)]
     [InlineData("depository", "EUR", null, "10", "CurrencyMismatch", null)]
     [InlineData("credit", "USD", null, "10", "UnsupportedAccountType", null)]
     [InlineData("investment", "USD", null, "10", "UnsupportedAccountType", null)]
@@ -905,6 +907,25 @@ public sealed partial class PlaidWorkstationServiceTests
         fixture.Client.LastAuthorizationContext.IdempotencyKey.Length.Should().BeLessThanOrEqualTo(PlaidHttpClient.MaxIdempotencyKeyLength);
     }
 
+    [Theory]
+    [InlineData(PlaidItemStatusDto.PendingMapping)]
+    [InlineData(PlaidItemStatusDto.ExchangeIncomplete)]
+    public async Task CreateTransfer_PendingItemBlocksEvenAnApprovedPayment(PlaidItemStatusDto status)
+    {
+        var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
+        await LinkAccountAsync(fixture);
+        await SyncIdentityAsync(fixture);
+        var item = await fixture.Repository.GetItemAsync("item-1");
+        await fixture.Repository.UpsertItemAsync(item! with { Status = status, PendingExternalAccountId = "institution" }, []);
+        var paymentId = await ApprovedPaymentAsync(fixture);
+
+        var result = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        result.Message.Should().Contain(status.ToString());
+        fixture.Client.AuthorizeCalls.Should().Be(0);
+    }
+
     [Fact]
     public async Task CreateTransfer_BlocksWhenAccountHolderNameIsUnknown()
     {
@@ -1156,6 +1177,28 @@ public sealed partial class PlaidWorkstationServiceTests
                 credentials.Environment));
         }
 
+        public string? LastRenewalToken { get; private set; }
+        public PlaidItemAccessState NextAccess { get; set; } = new(null, null);
+        public bool LastSelectedAccounts { get; private set; }
+        public IReadOnlyList<string> SharedAccounts { get; set; } = ["plaid-account-1"];
+        public string SignedInItemId { get; set; } = "item-1";
+
+        public Task<IReadOnlyList<string>> GetSharedAccountIdsAsync(PlaidClientCredentials credentials, string accessToken, string itemId, CancellationToken ct = default)
+            => Task.FromResult(SharedAccounts);
+
+        public Task<PlaidLinkTokenResponse> CreateUpdateLinkTokenAsync(PlaidClientCredentials credentials, string accessToken, PlaidLinkTokenRequest request, bool selectAccounts, CancellationToken ct = default)
+        {
+            LastRenewalToken = accessToken;
+            LastSelectedAccounts = selectAccounts;
+            return CreateLinkTokenAsync(credentials, request, ct);
+        }
+
+        public Task<PlaidItemAccessState> GetItemAccessAsync(PlaidClientCredentials credentials, string accessToken, string itemId, CancellationToken ct = default)
+        {
+            LastRenewalToken = accessToken;
+            return Task.FromResult(NextAccess);
+        }
+
         public Task<PlaidInstitutionSearchResult> SearchInstitutionsAsync(
             PlaidClientCredentials credentials,
             string query,
@@ -1182,7 +1225,7 @@ public sealed partial class PlaidWorkstationServiceTests
         }
 
         public Task<(string ItemId, string AccessToken, string? RequestId)> ExchangePublicTokenAsync(PlaidClientCredentials credentials, string publicToken, CancellationToken ct = default)
-            => Task.FromResult<(string ItemId, string AccessToken, string? RequestId)>(("item-1", "access-token-1", "req-exchange"));
+            => Task.FromResult<(string ItemId, string AccessToken, string? RequestId)>((SignedInItemId, "access-token-1", "req-exchange"));
 
         public IReadOnlyList<PlaidBalanceDto>? NextBalances { get; set; }
 

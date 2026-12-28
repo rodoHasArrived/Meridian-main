@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
+import { CashForecastGuide } from "@/components/meridian/cash-forecast-guide";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormGrid, FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -168,6 +169,7 @@ function ScopedCashForecastsPanel({ scope, context, onDirtyChange }: AccountCash
       <CardDescription>Reconcile settled opening cash and observed receipts to closing cash. Retained expectations preserve coupon, maturity, principal, unsettled-trade and factor-payment predictions.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
+      <CashForecastGuide current="account" />
       <p className="text-sm text-muted-foreground">Account {scope.accountId} · Book {context.bookName} · Base {scope.baseCurrency}. Certification reports cash reconciliation. Payment execution uses its own separately controlled workflow.</p>
       {!context.canWrite ? <StatusBanner tone="info" title={<span className="text-foreground">Read-only cash forecasts</span>} detail="You can inspect retained evidence. Capturing a forecast requires an authenticated session with ledger management permission." /> : null}
       {error ? <StatusBanner tone="danger" role="alert" title={<span className="text-foreground">Cash forecast evidence needs attention</span>} detail={`${error} Retained inputs stay available. Missing or corrupt stores require the documented provisioning or recovery process; retry after service recovery.`} /> : null}

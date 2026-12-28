@@ -35,7 +35,7 @@ internal static class CustomAssetModule
                     SecurityIdentifierKind.Lei
                 ],
                 SupportsProfileBackedTerms: true)
-            { AccountingOutsideSlice = true },
+            { AccountingOutsideSlice = true, IsTradeable = false },
             Fields: [
                 // Profile-backed custom assets carry the profile envelope; the class-specific fields
                 // are dynamic and live under profileFields, governed by the approved profile version.

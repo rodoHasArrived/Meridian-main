@@ -172,8 +172,10 @@ public sealed class TwelveDataHistoricalDataProviderTests
             .Should().ThrowAsync<DataProviderException>().WithMessage("*exchange differs*");
     }
 
-    [Fact]
-    public async Task GetDailyBarsAsync_ChangesCurrencyAcrossWindows_RejectsAggregate()
+    [Theory]
+    [InlineData("USD", "EUR")]
+    [InlineData("GBP", "GBp")] // Pence in one window and pounds in the next are a hundredfold jump.
+    public async Task GetDailyBarsAsync_ChangesCurrencyAcrossWindows_RejectsAggregate(string first, string second)
     {
         var from = new DateOnly(2000, 1, 1);
         var calls = 0;
@@ -183,7 +185,7 @@ public sealed class TwelveDataHistoricalDataProviderTests
             clock.Advance();
             var window = ReadWindow(request);
             return JsonResponse(DailyBody(window.Start, window.End,
-                currency: ++calls == 1 ? "USD" : "EUR"));
+                currency: ++calls == 1 ? first : second));
         });
         using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler),
             rateLimiterRegistry: new RateLimiterRegistry(timeProvider: clock));

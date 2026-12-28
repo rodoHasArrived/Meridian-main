@@ -49,7 +49,8 @@ public static class StatementManualMatching
                     || row.RecordDate is not { } date || date < import.StatementPeriodStart || date > import.StatementPeriodEnd)
                     return null;
                 return new(item.BreakId, item.Version, statement, row.EvidenceReference, row.Amount, row.Currency,
-                    row.TransactionType ?? "Transaction", date, row.Instrument?.Trim(), row.Quantity, row.RecordId);
+                    row.TransactionType ?? "Transaction", date, row.Instrument?.Trim(), row.Quantity, row.RecordId)
+                { ComparedAs = row.ComparedAs };
             }
         }
 
@@ -93,7 +94,7 @@ public static class StatementManualMatching
             || members.DistinctBy(item => (item.IsStatement, item.RecordId.ToUpperInvariant())).Count() != members.Length)
             throw new ArgumentException("Select distinct records from both the statement and ledger.");
         if (members.Select(item => item.Currency).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1
-            || members.Select(item => item.Symbol ?? "").Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1
+            || members.Select(item => item.ComparedAs ?? item.Symbol ?? "").Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1
             || members.Select(item => item.Activity).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
             throw new ArgumentException("Match only one currency, instrument and transaction type at a time.");
         if (Residual(members, item => item.Amount) != "0" || Residual(members, item => item.Quantity) != "0")

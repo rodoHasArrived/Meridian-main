@@ -65,6 +65,13 @@ public class HistoricalBarsBenchmarks
     public Task<HistoricalBarsResult> Restart() => new HistoricalDataQueryService(_root).GetBarsAsync(_query);
 
     [Benchmark]
+    public Task<HistoricalBarsResult> FirstRead() => new HistoricalDataQueryService(_root, null, projectionDirectory: null).GetBarsAsync(_query);
+
+    [Benchmark]
+    public Task<HistoricalBarsResult> ProjectedRead() =>
+        new HistoricalDataQueryService(_root, null, projectionDirectory: Path.Combine(_root, "_minutes")).GetBarsAsync(_query);
+
+    [Benchmark]
     public Task<HistoricalBarsResult> Repeat() => _warm.GetBarsAsync(_query);
 
     // --cold-bars launches a fresh runtime so the timer includes JIT and the first cache read.

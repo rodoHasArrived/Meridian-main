@@ -1,5 +1,7 @@
 using System.Globalization;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
+using Meridian.Core.ReferenceData;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -31,7 +33,7 @@ public sealed record FinancingEvidenceOwner(string? FundAccountId, string Provid
 /// evidence does not state are reported beside them and never added in.
 /// </para>
 /// </summary>
-public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader evidenceReader)
+public sealed partial class FinancingCostReadService(StatementCanonicalEvidenceReader evidenceReader)
 {
     /// <param name="fromDate">First event date to include (UTC date of the event), inclusive.</param>
     /// <param name="toDate">Last event date to include, inclusive.</param>
@@ -48,19 +50,24 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
         => GetAsync(false, fromDate, toDate, isAccountVisible, ct);
 
     /// <summary>Optionally include bounded event evidence alongside each currency's full totals.</summary>
-    public async Task<FinancingCostCenterDto> GetAsync(
+    public Task<FinancingCostCenterDto> GetAsync(
         bool includeEvents,
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
         Func<FinancingEvidenceOwner, bool>? isAccountVisible = null,
         CancellationToken ct = default)
+        => ReadAsync(includeEvents, fromDate, toDate, isAccountVisible, null, null, ct);
+
+    private async Task<FinancingCostCenterDto> ReadAsync(bool includeEvents, DateOnly? fromDate, DateOnly? toDate,
+        Func<FinancingEvidenceOwner, bool>? isAccountVisible, BrokerageAccountLinkRecordDto? link,
+        IReadOnlyList<StatementCanonicalEvidenceEnvelope>? committed, CancellationToken ct)
     {
         if (fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value)
             throw new ArgumentException("The start date must not be after the end date.", nameof(fromDate));
 
         ct.ThrowIfCancellationRequested();
         // Newest retained evidence first, so the first copy of an event seen is the one kept.
-        var artifacts = await evidenceReader.ListAsync(ct).ConfigureAwait(false);
+        var artifacts = committed ?? await evidenceReader.ListAsync(ct).ConfigureAwait(false);
         var accounts = new Dictionary<AccountKey, AccountAccumulator>();
         var seenEvents = new HashSet<EventKey>();
         var duplicates = 0;
@@ -105,7 +112,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
         {
             ct.ThrowIfCancellationRequested();
             var artifact = envelope.Artifact;
-            var delivery = ResolveDeliveryAccounts(artifact, accounts, isAccountVisible);
+            var delivery = ResolveDeliveryAccounts(artifact, accounts, isAccountVisible, link?.ProviderId);
 
             foreach (var (visibleAccount, visibleProvider) in delivery.VisibleProviders)
             {
@@ -130,6 +137,8 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                                    !string.IsNullOrWhiteSpace(named)
                     ? named.Trim()
                     : delivery.OnlyAccount;
+                if (link is not null && eventAccount != link.ExternalAccountId)
+                    continue;
                 if (string.IsNullOrEmpty(eventAccount) || !delivery.Known.Contains(eventAccount))
                 {
                     // Reported only for a delivery the caller can see part of (or to a trusted
@@ -147,15 +156,20 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 // Superseded before it is dated. An event restated with a different date in a newer
                 // statement must not also be counted, at its old date, from the older one.
                 var eventKey = EventKey.For(providerId, eventAccount, activity, ResolveBasis(activity));
-                var inWindow = InWindow(activity, fromDate, toDate);
-                if (IsSuperseded(seenEvents, eventKey))
+                // A correction can move an event to before the current link. It still supersedes its older copy.
+                var inWindow = (link is null || activity.EffectiveAt >= link.EffectiveFrom) &&
+                    InWindow(activity, fromDate, toDate);
+                // Do not let an invalid unit cancel a genuine unlabelled event or a major-unit charge.
+                var unsupportedUnit = UnsupportedUnit(activity.Currency);
+                if (!unsupportedUnit && IsSuperseded(seenEvents, eventKey))
                 {
                     if (inWindow)
                         duplicates++;
                     continue;
                 }
 
-                firstSeenHere.Add(eventKey);
+                if (!unsupportedUnit)
+                    firstSeenHere.Add(eventKey);
                 if (!inWindow)
                     continue;
 
@@ -168,7 +182,10 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                     accounts[accountKey] = account;
                 }
 
-                account.Add(activity, eventKey.Basis, includeEvents ? envelope : null);
+                if (unsupportedUnit)
+                    account.WithheldCurrency = true;
+                else
+                    account.Add(activity, eventKey.Basis, includeEvents ? envelope : null);
                 if (account.NoteSource(envelope.RelativePath, artifact.ActivityCursors))
                     contributingFiles.Add(envelope.RelativePath);
             }
@@ -234,7 +251,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
     private static DeliveryAccounts ResolveDeliveryAccounts(
         StatementCanonicalEvidenceArtifact artifact,
         Dictionary<AccountKey, AccountAccumulator> accounts,
-        Func<FinancingEvidenceOwner, bool>? isAccountVisible)
+        Func<FinancingEvidenceOwner, bool>? isAccountVisible, string? directProvider)
     {
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var visible = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -275,7 +292,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
             .Select(static account => account.ProviderId)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var provider = providers.Length == 1 ? providers[0] : artifact.ConnectorId?.Trim();
+        var provider = directProvider ?? (providers.Length == 1 ? providers[0] : artifact.ConnectorId?.Trim());
         if (!string.IsNullOrWhiteSpace(provider) && IsVisible(isAccountVisible, artifact.FundAccountId, provider, only))
             visible[only] = provider;
         return new DeliveryAccounts(known, visible, only);
@@ -339,7 +356,11 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
     }
 
     private static string? NormalizeCurrency(string? currency)
-        => string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
+        => ProviderCurrencyCodes.TryNormalizeMajorUnit(currency, out var code, out _) &&
+            CurrencyCodeCatalog.IsRecognized(code) ? code : null;
+
+    private static bool UnsupportedUnit(string? currency) =>
+        !string.IsNullOrWhiteSpace(currency) && NormalizeCurrency(currency) is null;
 
     /// <summary>
     /// Whether the provider reported the amount as charged, as an accrual, or without saying.
@@ -418,6 +439,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
         private readonly Dictionary<string, CurrencyAccumulator> _currencies = new(StringComparer.OrdinalIgnoreCase);
 
         public List<BrokerageBorrowPositionSnapshotDto> BorrowPositions { get; } = [];
+        public bool WithheldCurrency { get; set; }
 
         public SortedSet<string> EvidencePaths { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -481,8 +503,15 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 .OrderBy(static row => row.Currency ?? string.Empty, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             var notes = new List<string>();
+            var principalCurrency = NormalizeCurrency(latestSnapshot?.ReportedCurrency);
+            if (WithheldCurrency)
+                notes.Add("Financing events with ambiguous or unsupported currency units were excluded. Check the source statement.");
+            if (BorrowPositions.Any(position => NormalizeCurrency(position.Currency) is null))
+                notes.Add("Some borrow positions lack a verified currency. Daily cost, collateral and fee comparisons are unavailable for those positions.");
             if (latestSnapshot is null)
                 notes.Add("No retained statement includes this account's balances, so its margin loan is not known.");
+            else if (principalCurrency is null)
+                notes.Add("The latest margin balance has no verified major currency. Its amount is withheld.");
             else if (!latestSnapshot.MarginLoan.HasValue)
                 notes.Add("The provider did not report a margin loan balance in the latest statement.");
             if (currencies.Any(static row => row.Currency is null))
@@ -499,8 +528,8 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 AccountId: accountId,
                 FundAccountId: fundAccountId,
                 PrincipalAsOf: latestSnapshot?.AsOf,
-                PrincipalCurrency: NormalizeCurrency(latestSnapshot?.Currency),
-                ReportedMarginLoan: latestSnapshot?.MarginLoan,
+                PrincipalCurrency: principalCurrency,
+                ReportedMarginLoan: principalCurrency is null ? null : latestSnapshot?.MarginLoan,
                 ActivityComplete: ActivityComplete,
                 Currencies: currencies,
                 BorrowPositions: BorrowPositions
@@ -511,14 +540,14 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                         Status: position.Status.ToString(),
                         Currency: NormalizeCurrency(position.Currency),
                         BorrowRate: position.BorrowRate,
-                        DailyCost: position.DailyCost,
-                        Collateral: position.Collateral,
+                        DailyCost: NormalizeCurrency(position.Currency) is null ? null : position.DailyCost,
+                        Collateral: NormalizeCurrency(position.Currency) is null ? null : position.Collateral,
                         RecallDate: position.RecallDate))
                     .ToArray(),
                 EvidencePaths: EvidencePaths.ToArray(),
                 Notes: notes,
                 BorrowFeeChecks: _borrowFees.Check(
-                    BorrowPositions,
+                    BorrowPositions.Where(position => NormalizeCurrency(position.Currency) is not null).ToArray(),
                     latestSnapshot is null ? null : DateOnly.FromDateTime(latestSnapshot.AsOf.UtcDateTime),
                     NormalizeCurrency));
         }

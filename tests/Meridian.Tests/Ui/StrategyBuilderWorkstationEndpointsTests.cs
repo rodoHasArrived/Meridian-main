@@ -13,6 +13,8 @@ using Meridian.Backtesting.Tests;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Serialization;
+using Meridian.Domain.Events;
 using Meridian.Identity.Auth;
 using Meridian.Storage;
 using Meridian.Storage.Backfill;
@@ -174,6 +176,28 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         (await client.DeleteAsync($"{Base}/definitions/{saved.DefinitionId}?revision={updatedSaved.Revision}")).StatusCode
             .Should().Be(HttpStatusCode.NoContent);
         (await client.GetAsync($"{Base}/definitions/{saved.DefinitionId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Definitions_UpgradingToAlignedV2_SavesANewRevisionThatKeepsTheVersion()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var legacy = StrategyDefinitionExamples.MeanReversionDip("XYZ");
+        var saved = (await (await SaveAsync(client, new StrategyBuilderSaveRequest(legacy)))
+            .Content.ReadFromJsonAsync<StrategyBuilderSaveResponse>(Json))!.Saved;
+
+        var upgraded = legacy with { ExpressionSemantics = StrategyExpressionSemanticsVersion.AlignedV2 };
+        var response = await SaveAsync(client, new StrategyBuilderSaveRequest(upgraded, saved.DefinitionId, saved.Revision));
+        var body = (await response.Content.ReadFromJsonAsync<StrategyBuilderSaveResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        body.Saved.Revision.Should().NotBe(saved.Revision, "the semantics version is part of the definition's content");
+        body.Validation.IsRunnable.Should().BeFalse("the dip buyer's numeric gate must become a comparison under aligned-v2");
+        body.Validation.Diagnostics.Should().Contain(item => item.Path == "rules[0].filters[0].require");
+        var reopened = await client.GetFromJsonAsync<StrategyBuilderSavedDefinition>($"{Base}/definitions/{saved.DefinitionId}", Json);
+        reopened!.Definition.ExpressionSemantics.Should().Be("aligned-v2");
+        reopened.Revision.Should().Be(body.Saved.Revision);
     }
 
     [Fact]
@@ -914,11 +938,54 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         (await restricted.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json))!.Error.Should().Contain("not substituted");
     }
 
+    [Fact]
+    public async Task DecisiveDays_ReRunsTheDisputedDay_AndRecordsNothing()
+    {
+        // A second source agrees with the imported one except on session 30.
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var imported = (await RunAsync(client, backtest)).DataSources!.Select(row => row.Source).Distinct().Single();
+        foreach (var file in Directory.GetFiles(_dataRoot, "*.jsonl", SearchOption.AllDirectories))
+        {
+            var bars = (await File.ReadAllLinesAsync(file)).Where(line => line.Length > 0)
+                .Select(line => JsonSerializer.Deserialize<MarketEvent>(line, MarketDataJsonContext.HighPerformanceOptions)!.Payload)
+                .OfType<HistoricalBar>().ToArray();
+            if (bars.Length == 0)
+                continue;
+            await File.WriteAllLinesAsync(Path.Combine(Path.GetDirectoryName(file)!, "second.jsonl"), bars.Select((bar, index) =>
+            {
+                var gap = index == 30 ? 0.5m : 0m;
+                var copy = new HistoricalBar(bar.Symbol, bar.SessionDate, bar.Open, bar.High + gap, bar.Low, bar.Close + gap,
+                    bar.Volume, "second", bar.SequenceNumber, PriceBasis: bar.PriceBasis);
+                return JsonSerializer.Serialize(
+                    MarketEvent.HistoricalBar(copy.ToTimestampUtc(), copy.Symbol, copy, "second", copy.SequenceNumber), MarketDataJsonContext.HighPerformanceOptions);
+            }));
+        }
+        var stored = Directory.GetFiles(_dataRoot, "*", SearchOption.AllDirectories);
+
+        var response = await client.PostAsJsonAsync(
+            $"{Base}/provider-sensitivity/days", new StrategyBuilderDecisiveDaysRequest(backtest, imported, "second"), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderDecisiveDaysResponse>(Json))!;
+        var unknown = await client.PostAsJsonAsync(
+            $"{Base}/provider-sensitivity/days", new StrategyBuilderDecisiveDaysRequest(backtest, imported, "not-a-stored-source"), Json);
+        var refused = (await unknown.Content.ReadFromJsonAsync<StrategyBuilderDecisiveDaysResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, result.Error);
+        result.Should().BeEquivalentTo(new { OtherSource = "SECOND", DisputedDays = 1 });
+        result.Days.Should().ContainSingle().Which.Prices.Select(price => price.Alias).Should().BeEquivalentTo("A", "B");
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        refused.Days.Should().BeNull();
+        refused.Error.Should().Contain("not substituted");
+        Directory.GetFiles(_dataRoot, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(stored, "the study keeps no run, evidence or trial");
+    }
+
     [Theory]
     [InlineData("sweep")]
     [InlineData("walk-forward")]
     [InlineData("cost-sensitivity")]
     [InlineData("provider-sensitivity")]
+    [InlineData("provider-sensitivity/days")]
     [InlineData("periods")]
     [InlineData("combination")]
     [InlineData("placebo")]

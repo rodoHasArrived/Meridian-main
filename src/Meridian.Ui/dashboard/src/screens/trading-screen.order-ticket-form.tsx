@@ -1,3 +1,4 @@
+import { InvestmentReview } from "./investment-review";
 import type { ReactNode } from "react";
 import { AlertTriangle, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { usesTrackedCaps } from "@/design-system/label-case";
+import { OrderRefusalDetail } from "./trading-screen.order-refusal";
 import { typeLabels } from "./trading-screen.order-rules";
 import { cn } from "@/lib/utils";
 import type { useOrderTicketViewModel } from "@/screens/trading-screen.view-model";
@@ -145,6 +147,7 @@ export function TradingOrderTicketForm({ orderTicket, preview }: {
             {orderTicket.errorText}
           </div>
         )}
+        <OrderRefusalDetail refusal={orderTicket.riskRefusal} />
 
         <div className="panel-action-zone justify-start">
           <Button
@@ -172,6 +175,8 @@ export function TradingOrderTicketForm({ orderTicket, preview }: {
           </Button>
         </div>
       </form>
+      <InvestmentReview inventoryOnly account={orderTicket.ticketAccountId}
+        key={JSON.stringify([orderTicket.ticketAccountId, orderTicket.controls.symbol.value, orderTicket.controls.side.value, orderTicket.controls.quantity?.value])} />
     </CardContent>
   );
 }

@@ -66,16 +66,7 @@ public static partial class WorkstationEndpoints
         .Produces<WorkstationStrategyPayload>(200)
         .Produces(503);
 
-        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategy), async (HttpContext context) =>
-        {
-            var payload = await BuildStrategyPayloadAsync(context).ConfigureAwait(false);
-            return payload is null
-                ? StrategyReadServiceUnavailable()
-                : Results.Ok(payload);
-        })
-        .WithName("GetWorkstationStrategy").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
-        .Produces<WorkstationStrategyPayload>(200)
-        .Produces(503);
+        MapStrategyWorkspaceEndpoints(group);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationResearchBriefing), async (HttpContext context) =>
         {
@@ -187,6 +178,7 @@ public static partial class WorkstationEndpoints
         .WithName("GetWorkstationWorkflowLibrary").DeclareOpenRead("Static workflow catalog from WorkflowRegistry; carries no deployment, account or tenant state.")
         .Produces<WorkflowLibraryDto>(200);
 
+        MapInvestmentReview(group);
         MapCollateralEndpoints(group, jsonOptions);
         MapOperatorScopePreferenceEndpoints(group, jsonOptions);
         MapOperatorPreferencesEndpoints(group, jsonOptions);
@@ -195,6 +187,7 @@ public static partial class WorkstationEndpoints
         MapLocalFirstWorkspaceEndpoints(group, jsonOptions);
         MapScopeOptionEndpoints(group, jsonOptions);
         MapOperatorSurfaceVisitEndpoints(group, jsonOptions);
+        MapOperatorBooksBriefEndpoint(group);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationWorkflowPresets), async (HttpContext context) =>
         {
@@ -391,13 +384,13 @@ public static partial class WorkstationEndpoints
             }
 
             var link = await links.GetStatusAsync(request.FundAccountId, context.RequestAborted).ConfigureAwait(false);
-            if (!link.IsLinked || !string.Equals(link.ProviderId, "alpaca", StringComparison.OrdinalIgnoreCase)
+            if (!links.HasRecoveryLink(link) || !sync.CanRecover(link)
                 || string.IsNullOrWhiteSpace(link.ExternalAccountId))
             {
-                return Results.Conflict(new { error = "Link this account to the active Alpaca brokerage account before recovery." });
+                return Results.Conflict(new { error = "Link this account to the active broker with verified recovery support before retrying." });
             }
 
-            await sync.SynchronizeAsync(request.FundAccountId, link.ExternalAccountId, context.RequestAborted)
+            await sync.SynchronizeAsync(request.FundAccountId, link.ExternalAccountId, context.RequestAborted, link.ProviderId)
                 .ConfigureAwait(false);
             var readiness = await GetTradingOperatorReadinessAsync(request.FundAccountId, context).ConfigureAwait(false);
             return Results.Json(readiness, jsonOptions);
@@ -1496,6 +1489,7 @@ public static partial class WorkstationEndpoints
             routingBindings,
             trustSnapshots,
             readinessRows,
+            await LoadConfiguredProviderFamiliesAsync(context, configStore).ConfigureAwait(false),
             asOf: DateTimeOffset.UtcNow,
             exposeConnectionSummaries: canManageCredentials && connectionRows is not null);
     }
@@ -1574,7 +1568,7 @@ public static partial class WorkstationEndpoints
         // The headline card counts the rows listed below, with the cross-screen definition; it used
         // to read the metrics store's own tally, which disagreed with the list beside it.
         var healthyProviderCount = CrossScreenCountDefinitions
-            .CountProviderHealth(providers.Select(static provider => provider.Status))
+            .CountProviderHealth(providers)
             .Healthy;
 
         var backfills = LoadOptionalDataBackfillRows(context, configStore);

@@ -132,6 +132,7 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
+        FundAccountStatementValidation.RequireMajorUnit(request.Currency, nameof(request.Currency));
         var account = await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
         EnsureAllowed(account, "record-balance-snapshot", request.IsBackfill);
 
@@ -201,6 +202,9 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         FundAccountStatementValidation.Validate(request);
         var account = await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
         EnsureAllowed(account, "ingest-bank-statement", request.IsBackfill, allowSuspended: true);
+        if (FundAccountStatementValidation.StatesMinorUnit(request))
+            FundAccountStatementValidation.RequireMajorUnits(request,
+                await _store.GetBankStatementLinesAsync(request.AccountId, null, null, ct).ConfigureAwait(false));
 
         var batch = new BankStatementBatchDto(
             request.BatchId,
@@ -432,7 +436,8 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
 
-        var currency = RequireText(request.Currency, nameof(request.Currency)).ToUpperInvariant();
+        var currency = FundAccountStatementValidation.RequireMajorUnit(
+            RequireText(request.Currency, nameof(request.Currency)), nameof(request.Currency)).ToUpperInvariant();
         await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
         var correlationId = NormalizeOptional(request.CorrelationId);
         // Resolve ID: re-use if same (accountId, correlationId) so upsert on (account_id, effective_at) works correctly

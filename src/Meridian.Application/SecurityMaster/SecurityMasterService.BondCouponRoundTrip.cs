@@ -93,18 +93,6 @@ public sealed partial class SecurityMasterService
     }
 
     /// <summary>
-    /// Every flat key that belongs to a coupon STRUCTURE rather than to the bond, in the order a
-    /// refusal names them. Which of them survives a round trip is not a property of the key but of
-    /// the arm <c>ToBondCouponStructure</c> selects — see <see cref="CouponArmReads"/> — so the whole set is
-    /// checked and the arm decides.
-    /// </summary>
-    private static readonly string[] FlatCouponStructureKeys =
-    [
-        "couponRate", "floatingIndex", "spreadBps", "capRate", "floorRate",
-        "stepSchedule", "inflationIndex", "inflationBaseIndexValue", "inflationIndexRatio", "dayCount"
-    ];
-
-    /// <summary>
     /// The arm <c>ToBondCouponStructure</c> selects for this document. Anything the codec cannot read as a
     /// discriminant — absent, null, a case variant, a non-string token — lands on the same Fixed
     /// default the reader applies (<c>GetOptionalString(json, "couponType") ?? "Fixed"</c>), and so
@@ -125,16 +113,7 @@ public sealed partial class SecurityMasterService
     /// <para>That same emit-per-arm shape is what keeps this free of false positives: a canonically
     /// written row only ever populates the keys its own arm reads, so no canonical bond can trip it.</para>
     /// </summary>
-    private static bool CouponArmReads(string arm, string key) => arm switch
-    {
-        "Floating" => key is "floatingIndex" or "spreadBps" or "capRate" or "floorRate" or "dayCount",
-        "ZeroCoupon" => false,
-        "Step" => key is "stepSchedule" or "dayCount",
-        "InflationLinked" =>
-            key is "couponRate" or "inflationIndex" or "inflationBaseIndexValue" or "inflationIndexRatio" or "dayCount",
-        // "Fixed", and the read-tolerant fallback every unreadable or undeclared discriminant lands on.
-        _ => key is "couponRate" or "dayCount",
-    };
+    private static bool CouponArmReads(string arm, string key) => SecurityCouponStructureEdit.Reads(arm, key);
 
     /// <summary>
     /// The legacy nested <c>coupon</c> members and the flat key each corresponds to, mirroring the
@@ -142,11 +121,7 @@ public sealed partial class SecurityMasterService
     /// per-field shape is why the nested object cannot be judged present-or-absent: a row can carry
     /// its discriminant flat and one value only nested.
     /// </summary>
-    private static readonly (string Nested, string Flat)[] NestedCouponMembers =
-    [
-        ("kind", "couponType"), ("rate", "couponRate"), ("index", "floatingIndex"),
-        ("spreadBps", "spreadBps"), ("dayCountConvention", "dayCount")
-    ];
+    private static IReadOnlyList<(string Nested, string Flat)> NestedCouponMembers => SecurityCouponStructureEdit.LegacyNestedMembers;
 
     /// <summary>
     /// The coupon structure this record carries that the canonical codec would drop on
@@ -171,7 +146,7 @@ public sealed partial class SecurityMasterService
         var orphaned = new List<string>();
         var arm = SelectedCouponArm(terms);
 
-        orphaned.AddRange(FlatCouponStructureKeys.Where(key => OrphansFlatCompanion(terms, arm, key)));
+        orphaned.AddRange(SecurityCouponStructureEdit.CompanionKeys.Where(key => OrphansFlatCompanion(terms, arm, key)));
 
         if (!CodecCanRead(terms, "couponType"))
         {

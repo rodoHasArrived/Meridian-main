@@ -40,6 +40,11 @@ public sealed class AppConfigValidator : AbstractValidator<AppConfig>
             .IsInEnum()
             .WithMessage("DataSource must be IB, Alpaca, Polygon, Yahoo, NYSE, or Synthetic");
 
+        RuleFor(x => x.DataSources!.MaxReconnectAttempts)
+            .GreaterThanOrEqualTo(-1)
+            .When(x => x.DataSources is not null)
+            .WithMessage("DataSources.MaxReconnectAttempts must be -1 (no limit), 0 (never reconnect) or a positive number");
+
         When(x => x.DataSource == DataSourceKind.Alpaca, () =>
         {
             RuleFor(x => x.Alpaca)

@@ -32,4 +32,8 @@ public readonly record struct PipelineStatistics(
     TimeSpan? TimeSinceLastPublish = null,
     int CheckpointPendingEvents = 0,
     TimeSpan OldestPendingAge = default
-);
+)
+{
+    /// <summary>Age of the oldest active batch or checkpoint, zero when idle.</summary>
+    public TimeSpan OldestInFlightAge { get; init; }
+}

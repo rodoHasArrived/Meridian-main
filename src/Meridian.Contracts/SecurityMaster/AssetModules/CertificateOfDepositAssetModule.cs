@@ -66,7 +66,7 @@ internal static class CertificateOfDepositAssetModule
                 Req("issuerName", SecurityAssetTermFieldType.String),
                 Req("maturity", SecurityAssetTermFieldType.Date),
                 Opt("couponRate", SecurityAssetTermFieldType.Decimal),
-                Opt("callableDate", SecurityAssetTermFieldType.Date),
+                Opt("callableDate", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.Call),
                 Opt("dayCount", SecurityAssetTermFieldType.String).WithConvention(SecurityTermConventionKind.DayCount),
                 Opt("issueDate", SecurityAssetTermFieldType.Date).Since(6),
                 Opt("principal", SecurityAssetTermFieldType.Decimal).Since(6),

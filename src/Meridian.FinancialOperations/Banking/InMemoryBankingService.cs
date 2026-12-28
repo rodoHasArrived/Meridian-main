@@ -228,6 +228,18 @@ public sealed class InMemoryBankingService : IBankingService
         }
     }
 
+    public Task<CompanyPendingPayments> GetPendingPaymentsForCompanyAsync(
+        string tenantId,
+        string companyId,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            return Task.FromResult(PaymentCompanyScope.SelectForCompany(_pendingPayments.Values, tenantId, companyId));
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Bank transaction records
     // -----------------------------------------------------------------------

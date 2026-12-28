@@ -1,20 +1,22 @@
-import { useEffect, useState } from "react";
-import { AmountPassportTrigger } from "@/components/meridian/amount-passport";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { formatAmountWithCode, pluralizeCount } from "@/lib/format";
+import { pluralizeCount } from "@/lib/format";
 import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { getReportAmountBindings } from "@/lib/report-amount-proof-api";
 import type { ReportLedgerAmountBinding } from "@/types/report-amount-proof";
 import type { GovernedReportingRun } from "@/types/reporting-governance";
+import { isCashMeasure, isCurrentCashLine, RetainedCashBridge } from "./reporting-retained-amounts.cash-bridge";
+import { RetainedAmountValue } from "./reporting-retained-amounts.value";
 
 interface AmountState {
   key: string;
   bindings: ReportLedgerAmountBinding[];
   error: string | null;
+  priorWithheld?: boolean;
 }
 
 /** One report surface over retained amounts; never reconstructs balances from live journals. */
@@ -28,11 +30,14 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
     basis, parameters?.asOfDate, parameters?.presentationCurrency, run.snapshot.snapshotHash]);
   const [result, setResult] = useState<AmountState | null>(null);
   const [retry, setRetry] = useState(0);
+  const [cashLinesOnly, setCashLinesOnly] = useState(false);
+  const recordsId = useId();
 
   useEffect(() => {
     const controller = new AbortController();
     const [runId, tenantId, companyId, organizationId, fundId, bookId, periodId, checkpointHash, expectedBasis, asOf, currency] = JSON.parse(scopeKey) as string[];
     setResult(null);
+    setCashLinesOnly(false);
     void getReportAmountBindings(runId!, { signal: controller.signal }).then((bindings) => {
       if (controller.signal.aborted) return;
       const valid = Array.isArray(bindings) && bindings.every((binding) =>
@@ -59,19 +64,26 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
           binding.amountPassport.identity.scope.ledgerBookId === bookId &&
           binding.amountPassport.identity.scope.periodId === periodId &&
           !!organizationId && binding.amountPassport.identity.scope.basis?.trim() &&
-          binding.amountPassport.identity.scope.basis === expectedBasis &&
           !binding.amountPassport.identity.scope.entityId && !binding.amountPassport.identity.scope.accountId &&
           Number.isFinite(Date.parse(binding.amountPassport.identity.asOf)) &&
-          binding.amountPassport.identity.asOf === `${asOf}T23:59:59.9999999+00:00` &&
-          binding.amountPassport.currency === binding.currency && currency === binding.currency &&
+          binding.amountPassport.currency === binding.currency &&
           binding.amountPassport.origin === "calculated" && binding.amountPassport.unit === "currency" &&
           binding.amountPassport.isZero === (binding.amount === 0) &&
           typeof binding.amountPassport.exactValue === "string" &&
-          equalExactDecimals(binding.amountPassport.exactValue, binding.amount)
+          equalExactDecimals(binding.amountPassport.exactValue, binding.amountText ?? binding.amount) &&
+          Number(binding.amountPassport.exactValue) === binding.amount
         )) &&
         hasRetainedEntryIds(binding.journalEntryIds) && hasRetainedEntryIds(binding.ledgerEntryIds));
       const unique = valid && new Set(bindings.map((binding) => binding.amountId)).size === bindings.length;
-      setResult({ key: scopeKey, bindings: unique ? bindings : [], error: unique ? null :
+      // Never relax identity, checkpoint or exact-value checks. A prior cash measure with
+      // different report parameters cannot be displayed or participate in a comparison.
+      const incompatible = new Set(unique ? bindings.filter(({ amountPassport, currency: unit }) =>
+        amountPassport && (amountPassport.identity.scope.basis !== expectedBasis ||
+          amountPassport.identity.asOf !== `${asOf}T23:59:59.9999999+00:00` || unit !== currency)) : []);
+      const safe = unique && [...incompatible].every(binding => isCashMeasure(binding) &&
+        !!binding.statementRow.comparisonPeriodId?.trim() && binding.statementRow.comparisonPeriodId !== periodId);
+      setResult({ key: scopeKey, bindings: safe ? bindings.filter(binding => !incompatible.has(binding)) : [],
+        priorWithheld: incompatible.size > 0, error: safe ? null :
         "Blocked: retained amount identities, accounting scope or checkpoint do not match this report run." });
     }).catch(() => {
       if (!controller.signal.aborted) setResult({ key: scopeKey, bindings: [], error:
@@ -81,12 +93,14 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
   }, [scopeKey, retry]);
 
   const current = result?.key === scopeKey ? result : null;
+  const hasStatements = current?.bindings.some(binding => binding.statementRow != null);
+  const cashLines = current?.bindings.filter(isCurrentCashLine) ?? [];
 
   return (
     <Card className="panel-surface">
       <CardHeader>
-        <CardTitle>Retained trial-balance amounts</CardTitle>
-        <CardDescription>Inspect each account balance against the ledger population retained for this run. Select an amount to verify its supporting evidence.</CardDescription>
+        <CardTitle>{hasStatements ? "Retained statement amounts" : "Retained trial-balance amounts"}</CardTitle>
+        <CardDescription>Inspect the ledger population retained for this run. Select an amount to check its supporting evidence.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {!current ? <p role="status">Loading retained report amounts…</p> : current.error ? (
@@ -102,31 +116,27 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
             <StatusBanner role="status" tone="info" title="Amount proof needs ledger report access"
               detail="You can review these retained balances. Opening their supporting evidence requires ledger report access." />
           ) : null}
-          <DenseDataTable
-            ariaLabel="Retained report account balances"
+          <RetainedCashBridge bindings={current.bindings} priorWithheld={!!current.priorWithheld} />
+          {cashLines.length > 0 ? <div className="space-y-2">
+            <Button type="button" size="sm" variant="outline" aria-controls={recordsId} aria-pressed={cashLinesOnly}
+              onClick={() => setCashLinesOnly(active => !active)}>
+              Current cash-flow lines only ({cashLines.length})
+            </Button>
+            {cashLinesOnly ? <p role="status" className="text-sm text-muted-foreground">
+              These lines are included in the three cash-flow categories. Journal support spans all period cash activity.
+            </p> : null}
+          </div> : null}
+          <div id={recordsId}><DenseDataTable
+            ariaLabel={cashLinesOnly ? "Current cash-flow lines" : hasStatements ? "Retained report amounts" : "Retained report account balances"}
             emptyText="No retained balances"
             maxVisibleRows={null}
-            rows={current.bindings}
+            rows={cashLinesOnly ? cashLines : current.bindings}
             getRowId={binding => binding.amountId}
             columns={[
               { id: "account", label: "Account", rowHeader: true, render: binding => binding.label },
               {
                 id: "balance", label: "Balance", align: "right", render: binding => (
-                  <>
-                  <AmountPassportTrigger className="whitespace-nowrap font-mono"
-                    ariaLabel={binding.proofAvailable === true
-                      ? `Inspect ${binding.label} balance ${formatAmountWithCode(binding.amount, binding.currency)}`
-                      : `Amount passport restricted for ${binding.label} balance`}
-                    selection={{
-                      label: `${binding.label} report balance`, category: "Report amount",
-                      displayValue: formatAmountWithCode(binding.amount, binding.currency), currency: binding.currency,
-                      unit: "currency", origin: "calculated", zero: binding.amount === 0,
-                      reference: binding.proofAvailable === true ? binding.amountPassport : null,
-                      restricted: binding.proofAvailable !== true
-                    }}>{formatAmountWithCode(binding.amount, binding.currency)}</AmountPassportTrigger>
-                  {binding.proofAvailable && !binding.amountPassport &&
-                    <p className="text-xs text-muted-foreground">Amount reference unavailable</p>}
-                  </>
+                  <RetainedAmountValue binding={binding} />
                 )
               },
               {
@@ -141,7 +151,7 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
                 )
               }
             ]}
-          />
+          /></div>
           </>
         )}
       </CardContent>

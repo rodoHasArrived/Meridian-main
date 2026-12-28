@@ -66,6 +66,17 @@ internal sealed class PipelineCheckpointer(
         }
     }
 
+    private long _checkpointStarted = long.MinValue;
+
+    public TimeSpan ActiveCheckpointAge
+    {
+        get
+        {
+            var started = Volatile.Read(ref _checkpointStarted);
+            return started == long.MinValue ? TimeSpan.Zero : timeProvider.GetElapsedTime(started);
+        }
+    }
+
     /// <summary>Whether <paramref name="key"/> is claimed by an event that is stored but not yet committed.</summary>
     public bool Holds(string? key)
     {
@@ -185,13 +196,16 @@ internal sealed class PipelineCheckpointer(
             await _windowGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
+                events = Volatile.Read(ref _pendingEvents);
+                if (events > 0 || _awaitingWalCommit > 0)
+                    Volatile.Write(ref _checkpointStarted, timeProvider.GetTimestamp());
+
                 // Only between batches do the file lengths hold nothing newer than the window. Otherwise
                 // keep the previous boundary, which only makes a recovery scan longer.
                 boundary = _partialBatch ? null : sink.CaptureCheckpoint();
                 reservations = _reservations;
                 _reservations = [];
                 sequence = _sequence;
-                events = Volatile.Read(ref _pendingEvents);
             }
             finally
             {
@@ -256,6 +270,7 @@ internal sealed class PipelineCheckpointer(
         }
         finally
         {
+            Volatile.Write(ref _checkpointStarted, long.MinValue);
             _checkpointGate.Release();
         }
     }

@@ -410,6 +410,7 @@ internal static partial class ReconciliationWorkstationEndpoints
         .Produces<ReconciliationCaseworkOperationResult>(200);
 
         MapReconciliationBreakAdjustmentEndpoints(group, jsonOptions);
+        MapReconciliationMatchCheckEndpoints(group, jsonOptions);
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationBreakReopen), async (string breakId, ReconciliationCaseworkCommand request, HttpContext context,
             [FromServices] IStatementReconciliationCaseworkHandoffService? casework) =>

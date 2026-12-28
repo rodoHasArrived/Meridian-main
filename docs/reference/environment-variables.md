@@ -391,6 +391,7 @@ least 256 bits.
 
 | Variable | Config Path | Description | Required | Default |
 |----------|------------|-------------|----------|---------|
+| `MERIDIAN_CHART_PROJECTION_DIRECTORY` | Environment only | Private local directory outside the archive for verified closed-day [chart projections](../engineering/workflow-performance.md). Protect and clean it separately from the data root. | No | unset |
 | `MDC_STORAGE_NAMING` | `Storage:NamingConvention` | File naming: `BySymbol`, `ByDate`, `ByType`, `Flat` | No | `BySymbol` |
 | `MDC_STORAGE_PARTITION` | `Storage:DatePartition` | Partitioning: `None`, `Daily`, `Hourly`, `Monthly` | No | `Daily` |
 | `MDC_STORAGE_RETENTION_DAYS` | `Storage:RetentionDays` | Market-data JSONL age limit; files under a preservation hold or a retained dependent are kept. See [Market-Data Retention](../operators/market-data-retention.md) | No | — (the writer deletes nothing by age; a `RetentionEnforcement` maintenance run uses 365 days) |
@@ -412,6 +413,7 @@ least 256 bits.
 |----------|---------|-------------|---------|
 | `MDC_API_URL` | MCP server | Host the read-only tools call. HTTPS is required for any non-loopback address. | `http://localhost:8080/` |
 | `MDC_LEDGER_SESSION_TOKEN`, or `MDC_LEDGER_USERNAME` with `MDC_LEDGER_PASSWORD` | MCP server | Operator session or account for those tools. Treat each as a credential. See the [MCP server guide](../../src/Meridian.Mcp/README.md#accounting-reads). | unset |
+| `MDC_MCP_PROFILE` | MCP server | Tools the server offers: `developer` for everything, or `analyst` for the read-only product tools with no repository tools. The `--profile` argument takes precedence. An unknown value stops the server. See [Profiles](../../src/Meridian.Mcp/README.md#profiles). | `developer` |
 | `MDC_REPO_ROOT` | MCP server | Repository the guidance and edit tools work on. It must contain `Meridian.sln`. | found from the executable's folder |
 | `MERIDIAN_DATA_UPLOAD_ROOT` | Host | Folder that keeps workstation uploads. Uploads can hold account data, so protect it like the data root. | `<local application data>/Meridian/workstation/data-uploads` |
 | `MERIDIAN_NAUTILUS_PYTHON` | Host command line | Python interpreter for `--cross-engine-check`; `--nautilus-python` wins. See [External engine interop](../integrations/external-engine-interop.md). | `python3` |

@@ -15,6 +15,9 @@ public sealed class StatementCanonicalEvidenceReader(string dataRoot)
     private readonly string _root = Path.Combine(dataRoot, "reconciliation", "statement-connector-imports");
 
     public async Task<StatementCanonicalEvidenceArtifact?> ReadImportAsync(CanonicalStatementImport import, CancellationToken ct)
+        => (await ReadImportEnvelopeAsync(import, ct).ConfigureAwait(false))?.Artifact;
+
+    internal async Task<StatementCanonicalEvidenceEnvelope?> ReadImportEnvelopeAsync(CanonicalStatementImport import, CancellationToken ct)
     {
         if (!Sha256Digest.IsWellFormed(import.SourceFileHash) || !Sha256Digest.IsWellFormed(import.CanonicalArtifactHash))
             return null;
@@ -44,7 +47,7 @@ public sealed class StatementCanonicalEvidenceReader(string dataRoot)
             || !string.Equals(import.CanonicalArtifactHash,
             Sha256Digest.ComputeUtf8(StatementImportService.RenderCanonicalArtifact(artifact.Records, artifact.SelectedStatement?.Selector)), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Statement evidence differs from the retained canonical artifact.");
-        return artifact;
+        return new(Path.GetRelativePath(dataRoot, path).Replace('\\', '/'), artifact);
     }
 
     internal static string? RetainedDirectoryFromSourcePath(string? sourcePath, string directory)

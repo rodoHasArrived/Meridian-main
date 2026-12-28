@@ -37,7 +37,7 @@ internal static class WarrantAssetModule
                 Req("underlyingId", SecurityAssetTermFieldType.Guid).LinksUnderlying(SecurityUnderlyingRole.Underlying),
                 Req("warrantType", SecurityAssetTermFieldType.String),
                 Opt("strike", SecurityAssetTermFieldType.Decimal),
-                Opt("expiry", SecurityAssetTermFieldType.Date),
+                Opt("expiry", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.Expiry),
                 Opt("multiplier", SecurityAssetTermFieldType.Decimal)
             ],
             SchemaOrder: 24,

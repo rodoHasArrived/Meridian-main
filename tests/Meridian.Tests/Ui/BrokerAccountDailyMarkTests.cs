@@ -24,6 +24,7 @@ public sealed class BrokerAccountDailyMarkTests
     private const string Entity = "entity-a";
     private static readonly Guid BookId = Guid.NewGuid();
     private static readonly Guid Aapl = Guid.NewGuid();
+    private static readonly Guid Bond = Guid.NewGuid();
     private static readonly string Account = Guid.NewGuid().ToString("D");
     private static readonly DateTimeOffset Day1 = DateTimeOffset.Parse("2026-07-13T22:00:00Z");
 
@@ -100,6 +101,25 @@ public sealed class BrokerAccountDailyMarkTests
         FundScopeTenantAuthority.CurrentTenantId.Should().BeNull("the tenant must not outlive the run");
     }
 
+    [Theory]
+    [InlineData(true, DailyValuationScheduleStateDto.NoAdjustment)]
+    [InlineData(false, DailyValuationScheduleStateDto.Blocked)]
+    public async Task SoldHoldingWithoutAPrice_BlocksOnlyAHeldBondThatIsNotExcluded(bool excluded, DailyValuationScheduleStateDto expected)
+    {
+        // The bond is valued elsewhere. Blocking the run would also refuse to confirm its value.
+        Fill(Day1.AddHours(-4), debit: 1_000m);
+        Hold(10m, 100m);
+        await MarkAsync(Day1, close: 110m);
+        Fill(Day1.AddDays(1).AddHours(-4), credit: 1_000m);
+        _held = [new PositionRecord("BOND1", 5_000m, 98m, 0m, 0m) { SecurityId = Bond }];
+
+        var run = await RunScheduleAsync(Store(), Substitute.For<IMarkPriceSource>(), Day1.AddDays(1),
+            excluded ? [new DailyValuationExclusionDto(Bond, null, "Bond position valuation", "evidence://bond/1", "controller", Day1)] : []);
+
+        run.State.Should().Be(expected, run.Summary);
+        run.Blockers.Should().Contain(blocker => blocker.StartsWith("AAPL"), "the leftover mark still needs review");
+    }
+
     [LedgerDatabaseFact]
     [Trait("Category", "Integration")]
     public async Task ScheduledRun_ReadsTheDatabaseLedgerUnderTheDefaultTenantSetting()
@@ -112,7 +132,8 @@ public sealed class BrokerAccountDailyMarkTests
         run.State.Should().Be(DailyValuationScheduleStateDto.NoAdjustment, run.Summary);
     }
 
-    private async Task<DailyValuationScheduledRunResult> RunScheduleAsync(ILedgerJournalStore ledger, IMarkPriceSource quotes, DateTimeOffset asOf)
+    private async Task<DailyValuationScheduledRunResult> RunScheduleAsync(ILedgerJournalStore ledger, IMarkPriceSource quotes, DateTimeOffset asOf,
+        IReadOnlyList<DailyValuationExclusionDto>? exclusions = null)
     {
         var positions = PositionService(asOf, ledger);
         var drafts = new InMemoryManualJournalEntryDraftStore();
@@ -124,7 +145,7 @@ public sealed class BrokerAccountDailyMarkTests
             dailyMarkToMarketService: new DailyMarkToMarketService(quotes, new LedgerMarkToMarketCarryingValueSource(ledger)),
             dailyValuationPositionService: positions);
         var schedules = new InMemoryDailyValuationPortfolioSource();
-        await schedules.SaveAsync(WorkItem() with { NextRunAtUtc = asOf });
+        await schedules.SaveAsync(WorkItem() with { NextRunAtUtc = asOf, Exclusions = exclusions ?? [] });
 
         var batch = await new DailyValuationScheduledWorker(schedules, runner, NullLogger<DailyValuationScheduledWorker>.Instance, positions)
             .RunDueAsync(asOf);
@@ -319,6 +340,22 @@ public sealed class BrokerAccountDailyMarkTests
         var detail = DailyValuationPositionServiceTests.SecurityDetail(_status, "USD") with { SecurityId = Aapl };
         var master = Substitute.For<ISecurityMasterQueryService>();
         master.GetRecordedByIdAsOfAsync(Aapl, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(detail);
+        registry.GetDefinition("BOND1").Returns(new CanonicalSymbolDefinition
+        {
+            Canonical = "BOND1",
+            DisplayName = "Bond 1",
+            SecurityId = Bond,
+            AssetClass = "Bond",
+            Currency = "USD",
+            Aliases = ["BOND1"]
+        });
+        master.GetRecordedByIdAsOfAsync(Bond, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(DailyValuationPositionServiceTests.SecurityDetail(SecurityStatusDto.Active, "USD") with
+            {
+                SecurityId = Bond,
+                AssetClass = "Bond",
+                Identifiers = [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "BOND1", true, Day1.AddYears(-1))]
+            });
         return new DailyValuationPositionService(snapshots, registry, master, ledger ?? Store());
     }
 

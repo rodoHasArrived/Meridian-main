@@ -97,7 +97,7 @@ describe("statement run breaks view model", () => {
     const empty = buildStatementRunBreaksViewModel([]);
     expect(empty.loaded).toBe(true);
     expect(empty.countLabel).toBe("0");
-    expect(empty.emptyState).toBe("This run produced no breaks.");
+    expect(empty.emptyState).toBe("No breaks are recorded for this run.");
   });
 
   it("surfaces the breached subset in the count rather than only the total", () => {
@@ -176,5 +176,8 @@ describe("statement run reconcile action", () => {
     expect(
       buildStatementRunReconcileAction({ ...base, lastAcknowledgement: { runId: "run-1", status: 5 } }).lastOutcome
     ).toBe("Matching returned Reconciling.");
+    expect(
+      buildStatementRunReconcileAction({ ...base, lastAcknowledgement: { runId: "run-1", status: "ReviewRequired" } }).lastOutcome
+    ).toBe("Matching returned Review Required.");
   });
 });

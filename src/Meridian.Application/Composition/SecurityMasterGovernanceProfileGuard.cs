@@ -1,4 +1,5 @@
 using Meridian.Application.SecurityMaster;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -94,7 +95,7 @@ public static class SecurityMasterGovernanceServiceCollectionExtensions
 {
     /// <summary>
     /// Registers <see cref="ISecurityMasterGovernanceRequirements"/>, the
-    /// <see cref="IGovernedTermAmendmentPolicy"/> that reads it, and the startup guard that refuses a
+    /// <see cref="IGovernedTermAmendmentPolicy"/> and <see cref="ISecurityMasterCreationGate"/> that read it, and the startup guard that refuses a
     /// configuration contradicting the governance profile. Idempotent; every host that enforces a
     /// Security Master governance requirement calls it (<c>StorageFeatureRegistration</c>, the
     /// workstation shared services and the WPF desktop).
@@ -119,6 +120,12 @@ public static class SecurityMasterGovernanceServiceCollectionExtensions
             ProductionServiceRegistrationPolicy.IsProductionComposition(services)));
         services.TryAddSingleton<ISecurityMasterGovernanceRequirements, SecurityMasterGovernanceRequirements>();
         services.TryAddSingleton<IGovernedTermAmendmentPolicy, GovernedTermAmendmentPolicy>();
+        // The workbench command service and the revision store are optional: a host without them (the
+        // command line, the desktop) refuses a new security under the Institutional profile.
+        services.TryAddSingleton<ISecurityMasterCreationGate>(static sp => new SecurityMasterCreationGate(
+            sp.GetRequiredService<ISecurityMasterGovernanceRequirements>(),
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetService<ISecurityMasterRevisionStore>()));
 
         if (services.Any(static descriptor => descriptor.ServiceType == typeof(SecurityMasterGovernanceProfileGuard)))
         {
@@ -132,6 +139,30 @@ public static class SecurityMasterGovernanceServiceCollectionExtensions
             static sp => sp.GetRequiredService<SecurityMasterGovernanceProfileGuard>());
         services.AddSingleton<IHostedService>(
             static sp => sp.GetRequiredService<SecurityMasterGovernanceProfileGuard>());
+        return services;
+    }
+
+    /// <summary>
+    /// Gives a command-line host the <c>GovernanceProfile</c> the web host reads: the configuration file,
+    /// then environment variables. Without it a one-shot host reads the code default (Standard) and could
+    /// create securities directly in an Institutional deployment. Only the profile is read, so nothing
+    /// else changes under the Standard profile. A value that cannot be read refuses the host start.
+    /// </summary>
+    internal static IServiceCollection DeclareSecurityMasterGovernanceProfile(this IServiceCollection services, string configPath)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
+        const string key = SecurityMasterGovernanceRequirements.GovernanceProfileKey;
+        var declared = new ConfigurationBuilder()
+            .AddJsonFile(Path.GetFullPath(configPath), optional: true, reloadOnChange: false)
+            .AddEnvironmentVariables()
+            .Build()[key];
+        if (declared is not null)
+        {
+            var profileOnly = new ConfigurationBuilder().AddInMemoryCollection([new(key, declared)]).Build();
+            services.Configure<SecurityMasterWorkbenchOptions>(profileOnly.GetSection(SecurityMasterWorkbenchOptions.SectionName));
+        }
+
         return services;
     }
 }

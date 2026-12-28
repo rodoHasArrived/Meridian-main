@@ -661,6 +661,17 @@ public sealed class AccountActivityExchangeTests : IDisposable
         ActivityTypeValues: new Dictionary<string, string> { ["KAUF"] = "buy", ["VERK"] = "sell", ["DIV"] = "dividend", ["EINZ"] = "deposit" },
         Delimiter: ';');
 
+    [Fact]
+    public void MinorUnitCurrency_IsRefusedInsteadOfReadAsPounds()
+    {
+        // 100 at 250 GBp is GBP 250, not GBP 25,000.
+        var stage = Stage(File("1,buy,ACCT-001,2026-12-02,2026-12-04,TICKER,EXAMPLE,100,250,25000.00,0,-25000.00,GBp,T-1,1"));
+
+        stage.Status.Should().NotBe(ActivityStageStatus.Ready);
+        stage.Diagnostics.Should().ContainSingle(d => d.Code == "MinorUnitCurrency").Which.Message.Should().Contain("GBp");
+        stage.Rows.Should().OnlyContain(row => row.Disposition != ActivityRowDisposition.Accepted);
+    }
+
     private static AccountActivityStage Stage(string csv)
         => AccountActivityStager.Stage(Encoding.UTF8.GetBytes(csv), "a.csv", AccountActivityProfiles.CanonicalRecord,
             AccountActivityRegisterSnapshot.Empty, Tenant, Company, "operator-a", DateTimeOffset.UnixEpoch);

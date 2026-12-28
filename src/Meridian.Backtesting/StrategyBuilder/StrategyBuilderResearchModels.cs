@@ -54,6 +54,9 @@ public sealed record StrategyBuilderResearchRun(
 {
     internal ResearchWorkingSetEvidence? WorkingSet { get; init; }
 
+    /// <summary>Which stored source each instrument's bars came from; kept for a retained sweep and not serialized.</summary>
+    internal IReadOnlyList<StrategyBuilderDataSource>? DataSources { get; init; }
+
     /// <summary>
     /// The weekday returns <see cref="ReturnStatistics"/> was measured on, dated by the close
     /// each ends at; kept for the study's overfitting estimate and not serialized.
@@ -275,7 +278,18 @@ public sealed record StrategyBuilderSweepResponse(
     string? Error = null,
     StrategyBuilderSelectionEvidence? Selection = null,
     StrategyBuilderParameterStability? Stability = null,
-    StrategyBuilderOverfittingEvidence? Overfitting = null);
+    StrategyBuilderOverfittingEvidence? Overfitting = null)
+{
+    /// <summary>
+    /// The retained experiment this sweep was kept as, when it was run against a saved definition
+    /// and kept; absent otherwise.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExperimentId { get; init; }
+    /// <summary>How far other saved definitions already used these instruments and days; null for an uncounted sweep or when none is on record.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderWindowUse? WindowUse { get; init; }
+}
 
 /// <summary>
 /// Chooses parameters on one period and judges them on the next, repeatedly, so a setting is

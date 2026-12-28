@@ -1,3 +1,4 @@
+import { BankAccessRenewal } from "./bank-access-renewal";
 import { useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Badge } from "@/components/ui/badge";
@@ -81,7 +82,10 @@ export function FinancialSyncPanel({ services = financialSync }: { services?: ty
           Reconciliation delivery · {connection.delivery.outstanding} waiting · {connection.delivery.pendingReviewDates} account dates for review
           {connection.delivery.exhausted > 0 && <strong className="ml-2 break-all">{connection.delivery.exhausted} failed. Inspect run {connection.delivery.suggestedRunId}.</strong>}
         </p>}
-        {connection.accessStatus !== "Linked" && <p role="status">Restore bank access in provider setup before syncing.</p>}
+        {connection.accessStatus !== "Linked" && <div className="space-y-2">
+          <p role="status">Bank access must be renewed before syncing. The bank keeps its accounts and history.</p>
+          <BankAccessRenewal key={connection.itemId} itemId={connection.itemId} name={connection.institution} onRenewed={() => void load({ itemId, offset })} />
+        </div>}
         <DenseDataTable columns={runs} rows={snapshot.runs} ariaLabel="Bank synchronization history"
           caption="Newest runs first. Select a run to inspect the source evidence."
           getRowId={r => r.runId} selectedRowId={view?.detail.run.runId}

@@ -305,7 +305,7 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
         await WriteAsync("XYZ", Rise);
         var master = new FakeSecurityMaster();
         var original = master.Add("XYZ", issuer: "Original Co");
-        var successor = master.Reassign("XYZ", _sessions[50], issuer: "Successor Co");
+        var successor = master.Reassign("XYZ", _sessions[42], issuer: "Successor Co");
         await using var app = await CreateAppAsync(UserPermission.ManageStrategies, master);
         var client = app.GetTestClient();
         var save = await client.PostAsJsonAsync($"{Base}/discovery/saved-screens",
@@ -313,7 +313,8 @@ public sealed class StrategyBuilderDiscoveryEndpointsTests : IDisposable
         var screenId = (await save.Content.ReadFromJsonAsync<StrategyBuilderDiscoverySavedScreen>(Json))!.ScreenId;
 
         var before = await RunSavedAsync(client, screenId, _sessions[40]);
-        var after = await RunSavedAsync(client, screenId, _sessions[60]);
+        // Far enough after the change that every bar the screen reads is the successor's.
+        var after = await RunSavedAsync(client, screenId, _sessions[^1]);
 
         before.Result.Shortlist.Should().Equal(original.ToString("N"));
         after.Result.Shortlist.Should().Equal(successor.ToString("N"));

@@ -229,6 +229,9 @@ internal static class CorporateActionValidation
 
     private static string? ValidateCashCurrency(CorporateActionDto action)
     {
+        if (!ProviderCurrencyCodes.TryNormalize(action.Currency, out _, out var refusal))
+            return $"Corporate action {refusal}";
+
         var requiresCurrency = action.DividendPerShare.HasValue || action.SubscriptionPricePerShare.HasValue;
         if (!requiresCurrency)
             return null;
@@ -242,5 +245,5 @@ internal static class CorporateActionValidation
     }
 
     private static string? NormalizeCurrency(string? currency)
-        => string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
+        => ProviderCurrencyCodes.Canonicalize(currency);
 }

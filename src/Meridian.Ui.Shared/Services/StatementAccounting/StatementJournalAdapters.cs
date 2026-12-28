@@ -31,10 +31,12 @@ internal sealed class StatementJournalPreview(IAutomatedJournalDividendPositionR
                 date, TimeOnly.MinValue, "UTC", actor, TenantId: s.TenantId, CompanyId: s.CompanyId,
                 PositionSnapshotScopes: [new(run, account)]), at, ct).ConfigureAwait(false);
             if (!holding.IsReady)
-                throw new InvalidOperationException("Select a retained position run with verified ex-date holdings.");
+                throw new InvalidOperationException("Select a retained position run with verified holdings from before the ex-date.");
             var samples = holding.Positions.Where(p => string.Equals(p.Symbol, row.Symbol, StringComparison.OrdinalIgnoreCase)
                 && p.FinancialAccountId == account).ToArray();
             result = await dividends.ProduceAsync(new(samples, currency, date, date, at), ct).ConfigureAwait(false);
+            if (result.Events.Count == 0 && result.Skipped.Count > 0)
+                throw new InvalidOperationException(string.Join(" ", result.Skipped.Select(static skipped => skipped.Reason).Distinct()));
         }
         else
         {

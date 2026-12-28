@@ -154,6 +154,24 @@ public sealed class StatementReconciliationReportWorkflowServiceTests : IDisposa
     }
 
     [Fact]
+    public async Task StartAsync_RunThatStoppedBeforeItsComparison_IsNotCertifiedAsReconciled()
+    {
+        var runs = new FakeStatementRunWorkflowService { ReturnReconciled = true, Incomplete = true };
+        var service = CreateService(new FakeImportService(BuildImportResult()), new FakeEvidenceRetainer(), runs,
+            intakeAuthority: new ResolvingIntakeAuthority(AccountingScope));
+
+        var result = await service.StartAsync(BuildCommand());
+
+        result.Workflow.Status.Should().Be(StatementReconciliationReportWorkflowStatusDto.AwaitingReconciliation);
+        result.Workflow.RetainedArtifacts.Should().BeEmpty("no breaks and no cases prove nothing when nothing was compared");
+        result.Workflow.RecoveryAction.Should().Contain("Import the same statement again");
+
+        runs.Incomplete = false;
+        (await service.ResumeAsync(result.Workflow.WorkflowId, "tenant-alpha", "company-alpha"))!
+            .Workflow.Status.Should().Be(StatementReconciliationReportWorkflowStatusDto.Completed);
+    }
+
+    [Fact]
     public async Task GetAsync_CompletedWorkflowWithModifiedCurrentManifest_FailsClosed()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -1336,13 +1354,14 @@ public sealed class StatementReconciliationReportWorkflowServiceTests : IDisposa
     private sealed class FakeStatementRunWorkflowService : IStatementRunWorkflowService
     {
         public bool ReturnReconciled { get; set; }
+        public bool Incomplete { get; set; }
         public IReadOnlyList<ReconciliationCase> Cases { get; set; } = [];
 
         public Task<StatementRunWorkflowResult?> GetAsync(
             string runId,
             CancellationToken cancellationToken = default)
             => Task.FromResult<StatementRunWorkflowResult?>(
-                ReturnReconciled ? new StatementRunWorkflowResult(null!, [], Cases) : null);
+                ReturnReconciled ? new StatementRunWorkflowResult(null!, [], Cases) { IsIncomplete = Incomplete } : null);
 
         public Task<IReadOnlyList<CanonicalStatementImport>> ListImportsAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<CanonicalStatementImport>>([]);

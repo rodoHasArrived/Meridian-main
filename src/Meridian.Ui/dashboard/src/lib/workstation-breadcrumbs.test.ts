@@ -40,7 +40,7 @@ describe("buildWorkstationBreadcrumbs", () => {
     });
 
     expect(crumbs("/accounting/approvals/inbox").map((crumb) => crumb.label))
-      .toEqual(["Today", "Accounting", "Approvals", "Approvals inbox"]);
+      .toEqual(["Today", "Accounting", "Approvals", "Close plan approvals"]);
     expect(crumbs("/accounting/reconciliation/match").map((crumb) => crumb.label))
       .toEqual(["Today", "Accounting", "Reconciliation", "Match reconciliation"]);
 

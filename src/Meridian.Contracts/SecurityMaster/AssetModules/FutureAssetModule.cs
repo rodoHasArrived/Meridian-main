@@ -34,10 +34,10 @@ internal static class FutureAssetModule
             Fields: [
                 Req("rootSymbol", SecurityAssetTermFieldType.String),
                 Req("contractMonth", SecurityAssetTermFieldType.String),
-                Req("expiry", SecurityAssetTermFieldType.Date),
+                Req("expiry", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.Expiry),
                 Req("multiplier", SecurityAssetTermFieldType.Decimal),
-                Opt("lastTradingDt", SecurityAssetTermFieldType.Date),
-                Opt("firstNoticeDt", SecurityAssetTermFieldType.Date),
+                Opt("lastTradingDt", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.LastTrade),
+                Opt("firstNoticeDt", SecurityAssetTermFieldType.Date).GivesNotice(SecurityNoticeDateRole.FirstNotice),
                 Opt("deliveryMonthDt", SecurityAssetTermFieldType.Date),
                 Opt("settlementType", SecurityAssetTermFieldType.String).WithConvention(SecurityTermConventionKind.SettlementMethod),
                 Opt("deliveryLocationCode", SecurityAssetTermFieldType.String),

@@ -146,7 +146,7 @@ public sealed class OfxStatementConnector(
                 }
             }
 
-            var record = mappingSession.Map(mappedValues, index + 1, requireInvariantNumbers: true);
+            var record = mappingSession.Map(mappedValues, index + 1, requireInvariantNumbers: true, retainedReplay: document.RetainedReplay);
             if (record is not null)
             {
                 if (!mappingSession.CanRetain(records.Count + duplicates.Count))

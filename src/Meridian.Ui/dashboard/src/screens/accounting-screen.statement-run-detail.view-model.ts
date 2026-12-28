@@ -153,7 +153,7 @@ export function buildStatementRunBreaksViewModel(
     rows,
     countLabel: breachedCount > 0 ? `${rows.length} (${breachedCount} over tolerance)` : String(rows.length),
     breachedCount,
-    emptyState: "This run produced no breaks."
+    emptyState: "No breaks are recorded for this run."
   };
 }
 
@@ -280,10 +280,15 @@ function validationSeverityTone(severity: number | null | undefined): StatementR
  * visible as a gap rather than silently collapsing into a neighbouring label.
  */
 function resolveOrdinalLabel(
-  ordinal: number | null | undefined,
+  ordinal: number | string | null | undefined,
   labels: Readonly<Record<number, string>>,
   subject: string
 ): string {
+  // The host writes enums as names.
+  if (typeof ordinal === "string" && ordinal.trim()) {
+    return ordinal.trim().replace(/([a-z])([A-Z])/g, "$1 $2");
+  }
+
   if (typeof ordinal !== "number") {
     return `${subject} not reported`;
   }

@@ -1,6 +1,7 @@
 // Keeps the Strategy Builder's unsaved work: stores it on this browser as it changes, brings it
 // back after a reload or an outage, and exchanges it with the operator's other devices.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { getSignedInOperator } from "@/lib/api/auth.api";
 import { strategyDraftOwner, strategyDraftsKey, useStrategyDraftOwner } from "@/lib/strategy-draft-storage";
 import {
@@ -231,14 +232,18 @@ export function useStrategyBuilderDrafts(builder: StrategyBuilderState, { exchan
   }, [open, owner, sync]);
 
   /** Opens another draft. What the editor holds now is kept as its own draft first. */
-  const resume = useCallback((draft: StrategyDraft) => {
+  const resume = useCallback(async (draft: StrategyDraft) => {
     keepNow();
-    if (editor.current.dirty && unkept.current && !builder.confirmDiscard()) return;
+    if (editor.current.dirty && unkept.current && !await builder.confirmDiscard()) return;
     open(draft, false);
   }, [builder, keepNow, open]);
 
-  const discard = useCallback((draft: StrategyDraft) => {
-    if (!owner || !window.confirm(`Discard the draft "${draft.name}"? This cannot be undone.`)) return;
+  const discard = useCallback(async (draft: StrategyDraft) => {
+    if (!owner || !await requestConfirmation({
+      title: `Discard the draft "${draft.name}"?`,
+      consequence: "The draft is removed from your saved drafts. This cannot be undone.",
+      confirmLabel: "Discard draft", destructive: true
+    })) return;
     discardStrategyDraft(owner, browserLocalStorage(), draft);
     refresh();
     void sync();

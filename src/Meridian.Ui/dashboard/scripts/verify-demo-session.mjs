@@ -74,6 +74,16 @@ async function verify(page) {
         console.log(`${workspace}: ${reads.length - from} API calls`);
         if (workspace === "portfolio") await expectSampleHoldings(page);
         await capture(page, workspace);
+        if (workspace === "trading") {
+            // The overview can load even if the host's brokerage notes break the Risk page.
+            // Check that the operator can reach the control without activating it.
+            await openWorkspace(page, "trading/risk");
+            const halt = page.getByRole("button", { name: /open the execution circuit breaker to halt submission/i });
+            await halt.waitFor();
+            assert.ok(await halt.isEnabled(), "The demo kill switch is disabled.");
+            await halt.scrollIntoViewIfNeeded();
+            await capture(page, "trading-risk");
+        }
     }
     await startInvestigation(page);
     const elapsed = Date.now() - started;

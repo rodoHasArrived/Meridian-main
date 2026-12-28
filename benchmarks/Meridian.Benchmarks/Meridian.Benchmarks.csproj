@@ -43,8 +43,7 @@
        other benchmarks need. Every other build of this project compiles the full suite. Files are
        removed by name, so a new helper that Program.cs calls stays in both builds. -->
   <ItemGroup Condition="'$(MeridianPipelineBudgetOnly)' == 'true'">
-    <Compile Remove="*Benchmarks.cs;*Workload.cs;AuditChainVerificationProbe.cs" />
+    <Compile Remove="*Benchmarks.cs;*Workload.cs;AuditChainVerificationProbe.cs;WorkflowProbe.cs;ResourceProbe.cs" />
     <Compile Include="PipelineBudgetBenchmarks.cs;HistoricalBarsBenchmarks.cs" />
   </ItemGroup>
-
 </Project>

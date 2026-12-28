@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Core.Config;
 using Meridian.Execution;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Infrastructure.Adapters.Alpaca;
@@ -245,7 +246,7 @@ public sealed class AlpacaPaperSandboxOrderLifecycleTests(ITestOutputHelper outp
         await using var oms = CreateOms(gateway);
         await oms.StartAsync();
         var sync = CreateSync(gateway, oms);
-        var exposure = new AggregatePortfolioExposureProvider(new AggregatePortfolioService(new PortfolioRegistry()),
+        var exposure = new AggregatePortfolioExposureProvider(new AggregatePortfolioService(new PortfolioRegistry()).AsExposurePositionSource(),
             orderManagerAccessor: () => oms, livePortfolioAccessor: () => sync);
         var clientOrderId = NewClientOrderId();
         var ownedBrokerOrderIds = new HashSet<string>(StringComparer.Ordinal);

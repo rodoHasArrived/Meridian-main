@@ -11,6 +11,7 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -47,7 +48,14 @@ public sealed partial class WorkstationEndpointsTests
             ServerJsonOptions);
         var rearmResponse = await client.PostAsJsonAsync(
             UiApiRoutes.LedgerJournalAutomationMonthlySchedules,
-            owned,
+            owned with
+            {
+                ShortDividendAcknowledgements =
+                [
+                    new ShortDividendAcknowledgement(Guid.Parse("5d000000-0000-0000-0000-0000000000d1"), "short-account",
+                        "Lot covered before the charge", "evidence://journals/41", AcknowledgedBy: "someone.else")
+                ]
+            },
             ServerJsonOptions);
         var rearmed = await rearmResponse.Content.ReadFromJsonAsync<AutomatedJournalScheduleWorkItem>(ServerJsonOptions);
         var staleResponse = await client.PostAsJsonAsync(
@@ -67,6 +75,9 @@ public sealed partial class WorkstationEndpointsTests
             history.Actor == "ops-user" &&
             history.PreviousVersion == owned.Version &&
             history.ResultVersion == rearmed.Version);
+        var acknowledged = rearmed.ShortDividendAcknowledgements.Should().ContainSingle().Subject;
+        acknowledged.AcknowledgedBy.Should().Be("ops-user", "the server names the actor, not the request");
+        acknowledged.AcknowledgedAtUtc.Should().NotBeNull();
         staleResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
         using (var staleProblem = JsonDocument.Parse(await staleResponse.Content.ReadAsStringAsync()))
         {
@@ -80,6 +91,44 @@ public sealed partial class WorkstationEndpointsTests
         }
 
         runningResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task DailyValuationSchedule_StampsANewExclusionAndKeepsTheStampOfAnUnchangedOne()
+    {
+        var source = new InMemoryDailyValuationPortfolioSource();
+        await using var app = await CreateAppAsync(
+            services =>
+            {
+                services.AddSingleton<IDailyValuationPortfolioSource>(source);
+                services.AddSingleton<TimeProvider>(TimeProvider.System);
+            },
+            mapLedgerApi: true,
+            currentUserPermissions: Meridian.Identity.Auth.UserPermission.AdminMaintenance);
+        var client = app.GetTestClient();
+        var due = new DateTimeOffset(2026, 7, 15, 21, 0, 0, TimeSpan.Zero);
+        var schedule = new DailyValuationScheduleWorkItem(
+            "daily-exclusions", "fund-alpha", "USD", "client-supplied-actor", Guid.NewGuid(), Guid.NewGuid(), due, [],
+            "policy", "Close", "Provider close", "controller", due.AddDays(-1), "Daily close")
+        {
+            Exclusions = [new DailyValuationExclusionDto(Guid.NewGuid(), null, "Valued from the broker statement", "evidence://broker/1", "someone.else")]
+        };
+
+        async Task<DailyValuationScheduleWorkItem> SaveAsync(DailyValuationScheduleWorkItem item)
+        {
+            var response = await client.PostAsJsonAsync(UiApiRoutes.LedgerJournalAutomationDailyMarkToMarketSchedules, item);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            return (await response.Content.ReadFromJsonAsync<DailyValuationScheduleWorkItem>(ServerJsonOptions))!;
+        }
+
+        var first = (await SaveAsync(schedule)).Exclusions.Should().ContainSingle().Subject;
+        var unchanged = (await SaveAsync(schedule)).Exclusions.Single();
+        var changed = (await SaveAsync(schedule with { Exclusions = [schedule.Exclusions[0] with { Rationale = "Model value" }] })).Exclusions.Single();
+
+        first.AuthorizedBy.Should().Be("ops-user", "the server names the actor, not the request");
+        first.AuthorizedAtUtc.Should().NotBeNull();
+        unchanged.Should().Be(first);
+        changed.AuthorizedAtUtc.Should().BeAfter(first.AuthorizedAtUtc!.Value);
     }
 
     [Theory]
@@ -171,6 +220,43 @@ public sealed partial class WorkstationEndpointsTests
             ServerJsonOptions);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task DailyMarkToMarketBatchLifecycle_RecordsAConfirmedValueForAnExcludedHolding()
+    {
+        var source = new InMemoryDailyValuationPortfolioSource();
+        var due = new DateTimeOffset(2026, 7, 15, 21, 0, 0, TimeSpan.Zero);
+        var optionId = Guid.NewGuid();
+        await source.SaveAsync(new DailyValuationScheduleWorkItem(
+            "daily-confirm", "fund-alpha", "USD", "preparer", Guid.NewGuid(), Guid.NewGuid(), due.AddDays(1), [],
+            "policy", "Close", "Provider close", "controller", due.AddDays(-1), "Daily close",
+            TenantId: "tenant-test", CompanyId: "tenant-test", State: DailyValuationScheduleStateDto.NoAdjustment, LastScheduledForUtc: due)
+        {
+            ExcludedHoldings = [new DailyValuationExcludedHoldingDto("OPT1", optionId, null, "Option", 5m, "Contract multiplier",
+                "Valued from the broker statement", "evidence://broker/1", "controller", due)]
+        });
+        await using var app = await CreateAppAsync(
+            services =>
+            {
+                services.AddSingleton<IDailyValuationPortfolioSource>(source);
+                services.AddSingleton(new DailyValuationBatchLifecycleService(source,
+                    Substitute.For<IManualJournalEntryDraftStore>(), Substitute.For<IManualJournalEntryLifecycleService>()));
+            },
+            mapLedgerApi: true,
+            currentUserPermissions: Meridian.Identity.Auth.UserPermission.AdminMaintenance);
+
+        using var response = await app.GetTestClient().PostAsJsonAsync(
+            UiApiRoutes.LedgerJournalAutomationDailyMarkToMarketBatchLifecycle,
+            new DailyValuationBatchLifecycleRequestDto("daily-confirm", "fund-alpha", "client-supplied-actor", "Option value checked",
+                ActionOrigin: OperationsActionOriginDto.HumanOperator)
+            {
+                HoldingConfirmations = [new DailyValuationHoldingConfirmationDto(optionId, null, new DateOnly(2026, 7, 15), 1_500m, "USD", "evidence://broker/2", "someone.else")]
+            },
+            ServerJsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await source.GetAsync("daily-confirm"))!.ExcludedHoldings.Single().Confirmation!.ConfirmedBy.Should().Be("ops-user", "the server names the actor");
     }
 
     [Fact]

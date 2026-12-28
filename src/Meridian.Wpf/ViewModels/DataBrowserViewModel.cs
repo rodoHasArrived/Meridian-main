@@ -7,33 +7,42 @@ using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.Input;
+using Meridian.Ui.Services;
 using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
 /// <summary>
-/// Coordinates paged market-record browsing with type, venue, time, sort, and selection filters.
+/// Lists the host's stored market-data files with type, source, date, sort and selection filters.
 /// </summary>
-public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
+public sealed partial class DataBrowserViewModel : BindableBase, IDataErrorInfo
 {
-    private readonly List<DataBrowserRecord> _allRecords;
+    private readonly IStoredFileCatalogClient _catalog;
+    private List<DataBrowserRecord> _allRecords = [];
+    private bool _isLoading;
+    private bool _hasLoaded;
+    private bool _isTruncated;
+    private string? _loadError;
+    private int _loadVersion;
     private readonly ObservableCollection<DataBrowserRecord> _pagedRecords = new();
     // The full filtered and sorted result behind the current page; export uses this rather than
     // the visible page so it matches the record count the browser reports.
     private List<DataBrowserRecord> _filteredRecords = new();
     private string _symbolFilter = string.Empty;
     private string _selectedDataType = "All";
-    private string _selectedVenue = "All";
+    private string _selectedSource = "All";
     private DateTime? _fromDate;
     private DateTime? _toDate;
     private int _pageSize = 25;
     private int _currentPage = 1;
     private string _validationSummary = string.Empty;
     private string _sortField = "TimestampDesc";
-    private string _filteredCountText = "0 records";
+    private string _filteredCountText = "Not loaded";
     private string _selectedTimePeriodKey = DataBrowserTimePeriodOption.AllTimeKey;
     private DataBrowserRecord? _selectedRecord;
     private bool _allRowsSelected;
@@ -42,16 +51,16 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
     private readonly Action<string> _copyToClipboard;
 
     public DataBrowserViewModel()
-        : this(Clipboard.SetText)
+        : this(new StoredFileCatalogClient(), Clipboard.SetText)
     {
     }
 
-    internal DataBrowserViewModel(Action<string> copyToClipboard)
+    internal DataBrowserViewModel(IStoredFileCatalogClient catalog, Action<string> copyToClipboard)
     {
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _copyToClipboard = copyToClipboard ?? throw new ArgumentNullException(nameof(copyToClipboard));
-        _allRecords = BuildSampleData();
-        DataTypes = new ObservableCollection<string> { "All", "Trades", "Quotes", "Depth" };
-        Venues = new ObservableCollection<string> { "All", "NYSE", "NASDAQ", "ARCA", "SMART" };
+        DataTypes = new ObservableCollection<string> { "All" };
+        Sources = new ObservableCollection<string> { "All" };
         PageSizes = new ObservableCollection<int> { 25, 50, 100, 250 };
         TimePeriods = new ObservableCollection<DataBrowserTimePeriodOption>
         {
@@ -69,7 +78,7 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
 
     public ObservableCollection<string> DataTypes { get; }
 
-    public ObservableCollection<string> Venues { get; }
+    public ObservableCollection<string> Sources { get; }
 
     public ObservableCollection<int> PageSizes { get; }
 
@@ -89,7 +98,7 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
         private set => SetProperty(ref _filteredCountText, value);
     }
 
-    /// <summary>Number of active non-default filters (search, DataType, Venue, date range).</summary>
+    /// <summary>Number of active non-default filters (search, DataType, Source, date range).</summary>
     public int ActiveFilterCount
     {
         get
@@ -99,7 +108,7 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
                 count++;
             if (!string.Equals(SelectedDataType, "All", StringComparison.OrdinalIgnoreCase))
                 count++;
-            if (!string.Equals(SelectedVenue, "All", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(SelectedSource, "All", StringComparison.OrdinalIgnoreCase))
                 count++;
             if (FromDate.HasValue || ToDate.HasValue)
                 count++;
@@ -114,12 +123,29 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
     public bool HasFilterRecoveryAction => !HasRows && _allRecords.Count > 0 && HasActiveFilters;
 
     public string EmptyStateTitle => HasFilterRecoveryAction
-        ? "No records match the current filters"
-        : "No market data loaded";
+        ? "No files match the current filters"
+        : IsLoading ? "Loading stored files"
+        : _loadError is not null ? "Stored files could not be loaded"
+        : !_hasLoaded ? "Stored files have not been loaded"
+        : "No stored files yet";
 
     public string EmptyStateDetail => HasFilterRecoveryAction
-        ? "Reset filters to return to the retained market-data window."
-        : "Run a backfill or import a package to populate the browser.";
+        ? "Reset filters to see every stored file."
+        : IsLoading ? "Reading the file list from the host."
+        : _loadError is not null ? $"{_loadError.TrimEnd('.', ' ')}. Select Refresh to try again."
+        : !_hasLoaded ? "Select Refresh to read the file list from the host."
+        : "Run a backfill or import a package to store market data.";
+
+    public bool IsLoading
+    {
+        get => _isLoading;
+        private set => SetProperty(ref _isLoading, value);
+    }
+
+    /// <summary>Says that the list is incomplete; empty when it is not.</summary>
+    public string TruncationText => _isTruncated
+        ? $"Showing the newest {_allRecords.Count:N0} files only. Counts and exports cover these files. Use Data query in the browser workstation for the rest."
+        : string.Empty;
 
     public string SelectedTimePeriodKey
     {
@@ -137,10 +163,10 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
 
     public string TimePeriodScopeText => SelectedTimePeriodKey switch
     {
-        DataBrowserTimePeriodOption.AllTimeKey => "All retained records",
+        DataBrowserTimePeriodOption.AllTimeKey => "All stored files",
         DataBrowserTimePeriodOption.CustomKey => FormatCustomDateRange(),
         _ => TimePeriods.FirstOrDefault(period => string.Equals(period.Key, SelectedTimePeriodKey, StringComparison.Ordinal))?.Label
-            ?? "All retained records"
+            ?? "All stored files"
     };
 
     public IRelayCommand ResetFiltersCommand { get; }
@@ -165,19 +191,21 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
 
     public string SelectedRecordSymbol => SelectedRecord?.Symbol ?? "--";
 
-    public string SelectedRecordVenue => SelectedRecord?.Venue ?? "--";
+    public string SelectedRecordSource => SelectedRecord?.Source ?? "--";
 
     public string SelectedRecordDataType => SelectedRecord?.DataType ?? "--";
 
-    public string SelectedRecordTimestampText => SelectedRecord?.Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff") ?? "--";
+    public string SelectedRecordDateText => SelectedRecord?.DateText ?? "--";
 
-    public string SelectedRecordPriceText => SelectedRecord?.Price.ToString("N2") ?? "--";
+    public string SelectedRecordFormatText => SelectedRecord?.Format ?? "--";
 
-    public string SelectedRecordSizeText => SelectedRecord?.Size.ToString("N0") ?? "--";
+    public string SelectedRecordEventCountText => SelectedRecord?.EventCountText ?? "--";
+
+    public string SelectedRecordSizeText => SelectedRecord?.SizeText ?? "--";
 
     public string SelectedRecordAutomationName => SelectedRecord is null
-        ? "No data browser row selected"
-        : $"{SelectedRecord.Symbol} {SelectedRecord.DataType} row from {SelectedRecord.Venue} at {SelectedRecordTimestampText}";
+        ? "No stored file selected"
+        : $"{SelectedRecord.Symbol} {SelectedRecord.DataType} file from {SelectedRecord.Source}, {SelectedRecordDateText}";
 
     /// <summary>Select/deselect all visible rows.</summary>
     public bool AllRowsSelected
@@ -212,19 +240,19 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
         get => _selectedDataType;
         set
         {
-            if (SetProperty(ref _selectedDataType, value))
+            if (SetProperty(ref _selectedDataType, value ?? "All"))
             {
                 RefreshAfterFilterChange();
             }
         }
     }
 
-    public string SelectedVenue
+    public string SelectedSource
     {
-        get => _selectedVenue;
+        get => _selectedSource;
         set
         {
-            if (SetProperty(ref _selectedVenue, value))
+            if (SetProperty(ref _selectedSource, value ?? "All"))
             {
                 RefreshAfterFilterChange();
             }
@@ -270,7 +298,7 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
         }
     }
 
-    public string PageSummary => $"Page {_currentPage} of {TotalPages} · {FilteredCount} records";
+    public string PageSummary => $"Page {_currentPage} of {TotalPages} · {FilteredCount:N0} files";
 
     public bool CanGoPrevious => _currentPage > 1;
 
@@ -302,6 +330,52 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
         }
     }
 
+    /// <summary>
+    /// Reads the file list from the host. A failed read clears the list and says why, so an earlier
+    /// list never stands in for the current one.
+    /// </summary>
+    public async Task LoadAsync(CancellationToken ct = default)
+    {
+        var version = ++_loadVersion;
+        IsLoading = true;
+        RaiseFilterStateChanged();
+        try
+        {
+            var result = await _catalog.LoadAsync(ct).ConfigureAwait(true);
+            if (version != _loadVersion)
+                return;
+
+            _loadError = result.Error;
+            _hasLoaded = result.Error is null;
+            _isTruncated = result.Truncated;
+            _allRecords = result.Files.Select(file => new DataBrowserRecord(file)).ToList();
+            AddMissing(DataTypes, _allRecords.Select(record => record.DataType));
+            AddMissing(Sources, _allRecords.Select(record => record.Source));
+            if (_hasLoaded)
+                ApplyPendingChoices();
+            _currentPage = 1;
+        }
+        finally
+        {
+            if (version == _loadVersion)
+            {
+                IsLoading = false;
+                RaisePropertyChanged(nameof(TruncationText));
+                RefreshResults();
+            }
+        }
+    }
+
+    /// <summary>Adds choices without clearing the list, which would drop the operator's current selection.</summary>
+    private static void AddMissing(ObservableCollection<string> choices, IEnumerable<string> values)
+    {
+        foreach (var value in values.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrWhiteSpace(value) && !choices.Contains(value, StringComparer.OrdinalIgnoreCase))
+                choices.Add(value);
+        }
+    }
+
     public void RefreshResults()
     {
         var query = _allRecords.AsEnumerable();
@@ -316,36 +390,39 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
             query = query.Where(record => record.DataType.Equals(SelectedDataType, StringComparison.OrdinalIgnoreCase));
         }
 
-        if (!string.Equals(SelectedVenue, "All", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(SelectedSource, "All", StringComparison.OrdinalIgnoreCase))
         {
-            query = query.Where(record => record.Venue.Equals(SelectedVenue, StringComparison.OrdinalIgnoreCase));
+            query = query.Where(record => record.Source.Equals(SelectedSource, StringComparison.OrdinalIgnoreCase));
         }
 
         if (FromDate.HasValue)
         {
-            query = query.Where(record => record.Timestamp >= FromDate.Value);
+            var from = DateOnly.FromDateTime(FromDate.Value);
+            query = query.Where(record => record.Date >= from);
         }
 
         if (ToDate.HasValue)
         {
-            query = query.Where(record => record.Timestamp <= ToDate.Value);
+            var to = DateOnly.FromDateTime(ToDate.Value);
+            query = query.Where(record => record.Date <= to);
         }
 
+        // An unknown date or count sorts last in either direction rather than as the lowest value.
         var sorted = SortField switch
         {
-            "TimestampAsc" => query.OrderBy(r => r.Timestamp),
-            "SymbolAsc" => query.OrderBy(r => r.Symbol).ThenByDescending(r => r.Timestamp),
-            "SymbolDesc" => query.OrderByDescending(r => r.Symbol).ThenByDescending(r => r.Timestamp),
-            "PriceDesc" => query.OrderByDescending(r => r.Price),
-            "PriceAsc" => query.OrderBy(r => r.Price),
-            "SizeDesc" => query.OrderByDescending(r => r.Size),
-            _ => query.OrderByDescending(r => r.Timestamp), // TimestampDesc default
+            "TimestampAsc" => query.OrderBy(r => r.Date is null).ThenBy(r => r.Date).ThenBy(r => r.Symbol),
+            "SymbolAsc" => query.OrderBy(r => r.Symbol).ThenByDescending(r => r.Date),
+            "SymbolDesc" => query.OrderByDescending(r => r.Symbol).ThenByDescending(r => r.Date),
+            "EventsDesc" => query.OrderBy(r => r.EventCount is null).ThenByDescending(r => r.EventCount),
+            "EventsAsc" => query.OrderBy(r => r.EventCount is null).ThenBy(r => r.EventCount),
+            "SizeDesc" => query.OrderBy(r => r.SizeBytes is null).ThenByDescending(r => r.SizeBytes),
+            _ => query.OrderBy(r => r.Date is null).ThenByDescending(r => r.Date).ThenBy(r => r.Symbol), // newest first
         };
 
         var filtered = sorted.ToList();
         _filteredRecords = filtered;
         FilteredCount = filtered.Count;
-        FilteredCountText = $"{FilteredCount:N0} records";
+        FilteredCountText = _hasLoaded ? $"{FilteredCount:N0} files" : "Not loaded";
 
         var paged = filtered.Skip((_currentPage - 1) * PageSize).Take(PageSize).ToList();
         _pagedRecords.Clear();
@@ -390,12 +467,13 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
 
     public void ResetFilters()
     {
+        ClearPendingChoices();
         _suppressFilterRefresh = true;
         try
         {
             SymbolFilter = string.Empty;
             SelectedDataType = "All";
-            SelectedVenue = "All";
+            SelectedSource = "All";
             SetSelectedTimePeriodKeySilently(DataBrowserTimePeriodOption.AllTimeKey);
             FromDate = null;
             ToDate = null;
@@ -426,22 +504,23 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
 
     /// <summary>
     /// Builds RFC 4180 CSV: fields containing commas, quotes or line breaks are quoted with inner
-    /// quotes doubled, and numbers use the invariant culture so a comma decimal separator cannot
-    /// split a price across columns.
+    /// quotes doubled, and dates and numbers use the invariant culture. An unknown value is an empty
+    /// field, not a zero.
     /// </summary>
     internal static string BuildCsv(IEnumerable<DataBrowserRecord> records)
     {
         var culture = System.Globalization.CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
-        sb.AppendLine("Timestamp,Symbol,DataType,Venue,Price,Size");
+        sb.AppendLine("Date,Symbol,DataType,Source,Format,EventCount,SizeBytes");
         foreach (var record in records)
         {
-            sb.Append(record.Timestamp.ToString("O", culture)).Append(',')
+            sb.Append(record.Date?.ToString("yyyy-MM-dd", culture)).Append(',')
               .Append(EscapeCsv(record.Symbol)).Append(',')
               .Append(EscapeCsv(record.DataType)).Append(',')
-              .Append(EscapeCsv(record.Venue)).Append(',')
-              .Append(record.Price.ToString("R", culture)).Append(',')
-              .Append(record.Size.ToString(culture))
+              .Append(EscapeCsv(record.Source)).Append(',')
+              .Append(EscapeCsv(record.Format)).Append(',')
+              .Append(record.EventCount?.ToString(culture)).Append(',')
+              .Append(record.SizeBytes?.ToString(culture))
               .AppendLine();
         }
 
@@ -468,10 +547,11 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
         {
             record.Symbol,
             record.DataType,
-            record.Venue,
-            Timestamp = record.Timestamp.ToString("O"),
-            record.Price,
-            record.Size
+            record.Source,
+            Date = record.Date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            record.Format,
+            record.EventCount,
+            record.SizeBytes
         }, new JsonSerializerOptions
         {
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -523,10 +603,11 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
         RaisePropertyChanged(nameof(HasSelectedRecord));
         RaisePropertyChanged(nameof(CanCopySelectedRecord));
         RaisePropertyChanged(nameof(SelectedRecordSymbol));
-        RaisePropertyChanged(nameof(SelectedRecordVenue));
+        RaisePropertyChanged(nameof(SelectedRecordSource));
         RaisePropertyChanged(nameof(SelectedRecordDataType));
-        RaisePropertyChanged(nameof(SelectedRecordTimestampText));
-        RaisePropertyChanged(nameof(SelectedRecordPriceText));
+        RaisePropertyChanged(nameof(SelectedRecordDateText));
+        RaisePropertyChanged(nameof(SelectedRecordFormatText));
+        RaisePropertyChanged(nameof(SelectedRecordEventCountText));
         RaisePropertyChanged(nameof(SelectedRecordSizeText));
         RaisePropertyChanged(nameof(SelectedRecordAutomationName));
         CopySelectedRecordJsonCommand.NotifyCanExecuteChanged();
@@ -604,73 +685,41 @@ public sealed class DataBrowserViewModel : BindableBase, IDataErrorInfo
         TimePeriods.Any(period => string.Equals(period.Key, key, StringComparison.Ordinal))
             ? key!
             : DataBrowserTimePeriodOption.AllTimeKey;
-
-    /// <summary>
-    /// Fabricated, deterministically seeded preview records: this screen has no market-data
-    /// service dependency yet. DataBrowserPage.xaml renders a persistent, non-dismissable
-    /// data-provenance badge over this data — when the grid is wired to real storage, remove
-    /// this generator and that badge together.
-    /// </summary>
-    private static List<DataBrowserRecord> BuildSampleData()
-    {
-        var random = new Random(42);
-        var symbols = new[] { "AAPL", "MSFT", "NVDA", "SPY", "QQQ", "TSLA", "AMZN" };
-        var dataTypes = new[] { "Trades", "Quotes", "Depth" };
-        var venues = new[] { "NYSE", "NASDAQ", "ARCA", "SMART" };
-        var records = new List<DataBrowserRecord>();
-
-        for (var i = 0; i < 240; i++)
-        {
-            var symbol = symbols[random.Next(symbols.Length)];
-            var dataType = dataTypes[random.Next(dataTypes.Length)];
-            var venue = venues[random.Next(venues.Length)];
-            var timestamp = DateTime.Today.AddMinutes(-random.Next(0, 7200));
-            records.Add(new DataBrowserRecord
-            {
-                Symbol = symbol,
-                DataType = dataType,
-                Venue = venue,
-                Timestamp = timestamp,
-                Price = Math.Round(50 + random.NextDouble() * 250, 2),
-                Size = random.Next(10, 1000)
-            });
-        }
-
-        return records;
-    }
 }
 
-/// <summary>
-/// Presents a selectable market record with timestamp, symbol, type, venue, price, and size.
-/// </summary>
-public sealed class DataBrowserRecord
+/// <summary>Presents one selectable stored file.</summary>
+public sealed class DataBrowserRecord(StoredFileEntry file)
 {
-    private static readonly SolidColorBrush TradeBrush = BrushRegistry.Success;
-    private static readonly SolidColorBrush QuoteBrush = BrushRegistry.Info;
-    private static readonly SolidColorBrush DepthBrush = BrushRegistry.ChartTertiary;
+    private const string Unknown = "Unknown";
 
-    public DateTime Timestamp { get; init; }
+    public DateOnly? Date => file.Date;
 
-    public string Symbol { get; init; } = string.Empty;
+    public string Symbol => file.Symbol;
 
-    public string DataType { get; init; } = string.Empty;
+    public string DataType => file.DataType;
 
-    public string Venue { get; init; } = string.Empty;
+    public string Source => file.Source;
 
-    public double Price { get; init; }
+    public string Format => file.Format;
 
-    public int Size { get; init; }
+    public long? EventCount => file.EventCount;
+
+    public long? SizeBytes => file.SizeBytes;
+
+    public string DateText => file.Date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? Unknown;
+
+    public string EventCountText => file.EventCount?.ToString("N0") ?? "Not counted";
+
+    public string SizeText => file.SizeBytes is { } bytes ? FormatHelpers.FormatBytes(bytes) : Unknown;
 
     /// <summary>Tracks row selection for bulk-export operations.</summary>
     public bool IsSelected { get; set; }
 
-    public SolidColorBrush DataTypeColor => DataType switch
-    {
-        "Trades" => TradeBrush,
-        "Quotes" => QuoteBrush,
-        "Depth" => DepthBrush,
-        _ => QuoteBrush
-    };
+    public SolidColorBrush DataTypeColor =>
+        DataType.Contains("Trade", StringComparison.OrdinalIgnoreCase) ? BrushRegistry.Success
+        : DataType.Contains("Depth", StringComparison.OrdinalIgnoreCase)
+            || DataType.StartsWith("L2", StringComparison.OrdinalIgnoreCase) ? BrushRegistry.ChartTertiary
+        : BrushRegistry.Info;
 }
 
 public sealed record DataBrowserTimePeriodOption(string Key, string Label, int? Days)

@@ -163,6 +163,8 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
                 || quote.Status == SecurityQuoteStatus.Unspecified || !Enum.IsDefined(quote.Status)
                 || string.IsNullOrWhiteSpace(quote.SettlementBasis))
                 return Refuse("PriceQuotationRequired", "Review conventions: a retained quote requires explicit per-100 clean/dirty basis, status and settlement basis.");
+            if (SecurityPriceCurrency.Differs(observation.QuoteCurrency, security.Currency))
+                return Refuse(SecurityPriceCurrency.MismatchCode, "The retained observation is quoted in a different currency from the bond; no FX conversion is applied.");
             if (quote.SettlementDate != settlement)
                 return Refuse("PriceSettlementMismatch", "Use the observation settlement date or select an observation on the calculation settlement basis.");
             inputs.Add(new("PriceSelectionReceipt", receipt.ToString("D"),
