@@ -112,7 +112,8 @@ describe("duplicate security review", () => {
 
   it("replaces provider decisions with versioned drafts, and never expires a primary identifier", async () => {
     expect(buildSecurityConflictRows([conflict], null)[0]?.actions).toEqual([]);
-    render(<SecurityIdentityRepair conflict={conflict} />);
+    const onDraftStaged = vi.fn();
+    render(<SecurityIdentityRepair conflict={conflict} onDraftStaged={onDraftStaged} />);
     fireEvent.click(screen.getByText("Review duplicate"));
     fireEvent.click(await screen.findByLabelText(/Merge one into two/));
     expect(screen.getAllByRole("radio")).toHaveLength(4);
@@ -127,5 +128,6 @@ describe("duplicate security review", () => {
       conflictId: "test", otherSecurityId: "two", otherVersion: 7, reason: "Matching listing", fundProfileId: "fund-1"
     }));
     expect(await screen.findByText(/rev-1 needs independent review/)).toBeInTheDocument();
+    expect(onDraftStaged).toHaveBeenCalledTimes(1);
   });
 });

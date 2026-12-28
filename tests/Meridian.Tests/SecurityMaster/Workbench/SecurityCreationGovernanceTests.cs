@@ -233,6 +233,7 @@ public sealed class SecurityCreationGovernanceTests
 
         result.CanonicalMerge!.Outcome.Should().Be(SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical);
         result.CanonicalMerge.CanonicalVersion.Should().Be(1);
+        result.NewVersion.Should().Be(1, "the retry publishes the approved creation, even after a later amendment");
         harness.CurrentVersion.Should().Be(2);
         await outbox.Received(2).RecordRestatementDecisionAsync(TheSecurityId, 1,
             Arg.Is<string>(s => s.Contains(proposed.RevisionId.ToString())), Arg.Any<CancellationToken>());

@@ -11,7 +11,10 @@ import type { useSecurityMasterViewModel } from "@/screens/accounting-screen.vie
 import { SecurityConflictReview, type SecurityConflictDecision } from "./accounting-security-conflict-review";
 
 /** Open identifier conflicts across every security, each resolved through the reviewed decision dialog. */
-export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaster: ReturnType<typeof useSecurityMasterViewModel> }) {
+export function SecurityMasterConflictsPanel({ securityMaster, onDraftStaged }: {
+  securityMaster: ReturnType<typeof useSecurityMasterViewModel>;
+  onDraftStaged: () => void;
+}) {
   const [reviewFund, setReviewFund] = useState("");
   const [conflictDecision, setConflictDecision] = useState<SecurityConflictDecision | null>(null);
   return (
@@ -81,7 +84,11 @@ export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaste
         )}
         <SecurityConflictReview
           decision={conflictDecision}
-          resolve={(id, action, reason) => securityMaster.resolveConflict(id, action, reason, reviewFund.trim())}
+          resolve={async (id, action, reason) => {
+            const result = await securityMaster.resolveConflict(id, action, reason, reviewFund.trim());
+            if (result.ok && result.conflict.pendingRevisionId) onDraftStaged();
+            return result;
+          }}
           onClose={() => setConflictDecision(null)}
         />
         {securityMaster.conflictActionErrorText && (
@@ -124,7 +131,8 @@ export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaste
                     </div>
                   </div>
                   {conflict.isOpen && conflict.conflictKind === "IdentifierAmbiguity" && (
-                    <SecurityIdentityRepair key={conflict.conflictId + securityMaster.reviewKey} conflict={conflict} fundProfileId={securityMaster.repairFundProfileId} />
+                    <SecurityIdentityRepair key={conflict.conflictId + securityMaster.reviewKey} conflict={conflict}
+                      fundProfileId={securityMaster.repairFundProfileId} onDraftStaged={onDraftStaged} />
                   )}
                   {conflict.actions.length > 0 && (
                     <div className="flex flex-wrap gap-2">

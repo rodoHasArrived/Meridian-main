@@ -1008,7 +1008,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         return new SecurityMasterPublishResultDto(
             request.SecurityId,
             request.RevisionId,
-            currentVersion,
+            canonicalMerge?.CanonicalVersion ?? currentVersion,
             RestatementRequired: restatement.RestatementRequired,
             RestatementCandidates: restatement.Candidates,
             InvalidatedProjections: invalidated,

@@ -1537,7 +1537,9 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 <SecurityMasterAttentionView
                   reviewEnabled={securityMasterReviewEnabled}
                   conflicts={{ value: securityMaster.pageView.conflictMetric.value, detail: securityMaster.pageView.conflictMetric.detail }}
-                  conflictsPanel={<SecurityMasterConflictsPanel key={securityMaster.reviewKey} securityMaster={securityMaster} />}
+                  onPublished={securityMaster.refreshConflicts}
+                  renderConflicts={onDraftStaged => <SecurityMasterConflictsPanel key={securityMaster.reviewKey}
+                    securityMaster={securityMaster} onDraftStaged={onDraftStaged} />}
                   onOpenSecurity={openSecurityRecord}
                 />
               ) : null}

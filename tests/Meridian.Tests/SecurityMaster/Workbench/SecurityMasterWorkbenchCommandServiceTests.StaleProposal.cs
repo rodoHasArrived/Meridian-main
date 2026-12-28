@@ -80,6 +80,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         result.CanonicalMerge.Should().NotBeNull();
         result.CanonicalMerge!.Outcome.Should().Be(SecurityMasterCanonicalMergeOutcomeKind.Merged);
         result.CanonicalMerge.CanonicalVersion.Should().Be(5);
+        result.NewVersion.Should().Be(5);
     }
 
     private sealed class ThrowingPublishHandler(Exception error) : ISecurityMasterRevisionPublishedHandler

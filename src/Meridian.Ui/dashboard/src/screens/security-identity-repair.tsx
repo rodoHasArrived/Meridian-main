@@ -189,7 +189,11 @@ export function SecurityStatusProposal({ identity, fundProfileId }: {
   </>;
 }
 
-export function SecurityIdentityRepair({ conflict, fundProfileId }: { conflict: SecurityMasterConflict; fundProfileId?: string | null }) {
+export function SecurityIdentityRepair({ conflict, fundProfileId, onDraftStaged }: {
+  conflict: SecurityMasterConflict;
+  fundProfileId?: string | null;
+  onDraftStaged?: () => void;
+}) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [aliases, setAliases] = useState<SecurityIdentityDrillIn["aliases"]>([]);
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -198,6 +202,11 @@ export function SecurityIdentityRepair({ conflict, fundProfileId }: { conflict: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState("");
+
+  function staged(revisionId: string) {
+    setRevision(revisionId);
+    onDraftStaged?.();
+  }
 
   async function review() {
     setBusy(true);
@@ -223,7 +232,7 @@ export function SecurityIdentityRepair({ conflict, fundProfileId }: { conflict: 
     setBusy(true);
     setError("");
     try {
-      setRevision(await stageReviewedDraft({ ...choice.draft, reason: reason.trim(), fundProfileId: fund }));
+      staged(await stageReviewedDraft({ ...choice.draft, reason: reason.trim(), fundProfileId: fund }));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Draft refused. Refresh the records before retrying.");
       setChoices(null);
@@ -233,7 +242,7 @@ export function SecurityIdentityRepair({ conflict, fundProfileId }: { conflict: 
     }
   }
 
-  if (revision) return <p role="status">Draft {revision} needs independent review and publication. Refresh the queue after publication.</p>;
+  if (revision) return <p role="status">Draft {revision} needs independent review and publication. Open the draft in Changes in review.</p>;
   return (
     <div className="grid max-w-xl gap-3 text-sm">
       {!choices ? <Button size="sm" variant="outline" busy={busy} onClick={() => void review()}>Review duplicate</Button> : (
@@ -265,7 +274,7 @@ export function SecurityIdentityRepair({ conflict, fundProfileId }: { conflict: 
           {choices.length === 0 && <p>No current repair matches both records. Refresh the queue and check both identifiers in the workbench.</p>}
           {choice && "identifier" in choice && <IdentifierReplacement
             key={[choice.identity.securityId, choice.identifier.kind, choice.identifier.provider, choice.identifier.value].join("/")} identity={choice.identity} identifier={choice.identifier}
-            fundProfileId={fundProfileId} complete={setRevision} onBusy={setBusy} />}
+            fundProfileId={fundProfileId} complete={staged} onBusy={setBusy} />}
           {choice && "draft" in choice && <>
             <p className="text-muted-foreground">{choice.draft.action === "Merge"
               ? "Publication retires the duplicate. Existing lots keep their original security ID."

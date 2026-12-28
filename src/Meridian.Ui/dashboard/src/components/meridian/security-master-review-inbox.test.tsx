@@ -35,6 +35,19 @@ describe("SecurityMasterReviewInboxPanel", () => {
     expect(onOpenSecurity).toHaveBeenCalledWith(submitted.securityId);
   });
 
+  it("shows a new draft after a queue repair and keeps the open review in place", async () => {
+    const draft = { ...submitted, revisionId: "other", actor: "steward", state: "Draft" as const };
+    const load = vi.fn().mockResolvedValueOnce([submitted]).mockResolvedValueOnce([submitted, draft]);
+    const { rerender } = render(<SecurityMasterReviewInboxPanel load={load} draftSequence={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open" }));
+    const review = screen.getByRole("region", { name: "Revision review" });
+
+    rerender(<SecurityMasterReviewInboxPanel load={load} draftSequence={1} />);
+    expect(await screen.findByText("steward")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Revision review" })).toBe(review);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("discards a revision and reloads the inbox", async () => {
     const load = vi.fn().mockResolvedValueOnce([submitted]).mockResolvedValueOnce([]);
     const discard = vi.fn().mockResolvedValue({});

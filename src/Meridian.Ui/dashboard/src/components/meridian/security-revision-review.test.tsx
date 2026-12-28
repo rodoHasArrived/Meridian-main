@@ -53,16 +53,17 @@ function server(initial: SecurityMasterPendingRevision, window: SecurityCorrecti
     updateField: vi.fn().mockResolvedValue({})
   };
   const onOpenSecurity = vi.fn();
-  const mount = () => render(<SecurityMasterReviewInboxPanel load={() => Promise.resolve(rows)} onOpenSecurity={onOpenSecurity}
+  const onPublished = vi.fn();
+  const mount = () => render(<SecurityMasterReviewInboxPanel load={() => Promise.resolve(rows)} onOpenSecurity={onOpenSecurity} onPublished={onPublished}
     reviewService={service as unknown as Partial<SecurityRevisionReviewService>} />);
-  return { service, mount, onOpenSecurity };
+  return { service, mount, onOpenSecurity, onPublished };
 }
 
 const open = async () => userEvent.click(await screen.findByRole("button", { name: "Open" }));
 
 describe("SecurityRevisionReview", () => {
   it("takes a new security from draft to published although no record exists yet", async () => {
-    const { service, mount, onOpenSecurity } = server(creation);
+    const { service, mount, onOpenSecurity, onPublished } = server(creation);
     const maker = mount();
     expect(await screen.findByText("New security")).toBeInTheDocument();
     await open();
@@ -92,8 +93,10 @@ describe("SecurityRevisionReview", () => {
     expect(service.approve).toHaveBeenCalledWith("sec-new", {
       revisionId: "rev-new", workflowId: "review-1", expectedWorkflowVersion: 2, rationale: "Matches the prospectus.", reportPackId: "security-master-revision:rev-new"
     });
+    expect(onPublished).not.toHaveBeenCalled();
     await userEvent.click(await screen.findByRole("button", { name: "Publish" }));
     expect(await screen.findByText("Published as version 5.")).toBeInTheDocument();
+    expect(onPublished).toHaveBeenCalledTimes(1);
     expect(service.getWindow).not.toHaveBeenCalled();
     expect(service.createImpact).not.toHaveBeenCalled();
   });

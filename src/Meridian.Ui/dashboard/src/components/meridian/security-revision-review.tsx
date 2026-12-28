@@ -57,6 +57,7 @@ export interface SecurityRevisionReviewProps {
   service?: Partial<SecurityRevisionReviewService>;
   /** The revision moved, or a follow-on draft was staged: the caller re-reads the inbox. */
   onChanged?: () => void;
+  onPublished?: () => void;
   onClose?: () => void;
 }
 
@@ -71,7 +72,7 @@ export function SecurityRevisionReview(props: SecurityRevisionReviewProps) {
   return <RevisionReview key={`${props.revision.revisionId}:${props.revision.state}`} {...props} />;
 }
 
-function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevisionReviewProps) {
+function RevisionReview({ revision, service, onChanged, onPublished, onClose }: SecurityRevisionReviewProps) {
   const [client] = useState<SecurityRevisionReviewService>(() => ({ ...defaultService, ...service }));
   const creation = isCreationRevision(revision);
   const identity = isIdentityReview(revision);
@@ -193,6 +194,7 @@ function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevis
       } else {
         const result = await client.publish(securityId, { revisionId, ...impact, ...acknowledgement });
         setPublished({ version: result.newVersion });
+        onPublished?.();
       }
       onChanged?.();
     });

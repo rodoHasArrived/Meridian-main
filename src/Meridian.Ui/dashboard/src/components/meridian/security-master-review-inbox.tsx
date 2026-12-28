@@ -11,6 +11,7 @@ import {
   type SecurityMasterPendingRevision
 } from "@/lib/api/security-master-workbench.api";
 
+import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
 import { canRequestIdentityWithdrawal, isIdentityReview, isRestoreReview } from "./security-identity-review";
 import { isCreationRevision, SecurityRevisionReview, type SecurityRevisionReviewService } from "./security-revision-review";
@@ -27,6 +28,8 @@ export interface SecurityMasterReviewInboxPanelProps extends SecurityMasterQueue
   discard?: (row: SecurityMasterPendingRevision, reason: string) => Promise<unknown>;
   /** Injectable client for the opened revision's review. */
   reviewService?: Partial<SecurityRevisionReviewService>;
+  draftSequence?: number;
+  onPublished?: () => void;
   onOpenSecurity?: (securityId: string) => void;
 }
 
@@ -45,9 +48,12 @@ export function formatRevisionAge(ageHours: number): string {
   return `${Math.round(ageHours / 24)}d`;
 }
 
-export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, onOpenSecurity, onOutstandingChange }: SecurityMasterReviewInboxPanelProps) {
+export function SecurityMasterReviewInboxPanel({
+  load, discard, reviewService, draftSequence, onPublished, onOpenSecurity, onOutstandingChange
+}: SecurityMasterReviewInboxPanelProps) {
   const [state, setState] = useState<InboxState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
+  useOnGlobalRefresh(() => setReloadCount(count => count + 1));
   const [notice, setNotice] = useState<string | null>(null);
   const [opened, setOpened] = useState<SecurityMasterPendingRevision | null>(null);
   const [withdrawing, setWithdrawing] = useState<SecurityMasterPendingRevision | null>(null);
@@ -79,7 +85,7 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
     return () => {
       cancelled = true;
     };
-  }, [load, onOutstandingChange, reloadCount]);
+  }, [load, onOutstandingChange, reloadCount, draftSequence]);
 
   const onDiscard = useCallback(
     async (row: SecurityMasterPendingRevision, reason = "Discarded from the review inbox.") => {
@@ -203,6 +209,7 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
           <SecurityRevisionReview
             revision={opened}
             service={reviewService}
+            onPublished={onPublished}
             onChanged={() => setReloadCount((count) => count + 1)}
             onClose={() => setOpened(null)}
           />

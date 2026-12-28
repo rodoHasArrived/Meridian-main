@@ -248,7 +248,9 @@ public sealed class SecurityDraftReviewPostgresTests
         await FluentActions.Invoking(() => workbench.PublishRevisionAsync(publish, ct))
             .Should().ThrowAsync<SecurityMasterRevisionStateException>();
         access.GetRequired().Returns(scope);
-        await workbench.PublishRevisionAsync(publish, ct);
+        var published = await workbench.PublishRevisionAsync(publish, ct);
+        published.NewVersion.Should().Be(3);
+        published.CanonicalMerge!.CanonicalVersion.Should().Be(published.NewVersion);
         (await revisions.GetAsync(draft.RevisionId, ct))!.State.Should().Be(SecurityMasterRevisionStateDto.Published);
         (await conflicts.GetOpenConflictsAsync(ct)).Should().NotContain(item => item.ConflictId == conflict.ConflictId);
         (await resolver.ResolveCanonicalAsync(request, ct)).SecurityId.Should().Be(survivor);
