@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { formatTimestamp } from "@/lib/format";
 import { apiGetJson } from "@/lib/api";
 import { workstationAccountingEvidenceEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import type { StrategyRunMonitoring } from "@/types";
@@ -58,12 +60,12 @@ export function AccountingEvidence({ run }: { run: StrategyRunMonitoring }) {
   return <section className="space-y-2 border-t border-border pt-2" aria-label="Accounting evidence">
     <h5 className="font-semibold">Accounting evidence</h5>
     <div className="flex flex-wrap items-center gap-2">
-      <label>Investigate <select className="max-w-full rounded border border-border bg-background p-1" value={selection}
+      <label className="max-w-full">Investigate <Select value={selection}
         onChange={e => { select(e.target.value); read(null); show(null); fail(false); }}>
         <option value="">Current orders</option>
-        {run.findings.map(f => <option key={f.code} value={"f:" + f.code}>{f.summary} · {f.since ?? "Current"}</option>)}
-        {run.observations.map(o => <option key={o.observationId} value={"o:" + o.observationId}>{o.observedAt} · {o.activationId} · {o.sequence}</option>)}
-      </select></label>
+        {run.findings.map(f => <option key={f.code} value={"f:" + f.code}>{f.summary} · {f.since ? formatTimestamp(f.since) : "Current"}</option>)}
+        {run.observations.map(o => <option key={o.observationId} value={"o:" + o.observationId}>{formatTimestamp(o.observedAt)} · {o.activationId} · {o.sequence}</option>)}
+      </Select></label>
       <Button type="button" size="sm" variant="outline" onClick={() => load(null)}>{request ? "Refresh evidence" : "Read evidence"}</Button>
     </div>
     {failed ? <p role="alert">Evidence unavailable or changed. Refresh to start again.</p>
@@ -71,22 +73,22 @@ export function AccountingEvidence({ run }: { run: StrategyRunMonitoring }) {
     {page && <>
       <p>{page.runMode} · {page.runId} · Account {page.accountId} · {cut ? "Orders recorded through " + cut : "Current orders"}</p>
       <p>Findings provide context only. The activation of each order is unknown. Booking and settlement remain unverified.</p>
-      <ul>{page.coverage.map(c => <li key={c.source}><strong>{c.source} · {c.status}</strong> {c.reason} Read at {c.ended}</li>)}</ul>
+      <ul>{page.coverage.map(c => <li key={c.source}><strong>{c.source} · {c.status}</strong> {c.reason} Read at <time dateTime={c.ended} title={c.ended}>{formatTimestamp(c.ended)}</time></li>)}</ul>
       <p>{page.orders.length} admitted attempts on this page</p>
       {page.orders.map(o => <details key={o.attemptId + "/" + o.orderId} className="break-words border-t border-border py-1">
         <summary className="cursor-pointer">{o.environment} · {o.orderId} · {o.side} {o.ordered} {o.symbol} · {o.status}</summary>
-        <p>Attempt {o.attemptId} · Admission {o.admissionEventId} · {o.recordedAt}</p>
+        <p>Attempt {o.attemptId} · Admission {o.admissionEventId} · <time dateTime={o.recordedAt} title={o.recordedAt}>{formatTimestamp(o.recordedAt)}</time></p>
         <p>Executed {o.executed ?? "unknown"} · Potentially working {o.potentiallyWorking ?? "unknown"} · Cancelled {o.cancelled ?? "unknown"}</p>
         <ul>{o.obligations.map(flag => <li key={flag}>{flag}</li>)}</ul>
         {o.fills.map(f => <details key={f.eventId} className="pl-3">
-          <summary className="cursor-pointer">{f.quantity} {f.unit ?? "units unknown"} · Price {f.price ?? "unknown"} · {f.recordedAt}</summary>
+          <summary className="cursor-pointer">{f.quantity} {f.unit ?? "units unknown"} · Price {f.price ?? "unknown"} · <time dateTime={f.recordedAt} title={f.recordedAt}>{formatTimestamp(f.recordedAt)}</time></summary>
           <p>Fill {f.fillId ?? "identity unavailable"} · Event {f.eventId}</p>
           <p>Commission {f.commission ?? "unknown"} · Other fees {f.fees ?? "unknown"} · Currency unverified</p>
         </details>)}
       </details>)}
       {page.currentRunJournals.length > 0 && <details>
         <summary className="cursor-pointer">Current run journals · Attempt linkage unverified</summary>
-        {page.currentRunJournals.map(j => <p key={j.journalId}>{j.activity} · {j.journalId} · Book {j.bookId} · Period {j.periodId} · Created {j.createdAt}</p>)}
+        {page.currentRunJournals.map(j => <p key={j.journalId}>{j.activity} · {j.journalId} · Book {j.bookId} · Period {j.periodId} · Created <time dateTime={j.createdAt} title={j.createdAt}>{formatTimestamp(j.createdAt)}</time></p>)}
       </details>}
       {page.nextCursor && <Button type="button" size="sm" variant="outline" onClick={() => load(page.nextCursor)}>Next orders</Button>}
     </>}
