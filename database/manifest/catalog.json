@@ -25702,6 +25702,10 @@
       "object": "column:security_master.accrual_entry_projection.penalty_amount"
     },
     {
+      "fingerprint": "097b0a83076081c3a25ecd2f367bae7a87f6d0f21d817d2e898cfe25b4e1ea92",
+      "object": "column:security_master.accrual_entry_projection.period_totals"
+    },
+    {
       "fingerprint": "b59c1429d01056481bb8799883858bb278682c0f57c4a11398822b6a3ba85bb7",
       "object": "column:security_master.accrual_entry_projection.pik_capitalization_deferred"
     },
@@ -28430,6 +28434,10 @@
       "object": "column:security_master.loan_state.updated_at"
     },
     {
+      "fingerprint": "b69a8e1d207e7236d01ba5b806c0e4e5658cbf316af3fed210d8928fe512836a",
+      "object": "column:security_master.loan_terms_version.accrual_formula_version"
+    },
+    {
       "fingerprint": "919b750fd4656573640c9f2cb98c2e9d6c3a4665753c32e0e3f7acca9ea7cdbc",
       "object": "column:security_master.loan_terms_version.amendment_reason"
     },
@@ -28520,6 +28528,10 @@
     {
       "fingerprint": "44a85ce2a90dcdab4bce6db26884a15d7ed3ddf6c5c3e9a06e69914bc0426a5e",
       "object": "column:security_master.loan_terms_version.prepayment_penalty_rate"
+    },
+    {
+      "fingerprint": "c2ef658fe2133bc34fd071f2cae87ad36542b84e3bc32a5d9a9496354affd0ef",
+      "object": "column:security_master.loan_terms_version.projection_version"
     },
     {
       "fingerprint": "2a5edb2e1ebdac66aa63f9bfe96a1b4f259730c0141bb7fe4073a691859718c5",
@@ -50050,7 +50062,7 @@
       "object": "table:security_master.accounting_period_lock"
     },
     {
-      "fingerprint": "f5f28cc7538a9d5a943fe67d4697b2ecaa4d3a93e96a00b991d1d9de09922ebf",
+      "fingerprint": "373a80522b45cd954baa3aff96ea189d8f20046c368dfb2dbab456596301fb0e",
       "object": "table:security_master.accrual_entry_projection"
     },
     {
@@ -50286,7 +50298,7 @@
       "object": "table:security_master.loan_state"
     },
     {
-      "fingerprint": "2e80ab0bba12ff6fc69ea59431630c4955aea0671c089d4b5e5a656c83593418",
+      "fingerprint": "a5bd3acda46fe9dfdd2c362bf4024db5fa69e2c62acbdbe63642b10562611f35",
       "object": "table:security_master.loan_terms_version"
     },
     {
@@ -238719,6 +238731,22 @@
               "security_labels": [],
               "type_name": "bool",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "097b0a83076081c3a25ecd2f367bae7a87f6d0f21d817d2e898cfe25b4e1ea92",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "period_totals",
+              "nullable": true,
+              "ordinal_position": 11,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -238746,7 +238774,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f5f28cc7538a9d5a943fe67d4697b2ecaa4d3a93e96a00b991d1d9de09922ebf",
+          "fingerprint": "373a80522b45cd954baa3aff96ea189d8f20046c368dfb2dbab456596301fb0e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -261899,6 +261927,38 @@
               "security_labels": [],
               "type_name": "jsonb",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "c2ef658fe2133bc34fd071f2cae87ad36542b84e3bc32a5d9a9496354affd0ef",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "projection_version",
+              "nullable": true,
+              "ordinal_position": 31,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "b69a8e1d207e7236d01ba5b806c0e4e5658cbf316af3fed210d8928fe512836a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "accrual_formula_version",
+              "nullable": true,
+              "ordinal_position": 32,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -261947,7 +262007,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2e80ab0bba12ff6fc69ea59431630c4955aea0671c089d4b5e5a656c83593418",
+          "fingerprint": "a5bd3acda46fe9dfdd2c362bf4024db5fa69e2c62acbdbe63642b10562611f35",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -295562,6 +295622,22 @@
               "security_labels": [],
               "type_name": "bool",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "097b0a83076081c3a25ecd2f367bae7a87f6d0f21d817d2e898cfe25b4e1ea92",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "period_totals",
+              "nullable": true,
+              "ordinal_position": 11,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -295589,7 +295665,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f5f28cc7538a9d5a943fe67d4697b2ecaa4d3a93e96a00b991d1d9de09922ebf",
+          "fingerprint": "373a80522b45cd954baa3aff96ea189d8f20046c368dfb2dbab456596301fb0e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -318636,6 +318712,38 @@
               "security_labels": [],
               "type_name": "jsonb",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "c2ef658fe2133bc34fd071f2cae87ad36542b84e3bc32a5d9a9496354affd0ef",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "projection_version",
+              "nullable": true,
+              "ordinal_position": 31,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "b69a8e1d207e7236d01ba5b806c0e4e5658cbf316af3fed210d8928fe512836a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "accrual_formula_version",
+              "nullable": true,
+              "ordinal_position": 32,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -318684,7 +318792,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2e80ab0bba12ff6fc69ea59431630c4955aea0671c089d4b5e5a656c83593418",
+          "fingerprint": "a5bd3acda46fe9dfdd2c362bf4024db5fa69e2c62acbdbe63642b10562611f35",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
