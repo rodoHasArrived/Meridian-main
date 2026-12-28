@@ -6,6 +6,12 @@ using Meridian.Benchmarks;
 const string VelocityJob = "velocity";
 
 #if !PIPELINE_ONLY
+if (args.Contains("--holdings-example"))
+    return HoldingsDistributionProbe.Example();
+
+if (args.Contains("--holdings-distribution"))
+    return HoldingsDistributionProbe.Run(args);
+
 if (args.Contains("--workflow"))
     return await WorkflowProbe.RunAsync(args);
 #endif
