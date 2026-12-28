@@ -253,6 +253,11 @@ until the receipt matching that security, revision and fund has been loaded and 
 displayed identifier does not establish inspection, and the server rechecks canonical and dependency
 authority. Server `Impact*` refusals render as an impact-review banner.
 
+The review inbox and passport editor show the restatement decision returned for the published
+security and revision. A required restatement stays visible even when the server names no report
+packs. An omitted decision is unavailable. Review the affected period in Reporting before taking
+any further action. Publishing a correction does not restate a report.
+
 ## Cancel-all incident history
 
 Trading → Risk includes account-scoped retained cancel-all history, with recent incident selection

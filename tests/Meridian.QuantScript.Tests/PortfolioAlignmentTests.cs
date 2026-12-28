@@ -29,8 +29,14 @@ public sealed class PortfolioAlignmentTests
             var b = Prices("B", null, 100, 80, 96, lastB);
             Check(PortfolioBuilder.EfficientFrontier(new() { TargetReturn = -1 }, a, b), 2, 0);
 
-            // A common +3% interval keeps the optimum and avoids a zero objective for
-            // the relative duality-gap check. Returns [0, 0, 0.03] have sample variance 0.0003.
+            var hedge = PortfolioBuilder.MinimumVariance(new(), a, b);
+            hedge.IsUsable.Should().BeTrue(hedge.ToString());
+            hedge.Observations.Should().Be(2);
+            hedge.Result.Variance.Should().Be(0);
+            hedge.Result.Optimization.Verification!.Optimality!.RelativeGap.Should().Be(0);
+            Check(hedge.Portfolio!, 2, 0);
+
+            // A common +3% interval keeps the weights but gives [0, 0, 0.03] positive variance.
             var minimum = PortfolioBuilder.MinimumVariance(new(),
                 Prices("A", firstA, 100, 110, 99, 101.97m),
                 Prices("B", null, 100, 80, 96, 98.88m, lastB));
