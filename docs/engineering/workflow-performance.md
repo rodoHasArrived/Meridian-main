@@ -7,7 +7,7 @@ are provisional investigation limits for four CPUs and 16 GiB. They do not impos
 limits on operators.
 
 ```bash
-dotnet build benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release
+dotnet build benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -p:ShouldUnsetParentConfigurationAndPlatform=false
 probe=benchmarks/Meridian.Benchmarks/bin/Release/net10.0/Meridian.Benchmarks.dll
 dotnet "$probe" --workflow
 dotnet exec --runtimeconfig src/Meridian/bin/Release/net10.0/Meridian.runtimeconfig.json "$probe" --workflow
@@ -42,6 +42,44 @@ outside the measurement. A dedicated thread samples working set and managed byte
 so shorter peaks can escape detection. Managed bytes include uncollected objects. Allocations,
 collections by generation and GC pauses cover the entire benchmark process. Keep the standalone
 `--durable-pipeline` comparison for large-file and per-event allocation measurements.
+
+### Reading the response measurements
+
+`samples`, `firstMs`, `p95Ms` and `overlapMs` describe responses completed by the
+first sweep completion or durable flush. The five-response minimum applies to this group.
+`startedSamples`, `startedFirstMs`, `startedP95Ms` and `startedMaxMs` include every
+response started before that boundary. Both groups independently enforce the same first
+and p95 limits. A zero count means no observations, even when the timing fields show zero.
+`crossBoundarySamples` is the difference. The maximum is diagnostic.
+
+Each entry in `interactions` records its start offset from the load barrier, listing, NAV,
+curve and serialization wall times, total time and boundary status in chronological order.
+These times include scheduling and GC delays. A slow listing alone cannot distinguish CPU,
+file I/O and scheduling. The probe checks visible count, NAV and curve present value for
+each response. It reports process CPU milliseconds separately from elapsed wall time.
+
+### Isolating interference
+
+After the Release build, run the matrix into a new directory.
+
+```bash
+python3 benchmarks/run-workflow-matrix.py /tmp/workflow-trials
+python3 benchmarks/run-workflow-matrix.py /tmp/workflow-cancellation --cancel-listing
+```
+
+Each of three passes starts fresh processes for a 30-response idle control, ingestion alone,
+one study alone, and one, two and four studies with ingestion. Two further two-study trials
+restore just GC or just thread-pool options to benchmark defaults while retaining the rest
+of the host runtime configuration. Inspect the saved configs and effective thread counts.
+The runner retains JSON even on budget failures, completes the matrix and returns nonzero
+if any trial missed a limit. Use `--runs 1 --cases control representative` for a smoke test.
+
+For individual runs use `--workflow --studies 0|1|2|4` with optional `--no-ingestion`.
+Disabled ingestion metrics are null. With no background work both distributions describe
+the idle control. The optional cancellation pass requests cancellation of an additional
+listing after the first complete response. It reports prior completion, request-to-return time and whether
+cancellation was observed (null if unattempted). This extra work affects process totals
+and is excluded from response samples. Compare it separately from ordinary runs.
 
 For Linux startup under competing load, prepare a disposable loopback PostgreSQL database using
 the [startup instructions](../../benchmarks/results/host-startup-2026-12-24/README.md). The host
@@ -129,3 +167,18 @@ records does not guarantee a lower process high-water mark.
 The chart scan took 4.39 s, building a projection took 5.52 s, and reopening from a new service
 took 0.31 s with identical bars. This was a warm filesystem after fixture creation. The first
 build still costs more than a plain scan, which is why persistence requires explicit configuration.
+
+See the [December 28 matrix results and interaction receipts](../../benchmarks/results/workflow-2026-12-28/README.md) for the three-pass comparison and separate cancellation diagnostics.
+
+## Performance backlog after the December 27 investigation
+
+The [December 25 portfolio](runtime-performance-opportunities-2026-12-25.md) retains its
+original baseline. Account for these changes before selecting more work.
+
+| Area | Already implemented | Next evidence needed |
+| --- | --- | --- |
+| Workstation (#4934) | Detached stress summaries, authorized hydration reuse, typed catalog copying, symbol keys, preflight reuse and optional chart projections | Compare the two interaction populations and phase times across the matrix before changing admission or runtime settings |
+| Retention (#4934) | Reduced live stress history and reusable chart projections | Profile parsing allocations with malformed and unauthorized records. Measure projection growth before designing a quota restricted to reconstructible files |
+| Posting (#4887, #4888, #4893) | Balance validation, posting admission, batched journal and lending writes | Test sustained saturation through admission timeout with a disposable database |
+| Storage and streaming (#4860, #4873, #4930) | Fewer paper-order syncs, single archive conversion and pipeline stall visibility | Track durable tail latency and recovery separately in #4933 |
+| Data and UI (#4894, #4906) | Reduced repeated reads and improved comparison sorting | Repeat startup pairs and measure browser and WPF responsiveness on physical workstations |
