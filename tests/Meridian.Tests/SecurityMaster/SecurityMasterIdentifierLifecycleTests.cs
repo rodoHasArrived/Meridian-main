@@ -44,6 +44,31 @@ public sealed class SecurityMasterIdentifierLifecycleTests
         attempts.Should().BeGreaterThanOrEqualTo(2);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommittedCreate_OnlyShutdownCancellationCanInterruptTheSnapshotWithoutFailingTheWrite(bool unrelatedCancellation)
+    {
+        using var harness = new Harness();
+        using var other = new CancellationTokenSource();
+        other.Cancel();
+        harness.Snapshots.SaveAsync(Arg.Any<SecuritySnapshotRecord>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                harness.Service.Dispose();
+                return Task.FromCanceled(unrelatedCancellation ? other.Token : call.Arg<CancellationToken>());
+            });
+
+        var create = harness.Service.CreateAsync(CreateRequest(harness.SecurityId));
+
+        if (unrelatedCancellation)
+            await FluentActions.Awaiting(() => create).Should().ThrowAsync<OperationCanceledException>();
+        else
+            (await create).SecurityId.Should().Be(harness.SecurityId);
+        harness.Cache.Get(harness.SecurityId).Should().NotBeNull();
+        await harness.Snapshots.Received(1).SaveAsync(Arg.Any<SecuritySnapshotRecord>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task CommittedCreate_SnapshotFailureCannotSkipLocalCoherence()
     {
