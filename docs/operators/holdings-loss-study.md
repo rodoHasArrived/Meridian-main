@@ -93,7 +93,9 @@ prices and trades.
   needed. Days tied at that edge share it equally.
 - Volatility is the sample standard deviation of the daily change, scaled by the square root of 252.
 - Any single stored move of 40% or more is listed to check for an unadjusted split or a bad print.
-- The input digest identifies the values and moves used. Equal digests mean equal inputs.
+- The input digest covers holding values, sources and session moves. Check the account and
+  currency separately. Confidence written as `0.90` or `0.9` produces different digests even
+  when the figures agree. Keep the original request when you need to reproduce an identifier.
 
 This is a description of stored history, not a forecast. It leaves out trading, financing, intraday
 moves and the cost of selling, and a larger loss than any stored one can happen.

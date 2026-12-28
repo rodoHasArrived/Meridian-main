@@ -91,6 +91,9 @@ A sale of five of ten units reduced the displayed daily deviation by USD 0.87.
 parent’s Series, Holdings and input digest. The unchanged `holdings-loss-study/1` digest covers
 price basis, confidence, exclusions, sources, holding values and paired session returns.
 It cannot authenticate the output, ownership, currency or every valuation assumption.
+The original calculation formats decimal inputs with their stored scale. Keep the request
+as sent. For example, the browser sends confidence `0.9`, while the probe uses `0.90`.
+Their figures agree but the input identifiers differ.
 The service stores nothing. Address links rerun inputs against the currently authorized book
 and available data. They do not freeze past results. Kept scenario and period-replay files are
 separate. Old JSON omits the new member and shows unavailable. For rollback, hide the two

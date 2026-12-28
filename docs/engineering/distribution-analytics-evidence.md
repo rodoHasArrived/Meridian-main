@@ -265,8 +265,21 @@ before the trade. The input digest remained
 `dc0ed812b9afdc8e0481fbd0141b80bee5de363d05677f2a41ffb315b81c86f6`.
 The 60-session paired example retained its 25 original fields and input digest
 `4c94c803cc88a21cc79853d389f4b1caeb4dfacad454cf46565e9e62f0a87f6e`.
+This example uses confidence `0.90`. The same request with the browser's `0.9` yielded
+`7f957bf20e93cc2046d9713a42227ec4e974e158be51f9199bdebac06ccd0184`.
+The original digest includes decimal scale. We posted both forms to the ASP.NET test host
+on the unmodified comparison baseline and the branch. Each retained its own digest and all
+legacy fields. The 20-session HTTP test pins both original identifiers and compares the figures.
 Both VaR and shortfall decreased from USD 3 to USD 1.50. Decimal close construction
 and binary64 returns introduce noise below 10⁻⁹ USD in these daily moves.
+
+A local Playwright check passed the full Portfolio screen’s request bodies to the existing
+ASP.NET test host. The study used a synthetic USD book and temporary stored closes. The
+browser matched all four managed desktop rows. Selling all ten units showed zero deviation
+and unavailable shape. Removing the trade hid the proposal. The baseline response still
+showed the original figures. A caller without ViewTrades received 403 and a request for a
+different account received 409. Neither displayed figures. Other shell requests used local
+fixtures. These checks cover the study only.
 
 Additional numerical checks on the Release assembly included 24,000 identity or zero-addition
 cases and 196,122 cases checking the powers. An earlier version of the kernel could reject valid laws when

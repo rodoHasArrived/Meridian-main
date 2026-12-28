@@ -266,7 +266,7 @@ function Result({ study, form, busy, onChoose }: { study: HoldingsLossStudy; for
       ) : null}
       <TechnicalDetails label="What this does and does not say">
         <ul className="list-disc space-y-1 pl-5 text-sm">{study.limitations.map(item => <li key={item}>{item}</li>)}</ul>
-        {study.inputDigest ? <p className="mt-2 break-all text-xs text-muted-foreground">Inputs SHA-256 {study.inputDigest}. Two studies with this value read the same holdings, values and price moves.</p> : null}
+        {study.inputDigest ? <p className="mt-2 break-all text-xs text-muted-foreground">Inputs SHA-256 {study.inputDigest}. This covers holding values, sources and price moves. Check the account and currency separately.</p> : null}
       </TechnicalDetails>
     </section>
   );
