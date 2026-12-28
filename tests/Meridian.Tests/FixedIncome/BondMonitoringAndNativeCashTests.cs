@@ -34,13 +34,17 @@ public sealed class BondMonitoringAndNativeCashTests
         Assert.Null(refusal);
         Assert.Equal(300m, substitute);
         var direct = Flow("issuer", "declaration", AccountCashFlowStatus.Expected,
-            (1000m - loan.Quantity) * .40m, Start.AddDays(-1)) with { FlowType = "Dividend" };
+            (1000m - loan.Quantity) * .40m, Start.AddDays(-1)) with
+        { FlowType = "Dividend" };
         var claim = Flow("lender", "loan", AccountCashFlowStatus.Expected, substitute!.Value,
-            Start.AddDays(-1)) with { FlowType = "PaymentInLieu" };
+            Start.AddDays(-1)) with
+        { FlowType = "PaymentInLieu" };
         var received = Flow("issuer-deposit", "bank-1", AccountCashFlowStatus.Actual, 100m, Start)
-            with { FlowType = direct.FlowType };
+            with
+        { FlowType = direct.FlowType };
         var paid = Flow("loan-deposit", "bank-2", AccountCashFlowStatus.Actual, 300m, Start)
-            with { FlowType = claim.FlowType };
+            with
+        { FlowType = claim.FlowType };
         var issuer = new AccountCashPaymentAllocationDto("direct", direct.FlowId, received.VersionId, 100m, 100m);
         var lender = new AccountCashPaymentAllocationDto("substitute", claim.FlowId, paid.VersionId, 300m, 300m);
         var original = Request([claim, received, direct]) with { PaymentAllocations = [issuer] };

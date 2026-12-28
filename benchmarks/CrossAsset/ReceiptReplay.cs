@@ -98,9 +98,18 @@ async Task Measure(string name, Func<Task> action)
         samples.Add(timer.Elapsed.TotalMilliseconds);
     }
     var warm = samples.Skip(1).Order().ToArray();
-    Console.WriteLine(JsonSerializer.Serialize(new { name, first = samples[0], median = (warm[9] + warm[10]) / 2,
-        p95 = warm[18], total = warm.Sum(), meanAllocated = allocated / 20, peak = Process.GetCurrentProcess().PeakWorkingSet64,
-        cancellationsIncludingFirst = cancellations, gc = gc.Select((v, i) => GC.CollectionCount(i) - v) }));
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        name,
+        first = samples[0],
+        median = (warm[9] + warm[10]) / 2,
+        p95 = warm[18],
+        total = warm.Sum(),
+        meanAllocated = allocated / 20,
+        peak = Process.GetCurrentProcess().PeakWorkingSet64,
+        cancellationsIncludingFirst = cancellations,
+        gc = gc.Select((v, i) => GC.CollectionCount(i) - v)
+    }));
 }
 
 sealed class SyntheticCoupons : IBookReceiptSource
