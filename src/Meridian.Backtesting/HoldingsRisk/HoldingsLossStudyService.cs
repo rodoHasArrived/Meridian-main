@@ -293,7 +293,7 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
                 exclude(member, $"It has a stored close on {stored} of the window's {calendar.Length} dates; {Percent((decimal)MinimumCoverage)} is needed. A shorter window may include it.");
         }
 
-        var steps = CommonReturnIntervals.EndIndices(calendar, [.. included.Select(prices)]);
+        var steps = CommonReturnIntervals.EndIndices<double>(calendar, [.. included.Select(prices)]);
         var returns = new double[steps.Length, included.Count];
         for (var row = 0; row < steps.Length; row++)
         {

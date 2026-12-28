@@ -13,14 +13,11 @@ internal sealed record PortfolioObservations(DateOnly[] Ends, double[][] Streams
 {
     internal static PortfolioObservations Align(IReadOnlyList<PriceSeries> series)
     {
-        var prices = series.Select(s => s.Bars.ToDictionary(b => b.Date, b => (double)b.Close)).ToArray();
+        var prices = series.Select(s => s.Bars.ToDictionary(b => b.Date, b => b.Close)).ToArray();
         var calendar = prices.SelectMany(p => p.Keys).Distinct().Order().ToArray();
-        var steps = CommonReturnIntervals.EndIndices(calendar, prices);
+        var steps = CommonReturnIntervals.EndIndices<decimal>(calendar, prices);
         var streams = prices.Select(p => steps.Select(t =>
-        {
-            var start = p[calendar[t - 1]];
-            return (p[calendar[t]] - start) / start;
-        }).ToArray()).ToArray();
+            PriceSeriesExtensions.SimpleReturn(p[calendar[t - 1]], p[calendar[t]])).ToArray()).ToArray();
         var coverage = new PortfolioCoverage(steps.Length, Math.Max(0, calendar.Length - 1) - steps.Length,
             steps.Length == 0 ? null : calendar[steps[0] - 1],
             steps.Length == 0 ? null : calendar[steps[^1]])

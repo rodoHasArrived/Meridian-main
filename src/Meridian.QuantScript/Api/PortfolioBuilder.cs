@@ -33,15 +33,23 @@ public sealed class PortfolioResult
     public PortfolioCoverage Coverage => _observations.Value.Coverage;
 
     /// <summary>Weighted returns only for complete common intervals. Missing prices are never zero returns.</summary>
-    public ReturnSeries Returns()
+    public ReturnSeries Returns() => CalculateReturns(out _);
+
+    private ReturnSeries CalculateReturns(out double maxGross)
     {
+        maxGross = 0;
         var sample = _observations.Value;
         var points = new ReturnPoint[sample.Ends.Length];
         for (var t = 0; t < points.Length; t++)
         {
-            double value = 0;
+            double value = 0, gross = 0;
             for (var i = 0; i < Symbols.Count; i++)
-                value += Weights[Symbols[i]] * sample.Streams[i][t];
+            {
+                var contribution = Weights[Symbols[i]] * sample.Streams[i][t];
+                value += contribution;
+                gross += Math.Abs(contribution);
+            }
+            maxGross = Math.Max(maxGross, gross);
             points[t] = new ReturnPoint(sample.Ends[t], value);
         }
         return new ReturnSeries("Portfolio", ReturnKind.Arithmetic, points);
@@ -53,8 +61,20 @@ public sealed class PortfolioResult
     /// <summary>In Symbols order. Requires two common returns.</summary>
     public double[,] CovarianceMatrix() => StatisticsEngine.CovarianceMatrix(_observations.Value.Streams);
 
-    public double SharpeRatio(double riskFreeRate = 0.04) =>
-        Returns().SharpeRatio(riskFreeRate);
+    /// <summary>Requires variation distinguishable from rounding on the common portfolio intervals.</summary>
+    public double SharpeRatio(double riskFreeRate = 0.04)
+    {
+        var returns = CalculateReturns(out var maxGross);
+        var volatility = returns.AnnualizedVolatility();
+        // Bound rounding in both endpoints of the observed range, allowing for
+        // conversion, multiplication and one addition per security. Scale by
+        // gross contributions so offsetting positions cannot hide the error.
+        var tolerance = 2 * (Symbols.Count + 4d) * Math.ScaleB(maxGross, -52);
+        if (volatility == 0 || !double.IsFinite(volatility) ||
+            returns.Points.Max(p => p.Value) - returns.Points.Min(p => p.Value) <= tolerance)
+            throw new InvalidOperationException("Portfolio Sharpe requires at least two common returns with measurable variation.");
+        return (returns.Points.Average(p => p.Value) * StatisticsEngine.TradingDaysPerYear - riskFreeRate) / volatility;
+    }
 
     public IReadOnlyList<ReturnPoint> Drawdowns() =>
         Coverage.HasInternalGaps

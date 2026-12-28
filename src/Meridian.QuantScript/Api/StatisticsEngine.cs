@@ -5,7 +5,7 @@ namespace Meridian.QuantScript.Api;
 /// </summary>
 internal static class StatisticsEngine
 {
-    private const int TradingDaysPerYear = 252;
+    internal const int TradingDaysPerYear = 252;
 
     internal static double Sharpe(IReadOnlyList<double> dailyReturns, double annualRfr)
     {
@@ -36,7 +36,8 @@ internal static class StatisticsEngine
     {
         if (dailyReturns.Count < 2)
             return 0;
-        return StdDev(dailyReturns) * Math.Sqrt(TradingDaysPerYear);
+        var centered = Center(dailyReturns);
+        return Math.Sqrt(centered.Sum(x => x * x) / (dailyReturns.Count - 1)) * Math.Sqrt(TradingDaysPerYear);
     }
 
     internal static double MaxDrawdown(IReadOnlyList<double> dailyReturns)
@@ -66,10 +67,8 @@ internal static class StatisticsEngine
     {
         if (returns.Count < 2)
             return 0;
-        var varBenchmark = Variance(benchmarkReturns);
-        if (varBenchmark == 0)
-            return 0;
-        return Covariance(returns, benchmarkReturns) / varBenchmark;
+        var matrix = CovarianceMatrix([returns, benchmarkReturns]);
+        return matrix[1, 1] == 0 ? 0 : matrix[0, 1] / matrix[1, 1];
     }
 
     internal static double Alpha(IReadOnlyList<double> returns, IReadOnlyList<double> benchmarkReturns, double annualRfr)
@@ -87,11 +86,9 @@ internal static class StatisticsEngine
     {
         if (a.Count < 2)
             return 0;
-        var stdA = StdDev(a);
-        var stdB = StdDev(b);
-        if (stdA == 0 || stdB == 0)
-            return 0;
-        return Covariance(a, b) / (stdA * stdB);
+        var matrix = CovarianceMatrix([a, b]);
+        var denominator = Math.Sqrt(matrix[0, 0]) * Math.Sqrt(matrix[1, 1]);
+        return denominator == 0 ? 0 : Math.Clamp(matrix[0, 1] / denominator, -1, 1);
     }
 
     internal static double Skewness(IReadOnlyList<double> values)
@@ -200,11 +197,7 @@ internal static class StatisticsEngine
 
         // One centered observation matrix, one triangle of its Gram matrix.
         var count = returnStreams[0].Count;
-        var centered = returnStreams.Select(r =>
-        {
-            var offset = r.Average(x => x - r[0]);
-            return r.Select(x => (x - r[0]) - offset).ToArray();
-        }).ToArray();
+        var centered = returnStreams.Select(Center).ToArray();
         var matrix = new double[n, n];
         for (var i = 0; i < n; i++)
         {
@@ -237,21 +230,10 @@ internal static class StatisticsEngine
         return Math.Sqrt(list.Sum(v => (v - mean) * (v - mean)) / (list.Count - 1));
     }
 
-    private static double Variance(IReadOnlyList<double> values)
+    private static double[] Center(IReadOnlyList<double> values)
     {
-        if (values.Count < 2)
-            return 0;
-        var mean = values.Average();
-        return values.Sum(v => (v - mean) * (v - mean)) / (values.Count - 1);
-    }
-
-    private static double Covariance(IReadOnlyList<double> a, IReadOnlyList<double> b)
-    {
-        if (a.Count < 2 || b.Count < 2)
-            return 0;
-        var n = Math.Min(a.Count, b.Count);
-        var meanA = a.Take(n).Average();
-        var meanB = b.Take(n).Average();
-        return Enumerable.Range(0, n).Sum(i => (a[i] - meanA) * (b[i] - meanB)) / (n - 1);
+        var origin = values[0];
+        var offset = values.Average(x => x - origin);
+        return values.Select(x => (x - origin) - offset).ToArray();
     }
 }
