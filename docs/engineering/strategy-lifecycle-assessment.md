@@ -726,9 +726,16 @@ intents. It never invokes the recovery or write-authorized receipt readers.
 
 The attempt requires a unique client order and canonical fill across retained account
 history, typed admission, local paper gateway, synthetic event, matching economics
-and exact tenant, book, period, account and security. Compacted events cannot certify
-attempt ownership. Missing acknowledgements, corrected families, historical booking
-and statement allocations remain open evidence boundaries. Statement discovery
-currently enumerates imports across accounts before filtering. A scoped lookup with
-a retained allocation is needed before this investigation can include it safely.
+and exact tenant, book, period, account and security. After compaction,
+a positive origin receipt can support a statement link even if commission totals
+lack a retained event. Historical booking and corrected families remain open.
+
+The operator may supply one statement run ID. The read checks a completed checkpoint,
+mapping, policy, original bytes, external account and institution, exact period,
+attempt report hash, broker activity and native cash-line membership. It uses
+keyed file reads with an 8 MiB import, 16 MiB match artifact, 256 KiB checkpoint,
+10,000 normalized rows and 20,000 comparisons as upper bounds. Missing or oversized
+evidence leaves coverage incomplete. This path neither discovers imports nor
+aggregates across revisions. Per-fee allocation, multi-leg groups, live provider
+lineage, case updates and end-to-end performance remain unverified.
 Do not use this view to authorize retirement or resumption.

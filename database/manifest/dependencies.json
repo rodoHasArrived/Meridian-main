@@ -31912,6 +31912,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyCurrentHandoffEvidence"
     },
     {
@@ -32705,6 +32711,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyStatementAllocation"
     },
     {
       "kind": "contract-set-member",
@@ -80710,6 +80722,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyEvidenceCoverage"
     },
     {
@@ -80717,6 +80735,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyJournalReference"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyStatementAllocation"
     },
     {
       "kind": "contract-reference",
@@ -128327,6 +128351,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyCommissionEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyCommissionEvidence"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.StrategyCurrentHandoffEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyCurrentHandoffEvidence"
@@ -129122,6 +129152,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategySavedComparisonMode"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyStatementAllocation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyStatementAllocation"
     },
     {
       "classification": "record",

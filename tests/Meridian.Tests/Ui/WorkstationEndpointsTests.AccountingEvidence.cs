@@ -40,7 +40,7 @@ public sealed partial class WorkstationEndpointsTests
         using var client = app.GetTestClient();
         const string route = "/api/workstation/runs/paper-1/accounting-evidence";
         const string cut = "2026-11-03T13:00:00.1234567-07:00";
-        foreach (var invalid in new[] { "?take=0", "?take=101", "?take=1&take=2", "?asOf=2026-10-01", "?accountId=x" })
+        foreach (var invalid in new[] { "?take=0", "?take=101", "?take=1&take=2", "?asOf=2026-10-01", "?accountId=x", "?statementRunId=..%2Fa", "?statementRunId=A&statementRunId=B", "?statementRunId=S1&asOf=" + cut })
             (await client.GetAsync(route + invalid)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var response = await client.GetAsync(route + "?asOf=" + cut);
         if (!grant)
@@ -54,6 +54,8 @@ public sealed partial class WorkstationEndpointsTests
         result.AsOf.Should().Be(cut);
         result.Orders.Should().BeEmpty();
         result.CurrentCommissions.Should().BeEmpty();
+        result.StatementAllocations.Should().BeEmpty();
+        (await client.GetStringAsync(route + "?statementRunId=foreign")).Should().NotContain("foreign");
         result.Coverage.Should().OnlyContain(c => c.Status == "NotChecked");
         (await client.GetAsync(route + "?cursor=1.invalid")).StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
@@ -131,6 +133,7 @@ public sealed partial class WorkstationEndpointsTests
             first.Orders.Concat(second.Orders).Select(o => o.AttemptId).Distinct().Should().HaveCount(100);
             second.NextCursor.Should().BeNull();
             (await client.GetAsync(next + "&take=10")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await client.GetAsync(next + "&statementRunId=S1")).StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await client.GetAsync(next + "&asOf=2026-11-04T00:00:00Z")).StatusCode.Should().Be(HttpStatusCode.Conflict);
             await Append(101);
             (await client.GetAsync(next)).StatusCode.Should().Be(HttpStatusCode.Conflict);

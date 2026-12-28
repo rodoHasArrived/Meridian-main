@@ -1495,8 +1495,11 @@ approval and posting remain required, followed by another three-way comparison.
 ## Strategy investigations
 
 The [strategy investigation](strategy-run-evidence.md#investigate-accounting-evidence)
-cannot certify a statement residual. Require a verified allocation to an immutable
-statement row in the same account, book, period and currency. A three-way diagnostic
+can inspect one selected statement run for current paper trade cash. Compare the
+original row, journal, native cash line and retained rule. The difference uses
+ledger minus statement, the opposite sign to the match artifact's source minus
+ledger variance. Review the original break and case in reconciliation for any
+later action. A three-way diagnostic
 match or a closed case alone does not establish settlement.
 
 The outstanding commission in a paper run measures an expected charge against its

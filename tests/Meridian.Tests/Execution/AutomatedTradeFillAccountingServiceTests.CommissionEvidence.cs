@@ -74,6 +74,8 @@ public sealed partial class AutomatedTradeFillAccountingServiceTests
             FilledQuantity = i == 0 ? 40 : 30,
             FillPrice = e.Report!.FillPrice!.Value,
             Commission = e.Report.Commission!.Value,
+            Origin = new ExecutionFillOrigin(scope, order.OrderId, attempt, account, run, strategy, null,
+                PaperSessionFillRecord.ComputeCanonicalHash(e.Report), e.Report.Commission, e.Report.Fees),
             StrategyId = strategy,
             AccountingRunId = run,
             RunId = run
@@ -129,6 +131,10 @@ public sealed partial class AutomatedTradeFillAccountingServiceTests
             second.ExpectedCash.Should().Be("-331.5");
             second.OutstandingCommission.Should().Be("1.5");
             second.Handoff.Should().Be("Failed");
+            (await Inspect(snapshot, 1, order with
+            {
+                Events = [entries[0], entries[1] with { Report = entries[1].Report! with { OrderQuantity = 101 } }]
+            })).Should().BeNull("the retained origin must match the whole report");
             (await Inspect(snapshot, 1, tenant: "other")).Should().BeNull();
             (await Inspect(snapshot, 1, reversed: true)).Should().BeNull();
             (await Inspect(snapshot, 1, order with { Scope = "local-paper:other" })).Should().BeNull();

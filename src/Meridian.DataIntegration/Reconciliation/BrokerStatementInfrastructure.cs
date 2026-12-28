@@ -346,9 +346,16 @@ public sealed partial class JsonCanonicalStatementStore : ICanonicalStatementSto
         return imports.OrderByDescending(import => import.ImportedAtUtc).ToList();
     }
 
-    public async Task<BrokerStatementImportResult?> GetImportAsync(
-        string importId,
-        CancellationToken ct = default)
+    public Task<BrokerStatementImportResult?> GetImportAsync(string importId, CancellationToken ct = default)
+        => ReadImportAsync(importId, null, ct);
+
+    /// <summary>Require retained source bytes and check authority before opening the source files.</summary>
+    public Task<BrokerStatementImportResult?> GetVerifiedImportAsync(string importId,
+        Func<CanonicalStatementImport, bool> authorized, CancellationToken ct)
+        => ReadImportAsync(importId, authorized ?? throw new ArgumentNullException(nameof(authorized)), ct);
+
+    private async Task<BrokerStatementImportResult?> ReadImportAsync(string importId,
+        Func<CanonicalStatementImport, bool>? authorized, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(importId);
         var path = Path.Combine(_folder, $"{ReconciliationRecordFileName.For(importId.Trim())}.json");
@@ -364,6 +371,8 @@ public sealed partial class JsonCanonicalStatementStore : ICanonicalStatementSto
             FileShare.Read,
             64 * 1024,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (authorized is not null && stream.Length > 8 * 1024 * 1024)
+            return null;
         var envelope = await JsonSerializer.DeserializeAsync<ImportEnvelope>(stream, cancellationToken: ct)
             .ConfigureAwait(false);
         if (envelope?.import is null)
@@ -377,6 +386,8 @@ public sealed partial class JsonCanonicalStatementStore : ICanonicalStatementSto
                 $"Canonical statement import '{importId}' retained mismatched identity '{envelope.import.ImportId}'.");
         }
 
+        if (authorized is not null && (envelope.sourceEvidenceVersion != 1 || !authorized(envelope.import)))
+            return null;
         await VerifySourceEvidenceAsync(envelope, ct).ConfigureAwait(false);
 
         return new BrokerStatementImportResult(envelope.import, envelope.rows ?? []);

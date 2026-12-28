@@ -129,11 +129,8 @@ effective booking verdict. For supported synthetic USD cash-equity fills, an exa
 pending charge and an independently read trade journal can show a missing commission
 during that ledger read. A historical cut does not turn this into historical accounting
 evidence; pending and ledger observations are not an atomic snapshot.
-Legacy or conflicting evidence remains unknown. New statement comparisons retain
-exact native ledger cash-line membership when available, but the strategy panel does
-not allocate a statement row to a fill: the existing statement discovery paths are
-unbounded. No historical or restated accounting verdict is available. Treat all gaps
-as outstanding investigation work.
+Legacy or conflicting evidence remains unknown. No historical or restated accounting
+verdict is available. Treat all gaps as outstanding investigation work.
 Refresh after a stale page. No action in this panel posts, retries, reconciles or
 approves anything. The WPF client does not yet display this panel.
 
@@ -166,11 +163,40 @@ unreadable sources or a changing snapshot can leave gaps. An absent row gives no
 assurance that a charge was paid. Paper receipts provide no evidence of a provider
 statement allocation or settlement.
 
+### Check one retained statement
+
+For current paper orders, enter the **Statement run ID** from reconciliation, then
+choose **Read evidence**. Leave the field empty to skip statement reads. Each result
+identifies one retained comparison by completion time and artifact digest. A match
+requires one source row, one trade journal and its original USD cash line. Check
+the attempt, fill and group references. A break instead shows the original case
+when its evidence cites the row, hash and ledger record. The view does not follow
+later case decisions or certify that this import is the latest.
+
+The signed difference is ledger cash minus statement cash for the trade component.
+For example, −330 USD against −300 USD gives −30 USD. A separate unpaid commission
+of 1.50 USD remains an independent obligation. Never add it to a statement difference
+without an explicit allocation for the fee. No share quantity follows from a cash
+ratio. Even a zero difference leaves settlement unverified.
+
+The original execution report must name the same broker activity as the statement.
+Conflicting reports that reuse that ID block the link, even on the same attempt.
+The amount-break example also requires a retained external ID on the ledger side.
+A paper journal carrying only the internal fill GUID cannot supply that ID.
+A matched price, date and amount alone cannot establish ownership. Paper reports
+without that identifier, historical selections, split groups, FX, bundled charges
+and missing source bytes leave gaps. A blank result gives no information about
+another account or the existence of a requested import. Access requires the same
+signed-in company and statement permission as reconciliation, in addition to the
+run, trade, account and ledger checks.
+
 ### Read API
 
 `GET /api/workstation/runs/{runId}/accounting-evidence` accepts `asOf` with an explicit
 offset, optional `observationId` at that exact cut, `take` (1–100, default 50) and
-the returned `cursor`. Preserve all other parameters between pages. A 409 requires
+the returned `cursor`. For a current selection, optional `statementRunId` selects
+one retained import. The response includes `statementAllocations` with the retained
+rule, group or break references, and decimal cash and tolerance strings. Preserve all other parameters between pages. A 409 requires
 a fresh read. Pages contain at most 500 fills. More than 50 reports per attempt or
 150,000 account events produces an explicit gap. Values are decimal strings. No
 complete-population totals are implied. Access requires a signed-in strategy reader

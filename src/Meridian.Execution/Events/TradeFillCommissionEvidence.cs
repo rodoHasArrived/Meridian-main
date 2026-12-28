@@ -58,6 +58,13 @@ public static class TradeFillCommissionEvidence
             return null;
 
         var handoff = snapshot.Rows.GetValueOrDefault(id);
+        var reportHash = PaperSessionFillRecord.ComputeCanonicalHash(report);
+        if (handoff?.Fill.Origin is { } origin && (!origin.Matches(handoff.Fill)
+            || origin.ExecutionScope != order.Scope || origin.AttemptId != attempt || origin.AccountId != order.AccountId
+            || origin.RunId != run || origin.StrategyId != strategy || origin.ReportHash != reportHash
+            || origin.ReportedCommission != report.Commission || origin.ReportedFees != report.Fees
+            || order.Events.Any(e => e.State is { } state && state.StrategyArtifactId != origin.ArtifactId)))
+            return null;
         if (handoff?.Fill is { } fill && (fill.OrderId != order.OrderId || fill.Symbol != order.Symbol
             || fill.Side != report.Side || fill.FilledQuantity != quantity || fill.FillPrice != report.FillPrice
             || fill.SettlementCurrency is not (null or "USD") || fill.Commission != commission
@@ -128,6 +135,10 @@ public static class TradeFillCommissionEvidence
                 && m.EffectiveDate >= period.StartDate && m.EffectiveDate <= period.EndDate
                 && LedgerRunAttribution.TryGetTrustedRunId(m, out var trusted) && trusted == run
                 && m.Tags?.GetValueOrDefault("ledgerPosting.scope") == snapshot.Scope.PostingScope
+                && (!m.Tags.TryGetValue("source.attemptId", out var retainedAttempt) || retainedAttempt == order.AttemptId)
+                && (!m.Tags.TryGetValue("source.orderId", out var retainedOrder) || retainedOrder == order.OrderId)
+                && (!m.Tags.TryGetValue("source.executionScope", out var retainedScope) || retainedScope == order.Scope)
+                && (!m.Tags.TryGetValue("source.reportHash", out var retainedHash) || retainedHash == reportHash)
                 && Guid.TryParse(m.FinancialAccountId, out var account) && account == owner
                 && entry.Lines.All(l => Guid.TryParse(l.Account.FinancialAccountId, out var a) && a == owner
                     && l.Currency is { TransactionCurrency: "USD", FunctionalCurrency: "USD", FxRateToFunctional: 1m }
