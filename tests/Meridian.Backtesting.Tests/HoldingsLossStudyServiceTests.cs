@@ -24,6 +24,138 @@ public sealed class HoldingsLossStudyServiceTests : IDisposable
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     [Fact]
+    public async Task Study_FractionalTailWithTiedLosses_KeepsOriginalEvidence()
+    {
+        var moves = Enumerable.Range(0, 30).Select(i => i % 2 == 0 ? -0.5 : 1.0).ToArray();
+        await WriteAsync("TIE", moves);
+        var study = await Service().StudyAsync(Book(Held("TIE", 10, 100)), new(30, 0.95m, Trades: [new("TIE", -5)]));
+        study.TailSessions.Should().Be(1.5);
+        study.Current!.ValueAtRisk.Should().Be(50);
+        study.Current.ExpectedShortfall.Should().BeApproximately(50, 1e-12);
+        study.Proposed!.ExpectedShortfall.Should().BeApproximately(25, 1e-12);
+        study.WorstDays.Select(row => row.Date).Should().Equal(Sessions(31).Where((_, i) => i % 2 == 1).Reverse().Take(5));
+        var legacy = JsonSerializer.Serialize(study with { Distribution = null }, JsonSerializerOptions.Web);
+        legacy.Should().NotContain("distribution");
+        var reopened = JsonSerializer.Deserialize<HoldingsLossStudyDto>(legacy, JsonSerializerOptions.Web)!;
+        reopened.Distribution.Should().BeNull();
+        reopened.InputDigest.Should().Be("dc0ed812b9afdc8e0481fbd0141b80bee5de363d05677f2a41ffb315b81c86f6");
+        JsonSerializer.Serialize(reopened, JsonSerializerOptions.Web).Should().Be(legacy);
+        study.Current.AnnualVolatility.Should().BeApproximately(1210.941497490621, 1e-10);
+        study.Current.WorstDate.Should().Be(new DateOnly(2026, 11, 9));
+        study.Proposed.AnnualVolatility.Should().BeApproximately(605.4707487453105, 1e-10);
+        study.Distribution!.Current.MeanLoss.Value.Should().Be(-25);
+        study.Distribution.Current.StandardDeviation.Value.Should().Be(75);
+    }
+
+    [Fact]
+    public async Task Study_SameSessionsIncludeGainsAndCompareBeforeRounding()
+    {
+        await WriteAsync("AAA", Enumerable.Repeat(new[] { 0.01, 0.01, 0.01, -0.03 }, 5).SelectMany(x => x).ToArray());
+        var book = Book(Held("AAA", 10, 100));
+        var request = Twenty with { Trades = [new("AAA", -5)] };
+        var study = await Service().StudyAsync(book, request);
+        var d = study.Distribution!;
+        d.Method.Should().Be("distribution/1");
+        d.Sessions.Should().Be(20);
+        d.From.Should().Be(Sessions(21)[0]);
+        d.To.Should().Be(Sessions(21)[^1]);
+        d.CoveredGrossShare.Should().Be(1);
+        d.Currency.Should().Be("USD");
+        study.Series.Select(p => p.Date).Should().Equal(Sessions(21).Skip(1));
+        for (int i = 0; i < 20; i++)
+        {
+            double move = i % 4 == 3 ? -3 : 1;
+            study.Series[i].Change.Should().BeApproximately(move, 1e-10);
+            study.Series[i].ProposedChange.Should().BeApproximately(move / 2, 1e-10);
+        }
+        foreach (var side in new[] { d.Current, d.Proposed! })
+        {
+            side.MeanLoss.Value.Should().BeApproximately(0, 1e-10);
+            side.Skewness.Value.Should().BeApproximately(2 / Math.Sqrt(3), 1e-10);
+            side.ExcessKurtosis.Value.Should().BeApproximately(-2d / 3, 1e-10);
+        }
+        d.Current.StandardDeviation.Value.Should().BeApproximately(Math.Sqrt(3), 1e-10);
+        d.Proposed!.StandardDeviation.Value.Should().BeApproximately(Math.Sqrt(3) / 2, 1e-10);
+        d.Change!.MeanLoss.Value.Should().BeApproximately(0, 1e-10);
+        d.Change.StandardDeviation.Value.Should().BeApproximately(-Math.Sqrt(3) / 2, 1e-10);
+        d.Change.Skewness.Value.Should().BeApproximately(0, 1e-12);
+        d.Change.ExcessKurtosis.Value.Should().BeApproximately(0, 1e-12);
+        var wire = JsonSerializer.Serialize(study, JsonSerializerOptions.Web);
+        JsonSerializer.Deserialize<HoldingsLossStudyDto>(wire, JsonSerializerOptions.Web)!.Should().BeEquivalentTo(study);
+
+        var shortStudy = await Service().StudyAsync(Book(Held("AAA", -10, -100)), Twenty);
+        shortStudy.Distribution!.Current.Skewness.Value.Should().BeApproximately(-2 / Math.Sqrt(3), 1e-10);
+        shortStudy.Distribution.Proposed.Should().BeNull();
+        shortStudy.Distribution.Change.Should().BeNull();
+
+        var exit = await Service().StudyAsync(book, Twenty with { Trades = [new("AAA", -10)] });
+        exit.Distribution!.Proposed!.StandardDeviation.Value.Should().Be(0);
+        double.IsNegative(exit.Distribution.Proposed.MeanLoss.Value!.Value).Should().BeFalse();
+        exit.Distribution.Proposed.Skewness.Unavailable.Should().Be("Zero variance");
+        exit.Distribution.Change!.ExcessKurtosis.Value.Should().BeNull();
+
+        var unknown = await Service().StudyAsync(book with { Currency = null, PortfolioValue = null }, request);
+        unknown.Current!.ExpectedShortfallOfPortfolio.Should().BeNull();
+        unknown.Distribution!.Change.Should().BeNull();
+        unknown.Distribution.ComparisonUnavailable.Should().Be("Currency unknown");
+
+        // A later session cannot change a study at the same as-of time. A duplicate close is
+        // still one session, and the lower sequence must not displace the selected revision.
+        var file = Path.Combine(_root, "AAA", "HistoricalBar", "alpha.jsonl");
+        foreach (var date in new[] { Sessions(21)[10], new DateOnly(2026, 12, 23) })
+        {
+            var bar = new HistoricalBar("AAA", date, 300m, 300m, 300m, 300m, 1_000, "alpha", 1,
+                PriceBasis: HistoricalPriceBasis.FullyAdjusted);
+            await File.AppendAllLinesAsync(file, [JsonSerializer.Serialize(
+                MarketEvent.HistoricalBar(bar.ToTimestampUtc(), "AAA", bar, "alpha", 1),
+                MarketDataJsonContext.HighPerformanceOptions)]);
+        }
+        (await Service().StudyAsync(book, request)).Should().BeEquivalentTo(study);
+    }
+
+    [Fact]
+    public async Task Study_OffsettingPositionsUseRealizedChangesAndRejectUnpairedValues()
+    {
+        var moves = Moves(20, (3, 0.25), (9, -0.5));
+        await WriteAsync("AAA", moves);
+        await WriteAsync("BBB", moves);
+        var book = Book(Held("AAA", 10, 100), Held("BBB", -10, -100));
+        var study = await Service().StudyAsync(book, Twenty with { Trades = [new("BBB", 10)] });
+        study.Distribution!.Current.StandardDeviation.Value.Should().Be(0);
+        study.Distribution.Current.Skewness.Unavailable.Should().Be("Zero variance");
+        study.Distribution.Proposed!.StandardDeviation.Value.Should().BePositive();
+        var current = study.Series.Select(x => x.Change).ToArray();
+        var after = study.Series.Select(x => x.ProposedChange!.Value).ToArray();
+        var badDates = study with { Series = [study.Series[0], .. study.Series.Take(19)] };
+        foreach (var invalid in new[]
+        {
+            HoldingsLossDistribution.Create(study, current, after[1..]),
+            HoldingsLossDistribution.Create(study, current, after.Reverse().ToArray()),
+            HoldingsLossDistribution.Create(badDates, current, after)
+        })
+        {
+            invalid.Change.Should().BeNull();
+            invalid.ComparisonUnavailable.Should().Be("Sessions do not match");
+        }
+        (await Service().StudyAsync(Book(), Twenty)).Distribution.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Study_NumericLimitAffectsOnlyTheDistribution()
+    {
+        await WriteAsync("AAA", Moves(20, (3, -0.5)));
+        var study = await Service().StudyAsync(Book(Held("AAA", 10, 100)), Twenty);
+        var series = study.Series.ToArray();
+        series[0] = series[0] with { Change = double.MaxValue };
+        series[1] = series[1] with { Change = double.Epsilon };
+        var distribution = HoldingsLossDistribution.Create(study with { Series = series }, series.Select(p => p.Change).ToArray(), null);
+        distribution.Current.MeanLoss.Value.Should().BeNull();
+        distribution.Current.Skewness.Unavailable.Should().Be("Outside numeric range");
+        study.Current!.ExpectedShortfall.Should().BeApproximately(25, 1e-12);
+        JsonSerializer.Serialize(distribution).Should().NotContain("NaN");
+    }
+
+    [Fact]
     public async Task Study_LongAndShort_ReportsTheTailItsDriversAndTheTradedAlternative()
     {
         // AAA +10,000 falls 10% on move 5 and 5% on move 9. BBB -5,000 falls 4% then rises 2%.
@@ -73,6 +205,8 @@ public sealed class HoldingsLossStudyServiceTests : IDisposable
         study.Sessions.Should().Be(20);
         study.Current!.ExpectedShortfall.Should().BeApproximately(750d, 0.01, "only AAA is measured");
         study.CoveredGrossShare.Should().BeApproximately(0.5, 1e-12, "10,000 of 20,000");
+        study.Distribution!.CoveredGrossShare.Should().BeApproximately(0.5, 1e-12);
+        study.Distribution.Current.MeanLoss.Value.Should().BeApproximately(75, 1e-8);
         study.Summary.Should().Contain("1 of today's 3 holdings");
         study.Holdings.Single(row => row.Symbol == "NEW").Excluded.Should().Contain("9 of the window's 21 dates");
         var none = study.Holdings.Single(row => row.Symbol == "NONE");
@@ -90,6 +224,8 @@ public sealed class HoldingsLossStudyServiceTests : IDisposable
         study.Current!.ExpectedShortfall.Should().BeApproximately(750d, 0.01);
         study.Proposed.Should().BeNull();
         study.ProposalUnavailable.Should().Contain("NONE");
+        study.Distribution!.ComparisonUnavailable.Should().Be(study.ProposalUnavailable);
+        study.Distribution.Change.Should().BeNull();
         study.Series.Should().OnlyContain(point => point.ProposedChange == null);
     }
 
@@ -266,6 +402,8 @@ public sealed class HoldingsLossStudyServiceTests : IDisposable
         await WriteAsync("CCC", Moves(24, (12, -0.20)));
         var study = await Service().StudyAsync(
             Book(Held("AAA", 1m, 100m), Held("BBB", 1m, 100m), Held("CCC", 1m, 1_000m)), new(24, 0.90m));
+        study.Distribution!.SkippedSessions.Should().Be(2);
+        study.Distribution.Sessions.Should().Be(22);
         study.Sessions.Should().Be(22);
         study.SkippedSessions.Should().Be(2);
         study.Current!.WorstLoss.Should().BeApproximately(20d, 0.01, "CCC's fall ends on the date AAA has no close for");

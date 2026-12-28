@@ -124,7 +124,7 @@ public sealed class HoldingsLossStudyViewModel : BindableBase, IDisposable
             {
                 nameof(HasView), nameof(HasFigures), nameof(HasProposalProblem), nameof(HasChecks), nameof(HasProviders),
                 nameof(HasProviderNote), nameof(IsEdited), nameof(MeasuresTable), nameof(HoldingsTable), nameof(WorstDaysTable),
-                nameof(ProvidersTable), nameof(DailyChangePlot)
+                nameof(ProvidersTable), nameof(DailyChangePlot), nameof(DistributionTable), nameof(HasDistribution)
             })
             {
                 RaisePropertyChanged(name);
@@ -154,6 +154,16 @@ public sealed class HoldingsLossStudyViewModel : BindableBase, IDisposable
             new("Holdings now", nameof(HoldingsLossMeasureRow.Now), 260),
             [new("After the trades", nameof(HoldingsLossMeasureRow.After), 160), new("Change in loss", nameof(HoldingsLossMeasureRow.Change), 160)]),
         "Loss figures");
+
+    public bool HasDistribution => View is { HasFigures: true, DistributionRows.Count: > 0 };
+
+    public WorkstationTableModel DistributionTable => new WorkstationTableModel<HoldingsLossMeasureRow>(
+        View?.DistributionRows ?? [],
+        Columns(
+            new("Measure", nameof(HoldingsLossMeasureRow.Label), 180),
+            new("Holdings now", nameof(HoldingsLossMeasureRow.Now), 160),
+            [new("After the trades", nameof(HoldingsLossMeasureRow.After), 160), new("Proposed minus current", nameof(HoldingsLossMeasureRow.Change), 200)]),
+        "Daily loss distribution");
 
     public WorkstationTableModel HoldingsTable => new WorkstationTableModel<HoldingsLossHoldingRow>(
         View?.Holdings ?? [],

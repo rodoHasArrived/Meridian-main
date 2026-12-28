@@ -95,6 +95,15 @@
                                                   GridAutomationId="HoldingsLossMeasuresGrid" EmptyAutomationId="HoldingsLossMeasuresGridEmptyState"
                                                   Visibility="{Binding HasFigures, Converter={StaticResource BoolToVisibilityConverter}}"
                                                   AutomationProperties.Name="Loss figures" />
+                <TextBlock Text="Daily loss distribution" FontWeight="SemiBold" Margin="0,12,0,0"
+                           Visibility="{Binding HasFigures, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <TextBlock Text="{Binding View.DistributionNote}" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Style="{StaticResource CardDescriptionStyle}"
+                           Visibility="{Binding HasFigures, Converter={StaticResource BoolToVisibilityConverter}}" />
+                <workstation:DenseDataGridControl Table="{Binding DistributionTable}" Height="190" Margin="0,8,0,0"
+                                                  GridAutomationId="HoldingsLossDistributionGrid" EmptyAutomationId="HoldingsLossDistributionGridEmptyState"
+                                                  Visibility="{Binding HasDistribution, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                  AutomationProperties.Name="Daily loss distribution" />
                 <scottplot:WpfPlot Height="240" Margin="0,12,0,0"
                                    behaviors:PlotRenderBehavior.Request="{Binding DailyChangePlot}"
                                    Visibility="{Binding HasFigures, Converter={StaticResource BoolToVisibilityConverter}}"

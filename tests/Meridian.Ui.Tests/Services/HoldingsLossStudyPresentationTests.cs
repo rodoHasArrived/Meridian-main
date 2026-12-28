@@ -117,6 +117,28 @@ public sealed class HoldingsLossStudyPresentationTests
     public void DescribeFailure_KeepsAHostReasonOnlyWhereOneIsMeantForTheOperator(int status, string body, string expected) =>
         HoldingsLossStudyPresentation.DescribeFailure(status, false, body).Should().Contain(expected);
 
+    [Fact]
+    public void Build_UsesOnlySuppliedDailyStatisticsAndPreservesMissingReasons()
+    {
+        var study = Study() with { Proposed = Now };
+        HoldingsLossStudyPresentation.Build(study, null).DistributionNote.Should().Contain("unavailable");
+        var current = new HoldingsLossShapeDto(new(0, null), new(Math.Sqrt(3), null),
+            new(2 / Math.Sqrt(3), null), new(-2d / 3, null));
+        var flat = new HoldingsLossStatisticDto(null, "Zero variance");
+        var after = new HoldingsLossShapeDto(new(0, null), new(0, null), flat, flat);
+        var d = new HoldingsLossDistributionDto("distribution/1", "Equal sessions, population moments (N)",
+            250, study.From!.Value, study.To!.Value, "USD", 1, 0, current, after,
+            after with { MeanLoss = new(-1e-14, null), StandardDeviation = new(-Math.Sqrt(3), null) }, null);
+        var view = HoldingsLossStudyPresentation.Build(study with { Distribution = d }, null);
+        view.DistributionNote.Should().Contain("250 stored sessions").And.Contain("Positive means loss");
+        view.DistributionRows[0].Change.Should().Be("0.00 USD");
+        view.DistributionRows[1].Should().Be(new HoldingsLossMeasureRow("Standard deviation", "1.73 USD", "0.00 USD", "-1.73 USD"));
+        view.DistributionRows[2].Should().Be(new HoldingsLossMeasureRow("Skewness", "1.155", "Zero variance", "Zero variance"));
+        view.DistributionRows[3].Now.Should().Be("-0.667");
+        foreach (var invalid in new[] { d with { Currency = "EUR" }, d with { Sessions = 249 }, d with { Method = "other" }, d with { Convention = "sample" } })
+            HoldingsLossStudyPresentation.Build(study with { Distribution = invalid }, null).DistributionRows.Should().BeEmpty();
+    }
+
     private static HoldingsLossHoldingDto Holding(string symbol, double? part) =>
         new(symbol, 10m, 1_000m, HoldingsLossStudyTokens.ValuedAtMark, null, "polygon", "SplitAdjusted", ["polygon"], null, part, part, null, null);
 
