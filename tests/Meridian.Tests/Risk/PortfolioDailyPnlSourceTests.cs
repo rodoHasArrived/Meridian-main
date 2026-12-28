@@ -1,8 +1,10 @@
 using FluentAssertions;
+using Meridian.Execution;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk;
+using Meridian.Risk.Rules;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -387,21 +389,54 @@ public sealed class PortfolioDailyPnlSourceTests : IDisposable
         source.Measure().DailyPnl.Should().BeNull();
     }
 
-    [Fact]
-    public void NonCumulativePortfolio_IsMeasuredOnEquity()
+    [Theory]
+    [InlineData(100400)] // A 500 deposit can hide a 100 loss.
+    [InlineData(99500)]  // A 500 withdrawal need not be a loss.
+    [InlineData(100000)] // Unchanged equity cannot establish zero trading P&L either.
+    public async Task BrokerEquityWithoutCashFlows_DoesNotAuthorizeOpeningOrders(int endingEquity)
     {
-        var equity = 100_000m;
         var broker = Substitute.For<INonCumulativePnlPortfolioState>();
-        broker.PortfolioValue.Returns(_ => equity);
-        broker.RealisedPnl.Returns(0m);
-        broker.UnrealisedPnl.Returns(0m);
-        broker.Positions.Returns(new Dictionary<string, IPosition>(StringComparer.OrdinalIgnoreCase));
-        var source = Source(() => broker, new FakeTimeProvider(MorningOfThe24th));
+        broker.PortfolioValue.Returns(100_000m);
+        var clock = new FakeTimeProvider(MorningOfThe24th);
+        var marks = new MarkProvider(PortfolioExposureSnapshot.Empty with { IsComplete = true });
+        var source = Source(() => broker, clock, marks);
 
-        source.Measure();
-        equity = 98_750m;
+        source.Measure().DailyPnl.Should().BeNull();
+        broker.PortfolioValue.Returns((decimal)endingEquity);
+        var measured = source.Measure();
+        measured.DailyPnl.Should().BeNull();
+        measured.UnmeasurableReason.Should().Contain("external cash-flow");
 
-        source.Measure().DailyPnl.Should().Be(-1_250m, "the projection reports no realized P&L, so equity carries it");
+        var confirmedReduction = false;
+        var rule = new DailyLossLimitRule(source, new DailyLossLimitOptions { MaxDailyLoss = 100m },
+            _ => confirmedReduction, NullLogger<DailyLossLimitRule>.Instance);
+        var order = new OrderRequest { Symbol = "AAPL", Side = OrderSide.Buy, Type = OrderType.Market, Quantity = 1m };
+        var opening = await rule.EvaluateAsync(order);
+        opening.IsApproved.Should().BeFalse();
+        opening.Code.Should().Be(DailyLossLimitRule.UnmeasurableCode);
+
+        confirmedReduction = true;
+        var reduction = await rule.EvaluateAsync(order);
+        reduction.IsApproved.Should().BeTrue();
+        reduction.Code.Should().Be(DailyLossLimitRule.ReductionAdmittedCode);
+        File.Exists(AnchorPath).Should().BeFalse();
+    }
+
+    [Fact]
+    public void BrokerProjection_DoesNotReplaceAnExistingBooksAnchor()
+    {
+        var clock = new FakeTimeProvider(MorningOfThe24th);
+        var equity = 100_000m;
+        var book = Book(() => equity);
+        Source(() => book, clock).Measure().DailyPnl.Should().Be(0m);
+        var anchor = File.ReadAllText(AnchorPath);
+        var broker = Substitute.For<INonCumulativePnlPortfolioState>();
+        broker.PortfolioValue.Returns(250_000m);
+
+        Source(() => broker, clock).Measure().DailyPnl.Should().BeNull();
+        File.ReadAllText(AnchorPath).Should().Be(anchor);
+        equity -= 300m;
+        Source(() => book, clock).Measure().DailyPnl.Should().Be(-300m);
     }
 
     [Fact]

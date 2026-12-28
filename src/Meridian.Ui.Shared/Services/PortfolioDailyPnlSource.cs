@@ -37,12 +37,10 @@ namespace Meridian.Ui.Shared.Services;
 /// book is valued, without changing the book: its stored market prices move only on its own fills,
 /// so its own valuation would leave an open loss unseen until the next fill. Another cumulative
 /// portfolio is re-marked through its positions: each held position's unrealized P&amp;L is
-/// replaced by quantity × multiplier × (live mark − average cost). A portfolio whose P&amp;L is
-/// not cumulative (<see cref="INonCumulativePnlPortfolioState"/>, the live brokerage projection) is
-/// measured on the equity the broker reports. The paper book takes no deposits or withdrawals; on
-/// the broker projection an intraday deposit offsets a loss and a withdrawal reads as one, because
-/// the broker's external cash-flow evidence the daily-loss alert uses is not available at this
-/// synchronous seam.
+/// replaced by quantity × multiplier × (live mark − average cost). A live broker projection
+/// (<see cref="INonCumulativePnlPortfolioState"/>) has no synchronous account-specific cash-flow
+/// reconciliation. Its equity change can include deposits or withdrawals, so it cannot supply
+/// daily P&amp;L or establish an anchor. The configured rule then admits only confirmed reductions.
 /// </para>
 /// <para>
 /// <b>Which book.</b> The anchor records the book it was taken from
@@ -64,7 +62,6 @@ namespace Meridian.Ui.Shared.Services;
 public sealed class PortfolioDailyPnlSource : IDailyPnlSource
 {
     internal const string MarkedEquityBasis = "marked-equity";
-    internal const string EquityBasis = "equity";
 
     private readonly Func<IPortfolioState?> _portfolio;
     private readonly IPortfolioExposureProvider? _exposureProvider;
@@ -152,9 +149,8 @@ public sealed class PortfolioDailyPnlSource : IDailyPnlSource
             {
                 if (_anchor is { } previous && previous.TradingDate == tradingDate)
                 {
-                    // Same day, different book: a paper composition replaced by a broker
-                    // projection or the reverse, or an in-memory paper book that a restart
-                    // replaced with a fresh one. The two readings are not comparable, so the new
+                    // Same day, different book, such as a restart with a fresh in-memory
+                    // paper portfolio. The two readings are not comparable, so the new
                     // book is anchored where it stands; the old book's result is not today's P&L
                     // of a book that never held it.
                     _logger.LogWarning(
@@ -191,10 +187,10 @@ public sealed class PortfolioDailyPnlSource : IDailyPnlSource
                 return BookReading.Unmeasurable(detail);
             }
 
-            var brokerEquity = portfolio.PortfolioValue;
-            return brokerEquity > 0m
-                ? new BookReading(EquityBasis, brokerEquity, null, null)
-                : BookReading.Unmeasurable("the broker reports no account equity.");
+            // A complete position snapshot cannot distinguish a deposit from trading gains.
+            // Refuse before reading or replacing any anchor, including a different book's anchor.
+            return BookReading.Unmeasurable(
+                "broker equity lacks account-specific external cash-flow reconciliation.");
         }
 
         try
