@@ -154,6 +154,13 @@ public sealed class ExecutionAlertService(ExecutionJournal journal, TimeProvider
         foreach (var entry in entries.Where(entry => entry.Scope == scope && entry.Kind is ("Rejected" or "DuplicateSubmission") && entry.Report is null))
             await PublishAsync(accountId, scope, $"rejected:{entry.EventId}", "warning", "Order admission rejected",
                 entry.Detail ?? "Order admission was refused.", entry.RecordedAt, entry.OrderId, ct).ConfigureAwait(false);
+        foreach (var entry in entries.Where(entry => entry.Scope == scope && entry.Kind == "SubmissionOutcomeUnconfirmed"))
+        {
+            var attempt = entry.AttemptId?.ToString("N") ?? entry.EventId;
+            await PublishAsync(accountId, scope, $"submission:{entry.OrderId}:{attempt}", "warning", "Order submission outcome unknown",
+                "Meridian could not confirm the submission response. Do not resubmit. Reconcile the order and check for fills.",
+                entry.RecordedAt, entry.OrderId, ct).ConfigureAwait(false);
+        }
         foreach (var entry in entries.Where(entry => entry.Scope == scope && entry.Kind is "CancelOutcomeUnconfirmed" or "ReplaceOutcomeUnconfirmed"))
             await PublishAsync(accountId, scope, $"unconfirmed:{entry.EventId}", "warning", "Order operation outcome unconfirmed",
                 entry.Detail ?? "Inspect retained order and broker evidence before retrying.", entry.RecordedAt, entry.OrderId, ct).ConfigureAwait(false);
