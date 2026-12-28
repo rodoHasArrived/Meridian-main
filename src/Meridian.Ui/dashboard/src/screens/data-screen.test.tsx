@@ -975,6 +975,8 @@ describe("DataScreen", () => {
     const secret = screen.getByLabelText("Plaid secret");
     expect(screen.getByRole("region", { name: "Plaid setup summary" }))
       .toHaveTextContent("Bank account evidence, Identity verification, Investment holdings");
+    expect(screen.getByRole("checkbox", { name: "Investment holdings" }))
+      .toHaveAccessibleDescription("Review holdings for one account. Confirm each read to retain the latest snapshot.");
 
     await user.type(clientId, "client-sandbox-123");
     await user.type(secret, "secret-sandbox-456");

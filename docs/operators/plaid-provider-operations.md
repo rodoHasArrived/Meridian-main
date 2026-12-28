@@ -68,8 +68,9 @@ $env:PLAID_ENABLE_LIVE_TRANSFERS = "false"
 $env:PLAID_WEBHOOK_BASE_URL = "https://<public-host>"
 ```
 
-4. Start the workstation host and use the browser or WPF setup surface to request a Link token,
-complete Plaid Link, and exchange the returned public token through Meridian.
+4. Start the workstation host and use the browser to request a Link token, complete
+   Plaid Link and exchange the public token through Meridian. On Windows, the
+   [bank activity monitor](#inspecting-a-run) can sync a bank after approval.
 
    For a source host, use [preflight startup](preflight-checklist.md#mandatory-command-set) in
    terminal 1 and the workstation in a separate window. Installed releases use the lifecycle
@@ -532,9 +533,9 @@ Invoke-RestMethod "$meridianBaseUrl/api/plaid/accounts" -WebSession $operatorSes
 
 ## Investment holdings
 
-A bank sync no longer requests investment data. Existing clients that ask for
-`syncInvestments` receive a warning and both investment counts stay zero. Retaining a
-single observation requires a separate Link, a host mapping, permission to use Plaid
+Bank sync skips investment data. API clients should set `syncInvestments` to `false`.
+The legacy flag defaults to `true`, which produces a warning and leaves both counts
+at zero. Retaining a holdings snapshot requires a separate Link, a host mapping, access to Plaid
 Investments and an operator's explicit consent for **each** read. Check your provider
 agreement, access and retention terms before enabling this workflow. Set
 `Plaid:DisableInvestments=true` to block new reads. Clearing remains available.

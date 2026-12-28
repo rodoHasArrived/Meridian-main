@@ -11,8 +11,8 @@ links to them and does not repeat their procedures.
 
 ## Purpose and scope
 
-Brokerage sync is a **read-only, operator-triggered** pull of broker-reported state into a retained
-workstation projection. It does not place orders, move money, post ledger journals, or decide
+Brokerage sync reads account reports from a broker and retains a **read-only** view in the
+workstation. A refresh cannot place orders, move money, post ledger journals or decide
 whether an account is ready for live trading. Execution readiness uses separate, short-lived
 evidence. See [What the synchronized data establishes](#what-the-synchronized-data-establishes).
 
@@ -35,7 +35,8 @@ never repairs an earlier one.
 | Interactive Brokers (`ib`, `ibkr`) | Only in builds compiled with the vendor SDK | Orders and fills; no cash transactions | Without the SDK build, account, position and open-order requests fail with a guidance message and health reports unhealthy. See [Interactive Brokers onboarding](provider-onboarding-interactive-brokers.md). |
 | Robinhood | Yes, read-only | Yes | Uses an authorization-code connection. It does not call trading endpoints or store passwords. |
 | FIX drop copy | Account list only | Orders and fills only | Activity source. It provides no portfolio snapshot. |
-| Plaid (banks and investment accounts) | Through its own sync, not the brokerage sync | Balances and transactions | Investment sync is on by default, and each sync request asks for it unless it sets `syncInvestments` to `false`. Turn it off for the host with `Plaid:DisableInvestments` or `PLAID_DISABLE_INVESTMENTS`. Holdings are counted, not kept: see [Plaid investment holdings](plaid-provider-operations.md#investment-holdings). |
+| Plaid bank accounts | [Bank sync](plaid-provider-operations.md#sync-procedure) reads deposit balances | Bank transactions | Bank sync skips investments. A new item needs an approved bank mapping before sync. |
+| Plaid investment accounts | [Holdings review](plaid-provider-operations.md#investment-holdings) for one separately mapped account | No investment transactions | Confirm each read to retain the latest snapshot for comparison. It stays out of portfolio totals. |
 
 Interfaces: `IBrokerageAccountCatalog`, `IBrokeragePortfolioSync` and `IBrokerageActivitySync` in
 `src/Meridian.Execution.Sdk/IBrokerageAccountSync.cs`. Registrations are in
@@ -439,15 +440,17 @@ cannot be certified retrospectively.
 
 ### In the desktop app
 
-The Windows workstation shows sync results but cannot connect, link or sync an account. Do those
-steps in the browser or through the API.
+Use the browser or API to link accounts and run brokerage sync. The Windows workstation
+shows brokerage sync results and can refresh bank activity for an approved Plaid connection.
 
 | Task | Desktop location |
 | --- | --- |
 | Sync health and staleness | **Portfolio › Fund › Fund accounts** shows it in the account briefing. **Trading › Trading Workspace** and **Strategy › Launchpad › Operator readiness** show a brokerage sync attention item. |
 | Positions for an account | **Portfolio › Accounts › Account portfolio**. It reads the execution account snapshot, not the brokerage-sync positions route. |
-| Connect, link or run a sync | Not available in the desktop app. |
-| Plaid | Not available in the desktop app, apart from Plaid credentials under **Settings › Preferences › Credential management**. |
+| Broker setup, linking and refresh | Use the browser or API. |
+| Plaid credentials | **Settings › Preferences › Credential management**. |
+| [Bank activity sync](plaid-provider-operations.md#inspecting-a-run) | **Data › Provider health › Bank activity sync**. Choose the connection and select **Sync bank activity** or **Show history**. |
+| Plaid enrollment and investment review | Use the browser or API. |
 
 ## Expected results
 
