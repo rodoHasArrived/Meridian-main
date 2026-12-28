@@ -9,7 +9,7 @@ it.runIf(process.env.MERIDIAN_COUPON_BENCH === "1")("AC-P1 retained array scan a
       expectedAmount: "30", receivedAmount: i % 2 ? "30" : "0",
       postedAmount: i % 2 ? "30" : "0", remainingAmount: i % 2 ? "0" : "30", flowType: "Coupon"
     }));
-    const run = { items, asOfDate: "2026-11-18", coverage: [{ isComplete: true }] };
+    const run = { items, asOfDate: "2026-11-18", coverage: ["Holdings", "Projections", "Receipts", "Postings"].map(area => ({ area, isComplete: true })) };
     const expected = items.filter((_, i) => i % 2 === 0).reverse().map(item => item.obligationKey);
     const times: number[] = [];
     for (let i = 0; i <= 20; i++) {

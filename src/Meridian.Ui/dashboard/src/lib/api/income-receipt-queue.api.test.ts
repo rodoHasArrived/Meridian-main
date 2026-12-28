@@ -42,6 +42,15 @@ describe("authoritative book receipt API", () => {
     await expect(getBookReceiptRun("book-1", missing.runId)).rejects.toThrow("non-exact amount");
   });
 
+  it.each([{ currency: "" }, { flowType: " " }, { dueDate: "2026-02-30" }, { dueDate: "0001-01-01" }])(
+    "rejects incomplete coupon filter inputs %j", async patch => {
+      const run = receiptRun();
+      Object.assign(run.items[0]!, patch);
+      respond(run);
+      await expect(getBookReceiptRun("book-1", run.runId)).rejects.toThrow("due date");
+    }
+  );
+
   it("posts only the book and business date, retaining exact values", async () => {
     const run = receiptRun(); run.items[0]!.expectedAmount = "9007199254740993.123456789";
     respond(run);

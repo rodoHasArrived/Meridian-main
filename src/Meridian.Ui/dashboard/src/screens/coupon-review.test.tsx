@@ -1,15 +1,26 @@
 // @vitest-environment jsdom
 import { render } from "@testing-library/react";
-import { CouponReview, couponDifferences, unresolvedCoupons } from "./coupon-review";
+import { CouponReview, couponDifferences, summarizeCoupons, unresolvedCoupons } from "./coupon-review";
 
 const coupon = {
   obligationKey: "b", flowType: "Coupon", dueDate: "2026-11-18", currency: "USD",
   evidenceComplete: true, status: "Reconciled", expectedAmount: "30.00",
   receivedAmount: "30", postedAmount: "30.0", remainingAmount: "0"
 };
-const run = { items: [coupon], asOfDate: coupon.dueDate, coverage: [{ isComplete: true }] };
+const run = { items: [coupon], asOfDate: coupon.dueDate, coverage: ["Holdings", "Projections", "Receipts", "Postings"].map(area => ({ area, isComplete: true })) };
 
 describe("retained coupon review", () => {
+  it("keeps shortfalls and excesses separate across currencies and preserves scale", () => {
+    expect(summarizeCoupons([
+      { ...coupon, receivedAmount: "20" }, { ...coupon, receivedAmount: "40" },
+      { ...coupon, receivedAmount: "0.001", currency: "CAD" },
+      { ...coupon, receivedAmount: "unknown", currency: "CAD" }
+    ])).toEqual([
+      ["CAD", { count: 2, short: "29.999", excess: "0", unknown: 1 }],
+      ["USD", { count: 2, short: "10.00", excess: "10.00", unknown: 0 }]
+    ]);
+  });
+
   it("keeps due exceptions in stable order without changing the retained observation", () => {
     const due = { ...coupon, status: "Disputed" };
     const a = { ...due, obligationKey: "a" };
@@ -20,7 +31,7 @@ describe("retained coupon review", () => {
   });
 
   it("does not hide conflicting or incomplete reconciliations", () => {
-    for (const coverage of [[], [{ isComplete: false }]]) {
+    for (const coverage of [[], run.coverage.slice(0, 3), [{ area: "Receipts", isComplete: false }]]) {
       expect(unresolvedCoupons({ ...run, coverage })).toEqual([coupon]);
     }
     for (const patch of [{ evidenceComplete: false }, { postedAmount: "29" }, { remainingAmount: "2" },

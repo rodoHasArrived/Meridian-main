@@ -16,9 +16,15 @@ function validateDecimals(value: unknown): void {
   }
 }
 
+function validBusinessDate(value: string) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value <= "0001-01-01") return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function checkedRun(value: BookReceiptRun, ledgerBookId: string, runId?: string, asOfDate?: string): BookReceiptRun {
   if (!value || value.scope?.ledgerBookId !== ledgerBookId || !value.runId || !Array.isArray(value.items)
-      || !Array.isArray(value.coverage) || !value.sourceSnapshot || !/^\d{4}-\d{2}-\d{2}$/.test(value.asOfDate)
+      || !Array.isArray(value.coverage) || !value.sourceSnapshot || !validBusinessDate(value.asOfDate)
       || (runId !== undefined && value.runId !== runId) || (asOfDate !== undefined && value.asOfDate !== asOfDate)) {
     throw new Error("Receipt evidence does not match the selected book or retained run.");
   }
@@ -26,6 +32,10 @@ function checkedRun(value: BookReceiptRun, ledgerBookId: string, runId?: string,
   for (const item of value.items) {
     if (typeof item?.obligationKey !== "string" || !item.obligationKey.trim() || keys.has(item.obligationKey)) {
       throw new Error("Receipt evidence contains a missing or ambiguous obligation key.");
+    }
+    if (!validBusinessDate(item.dueDate) || typeof item.flowType !== "string" || !item.flowType.trim()
+        || typeof item.currency !== "string" || !/^[A-Z]{3}$/.test(item.currency)) {
+      throw new Error("Receipt evidence lacks a valid due date, cash type or currency.");
     }
     keys.add(item.obligationKey);
     if (![item.expectedAmount, item.receivedAmount, item.postedAmount, item.remainingAmount].every(isTaxDecimalText)) {
