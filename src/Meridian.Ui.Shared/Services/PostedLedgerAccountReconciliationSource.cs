@@ -24,7 +24,7 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
     {
         if (book.FundStructureNodeId != accountId || provider.FundAccountId != accountId)
             throw new InvalidOperationException("Posted-ledger reconciliation account scope is mismatched.");
-        if (BrokeragePortfolioSyncService.IsComparison(provider.Status))
+        if (BrokeragePortfolioSyncService.IsComparisonEvidence(provider))
             throw new InvalidOperationException("A comparison-only snapshot cannot be used for posted-ledger reconciliation.");
         tolerance = Math.Abs(tolerance);
         var account = accountId.ToString("D");

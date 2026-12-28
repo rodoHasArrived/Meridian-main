@@ -54,8 +54,7 @@ public sealed class AccountingPositionSnapshotCaptureService : IAccountingPositi
     {
         ArgumentNullException.ThrowIfNull(projection);
         ct.ThrowIfCancellationRequested();
-        if (BrokeragePortfolioSyncService.IsComparison(projection.Status)
-            || projection.Positions.Any(static row => row.ComparisonAsOf.HasValue))
+        if (BrokeragePortfolioSyncService.IsComparisonEvidence(projection))
             throw new InvalidOperationException("Comparison-only observations cannot become accounting history.");
         if (sourceAsOfUtc == default)
         {

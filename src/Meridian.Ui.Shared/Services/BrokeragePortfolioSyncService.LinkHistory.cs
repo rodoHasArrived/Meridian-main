@@ -195,6 +195,15 @@ public sealed partial class BrokeragePortfolioSyncService
         => status.ComparisonAsOf.HasValue || status.ProviderId is { } provider
             && ProviderCredentialCatalog.Find(provider) is { SnapshotOnly: true };
 
+    // Direct ledger comparisons also accept historical rows that predate sync metadata.
+    // Any surviving comparison marker is enough to withhold accounting authority.
+    internal static bool IsComparisonEvidence(FundAccountBrokerageSyncActivityDto projection)
+        => projection.Status is { } status && IsComparison(status)
+            || projection.Link?.ComparisonScope is not null
+            || projection.Link?.ProviderId is { } provider && ComparisonProvider(provider)
+            || projection.AmountPassportSnapshot?.ComparisonOnly == true
+            || projection.Positions.Any(static row => row.ComparisonAsOf.HasValue);
+
     // Read-only comparisons are visible to the operator, but never provide accounting or collateral authority.
     internal async Task<FundAccountBrokerageSyncActivityDto?> GetAccountingEvidenceAsync(Guid account, CancellationToken ct)
     {

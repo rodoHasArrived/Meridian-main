@@ -388,12 +388,50 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
         var explained = families.Where(family =>
         {
             var connection = Alpaca("owned", "A-1") with { ProviderFamilyId = family };
-            return new ProviderConnectionRuntimeService()
-                .Describe(new AppConfig(ProviderConnections: new ProviderConnectionsConfig(Connections: [connection])), connection)
-                .Any(row => row.Path is "AccountingImport" or "StatementDownload" or "BankSync");
+            var report = new ProviderConnectionRuntimeService()
+                .Describe(new AppConfig(ProviderConnections: new ProviderConnectionsConfig(Connections: [connection])), connection);
+            if (ProviderCredentialCatalog.Find(family) is { SnapshotOnly: true })
+            {
+                // No global data-source adapter or host-wide import exists for these scoped readers.
+                report.Should().ContainSingle(row => row.Path == "OrderRouting" && row.State == "NotApplicable");
+                return report.Any(row => row.Path == "AccountSync" && row.State == "NotApplicable"
+                    && row.Reason.Contains("Read-only portfolio comparison", StringComparison.Ordinal));
+            }
+            return report.Any(row => row.Path is "AccountingImport" or "StatementDownload" or "BankSync");
         });
 
         explained.Should().BeEquivalentTo(families.Where(family => !adapters.Contains(family)));
+    }
+
+    [Theory]
+    [InlineData("snaptrade", "live", "NotConfirmed")]
+    [InlineData("schwab", "live", "NotConfirmed")]
+    [InlineData("ibkr-web", "gateway", "ConfiguredNotServed")]
+    public void Comparison_AHostOrderGatewayCannotGrantTradingOrSubstituteForAnAssignedReader(
+        string family, string environment, string expectedSync)
+    {
+        var connection = Alpaca("owned", "A-1") with
+        {
+            ProviderFamilyId = family,
+            ConnectionMode = ProviderConnectionMode.ReadOnly,
+            CredentialEnvironment = environment
+        };
+        var config = new AppConfig(ProviderConnections: new ProviderConnectionsConfig(Connections: [connection]));
+        var source = Substitute.For<IProviderRuntimeBindingSource>();
+        var facts = new ProviderBrokerageRuntimeFacts(true, environment, ProviderRuntimeAccountMatch.Same,
+            ProviderRuntimeOrderRoute.BrokerGateway, family, true, environment, ProviderRuntimeAccountMatch.Same);
+        source.ReadBrokerage(family, connection.ExternalAccountId).Returns(facts with { SyncOpensPerConnection = true });
+        var service = new ProviderConnectionRuntimeService(source: source);
+        var report = service.Describe(config, connection);
+
+        report.Select(item => item.Path).Should().Equal("AccountSync", "OrderRouting");
+        report[0].Reason.Should().Contain("Read-only portfolio comparison");
+        report[0].State.Should().Be(expectedSync);
+        report[1].State.Should().Be("NotApplicable");
+        report[1].Reason.Should().Contain("cannot route orders");
+
+        source.ReadBrokerage(family, connection.ExternalAccountId).Returns(facts);
+        service.Describe(config, connection).First().State.Should().Be("ConfiguredNotServed");
     }
 
     // ---- Plaid ----
