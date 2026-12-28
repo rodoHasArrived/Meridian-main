@@ -151,6 +151,7 @@ describe("Retained stress comparisons", () => {
     expect(table.getByText("bond-c")).toBeTruthy();
     expect(table.getByText("-10")).toBeTruthy();
     expect(table.getByText("-40")).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Extend maximum retained funding" }).textContent).toContain("Check funding evidence for Incomplete");
   });
 
   it("reopens the same stress by currency without evaluating or pooling the two closes", async () => {
@@ -160,14 +161,22 @@ describe("Retained stress comparisons", () => {
     const evaluate = vi.fn();
     const load = vi.fn(async () => ({ request: { baseRunId: "base-1", alternatives: [] },
       result: { ...evaluated, methodologyVersion: "alm-alternatives-v3", alternatives: [{ ...evaluated.alternatives[0],
-        fundingStressComparisons: [pair, { ...pair, currency: "USD", baseClosing: "20", alternativeClosing: "18", alternativeFirstShortfall: "2028-03-02" }]
+        fundingStressComparisons: [{ ...pair, baseRequiredFunding: "100", alternativeRequiredFunding: "70" },
+          { ...pair, definition: { name: "Delay", assetReceiptDelayDays: 5 }, baseRequiredFunding: "80", alternativeRequiredFunding: "90" },
+          { ...pair, currency: "USD", baseClosing: "20", alternativeClosing: "18", alternativeFirstShortfall: "2028-03-02" }]
       }] } }));
     render(<AccountAlternativesPanel bookId="book" accountId="account" evaluate={evaluate} load={load}
       list={async () => [{ runId: evaluated.runId, generatedAt: evaluated.generatedAt, baseRunId: "base-1", analysisStart: evaluated.analysisStart, alternatives: ["Extend"] }]} />);
     fireEvent.click(screen.getByRole("button", { name: "Load retained evaluations" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     const table = within(await screen.findByRole("table", { name: "Extend funding stresses" }));
-    const eur = within(table.getByText("EUR").closest("tr")!);
+    const summary = within(screen.getByRole("table", { name: "Extend maximum retained funding" }));
+    const peak = within(summary.getByText("EUR").closest("tr")!);
+    expect(peak.getByText("Withdrawal").parentElement?.textContent).toContain("100");
+    expect(peak.getByText("Delay").parentElement?.textContent).toContain("90");
+    expect(peak.getByText("-10")).toBeTruthy();
+    expect(summary.getByText("USD").closest("tr")?.textContent).toContain("Check funding evidence");
+    const eur = within(table.getAllByText("EUR")[0].closest("tr")!);
     expect(eur.getByText("2 days earlier")).toBeTruthy();
     expect(eur.getByText("0.01")).toBeTruthy();
     const usd = within(table.getByText("USD").closest("tr")!);
