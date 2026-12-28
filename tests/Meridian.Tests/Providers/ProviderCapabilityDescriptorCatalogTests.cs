@@ -17,6 +17,8 @@ using Meridian.Infrastructure.Adapters.NYSE;
 using Meridian.Infrastructure.Adapters.OpenFigi;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Infrastructure.Adapters.Robinhood;
+using Meridian.Infrastructure.Adapters.Schwab;
+using Meridian.Infrastructure.Adapters.SnapTrade;
 using Meridian.Infrastructure.Adapters.Synthetic;
 using Meridian.Infrastructure.Adapters.Tiingo;
 using Meridian.Infrastructure.Adapters.TwelveData;
@@ -70,6 +72,8 @@ public sealed class ProviderCapabilityDescriptorCatalogTests
             ["Ecb"] = "Reference-rate publisher",
             ["NewYorkFed"] = "Reference-rate publisher",
             ["Plaid"] = "Plaid-specific Contracts ports",
+            ["Schwab"] = "Read-only portfolio comparison",
+            ["SnapTrade"] = "Read-only portfolio comparison",
             ["Templates"] = "scaffolds",
             ["TradeStation"] = "Mapper-only",
             ["Tradier"] = "Mapper-only"
@@ -389,6 +393,19 @@ public sealed class ProviderCapabilityDescriptorCatalogTests
         {
             exclusion.Reason.Should().Contain(ExpectedExcludedFamilies[exclusion.FolderName]);
         }
+    }
+
+    [Theory]
+    [InlineData(typeof(SchwabSnapshotReader))]
+    [InlineData(typeof(SnapTradeSnapshotReader))]
+    [InlineData(typeof(ClientPortalSnapshotReader))]
+    public void Comparison_readers_have_no_order_activity_or_live_readiness_contract(Type reader)
+    {
+        typeof(IBrokerageAccountCatalog).IsAssignableFrom(reader).Should().BeTrue();
+        typeof(IBrokeragePortfolioSync).IsAssignableFrom(reader).Should().BeTrue();
+        typeof(IBrokerageActivitySync).IsAssignableFrom(reader).Should().BeFalse();
+        typeof(IBrokerageGateway).IsAssignableFrom(reader).Should().BeFalse();
+        typeof(IBrokerageReadinessSource).IsAssignableFrom(reader).Should().BeFalse();
     }
 
     [Fact]

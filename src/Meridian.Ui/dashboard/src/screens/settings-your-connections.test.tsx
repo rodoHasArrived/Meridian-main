@@ -245,6 +245,8 @@ describe("SettingsYourConnections", () => {
     connect.open = true;
     fireEvent(connect, new Event("toggle"));
     for (const [name, href] of [["Alpaca", "/settings/providers/alpaca/setup"], ["Link a bank", "/data/providers?setup=bank"],
+      ["SnapTrade", "/settings/providers/snaptrade/setup"], ["Charles Schwab", "/settings/providers/schwab/setup"],
+      ["IBKR Client Portal", "/settings/providers/ibkr-web/setup"],
       ["Add market data", "/settings/providers/data/setup"], ["QuickBooks Online", "/settings/providers/quickbooks/setup"]]) {
       expect(container.querySelector(`a[href="${href}"]`)).toHaveTextContent(name);
     }

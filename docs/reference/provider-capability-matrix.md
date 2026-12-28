@@ -2,10 +2,10 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-28
 
 Use this reference to identify the shared provider contracts implemented in Meridian and the
-boundaries of their runtime exposure. The matrix covers the 26 direct folders under
+boundaries of their runtime exposure. The matrix covers the 28 direct folders under
 [`src/Meridian.Infrastructure/Adapters/`](../../src/Meridian.Infrastructure/Adapters/).
 The source and test definitions were inspected at `fcd72ec33307770b3f432e48daaf22bff25c2f8f`.
 The `Declarative`, `AlphaVantage` and `Finnhub` rows were re-checked at `384f8f29` (2026-12-14).
@@ -122,6 +122,8 @@ currently enabled.
 | `Plaid` | — | — | — | — | — | — | Financial-connectivity client and connection persistence under Plaid-specific contracts. |
 | `Polygon` (`polygon`) | Yes | Yes | Yes | Yes | — | — | Daily stock aggregates retain measurement scope. Direct intraday and REST trade retrieval preserve provider evidence. Corporate actions use hosted Security Master ingestion. |
 | `Robinhood` (`robinhood`) | Yes | Yes | Yes | Yes | — | Yes | Unofficial session-based integration; streaming is REST-polled BBO quotes; search is enable-gated, and options additionally require an access token. |
+| `Schwab` (`schwab`) | — | — | — | — | — | — | [USD account comparison](../operators/brokerage-account-sync.md#read-only-brokerage-comparisons) with an externally issued token. No order gateway. |
+| `SnapTrade` (`snaptrade`) | — | — | — | — | — | — | [Investment account comparison](../operators/brokerage-account-sync.md#read-only-brokerage-comparisons) with read access. No order gateway. |
 | `Stooq` (`stooq`) | — | Yes | — | — | — | — | [Daily CSV history](#stooq-daily-history) with unknown adjustment basis. |
 | `Synthetic` (`synthetic`) | Yes | Yes | Yes | Yes | — | — | Deterministic simulation; streaming/search are equity-only, with separate synthetic option chains and historical corporate-action evidence. |
 | `Templates` | — | — | — | — | — | — | Copy-only scaffolds excluded from runtime registration. |
@@ -175,6 +177,7 @@ These implemented paths explain why a family can have useful behavior beside a *
 
 | Family | Separate surface and limit |
 | --- | --- |
+| IBKR Client Portal, Schwab, SnapTrade | [Read-only comparisons](../operators/brokerage-account-sync.md#read-only-brokerage-comparisons) use connection-scoped `IBrokerageAccountCatalog` and `IBrokeragePortfolioSync` readers. `ibkr-web` requires a trusted local gateway and is separate from the TWS adapter. All three are `synthetic-verified` and `live-untested`. No activity, orders, transfers or financial totals. |
 | EDGAR | [`EdgarReferenceDataProvider`](../../src/Meridian.Infrastructure/Adapters/Edgar/EdgarReferenceDataProvider.cs) and [`EdgarSecurityMasterIngestProvider`](../../src/Meridian.Infrastructure/Adapters/Edgar/EdgarSecurityMasterIngestProvider.cs) serve reference/filing and Security Master ingestion. The catalog separately declares its shared symbol-search adapter; these ingestion paths do not implement `ICorporateActionProvider`. |
 | Nasdaq Trader | [`NasdaqTraderSecurityMasterIngestProvider`](../../src/Meridian.Infrastructure/Adapters/NasdaqTrader/NasdaqTraderSecurityMasterIngestProvider.cs) reads `nasdaqlisted.txt` and `otherlisted.txt` for Security Master ingest. See [Nasdaq Trader Symbol Directory](nasdaq-trader-symbol-directory.md). These files are reference data, not quotes or trades. |
 | NYSE | [`NYSEDataSource`](../../src/Meridian.Infrastructure/Adapters/NYSE/NYSEDataSource.cs) implements ProviderSdk realtime/historical contracts, including compatibility dividend/split access. It is catalogued as `CompatibilityDataSource`; its historical helper is not an `IHistoricalDataProvider`. |

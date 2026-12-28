@@ -124,6 +124,7 @@ internal sealed class BrokerageRefreshSchedule(BrokeragePortfolioSyncOptions opt
         var account = await AccountAsync(id, caller, ct).ConfigureAwait(false);
         var link = await source.CurrentAsync(id, ct).ConfigureAwait(false);
         if (account?.FundId is not Guid fund || link is null || link.FundAccountId != id || change.LinkId == Guid.Empty ||
+            !BrokeragePortfolioSyncService.MatchesLinkOwner(link, caller.Tenant, caller.Company) ||
             link.LinkId != change.LinkId || current?.Revision != change.ExpectedRevision ||
             (current is not null && !SameOwner(current, caller, id)))
             throw new InvalidOperationException("Check the current link and schedule before saving.");
@@ -166,6 +167,7 @@ internal sealed class BrokerageRefreshSchedule(BrokeragePortfolioSyncOptions opt
                     throw new InvalidDataException("Invalid account schedule.");
                 using var authority = FundScopeTenantAuthority.Enter(record.Owner.Tenant, "brokerage-refresh:" + record.Revision.ToString("N"));
                 async Task<bool> Authorized(CancellationToken token) =>
+                    BrokeragePortfolioSyncService.MatchesLinkOwner(record.Link, record.Owner.Tenant, record.Owner.Company) &&
                     (await AccountAsync(id, record.Owner, token).ConfigureAwait(false))?.FundId == record.FundId &&
                     await AuthorizedUserAsync(record.Owner, id, token).ConfigureAwait(false) == record.UserCreatedAt &&
                     await source.CurrentAsync(id, token).ConfigureAwait(false) == record.Link;

@@ -85,6 +85,14 @@ public sealed partial class BrokeragePortfolioSyncService
         }
     }
 
+    // A bad comparison request must not displace a working link before the first sync can reject it.
+    private bool CanSaveBrokerageLink(WorkstationBrokerageAccountLinkDto link, string? tenantId)
+        => ProviderCredentialCatalog.Find(link.ProviderId) is not { SnapshotOnly: true }
+            || (link.ConnectionId is not null
+                && TryResolveBrokerRuntime(link.ProviderId, tenantId, out var runtime, link.ConnectionId, link.ExternalAccountId)
+                && runtime.OwnLogin is not null && runtime.ConnectionId == link.ConnectionId
+                && runtime.Environment == link.Environment && runtime.ExternalAccountId == link.ExternalAccountId);
+
     private async Task<IConnectionBrokerageSync?> OpenOwnLoginAsync(string providerId, ProviderCredentialScope scope, CancellationToken ct)
     {
         try
@@ -176,12 +184,32 @@ public sealed partial class BrokeragePortfolioSyncService
     private static bool SameLink(WorkstationBrokerageAccountLinkDto left, WorkstationBrokerageAccountLinkDto right)
         => left.FundAccountId == right.FundAccountId && SameProvider(left.ProviderId, right.ProviderId)
             && left.ExternalAccountId == right.ExternalAccountId && left.ConnectionId == right.ConnectionId
-            && left.Environment == right.Environment && left.LinkId == right.LinkId;
+            && left.Environment == right.Environment && left.LinkId == right.LinkId && left.ComparisonScope == right.ComparisonScope;
 
     private static bool HistoryMatches(BrokerageActivityHistory history, WorkstationBrokerageAccountLinkDto link)
         => history.FundAccountId == link.FundAccountId && SameProvider(history.ProviderId, link.ProviderId)
             && history.ExternalAccountId == link.ExternalAccountId && history.ConnectionId == link.ConnectionId
             && history.Environment == link.Environment && history.LinkId == link.LinkId;
+
+    internal static bool IsComparison(WorkstationBrokerageSyncStatusDto status)
+        => status.ComparisonAsOf.HasValue || status.ProviderId is { } provider
+            && ProviderCredentialCatalog.Find(provider) is { SnapshotOnly: true };
+
+    // Direct ledger comparisons also accept historical rows that predate sync metadata.
+    // Any surviving comparison marker is enough to withhold accounting authority.
+    internal static bool IsComparisonEvidence(FundAccountBrokerageSyncActivityDto projection)
+        => projection.Status is { } status && IsComparison(status)
+            || projection.Link?.ComparisonScope is not null
+            || projection.Link?.ProviderId is { } provider && ComparisonProvider(provider)
+            || projection.AmountPassportSnapshot?.ComparisonOnly == true
+            || projection.Positions.Any(static row => row.ComparisonAsOf.HasValue);
+
+    // Read-only comparisons are visible to the operator, but never provide accounting or collateral authority.
+    internal async Task<FundAccountBrokerageSyncActivityDto?> GetAccountingEvidenceAsync(Guid account, CancellationToken ct)
+    {
+        var projection = await LoadProjectionAsync(account, ct).ConfigureAwait(false);
+        return projection is null || IsComparison(projection.Status) ? null : projection;
+    }
 
     private static bool ConsistentProjection(Guid fundAccountId, FundAccountBrokerageSyncActivityDto projection)
         => projection.FundAccountId == fundAccountId && projection.Link is { } link
@@ -189,6 +217,8 @@ public sealed partial class BrokeragePortfolioSyncService
             && projection.Status is { } status && status.FundAccountId == fundAccountId
             && SameProvider(status.ProviderId, link.ProviderId) && status.ExternalAccountId == link.ExternalAccountId
             && status.Environment == link.Environment && status.LinkId == link.LinkId
+            && ConsistentComparison(projection)
+            && projection.Positions is not null && projection.Positions.All(row => row is not null && row.ComparisonAsOf == status.ComparisonAsOf)
             && (projection.AccountState is not { } state || (state.FundAccountId == fundAccountId
                 && SameProvider(state.ProviderId, link.ProviderId) && state.ExternalAccountId == link.ExternalAccountId
                 && state.ConnectionId == link.ConnectionId && state.LinkId == link.LinkId));
@@ -365,11 +395,13 @@ public sealed partial class BrokeragePortfolioSyncService
             var current = await LoadLinkAsync(fundAccountId, ct).ConfigureAwait(false)
                 ?? (await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false))?.Link;
             if (current is null || DateOnly.FromDateTime(current.LinkedAt.UtcDateTime) <= date)
-                return current;
+                return current is not null && !ComparisonProvider(current.ProviderId) ? current : null;
 
             var links = (await LoadLinkHistoryAsync(fundAccountId, ct).ConfigureAwait(false)).Select(LinkOf).ToArray();
             var nearest = links.LastOrDefault(link => DateOnly.FromDateTime(link.LinkedAt.UtcDateTime) <= date)
                 ?? links.FirstOrDefault() ?? current;
+            if (ComparisonProvider(nearest.ProviderId))
+                return null;
             // Saving the same broker account again can state an environment that the earlier link did not.
             return nearest.Environment is null && SameProvider(nearest.ProviderId, current.ProviderId)
                 && nearest.ExternalAccountId == current.ExternalAccountId ? current : nearest;
@@ -384,10 +416,12 @@ public sealed partial class BrokeragePortfolioSyncService
     private static WorkstationBrokerageAccountLinkDto LinkOf(BrokerageAccountLinkRecordDto record)
         => new(record.FundAccountId, record.ProviderId, record.ExternalAccountId, record.DisplayName,
             record.EffectiveFrom, record.LinkedBy, record.AccountKind, record.ConnectionId)
-        { LinkId = record.LinkId, Environment = record.Environment };
+        { LinkId = record.LinkId, Environment = record.Environment, ComparisonScope = record.ComparisonScope };
 
     private static bool WasReadThrough(AccountBalanceSnapshotDto snapshot, WorkstationBrokerageAccountLinkDto link, bool beforeAnyRelink)
     {
+        if (ComparisonProvider(link.ProviderId))
+            return false;
         // Early snapshots named only the provider. They belong to an unbound link that was never replaced.
         var unbound = BrokerageBalanceSourcePrefix + link.ProviderId;
         var isUnbound = beforeAnyRelink && link.ConnectionId is null && link.Environment is null
@@ -444,13 +478,16 @@ public sealed partial class BrokeragePortfolioSyncService
             && (request.AccountKind == BrokerageAccountKindDto.Unknown || request.AccountKind == link.AccountKind);
 
     /// <summary>Returns every link the fund account has had, oldest first, with derived effective-to dates.</summary>
-    public async Task<BrokerageAccountLinkHistoryDto?> GetLinkHistoryAsync(Guid fundAccountId, CancellationToken ct = default)
+    public async Task<BrokerageAccountLinkHistoryDto?> GetLinkHistoryAsync(Guid fundAccountId, CancellationToken ct = default,
+        string? tenantId = null, string? companyId = null)
     {
         ct.ThrowIfCancellationRequested();
         if (await ResolveFundAccountAsync(fundAccountId, ct).ConfigureAwait(false) is null)
             return null;
 
         var records = await EnsureLinkHistoryAsync(fundAccountId, ct).ConfigureAwait(false);
+        if (records.Any(record => !MatchesLinkOwner(LinkOf(record), tenantId, companyId)))
+            return null;
         var periods = records.Select((record, index) => new BrokerageAccountLinkPeriodDto(
             record,
             index + 1 < records.Count ? records[index + 1].EffectiveFrom : null,
@@ -473,7 +510,7 @@ public sealed partial class BrokeragePortfolioSyncService
             EffectiveFrom: link.LinkedAt,
             LinkedBy: link.LinkedBy,
             SupersedesLinkId: history.Count == 0 ? null : history[^1].LinkId)
-        { Environment = link.Environment };
+        { Environment = link.Environment, ComparisonScope = link.ComparisonScope };
         await WriteLinkRecordAsync(record, ct).ConfigureAwait(false);
     }
 
@@ -503,7 +540,8 @@ public sealed partial class BrokeragePortfolioSyncService
             AccountKind: legacy.AccountKind,
             EffectiveFrom: legacy.LinkedAt,
             LinkedBy: legacy.LinkedBy,
-            SupersedesLinkId: null), ct).ConfigureAwait(false);
+            SupersedesLinkId: null)
+        { ComparisonScope = legacy.ComparisonScope }, ct).ConfigureAwait(false);
         return await LoadLinkHistoryAsync(fundAccountId, ct).ConfigureAwait(false);
     }
 

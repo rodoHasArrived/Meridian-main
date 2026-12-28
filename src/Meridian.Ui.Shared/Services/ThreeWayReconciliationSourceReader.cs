@@ -86,7 +86,7 @@ public sealed class ThreeWayReconciliationSourceReader(
             await evidence.SaveSourceAsync(scope, source, ct).ConfigureAwait(false);
         }
 
-        var provider = await brokerage.GetActivityAsync(scope.FinancialAccountId, ct).ConfigureAwait(false);
+        var provider = await brokerage.GetAccountingEvidenceAsync(scope.FinancialAccountId, ct).ConfigureAwait(false);
         if (provider?.Balance is not null && provider.Status.LastSuccessfulSyncAt is { } observedAt)
         {
             var failures = new List<string>();
