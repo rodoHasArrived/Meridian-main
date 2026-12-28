@@ -275,14 +275,16 @@ reuse that Release output with `--no-build`, with the same cleared environment d
 The solution and canonical test roster include the project, and the shared PostgreSQL gate
 runs its eight integration cases as the required `demo-integrations` evidence suite.
 
-Golden Path starts its browser and pilot harness jobs independently on pull requests and
-`main` pushes. Its `WPF W4 Acceptance` Windows job runs only on manual dispatch: Windows Desktop
-Build already runs the whole WPF suite, `Category=W4Acceptance` included, for every change to
-WPF or any project WPF compiles against, and a test walks the project graph to keep that path
-filter complete. The `Pilot Acceptance Evidence` check waits for all three jobs; it requires
-success from each on manual runs and accepts only a skipped WPF job otherwise. Failure,
-cancellation, an unexpected skip or an unknown event fails it. Uploaded harness artifacts are
-diagnostic evidence, not a substitute for that final gate. These scheduling changes require
+Golden Path runs browser parity and the pilot harness in parallel on matching ready PRs,
+nightly on `main` and on manual dispatch. Browser W4 Parity also runs the independent DK1
+packet and signoff script tests with Python 3.12 and PowerShell. Windows Desktop Build
+has separate PR filters and a nightly schedule. Only manual Golden Path runs execute
+`WPF W4 Acceptance`. The stable `Pilot Acceptance Evidence` gate requires both Ubuntu jobs
+and exactly the expected Windows result (success on dispatch, skipped on PRs and schedule).
+Unknown events fail. Both filtered .NET suites must produce passing, skip-free TRX evidence.
+The pilot job also requires nonempty JSON and Markdown for the harness and dashboard.
+Uploads still run on failure for diagnosis. Partial uploads cannot satisfy the gate.
+These scheduling changes require
 human governance review. Compare hosted job timings separately from runner queue delays before
 claiming a speedup.
 
@@ -295,7 +297,7 @@ claiming a speedup.
 | CI | `ci.yml` | Pull requests, pushes to `main`, merge groups, nightly, manual | Runs Secret Scan on PRs, main pushes (every new non-merge commit) and merge groups (complete history). Nightly/manual `main` runs retain full coverage and scenario evidence; canonical Meridian CI owns .NET/browser/docs checks. | Secret scan SARIF/evidence and nightly coverage artifacts |
 | CodeQL | `codeql.yml` | Pull requests, merge groups, daily `main` schedule, manual, reusable release gate | Runs GitHub CodeQL static analysis for C# and JavaScript/TypeScript. Both languages use `build-mode: none`; C# restores with the .NET 10 SDK from `global.json` first so package references resolve. On pull requests, `detect-codeql-languages.py` skips a language whose analysis the change cannot affect (documentation for both; dashboard-only changes for C#; .NET source and project files for JavaScript/TypeScript). The required `Analyze <language>` check still runs and passes; unknown paths and empty diffs analyze, and every other event always analyzes. | Security alerts and retained SARIF evidence |
 | Targeted Test | `targeted-test.yml` | Manual only | Runs a whitelisted hosted validation mode when local machine capacity, locks, or long-running suites make local validation impractical. Modes include filtered .NET, browser workstation, docs/source, WPF dev loop (optional filter or `build_only`), WPF route (`wpf_route=both` by default, or one route), and desktop smoke. | Targeted TRX, browser bundle, docs/source, WPF validation, or desktop smoke artifacts |
-| Golden Path Validation | `golden-path-validation.yml` | Golden-path contract or browser W4 changes on pull requests, nightly `main` schedule, or manual | Runs browser `test:w4` and the pilot harness/dashboard checks in parallel; Windows `Category=W4Acceptance` runs only on manual dispatch because Windows Desktop Build covers it otherwise. The stable `Pilot Acceptance Evidence` gate requires every expected job; diagnostic evidence remains available on failure. | `pilot-acceptance-evidence`, `wpf-w4-acceptance-evidence` |
+| Golden Path Validation | `golden-path-validation.yml` | Golden-path contract or browser W4 changes on pull requests, nightly `main` schedule, or manual | Runs browser `test:w4` and the pilot harness/dashboard checks in parallel; Windows `Category=W4Acceptance` runs only on manual dispatch with separate coverage in Windows Desktop Build. The stable `Pilot Acceptance Evidence` gate requires every expected job; diagnostic evidence remains available on failure. | `pilot-acceptance-evidence`, `wpf-w4-acceptance-evidence` |
 | Demo Smoke | `demo-smoke.yml` | Demo seed/CLI/onboarding changes on pull requests, nightly `main` schedule, or manual | Seeds the isolated demo workspace and boots the workstation on it, asserting the reconciliation and strategy screens render populated (HTTP 200, not empty, not 501), that seeded records survive a restart with `Seeded` provenance, and that `--reset-demo` refuses any non-demo root. A broken first-run fails here instead of a first evaluation. | `demo-smoke-evidence` |
 | Windows Desktop Build | `windows-desktop-build.yml` | PR changes to WPF-facing projects (`Wpf`, `Ui.Services`, `Ui.Shared`, `Workstation.Abstractions`), the Windows-only test projects and their sources (`LifecycleSupervisor`, `Launcher`, `Setup`), and build inputs; nightly `main` schedule (whole WPF reference graph); manual | Restores and builds one isolated Windows graph in parallel (`--serial-build` restores `/m:1`), then runs the full WPF, supervisor and setup slices with separate TRX files and aggregate failure reporting. The dev-loop and route slices are subsets of full WPF and run only when named (`--slice`). Desktop smoke publish runs on the nightly schedule, manual request, or PR changes to WPF project files or the publish graph. Pull requests restore the NuGet cache without saving it. | WPF validation bundle and optional desktop smoke publish output |
 | Documentation Automation | `documentation.yml` | Manual only | Explicit documentation refresh using the shared catalog, rules/memory checks, dashboard regression check and freshness validation. All automatic documentation validation belongs to Meridian CI `verify-docs`. UML binaries remain outside the required freshness delta. | Dashboard delta, generated-repair patch/drift report, maintained-generation report and logs |
@@ -413,12 +415,16 @@ Local aggregate verification supports `bash scripts/ci.sh --jobs 1` (serial) and
 outputs and retains dependency caches. Hosted leaf lanes keep their artifact locations and check
 identities. See [local measurement definitions](../../docs/development/build-observability.md#local-feedback-latency-and-observed-retries).
 
-Golden-path pilot acceptance:
+Run Golden Path in a clean checkout with fresh result directories. Use Windows for WPF and install PowerShell before the DK1 tests.
 
 ```powershell
 npm --prefix src/Meridian.Ui/dashboard run test:w4
-dotnet test tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj -c Release --no-restore --filter "Category=W4Acceptance" /p:EnableWindowsTargeting=true /p:EnableFullWpfBuild=true
-dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~PilotAcceptanceHarnessTests" --logger "console;verbosity=normal"
+python3 -m unittest tests/scripts/test_generate_dk1_pilot_parity_packet.py
+python3 -m unittest tests/scripts/test_prepare_dk1_operator_signoff.py
+dotnet test tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj -c Release --filter "Category=W4Acceptance" --logger "trx;LogFilePrefix=wpf-w4-acceptance" --results-directory artifacts/test-results/wpf-w4-acceptance /p:EnableWindowsTargeting=true /p:EnableFullWpfBuild=true
+python build/scripts/ci/validate-test-results.py --results-dir artifacts/test-results/wpf-w4-acceptance --require-trx-prefix wpf-w4-acceptance --output artifacts/test-results/wpf-w4-acceptance/evidence.json
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -c Release --filter "FullyQualifiedName~PilotAcceptanceHarnessTests" --logger "trx;LogFilePrefix=pilot-acceptance" --results-directory artifacts/test-results/pilot-acceptance /p:EnableWindowsTargeting=true
+python build/scripts/ci/validate-test-results.py --results-dir artifacts/test-results/pilot-acceptance --require-trx-prefix pilot-acceptance --output artifacts/test-results/pilot-acceptance/evidence.json
 python build/scripts/docs/generate-pilot-readiness-dashboard.py --output artifacts/pilot-acceptance/latest/pilot-readiness-dashboard.md --json-output artifacts/pilot-acceptance/latest/pilot-readiness-dashboard.json
 python -m unittest build/scripts/docs/tests/test_pilot_readiness_dashboard.py
 ```
