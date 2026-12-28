@@ -68,7 +68,13 @@ public static class OrderTimelineProjection
             bookingStep
         };
 
-        var unresolved = Unresolved(events, recoveryDetail);
+        // Only the local simulator can lose a resting remainder on restart. Explicit broker
+        // recovery evidence always takes precedence, even if client order IDs were reused.
+        var interruption = recoveryDetail is null && order.Status == nameof(OrderStatus.Interrupted) &&
+            order.Scope.StartsWith("local-paper:", StringComparison.Ordinal)
+            ? events.LastOrDefault(e => e.Kind == "PaperOrderInterrupted" && e.State?.Status == OrderStatus.Interrupted)
+            : null;
+        var unresolved = interruption is null ? Unresolved(events, recoveryDetail) : [];
         var (outcome, outcomeDetail) = recoveryDetail is { } recovery
             ? ("OutcomeUnknown", recovery.Detail)
             : unresolved.Count > 0
@@ -77,7 +83,7 @@ public static class OrderTimelineProjection
                     ? ("RefusedBeforeDispatch", refusal.Detail ?? "Pre-trade controls refused the order before it was sent.")
                     : lastState is null && reports.Length == 0 && activityFills.Length > 0
                     ? ("NotRecorded", "Broker activity reports fills for this order. No order status is retained here.")
-                    : (order.Status, $"Last processed status: {order.Status}. This is the status retained here, not a fresh read from the broker.");
+                    : (order.Status, interruption?.Detail ?? $"Last processed status: {order.Status}. This is the status retained here, not a fresh read from the broker.");
 
         return new OrderTimelineDto(order.OrderId, order.AccountId, order.Symbol, order.Side,
             Exact(order.Quantity), Exact(order.FilledQuantity), order.Status, outcome, outcomeDetail, steps, unresolved, asOf)

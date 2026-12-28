@@ -112,7 +112,10 @@ checks the method, path, query, order and count. The [integrated browser tests](
 exercise all 16 Phase 0 workflows against a production bundle and simulated services.
 
 Trading shows the connected gateway's routing mode and keeps unknown connectivity visible.
-It preserves sub-cent execution prices. Portfolio withholds a positive risk assessment when
+It preserves sub-cent execution prices. In the trade journal, filter by **Interrupted** to find
+local paper orders that stopped working on restart. Open an order to see its original time,
+origin, filled quantity and the interruption record. The simulator never resubmits the balance.
+Portfolio withholds a positive risk assessment when
 the underlying risk metrics are unavailable. A current loss alone cannot establish drawdown.
 
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier

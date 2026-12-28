@@ -617,6 +617,18 @@ leaves nine purchased. Replaying either quote supplies no further shares.
   orders and quote budgets live in memory for the gateway lifetime. Restarting clears
   them. Native durable sessions refuse new orders across a shared-mode change.
 
+On startup the in-process paper gateway uses the execution journal to identify acknowledged
+orders that still had a working quantity at the previous shutdown. Before admitting orders,
+the OMS records one `PaperOrderInterrupted` event per retained attempt and updates matching
+active, writable paper sessions. Original order IDs, creation times, origins and partial fills
+stay visible. The new event records when the interruption was detected. Reopening the same
+ticket or scoped intent returns its receipt with the interrupted status. Recovery never submits
+the remainder, books another fill or marks a broker order cancelled.
+
+This requires retained execution evidence. A dispatch alone cannot establish that an order
+was resting. Brokerage accounts, including broker sandboxes, keep their reconciliation rules.
+See the [restart tests](../../tests/Meridian.Execution.Tests/PaperOrderRestartTests.cs).
+
 New shared sessions and gateway capabilities identify `paper-match/shared-bbo/1`.
 Run the [synthetic tests](../../tests/Meridian.Execution.Tests/SharedPaperLiquidityTests.cs)
 with `dotnet test tests/Meridian.Execution.Tests --filter FullyQualifiedName~SharedPaperLiquidityTests`.

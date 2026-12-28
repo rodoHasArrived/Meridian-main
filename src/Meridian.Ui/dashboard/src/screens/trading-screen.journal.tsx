@@ -3,10 +3,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getJournal, getJournalOrder, getJournalSummary, type JournalDecisionAgreement, type JournalOrder, type JournalSummary } from "@/lib/api/execution-workflows.api";
 import { parseExactDecimal } from "@/lib/exact-decimal";
 import { formatCurrencyAmount, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import { orderOriginLabel } from "./trading-screen.order-authority";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { TimeText } from "@/components/ui/time-text";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 
 const money = (value: number | null | undefined) =>
@@ -14,6 +16,16 @@ const money = (value: number | null | undefined) =>
 type OrderSelection = { orderId: string; attemptId?: string; fromLink?: boolean };
 const matchesSelection = (order: JournalOrder, selected: OrderSelection) =>
   order.orderId === selected.orderId && (selected.attemptId === undefined || order.attemptId === selected.attemptId);
+
+function PaperInterruption({ order }: { order: JournalOrder }) {
+  if (order.status !== "Interrupted") return null;
+  const marker = order.events.find((event) => event.kind === "PaperOrderInterrupted");
+  return <div className="my-2 text-xs">
+    <p className="font-semibold">Paper order interrupted · {order.filledQuantity} of {order.quantity} filled</p>
+    <p>Origin: {orderOriginLabel(marker?.state?.origin)} · Created <TimeText value={order.createdAt} fallback={VALUE_STATE_LABELS.unavailable} />
+      {Number.isFinite(Date.parse(order.createdAt)) ? <> (<TimeText value={order.createdAt} display="relative" />)</> : null}</p>
+  </div>;
+}
 
 function JournalAmounts({ summary }: { summary: JournalSummary }) {
   const reconciliation = summary.cashReconciliation;
@@ -111,7 +123,7 @@ export function ExecutionJournalPanel({ accountId }: { accountId?: string | null
       <div className="grid gap-2 md:grid-cols-3">
         <label className="text-xs">From date (UTC)<Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
         <label className="text-xs">Before date (UTC)<Input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label>
-        <label className="text-xs">Status<Select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{["PendingNew", "Accepted", "PartiallyFilled", "Filled", "PendingCancel", "Cancelled", "Rejected", "Expired"].map((value) => <option key={value}>{value}</option>)}</Select></label>
+        <label className="text-xs">Status<Select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{["PendingNew", "Accepted", "PartiallyFilled", "Filled", "PendingCancel", "Cancelled", "Rejected", "Expired", "Interrupted"].map((value) => <option key={value}>{value}</option>)}</Select></label>
       </div>
       {error ? <p role="alert">{error}</p> : null}
       {totals ? <JournalAmounts summary={totals} /> : null}
@@ -129,13 +141,15 @@ export function ExecutionJournalPanel({ accountId }: { accountId?: string | null
           { id: "order", label: "Order", render: (order) => <Button type="button" size="sm" variant="ghost" className="px-1" onClick={() => setSelected({ orderId: order.orderId, attemptId: order.attemptId })} aria-expanded={detail?.orderId === order.orderId && detail?.attemptId === order.attemptId}>{order.orderId}</Button>, exportValue: (order) => order.orderId },
           { id: "symbol", label: "Symbol", render: (order) => order.symbol, exportValue: (order) => order.symbol },
           { id: "side", label: "Side", render: (order) => order.side, exportValue: (order) => order.side },
-          { id: "status", label: "Status", render: (order) => order.status, exportValue: (order) => order.status },
+          { id: "status", label: "Status", render: (order) => order.status === "Interrupted" ? "Interrupted · Paper" : order.status, exportValue: (order) => order.status },
           { id: "quantity", label: "Filled / requested", numeric: true, render: (order) => `${order.filledQuantity} / ${order.quantity}`, exportValue: (order) => `${order.filledQuantity} / ${order.quantity}` },
           { id: "strategy", label: "Strategy / tag", render: (order) => `${order.strategyId ?? "Unattributed"} / ${order.tag ?? VALUE_STATE_LABELS.unavailable}`, exportValue: (order) => `${order.strategyId ?? "Unattributed"} / ${order.tag ?? VALUE_STATE_LABELS.unavailable}` },
           { id: "updated", label: "Updated", render: (order) => formatTimestamp(new Date(order.updatedAt)), exportValue: (order) => order.updatedAt }
         ]}
       />
       {!loading && !error && visibleOrders.length === 0 ? <p className="text-xs">No retained orders match these filters. This does not establish complete historical coverage.</p> : null}
-      {detail ? <section aria-label={`Order ${detail.orderId} history`} className="border-t border-border pt-3"><h4 className="text-sm font-semibold">Order evidence: {detail.orderId}</h4><p className="break-all text-xs">Scope: {detail.scope} · Run: {detail.runId ?? "Unattributed"}</p><p className="break-all text-xs">Strategy decision: {describeDecision(detail)}</p><ol className="mt-2 space-y-2 text-xs">{detail.events.map((event) => <li key={event.eventId}><strong>{event.kind}</strong> · {formatTimestamp(new Date(event.recordedAt))}{event.report ? <p>Broker identity {event.report.gatewayOrderId ?? "unknown"}; predecessor {event.report.replacesOrderId ?? "none"}; cumulative fill {event.report.filledQuantity}; price {event.report.fillPrice ?? "unknown"}; commission {money(event.report.commission)}; fees {money(event.report.fees)}</p> : null}{event.activityFill ? <p>Provider fill {event.activityFill.fillId}: {event.activityFill.quantity} at {event.activityFill.price}; commission {money(event.activityFill.commission)}</p> : null}{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol><OrderLedgerPostings order={detail} /></section> : null}
+      {detail ? <section aria-label={`Order ${detail.orderId} history`} className="border-t border-border pt-3"><h4 className="text-sm font-semibold">Order evidence: {detail.orderId}</h4>
+        <PaperInterruption order={detail} />
+        <p className="break-all text-xs">Scope: {detail.scope} · Run: {detail.runId ?? "Unattributed"}</p><p className="break-all text-xs">Strategy decision: {describeDecision(detail)}</p><ol className="mt-2 space-y-2 text-xs">{detail.events.map((event) => <li key={event.eventId}><strong>{event.kind === "PaperOrderInterrupted" ? "Interruption recorded" : event.kind}</strong> · {formatTimestamp(new Date(event.recordedAt))}{event.report ? <p>Broker identity {event.report.gatewayOrderId ?? "unknown"}; predecessor {event.report.replacesOrderId ?? "none"}; cumulative fill {event.report.filledQuantity}; price {event.report.fillPrice ?? "unknown"}; commission {money(event.report.commission)}; fees {money(event.report.fees)}</p> : null}{event.activityFill ? <p>Provider fill {event.activityFill.fillId}: {event.activityFill.quantity} at {event.activityFill.price}; commission {money(event.activityFill.commission)}</p> : null}{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol><OrderLedgerPostings order={detail} /></section> : null}
   </section>;
 }

@@ -55,7 +55,9 @@ public enum OrderStatus
     Rejected,
     Expired,
     /// <summary>The risk queue retained this intent for approval; it has not reached a gateway.</summary>
-    AwaitingApproval
+    AwaitingApproval,
+    /// <summary>A local paper simulator restarted with an unfilled remainder. Prior fills still stand.</summary>
+    Interrupted
 }
 
 /// <summary>Option leg position intent for option orders and multi-leg strategies.</summary>
@@ -393,6 +395,14 @@ public sealed record OrderResult
     public required string OrderId { get; init; }
     public string? ErrorMessage { get; init; }
     public OrderState? OrderState { get; init; }
+
+    /// <summary>
+    /// This receipt confirms an earlier admission whose local paper remainder stopped working.
+    /// Clients need not infer this from a numeric order status or a risk warning.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PaperOrderInterrupted => OrderState?.Status == OrderStatus.Interrupted;
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? IntentId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

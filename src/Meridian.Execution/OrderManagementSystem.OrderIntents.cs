@@ -123,7 +123,15 @@ public sealed partial class OrderManagementSystem
                 return BlockIntent(intent, "This intent ID already belongs to different order terms or authority.",
                     OrderIntentStatus.Conflict);
 
-            return OrderIntentJournal.ReadResult(records) ?? RequireIntentReconciliation(intent, orderId);
+            if (OrderIntentJournal.ReadResult(records) is not { } receipt)
+                return RequireIntentReconciliation(intent, orderId);
+            // The intent proves the original admission. A durable, later terminal state can
+            // supersede its working snapshot without changing the input hash or admitting again.
+            if (receipt.Success && receipt.OrderState is { } state && OrderStatusFacts.IsWorking(state.Status)
+                && _journal is not null &&
+                await _journal.ReadTerminalPaperStateAsync(JournalScope, state, ct).ConfigureAwait(false) is { } terminal)
+                return receipt with { OrderState = terminal };
+            return receipt;
         }
 
         var grant = new ExecutionAccountGrant(intent.FundAccountId, intent.Actor,

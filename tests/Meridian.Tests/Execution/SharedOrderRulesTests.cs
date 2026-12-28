@@ -23,6 +23,7 @@ public sealed class SharedOrderRulesTests
     [InlineData(OrderStatus.Rejected, false, true)]
     [InlineData(OrderStatus.Expired, false, true)]
     [InlineData(OrderStatus.AwaitingApproval, false, false)]
+    [InlineData(OrderStatus.Interrupted, false, true)]
     public void EveryStatus_IsClassifiedExplicitly(OrderStatus status, bool working, bool terminal)
     {
         OrderStatusFacts.IsWorking(status).Should().Be(working);
@@ -34,7 +35,7 @@ public sealed class SharedOrderRulesTests
     {
         // A status added to the enum must be classified here before it ships: an unclassified
         // status is silently neither swept by the kill switch nor reclaimable.
-        Enum.GetValues<OrderStatus>().Should().HaveCount(9);
+        Enum.GetValues<OrderStatus>().Should().HaveCount(10);
     }
 
     [Fact]
