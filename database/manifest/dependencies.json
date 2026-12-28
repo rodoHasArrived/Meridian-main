@@ -85827,6 +85827,12 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:ledger.ck_book_revision_base_currency on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.base_currency"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:ledger.ck_journal_entries_adjustment_approval_metadata on ledger.journal_entries",
       "target": "database:ledger.journal_entries.adjustment_approval_metadata"
     },
@@ -85877,6 +85883,36 @@
       "label": "",
       "source": "database:ledger.ck_journal_legs_adjustment_approval_metadata on ledger.journal_legs",
       "target": "database:ledger.journal_legs.posting_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "target": "database:ledger.journal_legs.functional_currency"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "target": "database:ledger.journal_legs.fx_rate_to_functional"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "target": "database:ledger.journal_legs.transaction_credit"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "target": "database:ledger.journal_legs.transaction_currency"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "target": "database:ledger.journal_legs.transaction_debit"
     },
     {
       "kind": "normal",
@@ -86075,6 +86111,12 @@
       "label": "",
       "source": "database:ledger.ck_ledger_book_identity_revisions_revision_no on ledger.ledger_book_identity_revisions",
       "target": "database:ledger.ledger_book_identity_revisions.revision_no"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_books_base_currency on ledger.ledger_books",
+      "target": "database:ledger.ledger_books.base_currency"
     },
     {
       "kind": "normal",
@@ -132979,6 +133021,11 @@
       "label": "ledger.ck_atomic_tax_lot_successor_instruction on ledger.atomic_tax_lot_posting_batches"
     },
     {
+      "id": "database:ledger.ck_book_revision_base_currency on ledger.ledger_book_identity_revisions",
+      "kind": "database-object",
+      "label": "ledger.ck_book_revision_base_currency on ledger.ledger_book_identity_revisions"
+    },
+    {
       "id": "database:ledger.ck_journal_entries_adjustment_approval_metadata on ledger.journal_entries",
       "kind": "database-object",
       "label": "ledger.ck_journal_entries_adjustment_approval_metadata on ledger.journal_entries"
@@ -133012,6 +133059,11 @@
       "id": "database:ledger.ck_journal_legs_adjustment_approval_metadata on ledger.journal_legs",
       "kind": "database-object",
       "label": "ledger.ck_journal_legs_adjustment_approval_metadata on ledger.journal_legs"
+    },
+    {
+      "id": "database:ledger.ck_journal_legs_currency_completeness on ledger.journal_legs",
+      "kind": "database-object",
+      "label": "ledger.ck_journal_legs_currency_completeness on ledger.journal_legs"
     },
     {
       "id": "database:ledger.ck_journal_legs_currency_detail on ledger.journal_legs",
@@ -133132,6 +133184,11 @@
       "id": "database:ledger.ck_ledger_book_identity_revisions_revision_no on ledger.ledger_book_identity_revisions",
       "kind": "database-object",
       "label": "ledger.ck_ledger_book_identity_revisions_revision_no on ledger.ledger_book_identity_revisions"
+    },
+    {
+      "id": "database:ledger.ck_ledger_books_base_currency on ledger.ledger_books",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_books_base_currency on ledger.ledger_books"
     },
     {
       "id": "database:ledger.ck_period_close_events_balance_checkpoint_hash on ledger.period_close_events",
@@ -134594,6 +134651,11 @@
       "schema": "ledger"
     },
     {
+      "id": "database:ledger.ledger_book_identity_revisions.base_currency",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.base_currency"
+    },
+    {
       "id": "database:ledger.ledger_book_identity_revisions.change_kind",
       "kind": "database-object",
       "label": "ledger.ledger_book_identity_revisions.change_kind"
@@ -134633,6 +134695,11 @@
       "kind": "database-table",
       "label": "ledger.ledger_books",
       "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.ledger_books.base_currency",
+      "kind": "database-object",
+      "label": "ledger.ledger_books.base_currency"
     },
     {
       "id": "database:ledger.ledger_books.ledger_book_id",
