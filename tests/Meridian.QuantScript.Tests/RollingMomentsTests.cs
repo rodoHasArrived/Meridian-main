@@ -2,6 +2,25 @@ namespace Meridian.QuantScript.Tests;
 
 public sealed class RollingMomentsTests
 {
+    [Fact]
+    public void RollingStatistics_MissingReturn_InvalidatesEveryContainingWindowThenRecovers()
+    {
+        var start = new DateOnly(2025, 1, 1);
+        double[] values = [0.01, double.NaN, 0.01, 0.02, 0.03, 0.04];
+        var series = new ReturnSeries("A", ReturnKind.Arithmetic,
+            values.Select((value, day) => new ReturnPoint(start.AddDays(day), value)).ToArray());
+
+        var means = series.RollingMean(3).Points;
+        var deviations = series.RollingSd(3).Points;
+        foreach (var i in new[] { 2, 3 })
+        {
+            double.IsNaN(means[i].Value).Should().BeTrue();
+            double.IsNaN(deviations[i].Value).Should().BeTrue();
+        }
+        means[4].Value.Should().BeApproximately(0.02, 1e-12);
+        deviations[4].Value.Should().BeApproximately(0.01, 1e-12);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
