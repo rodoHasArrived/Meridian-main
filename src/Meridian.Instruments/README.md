@@ -33,6 +33,11 @@ holdings, the shared bond model's per-100 schedules and costs, and the governed
 infeasibility is reported rather than relaxed. See
 [dedicated funding](../../docs/operators/bond-workflows.md#find-dedicated-funding-for-a-liability-shortfall).
 
+`AssetLiabilityScenarioMatchingService` (`alm-scenario-matching-v1`) selects a single whole-lot
+portfolio and initial contribution for every supplied liability path. See
+[scenario matching](../../docs/operators/scenario-matching.md) for the QLNet admission check,
+HiGHS objectives and decimal coverage replay.
+
 `AssetLiabilityFundingResilience` (`alm-funding-resilience-v1`) solves the breaking points of each complete
 funding ladder: cash headroom, tolerated receipt delay, tolerated growth of projected payments and reliance
 on each holding. Its levers match `AlmFundingStressDto`. See
