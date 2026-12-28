@@ -773,6 +773,7 @@ public sealed partial class StorageCatalogService : IStorageCatalogService
         // convention. The schema marker is not part of either the logical event type or date.
         if (filePath.EndsWith(".parquet", StringComparison.OrdinalIgnoreCase))
         {
+            fileName = Path.GetFileNameWithoutExtension(Meridian.Storage.Sinks.ParquetStorageSink.LogicalDay(filePath));
             var split = fileName.LastIndexOf('_');
             if (split < 1 || !TryParseDate(fileName[(split + 1)..], out var date))
                 return;
