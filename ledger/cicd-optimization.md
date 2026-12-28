@@ -5,6 +5,11 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 ## Timing baseline
 
+### 2026-12-28 · main 39e1327dca1bd4ca14543db49efd0405b5e23a4a · PR follow-up only
+UTC 07:16:31–08:59:09, 52246378365 n=1. Both gates 6,158s vs 1,951s on #4962, different scheduling.
+.NET 1,078s, docs/workflows 716, browser 1,178, integration 1,136, quality 3. Job creation to start
+4,002–4,920s (four parallel jobs, median 4,298.5s), quality wait 56s. 68.52 raw runner-min. No speed claim.
+
 ### 2026-12-27 · main bb3e0b48af3079e156bf5febc229180e8e8eb69b · week 4
 
 UTC Dec 14 05 to Dec 28 05, 23,054 runs, 85 partitions max 972. Sampled 692 runs / 2,396 jobs.
@@ -84,7 +89,10 @@ PR cancelled share 14%. Last day ~23,800 runner-min and up to 20 concurrent jobs
 - **cicd-optimization-031** New. Synthetic push accepted with WPF skipped. Require known events,
   both filtered suites' passing TRX and four regular nonempty pilot reports. Baseline 52222308482
   ten pilot passes, five files. Verify next manual WPF. Reliability only, no hosted false pass proven.
-- Both raised/reviewed Dec 27 in draft [#4962](https://github.com/rodoHasArrived/Meridian-main/pull/4962) at edad69a49f. Both Meridian gates green. Human CI governance review required. Unverified on main.
+- 030/031 raised Dec 27. [#4962](https://github.com/rodoHasArrived/Meridian-main/pull/4962) merged ecd781238d Dec 28 06:54:57Z. 030 awaits timing.
+- **031 changed Dec 28**. Four nonempty reports passed even with unreadable pilot JSON (local reproduction).
+  [Draft #4986](https://github.com/rodoHasArrived/Meridian-main/pull/4986), 7875591012 from 09e27f88d4, checks readiness, report pack, stage rows and matching dashboard JSON/Markdown.
+  Human CI governance review required. Unresolved on main. Verify six files on next eligible run. No timing savings claimed.
 - 023 verified 8.5s median, 026 #4849 merged Dec 25, contracts through test start 96s (proxy),
   024 integration script 514.5s. Latest 30 full PR logs e.g. 52220555660. No causal comparison.
   #4596, #4741 merged. 012 weekly still pending. 014 green twice then four findings 52208265100,
@@ -234,6 +242,13 @@ New findings therefore start at 011. Search both places before numbering.
 
 ## Run log
 
+### 2026-12-28 · week 4 · Golden Path evidence follow-up
+031 #4986 on work. Fresh Linux pilot 10/10, six files, eight ready stages, real empty filter rejected.
+123 focused tests, 59 gate simulations, 22 TRX cases, actionlint and hygiene passed. Windows unexecuted.
+Meridian CI 52246378365 attempt 1 all five jobs green, script suite 3,755 passed, 18 skipped. Maintenance
+52246378366 green. Golden Path 52246378440, CI, Roadmap Source Docs and CodeQL skipped on draft.
+No manual validation dispatch. 030 performance and hosted Golden Path proof remain outstanding.
+
 ### 2026-12-27 · week 4 · platform and evidence
 
 Reviewed 37 workflows, especially Golden Path, Windows, Meridian, repair, docs, release and certification.
@@ -244,40 +259,22 @@ Follow-up Dec 27 Phoenix. 52229785803 failed workflow hygiene and quality-gate o
 Reproduced test_temporary_directory_cleanup_tolerance locally. edad69a49f adds ignore_cleanup_errors=True.
 Both affected modules passed 16/16 locally and hosted. Full script suite 3,772 total, 29 local skips,
 18 hosted skips, no failures after fix. 52237811013 all five jobs passed. Maintenance 52237810923 passed.
-Golden Path 52237811089, CI and CodeQL skipped on draft. PR remains draft for human governance review.
+Golden Path 52237811089, CI and CodeQL skipped on draft. Draft at that check.
 Defer binary reuse, benchmark scope and capacity. Next verify 030/031, 012 and nightly findings.
 
-### 2026-12-24 runs 2–3 · week 4 (compressed)
+### 2026-12-23–24 · week 4 (compressed)
 
-#4818 and #4849 merged. 008/023–026 implemented, 027 rejected. Bundles byte identical. Workflow lane
-3,686 tests, browser 1/16 and intentional type failure checked. Automated review caught contract write
-race and overlapped failure parsing. Run whole script suite with pwsh and TempDirectory cleanup tolerance.
-Earlier CompositeSinkOutageTests fixed #4785. See recommendations for remaining owner experiments.
-
-### 2026-12-24 · week 4 · secret-scan completeness (compressed)
-
-#4742: 020, 017, 019, merged. Replay over 594 PRs. Gotcha: the post-merge git hook starts its own regen.
-
-### 2026-12-23 runs 1 and 2 · week 4 · artifacts, repair, release, advisory (compressed)
-
-#4701: 011, 012, 013, merged. Run 2 raised 017, 018, 019. Actions cache API returns 403, eviction unmeasured.
-Without pwsh, test_agent_toolchain_install and test_git_hooks fail 38 assertions in this container.
+#4701, #4742, #4818, #4849 merged. See 008, 011–013, 017, 019–020 and 023–027 above.
+Test workflow fixtures with pwsh and cleanup tolerance. Recovery split rejected. Cache eviction API 403.
 
 ### 2026-12-15 · week 3 (compressed)
 
 ci-health-016 follow-up #4405, merged Dec 16. Synthetic replay 308 to 208 GETs with identical output.
 
-### 2026-12-12 · draft #4167 follow-up (compressed)
+### 2026-12-12 · week 2 (compressed)
 
-006: depth two missed an event base older than the merge parent (49018011972); an absent base now
-triggers an exact-SHA fetch and invalid input fails closed. Final Meridian CI 49019465097 and schema
-49019465112 passed; merged Dec 12. A schema-control test race (fake verifier published readiness
-before flushing its log) was fixed there too; it was logged as 008 before that ID was reused.
-
-### 2026-12-12 · week 2 · runner usage, triggers and queueing (compressed)
-
-Reviewed 35 workflows. Selected 006 (schema checkout depth), draft #4167, merged. Rejected extra
-shards and cross-job binary reuse under runner contention.
+006 #4167 merged. Exact-SHA fallback after 49018011972. CI 49019465097 and schema 49019465112 passed.
+Fixed schema fixture log race. Extra shards and cross-job binary reuse deferred under contention.
 
 ### 2026-12-06 run 2 · security override (compressed)
 
