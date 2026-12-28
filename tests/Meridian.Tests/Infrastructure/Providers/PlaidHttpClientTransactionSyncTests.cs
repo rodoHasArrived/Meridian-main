@@ -61,6 +61,8 @@ public sealed class PlaidHttpClientTransactionSyncTests
     [InlineData("authorized_date", "yesterday")]
     [InlineData("iso_currency_code", null)]
     [InlineData("iso_currency_code", "XXX")]
+    [InlineData("iso_currency_code", "GBp")]
+    [InlineData("iso_currency_code", "ZAr")]
     [InlineData("unofficial_currency_code", "BTC")]
     public async Task SyncTransactionsAsync_RefusesAmbiguousTransactionEvidence(string field, string? replacement)
     {
@@ -109,6 +111,22 @@ public sealed class PlaidHttpClientTransactionSyncTests
         page.Added.Should().ContainSingle().Which.PendingTransactionId.Should().Be("pending");
         page.InvalidRecords.Should().ContainSingle().Which.IssueCode.Should().Be("unrepresentable-amount");
         await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync(json.ToJsonString()));
+    }
+
+    [Fact]
+    public async Task ReviewRead_PenceTransaction_IsQuarantinedInsteadOfReadAsPounds()
+    {
+        var json = JsonNode.Parse(Page)!;
+        json["added"]![0]!["iso_currency_code"] = "GBp";
+        json["added"]![0]!["amount"] = 250m;
+        using var transport = new HttpClient(new ResponseHandler(json.ToJsonString()));
+
+        var page = await new PlaidHttpClient(transport).ReadForReviewAsync(
+            new("synthetic", "synthetic", PlaidEnvironmentDto.Sandbox), "synthetic", null, default);
+
+        page.Added.Should().BeEmpty();
+        var invalid = page.InvalidRecords.Should().ContainSingle().Subject;
+        (invalid.IssueCode, invalid.Currency).Should().Be(("unsupported-currency", "GBp"));
     }
 
     [Theory]

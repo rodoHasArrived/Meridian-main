@@ -178,6 +178,8 @@ public static class UiApiRoutes
     public const string PortfolioBrokerFinancingCapacity = "/api/portfolio/broker-financing-capacity";
     public const string PortfolioBrokerAccountChanges = "/api/portfolio/broker-account-changes";
     public const string PortfolioMarginLoanHistory = "/api/portfolio/margin-loan-history";
+    public const string PortfolioMarginInterestEvents = "/api/portfolio/margin-loan-history/interest-events";
+    public const string PortfolioMarginRateComparison = "/api/portfolio/margin-loan-history/rate-comparison";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
@@ -474,6 +476,7 @@ public static class UiApiRoutes
     public const string SecurityMasterById = "/api/security-master/{securityId:guid}";
     public const string SecurityMasterValidation = "/api/security-master/{securityId:guid}/validation";
     public const string SecurityMasterResolveRecorded = "/api/security-master/resolve/recorded";
+    public const string SecurityMasterUniverse = "/api/security-master/universe";
     public const string SecurityMasterResolve = "/api/security-master/resolve";
     public const string SecurityMasterSearch = "/api/security-master/search";
     public const string SecurityMasterAssetClasses = "/api/security-master/asset-classes";
@@ -486,6 +489,7 @@ public static class UiApiRoutes
     public const string SecurityMasterAssetProfileApprove = "/api/security-master/asset-profiles/approve";
     public const string SecurityMasterAssetProfileRollback = "/api/security-master/asset-profiles/rollback";
     public const string SecurityMasterHistory = "/api/security-master/{securityId:guid}/history";
+    public const string SecurityMasterRevisionUsage = "/api/security-master/{securityId:guid}/revisions/{version:long}/usage";
     public const string SecurityMasterCreate = "/api/security-master";
     public const string SecurityMasterAmend = "/api/security-master/amend";
     public const string SecurityMasterDeactivate = "/api/security-master/deactivate";
@@ -643,6 +647,9 @@ public static class UiApiRoutes
     // Data quality reports
     public const string SecurityMasterQualityReportRun = "/api/security-master/quality-report/run";
     public const string SecurityMasterQualityReportLatest = "/api/security-master/quality-report/latest";
+
+    // Contract dates that need attention in the next 1-180 days (read-only)
+    public const string SecurityMasterContractNotices = "/api/security-master/contract-notices";
 
     // Structured-credit reclassification report (ADR-022, report first)
     public const string SecurityMasterStructuredCreditReclassificationReport = "/api/security-master/structured-credit-reclassification/report";
@@ -1306,6 +1313,8 @@ public static class UiApiRoutes
     public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";
     /// <summary>Read-only debt-service agenda: every loan's obligations on one dated list, from the same per-loan views.</summary>
     public const string DirectLendingObligationAgenda = "/api/loans/obligations/agenda";
+    /// <summary>Read-only list of loans whose currency, maturity, asset class or spread disagrees with the linked security.</summary>
+    public const string DirectLendingSecurityDrift = "/api/loans/security-drift";
     public const string DirectLendingContractualRuns = "/api/loans/{subjectId:guid}/projections/contractual-runs";
     public const string DirectLendingContractualRun = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}";
     public const string DirectLendingContractualRunCompare = "/api/loans/{subjectId:guid}/projections/contractual-runs/{runId:guid}/compare/{otherRunId:guid}";
@@ -1584,6 +1593,7 @@ public static class UiApiRoutes
     public const string WorkstationStrategyDesignerDraftById = "/api/workstation/strategy/designer/drafts/{documentId}";
     public const string WorkstationStrategyDesignerValidate = "/api/workstation/strategy/designer/validate";
     public const string WorkstationStrategyDesignerPreview = "/api/workstation/strategy/designer/preview";
+    public const string WorkstationStrategyDesignerReplay = "/api/workstation/strategy/designer/replay";
     public const string WorkstationStrategyDesignerRunBacktest = "/api/workstation/strategy/designer/run-backtest";
 
     // Workstation strategy builder endpoints (strategies described as data)
@@ -1640,6 +1650,8 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderTrials = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials";
     public const string WorkstationStrategyBuilderTrialBacktest = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/backtest";
     public const string WorkstationStrategyBuilderTrialSweep = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/sweep";
+    public const string WorkstationStrategyBuilderSweepExperiments = "/api/workstation/strategy/builder/definitions/{definitionId}/research/sweeps";
+    public const string WorkstationStrategyBuilderSweepExperimentById = "/api/workstation/strategy/builder/definitions/{definitionId}/research/sweeps/{experimentId}";
 
     public const string WorkstationStrategyBacktestSupport = "/api/workstation/strategy/backtest-support";
 
@@ -1751,6 +1763,8 @@ public static class UiApiRoutes
     public const string FundAccountExternalLiabilityTotals = "/api/fund-accounts/external-liabilities/totals";
     public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
+    public const string FundAccountBrokerageReview = "/api/fund-accounts/brokerage-sync/review";
+    public const string FundAccountBrokerageRefresh = "/api/fund-accounts/{accountId}/brokerage-sync/refresh-schedule";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";
     public const string FundAccountBrokerageSyncLink = "/api/fund-accounts/{accountId}/brokerage-sync/link";
     public const string FundAccountBrokerageSyncRun = "/api/fund-accounts/{accountId}/brokerage-sync/run";

@@ -64,8 +64,9 @@ internal sealed class MappedStatementRows(
     public StatementCanonicalRecord? Map(
         IReadOnlyDictionary<StatementCanonicalField, string> values,
         int rowNumber,
-        bool requireInvariantNumbers = false) =>
-        StatementRecordMapper.MapRecord(values, profile, _activityCodes, rowNumber, issues, _unknownCodes, requireInvariantNumbers);
+        bool requireInvariantNumbers = false,
+        bool retainedReplay = false) =>
+        StatementRecordMapper.MapRecord(values, profile, _activityCodes, rowNumber, issues, _unknownCodes, requireInvariantNumbers, retainedReplay);
 
     // Count what the parser retains, including duplicate evidence, rather than
     // charging each rejected input as a canonical record. Diagnostics have a separate bound.

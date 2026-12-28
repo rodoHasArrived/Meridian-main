@@ -33,7 +33,7 @@ public sealed partial class StrategyBuilderResearchService
         if (string.Equals(baseSource, otherSource, StringComparison.Ordinal))
             return Refuse("Name two different sources.");
 
-        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest!, ct).ConfigureAwait(false);
+        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest! with { BenchmarkSymbol = null }, ct).ConfigureAwait(false);
         var backtest = frozen with { BarSources = [baseSource], IncludeDailySeries = true, RegimeSeries = null };
         var studyInputs = StrategyBuilderBacktestService.ShareStoredBars(backtest);
 
@@ -90,7 +90,7 @@ public sealed partial class StrategyBuilderResearchService
             {
                 var gaps = closes
                     .Where(row => row.Base.ContainsKey(date) && row.Other.ContainsKey(date))
-                    .Select(row => (row.Alias, row.Symbol, Base: row.Base[date], Other: row.Other[date], Gap: GapBasisPoints(row.Base[date], row.Other[date])))
+                    .Select(row => (row.Alias, row.Symbol, Base: row.Base[date], Other: row.Other[date], Gap: CloseDifferenceBasisPoints(row.Base[date], row.Other[date])))
                     .Where(row => row.Gap > tolerance)
                     .ToArray();
                 return (

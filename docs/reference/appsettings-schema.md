@@ -41,6 +41,7 @@ it. Confirm the effect of a change, not only that the file is accepted. Schema g
 | `IB`, `IBClientPortal` | Controls broker connectivity and execution-adjacent account surfaces. | Explicit aliases such as `MDC_IB_HOST`, `MDC_IB_PORT`, `MDC_IB_CLIENT_PORTAL_ENABLED`, and `MDC_IB_CLIENT_PORTAL_BASE_URL`. |
 | `Alpaca`, provider blocks under `Backfill:Providers` | Provider-specific data/credential posture. | `MDC_ALPACA_*`, provider-specific keys |
 | `SecurityMasterWorkbench` | Controls governed-write conflict-authority source precedence for Security Master passport edits. | n/a |
+| `InvestmentReview:Grants` | Optional read-only evidence mappings. Each entry binds Actor and exact Scope to an OwnerId, optional FamilyOfficeId and accepted evidence vault Documents. Leave empty to deny reads. See [scope and replay](../engineering/wave-1-evidence.md). | Server configuration only |
 | `Serilog` | Logging levels (`MinimumLevel` as a level, or `Default` plus `Override` by source prefix) and `JsonFile`, which adds a newline-delimited JSON log. Sinks are configured in code; `WriteTo` is ignored with a startup warning. | `MDC_DEBUG`, `MDC_LOG_LEVEL`, `MDC_LOG_JSON` |
 | `Tracing` | Explicit opt-in tracing, exporter destinations, sampling, and shutdown flush. Requires restart. | Runtime `Tracing` section; exporters are not enabled by `OTEL_*` variables. |
 
@@ -79,6 +80,7 @@ explains the other paths.
 | `PaperTrading:StockSplits` | Applies Security Master splits to open paper positions | Off. Mergers, spin-offs and dividends are not applied |
 | `PaperTrading:FuturesSettlement` | Daily variation-margin settlement of paper futures | Off. It also needs a mark price source. A pass settles at most the last 5 closed days per position |
 | `Strategies:CoveredCall` | Limits for covered-call backtests | 3 concurrent runs, 80 strikes per expiration, results cached for 30 minutes |
+| `Risk:DailyLossLimit` | Pre-trade daily loss limit in the book's reporting currency. A positive `MaxDailyLoss` measures marked equity changes since the trading-day anchor on supported books. | Unset by default. A breach blocks new exposure with `DAILY_LOSS_LIMIT_REACHED`. Live brokerage projections lack account-specific external cash flows, so setting a limit blocks new exposure with `DAILY_LOSS_UNMEASURABLE` on those books. Confirmed reductions still pass this rule. |
 
 ### Accounting, reconciliation and reporting
 

@@ -98,6 +98,9 @@ public sealed record DailyPortfolioPriceMark
 
     public string? InstrumentType { get; }
 
+    /// <summary>The instrument's recorded contract size or multiplier; null when none is recorded.</summary>
+    public decimal? ContractMultiplier { get; init; }
+
     /// <summary>ASC 820 fair-value classification of the mark price.</summary>
     public FairValueLevel FairValueLevel { get; }
 

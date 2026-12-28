@@ -89,7 +89,7 @@ public static partial class WorkstationEndpoints
                 position.Symbol, (long)position.Quantity, position.AverageEntryPrice, position.UnrealizedPnl, 0m)
             {
                 ExactQuantity = position.Quantity,
-                ContractMultiplier = LiveBrokeragePortfolioSyncService.IsAlpacaOptionCode(position.AssetClass)
+                ContractMultiplier = status.IsOption(position.AssetClass)
                     ? LiveBrokeragePortfolioSyncService.GetObservedOptionMultiplier(status, position.Symbol) : 1m
             }).ToArray();
             var prices = snapshot.Positions

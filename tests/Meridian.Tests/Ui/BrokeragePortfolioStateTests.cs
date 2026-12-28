@@ -4,6 +4,7 @@ using FluentAssertions;
 using Meridian.Execution;
 using Meridian.Execution.Models;
 using Meridian.Execution.OrderManagement;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk.Rules;
@@ -73,9 +74,15 @@ public sealed class BrokeragePortfolioStateTests
             new("alpaca", "paper-account", "Paper account", "active", "USD", now),
             new(950m, equity, 1800m, "USD"), positions, now,
             new("alpaca", "paper-account", now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                950m, equity, 1800m, TradingBlocked: false), IsComplete: true);
-        var gateway = Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
+                950m, equity, 1800m, TradingBlocked: false,
+                SourceAttributes: new Dictionary<string, string> { [BrokerageReadinessContract.AccountBlockReportedAttribute] = "true" }), IsComplete: true);
+        var gateway = Substitute.For<IBrokerageGateway, IBrokerageReadinessSource, IBrokerageConnectionState>();
+        ((IBrokerageConnectionState)gateway).IsExecutionStreamHealthy.Returns(true);
+        ((IBrokerageConnectionState)gateway).VerifiedDispatchAccountId.Returns("paper-account");
+        ((IBrokerageConnectionState)gateway).ScopeIdentity.Returns("paper:paper-account");
         gateway.GatewayId.Returns("alpaca");
+        ((IBrokerageReadinessSource)gateway).ReadinessContract.Returns(Meridian.Infrastructure.Adapters.Alpaca.AlpacaBrokerageGateway.PortfolioEvidence);
+        ((IBrokeragePortfolioSync)gateway).ProviderId.Returns("alpaca");
         gateway.IsConnected.Returns(true);
         gateway.CheckHealthAsync(Arg.Any<CancellationToken>()).Returns(BrokerHealthStatus.Healthy());
         gateway.GetOpenOrdersAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<BrokerOrder>());
@@ -98,7 +105,7 @@ public sealed class BrokeragePortfolioStateTests
         status.IsConsistent.Should().BeFalse();
         status.BlockingReasons.Should().Contain("Broker positions contain duplicate symbols.");
         status.Snapshot!.Positions.Should().HaveCount(2, "legacy display reads must not mutate retained broker evidence");
-        var exposure = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+        var exposure = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(),
             livePortfolioAccessor: () => synchronization);
         var snapshot = exposure.GetSnapshot(accountId);
         snapshot.IsComplete.Should().BeFalse();
@@ -125,9 +132,15 @@ public sealed class BrokeragePortfolioStateTests
             new(950m, 1000m, 1800m, "USD"),
             [new("AAPL", 0.5m, 80m, 100m, 50m, 10m, "us_equity", Currency: "USD")],
             now, new("alpaca", "paper-account", now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                950m, 1000m, 1800m, TradingBlocked: false), IsComplete: true);
-        var gateway = Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
+                950m, 1000m, 1800m, TradingBlocked: false,
+                SourceAttributes: new Dictionary<string, string> { [BrokerageReadinessContract.AccountBlockReportedAttribute] = "true" }), IsComplete: true);
+        var gateway = Substitute.For<IBrokerageGateway, IBrokerageReadinessSource, IBrokerageConnectionState>();
+        ((IBrokerageConnectionState)gateway).IsExecutionStreamHealthy.Returns(true);
+        ((IBrokerageConnectionState)gateway).VerifiedDispatchAccountId.Returns("paper-account");
+        ((IBrokerageConnectionState)gateway).ScopeIdentity.Returns("paper:paper-account");
         gateway.GatewayId.Returns("alpaca");
+        ((IBrokerageReadinessSource)gateway).ReadinessContract.Returns(Meridian.Infrastructure.Adapters.Alpaca.AlpacaBrokerageGateway.PortfolioEvidence);
+        ((IBrokeragePortfolioSync)gateway).ProviderId.Returns("alpaca");
         gateway.IsConnected.Returns(true);
         gateway.CheckHealthAsync(Arg.Any<CancellationToken>()).Returns(BrokerHealthStatus.Healthy());
         gateway.GetOpenOrdersAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<BrokerOrder>());

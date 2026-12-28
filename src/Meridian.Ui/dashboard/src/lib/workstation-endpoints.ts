@@ -308,6 +308,7 @@ export const STRATEGY_DESIGNER_API_ENDPOINTS = {
   drafts: UI_API_ROUTES.WorkstationStrategyDesignerDrafts,
   validate: UI_API_ROUTES.WorkstationStrategyDesignerValidate,
   preview: UI_API_ROUTES.WorkstationStrategyDesignerPreview,
+  replay: UI_API_ROUTES.WorkstationStrategyDesignerReplay,
   runBacktest: UI_API_ROUTES.WorkstationStrategyDesignerRunBacktest
 } as const;
 
@@ -1485,6 +1486,8 @@ export function workstationSecurityMasterSearchEndpoint(options: {
   query?: string;
   take?: number;
   activeOnly?: boolean;
+  assetClass?: string;
+  skip?: number;
 } = {}): string {
   return `${SECURITY_MASTER_API_ENDPOINTS.workstationSecurities}${queryString(options)}`;
 }

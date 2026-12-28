@@ -39,6 +39,25 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityAliasScope["SecurityAliasScope"] {
     }
+    class Meridian_Contracts_SecurityMaster_SecurityAppliedTerms["SecurityAppliedTerms"] {
+        +DateTimeOffset AppliesFrom
+        +SecurityAppliedTermsBasis Basis
+        +DateTimeOffset? RecordedAt
+        +long RecordedVersion
+        +SecurityDetailDto Security
+        +TradingParametersDto? TradingParameters
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAppliedTermsBasis["SecurityAppliedTermsBasis"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassBehavior["SecurityAssetClassBehavior"] {
+        +bool IsDerivative
+        +bool IsTradeable
+        +bool PaysContractualCoupon
+        +bool ProducesCashFlows
+        +bool RequiresContractMultiplier
+        +bool RequiresLotTracking
+        +bool RequiresUnderlying
+    }
     class Meridian_Contracts_SecurityMaster_SecurityAssetClassCatalog["SecurityAssetClassCatalog"] {
         +IReadOnlyList~string~ AssetClasses
         +IReadOnlyList~string~ AssetOperationsCapableAssetClasses
@@ -268,9 +287,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterChain["SecurityAssetSpecificTermsUpcasterChain"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline["SecurityAssetSpecificTermsUpcasterPipeline"] {
-        +SecurityAssetSpecificTermsUpcasterPipeline Instance
-    }
     class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster["SecurityAssetSpecificTermsV0ToCurrentUpcaster"] {
         +SecurityAssetSpecificTermsV0ToCurrentUpcaster Instance
     }
@@ -285,10 +301,10 @@ classDiagram
         +SecurityTermConventionKind Convention
         +SecurityAssetTermVocabularyEscape? Escape
         +string Key
+        +SecurityNoticeDateRole? NoticeRole
         +bool Required
         +SecurityAssetTermRole Role
         +int SinceTermsVersion
-        +SecurityAssetTermFieldType Type
     }
     class Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto["SecurityAssetTermFieldDefinitionDto"] {
         +IReadOnlyList~string~ Aliases
@@ -336,6 +352,7 @@ classDiagram
         +IReadOnlyCollection~string~ AssetClasses
     }
     Meridian_Contracts_SecurityMaster_SecurityAliasDto --> Meridian_Contracts_SecurityMaster_SecurityAliasScope
+    Meridian_Contracts_SecurityMaster_SecurityAppliedTerms --> Meridian_Contracts_SecurityMaster_SecurityAppliedTermsBasis
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetTermUiHint
@@ -367,7 +384,6 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalSeverityDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileApprovalMetadataDto
-    Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
     Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldType
     Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermRole

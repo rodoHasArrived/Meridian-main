@@ -306,6 +306,28 @@ must therefore match what its adapter can send: declaring less refuses valid ord
 leaves the refusal to the adapter after dispatch is flagged. Short sales, asset classes and markets
 are declared but not enforced.
 
+## Account reads and live readiness
+
+For a read-only account adapter, run the shared
+[account sync checks](../../tests/Meridian.Tests/Infrastructure/Providers/Conformance/BrokerageAccountSyncConformance.cs)
+against representative complete, incomplete, paged and mismatched reports. Unknown restrictions
+must remain unknown through serialization.
+
+A live gateway also implements `IBrokerageReadinessSource`. Declare the evidence and exact asset
+codes it can supply in `BrokerageReadinessContract`. Use case-sensitive account IDs by default.
+For each new account snapshot, set the source attribute
+`BrokerageReadinessContract.AccountBlockReportedAttribute` to `"true"` only when the
+broker supplied that flag. Both the account block and trading block must be known.
+An unresolved restriction stops trading. The contract may name its exact transfer-only label
+when a separate transfer block also confirms it. Every other restriction requires review.
+The host still verifies the active session, linked account, data freshness, portfolio coverage,
+open orders and trading restrictions. Adding a gateway or declaring evidence grants no permission.
+Only Alpaca opts in among the shipped adapters.
+
+`OptionsEntitlement` supplies the same minimum level to preflight and risk. A typed option
+identity or a protective hint can increase the required level. A hint cannot waive equity
+controls. The read-only account comparison cannot authorize or dispatch an order.
+
 ## Change rules
 
 Keep SDK contracts stable and broker-neutral. Validated/resolved order factories construct shared

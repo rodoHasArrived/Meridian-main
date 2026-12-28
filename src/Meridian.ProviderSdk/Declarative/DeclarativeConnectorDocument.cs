@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Infrastructure.Adapters.Core;
 
 namespace Meridian.ProviderSdk.Declarative;
@@ -520,6 +521,7 @@ public static partial class DeclarativeConnectorDocument
         var basis = HistoricalPriceBasis.Unknown;
         var meaning = DeclarativeTimestampMeaning.SessionDate;
         TimeZoneInfo? zone = null;
+        string? declaredCurrency = null;
         if (s is null)
         {
             Add($"{p}.semantics", "required", "semantics is required: Meridian does not infer the financial meaning of provider data.");
@@ -544,6 +546,8 @@ public static partial class DeclarativeConnectorDocument
 
             if (string.IsNullOrWhiteSpace(s.Currency) || !CurrencyPattern().IsMatch(s.Currency))
                 Add($"{p}.semantics.currency", "required", "currency must be a three-letter ISO 4217 code.");
+            else
+                declaredCurrency = ReadCurrency(s.Currency, $"{p}.semantics.currency", d);
         }
 
         if (rows is null || fields.Any(static x => x is null) || d.Count > 0)
@@ -573,9 +577,22 @@ public static partial class DeclarativeConnectorDocument
             TimestampMeaning = meaning,
             DateFormat = s!.DateFormat ?? "yyyy-MM-dd",
             ExchangeTimeZone = zone,
-            Currency = s.Currency!.ToUpperInvariant(),
+            Currency = declaredCurrency!,
             Markets = (s.Markets ?? []).Select(static m => m.Trim().ToUpperInvariant()).Distinct().ToArray()
         };
+    }
+
+    /// <summary>
+    /// The canonical code of a three-letter currency the definition states. Case is read before it is
+    /// folded, so <c>GBp</c> is pence (<c>GBX</c>) and never pounds; a minor unit without an accepted
+    /// code is refused with the reason.
+    /// </summary>
+    private static string? ReadCurrency(string stated, string location, List<DeclarativeConnectorDiagnostic> d)
+    {
+        if (ProviderCurrencyCodes.TryNormalize(stated, out var code, out var refusal))
+            return code;
+        d.Add(new(location, "unsupported-minor-unit", refusal!));
+        return null;
     }
 
     private static bool IsCsvColumnName(string header)

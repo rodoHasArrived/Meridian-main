@@ -1,3 +1,5 @@
+import { ProviderSetupWorkflowSteps } from "./data-screen.provider-setup-steps";
+import { PlaidConnectionEvidence, PlaidConnections } from "./data-screen.plaid-evidence";
 import { FinancialSyncPanel } from "./data-screen.financial-sync";
 import { PlaidLinkEvidence } from "./data-screen.plaid-link-evidence";
 import { ProviderRecovery } from "./data-screen.provider-recovery";
@@ -102,8 +104,7 @@ import type {
   DataOperationsProviderDetailState,
   DataOperationsProviderRow,
   DataOperationsProviderSummaryCardState,
-  ProviderSetupInstitutionSearchState,
-  ProviderSetupWorkflowStepState
+  ProviderSetupInstitutionSearchState
 } from "@/screens/data-screen.view-model";
 import type { DataUploadWorkbookReviewState } from "@/screens/data-screen.workbook-review";
 import { ProviderConnectionTemplatesDialog } from "@/components/data/provider-connection-templates-dialog";
@@ -1089,6 +1090,9 @@ function ProviderDetailPanel({
       className="h-fit min-w-0"
     >
       <p className="text-sm leading-6 text-muted-foreground">{detail.description}</p>
+      {detail.qualityProfileProviderId.toLowerCase() === "plaid" ? (
+        <PlaidConnections key={JSON.stringify([detail.providerId, operatorUsername, session?.role, session?.environment])} />
+      ) : null}
       <Tabs
         aria-label={`${detail.title} provider detail tabs`}
         className="mt-3"
@@ -1391,9 +1395,17 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
                 ) : null}
                 <PlaidLinkEvidence evidence={pending} />
               </div>
-            ) : bankSetup}
+            ) : <>
+              {vm.providerForm.environment === "live" || connection?.credentialEnvironment?.toLowerCase() === "production" ? (
+                <Checkbox label={connection ? "Acknowledge live Plaid access for this connection" : "Acknowledge live provider access before setup"}
+                  checked={Boolean(vm.providerForm.liveAcknowledged)}
+                  disabled={bankSearch?.linkTokenPhase === "exchanging" || bankSearch?.linkTokenPhase === "linked"}
+                  onCheckedChange={vm.setProviderLiveAcknowledged} />
+              ) : null}
+              {bankSetup}
+            </>}
             <div className="flex justify-end">
-              <Button onClick={vm.closeProviderSetup} disabled={linking}>{bankSearch?.linkedEvidence ? "Done" : "Close"}</Button>
+              <Button onClick={vm.closeProviderSetup} disabled={linking}>{bankSearch?.connectionEvidence || bankSearch?.linkedEvidence ? "Done" : "Close"}</Button>
             </div>
           </div>
         ) : (
@@ -1769,12 +1781,18 @@ function ProviderSetupInstitutionSearch({
         {state.linkTokenResult ? (
           <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
             <FieldTile field={{ id: "plaid-link-token", label: "Link token", value: state.linkTokenResult.linkTokenPreview }} />
-            <FieldTile field={{ id: "plaid-link-environment", label: "Environment", value: state.linkTokenResult.environmentLabel ?? "Unknown" }} />
+            <FieldTile field={{ id: "plaid-link-environment", label: "Link environment", value: state.linkTokenResult.environmentLabel }} />
+            <FieldTile field={{ id: "plaid-requested-products", label: "Requested products", value: state.linkTokenResult.requestedProducts }} />
             <FieldTile field={{ id: "plaid-link-institution", label: "Institution", value: state.linkTokenResult.institutionLabel ?? "Selected bank" }} />
-            <FieldTile field={{ id: "plaid-link-expiration", label: "Expires", value: state.linkTokenResult.expirationLabel ?? "Temporary" }} />
+            <FieldTile field={{ id: "plaid-link-expiration", label: "Link token expiry", value: state.linkTokenResult.expirationLabel }} />
           </div>
         ) : null}
-        {state.linkedEvidence ? <PlaidLinkEvidence evidence={state.linkedEvidence} /> : null}
+        {state.connectionEvidence ? (
+          <div className="mt-3 rounded-md border border-border p-3" role="status" aria-label="Plaid linked account evidence">
+            <PlaidConnectionEvidence {...state.connectionEvidence} />
+            <p className="mt-2 text-xs leading-5">To check again, select Plaid under Data → Providers and choose Review Plaid connections.</p>
+          </div>
+        ) : null}
         {state.sandboxGuide ? (
           <div className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-5 text-[var(--severity-action-fg)]">
             <div className="font-medium">{state.sandboxGuide.title}</div>
@@ -1797,43 +1815,6 @@ function ProviderSetupInstitutionSearch({
           </p>
         ) : null}
       </div>
-    </div>
-  );
-}
-
-function ProviderSetupWorkflowSteps({ steps }: { steps: ProviderSetupWorkflowStepState[] }) {
-  return (
-    <div
-      className="rounded-lg border border-border/70 bg-secondary/25 px-3 py-3"
-      role="region"
-      aria-label="Data integration workflow"
-    >
-      <div className="eyebrow-label eyebrow-label--sentence">Data integration flow</div>
-      <ol className="mt-3 grid gap-2 sm:grid-cols-2">
-        {steps.map((step) => (
-          <li
-            key={step.id}
-            className={cn(
-              "rounded-md border px-3 py-2",
-              step.status === "complete"
-                ? "border-success/35 bg-success/10"
-                : step.status === "current"
-                  ? "border-primary/40 bg-primary/[0.08]"
-                  : "border-border/70 bg-background/40"
-            )}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium">{step.label}</span>
-              <Badge
-                variant={step.status === "complete" ? "success" : step.status === "current" ? "default" : "outline"}
-              >
-                {step.statusLabel}
-              </Badge>
-            </div>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">{step.description}</p>
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }

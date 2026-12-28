@@ -7,9 +7,16 @@ using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
-/// One position an automated producer could not turn into an event, with the reason.
+/// One position an automated producer did not turn into an event, with the reason. An
+/// <paramref name="IsInformational"/> entry records a correct absence (nothing was owed), so it is
+/// shown but never blocks a scheduled run.
 /// </summary>
-public sealed record AutomatedJournalEventProductionSkip(string Subject, string Reason);
+public sealed record AutomatedJournalEventProductionSkip(string Subject, string Reason, bool IsInformational = false)
+{
+    /// <summary>The payment in lieu this account owes because it was short before the ex-date; null for any other skip.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ShortDividendObligation? PaymentInLieu { get; init; }
+}
 
 /// <summary>
 /// Events produced for automated journal intake plus the skips that need attention.
@@ -56,7 +63,8 @@ public sealed record CorporateActionDividendRequest(
 /// <summary>
 /// Produces <see cref="AutomatedJournalEventKind.DividendDeclared"/> events from the
 /// Security Master's corporate-action store: effective (non-cancelled, amendment-collapsed)
-/// dividend actions with an ex-date in the window, multiplied by the held quantity.
+/// dividend actions with an ex-date in the window, multiplied by the quantity held when the ex-date
+/// begins to trade on the listing market (<see cref="DividendEntitlementCutoff"/>).
 /// Unresolvable symbols and failed lookups surface as skips, never silently.
 /// </summary>
 public sealed class CorporateActionDividendEventProducer
@@ -160,42 +168,100 @@ public sealed class CorporateActionDividendEventProducer
                 {
                     var dividend = effectiveState.Effective;
                     var amountPerUnit = terms!.PositiveAmountPerUnit!.Value;
-                    var exDateEndUtc = new DateTimeOffset(dividend.ExDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
-                    var minimumAsOfUtc = exDateEndUtc.AddDays(-request.MaximumPositionAgeDays);
+                    var entitlement = DividendEntitlementCutoff.For(dividend.ExDate, request.MaximumPositionAgeDays,
+                        DividendEntitlementCutoff.ListingMarketOf(security, dividend.ExDate));
                     var datedSamples = positionGroup
                         .Where(static position => position.PositionAsOfUtc.HasValue)
                         .ToArray();
                     var position = datedSamples.Length == 0
                         ? representative
                         : datedSamples
-                            .Where(sample => sample.PositionAsOfUtc!.Value.ToUniversalTime() <= exDateEndUtc &&
-                                             sample.PositionAsOfUtc.Value.ToUniversalTime() >= minimumAsOfUtc)
+                            .Where(sample => entitlement.Covers(sample.PositionAsOfUtc!.Value))
                             .OrderByDescending(static sample => sample.PositionAsOfUtc)
                             .FirstOrDefault();
                     if (position is null)
                     {
+                        var opening = entitlement.ListingMic is { } mic
+                            ? $"the ex-date opens on {mic}"
+                            : "the ex-date begins in UTC, because the listing market or its hours are not recorded";
                         skipped.Add(new AutomatedJournalEventProductionSkip(
                             symbol,
                             FormattableString.Invariant(
-                                $"No authoritative position snapshot at or before ex-date {dividend.ExDate:yyyy-MM-dd} falls within the {request.MaximumPositionAgeDays}-day freshness window.")));
+                                $"No authoritative position snapshot from before ex-date {dividend.ExDate:yyyy-MM-dd} (before {entitlement.CutoffUtc:yyyy-MM-dd HH:mm}Z, when {opening}) falls within the {request.MaximumPositionAgeDays}-day freshness window.")));
                         continue;
                     }
 
-                    // A zero or short quantity in the latest authoritative ex-date snapshot means
-                    // no dividend receivable is due for this account. It is not an evidence gap.
-                    if (position.Quantity <= 0m)
+                    // Without a listing market nobody knows which of these snapshots precede the opening.
+                    // Deciding on one of them could drop a dividend that is owed, or accrue one that is not.
+                    var candidates = datedSamples.Where(sample => entitlement.IsUncertain(sample.PositionAsOfUtc!.Value));
+                    if (position.PositionAsOfUtc is { } decided && entitlement.IsUncertain(decided)
+                        && datedSamples.Where(sample => entitlement.Covers(sample.PositionAsOfUtc!.Value) && sample.PositionAsOfUtc < entitlement.UncertainFromUtc)
+                            .MaxBy(static sample => sample.PositionAsOfUtc) is { } lastCertain)
+                        candidates = candidates.Append(lastCertain);
+                    string? uncertainty = null;
+                    DividendAccrualPosition? other = null;
+                    if (candidates.FirstOrDefault(sample => sample.Quantity != position.Quantity) is { } contradicting)
+                    {
+                        other = contradicting;
+                        uncertainty = FormattableString.Invariant(
+                            $"the snapshot at {position.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the one at {contradicting.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {contradicting.Quantity:0.########}. Record the security's primaryListingMic with a supported market, so the opening of the ex-date is known.");
+                    }
+                    // The next snapshot can show that the deciding one missed a trade made before the ex-date.
+                    else if (position.PositionAsOfUtc is { } decidedAsOf
+                        && datedSamples.Where(sample => sample.PositionAsOfUtc >= entitlement.CutoffUtc).MinBy(static sample => sample.PositionAsOfUtc) is { } next
+                        && entitlement.DoubtFrom(decidedAsOf, position.Quantity, next.PositionAsOfUtc!.Value, next.Quantity) is { } doubt)
+                    {
+                        other = next;
+                        uncertainty = FormattableString.Invariant(
+                            $"the snapshot at {decidedAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {position.Quantity:0.########} and the next one at {next.PositionAsOfUtc.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z holds {next.Quantity:0.########}; {doubt}. Confirm the quantity held before the ex-date.");
+                    }
+
+                    var basis = position.PositionAsOfUtc is { } snapshotAsOf
+                        ? FormattableString.Invariant($"in the latest snapshot before the ex-date ({snapshotAsOf.ToUniversalTime():yyyy-MM-dd HH:mm}Z)")
+                        : "as supplied";
+                    // A short holder owes the dividend to the lender, so it is work to do, not a note. A short
+                    // that may have existed is named too, because the obligation is what keeps the month open.
+                    var shortPosition = position.Quantity < 0m ? position : other is { Quantity: < 0m } ? other : null;
+                    if (shortPosition is not null)
+                    {
+                        if (!ReferenceEquals(shortPosition, position))
+                            basis = FormattableString.Invariant($"in the snapshot at {shortPosition.PositionAsOfUtc!.Value.ToUniversalTime():yyyy-MM-dd HH:mm}Z");
+                        skipped.Add(OwePaymentInLieu(symbol, securityId.Value, security, shortPosition, dividend, terms, basis, uncertainty));
                         continue;
+                    }
+
+                    if (uncertainty is not null)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"The position held before ex-date {dividend.ExDate:yyyy-MM-dd} is uncertain on account {position.FinancialAccountId ?? "-"}: {uncertainty}")));
+                        continue;
+                    }
+
+                    // A zero quantity in the latest authoritative pre-ex-date snapshot means no dividend
+                    // receivable is due for this account. It is not an evidence gap, so the note is
+                    // informational: visible, but not something to investigate.
+                    if (position.Quantity == 0m)
+                    {
+                        skipped.Add(new AutomatedJournalEventProductionSkip(
+                            symbol,
+                            FormattableString.Invariant(
+                                $"No dividend is receivable for ex-date {dividend.ExDate:yyyy-MM-dd} on account {position.FinancialAccountId ?? "-"}: the position is zero {basis}."),
+                            IsInformational: true));
+                        continue;
+                    }
+
                     if (datedSamples.Length > 0 && position.PositionEvidenceReferences.Count == 0)
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
                             symbol,
-                            $"The authoritative ex-date position for {dividend.ExDate:yyyy-MM-dd} has no retained snapshot evidence."));
+                            $"The authoritative position held before ex-date {dividend.ExDate:yyyy-MM-dd} has no retained snapshot evidence."));
                         continue;
                     }
 
-                    var actionCurrency = string.IsNullOrWhiteSpace(dividend.Currency)
-                        ? null
-                        : dividend.Currency.Trim().ToUpperInvariant();
+                    // Retained actions can carry a provider's spelling; "GBp" is pence, not pounds.
+                    var actionCurrency = ProviderCurrencyCodes.Canonicalize(dividend.Currency);
                     if (!string.Equals(actionCurrency, expectedCurrency, StringComparison.Ordinal))
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -316,6 +382,29 @@ public sealed class CorporateActionDividendEventProducer
         }
 
         return new AutomatedJournalEventProduction(events, skipped, evidenceAssessments);
+    }
+
+    private static AutomatedJournalEventProductionSkip OwePaymentInLieu(
+        string symbol, Guid securityId, SecurityDetailDto security, DividendAccrualPosition position,
+        CorporateActionDto dividend, CashDistributionCorporateActionTerms terms, string basis, string? uncertainty)
+    {
+        var currency = ProviderCurrencyCodes.Canonicalize(dividend.Currency);
+        decimal? amount = currency is not null
+            && LotQuantity.TryFor(security.AssetClass, -position.Quantity, security.AssetSpecificTerms, out var borrowed, out _)
+            && terms.GrossAmountFor(borrowed) is { } gross
+                ? RoundCurrency(gross, currency) : null;
+        var owed = new ShortDividendObligation(
+            securityId, dividend.CorpActId, symbol, position.FinancialAccountId, dividend.ExDate, dividend.PayDate, amount, currency)
+        { IsUncertain = uncertainty is not null };
+        var payment = amount is { } value ? $"a payment in lieu of {ShortDividendObligation.Money(currency, value)}" : "a payment in lieu whose amount could not be resolved";
+        var nothingOwed = amount == 0m && uncertainty is null;
+        var note = uncertainty is null ? "" : $" The position is uncertain: {uncertainty}";
+        return new AutomatedJournalEventProductionSkip(
+            symbol,
+            FormattableString.Invariant(
+                $"Account {position.FinancialAccountId ?? "-"} is short {-position.Quantity:0.########} {basis}, so {payment} {(uncertainty is null ? "is" : "may be")} owed for ex-date {dividend.ExDate:yyyy-MM-dd} (pay date {(dividend.PayDate is { } payDate ? payDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "not declared")}).{note}"),
+            IsInformational: nothingOwed)
+        { PaymentInLieu = nothingOwed ? null : owed };
     }
 
     private static AutomatedJournalEvidenceAssessmentDto AssessEvidence(

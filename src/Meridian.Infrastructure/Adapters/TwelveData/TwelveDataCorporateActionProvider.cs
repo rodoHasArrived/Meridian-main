@@ -158,7 +158,16 @@ public sealed partial class TwelveDataCorporateActionProvider : ICorporateAction
             if (payload?.Dividends is null)
                 return CorporateActionFetchResult.Failed("invalid-payload", scope: "dividends");
 
-            var mapped = payload.Dividends.Select(dividend => dividend is null ? null : MapDividend(dividend, securityId, payload.Meta?.Currency)).ToArray();
+            // The currency describes the dividend amounts. Refusing it when there are none would only make
+            // the combined result partial, and a partial result withholds the splits.
+            if (payload.Dividends.Length == 0)
+                return CorporateActionFetchResult.Complete([]);
+
+            // "GBp" is pence. It stays a pence code; upper-casing it would read as pounds.
+            if (!ProviderCurrencyCodes.TryNormalize(payload.Meta?.Currency, out var currency, out var currencyRefusal))
+                return CorporateActionFetchResult.Failed("currency-unsupported", scope: "dividends") with { Reason = currencyRefusal };
+
+            var mapped = payload.Dividends.Select(dividend => dividend is null ? null : MapDividend(dividend, securityId, currency)).ToArray();
             var commands = mapped.Where(static command => command is not null).Cast<CorporateActionCommand>().ToArray();
             return mapped.Any(static command => command is null)
                 ? new CorporateActionFetchResult(commands, CorporateActionFetchStatus.Partial, [new("invalid-record", Scope: "dividends")])
@@ -266,7 +275,7 @@ public sealed partial class TwelveDataCorporateActionProvider : ICorporateAction
             RecordDate: null,
             PayableDate: null,
             Amount: dividend.Amount,
-            Currency: NormalizeCurrency(currency),
+            Currency: currency,
             SplitFromFactor: null,
             SplitToFactor: null,
             Description: "Twelve Data dividends endpoint amount.",
@@ -331,8 +340,6 @@ public sealed partial class TwelveDataCorporateActionProvider : ICorporateAction
     private static bool IsErrorStatus(string? status)
         => status is not null && !status.Equals("ok", StringComparison.OrdinalIgnoreCase);
 
-    private static string? NormalizeCurrency(string? currency)
-        => string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
 
     private static string? FirstNonEmpty(params string?[] values)
     {

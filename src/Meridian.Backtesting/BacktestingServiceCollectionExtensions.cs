@@ -48,6 +48,11 @@ public static class BacktestingServiceCollectionExtensions
                 var aggregate = sp.GetService<ISecurityMasterQueryService>();
                 var identity = sp.GetService<ISecurityIdentityQueryService>() ?? aggregate;
                 var actions = sp.GetService<ISecurityCorporateActionsQueryService>() ?? aggregate;
+                // Both population modes read through one source, so they bind the security the engine does.
+                var stored = sp.GetService<IBacktestAssetEventSource>() ??
+                    (identity is not null && actions is not null
+                        ? new SecurityMasterBacktestAssetEventSource(identity, actions, aggregate)
+                        : null);
                 return new BacktestEngine(
                     sp.GetRequiredService<ILogger<BacktestEngine>>(),
                     catalogService,
@@ -56,14 +61,11 @@ public static class BacktestingServiceCollectionExtensions
                     sp.GetService<ICorporateActionAdjustmentService>() ?? CreateSecurityMasterAdjustment(sp),
                     sp.GetService<IBacktestPreflightService>(),
                     identity,
-                    sp.GetService<IBacktestAssetEventSource>() ?? CreateSecurityMasterAssetEventSource(sp))
+                    stored ?? CreateSecurityMasterAssetEventSource(sp))
                 {
                     CanonicalCorporateActionQueries = actions,
                     LedgerJournals = sp.GetService<ILedgerJournalLogFactory>(),
-                    AssetEventSource = sp.GetService<IBacktestAssetEventSource>() ??
-                        (identity is not null && actions is not null
-                            ? new SecurityMasterBacktestAssetEventSource(identity, actions, aggregate)
-                            : null)
+                    AssetEventSource = stored
                 };
             }
 
@@ -115,7 +117,7 @@ public static class BacktestingServiceCollectionExtensions
     /// <summary>
     /// Registers the Strategy Builder: saved definitions, imported dividends, Security Master
     /// reference data, the research backtest and studies, discovery screens and research populations,
-    /// and retained research evidence.
+    /// retained research evidence, and the parameter sweeps kept for saved definitions.
     /// </summary>
     /// <param name="services">The container to add to.</param>
     /// <param name="resolveDataRoot">Resolves the data root the builder stores under and reads bars from.</param>
@@ -153,11 +155,15 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetRequiredService<ILogger<StrategyBuilder.StrategyBuilderStudyRunService>>(),
             sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderTrialLedger(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderSweepExperimentStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderTrialService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderTrialLedger>(),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
-            sp.GetRequiredService<StrategyBuilder.StrategyBuilderResearchService>()));
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderResearchService>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderSweepExperimentStore>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<StrategyBuilder.StrategyBuilderTrialService>>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderSavedScanStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderScanService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),

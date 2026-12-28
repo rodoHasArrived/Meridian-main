@@ -987,7 +987,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
             // Do not query a single-account gateway on behalf of a different authorized local
             // account. An explicit sync first proves the retained link against broker identity.
             if (state?.Snapshot is not { } snapshot || !state.IsConnected || link?.IsLinked != true
-                || !string.Equals(snapshot.Account.AccountId, link.ExternalAccountId, StringComparison.OrdinalIgnoreCase)
+                || state.Contract?.SameAccount(snapshot.Account.AccountId, link.ExternalAccountId) != true
                 || !string.Equals(snapshot.Account.ProviderId, link.ProviderId, StringComparison.OrdinalIgnoreCase))
             {
                 return CreateExecutionReconciliationUnavailable(gateway,

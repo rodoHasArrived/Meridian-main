@@ -8,7 +8,12 @@ namespace Meridian.Contracts.SecurityMaster;
 public interface ISecurityMasterCashFlowService
 {
     Task<SecurityCashFlowSourceDto?> GetCashFlowSourceAsync(Guid securityId, CancellationToken ct = default);
-    Task UpsertCashFlowSourceAsync(UpsertCashFlowSourceRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Assigns the cash flow source and records who stored it. Returns false, storing nothing, when a
+    /// client-provided source is in force and the request neither provides another nor forces the change.
+    /// </summary>
+    Task<bool> UpsertCashFlowSourceAsync(UpsertCashFlowSourceRequest request, CancellationToken ct = default);
     Task<StructuredCashFlowProjectionDto?> GetProjectionAsync(Guid securityId, StructuredCashFlowScenario scenario, CancellationToken ct = default);
 
     /// <summary>

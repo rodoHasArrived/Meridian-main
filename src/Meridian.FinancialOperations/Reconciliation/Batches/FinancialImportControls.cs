@@ -1,3 +1,4 @@
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.ReferenceData;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -17,6 +18,9 @@ internal static class FinancialImportControls
         var normalized = new List<FinancialImportControl>();
         foreach (var control in controls)
         {
+            // Read by case first: GBp is pence, and folding it would accept a total 100 times too large.
+            if (control is not null && !ProviderCurrencyCodes.TryNormalizeMajorUnit(control.Currency, out _, out var refusal))
+                throw new ArgumentException(refusal);
             if (control is null || !CurrencyCodeCatalog.TryNormalizeRecognized(control.Currency, out var currency)
                 || string.IsNullOrWhiteSpace(control.Evidence) || control.Evidence.Length > 512 || control.Symbol?.Length > 128
                 || control.Count is < 0 || control.GrossIncrease is < 0 || control.GrossDecrease is < 0)

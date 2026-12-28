@@ -160,5 +160,38 @@ public sealed class StatementPublicationPlanTests : IDisposable
             Arg.Any<ReadOnlyMemory<byte>>(), "Reconciliation", "operator", Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task ARefusedPenceDelivery_TellsTheOperatorToRequestTheAccountCurrency()
+    {
+        var document = new StatementSourceDocument("statement.bai", StatementConnectorTestData.ReadFixture("bai2-sample.bai"),
+            ExternalAccountId: "0975312468");
+        var parse = await new Bai2StatementConnector().ParseAsync(document);
+        var account = new Meridian.Contracts.FundStructure.AccountSummaryDto(Guid.NewGuid(),
+            Meridian.Contracts.FundStructure.AccountTypeDto.Bank, Guid.NewGuid(), Guid.NewGuid(), null, null,
+            "0975312468", "Cash", "USD", "Bank", true, DateTimeOffset.UnixEpoch, null, null, null, null, null);
+        var accounts = Substitute.For<IFundAccountService>();
+        accounts.GetAccountAsync(account.AccountId, Arg.Any<CancellationToken>()).Returns(account);
+        var storage = Substitute.For<IStatementPublicationStore>();
+        storage.StageStatementAsync(Arg.Any<StatementPublicationPlan>(), Arg.Any<ReadOnlyMemory<byte>>(),
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var retained = call.Arg<StatementPublicationPlan>();
+                return Task.FromResult(new StatementPublicationRun(Guid.NewGuid(), account.AccountId,
+                    retained.StatementDate, 1, "USD", "Reconciliation", retained.ProfileId, 1, retained.SourceDigest,
+                    StatementPublicationStatus.Conflict, 3, retained.Counts, DateTimeOffset.UtcNow,
+                    StatementSourceCurrency.MinorUnitFailure));
+            });
+        var coordinator = new StatementPublicationCoordinator(storage, accounts, Substitute.For<IFundAccountStore>());
+        var request = new StatementImportCommitRequest(document, "bai2", "custodian", "Bank", account.AccountId.ToString("D"),
+            "0975312468", new(2026, 5, 1), new(2026, 5, 31), null, "operator")
+        { TenantId = "t", CompanyId = "c" };
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            coordinator.RetainAsync(request, parse, new Dictionary<int, string>(), [], default));
+
+        error.Message.Should().Contain("minor unit such as pence").And.NotContain("Verify the bank revision");
+    }
+
     public void Dispose() => Directory.Delete(_root, true);
 }

@@ -22,7 +22,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class FundAccountEndpointAuthorizationTests
+public sealed partial class FundAccountEndpointAuthorizationTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -270,6 +270,37 @@ public sealed class FundAccountEndpointAuthorizationTests
 
         var denied = await client.GetAsync($"/api/fund-accounts/{deniedAccountId:D}/brokerage-sync/status");
         denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task BrokerReviewRequiresAccountReadPermissionAndCompanyScope()
+    {
+        await using var unscoped = await CreateAppAsync([], [], UserPermission.ViewTrades);
+        await using var credentials = await CreateAppAsync([], [], UserPermission.ManageCredentials, includeTenantScope: true);
+        await using var reader = await CreateAppAsync([], [], UserPermission.ViewTrades, includeTenantScope: true);
+        const string path = "/api/fund-accounts/brokerage-sync/review";
+        (await unscoped.GetTestClient().GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await credentials.GetTestClient().GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await reader.GetTestClient().GetAsync(path + "?intent=send")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await reader.GetTestClient().GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotImplemented);
+    }
+
+    [Fact]
+    public async Task DailyBrokerRefreshRequiresWriteAccessToTheSpecificAccount()
+    {
+        var fundId = Guid.NewGuid();
+        var account = BuildAccount(Guid.NewGuid(), fundId, "PORTFOLIO") with { AccountType = AccountTypeDto.Brokerage };
+        var path = $"/api/fund-accounts/{account.AccountId:D}/brokerage-sync/refresh-schedule";
+        var change = new BrokerageRefreshChange(Guid.NewGuid(), null, "02:30");
+        await using var reader = await CreateAppAsync([account], [(AccessScopeKindDto.Account, account.AccountId)],
+            UserPermission.ViewTrades, includeTenantScope: true);
+        await using var other = await CreateAppAsync([account], [(AccessScopeKindDto.Account, Guid.NewGuid())],
+            UserPermission.ManageDirectLending | UserPermission.ViewTrades | UserPermission.ManageOrders, includeTenantScope: true);
+        await using var manager = await CreateAppAsync([account], [(AccessScopeKindDto.Account, account.AccountId)],
+            UserPermission.ManageDirectLending | UserPermission.ViewTrades | UserPermission.ManageOrders, includeTenantScope: true);
+        (await manager.GetTestClient().PutAsJsonAsync(path, change)).StatusCode.Should().Be(HttpStatusCode.NotImplemented);
+        (await reader.GetTestClient().PutAsJsonAsync(path, change)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await other.GetTestClient().PutAsJsonAsync(path, change)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -916,6 +947,32 @@ public sealed class FundAccountEndpointAuthorizationTests
         var reconciliation = await management.ReconcileAccountAsync(new ReconcileAccountRequest(
             accountId, asOfDate, "endpoint-auth-test"));
         reconciliation.TotalChecks.Should().Be(0, "rejected intake must not retain a statement batch header");
+    }
+
+    [Fact]
+    public async Task PenceAmounts_AreRefusedByTheBankStatementAndBalanceRoutes()
+    {
+        var accountId = Guid.NewGuid();
+        var date = new DateOnly(2026, 6, 16);
+        await using var app = await CreateAppAsync(
+            [BuildAccount(accountId, Guid.NewGuid(), "PENCE-INTAKE")],
+            [(AccessScopeKindDto.Account, accountId)]);
+        var client = app.GetTestClient();
+        var statement = BuildBankStatement(accountId, date);
+
+        var bank = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId:D}/bank-statements",
+            statement with { Lines = [statement.Lines[0] with { Amount = 250m, Currency = "GBp" }] });
+        var balance = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId:D}/balance-snapshots",
+            new RecordAccountBalanceSnapshotRequest(accountId, date, "GBp", 250m, "endpoint-test"));
+
+        foreach (var response in new[] { bank, balance })
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain("pence sterling");
+        }
+        var query = app.Services.GetRequiredService<IAccountQueryService>();
+        (await query.GetBankStatementLinesAsync(accountId)).Should().BeEmpty();
+        (await query.GetLatestBalanceSnapshotAsync(accountId)).Should().BeNull();
     }
 
     [Theory]

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.AccountingSystem;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -85,7 +86,7 @@ public sealed class OnboardingOpeningSourceReader(
             throw new OnboardingValidationException(
                 $"Every opening booked balance must be dated the workspace start date {asOf:yyyy-MM-dd}.");
         var records = balances.Select(record => new OnboardingOpeningRecord("Balance", record.Account.Trim(),
-            (record.Currency ?? string.Empty).Trim().ToUpperInvariant(), null, record.CashAmount)).ToArray();
+            MajorUnit(record.Currency, "The opening statement"), null, record.CashAmount)).ToArray();
         return Document($"{connector.Descriptor.ConnectorId}:{fileName}", request, fileName, content, records, true);
     }
 
@@ -111,7 +112,7 @@ public sealed class OnboardingOpeningSourceReader(
         if (lines.Length == 0)
             throw new OnboardingValidationException($"The retained GL import has no trial balance dated {asOf:yyyy-MM-dd}.");
         var records = lines.Select(line => new OnboardingOpeningRecord("Balance", line.AccountCode.Trim(),
-            line.Currency.Trim().ToUpperInvariant(), null, line.Debit - line.Credit)).ToArray();
+            MajorUnit(line.Currency, $"Retained GL account {line.AccountCode.Trim()}"), null, line.Debit - line.Credit)).ToArray();
         var payload = JsonSerializer.Serialize(new
         {
             SourceKind = request.SourceKind,
@@ -125,6 +126,15 @@ public sealed class OnboardingOpeningSourceReader(
         return new($"gl:{request.ProviderId}:{request.ImportId}", import.Summary.ContentHash ?? request.ImportId,
             payload, import.Summary.EvidenceReferences.Distinct(StringComparer.Ordinal).ToArray(), records, false);
     }
+
+    /// <summary>
+    /// An opening balance is compared in its book currency, so a minor unit is refused. Reading GBp as
+    /// GBP would open the book at a hundred times the balance.
+    /// </summary>
+    internal static string MajorUnit(string? currency, string source)
+        => ProviderCurrencyCodes.TryNormalizeMajorUnit(currency, out var code, out var refusal)
+            ? code ?? string.Empty
+            : throw new OnboardingValidationException($"{source}: {refusal}");
 
     private (string FileName, ReadOnlyMemory<byte> Content) DecodeFile(ImportOnboardingOpeningBalancesRequestDto request)
     {
@@ -203,7 +213,7 @@ public static class AdministratorOpeningPackParser
             string Field(string column) => fields[index[column]].Trim();
             var type = Field("record_type").ToUpperInvariant();
             var account = Field("account");
-            var currency = Field("currency").ToUpperInvariant();
+            var currency = OnboardingOpeningSourceReader.MajorUnit(Field("currency"), $"Administrator pack line {lineNumber}");
             if (account.Length == 0 || currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))
                 throw new OnboardingValidationException($"Administrator pack line {lineNumber} requires an account and an ISO currency.");
             if (!DateOnly.TryParseExact(Field("as_of_date"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)

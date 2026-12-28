@@ -1,3 +1,4 @@
+import { stressLevers } from "@/lib/alm-funding-stress";
 import { StressEvidence } from "./funding-stress-evidence";
 import { useEffect, useId, useRef, useState } from "react";
 import { SurplusAttribution, SurplusResources } from "./asset-liability-surplus-evidence";
@@ -48,17 +49,6 @@ function reinvestmentSummary(ladder: AlmCurrencyLadder) {
       ? `First shortfall on this path ${path.firstShortfallDate}, largest ${bondDecimalText(path.largestShortfall)} ${ladder.currency}.`
       : path.fundingDependsOnReinvestment === false ? "No reliance on reinvestment income to meet the reserve." : "Reliance on reinvestment cannot be established.";
   return `Hypothetical reinvestment at ${bondDecimalText(path.annualEffectiveRate)} (${path.label}): income ${bondDecimalText(path.reinvestmentIncome)}, closing ${bondDecimalText(path.closingLiquidity)}. ${outcome} Deficits are neither funded nor charged.`;
-}
-
-function stressLevers(stress: AlmFundingStress) {
-  const levers = [
-    stress.projectedLiabilityIncreasePercent && Number(stress.projectedLiabilityIncreasePercent) !== 0 ? `projected liabilities +${stress.projectedLiabilityIncreasePercent}%` : null,
-    stress.projectedLiabilityAccelerationDays ? `projected payments ${stress.projectedLiabilityAccelerationDays} days earlier` : null,
-    stress.assetReceiptDelayDays ? `receipts ${stress.assetReceiptDelayDays} days late` : null,
-    stress.defaultedSecurityIds?.length ? `${stress.defaultedSecurityIds.length} security ID(s) selected for default, no recovery` : null,
-    stress.excludeForecastReceipts ? "forecast receipts removed" : null
-  ].filter(Boolean);
-  return levers.join(" · ");
 }
 
 function stressOutcome(row: AlmFundingStressCurrency, base?: AlmCurrencyLadder) {

@@ -121,7 +121,7 @@ unchanged and still write nothing.
 | --- | --- |
 | `GET …/definitions/{definitionId}/research/trials` | Distinct variants counted, whether the record is readable, and what is and is not counted. 404 when the definition is not saved. |
 | `POST …/definitions/{definitionId}/research/trials/backtest` | The ordinary backtest, counted when it produces a result. Same body and response as `…/builder/run-backtest`. |
-| `POST …/definitions/{definitionId}/research/trials/sweep` | The ordinary sweep, with counted earlier variants in its selection evidence. Same body and response as `…/builder/sweep`. |
+| `POST …/definitions/{definitionId}/research/trials/sweep` | The ordinary sweep, with counted earlier variants in its selection evidence. Same body and response as `…/builder/sweep`, plus `experimentId` when the sweep was kept (see [Kept sweeps](#kept-sweeps)). |
 
 The two write routes need `ManageStrategies`; the read needs `ViewStrategies` or
 `ManageStrategies`. All three answer only in the caller's tenant and company. In the browser the
@@ -134,6 +134,43 @@ Code: `StrategyBuilderTrialLedger`, `StrategyBuilderTrialService`,
 `StrategyBuilderResearchService.AssessSelection`; stored under
 `strategies/builder-trials/{scope}/{definitionId}.json`; tests:
 `tests/Meridian.Backtesting.Tests/StrategyBuilderTrialLedgerTests.cs`,
+`tests/Meridian.Tests/Ui/StrategyBuilderTrialEndpointsTests.cs`.
+
+### Kept sweeps
+
+A counted sweep that runs is also kept, cell by cell, so it can be reopened and set beside another
+sweep of the same definition without running it again. One JSON file per sweep is written once,
+atomically, under `strategies/builder-sweeps/{scope}/{definitionId}/`, and never edited. It holds
+the definition's revision and economic fingerprint, the window and costs (no definition), the
+dataset identity (the sealed working set every scored run verified, or `unpinned`), the stored
+sources the runs read, the grid's axes, every combination's parameters and figures as the sweep
+returned them, the neighbour-stability, deflated Sharpe and split-half overfitting assessments, the
+trial-ledger figures it ran under, and the sweep's warnings. Each file is an envelope,
+`{"schemaVersion":1,"contentHash":"…","experiment":{…}}`, whose hash is the SHA-256 of the
+`experiment` bytes exactly as written; reading checks those bytes before deserializing them. A file
+whose bytes no longer match, whose schema version is unknown, or that is not such an envelope is
+counted as unreadable and not shown. Because the hash covers the stored bytes, not a
+re-serialization, a kept sweep stays readable when the contracts it nests later gain or drop a
+property: members the reading build does not know are skipped. A checked-in version 1 file
+(`tests/fixtures/strategy-builder/sweep-experiments/v1/`) must keep reading; a change that breaks
+it needs a new schema version with a reader for the old one. An unpinned sweep records the explicit
+`unpinned` marker as its dataset identity, where other research records leave the identity null.
+
+Keeping is additive: a sweep that cannot be kept (a write failure, or the 500-sweep limit per
+definition) still returns its full result, with a warning saying it was not kept, and the failure
+is logged. The uncounted `…/builder/sweep` route keeps nothing.
+
+| Route | Purpose |
+| --- | --- |
+| `GET …/definitions/{definitionId}/research/sweeps` | Each kept sweep's headline, newest first, and how many files could not be read. 404 when the scope has neither the definition nor any kept sweep. |
+| `GET …/definitions/{definitionId}/research/sweeps/{experimentId}` | One kept sweep with every cell. 404 when there is none by that identifier in the caller's tenant and company. |
+
+Both need `ViewStrategies` or `ManageStrategies`. In the browser the sweep tab lists the kept sweeps
+of the saved definition; Open shows one with its heatmap, neighbour stability and deflated Sharpe,
+and Compare sets two side by side.
+
+Code: `StrategyBuilderSweepExperimentStore`, `StrategyBuilderSweepExperiment`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderSweepExperimentTests.cs`,
 `tests/Meridian.Tests/Ui/StrategyBuilderTrialEndpointsTests.cs`.
 
 **Earlier use of a window.** The record also notes the instruments and dates each variant used. After
@@ -371,6 +408,15 @@ This last action reads the existing record without launching another run. The
 [decision review](../product/reviews/strategy-source-risk-2026-12-12.md) traces the study
 through portfolio planning, order controls and accounting boundaries.
 
+**First differences** shows separate observations for the earliest close beyond tolerance,
+the first date with a close on only one side, a rule entry present in one run and the first
+different exit for a shared entry. Check the instrument, source and trading date on each row.
+A missing price stays absent. Both closes retain the engine's decimal precision even when
+the displayed gap rounds to zero basis points. Compare those dates with the first different
+simulated fill and the first equity difference. The dates can occur in any order. This
+sequence cannot identify the cause of a trade. In a retained comparison, absent examples
+can mean that an older recording lacks the detail. Recording again creates new evidence.
+
 Suppose both runs buy 625 shares at 100 with starting cash of 100,000 and no fees. At closes of
 99 and 80 the portfolios are worth 99,375 and 87,500. The signed gap is −11,875. Selling at 99
 on both sources realizes the same loss of 625. Simulated maximum drawdown still differs,
@@ -408,7 +454,7 @@ differences in coverage, basis, event timing or volume before relying on either 
 
 `POST /api/workstation/strategy/builder/provider-sensitivity` and retained `SourceAgreement`
 share the bounded pair result. At most six sources produce fifteen pairs. Each pair keeps counts,
-up to three equity observations and summary measurements. No extra full series or fill store is
+up to three equity observations, four optional close and rule examples and summary measurements. No extra full series or fill store is
 created. A sealed working set supplies `datasetIdentity` from the verified manifest. Successful
 runs must agree on that identity. Within one sealed provider study, each source finishes
 before the next begins. This avoids checking a partition while another run in the same
@@ -419,8 +465,8 @@ and retry only after checking the dataset. Unsealed data can change between read
 guarantee identical providers, economically compatible inputs, or point-in-time availability of
 all external terms. Recording preserves the study assumptions and definition snapshot.
 
-Earlier files stay readable with their original advisory behavior. They have no path details
-and the browser says so. Older binaries reject unknown JSON fields and can count new files as
+Earlier files stay readable with their original advisory behavior. They can lack path details
+or individual close and rule observations. Older binaries reject unknown JSON fields and can count new files as
 unreadable. Upgrade readers together. Before rollback, preserve the research directory and use
 a compatible reader for the new records. Never strip evidence fields or rewrite historical files.
 No database migration is required.
@@ -595,8 +641,10 @@ Code: `PlaceboStatistics`, `StrategyBuilderResearchService.PlaceboAsync`; tests:
 
 ## Limits
 
-- Evidence is kept only when a researcher records it. Studies run on the page keep no result, and a
-  [background study's](#running-a-walk-forward-study-in-the-background) kept result is not evidence. Backtests and sweeps of a saved definition are counted (see
+- Evidence is kept only when a researcher records it. Studies run from the existing buttons
+  still keep no result, except that a sweep of a saved definition is kept for reopening (see
+  [Kept sweeps](#kept-sweeps)); a kept sweep is not evidence for the readiness review. Backtests
+  and sweeps of a saved definition are counted (see
   [Counted variants](#counted-variants)), so the number of variants tried no longer depends on
   `priorTrials` alone; runs of an unsaved definition, walk-forward training runs and work outside
   Meridian are still known only when declared.

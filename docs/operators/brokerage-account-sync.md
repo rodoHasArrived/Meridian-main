@@ -189,6 +189,47 @@ A brokerage run answers with the sync status even when the provider read fails. 
 A Plaid sync refuses an item that is not linked, belongs to another identity, is in a different
 environment from the credentials, or has expired consent. Provider or parse failures return `502`.
 
+Use **Filter connections by status** to isolate a reported problem when the overview
+contains several statuses. Reloading shows all connections again, including new issues.
+
+#### Schedule a daily read
+
+Open **Settings → Providers → Your connections → Review broker links**. Match the
+account, masked suffix, connection and environment. Under **Set daily time**, pick
+a UTC time and choose **Save time**. Check the owner and next attempt. Saving a
+change makes you the owner. **Stop daily refresh** leaves the link and its history
+in place. An authorized manager can stop a schedule after its owner loses access.
+
+Only explicitly linked, active accounts with a verified fund, tenant and company
+can have a schedule. Saving requires the same account access as a manual refresh,
+a current local user and permission to manage the account. Each run verifies the
+owner and link again. Relinking leaves the old schedule inactive. Review the new
+link and save a new time to resume.
+
+The host checks for due reads while running. A missed time can run later that UTC
+day. It never replays previous days. The host records an attempt before contacting
+the provider. If completion is uncertain, check the last sync before making a
+manual request. A daily read can become stale between attempts. Use the normal
+refresh action when you need current evidence.
+
+#### Check dependencies and compare terms
+
+The last column shows which reads and schedules depend on each link. Operators
+with credential access also see binding counts for the connection as a whole.
+Check those bindings and other accounts on the same connection before retiring it.
+
+Choose **Compare terms for** to check a type of order against retained broker reports.
+A missing block flag, an old report, or an account whose link changed leaves a gap.
+When a broker reports both options levels, the lower level applies. Closing an
+option requires level one, buying to open requires level two and a spread requires
+level three. A consistent report does not authorize a trade. Use order preflight
+to check the actual instrument, quantity, account grants, risk and route.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/fund-accounts/brokerage-sync/review?intent=equity` | Read visible links. Other choices are `short`, `open-option`, `close-option` and `spread`. |
+| PUT | `/api/fund-accounts/{accountId}/brokerage-sync/refresh-schedule` | Supply the reviewed `linkId`, `expectedRevision` (initially null) and `utcTime` as `HH:mm` or null to stop. Reload after a conflict. |
+
 ### 4. Read the result
 
 | Method | Route | Returns |
@@ -307,8 +348,11 @@ figures. Optional `from` and `to` are `yyyy-MM-dd`; the default is the last 92 d
 
 Read it with these rules:
 
-- **There is no borrowing rate.** The broker's charge does not say which days it covers, and a rate
-  needs a loan balance for each of those days.
+- **Check the unit beside the amount.** Meridian withholds loan amounts in unknown or
+  ambiguous units. For example, a report in pence (`GBp`) cannot establish an amount in
+  pounds. Check the source statement if a financing charge or collateral amount was withheld.
+- **History alone cannot establish a rate.** A charge needs a confirmed billing period and a
+  loan report for every day of that period.
 - **A figure is the last report that day, not a closing balance.** Days are UTC dates, so an evening
   sync can fall on the next date.
 - **Only syncs add days.** This record starts no sync of its own. An account that is not synced has a gap.
@@ -328,6 +372,37 @@ reports are still added, and the page says that part of the record is unknown. W
 link across all months. A late report for an earlier month cannot backfill the history after a newer
 report has been recorded. Replacing a link starts
 a new record; the old one stays on disk and is not shown.
+
+### Compare one margin charge with SOFR
+
+In **Recorded loan balances**, choose **Show** for a live account. This read requires
+trade viewing, permission to view or modify Security Master, the tenant and company scope, and
+access to the active fund account. The external identifier must also belong to that fund account.
+
+1. Enter the charge date in UTC and choose **Find statement charges**. This searches committed
+   broker imports for the current link. A bounded Alpaca activity statement can qualify without a
+   balance section when its canonical rows identify one account. A sidecar alone is insufficient.
+2. Check the event ID, signed USD debit and retained statement reference. Confirm that the statement
+   belongs to this live account. Enter the first and last UTC calendar days covered by this **one**
+   debit, including both ends. Check the lender's day-count convention before confirming ACT/360.
+   Leave the comparison unused if the charge includes other costs or the period is uncertain.
+3. Choose **Compare with SOFR**. Only the first date and the day after the last date go to the
+   New York Fed's public SOFR Index endpoint. No account identifier or amount leaves Meridian.
+4. Open **Calculation and sources** to review the exact index levels, retrieval times and loan
+   reports. The maximum period is 366 completed days. A missing date, a changed link or charge,
+   an incomplete report, uncertain short exposure or mixed currencies can block the comparison.
+   A weekend or holiday can lack a boundary level. Never shift a date to obtain a result.
+
+The annualized charge in percent is the absolute USD debit times 36,000 divided by the sum of
+daily loans. The benchmark in percent is the closing index divided by the opening index, less
+one, times 36,000 divided by calendar days. The displayed difference in basis points uses the
+unrounded rates. The benchmark assumes constant principal while the charge uses the observed
+daily balances. Those balances can differ from billable amounts. Use the result to investigate
+a discrepancy. It establishes no contractual term and creates no journal.
+
+The read-only endpoints under `/api/portfolio/margin-loan-history` are `GET /interest-events`
+and `POST /rate-comparison`. The latter accepts a charge version and confirmations. The server
+loads the debit and balances itself, then rechecks them after the index lookup.
 
 ### Review the selected account
 
@@ -498,6 +573,28 @@ Keep the fund account ID, the run's status response, and the reconciliation deta
 external account numbers before attaching anything to an issue or pull request. A successful sync
 is not provider certification. Record live provider evidence in the
 [Provider Validation Matrix](../reference/provider-validation-matrix.md) through its own process.
+
+## Verify another adapter
+
+Use the synthetic fixtures in
+`tests/Meridian.Tests/Infrastructure/Providers/Conformance/BrokerageAccountSyncConformance.cs`.
+Supply expected balances from the source fixture, including a zero and an omitted
+amount. Check exact account IDs, missing currencies, repeated row IDs and half-open
+coverage using a multi-page activity response. The Alpaca, Interactive Brokers and
+Robinhood tests show how to call the checks.
+
+Live recovery additionally requires a gateway that declares its evidence through
+`IBrokerageReadinessSource`. Alpaca supplies this contract. Other shipped adapters
+remain ineligible. Declarations cannot replace a current verified session, known
+restrictions, complete USD balances and positions, or reconciled orders.
+
+A failed or incomplete read can still report a suspension, a short-sale restriction
+or an options limit. An operator override for missing evidence cannot erase a
+reported restriction. After a suspension, obtain a later clean reconciliation.
+If an earlier restriction disappears from a report, the account remains unavailable
+for live trading until the broker supplies consistent, explicit evidence for it.
+This can also stop an unrelated equity order. Check the session, account and report
+timestamps before refreshing. A daily refresh does not grant live readiness.
 
 ## Related references
 

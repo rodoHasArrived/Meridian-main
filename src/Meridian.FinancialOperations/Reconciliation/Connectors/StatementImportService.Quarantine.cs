@@ -52,7 +52,10 @@ public sealed partial class StatementImportService
             throw new InvalidDataException("Only reviewed CSV mapping errors can be quarantined.");
         // Retaining raw bytes requires the same envelope checks as full workflow intake.
         await ValidateRetentionScopeAsync(request, ct).ConfigureAwait(false);
-        var parse = RequireCurrencyEvidence(await connector.ParseAsync(request.Document, ct).ConfigureAwait(false));
+        // Only a quarantine that is already retained may use the reading its review had.
+        var parse = File.Exists(ReviewPath(review.ReviewId, "receipt"))
+            ? await ParseReviewedAsync(connector, request, review, ct).ConfigureAwait(false)
+            : await ParseGatedAsync(connector, request.Document with { RetainedReplay = false }, ct).ConfigureAwait(false);
         EnsureParsedAccountAuthority(request.Document, parse, request.ExternalAccountId);
         var lines = QuarantinableLines(request, parse);
         var digest = AcceptedDigest(parse.Records);

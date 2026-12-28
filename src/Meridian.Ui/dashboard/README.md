@@ -25,6 +25,41 @@ The hosted Strategy Designer validates the trend rotation draft before saving.
 Changing starting cash clears the prior run evidence. The order list shows
 submissions from the saved revision. See [execution semantics](../../../docs/architecture/strategy-builder-integration.md#executable-rules).
 
+## Investigate a financial result
+
+Evidence reads for saved Plaid connections, statement reports, retained ledger figures
+and correction previews require a direct, uncached response from the authorized API.
+Check the configured host and sign-in state after a redirect. An empty response,
+a partial response or a development fixture cannot establish that a list is empty.
+
+- **Data → Providers** shows saved Plaid connections, consent and sync evidence. Inspect
+  the accounts for one connection. A unique mapped depository account can open bank
+  balance review. A link alone provides no assurance about available funds or authority
+  to transact. Other connections can still conflict at synchronization.
+- **Accounting → Reconciliation → Import statement** can reopen a retained workflow at
+  `/accounting/statement-import?statementReport=<workflowId>`. Check the institution,
+  period, generation and artifact digests. Follow the scoped cases and close workflow
+  separately. A workflow link follows the current comparison. An earlier receipt or
+  a link pinned to another run cannot display the replacement as its own. A pending,
+  inaccessible or mismatched report cannot certify a close.
+- **Reporting → Retained amounts** shows the cash movement components, residual and
+  any comparable earlier amounts supplied by the same report. Select a figure to
+  inspect its evidence. An unavailable flow or FX amount stays unavailable.
+- **Portfolio → Asset detail** lets you inspect the terms behind a published correction.
+  Rate repair uses the same evidence at review. Check the effective date, coverage,
+  book locks and released reports. Missing, null and zero have distinct meanings.
+  Browsers without raw JSON number support flag uncertain numerical precision.
+- **Strategy Builder → Studies → Data sources** separates the first close, entry, exit,
+  fill and equity differences. The [methodology](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk)
+  explains how to save and reopen a comparison.
+- **Portfolio → Cash ladder** links daily projected breaches, minima and recoveries
+  to contributing flows inside the selected bucket. Use **Show full bucket** to
+  restore the wider context. The projection excludes bank cutoff and withdrawal checks.
+
+Related [roadmap items](../../../docs/roadmap/data/roadmap-items.yml) cover connectivity
+(`W13-CONNECT-001`), statement onboarding (`W5X-STMT-ONBOARD-001`), ledger proofs
+(`W10-PROV-001`) and retained studies (`W6-BTSTUDIO-001`).
+
 Portfolio → Run attribution evidence can compare a selected run's historical month with its
 prior month. The date is local to the selected run and resets when the run changes. The service
 owns the comparison and may clamp the requested date to the last retained snapshot; the browser
@@ -254,6 +289,31 @@ the Passport editor. The Security Master exception queue links findings that nam
 (`security-master-finding-links.ts`: MA001 maturity, MA002 coupon), so "missing coupon" opens the coupon
 field ready for a governed edit (review Priority 3).
 
+The Security Master record header lists the snapshot's `validationReport` (`security-validation-issues.tsx`):
+each issue, its suggested action, and the same field link for a term the editor can select. Fields it
+cannot select are named without a link.
+
+## Browsing the Security Master
+
+A blank search lists every active security by name, optionally one asset class (`SecurityBrowseControls`).
+Pages hold 25 rows; one more is requested, so the status line says "Showing the first 25 … There are more"
+instead of calling a full page the total. "Load more securities" reads the next page.
+
+## Contract notices and revision usage
+
+`SecurityContractNoticesPanel` reads `GET /api/security-master/contract-notices` when opened and always shows
+which dates are covered, which are not, and which call or put schedules could not be read. The list can be
+limited to the account in the operating scope; with **Held** selected and no account, it reads nothing and asks for
+one. A missed notice deadline stays listed, marked "Notice deadline passed", until its contract date. A schedule
+date links to the asset, because the passport editor cannot select a schedule.
+
+`SecurityRevisionUsagePanel`, under the change history, reads
+`GET /api/security-master/{securityId}/revisions/{version}/usage` for a chosen version. The untraced record
+kinds are always shown beside the result. The picker lists the versions in the loaded change history; when that is
+not every version, the panel says so and accepts any other version number. Records are
+named, not linked: no screen opens one by the id it is listed under. A certified report's id is its workflow
+record's, which the evidence workbench and the run detail do not look up.
+
 ## Structured credit factor drift
 
 The Accounting screen's Security Master area mounts `SecurityFactorDriftPanel`
@@ -308,7 +368,18 @@ fields come from the served asset-class schema and are pre-checked with the shar
 the review step shows `buildEconomicSummary` (`security-economic-summary.ts`), a plain-language term
 sheet that names each rate's unit, reads spreads in basis points, and flags a rate whose unit the record
 does not declare instead of guessing. The Data screen's Security Master coverage card offers "New
-security", and a "Master this" proposal can be staged prefilled. Staging creates nothing canonical: the
+security", and a "Master this" proposal can be staged prefilled. The picker comes from the served
+asset-class registry: only classes that support schema-driven creation and whose required terms all have a
+control (a swap's legs do not). A refusal's structured issues are shown on the fields they name.
+"Start a similar security" on a selected record copies its terms (`createDraftFormFromSimilar`). The name,
+identifiers, every date, any price and the terms of one contract, holding or deal (contract month, cost basis,
+valuations, commitments, notional, address, ownership share, round, tranche) stay blank, and a copied value is marked
+until it is edited. Every other recorded term is named under "Not copied", including common terms such as the lot size,
+which this form has no field for. A bond's coupon rate brings its unit, shown in its own **Coupon rate unit** control
+and staged as `scheduleConventions.couponRateUnit`; the server accepts that only with an issue date and a payment
+frequency, so the form asks for both. A number with more digits than JavaScript keeps is sent as its exact text
+(`lib/exact-json.ts`). A record defined by an approved profile, or whose terms cannot be interpreted, is refused.
+Staging creates nothing canonical: the
 draft is submitted, approved (independently under the Institutional profile) and published from the
 review inbox.
 

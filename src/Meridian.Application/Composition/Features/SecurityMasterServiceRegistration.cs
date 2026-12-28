@@ -193,6 +193,7 @@ internal static class SecurityMasterServiceRegistration
         services.AddSingleton<ISecurityMasterAmender>(sp => (ISecurityMasterAmender)sp.GetRequiredService<ISecurityMasterService>());
         services.AddSingleton<IGovernedPublicationAmender>(sp => (IGovernedPublicationAmender)sp.GetRequiredService<ISecurityMasterService>());
         services.AddSingleton<SecurityMasterQueryService>();
+        services.AddSingleton<ISecurityAppliedTermsReader>(sp => sp.GetRequiredService<SecurityMasterQueryService>());
         services.AddSingleton<ISecurityMasterQueryService>(sp => sp.GetRequiredService<SecurityMasterQueryService>());
         services.AddSingleton<ISecurityMasterCorporateActionCommandService, SecurityMasterCorporateActionCommandService>();
         services.AddSingleton<ISecurityValidationService, SecurityValidationService>();
@@ -265,14 +266,7 @@ internal static class SecurityMasterServiceRegistration
             sp => sp.GetRequiredService<SecurityMasterValidTimeQuery>());
         services.AddSingleton<ISecurityMasterIngestStatusService>(sp => (ISecurityMasterIngestStatusService)sp.GetRequiredService<ISecurityMasterImportService>());
 
-        // The composed migrate-on-read pipeline (v0 stamping + cross-family economic-terms v2 -> v1 flattening)
-        // for callers that resolve upcasters through the ISchemaUpcaster<T> seam; nothing in this composition
-        // resolves it today. The projection store derives schema_version from the stored blob
-        // (PostgresSecurityMasterStore.UpsertProjectionAsync) and readers call SecurityAssetSpecificTermsUpcasterChain
-        // directly. Per-class terms-version upgrades belong to SecurityAssetClassTermsUpgrader, not this pipeline.
-        services.AddSingleton<
-            Meridian.Contracts.Schema.ISchemaUpcaster<Meridian.Contracts.SecurityMaster.SecurityAssetSpecificTerms>,
-            Meridian.Contracts.SecurityMaster.SecurityAssetSpecificTermsUpcasterPipeline>();
+        services.AddSingleton<ISecurityContractNoticeService, SecurityContractNoticeService>();
 
         // Durable audit/versioning spine: the golden-record conflict store and the governed
         // revision-lifecycle store are Postgres-backed so resolutions and approval state survive

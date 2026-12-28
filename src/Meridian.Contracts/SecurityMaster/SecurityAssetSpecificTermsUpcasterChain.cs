@@ -1389,32 +1389,3 @@ public static class SecurityAssetSpecificTermsUpcasterChain
         }
     }
 }
-
-/// <summary>
-/// The registered <see cref="ISchemaUpcaster{T}"/> form of <see cref="SecurityAssetSpecificTermsUpcasterChain"/>:
-/// a single injectable choke point that composes the full asset-specific-terms migrate-on-read chain
-/// (v0 stamping plus cross-family economic-terms v2 → v1 flattening) for callers that resolve
-/// upcasters through the <see cref="ISchemaUpcaster{T}"/> seam. Unknown future versions pass through
-/// with their version preserved, keeping acceptance the guard's decision.
-/// <para>
-/// <see cref="ToSchemaVersion"/> names the version accepted <i>flat</i> payloads normalize to. It is a
-/// property of the pipeline, not of any one result: a profile-backed payload passes through as
-/// <see cref="AssetSpecificTermsSchema.CustomAssetProfile"/>, and callers must read the version off the
-/// returned <see cref="SecurityAssetSpecificTerms.SchemaVersion"/>, never off this declaration.
-/// </para>
-/// </summary>
-public sealed class SecurityAssetSpecificTermsUpcasterPipeline : ISchemaUpcaster<SecurityAssetSpecificTerms>
-{
-    /// <summary>Shared stateless instance for callers that resolve the pipeline outside DI.</summary>
-    public static SecurityAssetSpecificTermsUpcasterPipeline Instance { get; } = new();
-
-    /// <summary>The oldest (unstamped legacy) payload family this pipeline reads from.</summary>
-    public int FromSchemaVersion => 0;
-
-    /// <summary>The normalized asset-specific-terms version the pipeline resolves accepted flat payloads to.</summary>
-    public int ToSchemaVersion => AssetSpecificTermsSchema.Legacy;
-
-    /// <summary>Normalizes a stored asset-specific-terms payload through the full chain.</summary>
-    public SecurityAssetSpecificTerms? Upcast(string json)
-        => SecurityAssetSpecificTermsUpcasterChain.Normalize(json);
-}

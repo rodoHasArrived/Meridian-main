@@ -12,6 +12,9 @@ public sealed partial class StrategyBuilderResearchService
     /// <summary>Most one-sided trades listed per pair of sources; the counts still cover them all.</summary>
     public const int MaxListedEntryDifferences = 200;
 
+    /// <summary>Most closing values one source's run returns for the equity overlay.</summary>
+    public const int MaxProviderEquityPoints = 2_000;
+
     /// <summary>
     /// Runs the backtest once on every stored bar to learn which sources the instruments' bars
     /// came from, then once per source on that source's bars alone, and sets each pair of runs
@@ -31,7 +34,8 @@ public sealed partial class StrategyBuilderResearchService
         if (request.Sources is not null && (request.Sources.Count == 0 || request.Sources.Any(string.IsNullOrWhiteSpace)))
             return new StrategyBuilderProviderSensitivityResponse(validation, tolerance, Error: "Name at least one source to compare, or leave the list out to compare every stored source.");
 
-        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest!, ct).ConfigureAwait(false);
+        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest! with { BenchmarkSymbol = null }, ct).ConfigureAwait(false);
+        // The comparison reports no benchmark figure, so none is measured on any source's run.
         var backtest = frozen with { BarSources = null, IncludeDailySeries = true, RegimeSeries = null };
 
         // The unrestricted run is what an ordinary backtest returns, and its source mix is the
@@ -102,10 +106,15 @@ public sealed partial class StrategyBuilderResearchService
                 responses[index] = response;
                 runWarnings[index] = response.Warnings ?? [];
                 var trades = response.Trades ?? [];
+                var equity = DailyEquity(response.Equity);
                 runs[index] = new StrategyBuilderProviderRun(
                     source, StrategyBuilderProviderRunStatus.Ran, coverage, missing, response.Summary,
                     response.Attribution?.RuleContribution, trades.Count,
-                    trades.Count(trade => trade.Status == ComposedTradeStatus.Closed));
+                    trades.Count(trade => trade.Status == ComposedTradeStatus.Closed))
+                {
+                    Equity = SampleEvenly(equity, MaxProviderEquityPoints),
+                    EquityDays = equity.Count
+                };
             }).ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
@@ -184,6 +193,13 @@ public sealed partial class StrategyBuilderResearchService
             || warning.Contains("bars came from", StringComparison.Ordinal))
             .Select(warning => $"As stored: {warning}");
 
+    // The retained example must satisfy exactly the same unrounded test as the study.
+    internal static decimal CloseDifferenceBasisPoints(decimal leftClose, decimal rightClose)
+    {
+        var average = (leftClose + rightClose) / 2m;
+        return average == 0m ? 0m : Math.Abs(leftClose - rightClose) / Math.Abs(average) * 10_000m;
+    }
+
     /// <summary>Sets two finished runs of the same request against each other.</summary>
     internal static StrategyBuilderProviderComparison Compare(
         string first,
@@ -197,42 +213,64 @@ public sealed partial class StrategyBuilderResearchService
         var prices = new List<StrategyBuilderProviderPriceDifference>();
         var disputed = new HashSet<DateOnly>();
         var oneSided = new HashSet<DateOnly>();
+        // Pick a single example across the entire pair. Definition order breaks same-day ties.
+        StrategyBuilderProviderCloseObservation? firstDispute = null, firstMissing = null;
+        var closesByInstrument = new List<(string Alias, string Symbol, Dictionary<DateOnly, decimal> Left, Dictionary<DateOnly, decimal> Right)>();
         foreach (var instrument in definition.Instruments.Where(instrument => !string.IsNullOrWhiteSpace(instrument.Alias)))
         {
+            ct.ThrowIfCancellationRequested();
+            var symbol = instrument.Symbol.Trim().ToUpperInvariant();
             var left = Closes(a.Daily, instrument.Alias);
             var right = Closes(b.Daily, instrument.Alias);
+            closesByInstrument.Add((instrument.Alias, instrument.Symbol.Trim().ToUpperInvariant(), left, right));
             int shared = 0, differing = 0;
             decimal? widest = null;
             DateOnly? widestDate = null;
             foreach (var (date, leftClose) in left)
             {
+                ct.ThrowIfCancellationRequested();
                 if (!right.TryGetValue(date, out var rightClose))
                 {
                     oneSided.Add(date);
+                    if (firstMissing is null || date < firstMissing.Date)
+                        firstMissing = new(date, instrument.Alias, symbol, leftClose, null);
                     continue;
                 }
 
                 shared++;
-                var difference = GapBasisPoints(leftClose, rightClose);
+                var difference = CloseDifferenceBasisPoints(leftClose, rightClose);
                 if (difference > toleranceBasisPoints)
                 {
                     differing++;
                     disputed.Add(date);
+                    if (firstDispute is null || date < firstDispute.Date)
+                        firstDispute = new(date, instrument.Alias, symbol, leftClose, rightClose);
                 }
 
                 if (widest is null || difference > widest)
                     (widest, widestDate) = (difference, date);
             }
 
-            var onlyRight = right.Keys.Where(date => !left.ContainsKey(date)).ToArray();
-            oneSided.UnionWith(onlyRight);
+            var onlyRight = 0;
+            foreach (var (date, rightClose) in right)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (left.ContainsKey(date))
+                    continue;
+
+                onlyRight++;
+                oneSided.Add(date);
+                if (firstMissing is null || date < firstMissing.Date)
+                    firstMissing = new(date, instrument.Alias, symbol, null, rightClose);
+            }
+
             prices.Add(new StrategyBuilderProviderPriceDifference(
                 instrument.Alias,
-                instrument.Symbol.Trim().ToUpperInvariant(),
+                symbol,
                 shared,
                 differing,
                 left.Count - shared,
-                onlyRight.Length,
+                onlyRight,
                 widest is { } value ? Math.Round(value, 2) : null,
                 widestDate,
                 widestDate is { } day ? left[day] : null,
@@ -249,6 +287,7 @@ public sealed partial class StrategyBuilderResearchService
         {
             foreach (var (key, trade) in mine)
             {
+                ct.ThrowIfCancellationRequested();
                 if (theirs.ContainsKey(key))
                     continue;
                 var cause = disputed.Contains(key.EntryDate) ? StrategyBuilderProviderDifferenceCause.PriceDisputedThatDay
@@ -263,9 +302,28 @@ public sealed partial class StrategyBuilderResearchService
         var onlyFirst = differences.Count(difference => difference.TakenBy == first);
         var onlySecond = differences.Count - onlyFirst;
         var sharedEntries = leftTrades.Count - onlyFirst;
-        var exitDifferences = leftTrades.Count(pair =>
-            rightTrades.TryGetValue(pair.Key, out var other)
-            && (other.ExitDate != pair.Value.ExitDate || !string.Equals(other.ExitReason, pair.Value.ExitReason, StringComparison.Ordinal)));
+        var listedEntries = differences
+            .OrderBy(difference => difference.EntryDate)
+            .ThenBy(difference => difference.Rule, StringComparer.Ordinal)
+            .ThenBy(difference => difference.TakenBy, StringComparer.Ordinal)
+            .Take(MaxListedEntryDifferences)
+            .Select(difference => difference with { Closes = DayCloses(difference.EntryDate, closesByInstrument, toleranceBasisPoints) })
+            .ToArray();
+        var exitDifferences = 0;
+        StrategyBuilderProviderExitObservation? firstExit = null;
+        foreach (var (key, trade) in leftTrades)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!rightTrades.TryGetValue(key, out var other)
+                || (trade.ExitDate == other.ExitDate && string.Equals(trade.ExitReason, other.ExitReason, StringComparison.Ordinal)))
+                continue;
+
+            exitDifferences++;
+            var observation = new StrategyBuilderProviderExitObservation(key.Rule, key.EntryDate,
+                trade.ExitDate, trade.ExitReason, other.ExitDate, other.ExitReason);
+            if (observation.Date is { } date && (firstExit is null || date < firstExit.Date))
+                firstExit = observation;
+        }
 
         var (summaryA, summaryB) = (a.Summary!, b.Summary!);
         var netDifference = summaryB.NetPnl - summaryA.NetPnl;
@@ -289,16 +347,64 @@ public sealed partial class StrategyBuilderResearchService
             OppositeSigns(summaryA.NetPnl, summaryB.NetPnl),
             contributionSign,
             prices,
-            [
-                .. differences
-                    .OrderBy(difference => difference.EntryDate)
-                    .ThenBy(difference => difference.Rule, StringComparer.Ordinal)
-                    .ThenBy(difference => difference.TakenBy, StringComparer.Ordinal)
-                    .Take(MaxListedEntryDifferences)
-            ])
+            listedEntries)
         {
-            Impact = StrategyBuilderProviderImpact.Measure(a, b, ct)
+            Impact = StrategyBuilderProviderImpact.Measure(a, b, ct) with
+            {
+                FirstDisputedClose = firstDispute,
+                FirstOneSidedClose = firstMissing,
+                FirstOneSidedEntry = listedEntries.FirstOrDefault() is { } entry
+                    ? new(entry.EntryDate, entry.Rule, entry.TakenBy) : null,
+                FirstDifferentExit = firstExit
+            }
         };
+    }
+
+    /// <summary>Each instrument's close in both sources on one day, as the comparison read them.</summary>
+    private static IReadOnlyList<StrategyBuilderProviderDayClose> DayCloses(
+        DateOnly date,
+        IReadOnlyList<(string Alias, string Symbol, Dictionary<DateOnly, decimal> Left, Dictionary<DateOnly, decimal> Right)> instruments,
+        decimal toleranceBasisPoints) =>
+    [
+        .. instruments.Select(instrument =>
+        {
+            decimal? first = instrument.Left.TryGetValue(date, out var left) ? left : null;
+            decimal? second = instrument.Right.TryGetValue(date, out var right) ? right : null;
+            decimal? difference = first is { } x && second is { } y ? CloseDifferenceBasisPoints(x, y) : null;
+            return new StrategyBuilderProviderDayClose(
+                instrument.Alias,
+                instrument.Symbol,
+                first,
+                second,
+                difference is { } value ? Math.Round(value, 2) : null,
+                difference > toleranceBasisPoints);
+        })
+    ];
+
+    /// <summary>One closing value per day (the day's last), in date order.</summary>
+    private static List<StrategyBuilderProviderEquityPoint> DailyEquity(IReadOnlyList<StrategyBuilderEquityPoint>? equity)
+    {
+        var byDay = new SortedDictionary<DateOnly, decimal>();
+        foreach (var point in equity ?? [])
+            byDay[point.Date] = point.Equity;
+        return [.. byDay.Select(pair => new StrategyBuilderProviderEquityPoint(pair.Key, pair.Value))];
+    }
+
+    /// <summary>
+    /// At most <paramref name="max"/> points spread evenly over <paramref name="points"/>, always
+    /// keeping the first and last; the list itself when it is no longer than that.
+    /// </summary>
+    internal static IReadOnlyList<T> SampleEvenly<T>(IReadOnlyList<T> points, int max)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(max, 2);
+        if (points.Count <= max)
+            return points;
+
+        var sampled = new T[max];
+        var last = points.Count - 1;
+        for (var i = 0; i < max; i++)
+            sampled[i] = points[(int)((long)i * last / (max - 1))];
+        return sampled;
     }
 
     private static Dictionary<(string Rule, DateOnly EntryDate), ComposedTrade> ByEntry(IReadOnlyList<ComposedTrade>? trades) =>
@@ -309,13 +415,6 @@ public sealed partial class StrategyBuilderResearchService
     // Zero is neither a gain nor a loss, so a flat run never differs in sign from another.
     private static bool OppositeSigns(decimal first, decimal second) =>
         (first > 0m && second < 0m) || (first < 0m && second > 0m);
-
-    /// <summary>How far two closes differ, as a fraction of their average in basis points.</summary>
-    private static decimal GapBasisPoints(decimal first, decimal second)
-    {
-        var average = (first + second) / 2m;
-        return average == 0m ? 0m : Math.Abs(first - second) / Math.Abs(average) * 10_000m;
-    }
 
     private static Dictionary<DateOnly, decimal> Closes(StrategyBuilderDailySeries? daily, string alias)
     {

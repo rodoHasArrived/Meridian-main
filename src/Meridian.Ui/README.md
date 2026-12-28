@@ -16,6 +16,11 @@ universe, entry and hold conditions, rank, exposure and sizing in one draft, cre
 a variant and inspect order submissions alongside retained run evidence. See
 [Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
 
+The [workstation evidence workflows](dashboard/README.md#investigate-a-financial-result)
+connect saved Plaid mappings, statement reports, ledger figures, correction reviews,
+source comparisons and daily cash projections. The browser reads existing authorized
+records. Opening a link cannot initiate synchronization, change a book or authorize a trade.
+
 Run the [Phase 0 validation suite](../../scripts/dev/phase0/README.md) to exercise the built
 workstation with synthetic financial evidence and intercepted commands. The suite checks
 routing, confirmation, recovery, accessibility and financial presentation across workspaces.

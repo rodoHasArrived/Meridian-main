@@ -36,6 +36,10 @@ function unitLabel(unit: SourcePriceUnit): string {
   return unit === "CurrencyPerUnit" ? "Currency per unit" : unit === "PercentOfPar" ? "Percent of par" : "Unspecified unit";
 }
 
+function priceUnitLabel(row: { unit: SourcePriceUnit; quoteCurrency?: string }): string {
+  return row.quoteCurrency ? `${unitLabel(row.unit)} · ${row.quoteCurrency}` : unitLabel(row.unit);
+}
+
 function quotationLabel(quotation?: SourcePriceQuotation): string {
   return quotation
     ? `${quotation.status} · ${quotation.basis} · ${quotation.convention === "Per100Face" ? "per 100 face" : "per unit"} · settles ${quotation.settlementDate} (${quotation.settlementBasis})`
@@ -68,6 +72,7 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
   const [sourceId, setSourceId] = useState("");
   const [price, setPrice] = useState("");
   const [unit, setUnit] = useState<"CurrencyPerUnit" | "PercentOfPar">("CurrencyPerUnit");
+  const [quoteCurrency, setQuoteCurrency] = useState("");
   const [observedAt, setObservedAt] = useState("");
   const [declareQuote, setDeclareQuote] = useState(false);
   const [quoteBasis, setQuoteBasis] = useState<SourcePriceQuotation["basis"]>("Clean");
@@ -89,7 +94,7 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => { controller.current?.abort(); }, []);
 
-  const recordDirty = Boolean(sourceId || price || observedAt) || recordUncertain;
+  const recordDirty = Boolean(sourceId || price || quoteCurrency || observedAt) || recordUncertain;
   useEffect(() => { onDirtyChange?.(recordDirty); }, [recordDirty, onDirtyChange]);
 
   const observed = utc(observedAt);
@@ -99,6 +104,7 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
   const recordValidation = !canModify ? "Read only · recording source prices requires Modify Security Master permission."
     : !sourceId.trim() ? "Enter the source ID exactly as the hierarchy names it."
       : !decimalPattern.test(price.trim()) ? "Enter the price as a nonnegative decimal, for example 101.25."
+        : quoteCurrency.trim() && !/^[A-Za-z]{3}$/.test(quoteCurrency.trim()) ? "Enter the quote currency as three letters, for example GBP, or GBX for pence, or leave it empty."
         : !observed ? "Enter the observation time in UTC."
           : Date.parse(observed) > Date.now() ? "An observation cannot be dated in the future."
             : declareQuote && !/^\d{4}-\d{2}-\d{2}$/.test(settlementDate) ? "Quotation evidence needs a settlement date."
@@ -129,7 +135,8 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
   async function record() {
     if (busy || (!recordUncertain && recordValidation)) return;
     const request = recordUncertain ? pendingRecord.current : {
-      securityId, sourceId: sourceId.trim(), price: price.trim(), priceAsOf: observed!, unit, ...(quotation ? { quotation } : {})
+      securityId, sourceId: sourceId.trim(), price: price.trim(), priceAsOf: observed!, unit, ...(quotation ? { quotation } : {}),
+      ...(quoteCurrency.trim() ? { quoteCurrency: quoteCurrency.trim() } : {})
     };
     if (!request) return;
     pendingRecord.current = request;
@@ -139,8 +146,8 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
       await recordSourcePrice(request, { signal: active.signal });
       if (active.signal.aborted) return;
       pendingRecord.current = null; setRecordUncertain(false);
-      setSourceId(""); setPrice(""); setObservedAt(""); setDeclareQuote(false); setSettlementDate(""); setSettlementBasis("");
-      setNotice(`Retained ${request.sourceId} at ${request.price} (${unitLabel(request.unit)}) observed ${request.priceAsOf}. Evaluate the selection to see whether the hierarchy uses it.`);
+      setSourceId(""); setPrice(""); setQuoteCurrency(""); setObservedAt(""); setDeclareQuote(false); setSettlementDate(""); setSettlementBasis("");
+      setNotice(`Retained ${request.sourceId} at ${request.price} (${priceUnitLabel(request)}) observed ${request.priceAsOf}. Evaluate the selection to see whether the hierarchy uses it.`);
       retained = true;
     } catch (failure) {
       if (active.signal.aborted) return;
@@ -194,7 +201,7 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
   const priorities = new Map(hierarchyEntries.map((entry) => [entry.sourceId.trim().toLowerCase(), entry]));
   const latestColumns: DenseDataTableColumn<SourcePriceObservation>[] = [
     { id: "source", label: "Source", render: (row) => row.sourceId },
-    { id: "price", label: "Price", render: (row) => <><span className="font-mono">{row.price}</span> · {unitLabel(row.unit)}</> },
+    { id: "price", label: "Price", render: (row) => <><span className="font-mono">{row.price}</span> · {priceUnitLabel(row)}</> },
     { id: "observed", label: "Observed at (UTC)", render: (row) => <time>{row.priceAsOf}</time> },
     { id: "quotation", label: "Quotation", render: (row) => quotationLabel(row.quotation) },
     { id: "hierarchy", label: "This account's hierarchy", render: (row) => {
@@ -224,6 +231,7 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
               <option value="PercentOfPar">Percent of par</option>
             </Select>
           </FormRow>
+          <FormRow label="Quote currency (optional)" labelFor={`${id}-currency`}><Input id={`${id}-currency`} maxLength={3} placeholder="GBX for pence" value={quoteCurrency} onChange={(event) => { setQuoteCurrency(event.target.value); setError(null); }} /></FormRow>
           <FormRow label="Observed at (UTC)" labelFor={`${id}-observed`}><Input id={`${id}-observed`} type="datetime-local" step="1" value={observedAt} onChange={(event) => { setObservedAt(event.target.value); setError(null); }} /></FormRow>
         </FormGrid>
         <datalist id={`${id}-sources`}>{hierarchyEntries.map((entry) => <option key={entry.sourceId} value={entry.sourceId}>{entry.sourceDisplayName}</option>)}</datalist>
@@ -274,14 +282,14 @@ export function PricingSelectionWorkbench({ securityId, accountId, hierarchyEntr
 
 const comparisonColumns: DenseDataTableColumn<SourcePriceObservation>[] = [
   { id: "source", label: "Other source", render: (row) => row.sourceId },
-  { id: "price", label: "Price", render: (row) => <><span className="font-mono">{row.price}</span> · {unitLabel(row.unit)}</> },
+  { id: "price", label: "Price", render: (row) => <><span className="font-mono">{row.price}</span> · {priceUnitLabel(row)}</> },
   { id: "observed", label: "Observed at (UTC)", render: (row) => <time>{row.priceAsOf}</time> },
   { id: "deviation", label: "Deviation from selected", render: (row) => row.pctDiffFromGoldenCopy === null ? "Not comparable · check the selected price, unit and quotation basis" : `${row.pctDiffFromGoldenCopy}%` }
 ];
 
 function SelectionResult({ selection, replayed, accountId }: { selection: PriceSelection; replayed: boolean; accountId: string }) {
   return <section aria-label={replayed ? "Replayed price selection" : "Evaluated price selection"} className="flex min-w-0 flex-col gap-2 rounded border border-border p-3 text-sm">
-    <p className="font-semibold">{replayed ? "Retained selection replayed exactly as evaluated" : "Selected price"}: <span className="font-mono">{selection.goldenCopyPrice}</span> · {unitLabel(selection.unit)} from {selection.selectedSource}</p>
+    <p className="font-semibold">{replayed ? "Retained selection replayed exactly as evaluated" : "Selected price"}: <span className="font-mono">{selection.goldenCopyPrice}</span> · {priceUnitLabel(selection)} from {selection.selectedSource}</p>
     <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
       <dt className="text-muted-foreground">Freshness</dt>
       <dd>{selection.isStaleFallback ? `Stale fallback · ${selection.daysStale ?? VALUE_STATE_LABELS.unavailable} day(s) old; no source was within its staleness limit` : `Within the source's staleness limit · ${selection.daysStale ?? VALUE_STATE_LABELS.unavailable} day(s) old`}</dd>

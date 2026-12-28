@@ -37,7 +37,7 @@ internal static class SwaptionAssetModule
                 ReqOneOf("payerReceiver", "Payer", "Receiver").WithVerbatimUndeclaredValue(),
                 OptOneOf("exerciseStyle", "European", "American", "Bermudan").WithVerbatimUndeclaredValue(),
                 Req("strikeRate", SecurityAssetTermFieldType.Decimal, "strike", "fixedRate"),
-                Req("expiry", SecurityAssetTermFieldType.Date, "expiryDate", "expirationDate"),
+                Req("expiry", SecurityAssetTermFieldType.Date, "expiryDate", "expirationDate").GivesNotice(SecurityNoticeDateRole.Expiry),
                 Opt("underlyingEffectiveDate", SecurityAssetTermFieldType.Date),
                 Req("underlyingMaturityDate", SecurityAssetTermFieldType.Date),
                 Req("notional", SecurityAssetTermFieldType.Decimal, "notionalAmount"),

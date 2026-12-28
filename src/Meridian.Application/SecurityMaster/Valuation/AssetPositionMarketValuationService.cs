@@ -162,7 +162,7 @@ public sealed partial class AssetPositionMarketValuationService(
             { Block("PriceReceiptUnavailable", "An exact retained account-scoped price-selection receipt is required."); return Result(); }
             selection = await pricing.GetGoldenCopySelectionAsync(request.SecurityId, request.AccountId, receipts[0].Id!.Value, ct).ConfigureAwait(false);
             if (selection is null || selection.SecurityId != request.SecurityId || selection.SelectionReceiptId != receipts[0].Id
-                || selection.GoldenCopyPrice != value.Price || selection.Unit != value.PriceUnit || selection.PriceAsOf != value.ObservedAsOf
+                || SecurityPriceCurrency.Express(selection.GoldenCopyPrice, selection.Unit, selection.QuoteCurrency, security.Currency).Price != value.Price || selection.Unit != value.PriceUnit || selection.PriceAsOf != value.ObservedAsOf
                 || selection.EvaluatedAsOf != asOf || selection.GoldenCopyPrice <= 0 || selection.PriceAsOf > asOf
                 || selection.KnowledgeAsOf is null || selection.KnowledgeAsOf != value.KnowledgeAsOf
                 || selection.PriceAsOf > selection.KnowledgeAsOf || receipts[0].Reference != selection.SelectedSource)

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Globalization;
 using System.Diagnostics;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.ReferenceData;
 using Meridian.Domain.Reconciliation;
 using Meridian.Core.IO;
@@ -593,7 +594,8 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
             DateOnly? settlementDate = null;
             if (fields.Count <= 8 || string.IsNullOrWhiteSpace(fields[8]))
                 throw new InvalidDataException($"Statement CSV row {recordStartLine} requires explicit currency evidence.");
-            var currency = fields[8].Trim().ToUpperInvariant();
+            if (!ProviderCurrencyCodes.TryNormalizeMajorUnit(fields[8], out var currency, out var refusal))
+                throw new InvalidDataException($"Statement CSV row {recordStartLine} currency is not usable. {refusal}");
             if (!CurrencyCodeCatalog.IsRecognized(currency))
                 throw new InvalidDataException($"Statement CSV row {recordStartLine} requires a recognized currency code.");
             decimal? feesCommission = null;

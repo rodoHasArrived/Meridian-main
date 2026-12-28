@@ -10357,6 +10357,18 @@
       }
     ],
     "/api/workstation/strategy/builder/definitions": [],
+    "/api/workstation/strategy/builder/study-runs": {
+      "runs": [],
+      "unreadable": 0,
+      "acceptingRuns": true
+    },
+    "/api/workstation/strategy/builder/discovery/saved-screens": [],
+    "/api/workstation/strategy/builder/discovery/populations": [],
+    "/api/storage/working-sets": {
+      "complete": true,
+      "problems": [],
+      "workingSets": []
+    },
     "/api/workstation/strategy/builder/dividends": [],
     "/api/workstation/strategy/builder/saved-scans": [],
     "/api/workstation/strategy/builder/validate": {

@@ -1,6 +1,6 @@
 import type { BackfillStorageCheck } from "./operations-visibility";
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
-import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition } from "./security-master-trust";
+import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition, SecurityValidationReport } from "./security-master-trust";
 import type { ProviderConnectionAccount } from "./provider-ownership.types";
 import type { ProviderIntegrationIdentityDecision } from "./provider-integration-identity";
 import type {
@@ -135,6 +135,8 @@ export interface SecurityMasterTrustSnapshot {
   retrievedAtUtc: string;
   economicDefinition?: SecurityMasterTrustSnapshotEconomicDefinition | null;
   trustPosture?: SecurityMasterTrustPosture | null;
+  /** Why the record is blocked or needs review: each issue, its fields and a suggested action. */
+  validationReport?: SecurityValidationReport | null;
   scheduleSummary?: SecurityMasterScheduleSummary | null;
   lotModel?: SecurityMasterLotModel | null;
   scheduleBook?: SecurityMasterScheduleBook | null;
@@ -325,13 +327,19 @@ interface PlaidExchangedItem {
   itemId: string;
   institutionId: string;
   institutionName: string;
+  environment?: string | null;
   status: string | number;
   statusName?: string;
   linkedAt: string;
+  lastSyncedAt?: string | null;
+  consentExpiresAt?: string | null;
+  transactionsSyncIncomplete?: boolean;
 }
 
 interface PlaidExchangedAccount {
   plaidAccountId: string;
+  itemId?: string;
+  meridianAccountId?: string | null;
   name: string;
   mask?: string | null;
   type: string;

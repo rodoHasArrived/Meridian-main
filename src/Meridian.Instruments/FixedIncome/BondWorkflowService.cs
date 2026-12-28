@@ -147,6 +147,8 @@ public sealed class BondWorkflowService(ISecurityMasterQueryService securities,
                         ? selection.SelectedSource == pricingSource
                         : selection.SelectedSource == selectedQuote.Input.ProviderId || selection.SelectedSource == selectedQuote.Input.SourceName))
                     return Block("PriceSelectionUnavailable", "An exact scoped price selection and matching typed quote metadata are required.");
+                if (SecurityPriceCurrency.Differs(selection.QuoteCurrency, security.Currency))
+                    return Block(SecurityPriceCurrency.MismatchCode, "The retained price selection is quoted in a different currency from the bond; no FX conversion is applied.");
                 if (selection.Quotation is { } quotation
                     && (quotation.Convention != SecurityQuotationConvention.Per100Face
                         || quotation.Basis != (quoteIsDirty ? SecurityPriceBasis.Dirty : SecurityPriceBasis.Clean)

@@ -8,5 +8,7 @@ namespace Meridian.Storage.SecurityMaster;
 public interface ISecurityMasterCashFlowStore
 {
     Task<SecurityCashFlowSourceDto?> GetSourceAsync(Guid securityId, CancellationToken ct = default);
+
+    /// <summary>Stores the current assignment and appends it to the source history in one statement.</summary>
     Task UpsertSourceAsync(SecurityCashFlowSourceDto source, CancellationToken ct = default);
 }

@@ -76,6 +76,25 @@ public sealed partial class CorporateActionIngestOrchestratorTests
     }
 
     [Fact]
+    public async Task IngestAsync_MinorUnitCurrency_IsKeptOrQuarantinedNeverReadAsTheMajorUnit()
+    {
+        var securityId = Guid.NewGuid();
+        var orchestrator = CreateOrchestrator(
+            securityId,
+            EmptyEventStore(securityId),
+            out _,
+            new StubProvider("finnhub", Dividend(securityId, "finnhub", 12.5m) with { Currency = "GBp" }),
+            new StubProvider("tiingo", Dividend(securityId, "tiingo", 1_250m) with { Currency = "ZAr" }));
+
+        var result = await orchestrator.IngestAsync(new CorporateActionIngestRequest());
+
+        var proposal = result.Proposals.Should().ContainSingle().Subject;
+        proposal.Currency.Should().Be("GBX");
+        proposal.Amount.Should().Be(12.5m);
+        result.Errors.Should().Contain(error => error.Contains("ZAr") && error.Contains("quarantined"));
+    }
+
+    [Fact]
     public async Task IngestAsync_StagesDisputedDividend_WithoutAppending()
     {
         var securityId = Guid.NewGuid();

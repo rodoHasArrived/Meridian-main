@@ -177,6 +177,36 @@ public sealed class SecurityMasterValidationEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
     }
 
+    [Theory]
+    [InlineData(UserPermission.ViewSecurityMaster, "?activeOn=2020-06-01&take=2", HttpStatusCode.OK)]
+    [InlineData(UserPermission.ViewSecurityMaster, "?activeOn=2020-06-01&after=7e57d004-2b97-4e7a-b45f-5387367791cd", HttpStatusCode.BadRequest)]
+    [InlineData(UserPermission.ViewSecurityMaster, "?activeOn=2020-06-01&knownOn=2999-01-01T00:00:00Z", HttpStatusCode.BadRequest)]
+    [InlineData(UserPermission.None, "?activeOn=2020-06-01", HttpStatusCode.Forbidden)]
+    public async Task Universe_IsPermissioned_AndKeepsTheTwoClocksApart(UserPermission permission, string queryString, HttpStatusCode status)
+    {
+        var query = Substitute.For<ContractsSecurityMasterQueryService, ISecurityUniverseReader>();
+        var reader = (ISecurityUniverseReader)query;
+        var on = new DateTimeOffset(2020, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        reader.ReadUniverseAsync(Arg.Any<SecurityUniverseRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new SecurityUniversePage(on, DateTimeOffset.UtcNow, null, 1,
+                [new(Guid.NewGuid(), "Delisted Corp", "Equity", "USD", on.AddYears(-5), on.AddYears(1), [], 2)], null,
+                [new(SecurityUniverseExclusionReason.AlreadyEnded, 3)], ["Only loaded securities appear."]));
+        await using var app = await CreateAppAsync(Substitute.For<ISecurityValidationService>(), permission, query);
+
+        using var response = await app.GetTestClient().GetAsync(UiApiRoutes.SecurityMasterUniverse + queryString);
+
+        response.StatusCode.Should().Be(status);
+        if (status != HttpStatusCode.OK)
+        {
+            await reader.DidNotReceiveWithAnyArgs().ReadUniverseAsync(default!, default);
+            return;
+        }
+
+        (await response.Content.ReadAsStringAsync()).Should().Contain("AlreadyEnded").And.Contain("Delisted Corp");
+        await reader.Received(1).ReadUniverseAsync(Arg.Is<SecurityUniverseRequest>(request =>
+            request.ActiveOn.Instant == on && request.KnownOn.Instant > on && request.Take == 2), Arg.Any<CancellationToken>());
+    }
+
     private static async Task<WebApplication> CreateAppAsync(
         ISecurityValidationService validationService,
         UserPermission permissions = UserPermission.ModifySecurityMaster,

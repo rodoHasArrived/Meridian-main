@@ -124,11 +124,16 @@ classDiagram
         +bool DryRun
         +bool IncludeFilingDocuments
         +bool IncludeXbrl
+        +string? InitiatedBy
         +int? MaxFilers
         +string Scope
     }
     class Meridian_Contracts_SecurityMaster_EdgarIngestResult["EdgarIngestResult"] {
         +int ConflictsDetected
+        +int CreationDraftsPending
+        +int CreationDraftsRejected
+        +int CreationDraftsStaged
+        +int CreationsRefused
         +bool DryRun
         +IReadOnlyList~string~ Errors
         +int FactsStored
@@ -136,9 +141,6 @@ classDiagram
         +int IssuersLinked
         +int SecuritiesAmended
         +int SecuritiesCreated
-        +int SecuritiesSkipped
-        +int SecurityDataStored
-        +int TickerAssociationsStored
     }
     class Meridian_Contracts_SecurityMaster_EdgarReferenceDataManifest["EdgarReferenceDataManifest"] {
         +int FactPartitionCount

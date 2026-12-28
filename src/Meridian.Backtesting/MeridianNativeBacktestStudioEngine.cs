@@ -111,9 +111,12 @@ public sealed class MeridianNativeBacktestStudioEngine : IBacktestStudioEngine
         try
         {
             // Journal the run's books under its run id so they can be reloaded and re-verified later.
+            // The studio-level benchmark reaches the engine here, after the sweep definition hash
+            // has been computed from the caller's native request, so existing hashes are unchanged.
             var nativeRequest = request.NativeRequest with
             {
-                LedgerJournalScopeId = request.NativeRequest.LedgerJournalScopeId ?? registration.RunId
+                LedgerJournalScopeId = request.NativeRequest.LedgerJournalScopeId ?? registration.RunId,
+                BenchmarkSymbol = ResolveBenchmarkSymbol(request)
             };
             var result = await _engine.RunAsync(
                     nativeRequest,
@@ -137,6 +140,11 @@ public sealed class MeridianNativeBacktestStudioEngine : IBacktestStudioEngine
             FinalizeTerminalRun(registration);
         }
     }
+
+    /// <summary>The native request's own benchmark wins; otherwise the studio request's benchmark, when named.</summary>
+    internal static string? ResolveBenchmarkSymbol(BacktestStudioRunRequest request) =>
+        BacktestEngine.NormalizeBenchmarkSymbol(request.NativeRequest.BenchmarkSymbol)
+        ?? BacktestEngine.NormalizeBenchmarkSymbol(request.BenchmarkSymbol);
 
     private void FinalizeTerminalRun(NativeRunRegistration registration)
     {

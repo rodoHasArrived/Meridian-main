@@ -77,6 +77,45 @@ commission minimum for a later one.
 
 XIRR is computed from investor-boundary flows only (initial capital out, terminal equity in); internal trade, commission and dividend flows are already inside equity. A loss of 100% or more reports an annualised return of -100% instead of aborting the metrics build.
 
+`BacktestRequest.BenchmarkSymbol` is optional. When it is set, the engine reads that symbol's daily
+bars through the replay's own stream builder: the same data root and `BarSources` filter. A run
+bound to a research working set reads only the benchmark partitions that the set sealed. The
+benchmark's price treatment (`BenchmarkRelativeMetrics.PriceTreatment`) follows the run's own
+corporate-action mode. A run that back-adjusts through an adjustment service gets service-adjusted
+benchmark bars (`AdjustedBars`). A run that accounts for actions through positions (stored,
+populated or explicit asset events, or canonical events) reads raw benchmark bars and restates them
+with the same split and distribution events, looked up from the same source when the benchmark is
+outside the universe (`RawWithRunActions`). Distributions are reinvested at the ex-date close, so
+the benchmark return is a total return like the strategy's equity. A run that applies no actions
+compares raw closes (`RawPriceOnly`). The benchmark bars then go through `UnexplainedSplitDetector`.
+A split-sized overnight move that no applied action explains makes the metrics `Unavailable`, as
+does an action with no stated price effect (a merger or spin-off), so a split is never measured as
+a benchmark loss. The benchmark is not traded or added to the universe,
+and the read is not counted in the run's input coverage. `BenchmarkRelativeMetricsCalculator`
+aligns the benchmark closes with day-end equity on common dates and passes the paired simple
+returns to the F# `PerformanceSeries`. That gives beta, Jensen's alpha against the scalar
+`RiskFreeRate` (252 periods a year), correlation, tracking error, information ratio, active
+return, and the benchmark's total return and maximum drawdown. When the request has a
+`RiskFreeRateSeries`, alpha uses each return date's series rate (the scalar where the series has
+none), the hurdle Sharpe and Sortino use. Results go to
+`BacktestMetrics.BenchmarkRelative`. If there are no benchmark bars, fewer than 20 aligned
+observations, the working set refuses the read, the bars mix price bases, or equity reaches zero,
+the status is `Unavailable` with a reason and no numbers are reported. An unset benchmark leaves
+metrics, the serialized request and the realism descriptor unchanged. A named benchmark is part of
+`ExecutionRealismDescriptor.BenchmarkSymbol`, so two runs that differ only in benchmark have
+different run identities. Backtest Studio passes
+`BacktestStudioRunRequest.BenchmarkSymbol` to the native engine when the native request has no
+benchmark of its own. The Strategy Builder backtest (`StrategyBuilderBacktestRequest.BenchmarkSymbol`,
+both the in-memory and the counted trial route) passes a validated symbol to the engine and returns
+`StrategyBuilderBacktestResponse.Benchmark`; its rules-off baseline is run without one, and the trial
+key ignores it, since a benchmark changes no fill or trade. No study, scan or evidence record reports a
+benchmark, so each one refuses a malformed benchmark with the single backtest's message and otherwise
+removes it before running (`StrategyBuilderBacktestService.ForStudy`): none of their runs reads the
+benchmark's bars, and a kept sweep's assumptions name none. The source comparison returns each source
+run's equity curve (`StrategyBuilderProviderRun.Equity`, at most
+`StrategyBuilderResearchService.MaxProviderEquityPoints`, sampled evenly) and, on each one-sided trade,
+both sources' closes for that day (`StrategyBuilderProviderEntryDifference.Closes`).
+
 `MarketImpactFillModel` leaves an order working on a zero-volume bar (no traded liquidity) and caps
 square-root impact at `MaxImpactFraction` (50%), so a thin bar can no longer drive a sell fill price
 to zero or below.
@@ -144,6 +183,9 @@ revisions and include the requested warm-up when assessing a frozen population.
 `StrategyBuilderResearchService.ProviderSensitivityAsync` compares actual source-restricted
 replays. `StrategyBuilderProviderImpact` separates equity and simulated fills from terminal
 agreement. Both the response and revision-bound advisory review use those measurements.
+For each pair, the engine can retain the earliest disputed and one-sided closes, a
+one-sided rule entry and a differing exit. The two prices travel as decimal strings.
+Older records can lack these examples. Never reconstruct them from current bars.
 See the [study methodology and upgrade notes](../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 
 ## Purpose
@@ -170,9 +212,10 @@ optional arguments for existing compiled callers.
 `AddMeridianBacktesting` composes `CorporateActionAdjustmentService` from the corporate-action
 query and resolver when no adjustment service is registered, retaining adjusted-price support
 across browser, CLI and WPF hosts. Identity and corporate-action queries also enable the broader
-automatic portfolio-event source. The factory retains `SecurityMasterAssetEventSource` as the
-narrow explicit opt-in compatibility source; request policy selects one population path before
-replay. An unavailable Security Master remains visible in the run's bias disclosure.
+automatic portfolio-event source, which serves explicit population too, so both bind the security the
+engine does. `SecurityMasterAssetEventSource` remains for hosts that register only a resolver; request policy
+selects one population path before replay. An unavailable Security Master remains visible in the run's bias
+disclosure.
 
 ## Key folders and files
 
@@ -194,7 +237,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 - `Portfolio/` - `SimulatedPortfolio` and commission models. One F# fill allocation supplies
   opening and closing quantities to both lot accounting and journal evidence. Reversals
   split fees in proportion to the closed quantity and assign the remainder to the new lot.
-- `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
+- `Metrics/` - `BacktestMetricsEngine`, `BenchmarkRelativeMetricsCalculator`, `XirrCalculator` and post-simulation TCA.
 - `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the
   strategy-builder routes.
 - `WalkForward/` - `WalkForwardService`. Each training and test window replays
@@ -250,7 +293,20 @@ pricing model exists; replay cannot silently apply equity calculations to them. 
 `Meridian.Contracts.Backtesting.BacktestInstrumentSupport`; change it there, so preflight, the
 Strategy Builder and the support reports (`BacktestInstrumentSupportService`) keep describing what the
 engine runs. Legacy runs without a resolved security definition explicitly retain the symbol-only
-equity assumption. Lot snapshots require explicit units and positive multipliers.
+equity assumption. That applies only when no security is known to have owned the ticker and none that was ever
+recorded with it is anything but a share or fund (`security-owner-unknown`). When exactly one owned it and was
+recorded after the run's last day, the run uses the terms that applied on that day as known now, applies its
+stored corporate actions, and discloses `security-terms-recorded-later`. Imports and feeds date a security and
+its ticker from the load, so the run then uses the earliest recorded definition (`EarliestRecorded`), also when
+the security is only assumed to be the owner because no other was ever recorded with the ticker.
+`Meridian.Contracts.SecurityMaster.SecurityReplayTerms` is the one rule; the engine, action
+source, preflight, session schedule and Strategy Builder all call it. `RequireTermsRecordedByEnd` refuses
+later-recorded terms instead.
+A benchmark outside the universe follows the same rule without ending the run: its metrics are `Unavailable` when
+a traded symbol would be refused, and also when its ticker is recorded only after the run. Later-recorded terms of
+a certain owner are disclosed as `benchmark-terms-recorded-later`.
+Discovery refuses a figure whose bars span a change of the ticker's owner; a shorter window after the change
+is still calculated. Lot snapshots require explicit units and positive multipliers.
 
 Long sales and short covers use Ledger's `LotBasisRelief` allocator over the shared decimal
 consumption walk. Composite lots supply their exact retained component basis; full closure never
@@ -761,15 +817,22 @@ and 365-day convention.
 - `PopulateAssetEventsFromSecurityMaster = true` selects the explicit compatibility path instead
   of broad automatic loading. A supplied `AssetEvents` list, including an empty list, takes
   precedence. Without that list, the path requires `AdjustForCorporateActions = false` and a
-  configured source. Its `SecurityMasterAssetEventSource` uses the same economic rules as the
-  automatic source. Selecting this path never also calls the broad source.
-- Both paths bind tickers at the start of the window and follow confirmed renames using as-of
-  successor details. Later reuse of a ticker does not transfer the original holding. The engine
+  configured source. It uses the automatic source when the host has an identity query service, else
+  `SecurityMasterAssetEventSource`, which has the same economic rules. Selecting this path never loads the
+  events twice.
+- Both paths bind the ticker's owner in the window, as the engine does, and follow confirmed renames using as-of
+  successor details. A reader that cannot list owners is asked who held the ticker at the start of the window.
+  Later reuse of a ticker does not transfer the original holding. The engine
   still refuses a window with multiple proven owners of one price stream and requires
   historical data for successor symbols. Missing
   successor data or unsupported actions stop replay with an action-specific diagnostic.
   Distributions require explicit USD. Return of capital uses `capitalReturnPerShare` before
   the legacy dividend field. Name changes alone have no portfolio effect.
+- Actions stored under a merged duplicate apply to the survivor, once, also after the survivor's action was
+  corrected or cancelled. The run is refused when the two ids
+  state different terms for one action, or when a record-time cutoff would have to combine them.
+- An imported security records only its present ticker. A stored change to that same ticker is skipped and
+  disclosed as `symbol-change-not-replayed`.
 - Existing evidence and descriptor fingerprints remain readable without migration. A fresh
   rerun of an older explicit request can produce different returns or fail validation because
   it now uses these stricter rules. Preserve the original evidence for comparison.
@@ -940,7 +1003,8 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   session of the run. A stored split after a symbol's first warm-up bar adds a `warm-up-split`
   warning, and stored actions that cannot be read add a caution. A run bound to a sealed working set verifies and reads its partitions from
   the warm-up start. When the set starts later, the warm-up starts with the set and the `warm-up`
-  item becomes a caution that says so.
+  item becomes a caution that says so. The same happens when a ticker named another security during the
+  warm-up: it starts, for every symbol, on the first day all tickers name their current one.
 - `BacktestRequest.MaxParticipationRate` caps per-bar participation for bar-midpoint and
   market-impact fills. It defaults to `0.10` (`BacktestDefaults.MaxParticipationRate`), so by default
   orders take at most 10% of a bar's traded volume. Set it to `0` to restore the historical
@@ -965,6 +1029,13 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the
   fill when that lot is missing or holds less than the quantity sold, instead of falling back to
   FIFO, so inventory a strategy keeps separately (a core holding) cannot be sold by mistake.
+  A SpecificId close that names no lot (the rule only checks a nominated one), or that names a
+  lot that is not open while the rule is off, is still relieved FIFO, but the run logs a warning
+  and adds a `lot-specific-id-fallback-fifo`
+  Caution item to its bias disclosure with the count and symbols. A close that relieves every
+  open lot on that side (a full exit or a delisting liquidation) is not counted, because the lot
+  named cannot change what is relieved. `LotSelectionMethodMapping`
+  maps `LotSelectionMethod` to the canonical `OpenLotReliefMethod` and declares this support.
 - `FinancialAccountRules.SettlementDays` and `BuysRequireSettledCash` model a cash account. Sale
   proceeds (net of commission) enter cash at once but stay in
   `FinancialAccountSnapshot.UnsettledProceeds` until the given number of weekdays after the trade

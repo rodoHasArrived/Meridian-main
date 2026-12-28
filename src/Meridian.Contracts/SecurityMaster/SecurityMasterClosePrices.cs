@@ -21,7 +21,15 @@ public sealed record ApproveSecurityClosePriceSetRequest(
 
 public sealed record SecurityClosePriceLineDto(
     Guid SecurityId, SecurityPriceGoldenCopyDto? Selection, IReadOnlyList<SecurityRawPriceDto> Observations,
-    SecurityClosePriceOverrideDto? Override, decimal? ClosePrice, SecurityPriceUnit Unit);
+    SecurityClosePriceOverrideDto? Override, decimal? ClosePrice, SecurityPriceUnit Unit)
+{
+    /// <summary>
+    /// The security's own currency at the evaluation cutoff, which quote currencies are read against.
+    /// Null on lines retained before it was captured; those keep the rules they were assessed with.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityCurrency { get; init; }
+}
 public sealed record SecurityClosePriceBlockerDto(Guid SecurityId, string Code, string Reason);
 
 /// <summary>An immutable review input. Corrections append a contiguous linked version.</summary>
@@ -84,20 +92,34 @@ public static class SecurityClosePriceEvidence
                 Block("IncomparableUnits", "Retained source observations have unsupported or different quote units; no undeclared conversion is permitted.");
             if (line.Observations.Any(p => !SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation)))
                 Block("IncomparableQuotationBasis", "Retained observations differ in clean/dirty quotation or settlement basis; normalize and review before close approval.");
+            // Pence against pounds is exact, so one old pence price from any source does not block a close in pounds.
+            (string? Currency, decimal Price) Comparable(decimal price, SecurityPriceUnit unit, string? quoteCurrency)
+                => line.SecurityCurrency is { } own && SecurityPriceCurrency.Express(price, unit, quoteCurrency, own) is { Price: { } expressed }
+                    ? (own, expressed) : (quoteCurrency ?? line.SecurityCurrency, price);
+            if (line.Observations.Any(p => Comparable(p.Price, p.Unit, p.QuoteCurrency).Currency
+                != Comparable(selected.GoldenCopyPrice, selected.Unit, selected.QuoteCurrency).Currency))
+                Block("IncomparableQuoteCurrency", line.SecurityCurrency is null
+                    ? "Retained observations state different quote currencies, or only some state one; no conversion is applied."
+                    : $"Retained observations are in different quote currencies; no conversion is applied. A source that states none is read as {line.SecurityCurrency}.");
+            if (selected.QuoteCurrency == ProviderCurrencyCodes.PenceSterling && line.SecurityCurrency is null or "GBP")
+                Block("MinorUnitPrice", "The selected price is in pence (GBX). A close price is read in the major currency; record the source price in GBP.");
+            else if (line.SecurityCurrency is { } currency && SecurityPriceCurrency.Differs(selected.QuoteCurrency, currency))
+                Block(SecurityPriceCurrency.MismatchCode, $"The selected price is quoted in {selected.QuoteCurrency} and the security is in {currency}. No FX conversion is applied; record a source price in {currency}.");
             if (line.Override is { } manual && (string.IsNullOrWhiteSpace(manual.Rationale)
                 || string.IsNullOrWhiteSpace(manual.EvidenceReference) || manual.Unit != selected.Unit))
                 Block("UnsupportedOverride", "An override requires rationale, supporting evidence and the selected source's quote unit.");
             if (line.ClosePrice is > 0)
             {
-                var comparable = line.Observations.Where(p => p.Unit == line.Unit).Select(p => p.Price)
-                    .Append(line.ClosePrice.Value).ToArray();
+                var close = Comparable(line.ClosePrice.Value, line.Unit, selected.QuoteCurrency).Price;
+                var comparable = line.Observations.Where(p => p.Unit == line.Unit).Select(p => Comparable(p.Price, p.Unit, p.QuoteCurrency).Price)
+                    .Append(close).ToArray();
                 try
                 {
-                    var dispersion = (comparable.Max() - comparable.Min()) / line.ClosePrice.Value * 100m;
+                    var dispersion = (comparable.Max() - comparable.Min()) / close * 100m;
                     if (dispersion > maxDispersionPercent)
                         Block("SourceDispersion", FormattableString.Invariant($"Source dispersion {dispersion:0.####}% exceeds the retained {maxDispersionPercent:0.####}% limit."));
                 }
-                catch (OverflowException)
+                catch (ArithmeticException)
                 {
                     Block("SourceDispersion", "Source dispersion exceeds the supported decimal range; exact source observations remain retained and require correction.");
                 }
@@ -138,6 +160,8 @@ public static class SecurityClosePriceEvidence
             throw new ArgumentException("A requested knowledge cutoff requires the retained creation command digest.");
         foreach (var line in snapshot.Lines)
         {
+            if (line.SecurityCurrency is { } currency && currency != ProviderCurrencyCodes.Canonicalize(currency))
+                throw new ArgumentException("A close line must retain the security's currency as its canonical code.");
             if (line.Selection is { } selection)
             {
                 if (selection.SecurityId != line.SecurityId || selection.SelectionReceiptId is null)
@@ -149,8 +173,8 @@ public static class SecurityClosePriceEvidence
                     || line.ClosePrice != (line.Override?.Price ?? selection.GoldenCopyPrice)
                     || line.Unit != (line.Override?.Unit ?? selection.Unit))
                     throw new ArgumentException("Close selection evidence, units and final price must agree with the retained scope and cutoffs.");
-                var observations = new[] { new SecurityRawPriceDto(selection.SelectedSource, selection.GoldenCopyPrice, selection.PriceAsOf, selection.Unit) { Quotation = selection.Quotation } }
-                    .Concat(selection.ComparisonPrices.Select(p => new SecurityRawPriceDto(p.SourceId, p.Price, p.PriceAsOf, p.Unit) { Quotation = p.Quotation }))
+                var observations = new[] { new SecurityRawPriceDto(selection.SelectedSource, selection.GoldenCopyPrice, selection.PriceAsOf, selection.Unit) { Quotation = selection.Quotation, QuoteCurrency = selection.QuoteCurrency } }
+                    .Concat(selection.ComparisonPrices.Select(p => new SecurityRawPriceDto(p.SourceId, p.Price, p.PriceAsOf, p.Unit) { Quotation = p.Quotation, QuoteCurrency = p.QuoteCurrency }))
                     .OrderBy(p => p.SourceId, StringComparer.Ordinal).ToArray();
                 if (!observations.SequenceEqual(line.Observations))
                     throw new ArgumentException("Close observations must retain the exact selection and comparison source rows.");

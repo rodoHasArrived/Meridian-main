@@ -255,6 +255,7 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
+        FundAccountStatementValidation.RequireMajorUnit(request.Currency, nameof(request.Currency));
 
         var dto = new AccountBalanceSnapshotDto(
             Guid.NewGuid(),
@@ -403,6 +404,8 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         {
             var stored = RequireAccountLocked(request.AccountId);
             EnsureAllowed(stored.Summary, "ingest-bank-statement", request.IsBackfill, allowSuspended: true);
+            if (FundAccountStatementValidation.StatesMinorUnit(request))
+                FundAccountStatementValidation.RequireMajorUnits(request, stored.BankLines);
             var otherAccounts = _accounts.Values.Where(account => account.Summary.AccountId != request.AccountId);
             if (otherAccounts.Any(account => account.BankBatches.Any(existing => existing.BatchId == batch.BatchId)))
                 throw new UnauthorizedAccessException("Bank statement batch identity belongs to another account.");
@@ -943,7 +946,8 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
 
-        var currency = RequireText(request.Currency, nameof(request.Currency)).ToUpperInvariant();
+        var currency = FundAccountStatementValidation.RequireMajorUnit(
+            RequireText(request.Currency, nameof(request.Currency)), nameof(request.Currency)).ToUpperInvariant();
         var correlationId = NormalizeOptional(request.CorrelationId);
         MarginSnapshotDto snapshot;
         (long Version, string Json)? persistedSnapshot;

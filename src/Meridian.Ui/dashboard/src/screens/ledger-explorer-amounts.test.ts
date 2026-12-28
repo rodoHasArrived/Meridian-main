@@ -4,7 +4,7 @@ import { createAmountPassport, passportIdentity } from "@/test/amount-passport-f
 import type { LedgerPostedJournalEntryLine } from "@/types";
 import { toLedgerJournalLine } from "./accounting-screen.posted-ledger.view-model";
 import {
-  ledgerFooter, ledgerGroup, ledgerMoney, ledgerNumberFormat, sortLedgerAmounts, type LedgerRow
+  filterLedgerGroups, ledgerFooter, ledgerGroup, ledgerMoney, ledgerNumberFormat, sortLedgerAmounts, type LedgerRow
 } from "./ledger-explorer-amounts";
 
 const scope = { bookId: "book-1", periodId: "period-1", fundId: "fund-1", basis: "Primary", currency: "USD" } as const;
@@ -109,6 +109,38 @@ describe("posted Ledger explorer", () => {
     expect(ledgerFooter([ledgerGroup(entry, euro)], "EUR")?.source).toBe("Difference €500.00");
     posting.debit = 9007199254740992;
     expect(ledgerGroup(entry, euro).rows[1]?.debit).toBeNull();
+  });
+
+  it("searches whole journals by posting metadata, exact text and both display forms", () => {
+    const entry = journal("1234");
+    entry.postedLines[1]!.description = "Clearing leg";
+    const group = ledgerGroup(entry, scope);
+    const other = ledgerGroup(journal("9"), scope);
+    const groups = [other, group];
+    expect(filterLedgerGroups(groups, "  ", "USD")).toBe(groups);
+    for (const term of [" CLEARING ", "1234", "1,234.00", "1234.00"]) {
+      const result = filterLedgerGroups(groups, term, "USD");
+      expect(result).toHaveLength(1);
+      expect(result[0]).toBe(group);
+    }
+    expect(filterLedgerGroups(groups, "1234.000", "USD")).toEqual([]);
+    expect(filterLedgerGroups(groups, "1234.000", "KWD")).toEqual([group]);
+  });
+
+  it("keeps missing amounts searchable separately from the zero side", () => {
+    const groups = [ledgerGroup(journal(), { ...scope, bookId: "other" }), ledgerGroup(journal(), scope)];
+    expect(filterLedgerGroups(groups, ledgerMoney(null, "USD"), "USD")).toEqual([groups[0]]);
+    expect(filterLedgerGroups(groups, "0.00", "USD")).toEqual([groups[1]]);
+  });
+
+  it("preserves ties across scales and source order down to the last retained digit", () => {
+    const a = ledgerGroup(journal("1.0"), scope);
+    const b = ledgerGroup(journal("1.00"), scope);
+    const c = ledgerGroup(journal("1.0000000000000000000000000001"), scope);
+    const input = [a, c, b];
+    expect(sortLedgerAmounts(input, "credit", "asc")).toEqual([a, b, c]);
+    expect(sortLedgerAmounts(input, "debit", "desc")).toEqual([c, a, b]);
+    expect(input).toEqual([a, c, b]);
   });
 
   it("sorts entire journals by retained amount, with unknowns last in either direction", () => {

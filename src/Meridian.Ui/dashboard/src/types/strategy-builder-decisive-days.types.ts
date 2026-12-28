@@ -1,6 +1,7 @@
 // Wire types of the Strategy Builder disputed-day study. Kept apart from strategy-builder.types.ts,
 // which is at the file-size limit.
-import type { StrategyBuilderBacktestRequest, StrategyBuilderProviderAgreement, StrategyBuilderValidation } from "./strategy-builder.types";
+import type { StrategyBuilderBacktestRequest, StrategyBuilderValidation } from "./strategy-builder.types";
+import type { StrategyBuilderProviderAgreement } from "./strategy-builder-provider-sensitivity.types";
 
 // --- Which disputed days changed the result (`/provider-sensitivity/days`) ---
 

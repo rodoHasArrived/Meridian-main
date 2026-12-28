@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Contracts.FundStructure;
@@ -34,7 +35,7 @@ public sealed record BrokeragePortfolioSyncOptions(
 
 /// <summary>
 /// Pulls read-only broker account, portfolio, order, fill, and cash activity snapshots into
-/// a durable workstation projection. This service is operator-triggered and intentionally
+/// a durable workstation projection. This service supports manual and daily account reads and
 /// avoids live-trading readiness decisions.
 /// </summary>
 public sealed partial class BrokeragePortfolioSyncService
@@ -130,28 +131,9 @@ public sealed partial class BrokeragePortfolioSyncService
         { Environment = link.Environment, LinkId = link.LinkId };
     }
 
-    public async Task<WorkstationBrokerageSyncStatusDto> RunSyncAsync(
-        Guid fundAccountId,
-        WorkstationBrokerageSyncRunRequestDto? request = null,
-        CancellationToken ct = default,
-        string? passportTenantId = null,
-        string? passportCompanyId = null)
-    {
-        ct.ThrowIfCancellationRequested();
-        var gate = _accountGates.GetOrAdd(fundAccountId, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            return await SyncAccountAsync(fundAccountId, request ?? new(), passportTenantId, passportCompanyId, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
-
     private async Task<WorkstationBrokerageSyncStatusDto> SyncAccountAsync(Guid fundAccountId,
-        WorkstationBrokerageSyncRunRequestDto request, string? passportTenantId, string? passportCompanyId, CancellationToken ct)
+        WorkstationBrokerageSyncRunRequestDto request, string? passportTenantId, string? passportCompanyId, CancellationToken ct,
+        WorkstationBrokerageAccountLinkDto? scheduledLink, Func<CancellationToken, Task<bool>>? authorize)
     {
         var attemptedAt = _timeProvider.GetUtcNow();
         WorkstationBrokerageAccountLinkDto? link;
@@ -177,6 +159,20 @@ public sealed partial class BrokeragePortfolioSyncService
             return status;
         }
 
+        // The account gate is shared with explicit relinking. Check again after waiting
+        // for it so yesterday's schedule can never discover or read a replacement link.
+        var checkingAuthority = false;
+        async Task RecheckAsync(CancellationToken token)
+        {
+            if (scheduledLink is null)
+                return;
+            // Never absorb an authorization failure as a partial provider response.
+            checkingAuthority = true;
+            if (scheduledLink != link || authorize is null || !await authorize(token).ConfigureAwait(false))
+                throw new UnauthorizedAccessException("The scheduled account link or its authorization changed.");
+            checkingAuthority = false;
+        }
+        await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var runtime, link.ConnectionId, link.ExternalAccountId)
             || !MatchesRequest(link, request)
             || link.ConnectionId != runtime.ConnectionId || link.Environment != runtime.Environment
@@ -190,6 +186,7 @@ public sealed partial class BrokeragePortfolioSyncService
         await using var ownLogin = runtime.OwnLogin is { } own
             ? await OpenOwnLoginAsync(link.ProviderId, own, ct).ConfigureAwait(false)
             : null;
+        await RecheckAsync(ct).ConfigureAwait(false);
         var portfolioAdapter = runtime.OwnLogin is null ? _portfolioAdapters.GetValueOrDefault(link.ProviderId) : ownLogin?.Portfolio;
         var activityAdapter = runtime.OwnLogin is null ? _activityAdapters.GetValueOrDefault(link.ProviderId) : ownLogin?.Activity;
         if (portfolioAdapter is null && activityAdapter is null)
@@ -218,6 +215,7 @@ public sealed partial class BrokeragePortfolioSyncService
         var warnings = new List<string>();
         var connectionFailure = AccountSyncFailureKindDto.None;
         var localActivityFault = false;
+        var minorUnitRefused = false;
         BrokeragePortfolioSnapshotDto? portfolio = null;
         BrokerageActivitySnapshotDto? activity = null;
         BrokerageActivitySnapshotDto? retainedActivity = null;
@@ -246,6 +244,7 @@ public sealed partial class BrokeragePortfolioSyncService
             }
             catch (Exception ex)
             {
+                minorUnitRefused = ex is MinorUnitPortfolioException;
                 warnings.Add($"Portfolio snapshot failed: {SanitizeProviderFailureMessage(ex)}");
                 connectionFailure = ClassifyConnectionFailure(ex);
                 LogProviderFailure("Brokerage portfolio sync", link.ProviderId, ex);
@@ -256,13 +255,14 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Provider '{link.ProviderId}' has no portfolio sync adapter registered.");
         }
 
+        await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var beforeActivity, link.ConnectionId, link.ExternalAccountId) || beforeActivity != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
             return FailedStatus(fundAccountId, link, attemptedAt,
                 "The brokerage connection changed during synchronization. Verify the active link and retry.");
         if (activityAdapter is not null)
         {
-            var reader = new ScopedActivityReader(activityAdapter, _timeProvider,
+            var reader = new ScopedActivityReader(activityAdapter, _timeProvider, RecheckAsync,
                 () => TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var active, link.ConnectionId, link.ExternalAccountId) && active == runtime);
             try
             {
@@ -274,14 +274,14 @@ public sealed partial class BrokeragePortfolioSyncService
                 if (activity.Cursor?.IsComplete == false)
                     warnings.Add("The broker returned partial activity. Retry synchronization before using totals.");
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (!checkingAuthority)
             {
                 // A provider timeout surfaces as a cancellation the caller did not ask for.
                 if (!ct.IsCancellationRequested)
                     await RecordSyncOutcomeAsync(runtime, passportTenantId, ownLogin, AccountSyncFailureKindDto.Timeout, ct).ConfigureAwait(false);
                 throw;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!checkingAuthority)
             {
                 warnings.Add($"Activity snapshot failed: {SanitizeProviderFailureMessage(ex)}");
                 localActivityFault = reader.IsLocalFault(ex);
@@ -295,6 +295,7 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Provider '{link.ProviderId}' has no activity sync adapter registered.");
         }
 
+        await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var after, link.ConnectionId, link.ExternalAccountId) || after != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
         {
@@ -319,6 +320,7 @@ public sealed partial class BrokeragePortfolioSyncService
             LinkId: link.LinkId,
             ConnectionId: link.ConnectionId,
             Environment: link.Environment);
+        await RecheckAsync(ct).ConfigureAwait(false);
         var (rawPath, passportSnapshot) = await RetainRawSnapshotAsync(raw, ct).ConfigureAwait(false);
 
         var projection = await BuildProjectionAsync(
@@ -334,13 +336,15 @@ public sealed partial class BrokeragePortfolioSyncService
             projection with { AmountPassportSnapshot = passportSnapshot },
             await TryLoadPriorProjectionAsync(projection.FundAccountId, ct).ConfigureAwait(false),
             portfolioMissing: portfolio is null,
-            activityMissing: activity is null);
+            activityMissing: activity is null,
+            minorUnitRefused: minorUnitRefused);
 
         var retainedCash = MapCashTransactions(retainedActivity);
         var holdingTransfers = MapHoldingTransfers(activity, retainedActivity);
         if (coveredIntervals.Count > 0)
             projection = projection with { CashHistoryChecksum = CashHistoryChecksum(retainedCash, coveredIntervals, holdingTransfers) };
 
+        await RecheckAsync(ct).ConfigureAwait(false);
         await PersistProjectionAsync(projection, ct).ConfigureAwait(false);
         if (portfolio is not null)
         {
@@ -598,7 +602,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 Cash: projection.Balance?.Cash,
                 Equity: projection.Balance?.Equity,
                 BuyingPower: projection.Balance?.BuyingPower,
-                Currency: string.IsNullOrWhiteSpace(projection.Balance?.Currency) ? null : projection.Balance!.Currency.Trim().ToUpperInvariant(),
+                Currency: ProviderCurrencyCodes.Canonicalize(projection.Balance?.Currency),
                 SyncedAt: projection.SyncedAt,
                 PositionCount: projection.Positions.Count,
                 CashTransactionCount: projection.CashTransactions.Count,
@@ -756,7 +760,7 @@ public sealed partial class BrokeragePortfolioSyncService
                     Cash: portfolio.Balance.ReportedCash,
                     Equity: portfolio.Balance.ReportedEquity,
                     BuyingPower: portfolio.Balance.ReportedBuyingPower,
-                    Currency: portfolio.Balance.Currency.Trim().ToUpperInvariant(),
+                    Currency: ProviderCurrencyCodes.Canonicalize(portfolio.Balance.Currency) ?? string.Empty,
                     MarginBalance: portfolio.Balance.MarginBalance),
             Positions: positions,
             Orders: activity?.Orders
@@ -865,14 +869,24 @@ public sealed partial class BrokeragePortfolioSyncService
     /// Keeps the last successfully synced state for whichever half of the sync produced no
     /// snapshot this attempt. A failed provider call is not evidence that the account is empty,
     /// so it must not overwrite the last good positions, balance, or activity with nothing, and
-    /// a fully failed attempt must not erase when the account last synced successfully.
+    /// a fully failed attempt must not erase when the account last synced successfully. A portfolio
+    /// refused for stating a minor unit is the exception: its earlier balance and positions are dropped.
     /// </summary>
     internal static FundAccountBrokerageSyncActivityDto CarryForwardLastGoodState(
         FundAccountBrokerageSyncActivityDto current,
         FundAccountBrokerageSyncActivityDto? prior,
         bool portfolioMissing,
-        bool activityMissing)
+        bool activityMissing,
+        bool minorUnitRefused = false)
     {
+        if (minorUnitRefused)
+        {
+            // An earlier sync of this account may have read the same pence as pounds, and nothing in the
+            // retained figures proves it did not. They stay in the raw snapshots and are not shown as current.
+            current = current with { Status = current.Status with { IsStale = true } };
+            portfolioMissing = false;
+        }
+
         if (prior is null || (!portfolioMissing && !activityMissing))
         {
             return current;
@@ -932,7 +946,7 @@ public sealed partial class BrokeragePortfolioSyncService
             warnings.Add($"Orders, fills, and cash activity are carried forward from the last successful sync ({asOf}); this attempt returned no activity snapshot.");
         }
 
-        if (portfolioMissing && activityMissing)
+        if ((portfolioMissing || minorUnitRefused) && activityMissing)
         {
             status = status with { LastSuccessfulSyncAt = priorSuccess };
         }
@@ -1237,7 +1251,7 @@ public sealed partial class BrokeragePortfolioSyncService
         // when the allocation is unknown, without inferring currency or an FX conversion.
         decimal? accruedInterest = projection.Positions.All(position =>
                 position.AccruedInterest.HasValue
-                && string.Equals(position.Currency?.Trim(), projection.Balance.Currency.Trim(), StringComparison.OrdinalIgnoreCase))
+                && SameUnit(position.Currency, projection.Balance.Currency))
             ? projection.Positions.Sum(static position => position.AccruedInterest!.Value)
             : null;
         var securitiesMarketValue = equity - cash - (accruedInterest ?? 0m);
@@ -1711,6 +1725,8 @@ public sealed partial class BrokeragePortfolioSyncService
     // privately and publish only fixed guidance, including in retained warnings and history.
     private static string SanitizeProviderFailureMessage(Exception exception)
     {
+        if (exception is MinorUnitPortfolioException)
+            return exception.Message;
         if (exception.Message == "Alpaca credentials are missing.")
             return "Alpaca credentials are missing.";
         if (exception.Message.Contains("more than five minutes after server projection sync time", StringComparison.Ordinal))
@@ -1805,7 +1821,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
         if (snapshot.AccountSnapshot is { } nested && (!SameProvider(nested.ProviderId, link.ProviderId)
             || nested.AccountId != link.ExternalAccountId
-            || !string.Equals(nested.ReportedCurrency?.Trim(), snapshot.Balance.ReportedCurrency?.Trim(), StringComparison.OrdinalIgnoreCase)))
+            || !SameUnit(nested.ReportedCurrency, snapshot.Balance.ReportedCurrency)))
             throw new InvalidOperationException("The broker's nested account evidence does not match the linked account.");
         var sourceEnvironment = snapshot.Account.Metadata?.GetValueOrDefault("environment");
         var nestedEnvironment = snapshot.AccountSnapshot?.SourceAttributes?.GetValueOrDefault("environment");
@@ -1814,13 +1830,20 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var accountCurrency = snapshot.Account.Currency?.Trim();
         var balanceCurrency = snapshot.Balance.ReportedCurrency?.Trim();
+        // Cash, equity and buying power share one currency and are added to the position values, so a
+        // minor unit anywhere is refused rather than captured into a book as a major-currency amount.
+        if (new[] { accountCurrency, balanceCurrency }.Any(StatesMinorUnit))
+            throw new MinorUnitPortfolioException("The broker states the account balance in a minor unit such as pence.");
+        if (snapshot.Positions.Count(position => StatesMinorUnit(position.Currency)) is > 0 and var minorPositions)
+            throw new MinorUnitPortfolioException($"The broker states {minorPositions} position(s) in a minor unit such as pence.");
+
         if (string.IsNullOrWhiteSpace(accountCurrency) || CashCurrency(balanceCurrency) is null)
         {
             throw new InvalidOperationException(
                 "Portfolio snapshot account and balance currencies are required for accounting capture.");
         }
 
-        if (!string.Equals(accountCurrency, balanceCurrency, StringComparison.OrdinalIgnoreCase))
+        if (!SameUnit(accountCurrency, balanceCurrency))
         {
             throw new InvalidOperationException(
                 $"Portfolio snapshot account currency '{accountCurrency}' does not match balance currency '{balanceCurrency}'.");
@@ -1833,13 +1856,27 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var mismatchedPosition = snapshot.Positions.FirstOrDefault(position =>
             !string.IsNullOrWhiteSpace(position.Currency) &&
-            !string.Equals(position.Currency.Trim(), balanceCurrency, StringComparison.OrdinalIgnoreCase));
+            !SameUnit(position.Currency, balanceCurrency));
         if (mismatchedPosition is not null)
         {
             throw new InvalidOperationException(
                 $"Portfolio snapshot position '{mismatchedPosition.Symbol}' currency '{mismatchedPosition.Currency}' does not match balance currency '{balanceCurrency}'.");
         }
     }
+
+    private static bool StatesMinorUnit(string? currency)
+        => !ProviderCurrencyCodes.TryNormalizeMajorUnit(currency, out _, out _);
+
+    /// <summary>A portfolio refused because it states a minor unit. The message is fixed text, safe to show.</summary>
+    private sealed class MinorUnitPortfolioException(string reason) : InvalidOperationException(
+        $"{reason} No balance or position was taken in, because the amounts could be read 100 times too large. "
+        + "Earlier synced figures are withdrawn here, since they may have been read that way. "
+        + "Balances already saved from this feed still appear in other views, so check them before relying on them. "
+        + "Set the broker feed to report major currency units, then sync again.");
+
+    /// <summary>Compares two stated codes by unit: GBp and GBP differ, usd and USD do not.</summary>
+    private static bool SameUnit(string? left, string? right)
+        => string.Equals(ProviderCurrencyCodes.Canonicalize(left), ProviderCurrencyCodes.Canonicalize(right), StringComparison.Ordinal);
 
     private string BuildProjectionPath(Guid fundAccountId)
         => Path.Combine(_options.RootDirectory, "projections", fundAccountId.ToString("N"), "current.json");

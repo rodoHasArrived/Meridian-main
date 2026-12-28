@@ -3,13 +3,15 @@ import { Link } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select } from "@/components/ui/select";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { getAccountingSystemProviders, getLatestAccountingSystemImport, getProviderConnections, getRobinhoodConnectionStatus, listStatementFetchSchedules } from "@/lib/api";
 import { getBankConnectionAccounts, getBankConnections } from "@/lib/api/bank-connections.api";
 import { getProviderConnectionCapabilities, getProviderConnectionEntitlements } from "@/lib/api/provider-ownership.api";
 import { refreshFirstSyncProgress } from "@/lib/first-run/activation";
-import { formatTimestamp } from "@/lib/format";
+import { BrokerageRefresh } from "./brokerage-refresh";
+import { formatCount, formatTimestamp } from "@/lib/format";
 import { settingsProviderSetupRoute } from "@/lib/workspace";
 import { BankAccessRenewal } from "./bank-access-renewal";
 import { BANK_SETUP_ROUTE } from "./data-screen.bank-setup-link";
@@ -94,6 +96,14 @@ export function SettingsYourConnections({ load = loadConnectionSources, now = ()
   const [connecting, setConnecting] = useState(false);
   const request = useRef<AbortController | null>(null);
   const clock = useRef(now);
+  const [selectedStatus, setSelectedStatus] = useState("");
+  const counts = useMemo(() => {
+    const byStatus = new Map<string, number>();
+    for (const row of view?.rows ?? []) byStatus.set(row.status, (byStatus.get(row.status) ?? 0) + 1);
+    return byStatus;
+  }, [view]);
+  const rows = useMemo(() => selectedStatus ? view?.rows.filter(row => row.status === selectedStatus) ?? [] : view?.rows ?? [],
+    [view, selectedStatus]);
 
   const reload = useCallback(async () => {
     request.current?.abort();
@@ -104,6 +114,8 @@ export function SettingsYourConnections({ load = loadConnectionSources, now = ()
     if (controller.signal.aborted) return;
     const rows = buildYourConnections(sources, clock.current());
     setView({ rows, gaps: sourceGaps(sources) });
+    // A reload may introduce a new access problem. Show every current status again.
+    setSelectedStatus("");
     setBusy(false);
     if (rows.some(row => row.lastGoodSync)) void refreshFirstSyncProgress();
   }, [load]);
@@ -140,11 +152,20 @@ export function SettingsYourConnections({ load = loadConnectionSources, now = ()
         {!view ? <p role="status" className="text-sm text-muted-foreground">Loading connections…</p> : <>
           {view.gaps.length ? <StatusBanner tone="warning" role="status" title="This list may be incomplete"
             detail={<ul className="grid gap-1">{view.gaps.map(gap => <li key={gap}>{gap}</li>)}</ul>} /> : null}
-          <DenseDataTable<YourConnection> ariaLabel="Your connections" rows={view.rows} columns={columns}
+          {counts.size > 1 ? <label className="flex flex-wrap items-center gap-2 text-sm">
+            Filter connections by status
+            <Select value={selectedStatus} onChange={event => setSelectedStatus(event.target.value)}>
+              <option value="">All statuses ({formatCount(view.rows.length)})</option>
+              {Array.from(counts, ([status, count]) =>
+                <option key={status} value={status}>{status} ({formatCount(count)})</option>)}
+            </Select>
+          </label> : null}
+          <DenseDataTable<YourConnection> ariaLabel="Your connections" rows={rows} columns={columns}
             getRowId={row => row.id} getRowAriaLabel={row => row.name} maxVisibleRows={null}
             emptyText={view.gaps.length ? "No connections found in the sources that loaded." : "Nothing is connected yet. Choose Connect to add the first one."} />
         </>}
         <PanelReload what="your connections" failed={Boolean(view?.gaps.length)} busy={busy} reload={reload} />
+        <BrokerageRefresh />
       </CardContent>
     </Card>
   );

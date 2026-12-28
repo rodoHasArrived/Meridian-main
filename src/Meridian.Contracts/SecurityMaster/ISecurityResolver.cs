@@ -49,6 +49,15 @@ public interface ISecurityResolver
             ct).ConfigureAwait(false);
         return CanonicalSecurityResolution.FromCandidates(request, asOf, resolved is { } id ? [id] : []);
     }
+
+    /// <summary>
+    /// Every recorded window in which any security carried the identifier, whatever its provider. A caller that
+    /// needs one identifier on many dates reads this once and applies <see cref="SecurityIdentityClaims"/>.
+    /// Null means this resolver answers dated lookups only.
+    /// </summary>
+    Task<IReadOnlyList<SecurityIdentityClaimWindow>?> FindClaimWindowsAsync(
+        SecurityIdentifierKind kind, string value, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<SecurityIdentityClaimWindow>?>(null);
 }
 
 /// <summary>How a canonical identifier lookup ended.</summary>

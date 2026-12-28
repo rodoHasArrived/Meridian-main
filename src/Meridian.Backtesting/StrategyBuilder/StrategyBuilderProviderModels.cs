@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Backtesting.StrategyBuilder;
 
 /// <summary>Request to run one backtest once per stored data source and compare the results.</summary>
@@ -44,7 +46,39 @@ public sealed record StrategyBuilderProviderRun(
     decimal? RuleContribution = null,
     int? Entries = null,
     int? ClosedTrades = null,
-    string? Error = null);
+    string? Error = null)
+{
+    /// <summary>
+    /// Portfolio value at each day's close on this source's bars, for overlaying the sources' runs.
+    /// At most <see cref="StrategyBuilderResearchService.MaxProviderEquityPoints"/> points: a longer
+    /// run is sampled evenly, keeping its first and last day. Null unless the run happened, and on
+    /// responses that predate it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StrategyBuilderProviderEquityPoint>? Equity { get; init; }
+
+    /// <summary>Days the run had a closing value for; more than <see cref="Equity"/> holds when it was sampled.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? EquityDays { get; init; }
+}
+
+/// <summary>Portfolio value at one day's close in one source's run.</summary>
+public sealed record StrategyBuilderProviderEquityPoint(DateOnly Date, decimal Equity);
+
+/// <summary>Both sources' closes for one instrument on the day a trade was entered by one run only.</summary>
+/// <param name="Alias">The instrument's alias in the definition.</param>
+/// <param name="Symbol">Its symbol.</param>
+/// <param name="FirstClose">The first source's close that day; null when it has no bar.</param>
+/// <param name="SecondClose">The second source's close that day; null when it has no bar.</param>
+/// <param name="DifferenceBasisPoints">How far the closes differ, as a fraction of their average in basis points; null unless both have a bar.</param>
+/// <param name="Disputed">True when they differ by more than the study's tolerance.</param>
+public sealed record StrategyBuilderProviderDayClose(
+    string Alias,
+    string Symbol,
+    decimal? FirstClose,
+    decimal? SecondClose,
+    decimal? DifferenceBasisPoints,
+    bool Disputed);
 
 /// <summary>How two sources' closes for one instrument compare over the window.</summary>
 /// <param name="Alias">The instrument's alias in the definition.</param>
@@ -97,7 +131,15 @@ public sealed record StrategyBuilderProviderEntryDifference(
     DateOnly EntryDate,
     string TakenBy,
     StrategyBuilderProviderDifferenceCause Cause,
-    decimal? RelativePnl);
+    decimal? RelativePnl)
+{
+    /// <summary>
+    /// Each instrument's close on <see cref="EntryDate"/> in the pair's first and second source: the
+    /// bars behind the divergence. Null on responses that predate it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StrategyBuilderProviderDayClose>? Closes { get; init; }
+}
 
 /// <summary>Entry and exit decisions and terminal P&amp;L only. Inspect Impact for path and fill differences.</summary>
 public enum StrategyBuilderProviderAgreement

@@ -88,6 +88,23 @@ public sealed class PolygonSecurityMasterIngestProviderTests
     }
 
     [Fact]
+    public async Task AListingStatedInAMinorUnit_IsNotMasteredInTheMajorCurrency()
+    {
+        using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", "test-key");
+        using var client = new HttpClient(new StubHandler((_, _) => Json("""
+            {"status":"OK","results":[
+              {"ticker":"A","type":"CS","currency_name":"GBp"},
+              {"ticker":"B","type":"CS","currency_name":"British Pence","currency_symbol":"GBp"},
+              {"ticker":"C","type":"CS","currency_name":"ZAr"}
+            ]}
+            """)));
+        using var provider = new PolygonSecurityMasterIngestProvider(NullLogger<PolygonSecurityMasterIngestProvider>.Instance, client);
+
+        (await provider.FetchMappingsAsync()).Should().HaveCount(3).And.OnlyContain(row => row.Request == null
+            && row.Currency.Code == null && row.Currency.Reason.Contains("minor currency unit"));
+    }
+
+    [Fact]
     public async Task PolygonCommand_MissingKey_ReturnsConfigurationErrorWithoutWrites()
     {
         using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", null).Set("POLYGON__APIKEY", null);
@@ -126,7 +143,9 @@ public sealed class PolygonSecurityMasterIngestProviderTests
         var request = (await provider.FetchAllAsync()).Single();
         request.AssetClass.Should().Be(expected);
         request.SourceRecordId.Should().Be("GOOD");
-        request.AssetSpecificTerms.GetProperty("polygonType").GetString().Should().Be(type);
+        // Only stored keys are sent; the provider type itself stays on the mapping's source evidence.
+        request.AssetSpecificTerms.EnumerateObject().Select(term => term.Name)
+            .Should().Equal(type == "ETF" ? ["fundType"] : Array.Empty<string>());
     }
 
     [Fact]
@@ -167,9 +186,11 @@ public sealed class PolygonSecurityMasterIngestProviderTests
         request.AssetClass.Should().Be("ETF");
         rows.Last().Source.Currency.Should().Be("cad");
         request.CommonTerms.GetProperty("currency").GetString().Should().Be("CAD");
-        request.CommonTerms.GetProperty("exchangeCode").GetString().Should().Be("XTSE");
+        request.CommonTerms.GetProperty("primaryListingMic").GetString().Should().Be("XTSE");
+        request.CommonTerms.TryGetProperty("exchangeCode", out _).Should().BeFalse("the Security Master does not read that key");
         request.Identifiers.Select(id => id.Value).Should().Equal("VALID", "FIGI2");
-        request.AssetSpecificTerms.GetProperty("polygonType").GetString().Should().Be("ETF");
+        request.AssetSpecificTerms.GetProperty("fundType").GetString().Should().Be("ETF");
+        rows.Last().Source.Type.Should().Be("ETF");
     }
 
     [Fact]

@@ -2027,9 +2027,11 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         LedgerBookRecord book,
         IReadOnlyList<LedgerJournalEntryRecord> records,
         bool stampsRecordingTime = false,
-        LedgerBookRecord? secondBook = null) : ILedgerJournalStore
+        LedgerBookRecord? secondBook = null,
+        bool provesCommitVisibility = false) : ILedgerJournalStore
     {
         public bool StampsRecordingTime => stampsRecordingTime;
+        public bool ProvesCommitVisibility => provesCommitVisibility;
 
         public int QueryCount { get; private set; }
 

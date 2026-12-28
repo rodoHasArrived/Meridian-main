@@ -23,7 +23,7 @@ public sealed class UiSharedServiceGrowthRatchetTests
     // Folder under src/Meridian.Ui.Shared -> most distinct service-like type names it may declare.
     private static readonly IReadOnlyDictionary<string, int> Ceilings = new Dictionary<string, int>(StringComparer.Ordinal)
     {
-        ["Services"] = 220,
+        ["Services"] = 219,
         ["Evidence"] = 16,
     };
 

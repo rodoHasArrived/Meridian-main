@@ -1,7 +1,7 @@
 // Research studies for the definition in the editor: a parameter sweep, a walk-forward study, a
 // cost sensitivity ladder, a comparison of data sources, a split of the result by period, a
-// combination with saved definitions and a comparison with random entry dates. Each reruns the research backtest with the settings entered above; nothing here
-// records a run.
+// combination with saved definitions and a comparison with random entry dates. Each reruns the research backtest with the settings entered above. Only a
+// sweep of a saved definition is kept, so it can be reopened from the list below the sweep.
 import { useId, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,6 +18,7 @@ import type { StrategyBuilderStudiesState, StudyKind } from "@/screens/strategy-
 import { BackgroundStartButton, StrategyBuilderStudyRunsPanel } from "@/screens/strategy-builder-study-runs";
 import type { StrategyBuilderStudyRunsState } from "@/screens/strategy-builder-study-runs.state";
 import { CostSensitivityResults, SweepResults, WalkForwardResults } from "@/screens/strategy-builder-study-results";
+import { RetainedSweepExperiments } from "@/screens/strategy-builder-sweep-experiments";
 import {
   createParameterRangeDraft,
   formatParameterValue,
@@ -131,6 +132,9 @@ function SweepStudy({ studies, onApplyParameters }: { studies: StrategyBuilderSt
       </StudyForm>
       <RequestError title="The sweep could not be run" error={studies.sweep.error} />
       {studies.sweep.result ? <SweepResults result={studies.sweep.result} stale={studies.sweep.stale} onApply={onApplyParameters} /> : null}
+      {studies.countedDefinitionId
+        ? <RetainedSweepExperiments definitionId={studies.countedDefinitionId} refreshKey={studies.sweep.result?.experimentId ?? null} />
+        : null}
     </div>
   );
 }
@@ -230,6 +234,7 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters, backgr
       <CardContent className="space-y-4 p-4">
         {background ? <StrategyBuilderStudyRunsPanel runs={background} /> : null}
         <Tabs
+          className="grid-cols-1"
           value={active}
           tabs={TABS.map((item) => ({ ...item, disabled: runningTab !== null && runningTab !== item.id }))}
           onValueChange={(value) => {

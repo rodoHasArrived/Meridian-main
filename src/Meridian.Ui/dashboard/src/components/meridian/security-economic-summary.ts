@@ -4,6 +4,8 @@
  * reviewer can catch a unit or convention error at a glance before approving a creation draft.
  */
 
+import { ExactJsonNumber } from "@/lib/exact-json";
+
 export interface EconomicSummary {
   /** One paragraph built from the declared facts, for example "Pays SOFR + 1.25% quarterly, Act/360…". */
   sentence: string;
@@ -21,6 +23,7 @@ function text(terms: Terms, ...keys: string[]): string | null {
     const value = match === undefined ? undefined : terms[match];
     if (typeof value === "string" && value.trim() !== "") return value.trim();
     if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    if (value instanceof ExactJsonNumber) return value.text;
     if (typeof value === "boolean") return String(value);
   }
   return null;
@@ -49,7 +52,7 @@ function declaredRateUnit(terms: Terms): string | null {
 }
 
 /** A rate in the declared unit, shown as a percentage; null with a warning when the unit is unknown. */
-function rate(value: number, unit: string | null, label: string, warnings: string[]): string {
+function rate(value: number, unit: string | null, label: string, warnings: string[], recorded: string | null = null): string {
   switch (unit) {
     case "Fraction":
       return percent(value);
@@ -58,8 +61,8 @@ function rate(value: number, unit: string | null, label: string, warnings: strin
     case "BasisPoints":
       return percent(value / 10_000);
     default:
-      warnings.push(`${label} ${value} has no declared unit; confirm whether it is a fraction, a percent or basis points.`);
-      return `${value} (unit not declared)`;
+      warnings.push(`${label} ${recorded ?? value} has no declared unit; confirm whether it is a fraction, a percent or basis points.`);
+      return `${recorded ?? value} (unit not declared)`;
   }
 }
 
@@ -76,7 +79,8 @@ function frequencyWord(frequency: string): string {
 function couponClause(terms: Terms, warnings: string[]): string | null {
   const couponType = text(terms, "couponType", "rateType");
   const unit = declaredRateUnit(terms);
-  const fixedRate = num(terms, "couponRate", "interestRate", "fixedRate");
+  const fixedKeys = ["couponRate", "interestRate", "fixedRate"];
+  const fixedRate = num(terms, ...fixedKeys);
   const index = text(terms, "floatingIndex", "referenceRate", "index");
   const spreadBps = num(terms, "spreadBps", "marginBps");
 
@@ -92,7 +96,7 @@ function couponClause(terms: Terms, warnings: string[]): string | null {
     return `Pays ${index ?? "an undeclared index"}${spread}`;
   }
 
-  if (fixedRate !== null) return `Pays ${rate(fixedRate, unit, "The coupon rate", warnings)} fixed`;
+  if (fixedRate !== null) return `Pays ${rate(fixedRate, unit, "The coupon rate", warnings, text(terms, ...fixedKeys))} fixed`;
   return null;
 }
 

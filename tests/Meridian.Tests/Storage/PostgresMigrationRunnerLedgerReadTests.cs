@@ -85,7 +85,12 @@ public sealed class PostgresMigrationRunnerLedgerReadTests
             ShouldListenTo = static source => source.Name == "Npgsql",
             Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
                 options.Parent.TraceId == traceId ? ActivitySamplingResult.AllData : ActivitySamplingResult.None,
-            ActivityStopped = commands.Add,
+            // A listener is also told about activities that only another test's listener recorded.
+            ActivityStopped = activity =>
+            {
+                if (activity.TraceId == traceId)
+                    commands.Add(activity);
+            },
         };
         ActivitySource.AddActivityListener(listener);
         await runner.EnsureMigratedAsync();

@@ -1,5 +1,6 @@
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.PortfolioRecords.FundAccounts;
 
@@ -89,6 +90,28 @@ internal static class FundAccountStatementValidation
             || removals.Any(id => id == Guid.Empty || !lineIds.Add(id))))
             throw new ArgumentException("A feed delivery requires scoped and disjoint transaction and removal identities.");
     }
+
+    internal static bool StatesMinorUnit(IngestBankStatementRequest request) =>
+        request.Lines.Any(static line => !ProviderCurrencyCodes.TryNormalizeMajorUnit(line.Currency, out _, out _));
+
+    /// <summary>
+    /// Refuses a line stated in a minor unit. Readers compare currencies without regard to case, so a
+    /// <c>GBp</c> line would count as pounds. An unchanged line that is already retained can be sent again.
+    /// </summary>
+    internal static void RequireMajorUnits(IngestBankStatementRequest request, IReadOnlyCollection<BankStatementLineDto> retained)
+    {
+        foreach (var line in request.Lines)
+        {
+            if (!retained.Any(kept => kept.LineId == line.LineId && kept.BatchId == line.BatchId
+                    && kept.Currency == line.Currency && kept.Amount == line.Amount && kept.ClosingBalance == line.ClosingBalance))
+                RequireMajorUnit(line.Currency, nameof(request.Lines));
+        }
+    }
+
+    internal static string RequireMajorUnit(string currency, string parameter) =>
+        ProviderCurrencyCodes.TryNormalizeMajorUnit(currency, out _, out var refusal)
+            ? currency
+            : throw new ArgumentException(refusal, parameter);
 
     internal static BankFeedDeliveryReceiptDto? FeedReceipt(IngestBankStatementRequest request)
     {

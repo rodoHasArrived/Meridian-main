@@ -37,6 +37,11 @@ that date, the open period, the positions held then and the approved pricing pol
 drafts an adjustment for approval; it posts nothing. Marks already posted for later dates in the same account were
 calculated from the old value, so rerun those dates too, oldest first.
 
+Send only holdings the daily mark can value. Leave out bonds, futures, swaps and other holdings it refuses, including
+any excluded on the valuation schedule. This request does not read the schedule's exclusions, and one refused holding
+stops every draft. A changed price on such a holding cannot be corrected this way. For a bond, use
+[bond position valuation](bond-position-valuation.md).
+
 A prior-period adjustment reverses the whole posted amount in a later open period. It does not post the new price.
 Once one exists, the row links to it and does not offer another:
 

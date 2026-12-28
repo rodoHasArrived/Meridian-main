@@ -57,6 +57,16 @@ describe("StatementManualMatch", () => {
     expect(api.recordStatementManualMatch).not.toHaveBeenCalled();
   });
 
+  it("matches one security the two sides name differently, by the label they were compared under", async () => {
+    api.getStatementManualMatch.mockResolvedValue({ ...workspace, candidates: [
+      { ...candidate("row", "20", true), symbol: "037833100", comparedAs: "AAPL" }, { ...candidate("leg", "20"), symbol: "AAPL" }] });
+    render(<StatementManualMatch runId="imp" onSaved={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Statement row/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Ledger leg/ }));
+    expect(screen.queryByText("Select a single currency and instrument.")).not.toBeInTheDocument();
+    expect(screen.getByText(/20 USD · 0 units 037833100/)).toBeInTheDocument();
+  });
+
   it("retries a pending handoff with the original versions and rationale after reload", async () => {
     const group = { matchGroupId: "retained", actor: "Alice", matchedAtUtc: "2026-05-08T00:00:00Z",
       reason: "Retained rationale", members: workspace.candidates };

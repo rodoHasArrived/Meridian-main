@@ -102,7 +102,7 @@ function StatementAllocations({ heading, allocations, amountMeasure }: {
         {allocations.some((other) => other !== allocation && other.evidenceReference === allocation.evidenceReference) ?
           <p className="text-muted-foreground">{allocation.recordId}</p> : null}
         {allocation.instrument || allocation.recordDate || allocation.transactionType ? <p className="mt-1 break-words text-muted-foreground">
-          {[allocation.instrument, allocation.transactionType, allocation.recordDate ? formatAccountingDate(allocation.recordDate) : null,
+          {[allocation.comparedAs ? `${allocation.instrument} (compared as ${allocation.comparedAs})` : allocation.instrument, allocation.transactionType, allocation.recordDate ? formatAccountingDate(allocation.recordDate) : null,
             allocation.settlementDate ? `Settlement ${formatAccountingDate(allocation.settlementDate)}` : null].filter(Boolean).join(" · ")}
         </p> : null}
         <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-1 tabular-nums">

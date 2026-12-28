@@ -34,6 +34,39 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityUnderlyingRole["SecurityUnderlyingRole"] {
     }
+    class Meridian_Contracts_SecurityMaster_SecurityUniverseExclusion["SecurityUniverseExclusion"] {
+        +SecurityUniverseExclusionReason Reason
+        +int Securities
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityUniverseExclusionReason["SecurityUniverseExclusionReason"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityUniverseMember["SecurityUniverseMember"] {
+        +DateTimeOffset ActiveFrom
+        +DateTimeOffset? ActiveTo
+        +string AssetClass
+        +string Currency
+        +string DisplayName
+        +IReadOnlyList~SecurityIdentifierDto~ Identifiers
+        +Guid SecurityId
+        +long StreamVersion
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityUniversePage["SecurityUniversePage"] {
+        +DateTimeOffset ActiveOnUtc
+        +string? AssetClass
+        +IReadOnlyList~SecurityUniverseExclusion~ Excluded
+        +DateTimeOffset KnownOnUtc
+        +IReadOnlyList~string~ Limitations
+        +IReadOnlyList~SecurityUniverseMember~ Members
+        +Guid? NextAfter
+        +int TotalActive
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityUniverseRequest["SecurityUniverseRequest"] {
+        +AppliedOn ActiveOn
+        +Guid? After
+        +string? AssetClass
+        +KnownOn KnownOn
+        +int Take
+    }
     class Meridian_Contracts_SecurityMaster_SecurityValidTimeAssertion["SecurityValidTimeAssertion"] {
         +DateTimeOffset RecordedAt
         +long StreamVersion
@@ -154,6 +187,9 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkSource
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingRole
+    Meridian_Contracts_SecurityMaster_SecurityUniverseExclusion --> Meridian_Contracts_SecurityMaster_SecurityUniverseExclusionReason
+    Meridian_Contracts_SecurityMaster_SecurityUniversePage --> Meridian_Contracts_SecurityMaster_SecurityUniverseExclusion
+    Meridian_Contracts_SecurityMaster_SecurityUniversePage --> Meridian_Contracts_SecurityMaster_SecurityUniverseMember
     Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto --> Meridian_Contracts_SecurityMaster_SecurityValidationReportDto
     Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto --> Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotDto
     Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto --> Meridian_Contracts_SecurityMaster_SecurityValidationWorkflowDto

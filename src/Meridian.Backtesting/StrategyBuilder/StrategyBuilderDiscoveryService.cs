@@ -109,6 +109,7 @@ public sealed partial class StrategyBuilderDiscoveryService(
                 var symbol = symbols[index];
                 var card = await ResolveAsync(symbol, asOf, token).ConfigureAwait(false);
                 var history = await LoadAsync(symbol, asOf, request.PriceBasis, request.BarSource, request.StaleAfterDays, token).ConfigureAwait(false);
+                history = await RefuseReusedTickerAsync(symbol, card, history, needed, asOf, token).ConfigureAwait(false);
                 var reported = neededFacts.Length == 0
                     ? null
                     : await ReportedAsync(card, history, asOf, request.StaleAfterDays, neededFacts, token).ConfigureAwait(false);
@@ -181,18 +182,41 @@ public sealed partial class StrategyBuilderDiscoveryService(
 
         var fundamentals = await CompareFundamentalsAsync(request, loaded, asOf, ct).ConfigureAwait(false);
 
-        var usable = loaded.Where(item => item.History.PriceProblem is null && item.History.Bars.Count > 0).ToArray();
-        var common = new List<DateOnly>();
-        if (usable.Length >= 2)
+        (string Symbol, StrategyBuilderInstrumentCard? Card, History History)[] usable;
+        List<DateOnly> common;
+        while (true)
         {
-            var shared = usable[0].History.Bars.Select(bar => bar.Date).ToHashSet();
-            foreach (var item in usable.Skip(1))
-                shared.IntersectWith(item.History.Bars.Select(bar => bar.Date));
-            common = [.. shared.Order()];
-        }
+            usable = loaded.Where(item => item.History.PriceProblem is null && item.History.Bars.Count > 0).ToArray();
+            common = [];
+            if (usable.Length >= 2)
+            {
+                var shared = usable[0].History.Bars.Select(bar => bar.Date).ToHashSet();
+                foreach (var item in usable.Skip(1))
+                    shared.IntersectWith(item.History.Bars.Select(bar => bar.Date));
+                common = [.. shared.Order()];
+            }
 
-        if (common.Count > request.Window + 1)
-            common = common[^(request.Window + 1)..];
+            if (common.Count > request.Window + 1)
+                common = common[^(request.Window + 1)..];
+            if (common.Count < 2)
+                break;
+
+            // A refused candidate leaves, which can move the common start back, so check again.
+            var refused = false;
+            for (var i = 0; i < loaded.Length; i++)
+            {
+                var item = loaded[i];
+                if (item.History.PriceProblem is null && item.History.Bars.Count > 0
+                    && await ReusedTickerAsync(item.Symbol, item.Card, common[0], asOf, ct).ConfigureAwait(false) is { } reuse)
+                {
+                    loaded[i] = (item.Symbol, item.Card, item.History with { PriceProblem = reuse });
+                    refused = true;
+                }
+            }
+
+            if (!refused)
+                break;
+        }
 
         var warnings = new List<string>();
         if (usable.Length >= 2 && common.Count < 2)
@@ -418,6 +442,8 @@ public sealed partial class StrategyBuilderDiscoveryService(
             return Missing(stale);
         if (!IsLiquidityMetric(key.Metric) && history.PriceProblem is { } priceProblem)
             return Missing(priceProblem);
+        if (history.ReusedTicker is { } reused && reused.TryGetValue(BarsRead(key), out var reuse))
+            return Missing(reuse);
         if (key.Currency is { } currency)
         {
             if (card?.Currency is not { } traded)
@@ -604,7 +630,11 @@ public sealed partial class StrategyBuilderDiscoveryService(
         string? PriceProblem,
         string? StaleProblem,
         bool SecurityMasterAvailable,
-        int WarmupBarsAvailable = 0);
+        int WarmupBarsAvailable = 0)
+    {
+        /// <summary>Why the last N bars are not one security's, by N; null when every length read is.</summary>
+        public IReadOnlyDictionary<int, string>? ReusedTicker { get; init; }
+    }
 
     internal async Task<History> LoadAsync(
         string symbol, DateOnly asOf, StrategyBuilderDiscoveryPriceBasis basis, string? barSource, int staleAfterDays, CancellationToken ct, DateOnly? replayFrom = null, int warmupBars = 0)

@@ -220,7 +220,8 @@ public sealed partial class BrokeragePortfolioSyncService
     }
 
     // Validate the source again before the durable importer can advance its checkpoint.
-    private sealed class ScopedActivityReader(IBrokerageActivitySync adapter, TimeProvider clock, Func<bool> current) : IBrokerageActivitySync
+    private sealed class ScopedActivityReader(IBrokerageActivitySync adapter, TimeProvider clock,
+        Func<CancellationToken, Task> recheck, Func<bool> current) : IBrokerageActivitySync
     {
         private bool _asked;
         private bool _answered;
@@ -237,12 +238,14 @@ public sealed partial class BrokeragePortfolioSyncService
         public async Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(string externalAccountId,
             DateTimeOffset? since = null, CancellationToken ct = default)
         {
+            await recheck(ct).ConfigureAwait(false);
             if (!current())
                 throw new InvalidOperationException("Brokerage runtime changed before the activity read.");
             _asked = true;
             var response = await adapter.GetActivitySnapshotAsync(externalAccountId, since, ct).ConfigureAwait(false);
             _answered = true;
             ct.ThrowIfCancellationRequested();
+            await recheck(ct).ConfigureAwait(false);
             if (!current())
                 throw new InvalidOperationException("Brokerage runtime changed during the activity read.");
             if (response.Coverage is not null && response.RetrievedAt > clock.GetUtcNow().Add(MaximumProviderFutureSkew))

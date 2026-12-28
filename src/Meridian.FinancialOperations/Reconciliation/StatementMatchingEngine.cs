@@ -344,7 +344,7 @@ public sealed record StatementMatchingRequest(
     public DateOnly? StatementPeriodEnd { get; init; }
 
     /// <summary>Rules to apply. Only replay of evidence retained by an earlier revision sets it.</summary>
-    internal StatementMatcherRevision Revision { get; init; }
+    internal StatementMatcherRevision Revision { get; init; } = StatementMatcherRevision.Current;
 }
 
 public sealed record StatementMatchingToleranceProfile(

@@ -14,13 +14,15 @@ namespace Meridian.Backtesting.Engine;
 /// <summary>Records replayed session dates and bar sources and verifies optional ingestion receipts.</summary>
 internal sealed class BacktestInputEvidence(
     string dataRoot, HistoricalSessionScheduleResolver scheduleResolver,
-    DateTimeOffset? receivedThrough = null, DateOnly? replayFrom = null)
+    DateTimeOffset? receivedThrough = null)
 {
     private static readonly TimeZoneInfo UsEquitiesTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
-    /// <summary>First day <paramref name="request"/> reads, including its warm-up.</summary>
-    internal static DateOnly FirstDayRead(BacktestRequest request) =>
-        request.WarmupFrom is { } warmup && warmup < request.From ? warmup : request.From;
+    /// <summary>
+    /// First day the run reads, including the warm-up it kept. A download of a whole adjusted series
+    /// replaces the stored bars only when it covers every session from this day.
+    /// </summary>
+    internal DateOnly? ReplayFrom { get; set; }
 
     /// <summary>
     /// The name a recorded source is counted and matched under: trimmed and upper-cased, with a
@@ -151,7 +153,7 @@ internal sealed class BacktestInputEvidence(
         // A download that finished after the bars were read names values this run does not have.
         _downloads ??= new SeriesDownloads(dataRoot, receivedThrough ?? ReadAt);
         // Without a start date nothing shows that a download covers the whole replay.
-        window = await HistoricalBarVersions.SelectAsync(window, _downloads, replayFrom ?? DateOnly.MinValue, (item, reason) =>
+        window = await HistoricalBarVersions.SelectAsync(window, _downloads, ReplayFrom ?? DateOnly.MinValue, (item, reason) =>
         {
             var key = (item.EffectiveSymbol.ToUpperInvariant(), reason);
             _otherVersions[key] = _otherVersions.GetValueOrDefault(key) + 1;

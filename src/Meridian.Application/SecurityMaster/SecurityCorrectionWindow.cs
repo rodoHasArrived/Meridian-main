@@ -97,6 +97,8 @@ internal static class SecurityCorrectionWindow
             .ToDictionary(static item => item.Key, static item => item.Last().Value, StringComparer.OrdinalIgnoreCase);
         return old.Keys.Union(current.Keys, StringComparer.OrdinalIgnoreCase)
             .Where(key => !key.Equals(edited, StringComparison.OrdinalIgnoreCase)
+                && !(SecurityCouponStructureEdit.IsPath(editedPath)
+                    && SecurityCouponStructureEdit.IsMemberPath(SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix + key))
                 && key is not (SecurityTermsEnvelope.SchemaVersionKey or SecurityTermsEnvelope.FormatKey
                     or SecurityTermsEnvelope.AssetClassTermsVersionKey or SecurityTermsEnvelope.RetainedEconomicTermsKey))
             .Where(key => !Same(old.GetValueOrDefault(key), current.GetValueOrDefault(key)))

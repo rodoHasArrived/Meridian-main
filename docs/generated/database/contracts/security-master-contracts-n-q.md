@@ -418,6 +418,8 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeTraits["ProviderAssetClassCodeTraits"] {
     }
+    class Meridian_Contracts_SecurityMaster_ProviderCurrencyCodes["ProviderCurrencyCodes"] {
+    }
     class Meridian_Contracts_SecurityMaster_PublishSecurityCurveVersionRequest["PublishSecurityCurveVersionRequest"] {
         +DateOnly AsOf
         +Guid CurveId

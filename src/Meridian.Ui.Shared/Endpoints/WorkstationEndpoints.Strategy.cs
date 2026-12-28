@@ -13,6 +13,7 @@ using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
+using Meridian.Strategies.Research;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -223,6 +224,24 @@ public static partial class WorkstationEndpoints
         .Produces<StrategyDesignPreviewResult>(200)
         .Produces(400)
         .Produces(501);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerReplay),
+            () => Results.Json(DesignerReplay.Template(), jsonOptions))
+            .WithName("GetDesignerObservationTemplate")
+            .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+            .Produces<StrategyDesignDocument>(200);
+
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerReplay), (
+            DesignerReplayRequest request, CancellationToken ct) =>
+        {
+            var replay = DesignerReplay.Run(request, ct);
+            return Results.Json(replay, jsonOptions, statusCode: replay.Error is null ? 200 : 400);
+        })
+        .WithName("ReplayDesignerObservations")
+        .DeclareNonMutating("Evaluates only supplied observations in memory without persisting runs or submitting orders.")
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<DesignerReplayResult>(200)
+        .Produces<DesignerReplayResult>(400);
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerRunBacktest), async (
             StrategyDesignRunBacktestRequest? request,

@@ -124,6 +124,7 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled, 
 
   const validationView = useMemo(() => buildStatementRunValidationViewModel(validation), [validation]);
   const breaksView = useMemo(() => buildStatementRunBreaksViewModel(breaks), [breaks]);
+  const matchingStopped = acknowledgement?.status === "Failed" || acknowledgement?.status === 8;
   const reconcileAction = useMemo(
     () => buildStatementRunReconcileAction({
       runId,
@@ -225,7 +226,7 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled, 
         <p className="text-xs text-muted-foreground">{reconcileAction.disabledReason}</p>
       ) : null}
       {reconcileAction.lastOutcome ? (
-        <StatusBanner role="status" tone="info" title="Matching complete" detail={reconcileAction.lastOutcome} />
+        <StatusBanner role="status" tone={matchingStopped ? "danger" : "info"} title={matchingStopped ? "Matching did not finish" : "Matching complete"} detail={reconcileAction.lastOutcome} />
       ) : null}
       {error ? <StatusBanner role="alert" tone="danger" title="Statement run detail unavailable" detail={error} /> : null}
 

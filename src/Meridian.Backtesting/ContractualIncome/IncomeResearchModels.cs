@@ -1,6 +1,13 @@
+using Meridian.Optimization;
 using Meridian.Contracts.CashFlows;
 
 namespace Meridian.Backtesting.ContractualIncome;
+
+public enum IncomeAllocationMethod
+{
+    GreedyV1,
+    ScenarioOptimizedV1
+}
 
 public enum IncomeObjective
 {
@@ -23,6 +30,8 @@ public sealed record IncomeStudy(
     decimal StressRateShiftBps = 0,
     decimal MinimumScore = 0)
 {
+    public IncomeAllocationMethod AllocationMethod { get; init; } = IncomeAllocationMethod.GreedyV1;
+
     /// <summary>Positive cash needs after AsOf through Horizon, in study currency.</summary>
     public IReadOnlyDictionary<DateOnly, decimal>? Withdrawals { get; init; }
 }
@@ -87,6 +96,14 @@ public sealed record IncomeScenario(
     decimal Return,
     IReadOnlyDictionary<DateOnly, decimal> GrossReceipts);
 
+/// <summary>Objective is in study currency, before external withdrawals.</summary>
+public sealed record IncomeOptimizationEvidence(
+    SolverIdentity Solver,
+    OptimizationStatus Status,
+    OptimizationTolerances Tolerances,
+    decimal Objective,
+    string VerificationScope);
+
 /// <summary>Research evidence only. Rejected candidates remain visible even when no capital is deployed.</summary>
 public sealed record IncomeStudyResult(
     IncomeStudy Study,
@@ -96,5 +113,6 @@ public sealed record IncomeStudyResult(
     IncomeScenario Stress)
 {
     public IReadOnlyList<IncomeCoverage> Coverage { get; init; } = [];
+    public IncomeOptimizationEvidence? Optimization { get; init; }
     public bool IsPostable => false;
 }

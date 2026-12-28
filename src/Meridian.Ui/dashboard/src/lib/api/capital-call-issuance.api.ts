@@ -95,6 +95,8 @@ export interface AutomatedJournalEvidenceAssessment {
 export interface AutomatedJournalProducerSkip {
   subject: string;
   reason: string;
+  /** True when the entry records a correct absence (nothing was owed) rather than a gap. */
+  isInformational?: boolean;
 }
 
 /** Wire shape of `AutomatedJournalDraftIntakeSkip` (`disposition` is a numeric code). */

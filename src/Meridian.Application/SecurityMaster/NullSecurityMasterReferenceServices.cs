@@ -68,7 +68,7 @@ public sealed class NullSecurityMasterCashFlowService : ISecurityMasterCashFlowS
         Guid securityId, CancellationToken ct = default)
         => Task.FromResult<SecurityCashFlowSourceDto?>(null);
 
-    public Task UpsertCashFlowSourceAsync(
+    public Task<bool> UpsertCashFlowSourceAsync(
         UpsertCashFlowSourceRequest request, CancellationToken ct = default)
         => throw new InvalidOperationException(
             "Security Master is not configured. Set MERIDIAN_SECURITY_MASTER_CONNECTION_STRING to enable cash flow source management.");

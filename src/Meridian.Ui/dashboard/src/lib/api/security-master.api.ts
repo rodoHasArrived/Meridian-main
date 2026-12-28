@@ -6,11 +6,17 @@ import { getDevelopmentSearchFallback, getJson, patchJson, postJson, type ApiReq
 
 // --- Security Master search ---
 
-export async function searchSecurities(query: string, take = 25, activeOnly = true, options: ApiRequestOptions = {}) {
-  const path = workstationSecurityMasterSearchEndpoint({ query, take, activeOnly });
+export interface SecuritySearchOptions extends ApiRequestOptions {
+  assetClass?: string;
+  skip?: number;
+}
+
+/** A blank query browses every security that passes the filters, by display name; `skip` reads later pages. */
+export async function searchSecurities(query: string, take = 25, activeOnly = true, { assetClass, skip, ...options }: SecuritySearchOptions = {}) {
+  const path = workstationSecurityMasterSearchEndpoint({ query, take, activeOnly, assetClass, skip: skip || undefined });
   const results = await getJson<SecurityMasterEntry[]>(path, options);
 
-  if (import.meta.env.DEV && options.allowDevelopmentFallback !== false && results.length === 0) {
+  if (import.meta.env.DEV && options.allowDevelopmentFallback !== false && results.length === 0 && query.trim() && !assetClass && !skip) {
     const fixtureResults = await getDevelopmentSearchFallback(query, take, activeOnly);
     if (fixtureResults && fixtureResults.length > 0) {
       return fixtureResults;

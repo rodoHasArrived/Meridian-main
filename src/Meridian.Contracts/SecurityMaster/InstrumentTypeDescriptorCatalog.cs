@@ -4,8 +4,11 @@ namespace Meridian.Contracts.SecurityMaster;
 
 /// <summary>
 /// Contract-owned metadata for market-data instrument types. The enum remains the compact
-/// wire value; this catalog carries the operational semantics consumers need for routing,
-/// validation, lifecycle, ledger, and risk workflows.
+/// wire value; this catalog carries what provider routing needs (provider security type,
+/// capabilities, identifier preferences) and descriptive lifecycle, ledger and risk text. What a
+/// Security Master class is and does (derivative, tradeable, lot tracked, multiplier) is answered
+/// by <see cref="SecurityAssetClassBehavior"/>, never by an instrument type's descriptor: a class
+/// can borrow a related instrument type's descriptor for routing, as a Treasury bill does a bond's.
 /// </summary>
 public static class InstrumentTypeDescriptorCatalog
 {
@@ -483,27 +486,6 @@ public static class InstrumentTypeDescriptorCatalog
 
     public static bool TryGet(InstrumentType instrumentType, out InstrumentTypeDescriptor descriptor) =>
         ByInstrumentType.TryGetValue(instrumentType, out descriptor!);
-
-    /// <summary>
-    /// True when a descriptor whose PRIMARY asset class is <paramref name="assetClass"/> declares a
-    /// contract multiplier among its required economic terms (listed options and futures; not swaps,
-    /// warrants or FX forwards). Compatible-class lists are deliberately not consulted: they let a
-    /// class be recorded under a related instrument type (an equity as a single-stock future, a spot
-    /// commodity as a future), which must not make every record of that class require a multiplier.
-    /// Clients use this instead of matching the asset-class name so they cannot diverge.
-    /// </summary>
-    public static bool RequiresContractMultiplier(string? assetClass)
-    {
-        if (string.IsNullOrWhiteSpace(assetClass))
-        {
-            return false;
-        }
-
-        var normalized = assetClass.Trim();
-        return Descriptors.Any(descriptor =>
-            descriptor.SecurityMasterAssetClass.Equals(normalized, StringComparison.OrdinalIgnoreCase)
-            && descriptor.RequiredEconomicTerms.Contains("multiplier", StringComparer.OrdinalIgnoreCase));
-    }
 
     public static IReadOnlyList<InstrumentTypeDescriptor> FindBySecurityMasterAssetClass(string? assetClass)
     {
