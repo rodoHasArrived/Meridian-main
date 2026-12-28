@@ -22,6 +22,22 @@ public sealed class CashAssignmentDiagnosticsTests
     }
 
     [Fact]
+    public void PreviewCashCorrection_OffsettingDifferences_PreservesGrossExposure()
+    {
+        var engine = new ReconciliationMatchingEngine();
+        var run = Run([100m, 200m], [99.98m, 200.02m]);
+        var change = engine.PreviewCashCorrection(run, Profile, "right", "row-1", 200m);
+
+        change.Before.SignedDiscrepancy.Should().Be(0m);
+        change.Before.AbsoluteDiscrepancy.Should().Be(0.04m);
+        change.ChangeInMatchedPairs.Should().Be(0);
+        change.ChangeInAbsoluteDiscrepancy.Should().Be(-0.02m);
+        change.Original.SourceReference.Should().Be("right-1");
+        change.Original.AmountBase.Should().Be(200.02m);
+        run.SourceSnapshots[1].CashEntries.Select(x => x.AmountBase).Should().Equal(99.98m, 200.02m);
+    }
+
+    [Fact]
     public void OffGridAmounts_DoNotClaimMinorUnitRounding()
     {
         var result = new ReconciliationMatchingEngine().DiagnoseCash(Run([100.001m], [100.009m]), Profile);

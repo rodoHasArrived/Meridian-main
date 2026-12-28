@@ -9,6 +9,31 @@ public sealed class PortfolioAlignmentTests
             .Select(x => new PriceBar(Start.AddDays(x.day), 0, 0, 0, x.price!.Value, 0)).ToArray());
 
     [Fact]
+    public void Optimizers_IgnoreUnmatchedExtremeReturns_ProduceKnownMinimumVarianceWeights()
+    {
+        // Only the two shared intervals count. Both returns vanish when 0.1w = 0.2(1 - w).
+        foreach (var (firstA, lastB) in new[] { (10m, 960m), (500m, 960m), (10m, 12m) })
+        {
+            var a = Prices("A", firstA, 100, 110, 99);
+            var b = Prices("B", null, 100, 80, 96, lastB);
+            var frontier = PortfolioBuilder.EfficientFrontier(new() { TargetReturn = -1 }, a, b);
+            var minimum = PortfolioBuilder.MinimumVariance(new(), a, b);
+            minimum.IsUsable.Should().BeTrue();
+            minimum.Observations.Should().Be(2);
+
+            foreach (var portfolio in new[] { frontier, minimum.Portfolio! })
+            {
+                portfolio.Coverage.Observations.Should().Be(2);
+                portfolio.Weights["A"].Should().BeApproximately(2d / 3, 1e-6);
+                portfolio.Weights["B"].Should().BeApproximately(1d / 3, 1e-6);
+                var points = portfolio.Returns().Points;
+                var variance = Math.Pow(points[1].Value - points[0].Value, 2) / 2;
+                variance.Should().BeApproximately(0, 1e-12);
+            }
+        }
+    }
+
+    [Fact]
     public void OffsetHistories_UseMatchingIntervalsAndSeriesOrder()
     {
         // Both histories have returns +10%, -10%, +10%. On their overlap they are opposites.
