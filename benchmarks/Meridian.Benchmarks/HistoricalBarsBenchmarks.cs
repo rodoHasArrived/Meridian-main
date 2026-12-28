@@ -23,6 +23,7 @@ public class HistoricalBarsBenchmarks
     private string _root = null!;
     private HistoricalDataQueryService _warm = null!;
     private HistoricalBarsQuery _query = null!;
+    private HistoricalBarsResult _fullScan = null!;
 
     [Params("1 day x 400k", "20 gzip days x 100k")]
     public string Shape = "";
@@ -52,7 +53,8 @@ public class HistoricalBarsBenchmarks
 
         _query = new HistoricalBarsQuery("BENCH", 60, FirstDay, FirstDay.AddDays(days), MaxBars: 1_500);
         _warm = new HistoricalDataQueryService(_root);
-        if ((await _warm.GetBarsAsync(_query)).Bars.Sum(static bar => bar.TradeCount) != days * perDay)
+        _fullScan = await _warm.GetBarsAsync(_query);
+        if (!_fullScan.Success || _fullScan.Bars.Sum(static bar => bar.TradeCount) != days * perDay)
             throw new InvalidOperationException("The bars do not hold every stored trade.");
     }
 
@@ -86,8 +88,8 @@ public class HistoricalBarsBenchmarks
         try
         {
             await benchmark.Setup();
-            var expected = await benchmark.Repeat();
-            await File.WriteAllTextAsync(Path.Combine(benchmark._root, "expected.json"), JsonSerializer.Serialize(expected.Bars));
+            // Repeat can hit the persisted view. Compare with the original compressed-file scan.
+            await File.WriteAllTextAsync(Path.Combine(benchmark._root, "expected.json"), JsonSerializer.Serialize(benchmark._fullScan.Bars));
             var start = new ProcessStartInfo(Environment.ProcessPath!);
             if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
                 start.ArgumentList.Add(typeof(HistoricalBarsBenchmarks).Assembly.Location);

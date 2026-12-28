@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.Globalization;
-using Meridian.Contracts.Integrity;
+using System.Numerics;
+using System.Text;
 
 namespace Meridian.DataIntegration.Historical;
 
@@ -9,7 +11,7 @@ namespace Meridian.DataIntegration.Historical;
 /// </summary>
 internal sealed class ClosedChartSnapshot
 {
-    private const int Format = 1;
+    private const int Format = 2;
     private const int MaxBytes = 4 * 1024 * 1024;
     private readonly string _path;
     private readonly byte[] _identity;
@@ -18,7 +20,7 @@ internal sealed class ClosedChartSnapshot
 
     private ClosedChartSnapshot(string root, List<string> files, HistoricalBarsQuery query)
     {
-        _path = Path.Combine(root, Sha256Digest.ComputeUtf8(query.Symbol) + ".chart");
+        _path = Path.Combine(root, Convert.ToHexString(Encoding.UTF8.GetBytes(query.Symbol)) + ".chart");
         _files = new List<string>(files);
         _files.Sort(StringComparer.Ordinal);
         _versions = new StoredFileVersion[files.Count];
@@ -32,23 +34,24 @@ internal sealed class ClosedChartSnapshot
         writer.Write(query.IntervalMinutes);
         writer.Write(query.MaxBars ?? 5000);
         writer.Write(query.DataType ?? "");
+        writer.Write(_files.Count);
         for (var i = 0; i < _files.Count; i++)
         {
             var file = _files[i];
             var version = StoredFileVersion.TryRead(file) ?? throw new FileNotFoundException();
             _versions[i] = version;
-            writer.Write(file);
+            writer.Write(Path.GetRelativePath(root, file));
             writer.Write(version.Length);
             writer.Write(version.LastWriteUtc.Ticks);
         }
-        _identity = Sha256Digest.ComputeBytes(stream.GetBuffer().AsSpan(0, (int)stream.Length));
+        _identity = stream.ToArray();
     }
 
     public static ClosedChartSnapshot? Create(string root, List<string> files, HistoricalBarsQuery query, TimeProvider time)
     {
         if (query.From is not { } from || query.To is not { } to || from >= to ||
             to.DayNumber + 1 >= DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime).DayNumber ||
-            files.Count is < 2 or > 4096)
+            files.Count is < 2 or > 4096 || Encoding.UTF8.GetByteCount(query.Symbol) > 100)
             return null;
 
         try
@@ -66,15 +69,16 @@ internal sealed class ClosedChartSnapshot
         try
         {
             using var file = File.OpenRead(_path);
-            if (file.Length is < 64 or > MaxBytes)
+            if (file.Length < 4 + _identity.Length || file.Length > MaxBytes)
                 return null;
             var data = new byte[(int)file.Length];
             file.ReadExactly(data);
-            if (!data.AsSpan(32, 32).SequenceEqual(_identity) ||
-                !data.AsSpan(0, 32).SequenceEqual(Sha256Digest.ComputeBytes(data.AsSpan(32))))
+            if (!data.AsSpan(4, _identity.Length).SequenceEqual(_identity) ||
+                BinaryPrimitives.ReadUInt32LittleEndian(data) != Checksum(data.AsSpan(4)))
                 return null;
 
-            using var reader = new BinaryReader(new MemoryStream(data, 64, data.Length - 64));
+            var offset = 4 + _identity.Length;
+            using var reader = new BinaryReader(new MemoryStream(data, offset, data.Length - offset));
             var count = reader.ReadInt32();
             var result = new HistoricalBarsResult
             {
@@ -98,12 +102,27 @@ internal sealed class ClosedChartSnapshot
                     reader.ReadInt64(), reader.ReadDecimal(), reader.ReadInt32(),
                     reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadBoolean() : null));
             }
-            return Unchanged() ? result : null;
+            return reader.BaseStream.Position == reader.BaseStream.Length && Unchanged() ? result : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or FormatException or OverflowException)
         {
             return null;
         }
+    }
+
+    // The query and file manifest are compared byte for byte. CRC32C detects accidental
+    // damage to the disposable binary view without starting a cryptographic provider.
+    private static uint Checksum(ReadOnlySpan<byte> bytes)
+    {
+        var crc = uint.MaxValue;
+        while (bytes.Length >= sizeof(ulong))
+        {
+            crc = BitOperations.Crc32C(crc, BinaryPrimitives.ReadUInt64LittleEndian(bytes));
+            bytes = bytes[sizeof(ulong)..];
+        }
+        foreach (var b in bytes)
+            crc = BitOperations.Crc32C(crc, b);
+        return ~crc;
     }
 
     private bool Unchanged()
@@ -119,10 +138,10 @@ internal sealed class ClosedChartSnapshot
         var temp = _path + "." + Guid.NewGuid().ToString("N");
         try
         {
-            if (!Unchanged())
+            if (_identity.Length > MaxBytes || !Unchanged())
                 return;
             using var stream = new MemoryStream();
-            stream.Position = 32;
+            stream.Position = 4;
             using var writer = new BinaryWriter(stream);
             writer.Write(_identity);
             writer.Write(result.TotalFiles);
@@ -151,7 +170,7 @@ internal sealed class ClosedChartSnapshot
                     return;
             }
             var bytes = stream.GetBuffer().AsSpan(0, (int)stream.Length);
-            Sha256Digest.ComputeBytes(bytes[32..], bytes[..32]);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes, Checksum(bytes[4..]));
             File.WriteAllBytes(temp, bytes);
             File.Move(temp, _path, overwrite: true);
         }

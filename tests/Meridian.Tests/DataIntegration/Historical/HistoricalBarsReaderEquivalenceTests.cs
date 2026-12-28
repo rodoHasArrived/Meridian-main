@@ -166,7 +166,9 @@ public sealed class HistoricalBarsReaderEquivalenceTests : IDisposable
         var original = await Read(query);
         var snapshot = Directory.GetFiles(_root, "*.chart").Single();
         (await Read(query)).Should().BeEquivalentTo(original, options => options.Excluding(r => r.QueryTimeMs));
-        File.WriteAllText(snapshot, "damaged");
+        var damaged = File.ReadAllBytes(snapshot);
+        damaged[^10] ^= 1;
+        File.WriteAllBytes(snapshot, damaged);
         (await Read(query)).Bars.Should().Equal(original.Bars);
         (await Read(query with { IntervalMinutes = 5 })).Bars.Should().HaveCount(3);
         (await Read(query with { MaxBars = 1 })).Bars.Should().ContainSingle();
