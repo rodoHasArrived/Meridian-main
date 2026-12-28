@@ -17,6 +17,7 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
     public const string UpstreamCommit = "ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da";
     public const string License = "MIT";
 
+    private const double QpRegularization = 1e-10;
     private readonly Func<HighsLpSolver> _solverFactory;
 
     public HighsOptimizationBackend()
@@ -54,7 +55,7 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
         // The default QP regularization can dominate small gradient components after scaling.
         // Keep the solver perturbation below the verification budget and check the original Q.
         if (problem.HasQuadraticTerm)
-            Require(solver.setDoubleOptionValue("qp_regularization_value", 1e-10), "qp_regularization_value");
+            Require(solver.setDoubleOptionValue("qp_regularization_value", QpRegularization), "qp_regularization_value");
         if (problem.HasIntegerVariables)
         {
             Require(solver.setDoubleOptionValue("mip_rel_gap", tolerances.MipRelativeGap), "mip_rel_gap");
@@ -109,13 +110,70 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
         var objective = (solver.getObjectiveValue() - problem.ObjectiveOffset) * objectiveScale + problem.ObjectiveOffset;
         // HiGHS minimises (c·x + ½ xᵀQx) / scale + offset. Both kinds of marginal
         // value therefore need the same multiplier. Copy before disposing the native solver.
-        return new BackendRun(termination, solution.colvalue, objective, nativeStatus, iterations)
+        var run = new BackendRun(termination, solution.colvalue, objective, nativeStatus, iterations)
         {
             Duals = problem.HasIntegerVariables || solution.rowdual is null || solution.coldual is null
                 ? null : new ContinuousDuals(
                     solution.rowdual.Select(d => d * objectiveScale).ToArray(),
                     solution.coldual.Select(d => d * objectiveScale).ToArray())
         };
+        return PolishExactHedge(problem, run, tolerances);
+    }
+
+    // Regularization perturbs both weights and the budget multiplier. At a zero optimum
+    // even that tiny multiplier can give a unit relative gap. For a two-variable pure
+    // quadratic, intersect the null direction with the budget, then prove Qx = 0.
+    // Zero multipliers then satisfy stationarity and complementarity for every row.
+    // The engine still checks the native objective, all constraints and the full KKT system.
+    internal static BackendRun PolishExactHedge(OptimizationProblem problem, BackendRun run, OptimizationTolerances tolerances)
+    {
+        if (problem.Quadratic is not { } q || problem.Variables.Count != 2 || problem.LinearObjective.Any(c => c != 0) ||
+            q[0, 1] >= 0 || q[0, 1] != q[1, 0] || q[0, 0] <= 0 || q[1, 1] <= 0 ||
+            run.Values is not { Count: 2 } x || run.Duals is not { } duals ||
+            duals.Columns is not [0, 0] || duals.Rows.Count != problem.Constraints.Count)
+            return run;
+
+        // Only the budget multiplier may need correction, within the scaled perturbation.
+        var budget = -1;
+        for (var i = 0; i < duals.Rows.Count; i++)
+        {
+            if (duals.Rows[i] == 0)
+                continue;
+            if (budget >= 0 || problem.Constraints[i] is not { Lower: 1, Upper: 1, Coefficients: [1, 1] } ||
+                !double.IsFinite(duals.Rows[i]) || Math.Abs(duals.Rows[i]) > QpRegularization * ObjectiveScale(problem))
+                return run;
+            budget = i;
+        }
+        if (budget < 0)
+            return run;
+
+        var ratio = -q[0, 1] / q[1, 1];
+        double[] weights = [1 / (1 + ratio), ratio / (1 + ratio)];
+        if (weights.Sum() != 1 || !Cancels(q[0, 0], -q[0, 1]) || !Cancels(-q[1, 0], q[1, 1]))
+            return run;
+
+        // Only refine a nearby native solution. A binding limit can exclude the hedge.
+        if (Math.Abs(weights[0] - x[0]) > tolerances.SolverPrimalFeasibility ||
+            Math.Abs(weights[1] - x[1]) > tolerances.SolverPrimalFeasibility ||
+            !SolutionVerifier.Verify(problem, x, run.Objective, tolerances).Passed ||
+            SolutionVerifier.Verify(problem, weights, run.Objective, tolerances) is not { Passed: true, MaxScaledViolation: 0 })
+            return run;
+
+        return run with
+        {
+            Values = weights,
+            Duals = duals with { Rows = new double[duals.Rows.Count] },
+            NativeStatus = run.NativeStatus + " (polished zero-variance hedge)"
+        };
+
+        bool Cancels(double a, double b)
+        {
+            // Compare the product roundoff too, so a near hedge cannot round to a perfect one.
+            var product = a * weights[0];
+            // A product has up to 106 significant bits. Keep its low bits above underflow.
+            return product >= Math.ScaleB(1d, -968) && product == b * weights[1] &&
+                Math.FusedMultiplyAdd(a, weights[0], -product) == Math.FusedMultiplyAdd(b, weights[1], -product);
+        }
     }
 
     /// <summary>Largest absolute linear or quadratic objective coefficient (1 when the objective is zero).</summary>

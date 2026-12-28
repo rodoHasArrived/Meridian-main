@@ -45,7 +45,13 @@ Instrument cash flows are taken as supplied; projecting them from governed terms
 - `Solvers/HighsOptimizationBackend` — thin translation to the official HiGHS .NET wrapper. It
   records the loaded native runtime version and git hash so results carry version evidence.
   Its QP regularization is set to `1e-10` in scaled solver units to reduce gradient distortion.
-  Independent checks always use the original financial coefficients.
+  For a fully invested two-asset hedge, regularization can perturb a zero optimum enough to
+  fail the relative gap check. The adapter can refine a nearby solution when only the budget
+  multiplier is nonzero and within the scaled perturbation. It checks exact cancellation
+  of both original Hessian rows, including product roundoff, and requires zero constraint
+  violation before returning the refined weights and zero multipliers. The native status
+  records the refinement. Independent checks still use the original financial coefficients
+  and native objective with unchanged feasibility and optimality tolerances.
 - `Portfolio/MinimumVariancePortfolio` — fully-invested minimum-variance QP with per-asset bounds,
   optional target return, and group limits.
 - `Portfolio/ExpectedShortfallPortfolio` — probability-weighted scenario loss minimization (LP),
