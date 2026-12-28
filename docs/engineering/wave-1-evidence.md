@@ -2,7 +2,80 @@
 
 Independent review pending. Synthetic inputs only. The checks below characterize a bounded read-only implementation. They do not sign off all acceptance gates.
 
-## Reproduction and authority
+## Follow-up to merged PR #4937
+
+GitHub recorded #4937 as merged on 2026-12-28. The follow-up branch `codex/investment-review-replay-audit` starts at `91c5c83011423de7d8a47c63e92be2ed2dcf65eb`. Tested implementation `6954da5c9336885af3be89938f36e928782fdf70`. The original Wave 1 receipts and in-memory timings below are historical. The follow-up changes server replay and isolated verification. It adds no production schema, migration, backfill, credentials, financial command or approval.
+
+### Historical input contract
+
+Open the same Portfolio or ticket review described below. Request the original economic date, replay with a cutoff before a correction was accepted, then advance only the cutoff. Use Selected evidence to inspect Owner, Projection and Revisions. Refresh the original cutoff to reproduce the earlier result. Independent retained balances remain visible when a supplement fails validation.
+
+Version `investment-review/3` still accepts complete snapshots. To reconstruct from dated facts, the existing accepted ReviewedTerms vault document can also include History with CompleteThrough equal to the exact reporting date and Rows of the matching type in [ReviewedHistory.cs](../../src/Meridian.Ui.Shared/Services/InvestmentReview/ReviewedHistory.cs). Provide explicit arrays, including empty arrays only for confirmed complete negative coverage. Do not populate both historical event arrays and equivalent snapshot transactions. Continue using the owner digest, exact grant and independent document acceptance described below. A new correction requires a replacement document with a continuous outer revision chain. An operator read cannot accept new terms.
+
+Each typed row has Id, Revision, Replaces, Effective, Known, Reversed, Value and optional Prospective. Use a stable ID per fact and payload type, version 1 with null predecessor, then continuous replacements. Each accepted document freezes inner knowledge at its acceptance. Exact duplicates count once. Out-of-order arrivals are sorted by ID and revision. Conflicting duplicates, broken chains and ambiguous same-day sale order withhold the dependent calculation. Only selected payloads appear alongside revision metadata. Future knowledge is excluded. A correction can move an event outside the economic period. Prospective amendments preserve the previous revision until effective. A reversal removes the selected amount without adding counter-cash. Each array is limited to 10000 rows within the existing 1 MiB document limit.
+
+| Workflow and test in HistoryTests.cs | Supported reconstruction and independent assertion |
+|---|---|
+| E · RecordOwnershipSurvivesSaleAndFixingCorrectionsRespectCutoff | PreferredHistory contains signed depositary-unit trades, dated index observations, complete quarterly periods and allocated calls. Under the supported regular-way convention, trade precedes ex and settlement occurs by record. Entitled shares must reconcile. After sale, current units are 0, bank cash is 900, holder unpaid is 1000 and the revised per-share undeclared balance moves from 0.175 to 0.30. Missing fixing leaves cash intact. |
+| F · ElectedSalesRoundInOrderAndFinalDisposalReceivesResidual | BookHistory pins policy, lot, inception, elected book pair, opening and retained balances. Trade-date sales in the final reported coupon interval follow dated reductions and impairments. Six equal units with cost 100 give two successive 16.67 reliefs and 66.66 retained. The final four absorb 66.66. Proceeds, sold accrued and fees stay separate. |
+| G · CorrectedReceiptCanMoveBeyondDateWithoutMovingEscrowExpense | LoanHistory supplies dated mixed payment allocations and separate tax and insurance expenses. A 500 principal and 200 escrow allocation moving beyond cutoff restores principal from 1199500 to 1200000 and lowers escrow from 600 to 400. The tax expense remains. The owner bridge checks transaction IDs, dates and each component. Undated void state withholds the affected preview. Future appraisals are excluded. |
+| H · CommitmentAmendmentAndTransferRespectInvestorWindow | InvestorHistory requires the authorized investor, agreement and tranche. Notices and movements are selected individually. An amendment moves uncalled capacity from 580 to 780. On the effective outgoing transfer date that investor's projection is refused. |
+| K · DeliveredSaleAndReversedClaimsAreNotDeductedAgain | CustodyHistory selects restrictions and the confirmed single-stock contract. A delivered sale leaves the settled pool intact. A reversed lien restores 6000 to 8000 free, or 40 to 53 additional 150-share contracts. Gaps and conflicting payloads are refused. |
+
+The history path needs accepted complete coverage. It cannot infer older facts from a current balance. Exclusions include special ex-date rules, trades spanning earlier coupon intervals, changing-rate or shared-lien mortgages, reconstruction of an unrecorded void time, automatic allocation to a transferee and unverified settlement or option delivery. Unavailable evidence remains unavailable. Disable the optional history path by withdrawing its grant or replacing it with separately reviewed snapshot evidence. Keep original documents for replay and revert the implementation commits to remove the feature.
+
+### Verification boundary
+
+The test `ScopedOwners_RequireAcceptanceAndNeverDispatchCommands` runs for all five families. The HTTP graph uses the normal workstation GET, configured grants, MeridianReviewSource, pre-acceptance replay, simultaneous reads, cancellation while opening evidence, retry and another account denial. A tampered document is rejected separately. The tests intercept orders, risk reservations, journal drafts and storage, security change outbox and brokerage sync. Only explicitly enumerated read methods are allowed on owner doubles.
+
+Run `bash benchmarks/InvestmentReview/postgres.sh audit` after the Release test build. The script starts an isolated networkless PostgreSQL 16 container with a private Unix socket and no external connection parameters. The fixture installs the existing fund-account migrations in a unique schema per case. E/F/K use PostgresFundAccountStore. G loan events, H commitment and each vault document use synthetic PostgreSQL-backed doubles. Authorization, vault metadata and remaining owner dependencies use local doubles. Fixture setup writes finish before the measured operator requests. The application role has SELECT privileges and read-only transactions. Each case compares row counts and full-row checksums across every table in its schema. The script checks pg_stat_statements and PostgreSQL modification/error logs independently of final balances. This checks attempted SQL mutations as well as committed changes. No production finance data, provider connections or application posting jobs participate.
+
+### PostgreSQL benchmark
+
+Run `bash benchmarks/InvestmentReview/postgres.sh` twice. Each run starts a new cluster and seeds 68113 immutable synthetic rows, including revisions and a second account, and a 499999-entry upcoming-call index. The role executing projections cannot modify either. PostgreSQL 16.16, Linux x64, Xeon Platinum 8370C, four-CPU quota, .NET SDK 10.0.100, Release, sequential, seed 413. The original generator and in-memory reference remain available via `bash benchmarks/InvestmentReview/run.sh`. Benchmarks exercise a synthetic IReviewSource and the application projections. The separate HTTP audit above exercises the scoped owner bridge.
+
+The E, F, G, H and K workloads use 1000 × 80 periods, 10000 × 12 periods across two books, 2000 schedules up to 360 months, 5000 × 100 notices and 50000 × 2 claims. Full scans issue one query per bounded 1000-record batch. F and H replay only the 100 corrected lots and one revised interest against in-memory checkpoints. G streams maturities and checks each against full detail. K checks the independent unit union before and after release. Mixed verifies five reports against isolated results, drills, switches account and replays a correction. Cancel interrupts a separate slow SQL request with a 10 ms cancellation timer. It includes the delay. Query counts exclude connection setup and metadata.
+
+Run `bash benchmarks/InvestmentReview/postgres.sh base` then `bash benchmarks/InvestmentReview/postgres.sh bench` and repeat in that order. Base mode extracts the original projection directory with git archive at the pinned follow-up base. These four fresh runs used identical fixture generation. The storage adapter reads actual rows through Npgsql. Metrics include fetching, deserializing, projecting and checking the requested result unless the row is a fetch-only page. Counts are measured and asserted per iteration. The first measurement per workload is separate from 20 warm measurements. Each pair shows median / nearest-rank p95 in milliseconds. Last columns are candidate run 2 first observation (ms), upper median current-thread allocated bytes, Gen 0 count, process high-water bytes and managed heap delta after collection. Heap changes include collection noise.
+
+| Workload | SQL | Base 1 | Candidate 1 | Base 2 | Candidate 2 | First | Bytes | Gen 0 | Peak | Heap delta |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| E | 1 | 301.50 / 502.00 | 270.67 / 1016.86 | 282.63 / 608.00 | 273.50 / 603.05 | 1045.17 | 175944520 | 149 | 118685696 | 360824 |
+| F | 10 | 153.50 / 241.14 | 152.13 / 194.95 | 149.13 / 178.05 | 139.29 / 212.67 | 194.77 | 104858664 | 89 | 118091776 | 131056 |
+| G | 2 | 239.86 / 318.11 | 231.79 / 258.41 | 234.07 / 254.62 | 228.80 / 284.42 | 231.34 | 128920944 | 108 | 121810944 | 143592 |
+| H | 5 | 1036.93 / 1152.02 | 1111.22 / 1203.07 | 1076.68 / 1209.95 | 1084.72 / 1247.61 | 1185.58 | 698231872 | 585 | 126078976 | 144608 |
+| K | 50 | 788.24 / 1926.57 | 750.23 / 798.38 | 710.40 / 792.50 | 740.68 / 835.87 | 861.27 | 522091960 | 438 | 126078976 | 104752 |
+| F-incremental | 1 | 3.26 / 3.56 | 2.54 / 2.93 | 2.49 / 2.92 | 3.11 / 3.44 | 10.18 | 1183344 | 1 | 126078976 | 624 |
+| H-incremental | 1 | 1.28 / 1.69 | 1.37 / 1.57 | 1.32 / 2.34 | 1.34 / 1.53 | 1.54 | 221944 | 2 | 126078976 | 600 |
+| G-stream | 2 | 87.97 / 112.24 | 85.67 / 95.95 | 87.15 / 115.47 | 81.91 / 93.46 | 98.52 | 7241344 | 7 | 126078976 | 110272 |
+| E-drill | 2 | 2.18 / 2.52 | 2.29 / 2.74 | 2.33 / 3.16 | 2.08 / 2.58 | 18.93 | 458816 | 1 | 126078976 | 124344 |
+| K-release | 4 | 1.70 / 1.87 | 1.68 / 2.56 | 1.69 / 2.50 | 1.69 / 1.84 | 2.87 | 64168 | 1 | 126078976 | 552 |
+| F-page-25 | 1 | 0.41 / 0.50 | 0.38 / 0.45 | 0.38 / 0.50 | 0.42 / 0.52 | 1.15 | 49624 | 1 | 126078976 | 1872 |
+| H-page-25 | 1 | 0.27 / 0.60 | 0.24 / 0.39 | 0.21 / 0.35 | 0.23 / 0.32 | 4.71 | 1696 | 1 | 126078976 | -136 |
+| Cancel-25 | 1 | 15.67 / 17.00 | 16.18 / 17.40 | 16.34 / 29.69 | 16.05 / 16.82 | 37.38 | 4912 | 1 | 126078976 | 14848 |
+| Mixed-25 | 24 | 26.94 / 52.01 | 19.94 / 27.65 | 27.83 / 57.06 | 19.13 / 27.06 | 21.62 | 2618688 | 3 | 126078976 | 2096 |
+| F-page-100 | 1 | 0.58 / 0.74 | 0.84 / 1.28 | 0.52 / 0.62 | 0.65 / 0.77 | 0.97 | 191224 | 1 | 126078976 | 624 |
+| H-page-100 | 1 | 0.32 / 0.37 | 0.25 / 2.00 | 0.20 / 0.37 | 0.30 / 0.47 | 0.55 | 3496 | 1 | 126078976 | -504 |
+| Cancel-100 | 1 | 15.76 / 18.20 | 16.53 / 19.81 | 16.06 / 18.38 | 16.36 / 21.00 | 17.24 | 3888 | 1 | 126078976 | -104 |
+| Mixed-100 | 24 | 16.22 / 22.59 | 18.93 / 24.00 | 17.64 / 22.21 | 15.28 / 21.41 | 17.65 | 2618552 | 3 | 131145728 | 2072 |
+
+Both paired runs returned zero numerical differences for the asserted totals, deltas, order and page lengths. The 25- and 100-line mixed paths each issue 24 queries. Each F and H page is one query. The base and candidate share the same synthetic PostgreSQL adapter. This isolates the projection change and cannot predict the production service latency of every owner. Performance comparisons above the proposed 10% investigation threshold in both pairs include F-page-100 median, F-page-100 p95, H-page-100 p95. Timings are exploratory on shared hardware. There is no timing assertion.
+
+The first paired comparison showed a repeatable F full-replay p95 increase of about 30% (190.00 → 247.75 and 177.25 → 231.33 ms). The initial implementation constructed a disposal list even for a single aggregate sale. Commit 6954da5c93 restores the direct path and computes explicit historical allocations in one pass. Full F allocation fell from 109579464 to 104858664 bytes versus 104058664 at base. The full p95 flag did not recur in both final pairs.
+
+The three remaining flags are fetch-only microbenchmarks. F 100-row median increases were 0.26 and 0.13 ms. Its p95 increases were 0.54 and 0.15 ms. The optional Disposals property adds 17 serialized bytes per lot when null and the reader allocated roughly 7 KiB more per 100 rows. H 100-row p95 rose by 1.63 and 0.10 ms despite identical SQL and 3496 bytes allocated on both paths. Cumulative PostgreSQL execution time across all 42 H pages was 2.05 versus 1.62 ms and 1.67 versus 1.91 ms. Server time does not show a sustained increase. Scheduling and client overhead remain plausible contributors. These flags remain visible for performance review. They are not financial mismatches.
+
+Each cluster recorded 2715 completed snapshot queries returning 1490892 rows and 42 upcoming-page queries returning 2625 rows. These totals include preparation reads and repeats. A cancelled statement does not contribute a completed query. Final wall times including installation, seeding and cleanup were 87.913, 83.317, 78.089 and 76.063 seconds in table order. The audit took 42.987 seconds including setup.
+
+### Follow-up receipts
+
+`dotnet build src/Meridian.Ui.Shared -c Release --no-restore -p:RunAnalyzers=false -p:BuildProjectReferences=false` with Release dependencies already built returned 0 in 3m01.11s with 117 warnings. `dotnet test tests/Meridian.Tests -c Release --no-restore -p:RunAnalyzers=false -p:BuildProjectReferences=false --filter FullyQualifiedName~InvestmentReview --logger trx --results-directory /workspace/w3final` returned 0. The fresh TRX SHA-256 was `3ff818ed76d2ea42f939d6cd59fbddc2a0cc01c0a59feee963c566eae8b3c473`. Verified 67 unique passes including the 52 case IDs below, five historical tests, four additional boundary and conservation checks, five owner journeys and the existing HTTP replay. No failures or skips.
+
+The PostgreSQL audit returned 0 with five passing journeys. No financial commands were observed at the intercepted boundaries. Schema counts and checksums matched before and after. PostgreSQL recorded no attempted modifications by the reader. The proof covers these five journeys under the isolated store and doubles. It does not certify an arbitrary deployment. Initial diagnostic runs with a metadata query classifier error, concurrent script edit and an incomplete build were excluded. An early synthetic one-year bond had already matured on its test date. The final HTTP fixture uses a two-year performing bond at the first anniversary with the same 968 cost and 950 mark. A separate AI review identified rounding, effective-date correction, historical disclosure and coverage issues that were addressed before the measured runs. Independent human review remains pending.
+
+The follow-up overlaps #4965 (rodoHasArrived, 0b7c3e95217c) and #4800 (rodoHasArrived, 3c34c1dd2b24) at the shared UI project level. No open branch was imported.
+
+## Original Wave 1 reproduction and authority
 
 Kickoff main `b528cb3e37542e7143225053e9f677f8b1c2b0ed`. First refresh `8b7b84a126eea7f7acfc406d7f77b34585455e0a` added #4931 with no same-file edits. Repository branch `codex/wave-1-cross-asset-foundations`. The original work checkout had no edits. Its cached remote ref was stale. The initial build during checkout and a subsequent build interrupted before test execution give no baseline test result. The five new projections have no measured base equivalent. Base and candidate use the same Linux x64 cloud computer, .NET SDK 10.0.100, four CPU quota, 16 GiB limit, Xeon Platinum 8573C. The base strict dashboard check lacked write-excel-file/browser in the installed modules. Candidate uses npm ci at the dashboard lock.
 
@@ -65,11 +138,11 @@ The method name is the case ID in tests/Meridian.Tests/InvestmentReview. Each li
 | W05, W06 | Distinct IDs yield 800 net. 930 cash and 880 projected with 580 separate. Combined arithmetic is test-only. |
 | W07, W08 | Three cutoffs isolate mark and notice corrections. Separate USD and CAD 100 open calls. Other account, actor or currency denied before detail. No cross-currency export trial. |
 | W09, W10 | Conflict rejects whole report. Separate equal receipts sum to 1400. Loaded old result stays −18 when next read is −15. Mutation between reads rejects the response. Browser checks changed source before paging. |
-| W11, W12 | Missing, stale and unknown components exercised. Cancellation, simultaneous pure projections and unchanged input checked. Owner tests whitelist read calls. No outbox, command bus or financial table interception. |
+| W11, W12 | Missing, stale and unknown components exercised. Cancellation, simultaneous pure projections and unchanged input checked. Owner tests whitelist read calls. See the follow-up for command interception and the PostgreSQL census. |
 
 GeneratedConservation exercises 99 sale sizes, loan maturities, calls and inventory sizes. The same loop tests issuer conservation across 99 partial declarations. LeapMonthEndAndFinalPrincipal checks Jan 31 → Feb 29 → Mar 31, a 33.34 residual installment and receipt boundaries. Browser test investment-review.test.tsx exercises all five selectors, repeated reads, cancellation and account remount with mocked responses. This is component coverage, not full operator certification.
 
-## Receipts and measurement
+## Original Wave 1 receipts and measurement
 
 Base draft 63480b6cdd6dc318af58e5e1481a3ebb835f4795 passed hosted verify-dotnet, verify-docs-workflows and integration-gate. Hosted verify-browser rejected raw timestamps and an unavailable label, blocking quality-gate. Commit 8f3148e1ca uses the shared timestamp and state formatters. Original draft run of 231 repository tests is historical evidence only.
 
@@ -121,7 +194,7 @@ Both passes assert zero numerical difference for the following measured outputs.
 
 The checkpoint comparison uses immutable fixture identities in a harness, with no production cache. These timings include checks and formatted lines. Source call counts do not establish database query counts. Real adapter storage, network latency, memory retained by a live operator session, row growth in the underlying stores and full financial side-effect audits remain unverified. The shared machine also ran compilations during measurement. Large timing changes exceed the proposed 10% investigation threshold and differ across repeats under contention. No equivalent base implementation or isolated regression verdict is available. The extra K permission output changes allocations versus the original draft. A performance gate remains open.
 
-## Concurrent work
+## Original Wave 1 concurrent work
 
 Refresh 39dab84b5c6c3043660eddb78e8e41e4958dbcc9 includes 312 main commits since the branch point. The merge simulation was clean. Same-file changes affect API and settings references, WorkstationEndpoints registration, portfolio and order ticket. Full integration against current main requires hosted checks.
 
