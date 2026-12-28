@@ -139,8 +139,8 @@ public sealed class ProviderLedgerDailyReconciliationWorker : BackgroundService
     {
         // The retained report carries only what its sync recorded. The displayed status also counts a report
         // as stale past the host's own limit, which can be shorter than the one this target allows.
-        var retained = (await brokerage.GetActivityAsync(target.AccountId, ct).ConfigureAwait(false))?.Status
-            ?? await brokerage.GetStatusAsync(target.AccountId, ct).ConfigureAwait(false);
+        var retained = (await brokerage.GetActivityAsync(target.AccountId, ct, tenantId, companyId).ConfigureAwait(false))?.Status
+            ?? await brokerage.GetStatusAsync(target.AccountId, ct, tenantId, companyId).ConfigureAwait(false);
         if (BrokeragePortfolioSyncService.IsComparison(retained))
             return false;
         var activityOnly = !brokerage.CanReadPortfolio(retained.ProviderId);

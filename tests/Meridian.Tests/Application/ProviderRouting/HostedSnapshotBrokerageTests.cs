@@ -5,6 +5,7 @@ using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Sdk;
@@ -27,6 +28,7 @@ namespace Meridian.Tests.Application.ProviderRouting;
 public sealed class HostedSnapshotBrokerageTests : IDisposable
 {
     private const string Tenant = "reader-owner";
+    private const string Company = "owner-company";
     private const string Connection = "compare";
     private readonly string _root = Path.Combine(Path.GetTempPath(), "snapshot-brokers", Guid.NewGuid().ToString("N"));
     private readonly ProviderHttp _http = new();
@@ -92,25 +94,28 @@ public sealed class HostedSnapshotBrokerageTests : IDisposable
         var id = Guid.NewGuid();
         await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
             id, AccountTypeDto.Brokerage, id.ToString("N"), "Synthetic account", currency, DateTimeOffset.UtcNow.AddDays(-10), "tests"));
-        (await sync.LinkAccountAsync(id, new(provider, account), tenantId: Tenant)).Should().BeNull();
-        (await sync.LinkAccountAsync(id, new(provider, account, ConnectionId: Connection), tenantId: "other")).Should().BeNull();
-        (await sync.LinkAccountAsync(id, new(provider, account, ConnectionId: Connection) { Environment = "paper" }, tenantId: Tenant)).Should().BeNull();
+        (await sync.LinkAccountAsync(id, new(provider, account), tenantId: Tenant, companyId: Company)).Should().BeNull();
+        (await sync.LinkAccountAsync(id, new(provider, account, ConnectionId: Connection), tenantId: "other", companyId: Company)).Should().BeNull();
+        (await sync.LinkAccountAsync(id, new(provider, account, ConnectionId: Connection) { Environment = "paper" }, tenantId: Tenant, companyId: Company)).Should().BeNull();
+        (await sync.LinkAccountAsync(id, new(provider, account, ConnectionId: Connection), tenantId: Tenant)).Should().BeNull();
         sync.HasSavedLink(id).Should().BeFalse();
-        var link = await sync.LinkAccountAsync(id, new(provider, account, ConnectionId: Connection), tenantId: Tenant);
+        var link = await sync.LinkAccountAsync(id, new(provider, account, ConnectionId: Connection), tenantId: Tenant, companyId: Company);
         link.Should().NotBeNull();
-        (await sync.LinkAccountAsync(id, new(provider, "elsewhere", ConnectionId: Connection), tenantId: Tenant)).Should().BeNull();
-        var status = await sync.RunSyncAsync(id, passportTenantId: Tenant);
+        (await sync.LinkAccountAsync(id, new(provider, "elsewhere", ConnectionId: Connection), tenantId: Tenant, companyId: Company)).Should().BeNull();
+        link!.ComparisonScope!.TenantId.Should().Be(Tenant);
+        link.ComparisonScope.CompanyId.Should().Be(Company);
+        var status = await sync.RunSyncAsync(id, passportTenantId: Tenant, passportCompanyId: Company);
         status.LinkId.Should().Be(link!.LinkId);
         status.PortfolioReceived.Should().BeTrue(string.Join(" ", status.Warnings));
         status.ActivityReceived.Should().BeFalse();
         status.CashTransactionsSupported.Should().BeFalse();
         (await sync.GetAccountingEvidenceAsync(id, CancellationToken.None)).Should().BeNull();
         status.ComparisonAsOf.Should().NotBeNull();
-        var saved = await sync.GetActivityAsync(id);
+        var saved = await sync.GetActivityAsync(id, tenantId: Tenant, companyId: Company);
         saved!.Positions.Should().ContainSingle().Which.Symbol.Should().Be("HOLD");
         saved.Balance!.Currency.Should().Be(currency);
         var household = await sync.GetHouseholdAsync(provider,
-            (ids, _) => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet()), passportTenantId: Tenant);
+            (ids, _) => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet()), passportTenantId: Tenant, passportCompanyId: Company);
         household.Accounts.Should().ContainSingle().Which.ComparisonAsOf.Should().Be(status.ComparisonAsOf);
         household.CurrencyTotals.Should().BeEmpty();
         var line = household.Positions.Should().ContainSingle().Which;
@@ -132,6 +137,87 @@ public sealed class HostedSnapshotBrokerageTests : IDisposable
         _http.Requests.Should().OnlyContain(row => row.Method == HttpMethod.Get);
         _http.Requests.Should().OnlyContain(row => row.Auth == (provider == "ibkr-web" ? null : "Bearer " + Token));
         (await File.ReadAllTextAsync(saved.ProjectionPath)).Should().NotContain(Token);
+    }
+
+    private static Task<IReadOnlySet<Guid>> AllowLocalAccounts(IReadOnlyCollection<Guid> ids, CancellationToken _)
+        => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet());
+
+    [Fact]
+    public async Task FundlessAccount_RequiresExactOwnerForLinkStatusHistorySyncAndRetainedAmounts()
+    {
+        await using var host = await HostAsync("schwab", "1234", "live");
+        var sync = host.GetRequiredService<BrokeragePortfolioSyncService>();
+        var id = await CreateComparisonAsync(host);
+        var owner = host.GetRequiredService<ProviderConnectionLifecycleService>().ForConnection(Connection, Tenant, "schwab");
+        await SaveAsync(owner, "schwab");
+        var status = await sync.RunSyncAsync(id, passportTenantId: Tenant, passportCompanyId: Company);
+        status.PortfolioReceived.Should().BeTrue();
+        (await sync.GetReportedAccountStatesAsync(AllowLocalAccounts)).Should().BeEmpty();
+        (await sync.GetReportedAccountStateAsync(id)).Should().BeNull();
+        (await sync.GetNearestLinkAsync(id, DateOnly.MaxValue, default)).Should().BeNull();
+        _http.Requests.Clear();
+
+        foreach (var (tenant, company) in new (string?, string?)[] { ("other", Company), (Tenant, "other"), (Tenant, null), (null, null) })
+        {
+            (await sync.GetStatusAsync(id, default, tenant, company)).IsLinked.Should().BeFalse();
+            (await sync.GetLinkHistoryAsync(id, default, tenant, company)).Should().BeNull();
+            (await sync.GetActivityAsync(id, default, tenant, company)).Should().BeNull();
+            (await sync.GetPositionsAsync(id, default, tenant, company)).Should().BeEmpty();
+            (await sync.GetHouseholdAsync("schwab", AllowLocalAccounts, default, tenant, company)).Accounts.Should().BeEmpty();
+            (await sync.DiscoverAccountDiagnosticsAsync(AllowLocalAccounts, tenant, default, company)).Accounts.Should().BeEmpty();
+            (await sync.RunSyncAsync(id, passportTenantId: tenant, passportCompanyId: company)).ExternalAccountId.Should().BeNull();
+            (await sync.LinkAccountAsync(id, new("alpaca", "other-account"), default, tenant, company)).Should().BeNull();
+        }
+
+        _http.Requests.Should().BeEmpty("local account visibility cannot authorize a comparison");
+        (await sync.GetStatusAsync(id, default, Tenant, Company)).LinkId.Should().Be(status.LinkId);
+        (await sync.GetPositionsAsync(id, default, Tenant, Company)).Should().ContainSingle();
+        (await sync.GetLinkHistoryAsync(id, default, Tenant, Company)).Should().NotBeNull();
+
+        var saved = (await sync.GetActivityAsync(id, default, Tenant, Company))!;
+        var unowned = saved with { AmountPassportSnapshot = null };
+        await File.WriteAllTextAsync(saved.ProjectionPath, System.Text.Json.JsonSerializer.Serialize(unowned));
+        (await sync.GetPositionsAsync(id, default, Tenant, Company)).Should().BeEmpty();
+        (await sync.GetHouseholdAsync("schwab", AllowLocalAccounts, default, Tenant, Company)).Positions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FailedFirstRead_RetainsOnlyTheErrorAndAFailedRefreshKeepsTheOriginalObservation()
+    {
+        await using var host = await HostAsync("schwab", "1234", "live");
+        var sync = host.GetRequiredService<BrokeragePortfolioSyncService>();
+        var id = await CreateComparisonAsync(host);
+        Task<WorkstationBrokerageSyncStatusDto> Run() => sync.RunSyncAsync(id, passportTenantId: Tenant, passportCompanyId: Company);
+
+        var missing = await Run();
+        missing.Health.Should().Be(WorkstationBrokerageSyncHealth.Failed);
+        var failed = await sync.GetStatusAsync(id, default, Tenant, Company);
+        failed.LastAttemptedSyncAt.Should().Be(missing.LastAttemptedSyncAt);
+        failed.LastError.Should().NotBeNullOrWhiteSpace();
+        failed.LastSuccessfulSyncAt.Should().BeNull();
+        failed.ComparisonAsOf.Should().BeNull();
+        (await sync.GetHouseholdAsync("schwab", AllowLocalAccounts, default, Tenant, Company)).Accounts.Should().BeEmpty();
+
+        var owner = host.GetRequiredService<ProviderConnectionLifecycleService>().ForConnection(Connection, Tenant, "schwab");
+        await SaveAsync(owner, "schwab");
+        var complete = await Run();
+        complete.ComparisonAsOf.Should().NotBeNull();
+        _http.BeforeReply = () => throw new HttpRequestException("Synthetic failure");
+        (await Run()).PortfolioReceived.Should().BeFalse();
+        var saved = await sync.GetActivityAsync(id, default, Tenant, Company);
+        saved!.Status.ComparisonAsOf.Should().Be(complete.ComparisonAsOf);
+        saved.Positions.Should().ContainSingle();
+        saved.AmountPassportSnapshot!.Scope.Should().Be(saved.Link.ComparisonScope);
+    }
+
+    private static async Task<Guid> CreateComparisonAsync(ServiceProvider host)
+    {
+        var id = Guid.NewGuid();
+        await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
+            id, AccountTypeDto.Brokerage, id.ToString("N"), "Comparison", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+        var sync = host.GetRequiredService<BrokeragePortfolioSyncService>();
+        (await sync.LinkAccountAsync(id, new("schwab", "1234", ConnectionId: Connection), default, Tenant, Company)).Should().NotBeNull();
+        return id;
     }
 
     [Theory]

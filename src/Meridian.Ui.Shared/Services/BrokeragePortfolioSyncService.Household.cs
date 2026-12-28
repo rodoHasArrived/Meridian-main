@@ -29,6 +29,10 @@ public sealed partial class BrokeragePortfolioSyncService
     private static bool MatchesHouseholdScope(
         FundAccountBrokerageSyncActivityDto projection, string? tenantId, string? companyId)
     {
+        if (IsComparison(projection.Status))
+            return projection.Status.ComparisonAsOf.HasValue && MatchesLinkOwner(projection.Link, tenantId, companyId)
+                && ConsistentComparison(projection);
+
         // Older views have no passport. Their fund account still has to pass authorization.
         if (projection.AmountPassportSnapshot is null)
             return true;

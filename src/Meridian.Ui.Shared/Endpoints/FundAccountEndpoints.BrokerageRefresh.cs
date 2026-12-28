@@ -41,7 +41,7 @@ public static partial class FundAccountEndpoints
             {
                 if (await schedules.AccountAsync(id, caller, ct).ConfigureAwait(false) is not { } account ||
                     await ((IBrokerageRefreshSource)sync).CurrentAsync(id, ct).ConfigureAwait(false) is not { LinkId: { } linkId } link ||
-                    link.FundAccountId != id || linkId == Guid.Empty)
+                    link.FundAccountId != id || linkId == Guid.Empty || !BrokeragePortfolioSyncService.MatchesLinkOwner(link, caller.Tenant, caller.Company))
                     continue;
                 var change = EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
                     && await CanAccessFundAccountBrokerageSyncAsync(id, context, requireWriteAccess: true).ConfigureAwait(false);

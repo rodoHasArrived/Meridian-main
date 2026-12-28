@@ -125,6 +125,10 @@ public sealed record WorkstationBrokerageAccountLinkDto(
     /// <summary>The immutable history record established by an explicit link. Absent on legacy and inferred links.</summary>
     public Guid? LinkId { get; init; }
     public string? Environment { get; init; }
+
+    /// <summary>Server-derived owner of an explicit, comparison-only account link.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AmountPassportScopeDto? ComparisonScope { get; init; }
 }
 
 public sealed record BrokerageAccountLinkRequestDto(
@@ -158,6 +162,10 @@ public sealed record BrokerageAccountLinkRecordDto(
     public const int CurrentSchemaVersion = 1;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Environment { get; init; }
+
+    /// <summary>Server-derived owner of an explicit, comparison-only account link.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AmountPassportScopeDto? ComparisonScope { get; init; }
 }
 
 /// <summary>A link record with the end of its effective period; <c>EffectiveTo</c> is null for the current link.</summary>

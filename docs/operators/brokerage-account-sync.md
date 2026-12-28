@@ -61,6 +61,8 @@ Use a comparison to inspect balances and equity positions at one account. The re
 | [Charles Schwab](https://developer.schwab.com/products/trader-api--individual) | Use the account number and an externally issued Trader API access token. Confirm the account is denominated in US dollars before entering `USD` in **Confirmed account currency**. | One cash or margin account per connection. The reader resolves the provider's account hash and verifies the returned number. Only equities are supported. A daily change cannot establish open profit or loss. |
 | [IBKR Client Portal](https://interactivebrokers.com/docs/web-api/api-reference/trading/trading-portfolio/get-all-accounts) | Use the assigned account ID. The host administrator must set the gateway assignment below. Sign in through the local gateway, including any additional checks required by IBKR. No password, token or browser cookie is entered in Meridian. | One gateway account per host. Stock positions must use the account currency. The consolidated BASE ledger supplies cash and net liquidation value. The reader rejects demo and unsupported account types. It cannot establish production trading access. |
 
+An authorized operator links the comparison to a fund account under the current tenant and company. That scope stays on the link and its reports. Visibility of a local account alone does not give access to another company's comparison. A failed first read shows an error without a balance or date. Later failures preserve the last successful observation and its original date.
+
 The comparison date for SnapTrade uses the earlier of the balance and position reports. For IBKR the oldest available ledger or position timestamp limits freshness. Schwab uses the read time. A read time never guarantees a real-time price.
 
 For OAuth readers Meridian accepts only an access token. Keep client secrets, refresh tokens, authorization codes and passwords out of this form. Arrange consent and token renewal with the issuer. The reader cannot determine every privilege attached to an opaque token. Limit the upstream grant and use a trusted host.
@@ -77,6 +79,8 @@ For OAuth readers Meridian accepts only an access token. Keep client secrets, re
 #### Assign the IBKR gateway
 
 The **host administrator** sets `IBClientPortal` in the host configuration after creating the connection. Only the local HTTPS endpoint below is supported. Install a certificate that this host trusts for `localhost`. Keep certificate verification enabled. The workstation configuration editor cannot assign or replace a gateway session.
+
+An assignment reserves this gateway for comparisons. While it exists the general portfolio importer cannot list the gateway, read any account summary or use its positions for opening balances. Disable `IBClientPortal.Enabled` before removing the assignment to keep the general importer off.
 
 ```json
 {

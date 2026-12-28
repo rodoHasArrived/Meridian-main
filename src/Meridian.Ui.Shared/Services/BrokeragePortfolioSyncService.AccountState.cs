@@ -43,27 +43,30 @@ public sealed partial class BrokeragePortfolioSyncService
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> authorizeFundAccounts,
         bool includeUnlinkedAccounts = false,
         CancellationToken ct = default,
-        string? tenantId = null)
-        => (await DiscoverAsync(authorizeFundAccounts, includeUnlinkedAccounts, tenantId, ct).ConfigureAwait(false)).Accounts;
+        string? tenantId = null,
+        string? companyId = null)
+        => (await DiscoverAsync(authorizeFundAccounts, includeUnlinkedAccounts, tenantId, companyId, ct).ConfigureAwait(false)).Accounts;
 
     /// <summary>Read only the catalogs for the caller's authorized links, even for administrators.</summary>
     public Task<BrokerageAccountDiscoveryDto> DiscoverAccountDiagnosticsAsync(
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> authorizeFundAccounts,
         string? tenantId = null,
-        CancellationToken ct = default)
-        => DiscoverAsync(authorizeFundAccounts, false, tenantId, ct);
+        CancellationToken ct = default,
+        string? companyId = null)
+        => DiscoverAsync(authorizeFundAccounts, false, tenantId, companyId, ct);
 
     private async Task<BrokerageAccountDiscoveryDto> DiscoverAsync(
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> authorizeFundAccounts,
         bool includeUnlinkedAccounts,
         string? tenantId,
+        string? companyId,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(authorizeFundAccounts);
         ct.ThrowIfCancellationRequested();
         var scope = includeUnlinkedAccounts
             ? new DiscoveryScope()
-            : await ResolveDiscoveryScopeAsync(authorizeFundAccounts, ct).ConfigureAwait(false);
+            : await ResolveDiscoveryScopeAsync(authorizeFundAccounts, tenantId, companyId, ct).ConfigureAwait(false);
         IEnumerable<string> providers = includeUnlinkedAccounts ? _catalogs.Keys : scope.Links.Keys;
         if (includeUnlinkedAccounts && _services.GetService<IConnectionBrokerageSyncSource>() is { } readers)
         {
@@ -297,7 +300,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
     private async Task<DiscoveryScope> ResolveDiscoveryScopeAsync(
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> authorizeFundAccounts,
-        CancellationToken ct)
+        string? tenantId, string? companyId, CancellationToken ct)
     {
         // Candidates are the fund accounts themselves as well as the persisted link files, because a
         // link need not be persisted to exist: ResolveLinkAsync falls back to the account's Institution
@@ -362,6 +365,8 @@ public sealed partial class BrokeragePortfolioSyncService
                     scope.UnverifiedLinks++;
                 continue;
             }
+            if (!MatchesLinkOwner(link, tenantId, companyId))
+                continue;
             var providerId = NormalizeProviderId(link.ProviderId);
             if (link.FundAccountId != fundAccountId || providerId is null ||
                 string.IsNullOrWhiteSpace(link.ExternalAccountId) || link.ExternalAccountId != link.ExternalAccountId.Trim())
@@ -422,7 +427,7 @@ public sealed partial class BrokeragePortfolioSyncService
             if (projection is null || projection.FundAccountId != candidate.FundAccountId)
                 continue;
 
-            if (!await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false))
+            if (!await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false) || IsComparison(projection.Status))
                 continue;
 
             var state = projection.AccountState ?? BrokerReportedAccountState.NotReported(
@@ -453,7 +458,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
         var projection = await ReadProjectionFileAsync(path, ct).ConfigureAwait(false);
         if (projection is null || projection.FundAccountId != fundAccountId
-            || !await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false))
+            || !await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false) || IsComparison(projection.Status))
             return null;
 
         // A view retained before the environment was recorded on the state still has it on its link.
