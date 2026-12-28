@@ -358,11 +358,8 @@ public sealed record BrokerageHouseholdAccountDto(
     WorkstationFinancialValueDto? BuyingPowerValue = null,
     Guid? LinkId = null,
     string? Environment = null,
-    bool HasDuplicateLink = false)
-{
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DateTimeOffset? ComparisonAsOf { get; init; }
-}
+    bool HasDuplicateLink = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ComparisonAsOf = null);
 
 public sealed record BrokerageHouseholdPositionDto(
     Guid FundAccountId,

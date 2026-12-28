@@ -145,7 +145,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 && await BuildPassportScopeAsync(fundAccountId, passportTenantId, passportCompanyId, ct).ConfigureAwait(false) == link.ComparisonScope)
             {
                 await RecheckAsync(ct).ConfigureAwait(false);
-                await PersistFailureProjectionAsync(fundAccountId, link, failure, attemptedAt, ct).ConfigureAwait(false);
+                return await PersistFailureProjectionAsync(fundAccountId, link, failure, attemptedAt, ct).ConfigureAwait(false);
             }
             return failure;
         }
@@ -178,7 +178,7 @@ public sealed partial class BrokeragePortfolioSyncService
                     : "This connection's saved credentials are missing or could not be read. Save them on the connection, test it, then sync again.");
             if (runtime.OwnLogin is not null)
                 await RecordSyncOutcomeAsync(runtime, passportTenantId, ownLogin, AccountSyncFailureKindDto.CredentialMissing, ct).ConfigureAwait(false);
-            await PersistFailureProjectionAsync(fundAccountId, link, status, attemptedAt, ct).ConfigureAwait(false);
+            status = await PersistFailureProjectionAsync(fundAccountId, link, status, attemptedAt, ct).ConfigureAwait(false);
             await RecordSharedSyncHistoryAsync(
                 fundAccountId,
                 link,
@@ -817,7 +817,7 @@ public sealed partial class BrokeragePortfolioSyncService
             Commission: fill.Commission,
             RealizedPnl: fill.RealizedPnl)).ToArray();
 
-    private async Task PersistFailureProjectionAsync(
+    private async Task<WorkstationBrokerageSyncStatusDto> PersistFailureProjectionAsync(
         Guid fundAccountId,
         WorkstationBrokerageAccountLinkDto link,
         WorkstationBrokerageSyncStatusDto status,
@@ -844,6 +844,7 @@ public sealed partial class BrokeragePortfolioSyncService
             activityMissing: true);
 
         await PersistProjectionAsync(projection, ct).ConfigureAwait(false);
+        return ComparisonProvider(link.ProviderId) ? RefreshStatus(projection.Status) : status;
     }
 
     private async Task<FundAccountBrokerageSyncActivityDto?> TryLoadPriorProjectionAsync(

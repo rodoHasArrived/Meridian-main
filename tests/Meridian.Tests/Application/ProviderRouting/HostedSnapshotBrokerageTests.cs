@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using FluentAssertions;
@@ -249,14 +250,21 @@ public sealed class HostedSnapshotBrokerageTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GatewayRevocation_RetainsTheAttemptOnlyForTheLinkedAccount(bool duringRead)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task GatewayRevocation_RetainsTheAttemptOnlyForTheLinkedAccount(bool duringRead, bool hasPrior)
     {
         await using var host = await HostAsync("ibkr-web", "U1", "gateway");
         var id = await CreateComparisonAsync(host, "ibkr-web", "U1");
         var sync = host.GetRequiredService<BrokeragePortfolioSyncService>();
         var store = host.GetRequiredService<ConfigStore>();
+        var prior = hasPrior ? await sync.RunSyncAsync(id, passportTenantId: Tenant, passportCompanyId: Company) : null;
+        if (hasPrior)
+            prior!.ComparisonAsOf.Should().NotBeNull();
+        _http.Requests.Clear();
+
         Task RevokeAsync() => store.UpdateRequiredAsync(config => (config with
         {
             IBClientPortal = AssignedGateway with { AccountSyncBinding = null }
@@ -272,12 +280,52 @@ public sealed class HostedSnapshotBrokerageTests : IDisposable
         var failed = await sync.GetStatusAsync(id, default, Tenant, Company);
         failed.LastAttemptedSyncAt.Should().NotBeNull().And.Be(result.LastAttemptedSyncAt);
         failed.LastError.Should().NotBeNullOrEmpty();
-        failed.ComparisonAsOf.Should().BeNull();
-        (await sync.GetPositionsAsync(id, default, Tenant, Company)).Should().BeEmpty();
+        failed.ComparisonAsOf.Should().Be(prior?.ComparisonAsOf);
+        failed.LastSuccessfulSyncAt.Should().Be(prior?.LastSuccessfulSyncAt);
+        result.Should().BeEquivalentTo(failed);
+        (await sync.GetPositionsAsync(id, default, Tenant, Company)).Should().HaveCount(hasPrior ? 1 : 0);
 
         await sync.RunSyncAsync(id, new(ExternalAccountId: "another"), passportTenantId: Tenant, passportCompanyId: Company);
         (await sync.GetStatusAsync(id, default, Tenant, Company)).LastAttemptedSyncAt.Should().Be(failed.LastAttemptedSyncAt);
         (await sync.GetStatusAsync(id, default, "other", Company)).IsLinked.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(HostedConnectionBrokerageSyncSource.GatewayClient)]
+    [InlineData(HostedConnectionBrokerageSyncSource.RemoteClient)]
+    public async Task ComparisonClients_DoNotExportAccountIdentifiersThroughHttpTracing(string name)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddHostedBrokerageGateways();
+        await using var host = services.BuildServiceProvider();
+        var handler = host.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(name);
+        while (handler is DelegatingHandler wrapper)
+            handler = wrapper.InnerHandler!;
+        var sockets = Assert.IsType<SocketsHttpHandler>(handler);
+        sockets.AllowAutoRedirect.Should().BeFalse();
+        sockets.UseCookies.Should().BeFalse();
+        sockets.UseProxy.Should().Be(name == HostedConnectionBrokerageSyncSource.RemoteClient);
+        sockets.ActivityHeadersPropagator.Should().BeNull();
+        // Exercise the actual handler pipeline without opening a socket or consulting a proxy.
+        sockets.UseProxy = false;
+        sockets.ConnectCallback = (_, _) => throw new IOException("Synthetic connection failure");
+        var path = $"https://example.invalid/accounts/{Guid.NewGuid():N}/positions";
+        var exposed = false;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "System.Net.Http",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (activity.GetTagItem("url.full") as string == path)
+                    exposed = true;
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+        using var client = host.GetRequiredService<IHttpClientFactory>().CreateClient(name);
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(path));
+        exposed.Should().BeFalse();
     }
 
     private static async Task<Guid> CreateComparisonAsync(ServiceProvider host, string provider = "schwab", string account = "1234")

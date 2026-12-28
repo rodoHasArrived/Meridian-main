@@ -107,14 +107,14 @@ public sealed partial class BrokeragePortfolioSyncService
     {
         // These readers reject incomplete lists and retain a null per omitted amount.
         // A missing buying-power field must not suppress an observed quantity or cash zero.
-        var fieldEvidence = projection.Status.ComparisonAsOf is { } date && projection.PortfolioRetrievedAt == date;
-        if (amount is null
-            || projection.AccountState is not { } state
-            || !fieldEvidence && (!state.IsComplete || state.CompletenessIssues.Count != 0)
+        var fieldEvidence = projection.Status.ComparisonAsOf.HasValue && ConsistentComparison(projection);
+        if (amount is null || !fieldEvidence && (
+            projection.AccountState is not { } state
+            || !state.IsComplete || state.CompletenessIssues.Count != 0
             || state.FundAccountId != projection.FundAccountId
             || !string.Equals(state.ProviderId, projection.Link.ProviderId, StringComparison.OrdinalIgnoreCase)
             || state.ExternalAccountId != projection.Link.ExternalAccountId
-            || state.ConnectionId != projection.Link.ConnectionId)
+            || state.ConnectionId != projection.Link.ConnectionId))
         {
             return WorkstationFinancialValueDto.FromDecimal(null, basis, currency,
                 unavailableReason: "Complete brokerage snapshot unavailable");

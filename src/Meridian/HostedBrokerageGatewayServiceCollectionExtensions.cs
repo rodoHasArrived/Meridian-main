@@ -77,6 +77,9 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
             {
                 AllowAutoRedirect = false,
                 UseCookies = false,
+                // .NET HTTP activities include url.full, even without factory loggers.
+                // These paths contain private account identifiers. Suppress spans and propagation.
+                ActivityHeadersPropagator = null,
                 UseProxy = client != HostedConnectionBrokerageSyncSource.GatewayClient,
                 AutomaticDecompression = System.Net.DecompressionMethods.All
             });
