@@ -23,7 +23,7 @@ balance and not a loan agreement.
 ## Business Rules
 
 - Lender name, facility kind, currency, as-of date and source are required. Every economic field is
-  optional: principal outstanding, committed limit, rate basis, fixed rate, index, spread, maturity,
+  optional: principal outstanding, committed limit, rate basis, fixed rate, index, spread, next rate reset, maturity,
   accrued interest, collateral description and collateral value.
 - A missing value is unknown. It is never zero and is never carried forward from an earlier
   observation. Record a principal of zero to say that nothing is owed.
@@ -56,8 +56,15 @@ balance and not a loan agreement.
   append-only in both the PostgreSQL fund-account database and the local file store.
 - Routes: see [API reference](../reference/api-reference.md).
 
-## Future Expansion Notes
+## Comparing evidence
 
-A later increment can name the ledger liability account for a facility and show how the posted
-balance differs from the observation. The comparison must stay a report: it must not post an
-adjustment or change either figure.
+The [treasury review](../operators/cash-and-collateral.md#review-outside-borrowing-reported-cash-and-pledges)
+accepts manual observations and approved lender CSV previews. A comparison reads a dedicated ledger
+liability account through the selected observation date in its own currency. Its result leaves both
+figures unchanged. A facility's next rate reset and maturity are calendar events. A forecast amount
+requires separate evidence.
+
+The same tenant and company partition retains institution confirmations, holding pledges and
+expected flows as distinct records. A facility's collateral description alone cannot identify
+a pledged holding. A pledge refers to the holding and broker link reviewed by the operator.
+It can warn about unavailable units and creates no legal restriction or order authority.

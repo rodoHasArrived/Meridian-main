@@ -1627,6 +1627,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IReconciliationBreakQueueRepository>(),
                 sp.GetService<Meridian.Contracts.Reconciliation.IReconciliationApiService>()));
         services.TryAddSingleton<CollateralIngestionBuffer>();
+        services.TryAddSingleton(sp => new CollateralObservationJournal(ResolveWorkstationDataDirectory(sp)));
         services.TryAddSingleton<CollateralExposureService>();
 
         services.TryAddSingleton<Meridian.Core.Contracts.IProviderCredentialStore>(sp =>

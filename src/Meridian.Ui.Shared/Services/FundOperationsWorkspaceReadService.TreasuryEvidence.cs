@@ -63,7 +63,7 @@ public sealed partial class FundOperationsWorkspaceReadService
     }
 
     // Only what the scope decides on: the account's identity and whether it has a balance.
-    private static FundAccountSummary ToScopeRow(AccountSummaryDto account, AccountBalanceSnapshotDto? snapshot)
+    internal static FundAccountSummary ToScopeRow(AccountSummaryDto account, AccountBalanceSnapshotDto? snapshot)
         => new(account.AccountId, account.AccountType, account.AccountCode, account.DisplayName, account.BaseCurrency,
             account.Institution, account.IsActive, CashBalance: snapshot?.CashBalance ?? 0m, SecuritiesMarketValue: 0m, NetAssetValue: 0m,
             LastSnapshotDate: snapshot?.AsOfDate, ReconciliationRuns: 0, OpenBreaks: 0, PortfolioId: null, LedgerReference: null,

@@ -4504,6 +4504,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ConfirmInstitutionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExactTreasuryNumberConverter"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Banking.ExternalFacilityKind"
     },
     {
@@ -4564,6 +4576,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.LenderStatementPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.LenderStatementPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Banking.PaymentApprovalStatus"
     },
     {
@@ -4594,6 +4618,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.RecordFundingDateRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.RecordHoldingPledgeRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Banking.RecordPaymentBankEvidenceRequest"
     },
     {
@@ -4607,6 +4643,84 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Banking.RemediatePaymentCurrencyRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryAccountReview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryAmount"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCalendarDate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCashRead"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCashTrace"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryEntry"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryFacilityReview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryHolding"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryInstitutionTotal"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryLedgerComparison"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryLedgerLine"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryRegister"
     },
     {
       "kind": "contract-set-member",
@@ -34726,6 +34840,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ConfirmInstitutionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.ExactTreasuryNumberConverter"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
       "target": "contract:Meridian.Contracts.Banking.ExternalFacilityKind"
     },
     {
@@ -34786,6 +34912,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.LenderStatementPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.LenderStatementPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
       "target": "contract:Meridian.Contracts.Banking.PaymentApprovalStatus"
     },
     {
@@ -34816,6 +34954,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.RecordFundingDateRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.RecordHoldingPledgeRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
       "target": "contract:Meridian.Contracts.Banking.RecordPaymentBankEvidenceRequest"
     },
     {
@@ -34829,6 +34979,84 @@
       "label": "",
       "source": "contract-set:banking-contracts",
       "target": "contract:Meridian.Contracts.Banking.RemediatePaymentCurrencyRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryAccountReview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryAmount"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCalendarDate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCashRead"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCashTrace"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryEntry"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryFacilityReview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryHolding"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryInstitutionTotal"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryLedgerComparison"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryLedgerLine"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryRegister"
     },
     {
       "kind": "contract-set-member",
@@ -51807,6 +52035,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Banking.LenderStatementPreviewDto",
+      "target": "contract:Meridian.Contracts.Banking.RecordExternalLiabilityRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Banking.PendingPaymentDto",
       "target": "contract:Meridian.Contracts.Banking.PaymentApprovalStatus"
     },
@@ -51857,6 +52091,96 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Banking.RemediatePaymentCurrencyRequest",
       "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryAccountReview",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCashRead"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryAccountReview",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryHolding"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryCashTrace",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCashRead"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryLedgerComparison",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryLedgerLine"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto",
+      "target": "contract:Meridian.Contracts.Banking.ExternalLiabilityListDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryAccountReview"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryCalendarDate"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryFacilityReview"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryInstitutionTotal"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryRegister"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryRegister",
+      "target": "contract:Meridian.Contracts.Banking.ConfirmInstitutionRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryRegister",
+      "target": "contract:Meridian.Contracts.Banking.RecordFundingDateRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryRegister",
+      "target": "contract:Meridian.Contracts.Banking.RecordHoldingPledgeRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.TreasuryRegister",
+      "target": "contract:Meridian.Contracts.Banking.TreasuryEntry"
     },
     {
       "kind": "contract-reference",
@@ -100228,6 +100552,18 @@
       "label": "Meridian.Contracts.Banking.CompanyPendingPayments"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Banking.ConfirmInstitutionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ConfirmInstitutionRequest"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Banking.ExactTreasuryNumberConverter",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.ExactTreasuryNumberConverter"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Banking.ExternalFacilityKind",
       "kind": "contract-type",
@@ -100288,6 +100624,18 @@
       "label": "Meridian.Contracts.Banking.InitiatePaymentRequest"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Banking.LenderStatementPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.LenderStatementPreviewDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Banking.LenderStatementPreviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.LenderStatementPreviewRequest"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Banking.PaymentApprovalStatus",
       "kind": "contract-type",
@@ -100319,6 +100667,18 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.Banking.RecordFundingDateRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.RecordFundingDateRequest"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Banking.RecordHoldingPledgeRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.RecordHoldingPledgeRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.Banking.RecordPaymentBankEvidenceRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Banking.RecordPaymentBankEvidenceRequest"
@@ -100334,6 +100694,84 @@
       "id": "contract:Meridian.Contracts.Banking.RemediatePaymentCurrencyRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Banking.RemediatePaymentCurrencyRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryAccountReview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryAccountReview"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryAmount",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryAmount"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryCalendarDate",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryCalendarDate"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryCashRead",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryCashRead"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryCashTrace",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryCashTrace"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryEntry",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryEntry"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryFacilityReview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryFacilityReview"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryHolding",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryHolding"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryInstitutionTotal",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryInstitutionTotal"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryLedgerComparison",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryLedgerComparison"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryLedgerLine",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryLedgerLine"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryOverviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryOverviewDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Banking.TreasuryRegister",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.TreasuryRegister"
     },
     {
       "classification": "record",

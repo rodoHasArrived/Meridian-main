@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Text.Json.Serialization;
+using Meridian.Contracts.Banking;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
 
@@ -72,15 +74,15 @@ public sealed record CounterpartyThresholdPolicy(string Counterparty, decimal Ea
 /// </para>
 /// </summary>
 public sealed record CollateralInputRow(
-    DateTimeOffset AsOf,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] DateTimeOffset AsOf,
     string Counterparty,
     string ProductType,
-    decimal PositionNotional,
-    decimal MarkToMarket,
-    decimal CollateralBalance,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never), JsonConverter(typeof(ExactTreasuryNumberConverter))] decimal PositionNotional,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never), JsonConverter(typeof(ExactTreasuryNumberConverter))] decimal MarkToMarket,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never), JsonConverter(typeof(ExactTreasuryNumberConverter))] decimal CollateralBalance,
     string CollateralType,
-    decimal InitialMargin,
-    decimal VariationMargin,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never), JsonConverter(typeof(ExactTreasuryNumberConverter))] decimal InitialMargin,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never), JsonConverter(typeof(ExactTreasuryNumberConverter))] decimal VariationMargin,
     string? ChunkId = null,
     string? Currency = null);
 
