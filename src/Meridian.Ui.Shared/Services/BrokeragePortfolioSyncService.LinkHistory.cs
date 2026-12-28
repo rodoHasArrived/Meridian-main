@@ -85,6 +85,14 @@ public sealed partial class BrokeragePortfolioSyncService
         }
     }
 
+    // A bad comparison request must not displace a working link before the first sync can reject it.
+    private bool CanSaveBrokerageLink(WorkstationBrokerageAccountLinkDto link, string? tenantId)
+        => ProviderCredentialCatalog.Find(link.ProviderId) is not { SnapshotOnly: true }
+            || (link.ConnectionId is not null
+                && TryResolveBrokerRuntime(link.ProviderId, tenantId, out var runtime, link.ConnectionId, link.ExternalAccountId)
+                && runtime.OwnLogin is not null && runtime.ConnectionId == link.ConnectionId
+                && runtime.Environment == link.Environment && runtime.ExternalAccountId == link.ExternalAccountId);
+
     private async Task<IConnectionBrokerageSync?> OpenOwnLoginAsync(string providerId, ProviderCredentialScope scope, CancellationToken ct)
     {
         try
@@ -183,12 +191,25 @@ public sealed partial class BrokeragePortfolioSyncService
             && history.ExternalAccountId == link.ExternalAccountId && history.ConnectionId == link.ConnectionId
             && history.Environment == link.Environment && history.LinkId == link.LinkId;
 
+    internal static bool IsComparison(WorkstationBrokerageSyncStatusDto status)
+        => status.ComparisonAsOf.HasValue || status.ProviderId is { } provider
+            && ProviderCredentialCatalog.Find(provider) is { SnapshotOnly: true };
+
+    // Read-only comparisons are visible to the operator, but never provide accounting or collateral authority.
+    internal async Task<FundAccountBrokerageSyncActivityDto?> GetAccountingEvidenceAsync(Guid account, CancellationToken ct)
+    {
+        var projection = await LoadProjectionAsync(account, ct).ConfigureAwait(false);
+        return projection is null || IsComparison(projection.Status) ? null : projection;
+    }
+
     private static bool ConsistentProjection(Guid fundAccountId, FundAccountBrokerageSyncActivityDto projection)
         => projection.FundAccountId == fundAccountId && projection.Link is { } link
             && link.FundAccountId == fundAccountId && !string.IsNullOrWhiteSpace(link.ExternalAccountId)
             && projection.Status is { } status && status.FundAccountId == fundAccountId
             && SameProvider(status.ProviderId, link.ProviderId) && status.ExternalAccountId == link.ExternalAccountId
             && status.Environment == link.Environment && status.LinkId == link.LinkId
+            && (!IsComparison(status) || status.ComparisonAsOf is not null)
+            && projection.Positions is not null && projection.Positions.All(row => row is not null && row.ComparisonAsOf == status.ComparisonAsOf)
             && (projection.AccountState is not { } state || (state.FundAccountId == fundAccountId
                 && SameProvider(state.ProviderId, link.ProviderId) && state.ExternalAccountId == link.ExternalAccountId
                 && state.ConnectionId == link.ConnectionId && state.LinkId == link.LinkId));

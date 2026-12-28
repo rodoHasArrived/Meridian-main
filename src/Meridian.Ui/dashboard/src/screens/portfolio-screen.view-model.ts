@@ -839,7 +839,7 @@ export function buildPortfolioScreenViewModel({
     brokerageWarningRows,
     brokerageWarningCountLabel: `${brokerageWarningRows.length} brokerage warning${brokerageWarningRows.length === 1 ? "" : "s"}`,
     brokerageAccountFilterLabel: `${providerLabel} account filter`,
-    brokeragePositionsTableLabel: `${providerLabel} current positions`,
+    brokeragePositionsTableLabel: brokeragePositions.some(position => position.comparisonAsOf) ? `${providerLabel} positions including read-only comparisons` : `${providerLabel} current positions`,
     brokerageAccountOptions,
     selectedBrokerageAccountKey: selectedBrokerageKey,
     selectBrokerageAccount,
@@ -1495,7 +1495,7 @@ function toBrokerageAccountRow(
   const isSelected = account.fundAccountId === selectedAccountKey;
   const warningCount = account.warnings.length;
   const amounts = brokerageAccountAmounts(account);
-  const label = account.environment ? `${account.displayName} · ${account.environment}` : account.displayName;
+  const label = [account.displayName, account.environment, account.comparisonAsOf && "Comparison only"].filter(Boolean).join(" · ");
   return {
     id: account.fundAccountId,
     label,
@@ -1562,10 +1562,10 @@ function buildSelectedBrokerageAccountDetail(
   return {
     id: account.fundAccountId,
     title: kind,
-    subtitle: `${providerLabel} / ${account.displayName}`,
+    subtitle: [`${providerLabel} / ${account.displayName}`, account.comparisonAsOf && "Comparison only"].filter(Boolean).join(" · "),
     ariaLabel: `${kind} brokerage account detail`,
     statusTitle: warningCount > 0 ? "Account sync warning" : "Account sync status",
-    statusDetail: warningCount > 0
+    statusDetail: account.comparisonAsOf ? `Comparison as of ${formatDateTime(account.comparisonAsOf)}. Excluded from household totals. ${account.warnings.join(" ")}`.trim() : warningCount > 0
       ? account.warnings.join(" ")
       : `${kind} account is ${account.health.toLowerCase()} with ${formatCountLabel(account.positionCount, "position")} and ${formatCountLabel(account.cashTransactionCount, "cash transaction")} in the latest household snapshot.`,
     statusTone,
@@ -1579,7 +1579,7 @@ function buildSelectedBrokerageAccountDetail(
       { label: "Cash", value: amounts.cash, tone: "default" },
       { label: "Buying power", value: amounts.buyingPower, tone: "default" },
       { label: "Positions", value: formatCountLabel(account.positionCount, "position"), tone: "muted" },
-      { label: "Cash activity", value: formatCountLabel(account.cashTransactionCount, "cash transaction"), tone: "muted" },
+      { label: "Cash activity", value: account.comparisonAsOf ? "Unavailable" : formatCountLabel(account.cashTransactionCount, "cash transaction"), tone: "muted" },
       { label: "Synced", value: formatDateTime(account.syncedAt), tone: "muted" }
     ]
   };
@@ -1647,7 +1647,7 @@ function toBrokeragePositionRow(
   const amounts = formatBrokeragePositionAmounts(position);
   const id = brokeragePositionId(position);
   const accountKind = accountKindLabel(position.accountKind);
-  const accountLabel = account?.displayName ?? accountKind;
+  const accountLabel = position.comparisonAsOf ? `Comparison · ${position.providerId} · ${formatDateTime(position.comparisonAsOf)} · ${account?.displayName ?? accountKind}` : account?.displayName ?? accountKind;
   return {
     id,
     amountPassports: position.amountPassports,
@@ -1664,7 +1664,7 @@ function toBrokeragePositionRow(
     isSelected: id === selectedId,
     detailPanelId: "portfolio-brokerage-position-detail",
     expanded: id === selectedId,
-    selectAriaLabel: `Inspect ${position.symbol} ${accountKind} live position`,
+    selectAriaLabel: `Inspect ${position.symbol} ${accountKind} ${position.comparisonAsOf ? "comparison" : "live"} position`,
     ariaLabel: `${position.symbol} ${accountKind} brokerage position in ${accountLabel}: ${amounts.quantity}, average entry ${amounts.averagePrice}, mark ${amounts.markPrice}, market value ${amounts.marketValue}, unrealized P&L ${amounts.unrealizedPnl}`
   };
 }
@@ -1681,7 +1681,7 @@ function buildSelectedBrokeragePositionDetail(
   const mark = presentMarkFreshness(position.markFreshness);
   const account = accounts.find((candidate) => candidate.fundAccountId === position.fundAccountId);
   const accountKind = accountKindLabel(position.accountKind);
-  const accountLabel = account?.displayName ?? accountKind;
+  const accountLabel = position.comparisonAsOf ? `Comparison · ${position.providerId} · ${formatDateTime(position.comparisonAsOf)} · ${account?.displayName ?? accountKind}` : account?.displayName ?? accountKind;
   const amounts = formatBrokeragePositionAmounts(position);
   const pnlStatusTone = pnlTone(amounts.unrealizedPnl);
   const coverageTone: PortfolioBrokeragePositionDetail["statusTone"] = position.security ? "success" : "warning";

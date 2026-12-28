@@ -21,6 +21,7 @@ export function isLedgerInstrumentId(value: string) {
 export interface InstrumentPositionRow {
   id: string;
   account: string;
+  comparisonAsOf?: string | null;
   symbol: string;
   quantity: string | number | null;
   price: string | number | null;
@@ -46,7 +47,9 @@ export function instrumentPositions(
     return {
       rows: scoped.filter((row) => sameInstrument(row.security?.securityId, instrumentId)).map((row, index) => ({
         id: `${row.providerId}:${row.fundAccountId}:${row.positionId ?? index}`,
-        account: row.externalAccountId || row.fundAccountId,
+        account: row.comparisonAsOf ? `${row.externalAccountId || row.fundAccountId} · ${row.providerId} comparison as of ${row.comparisonAsOf}`
+          : row.externalAccountId || row.fundAccountId,
+        comparisonAsOf: row.comparisonAsOf,
         symbol: row.symbol,
         quantity: row.amountPassports?.quantity?.origin === "unavailable" ? null : row.amountPassports?.quantity?.exactValue ?? row.quantity,
         price: row.amountPassports?.mark?.origin === "unavailable" ? null : row.amountPassports?.mark?.exactValue ?? row.marketPrice,

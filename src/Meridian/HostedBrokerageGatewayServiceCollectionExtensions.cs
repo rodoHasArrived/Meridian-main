@@ -66,6 +66,22 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBrokerageActivitySync, IBBrokerageSyncAdapter>());
 
         services.TryAddSingleton<Meridian.Application.ProviderRouting.IProviderRuntimeBindingSource, HostedProviderRuntimeBindingSource>();
+        // Request URLs can contain account identifiers. Do not log them or forward credentials on a redirect.
+        foreach (var client in new[] { HostedConnectionBrokerageSyncSource.RemoteClient, HostedConnectionBrokerageSyncSource.GatewayClient })
+        {
+            services.AddHttpClient(client, http =>
+            {
+                http.Timeout = TimeSpan.FromSeconds(20);
+                http.MaxResponseContentBufferSize = 8 * 1024 * 1024;
+            }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                UseProxy = client != HostedConnectionBrokerageSyncSource.GatewayClient,
+                AutomaticDecompression = System.Net.DecompressionMethods.All
+            });
+        }
+
         services.TryAddSingleton<Meridian.Application.ProviderRouting.IConnectionBrokerageSyncSource, HostedConnectionBrokerageSyncSource>();
 
         RegisterOptionalStockSharpGateway(services);

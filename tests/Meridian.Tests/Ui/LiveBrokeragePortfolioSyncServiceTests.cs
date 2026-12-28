@@ -769,6 +769,58 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstObservationCannotBeLostToOrderRecovery(bool comparison)
+    {
+        var fixture = new Fixture();
+        var reports = Channel.CreateUnbounded<ExecutionReport>();
+        fixture.Gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
+            .Returns(call => reports.Reader.ReadAllAsync(call.ArgAt<CancellationToken>(0)));
+        await using var oms = new OrderManagementSystem(fixture.Gateway, NullLogger<OrderManagementSystem>.Instance,
+            portfolioState: new PaperTradingPortfolio(1000m));
+        await oms.StartAsync();
+        var service = new LiveBrokeragePortfolioSyncService(() => fixture.Gateway, () => oms,
+            new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance), fixture.Clock);
+        var valid = fixture.Current;
+        var first = comparison ? valid with { ComparisonOnly = true }
+            : valid with { Positions = [valid.Positions[0] with { Gaps = BrokeragePositionGaps.MarketPrice }] };
+        var reads = 0;
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(_ => ++reads == 1 ? first : valid);
+
+        var result = await service.SynchronizeAsync(fixture.AccountId, "broker-a");
+        result.IsReady.Should().BeFalse();
+        result.BlockingReasons.Should().Contain(reason => reason.Contains(comparison ? "comparison" : "position amount"));
+        reads.Should().Be(1);
+        service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+        _ = fixture.Gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+        reports.Writer.TryComplete();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MissingPositionAmountOnEitherRead_CannotReplaceTheLastVerifiedSnapshot(bool firstRead)
+    {
+        var fixture = new Fixture();
+        var previous = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+        previous.IsReady.Should().BeTrue();
+        var valid = fixture.Current;
+        var gap = valid with { Positions = [valid.Positions[0] with { Gaps = BrokeragePositionGaps.UnrealizedPnl }] };
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(firstRead ? gap : valid, firstRead ? valid : gap);
+
+        var result = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+
+        result.IsReady.Should().BeFalse();
+        result.Snapshot.Should().BeSameAs(previous.Snapshot);
+        result.BlockingReasons.Should().Contain(reason => reason.Contains("position amount"));
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL").Should().BeNull();
+        _ = fixture.Gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
     [InlineData("incomplete")]
     [InlineData("cash")]
     [InlineData("currency")]

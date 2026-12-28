@@ -292,7 +292,11 @@ public sealed partial class BrokeragePortfolioSyncService
         }
         else
         {
-            warnings.Add($"Provider '{link.ProviderId}' has no activity sync adapter registered.");
+            warnings.Add(portfolio is { ComparisonOnly: true }
+                ? "Portfolio comparison only. Activity is unavailable. Balances and holdings are excluded from totals and accounting history."
+                : $"Provider '{link.ProviderId}' has no activity sync adapter registered.");
+            if (portfolio?.Account.Metadata?.GetValueOrDefault("currencyBasis") == "operator-confirmed")
+                warnings.Add("The operator confirmed USD as the account currency.");
         }
 
         await RecheckAsync(ct).ConfigureAwait(false);
@@ -363,7 +367,7 @@ public sealed partial class BrokeragePortfolioSyncService
             }, MapCorporateActions(activity, retainedActivity), coveredIntervals, holdingTransfers, ct).ConfigureAwait(false);
         }
 
-        if (portfolio is not null &&
+        if (portfolio is { ComparisonOnly: false } &&
             _services.GetService<IAccountingPositionSnapshotCaptureService>() is { } accountingSnapshotCapture)
         {
             try
@@ -402,7 +406,7 @@ public sealed partial class BrokeragePortfolioSyncService
             rawPath,
             projection.ProjectionPath,
             ct).ConfigureAwait(false);
-        if (portfolio is not null)
+        if (portfolio is { ComparisonOnly: false })
         {
             // Only a balance fetched in this attempt may be recorded as a balance snapshot; a
             // balance carried forward from an earlier sync is not a new observation.
@@ -519,6 +523,9 @@ public sealed partial class BrokeragePortfolioSyncService
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (!CanSaveBrokerageLink(link, tenantId))
+                return null;
+
             liveSync?.InvalidateAccountBinding(fundAccountId, providerId, externalAccountId, committed: false);
             // The immutable history record is written before the current-link pointer moves, so every
             // link the pointer ever named is in the history.
@@ -610,7 +617,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 CashValue: BalanceValue(projection, projection.Balance?.Cash, "Cash"),
                 EquityValue: BalanceValue(projection, projection.Balance?.Equity, "Equity"),
                 BuyingPowerValue: BalanceValue(projection, projection.Balance?.BuyingPower, "BuyingPower"))
-            { LinkId = projection.Link.LinkId, Environment = projection.Link.Environment })
+            { LinkId = projection.Link.LinkId, Environment = projection.Link.Environment, ComparisonAsOf = projection.Status.ComparisonAsOf })
             .ToArray();
         accounts = MarkDuplicateHouseholdLinks(accounts, projections);
         var positions = projections
@@ -638,6 +645,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 QuantityUnit: HouseholdQuantityUnit(projection.Link.ProviderId, position.AssetClass))
             {
                 AccruedInterest = position.AccruedInterest,
+                ComparisonAsOf = projection.Status.ComparisonAsOf,
                 ValuationBasis = position.ValuationBasis,
                 AmountPassports = BuildPositionReferences(projection, position, index, passportTenantId, passportCompanyId)
             }))
@@ -690,10 +698,10 @@ public sealed partial class BrokeragePortfolioSyncService
             positions.Add(new FundAccountBrokeragePositionDto(
                 Symbol: position.Symbol,
                 Quantity: position.Quantity,
-                AverageEntryPrice: position.AverageEntryPrice,
-                MarketPrice: position.MarketPrice,
-                MarketValue: position.MarketValue,
-                UnrealizedPnl: position.UnrealizedPnl,
+                AverageEntryPrice: position.ReportedAverageEntryPrice,
+                MarketPrice: position.ReportedMarketPrice,
+                MarketValue: position.ReportedMarketValue,
+                UnrealizedPnl: position.ReportedUnrealizedPnl,
                 AssetClass: position.AssetClass,
                 Security: security,
                 Description: position.Description,
@@ -701,6 +709,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 Currency: position.Currency)
             {
                 AccruedInterest = position.AccruedInterest,
+                ComparisonAsOf = portfolio is { ComparisonOnly: true } ? portfolio.RetrievedAt : null,
                 ValuationBasis = position.ValuationBasis.ToString()
             });
         }
@@ -743,12 +752,16 @@ public sealed partial class BrokeragePortfolioSyncService
             Environment = link.Environment,
             LinkId = link.LinkId,
             PortfolioReceived = portfolio is not null,
+            ComparisonAsOf = portfolio is { ComparisonOnly: true } ? portfolio.RetrievedAt : null,
             ActivityReceived = activity is not null,
-            PortfolioComplete = portfolio is null ? null : portfolio.IsComplete && portfolio.Balance.Gaps == BrokerageBalanceGaps.None,
+            PortfolioComplete = portfolio is null ? null : portfolio.IsComplete && portfolio.Balance.Gaps == BrokerageBalanceGaps.None
+                && portfolio.Positions.All(static row => row.Gaps == BrokeragePositionGaps.None),
             ActivityComplete = activity?.Cursor?.IsComplete,
-            CashTransactionsSupported = activity?.CashTransactionsSupported
+            CashTransactionsSupported = portfolio is { ComparisonOnly: true } ? false : activity?.CashTransactionsSupported
         };
 
+        if (status.ComparisonAsOf.HasValue)
+            status = RefreshStatus(status);
         var projectionPath = BuildProjectionPath(fundAccountId);
         return new FundAccountBrokerageSyncActivityDto(
             FundAccountId: fundAccountId,
@@ -920,6 +933,7 @@ public sealed partial class BrokeragePortfolioSyncService
             };
             status = status with
             {
+                ComparisonAsOf = prior.Status.ComparisonAsOf,
                 PositionCount = prior.Positions.Count,
                 SecurityMissingCount = prior.Status.SecurityMissingCount
             };
@@ -1079,6 +1093,10 @@ public sealed partial class BrokeragePortfolioSyncService
         string? projectionPath,
         CancellationToken ct)
     {
+        // An observation for comparison cannot renew operational readiness or close coverage.
+        if (IsComparison(status))
+            return;
+
         var management = _services.GetService<IAccountManagementService>();
         var fundAccountService = _services.GetService<IFundAccountService>();
         if (management is null && fundAccountService is null)
@@ -1315,6 +1333,8 @@ public sealed partial class BrokeragePortfolioSyncService
         }
 
         var projection = await ReadProjectionFileAsync(path, ct).ConfigureAwait(false);
+        if (projection?.Status.ComparisonAsOf is not null)
+            projection = projection with { Status = RefreshStatus(projection.Status) };
         return projection is not null && projection.FundAccountId == fundAccountId
             && await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false) ? projection : null;
     }
@@ -1456,33 +1476,6 @@ public sealed partial class BrokeragePortfolioSyncService
         }
 
         return "Other";
-    }
-
-    private WorkstationBrokerageSyncStatusDto RefreshStatus(WorkstationBrokerageSyncStatusDto status)
-    {
-        if (!status.IsLinked || status.LastSuccessfulSyncAt is null)
-        {
-            return status;
-        }
-
-        var age = _timeProvider.GetUtcNow() - status.LastSuccessfulSyncAt.Value;
-        if (age <= _options.StaleAfter)
-        {
-            return status;
-        }
-
-        var warnings = status.Warnings.Contains("Brokerage sync is stale.", StringComparer.OrdinalIgnoreCase)
-            ? status.Warnings
-            : status.Warnings.Concat(["Brokerage sync is stale."]).ToArray();
-
-        return status with
-        {
-            Health = status.Health == WorkstationBrokerageSyncHealth.Failed
-                ? WorkstationBrokerageSyncHealth.Failed
-                : WorkstationBrokerageSyncHealth.Stale,
-            IsStale = true,
-            Warnings = warnings
-        };
     }
 
     private async Task<WorkstationBrokerageAccountLinkDto?> ResolveLinkAsync(

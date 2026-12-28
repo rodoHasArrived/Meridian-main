@@ -382,7 +382,8 @@ const loaders: Record<string, Loader> = {
     const links = portfolio.accounts.filter((entry) => entry.fundAccountId.toLowerCase() === account.id);
     return {
       // The response's own time is when it was read, not when the broker was. The oldest sync is the honest date.
-      basis: links.length > 0 ? `Broker sync of ${formatUtc(links.map((entry) => entry.syncedAt).sort()[0])} UTC` : "No broker sync",
+      basis: links[0]?.comparisonAsOf ? `Read-only comparison of ${formatUtc(links[0].comparisonAsOf)} UTC`
+        : links.length > 0 ? `Broker sync of ${formatUtc(links.map((entry) => entry.syncedAt).sort()[0])} UTC` : "No broker sync",
       table: {
         label: `Positions in ${account.label}`,
         columns: [column("symbol", "Symbol"), column("quantity", "Quantity", true), column("price", "Price", true), column("value", "Market value", true), column("pnl", "Unrealized P&L", true)],
@@ -400,7 +401,8 @@ const loaders: Record<string, Loader> = {
             selection: { instrument: { id: position.security.securityId.toLowerCase(), label: position.security.displayName, symbol: position.symbol } }
           } : {})
         })),
-        empty: links.length > 0 ? "The account holds no positions." : "No broker sync is available for this account."
+        empty: links.some(link => link.comparisonAsOf || link.health === "Failed") ? "No positions available in this report."
+          : links.length > 0 ? "The account holds no positions." : "No broker sync is available for this account."
       },
       notes: [
         ...links.filter((entry) => entry.health !== "Healthy").map((entry) => `The ${humanize(entry.providerId)} sync is ${humanize(entry.health).toLowerCase()}. These positions may be out of date.`),
@@ -408,7 +410,7 @@ const loaders: Record<string, Loader> = {
         ...links.flatMap((entry) => entry.warnings),
         ...(positions.some((position) => !position.security) ? ["Positions without a Security Master match cannot be opened in linked panels."] : [])
       ],
-      evidence: links.map((entry) => fact(`${humanize(entry.providerId)} synced`, `${formatUtc(entry.syncedAt)} UTC`))
+      evidence: links.map((entry) => fact(`${humanize(entry.providerId)} ${entry.comparisonAsOf ? "comparison" : "synced"}`, `${formatUtc(entry.comparisonAsOf ?? entry.syncedAt)} UTC`))
     };
   },
 

@@ -38,6 +38,35 @@ public sealed class UiConfigurationSaveGuardTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("create")]
+    [InlineData("remove")]
+    [InlineData("reassign")]
+    [InlineData("origin")]
+    [InlineData("tls")]
+    public async Task ClientPortalAssignmentAndGatewayAreHostOwned(string mutation)
+    {
+        var gateway = new IBClientPortalOptions(Enabled: true, AllowSelfSignedCertificates: false)
+        {
+            AccountSyncBinding = new("ibkr-web", "tenant", "connection", "U1", "gateway", "assignment-1")
+        };
+        var store = await CreateStore(new AppConfig(IBClientPortal: mutation == "create" ? null : gateway));
+        var baseline = await File.ReadAllTextAsync(store.ConfigPath);
+        var changed = mutation switch
+        {
+            "create" => gateway,
+            "remove" => null,
+            "reassign" => gateway with { AccountSyncBinding = gateway.AccountSyncBinding! with { TenantId = "another" } },
+            "origin" => gateway with { BaseUrl = "https://elsewhere.invalid" },
+            "tls" => gateway with { AllowSelfSignedCertificates = true },
+            _ => throw new ArgumentOutOfRangeException(nameof(mutation))
+        };
+
+        await Assert.ThrowsAsync<UiConfigurationValidationException>(
+            () => store.UpdateAsync(config => config with { IBClientPortal = changed }));
+        (await File.ReadAllTextAsync(store.ConfigPath)).Should().Be(baseline);
+    }
+
     [Fact]
     public async Task IbClientIds_ArePersistedFromTheEditorAndRefusedWhenShared()
     {

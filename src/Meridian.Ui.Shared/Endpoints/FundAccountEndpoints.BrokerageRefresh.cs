@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
+using Meridian.DataIntegration.Credentials;
 using Meridian.Identity.Auth;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -49,8 +50,9 @@ public static partial class FundAccountEndpoints
                 var state = await sync.GetReportedAccountStateAsync(id, ct).ConfigureAwait(false);
                 var evidence = BrokerOrderTerms.Describe(intent, link, state, report is [var match] ? match : null,
                     sync.Now, sync.StaleAfter);
-                var dependencies = new List<string> { "Portfolio and activity refresh" };
-                if (state is not null)
+                var comparison = ProviderCredentialCatalog.Find(link.ProviderId) is { SnapshotOnly: true };
+                var dependencies = new List<string> { comparison ? "Read-only portfolio comparison" : "Portfolio and activity refresh" };
+                if (!comparison && state is not null)
                     dependencies.Add("Account permissions and balance history");
                 if (schedule.UtcTime is not null)
                     dependencies.Add($"Daily refresh at {schedule.UtcTime} UTC");

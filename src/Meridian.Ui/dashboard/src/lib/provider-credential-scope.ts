@@ -96,7 +96,26 @@ export function supportsAccountLookup(providerId: string) {
   return canonicalCredentialProviderFamily(providerId) === "alpaca";
 }
 
+/** Only these three connections use the read-only portfolio comparison flow. */
+export function snapshotBroker(providerId: string) {
+  switch (canonicalCredentialProviderFamily(providerId)) {
+    case "snaptrade": return {
+      environment: "live", identity: "SnapTrade investment account UUID",
+      access: "Use an externally issued, read-only SnapTrade OAuth access token. Replace the token when it expires."
+    };
+    case "schwab": return {
+      environment: "live", identity: "Schwab account number",
+      access: "Use a Schwab Trader API access token. Confirm the account is denominated in USD before entering USD as the account currency. Replace expired tokens here."
+    };
+    case "ibkr-web": return {
+      environment: "gateway", identity: "Assigned IBKR account ID",
+      access: "Ask the host administrator to assign this connection to the local Client Portal Gateway. Sign in through the gateway, then verify the account here."
+    };
+    default: return null;
+  }
+}
+
 /** Providers Meridian reads brokerage accounts from. */
 export function hasBrokerageAccounts(providerId: string) {
-  return ["alpaca", "ibkr", "robinhood"].includes(canonicalCredentialProviderFamily(providerId));
+  return snapshotBroker(providerId) !== null || ["alpaca", "ibkr", "robinhood"].includes(canonicalCredentialProviderFamily(providerId));
 }

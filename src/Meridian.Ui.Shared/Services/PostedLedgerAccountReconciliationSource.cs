@@ -24,6 +24,8 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
     {
         if (book.FundStructureNodeId != accountId || provider.FundAccountId != accountId)
             throw new InvalidOperationException("Posted-ledger reconciliation account scope is mismatched.");
+        if (BrokeragePortfolioSyncService.IsComparison(provider.Status))
+            throw new InvalidOperationException("A comparison-only snapshot cannot be used for posted-ledger reconciliation.");
         tolerance = Math.Abs(tolerance);
         var account = accountId.ToString("D");
         var query = new LedgerJournalEntryQuery(LedgerBookId: book.LedgerBookId);
@@ -113,12 +115,26 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
             result.Add(Compare($"posted-ledger-position-quantity:{symbol}", $"Posted {symbol} quantity", quantity,
                 brokerRows?.Sum(p => p.Quantity) ?? 0m, tolerance, reason));
             result.Add(Compare($"posted-ledger-position-cost-basis:{symbol}", $"Posted {symbol} cost basis", cost,
-                brokerRows?.Sum(p => Math.Abs(p.Quantity) * p.AverageEntryPrice) ?? 0m, tolerance, reason));
+                brokerRows is null ? 0m : KnownPositionTotal(brokerRows.Select(p => Math.Abs(p.Quantity) * p.AverageEntryPrice)),
+                tolerance, reason));
         }
         var after = await store.QueryAsync(query, ct);
         if (records.Count != after.Count || sequence != (after.Count == 0 ? 0 : after.Max(r => r.GlobalSequence)))
             throw new PostedJournalChangedException("The posted journal changed while reconciling; retry with a stable ledger population.");
         return result;
+    }
+
+    // LINQ Sum(decimal?) treats an omitted amount as a zero contribution, which can create a false match.
+    internal static decimal? KnownPositionTotal(IEnumerable<decimal?> amounts)
+    {
+        decimal total = 0m;
+        foreach (var amount in amounts)
+        {
+            if (amount is null)
+                return null;
+            total += amount.Value;
+        }
+        return total;
     }
 
     private static void EnsureAcquisitionCoverage(LedgerBookDto book, string symbol,

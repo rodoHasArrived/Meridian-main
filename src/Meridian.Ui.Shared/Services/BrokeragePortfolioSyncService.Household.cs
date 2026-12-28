@@ -93,7 +93,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
     private WorkstationFinancialValueDto BalanceValue(
         FundAccountBrokerageSyncActivityDto projection, decimal? amount, string basis)
-        => SnapshotValue(projection, amount, basis, projection.Balance?.Currency, projection.AccountState?.ReportedAt);
+        => SnapshotValue(projection, amount, basis, projection.Balance?.Currency, projection.Status.ComparisonAsOf ?? projection.AccountState?.ReportedAt);
 
     // Completeness belongs to the retained portfolio, not to the latest activity request.
     // Older projections can contain provider defaults and cannot substantiate a zero.
@@ -101,8 +101,12 @@ public sealed partial class BrokeragePortfolioSyncService
         FundAccountBrokerageSyncActivityDto projection, decimal? amount, string basis, string? currency = null,
         DateTimeOffset? observedAt = null)
     {
+        // These readers reject incomplete lists and retain a null per omitted amount.
+        // A missing buying-power field must not suppress an observed quantity or cash zero.
+        var fieldEvidence = projection.Status.ComparisonAsOf is { } date && projection.PortfolioRetrievedAt == date;
         if (amount is null
-            || projection.AccountState is not { IsComplete: true, CompletenessIssues.Count: 0 } state
+            || projection.AccountState is not { } state
+            || !fieldEvidence && (!state.IsComplete || state.CompletenessIssues.Count != 0)
             || state.FundAccountId != projection.FundAccountId
             || !string.Equals(state.ProviderId, projection.Link.ProviderId, StringComparison.OrdinalIgnoreCase)
             || state.ExternalAccountId != projection.Link.ExternalAccountId
@@ -128,11 +132,11 @@ public sealed partial class BrokeragePortfolioSyncService
     }
 
     // A retained Robinhood position cannot distinguish omitted decimal fields from reported zeros.
-    private static bool AmbiguousPositionZero(string providerId, decimal value)
+    private static bool AmbiguousPositionZero(string providerId, decimal? value)
         => value == 0m && string.Equals(providerId, "robinhood", StringComparison.OrdinalIgnoreCase);
 
     private WorkstationFinancialValueDto PositionValue(FundAccountBrokerageSyncActivityDto projection,
-        decimal value, string basis, string? currency = null)
+        decimal? value, string basis, string? currency = null)
         => AmbiguousPositionZero(projection.Link.ProviderId, value)
             ? WorkstationFinancialValueDto.FromDecimal(null, basis, currency,
                 unavailableReason: "Position field presence cannot be verified")
@@ -140,11 +144,11 @@ public sealed partial class BrokeragePortfolioSyncService
 
     // Alpaca permits an absent unrealized_pl even in a complete snapshot. The retained
     // decimal cannot tell that case apart from a reported zero.
-    private static bool AmbiguousUnrealizedZero(string providerId, decimal value)
+    private static bool AmbiguousUnrealizedZero(string providerId, decimal? value)
         => value == 0m && string.Equals(providerId, "alpaca", StringComparison.OrdinalIgnoreCase);
 
     private WorkstationFinancialValueDto ValuationValue(FundAccountBrokerageSyncActivityDto projection,
-        FundAccountBrokeragePositionDto position, decimal amount, string basis)
+        FundAccountBrokeragePositionDto position, decimal? amount, string basis)
     {
         if (position.ValuationBasis != nameof(BrokeragePositionValuationBasis.ProviderReported))
             return WorkstationFinancialValueDto.FromDecimal(null, basis, position.Currency,
@@ -159,7 +163,7 @@ public sealed partial class BrokeragePortfolioSyncService
 
     internal static IReadOnlyList<BrokerageHouseholdCurrencyTotalDto> BuildCurrencyTotals(IReadOnlyList<BrokerageHouseholdAccountDto> accounts)
         => accounts
-            .Where(static account => account.Currency is not null)
+            .Where(static account => account.Currency is not null && account.ComparisonAsOf is null)
             .GroupBy(static account => account.Currency!, StringComparer.Ordinal)
             .OrderBy(static group => group.Key, StringComparer.Ordinal)
             .Select(static group =>

@@ -192,6 +192,9 @@ public sealed record WorkstationBrokerageSyncStatusDto(
     public Guid? LinkId { get; init; }
     /// <summary>Receipt is per attempt, independent of previously retained evidence and completeness.</summary>
     public bool? PortfolioReceived { get; init; }
+    /// <summary>When present, the observation is for comparison only. It is excluded from totals and accounting capture.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ComparisonAsOf { get; init; }
     public bool? ActivityReceived { get; init; }
     public bool? PortfolioComplete { get; init; }
     public bool? ActivityComplete { get; init; }
@@ -347,7 +350,11 @@ public sealed record BrokerageHouseholdAccountDto(
     WorkstationFinancialValueDto? BuyingPowerValue = null,
     Guid? LinkId = null,
     string? Environment = null,
-    bool HasDuplicateLink = false);
+    bool HasDuplicateLink = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ComparisonAsOf { get; init; }
+}
 
 public sealed record BrokerageHouseholdPositionDto(
     Guid FundAccountId,
@@ -356,10 +363,10 @@ public sealed record BrokerageHouseholdPositionDto(
     BrokerageAccountKindDto AccountKind,
     string Symbol,
     decimal Quantity,
-    decimal AverageEntryPrice,
-    decimal MarketPrice,
-    decimal MarketValue,
-    decimal UnrealizedPnl,
+    decimal? AverageEntryPrice,
+    decimal? MarketPrice,
+    decimal? MarketValue,
+    decimal? UnrealizedPnl,
     string AssetClass,
     WorkstationSecurityReference? Security,
     string? Description = null,
@@ -373,6 +380,8 @@ public sealed record BrokerageHouseholdPositionDto(
     WorkstationFinancialValueDto? UnrealizedPnlValue = null,
     string? QuantityUnit = null)
 {
+    /// <summary>Read-only evidence date. These positions are excluded from current holdings totals.</summary>
+    public DateTimeOffset? ComparisonAsOf { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? AccruedInterest { get; init; }
     /// <summary>ProviderReported, CostDerived, or Unavailable; a cost proxy is not an observed mark.</summary>
@@ -419,10 +428,10 @@ public sealed record FundAccountBrokerageBalanceSnapshotDto(
 public sealed record FundAccountBrokeragePositionDto(
     string Symbol,
     decimal Quantity,
-    decimal AverageEntryPrice,
-    decimal MarketPrice,
-    decimal MarketValue,
-    decimal UnrealizedPnl,
+    decimal? AverageEntryPrice,
+    decimal? MarketPrice,
+    decimal? MarketValue,
+    decimal? UnrealizedPnl,
     string AssetClass,
     WorkstationSecurityReference? Security,
     string? Description = null,
@@ -430,6 +439,8 @@ public sealed record FundAccountBrokeragePositionDto(
     string? Currency = null,
     MarkFreshnessAssessmentDto? MarkFreshness = null)
 {
+    /// <summary>Read-only evidence date. These positions are excluded from current holdings totals.</summary>
+    public DateTimeOffset? ComparisonAsOf { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? AccruedInterest { get; init; }
     /// <summary>ProviderReported, CostDerived, or Unavailable; a cost proxy is not an observed mark.</summary>
@@ -621,7 +632,10 @@ public sealed record BrokerReportedAccountStateDto(
 }
 
 public sealed record BrokerageAmountPassportSnapshotDto(
-    AmountPassportScopeDto Scope, DateTimeOffset CapturedAt, DateTimeOffset AsOf, string ContentHash, bool IsComplete);
+    AmountPassportScopeDto Scope, DateTimeOffset CapturedAt, DateTimeOffset AsOf, string ContentHash, bool IsComplete)
+{
+    public bool ComparisonOnly { get; init; }
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<ProviderLedgerReconciliationStatusDto>))]
 public enum ProviderLedgerReconciliationStatusDto

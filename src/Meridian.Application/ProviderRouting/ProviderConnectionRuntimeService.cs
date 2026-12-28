@@ -316,6 +316,9 @@ public sealed class ProviderConnectionRuntimeService(
         try
         {
             var scope = ConnectionBrokerageSyncRules.RequireScope(config, family, connection.ConnectionId, connection.TenantId);
+            if (family == "ibkr-web")
+                return new(AccountSync, NotConfirmed,
+                    "The host assigned this account to Client Portal. Each refresh verifies the local session and account.", scope.Environment);
             return new(AccountSync, NotConfirmed,
                 "Account sync signs in with this connection's own saved credentials each time it runs, and refuses the result if they reach a different account.",
                 scope.Environment);

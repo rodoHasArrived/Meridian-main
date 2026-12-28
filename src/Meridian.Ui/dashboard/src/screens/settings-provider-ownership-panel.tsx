@@ -15,7 +15,7 @@ import {
   previewProviderCredentialMigration,
   rollbackProviderCredential
 } from "@/lib/api/provider-ownership.api";
-import { hasBrokerageAccounts, supportsAccountLookup } from "@/lib/provider-credential-scope";
+import { hasBrokerageAccounts, snapshotBroker, supportsAccountLookup } from "@/lib/provider-credential-scope";
 import type { ProviderCredentialFieldMetadata, ProviderRoutingConnection } from "@/types";
 import type {
   ProviderCredentialMigrationReceipt,
@@ -64,6 +64,7 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
   const finalize = api.finalize ?? finalizeProviderCredentialMigration;
   const apply = api.apply ?? applyProviderRuntimeCredential;
 
+  const snapshot = snapshotBroker(providerId);
   const [newConnection, setNewConnection] = useState(blankConnection);
   const [foundAccount, setFoundAccount] = useState<string | null>(null);
   // An account found in one environment is not the account in another, so it does not survive the change.
@@ -89,8 +90,8 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
     setReceipt(null);
     setApplication(null);
     setError(null);
-    setMessage(selectedId ? "Preview the retained vault status before migrating." : "Select an owned connection above.");
-  }, [selectedId]);
+    setMessage(snapshotBroker(providerId) ? "Create a connection, select it above and verify the account." : selectedId ? "Preview the retained vault status before migrating." : "Select an owned connection above.");
+  }, [selectedId, providerId]);
 
   async function run(action: string, work: () => Promise<string>) {
     if (busy) return;
@@ -109,7 +110,9 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
 
   async function submitCreate(event: FormEvent) {
     event.preventDefault();
-    const { connectionId: newId, displayName: label, externalAccountId, environment, connectionType } = newConnection;
+    const { connectionId: newId, displayName: label, externalAccountId } = newConnection;
+    const environment = snapshot?.environment ?? newConnection.environment;
+    const connectionType = snapshot ? "Brokerage" : newConnection.connectionType;
     if (!newId.trim() || !label.trim() || !externalAccountId.trim() || !environment.trim()) {
       setError("Enter the connection id, display name, the provider's actual account identity and the credential environment.");
       return;
@@ -127,13 +130,15 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
 
   return (
     <details className="rounded-md border border-border/70 bg-secondary/10 px-3 py-2" aria-label={`${displayName} ownership administration`}>
-      <summary className="cursor-pointer text-xs font-semibold">Ownership administration</summary>
+      <summary className="cursor-pointer text-xs font-semibold">{snapshot ? "Add a read-only account" : "Ownership administration"}</summary>
       <div className="mt-2 grid gap-3 text-xs">
-        <p className="text-muted-foreground">
+        {snapshot ? <p className="text-muted-foreground">
+          Requires credential, provider and configuration administration. Use the account identifier supplied by {displayName}.
+        </p> : <p className="text-muted-foreground">
           Requires credential, provider and configuration administration. The server resolves the tenant and the acting
           operator. Nothing here shows a saved secret, and only an account lookup sends the credentials you type. Binding or migrating does not reach running provider instances
           until they are deliberately restarted.
-        </p>
+        </p>}
 
         <form onSubmit={submitCreate} aria-label={`Create owned connection for ${displayName}`} className="grid gap-2 md:grid-cols-4">
           <label className="grid gap-1 font-medium text-muted-foreground">Connection id
@@ -144,13 +149,15 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
             <Input value={newConnection.displayName} disabled={busy !== null} aria-label={`${displayName} new connection display name`}
               onChange={(e) => setNewConnection((prev) => ({ ...prev, displayName: e.target.value }))} />
           </label>
-          <label className="grid gap-1 font-medium text-muted-foreground">Provider account identity
+          <label className="grid gap-1 font-medium text-muted-foreground">{snapshot?.identity ?? "Provider account identity"}
             <Input value={newConnection.externalAccountId} disabled={busy !== null} aria-label={`${displayName} new connection account`}
               onChange={(e) => setNewConnection((prev) => ({ ...prev, externalAccountId: e.target.value }))} />
           </label>
           <label className="grid gap-1 font-medium text-muted-foreground">Credential environment
             {/* The server reads any other Alpaca environment as paper, so only the two real ones are offered. */}
-            {supportsAccountLookup(providerId)
+            {snapshot
+              ? <Input value={snapshot.environment} readOnly aria-label={`${displayName} new connection environment`} />
+              : supportsAccountLookup(providerId)
               ? <Select value={newConnection.environment} disabled={busy !== null} aria-label={`${displayName} new connection environment`}
                 onChange={(e) => setEnvironment(e.target.value)}>
                 <option value="paper">Paper</option>
@@ -159,7 +166,7 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
               : <Input value={newConnection.environment} disabled={busy !== null} aria-label={`${displayName} new connection environment`}
                 onChange={(e) => setEnvironment(e.target.value)} />}
           </label>
-          {hasBrokerageAccounts(providerId) ? <label className="grid gap-1 font-medium text-muted-foreground">Used for
+          {!snapshot && hasBrokerageAccounts(providerId) ? <label className="grid gap-1 font-medium text-muted-foreground">Used for
             <Select value={newConnection.connectionType} disabled={busy !== null} aria-label={`${displayName} new connection use`}
               onChange={(e) => setNewConnection((prev) => ({ ...prev, connectionType: e.target.value }))}>
               <option value="DataVendor">Market data</option>
@@ -181,6 +188,7 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
           Owned connection: {selected ? `${selected.displayName} · ${selected.externalAccountId} · ${selected.credentialEnvironment}` : "none selected"}
         </p>
 
+        {!snapshot ? <>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled={!selected || busy !== null} aria-busy={busy === "preview"}
             onClick={() => void run("preview", async () => {
@@ -277,6 +285,7 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
             Receipt {receipt.migrationId} · {receipt.rolledBack ? "rolled back" : receipt.finalizedAt ? "finalized" : "migrated"} · generation {receipt.credentialGeneration} · {receipt.scope.connectionId}{receipt.oAuthTokenTransferred ? " · OAuth token moved with the record" : ""}
           </p>
         ) : null}
+        </> : null}
         {error ? <StatusBanner tone="danger" role="alert" title="Ownership command refused" detail={error} /> : null}
         <p aria-live="polite" aria-label={`${displayName} ownership status`} className="text-muted-foreground">{busy ? "Working…" : message}</p>
       </div>

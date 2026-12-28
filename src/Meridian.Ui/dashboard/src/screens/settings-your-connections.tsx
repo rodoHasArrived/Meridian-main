@@ -46,6 +46,11 @@ const connectChoices = [
     { label: "Interactive Brokers", to: settingsProviderSetupRoute("ibkr") },
     { label: "Robinhood", to: settingsProviderSetupRoute("robinhood") }
   ] },
+  { kind: "Broker comparison · read only", links: [
+    { label: "SnapTrade", to: settingsProviderSetupRoute("snaptrade") },
+    { label: "Charles Schwab", to: settingsProviderSetupRoute("schwab") },
+    { label: "IBKR Client Portal", to: settingsProviderSetupRoute("ibkr-web") }
+  ] },
   { kind: "Bank", links: [{ label: "Link a bank", to: BANK_SETUP_ROUTE }] },
   { kind: "Market data", links: [{ label: "Add market data", to: settingsProviderSetupRoute("data") }] },
   { kind: "Accounting system", links: [

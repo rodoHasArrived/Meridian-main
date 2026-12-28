@@ -3,13 +3,42 @@ using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
+using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Sdk;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class BrokeragePortfolioSyncService
 {
+    private WorkstationBrokerageSyncStatusDto RefreshStatus(WorkstationBrokerageSyncStatusDto status)
+    {
+        if (!status.IsLinked || status.LastSuccessfulSyncAt is null)
+        {
+            return status;
+        }
+
+        var age = _timeProvider.GetUtcNow() - (status.ComparisonAsOf ?? status.LastSuccessfulSyncAt.Value);
+        if (age <= _options.StaleAfter)
+        {
+            return status;
+        }
+
+        var warnings = status.Warnings.Contains("Brokerage sync is stale.", StringComparer.OrdinalIgnoreCase)
+            ? status.Warnings
+            : status.Warnings.Concat(["Brokerage sync is stale."]).ToArray();
+
+        return status with
+        {
+            Health = status.Health == WorkstationBrokerageSyncHealth.Failed
+                ? WorkstationBrokerageSyncHealth.Failed
+                : WorkstationBrokerageSyncHealth.Stale,
+            IsStale = true,
+            Warnings = warnings
+        };
+    }
+
     public async Task<IReadOnlyList<WorkstationBrokerageAccountDto>> DiscoverAccountsAsync(
         Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlySet<Guid>>> authorizeFundAccounts,
         bool includeUnlinkedAccounts = false,
@@ -36,6 +65,11 @@ public sealed partial class BrokeragePortfolioSyncService
             ? new DiscoveryScope()
             : await ResolveDiscoveryScopeAsync(authorizeFundAccounts, ct).ConfigureAwait(false);
         IEnumerable<string> providers = includeUnlinkedAccounts ? _catalogs.Keys : scope.Links.Keys;
+        if (includeUnlinkedAccounts && _services.GetService<IConnectionBrokerageSyncSource>() is { } readers)
+        {
+            var scoped = ProviderCredentialCatalog.All.Where(entry => entry.SnapshotOnly && readers.Supports(entry.ProviderId));
+            providers = providers.Union(scoped.Select(static entry => entry.ProviderId), StringComparer.OrdinalIgnoreCase);
+        }
         var outcomes = new List<BrokerageCatalogOutcomeDto>();
         var accounts = new List<WorkstationBrokerageAccountDto>();
         foreach (var providerId in providers.Order(StringComparer.OrdinalIgnoreCase))
@@ -48,7 +82,8 @@ public sealed partial class BrokeragePortfolioSyncService
                 var (status, readConnectionId) = await ReadCatalogAsync(providerId, connectionId, links, tenantId, accounts, ct).ConfigureAwait(false);
                 outcomes.Add(new(providerId, status, accounts.Count - before,
                     connectionId is not null || _portfolioAdapters.ContainsKey(providerId),
-                    connectionId is not null || _activityAdapters.ContainsKey(providerId))
+                    connectionId is not null ? ProviderCredentialCatalog.Find(providerId)?.SnapshotOnly != true
+                        : _activityAdapters.ContainsKey(providerId))
                 { ConnectionId = readConnectionId });
             }
         }
@@ -83,12 +118,12 @@ public sealed partial class BrokeragePortfolioSyncService
             return [(null, links)];
         if (links is null)
         {
-            return (config.ProviderConnections?.Connections ?? [])
+            var reads = (config.ProviderConnections?.Connections ?? [])
                 .Where(connection => !ConnectionBrokerageSyncRules.IsHostSelected(config, providerId, connection.ConnectionId)
                     && MayReadOwnLogin(config, providerId, connection.ConnectionId, tenantId))
                 .OrderBy(static connection => connection.ConnectionId, StringComparer.Ordinal)
-                .Select(static connection => ((string?)connection.ConnectionId, (List<WorkstationBrokerageAccountLinkDto>?)null))
-                .Prepend((null, null)).ToArray();
+                .Select(static connection => ((string?)connection.ConnectionId, (List<WorkstationBrokerageAccountLinkDto>?)null));
+            return (_catalogs.ContainsKey(providerId) ? reads.Prepend((null, null)) : reads).ToArray();
         }
 
         return links
@@ -155,6 +190,8 @@ public sealed partial class BrokeragePortfolioSyncService
         // A null set is reserved for the existing administrator-only unlinked account list.
         // Empty scoped results must never fall back to that path.
         var listed = runtime.ListedAccounts?.Split('\n');
+        if (listed is null && runtime.OwnLogin is { } login && ProviderCredentialCatalog.Find(providerId) is { SnapshotOnly: true })
+            listed = [login.ExternalAccountId];
         var eligible = links?.Where(link =>
             string.Equals(link.ConnectionId, runtime.ConnectionId, StringComparison.Ordinal)
             && link.Environment == runtime.Environment
@@ -457,6 +494,13 @@ public static class BrokerReportedAccountState
         ArgumentNullException.ThrowIfNull(link);
         if (portfolio is null)
             return NotReported(fundAccountId, link, syncedAt);
+
+        if (portfolio.ComparisonOnly)
+            return NotReported(fundAccountId, link, syncedAt) with
+            {
+                IsComplete = false,
+                CompletenessIssues = ["Comparison snapshots do not establish broker permissions or available collateral."]
+            };
 
         var issues = portfolio.CompletenessIssues ?? [];
         // Evidence about another account says nothing about this one.
