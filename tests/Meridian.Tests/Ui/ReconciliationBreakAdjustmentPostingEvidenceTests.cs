@@ -150,6 +150,104 @@ public sealed class ReconciliationBreakAdjustmentPostingEvidenceTests : IDisposa
         claim.BlockedReason.Should().Contain("cash difference");
     }
 
+    [Fact]
+    public async Task CashMismatch_NonCashJournal_CannotProveLedgerAdjustment()
+    {
+        var (item, draft) = await PrepareCashBreakAsync(
+            "brk-noncash", 500m, "Assets:Receivables", "Liabilities:Suspense");
+        _drafts[draft.JournalEntryId] = draft with { Status = ManualJournalEntryStatusDto.Posted };
+
+        var claim = await _service.ReviewAsync(item, requirePosting: true);
+
+        claim!.ProjectedCashResidual.Should().BeNull();
+        claim.BlockedReason.Should().Contain("cash effect");
+    }
+
+    [Fact]
+    public async Task RetainedCashComparison_RequiresCashProofEvenOnAmountMismatch()
+    {
+        var (item, draft) = await PrepareCashBreakAsync(
+            "brk-retained", 500m, "Assets:Receivables", "Liabilities:Suspense");
+        _drafts[draft.JournalEntryId] = draft with { Status = ManualJournalEntryStatusDto.Posted };
+        var retained = item with
+        {
+            Category = ReconciliationBreakCategory.AmountMismatch,
+            StatementEvidence = new(item.RunId, "synthetic", new("exact", 1, StatementDate, "policy"),
+                new("exact", "Statement minus ledger", null, "Cash balance", [], [], [],
+                    [new("Cash balance", "USD", "120500", "120000", "500", "0")]))
+        };
+
+        var claim = await _service.ReviewAsync(retained, requirePosting: true);
+
+        claim!.BlockedReason.Should().Contain("cash effect");
+    }
+
+    [Theory]
+    [InlineData("Assets:Cash")]
+    [InlineData("assets:cash")]
+    public async Task CashMismatch_OffsettingCashLegs_CannotProveCorrection(string creditPath)
+    {
+        var (item, draft) = await PrepareCashBreakAsync(
+            "brk-offset", 500m, "Assets:Cash", "Liabilities:Suspense");
+        _drafts[draft.JournalEntryId] = draft with
+        {
+            Status = ManualJournalEntryStatusDto.Posted,
+            Lines = [draft.Lines[0], draft.Lines[1] with { AccountPath = creditPath }]
+        };
+
+        var claim = await _service.ReviewAsync(item, requirePosting: true);
+
+        claim!.ProjectedCashResidual.Should().BeNull();
+        claim.BlockedReason.Should().Contain("cash effect");
+    }
+
+    [Fact]
+    public async Task CashMismatch_UnidentifiableCashLeg_RequiresEvidence()
+    {
+        var (item, draft) = await PrepareCashBreakAsync(
+            "brk-unidentified", 500m, "Assets:Cash", "Liabilities:Suspense");
+        _drafts[draft.JournalEntryId] = draft with
+        {
+            Status = ManualJournalEntryStatusDto.Posted,
+            Lines = [draft.Lines[0] with { LedgerAccountFinancialAccountId = "other-account" }, draft.Lines[1]]
+        };
+
+        var claim = await _service.ReviewAsync(item, requirePosting: true);
+
+        claim!.ProjectedCashResidual.Should().BeNull();
+        claim.BlockedReason.Should().Contain("cash effect");
+    }
+
+    [Fact]
+    public async Task CashMismatch_CorrectSignedCashMovement_ProvesCorrection()
+    {
+        var (item, draft) = await PrepareCashBreakAsync(
+            "brk-correct", 500m, "Assets:Cash", "Liabilities:Suspense");
+        _drafts[draft.JournalEntryId] = draft with { Status = ManualJournalEntryStatusDto.Posted };
+
+        var claim = await _service.ReviewAsync(item, requirePosting: true);
+
+        claim!.ProjectedCashResidual.Should().Be("0");
+        claim.BlockedReason.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AmountOnlyBreak_ExactBalancedJournal_RemainsSupported()
+    {
+        var item = await SeedBreakAsync("brk-amount-only", variance: -500m);
+        var prepared = await _service.PrepareAsync(Scope, Request(item) with
+        {
+            DebitAccountPath = "Assets:Receivables",
+            CreditAccountPath = "Liabilities:Suspense"
+        }, "controller-1");
+        _drafts[prepared.Draft.JournalEntryId] = prepared.Draft with { Status = ManualJournalEntryStatusDto.Posted };
+
+        var claim = await _service.ReviewAsync(prepared.Break, requirePosting: true);
+
+        claim!.ProjectedCashResidual.Should().BeNull();
+        claim.BlockedReason.Should().BeNull();
+    }
+
     // A break with only a headline difference (no typed cash comparison) has nothing to project,
     // so both sides of the posted journal must equal the difference exactly.
     [Theory]

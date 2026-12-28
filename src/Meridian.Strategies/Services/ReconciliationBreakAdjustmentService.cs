@@ -446,10 +446,15 @@ public sealed partial class ReconciliationBreakAdjustmentService
                      ComparisonCurrency(item) is { } currency && currency != draft.Currency ||
                      draft.Lines.Any(line => line.Currency != draft.Currency))
                 blocked = "The posted journal differs from the case date, period or currency.";
-            else if (projected is not null and not 0m)
-                blocked = "The posted adjustment leaves a cash difference. Reconcile the balance before claiming a correction.";
-            else if (projected is null && !MatchesAmount(draft, Math.Abs(item.Variance)))
-                blocked = "The posted journal amount does not agree with the case difference.";
+            else
+                blocked = projected switch
+                {
+                    0m => null,
+                    not null => "The posted adjustment leaves a cash difference. Reconcile the balance before claiming a correction.",
+                    null when RequiresCashEvidence(item) => "The posted journal's cash effect cannot be verified for this case.",
+                    _ => MatchesAmount(draft, Math.Abs(item.Variance))
+                        ? null : "The posted journal amount does not agree with the case difference."
+                };
         }
         return new(id, draft.Status.ToString(), draft.PeriodId, draft.Lines.Select(line =>
             new ReconciliationAdjustmentLine(line.Side.ToString(), line.AccountPath, line.Amount.ToString(CultureInfo.InvariantCulture), line.Currency)).ToArray(),
@@ -459,6 +464,12 @@ public sealed partial class ReconciliationBreakAdjustmentService
                 ? draft.ReconciliationBreakId == boundId ? receiving.ReconciliationBreakId : sending.ReconciliationBreakId : null
         };
     }
+
+    // The retained comparison determines the proof required, even if the posted lines cannot be projected.
+    private static bool RequiresCashEvidence(ReconciliationBreakQueueItem item) =>
+        item.Category == ReconciliationBreakCategory.CashMismatch ||
+        item.StatementEvidence?.Match is { } match &&
+        (match.AmountMeasure == "Cash balance" || match.Residuals.Any(row => row.Measure == "Cash balance"));
 
     private static bool MatchesAmount(ManualJournalEntryDraftDto draft, decimal amount)
     {
@@ -503,8 +514,15 @@ public sealed partial class ReconciliationBreakAdjustmentService
         }
         else
             return null;
-        var cash = draft.Lines.Where(line => line.AccountPath.Replace('/', ':').Split(':') is ["Assets", "Cash", ..]).ToArray();
-        if (cash is not [var leg] || leg.AccountPath.Replace('/', ':') != "Assets:Cash"
+        // Chart lookup ignores case. A differently cased second cash leg still makes the projection ambiguous.
+        var cash = draft.Lines.Where(line =>
+        {
+            var path = line.AccountPath.Replace('/', ':');
+            return path.Equals("Assets:Cash", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("Assets:Cash:", StringComparison.OrdinalIgnoreCase);
+        }).ToArray();
+        if (cash is not [var leg] || leg.Side is not (AccountingTemplateLineSideDto.Debit or AccountingTemplateLineSideDto.Credit)
+            || leg.AccountPath.Replace('/', ':') != "Assets:Cash"
             || !string.IsNullOrWhiteSpace(leg.LedgerAccountFinancialAccountId) || !string.IsNullOrWhiteSpace(leg.LedgerAccountSymbol))
             return null;
         try

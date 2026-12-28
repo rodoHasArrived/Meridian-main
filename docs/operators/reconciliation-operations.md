@@ -1150,7 +1150,10 @@ holds **Resolve**, **Sign off** and **Waive** until it is posted or rejected.
 
 Reload the case and check the journal status and lines. The projected cash residual uses the
 signed statement difference and one identifiable cash leg in the same currency, period and
-date. If the projection is unavailable, verify the effect against the ledger. A projection never
+date. For a cash discrepancy, **Resolve** and **Sign off** require a zero projected residual
+when claiming a ledger adjustment through this journal. If the projection is unavailable,
+check the cash account and rerun the comparison. Equal debit and credit totals can prove an
+amount-only adjustment when each total matches the absolute difference. A projection never
 replaces a fresh comparison. For a ledger or accrual adjustment, the service checks the
 posted linked journal or a retained ledger event in the case's book and period. Pasting a
 journal reference in a note cannot establish a correction.
