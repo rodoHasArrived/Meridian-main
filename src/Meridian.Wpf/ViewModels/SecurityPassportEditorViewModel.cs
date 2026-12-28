@@ -24,6 +24,7 @@ namespace Meridian.Wpf.ViewModels;
 public sealed partial class SecurityPassportEditorViewModel : BindableBase
 {
     private readonly IWorkstationSecurityMasterApiClient _client;
+    private int _passportGeneration;
     private readonly IWorkstationContractualCashFlowApiClient? _cashFlowClient;
     private CashFlows.ContractualCashFlowScenarioViewModel? _cashFlowScenarios;
 
@@ -52,6 +53,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
 
     private void LoadPassportContext(SecurityPassportEditorParameter context)
     {
+        _passportGeneration++;
         IsNewSecurity = context.IsNewSecurity;
         SecurityId = context.SecurityId;
         Version = context.Version;
@@ -484,7 +486,7 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
                 AcknowledgedGovernsUntil = AcknowledgedGovernsUntil
             };
             return _client.PublishRevisionAsync(SecurityId, request, ct);
-        }, ApplyPublishResult, ct);
+        }, ApplyPublishResult, ct, requireCompleteResponse: true);
     }
 
     [RelayCommand(CanExecute = nameof(CanDiscardRevision))]
@@ -565,8 +567,15 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
         StatusText = $"Revision {result.RevisionId:D} discarded; the field is free to stage again.";
     }
 
-    private void ApplyPublishResult(SecurityMasterPublishResultDto result)
+    private void ApplyPublishResult(SecurityPublicationReceipt result)
     {
+        if (result.SecurityId != SecurityId || result.RevisionId != RevisionId || result.NewVersion < 0)
+        {
+            StatusText = string.Empty;
+            SetErrorBanner("Could not confirm publication of this revision. Check its history before retrying.");
+            return;
+        }
+
         Version = result.NewVersion;
         // Publishing completes the session: drop the working revision and clear every write input so the
         // editor reflects a clean, current passport. This keeps the just-published edit from being
@@ -574,14 +583,25 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
         RevisionId = null;
         RevisionState = SecurityMasterRevisionStateDto.Published;
         ResetWriteInputs();
-        StatusText = result.RestatementRequired
-            ? $"Published at v{result.NewVersion}; {result.RestatementCandidates.Count} restatement candidate(s) proposed."
-            : $"Published at v{result.NewVersion}.";
+        var decision = result.RestatementRequired switch
+        {
+            true => "Restatement required." + (result.RestatementCandidates?.Count switch
+            {
+                1 => " 1 report pack proposed for review.",
+                int count when count > 1 => $" {count} report packs proposed for review.",
+                _ => string.Empty
+            }) + " Review the affected period in Reporting.",
+            false => "No restatement required.",
+            null => "Restatement status unavailable. Review the affected period in Reporting."
+        };
+        StatusText = $"Published at v{result.NewVersion}. {decision}";
     }
 
-    private async Task RunAsync<T>(string busyText, Func<Task<ApiResponse<T>>> action, Action<T> onSuccess, CancellationToken ct)
+    private async Task RunAsync<T>(string busyText, Func<Task<ApiResponse<T>>> action, Action<T> onSuccess,
+        CancellationToken ct, bool requireCompleteResponse = false)
         where T : class
     {
+        var generation = _passportGeneration;
         IsBusy = true;
         BannerText = null;
         BannerIsError = false;
@@ -589,23 +609,30 @@ public sealed partial class SecurityPassportEditorViewModel : BindableBase
         try
         {
             var response = await action();
-            if (response.Success && response.Data is not null)
+            if (generation != _passportGeneration)
+                return;
+            if (response.Success && response.Data is not null && (!requireCompleteResponse || response.StatusCode == 200))
             {
                 onSuccess(response.Data);
             }
             else
             {
-                SetErrorBanner(ClassifyWorkbenchError(response.StatusCode, response.ErrorMessage));
+                SetErrorBanner(response.Success
+                    ? "The server returned no complete result. Check the revision history before retrying."
+                    : ClassifyWorkbenchError(response.StatusCode, response.ErrorMessage));
                 StatusText = string.Empty;
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // Genuine command cancellation (the operator navigated away / the token was cancelled).
-            StatusText = string.Empty;
+            if (generation == _passportGeneration)
+                StatusText = string.Empty;
         }
         catch (Exception ex)
         {
+            if (generation != _passportGeneration)
+                return;
             // Anything else — including an HttpClient transport timeout surfaced as a
             // (Task)OperationCanceledException whose token is NOT the command token — is a real failure.
             SetErrorBanner($"The request could not be completed: {ex.Message}");
