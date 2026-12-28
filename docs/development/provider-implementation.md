@@ -132,6 +132,13 @@ The probe reports channel timestamps and control state. Keep run output private.
 response, an authenticated WebSocket and a channel acknowledgment answer different questions.
 None of these establishes complete historical coverage or access for another credential.
 
+On explicit disconnect, the shared WebSocket manager stops dispatching new observations
+and allows a pending read to receive the peer's close reply. The default shutdown budget
+is ten seconds. An earlier caller cancellation, a blocked write or an unresponsive peer
+can force an abort. A frame still decoding on the old socket cannot establish activity
+or readiness for its replacement. [Loopback tests](../../tests/Meridian.Tests/Infrastructure/Resilience/WebSocketReceiveLifetimeTests.cs)
+cover rejection during initialization and delayed frames during reconnect.
+
 Stream diagnostics retain the legacy `Entitlement` label. Alpaca fills it from configuration.
 Compare `RequestedSubscriptions` with `AcknowledgedSubscriptions` on the observed stream.
 Each count refers to local subscription IDs. A request counts as acknowledged only when
