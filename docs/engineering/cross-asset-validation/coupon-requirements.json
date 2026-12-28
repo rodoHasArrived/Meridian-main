@@ -1,0 +1,87 @@
+[
+  [
+    "A1",
+    "Clean 980, purchased accrued 12, ordinary entitlement 30",
+    "Outflow 992, recovery 12, ownership income 18 before separate adjustments. Gross entitlement stays 30."
+  ],
+  [
+    "A2",
+    "Gross due 30, valid gross allocation 20 including accepted withholding 2",
+    "Bank cash 18, gross open 10. Missing deduction proof prevents an invented allocation."
+  ],
+  [
+    "A3",
+    "Due 30, no match, missing middle statement interval",
+    "Recorded open 30, collection unknown. Complete coverage with no match changes the reason, without asserting issuer default."
+  ],
+  [
+    "A4",
+    "Separate +10 and −10 obligations",
+    "Receivable 10, payable 10, net zero, two visible rows."
+  ],
+  [
+    "A5",
+    "Authorized replacement of gross 20 with 15 against 30",
+    "Earlier cutoff shows 10 open, later cutoff 15. Duplicate delivery changes neither."
+  ],
+  [
+    "A6",
+    "Ex-coupon purchase lacking opening proof",
+    "Preserve the refusal, name the missing evidence and omit invented income."
+  ],
+  [
+    "A7",
+    "One gross 20 payment allocated 12 and 8 to different lots",
+    "Both valid. Reject a further 1, duplicate allocation ID or foreign account."
+  ],
+  [
+    "A8",
+    "Lot sold after earning, then paid. Switch books during a slow response",
+    "Historical entitlement survives disposal. No old-book row, total or link appears in the new book."
+  ],
+  [
+    "A9",
+    "Same 30 gross, 20 gross application, 2 withholding, 18 bank. Compare to an already net expectation of 28.",
+    "Gross-basis queue difference 12, net-basis difference 10, supported gross open 10 in both. Unknown basis precludes the bridge. Never deduct twice."
+  ],
+  [
+    "A10",
+    "Cash 18 posted 18, then journal alone reversed, then provider receipt separately reversed with its gross allocation and deduction.",
+    "After journal reversal effective posted 0, bank 18 and gross open 10. After full cash reversal bank 0 and gross open 30. Earlier observations reopen unchanged."
+  ],
+  [
+    "A11",
+    "Two accounts with identical local IDs, USD and CAD balances, user loses a grant during navigation.",
+    "Independent totals, no cross-scope links or stale disclosure. Direct API, cursor, drill-through and export enforce access."
+  ],
+  [
+    "A12",
+    "Old run lacks a lot mapping. Two lots share amount and date. Later evidence resolves one.",
+    "Historical detail remains incomplete. A new authorized observation resolves only the proven share. No computed historical backfill."
+  ],
+  [
+    "A13",
+    "Same retained application delivered twice, conflicting duplicate, interruption during read and concurrent correction between pages.",
+    "Replay is idempotent, conflict visible, interrupted work cancels cleanly. No mixed totals, duplicated application or silent switch to current facts."
+  ],
+  [
+    "A14",
+    "Gross 30, bank 18, supporting deduction absent or disputed. Separately test an excess gross allocation of 31.",
+    "Keep 18 observed. Do not infer 2 withholding or certify 10 open. Reject or flag overapplication by 1. Preserve independent evidence of unresolved collection."
+  ],
+  [
+    "AC-P1",
+    "Cold and warm unresolved lists at 1,000 and 10,000 obligations. Compare 25 and 100 row pages, first and deep pages.",
+    "Stable ordering, full-scope totals equal independent scan, no gaps or duplicates. Instrument DB and service calls. Assert a documented fixed or batch-bounded query budget and reject one read per lot. Report rows scanned, payload, p50/p95, allocations and peak memory."
+  ],
+  [
+    "AC-P2",
+    "Reopen 100 distinct details with shared payments, repeat after correction, compare original and revised cutoffs.",
+    "Report time per detail, source reads, cache reuse, bytes and revision misses. Original answers and evidence identities unchanged. Check against clean reconstruction and legacy evidence."
+  ],
+  [
+    "AC-P3",
+    "Four simultaneous reviewers in two scopes, 25 list/detail cycles each. Cancel every fifth detail and switch books mid-flight.",
+    "Report completed, cancelled, rejected and stale responses, cleanup latency, connection usage and retained memory. No leaked rows, late old-scope responses displayed, financial writes or changed totals."
+  ]
+]
