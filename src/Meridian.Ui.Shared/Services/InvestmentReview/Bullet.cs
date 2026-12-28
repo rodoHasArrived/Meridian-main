@@ -2,12 +2,14 @@ using static Meridian.Ui.Shared.Services.InvestmentReview.Review;
 
 namespace Meridian.Ui.Shared.Services.InvestmentReview;
 
+public sealed record Disposal(string Id, decimal Units);
+
 // Equal annual 30/360 periods, trade-date election, sale after last included coupon.
 public sealed record Bullet(string CostBook, string FairBook, decimal? ApprovedCleanOpening,
     decimal PurchasedAccrued, decimal Units, decimal AnnualYield, decimal Coupon,
     decimal Redemption, int Term, int Elapsed, decimal BasisReduction, decimal Impairment,
     decimal Sold, decimal Proceeds, decimal SoldAccrued, decimal Fees, bool Redeemed,
-    decimal? RemainingCleanMark, decimal? RecordedCost, decimal? RecordedFair)
+    decimal? RemainingCleanMark, decimal? RecordedCost, decimal? RecordedFair, Disposal[]? Disposals = null)
 {
     public void Project(Review r)
     {
@@ -41,7 +43,18 @@ public sealed record Bullet(string CostBook, string FairBook, decimal? ApprovedC
         r.Add("Approved impairment", -Impairment);
         cost -= BasisReduction + Impairment;
         Require(cost >= 0);
-        var disposed = Sold == Units ? cost : Money(cost * Sold / Units);
+        var disposed = 0m;
+        var remaining = Units;
+        var sales = Disposals ?? (Sold == 0 ? [] : [new Disposal("election", Sold)]);
+        Require(sales.Sum(x => x.Units) == Sold && sales.Select(x => x.Id).Distinct().Count() == sales.Length);
+        foreach (var sale in sales)
+        {
+            Require(!string.IsNullOrWhiteSpace(sale.Id) && sale.Units > 0 && sale.Units <= remaining);
+            var slice = sale.Units == remaining ? cost - disposed : Money((cost - disposed) * sale.Units / remaining);
+            disposed += slice;
+            remaining -= sale.Units;
+            r.Add("Lot relief", -slice, source: sale.Id);
+        }
         r.Add("Disposed basis", -disposed);
         r.Add("Sold accrued", SoldAccrued);
         r.Add("Clean proceeds", Proceeds);
