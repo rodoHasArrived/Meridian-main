@@ -8,7 +8,9 @@ using static Meridian.Ui.Shared.Services.InvestmentReview.Review;
 namespace Meridian.Ui.Shared.Services.InvestmentReview;
 
 /// <summary>One reviewed supplement per revision, bound to the exact retained population.</summary>
-public sealed record ReviewedTerms(string OwnerVersion, ReviewSnapshot Snapshot);
+public sealed record ReviewedTerms(string OwnerVersion, ReviewSnapshot Snapshot, HistoryWindow? History = null);
+
+public sealed record HistoryWindow(DateOnly CompleteThrough, JsonElement Rows);
 
 public sealed partial class MeridianReviewSource(IServiceProvider services) : IReviewSource
 {
@@ -48,14 +50,21 @@ public sealed partial class MeridianReviewSource(IServiceProvider services) : IR
                 var terms = selected.Value.Terms.Snapshot;
                 Require(terms.Known >= owner.Known);
                 ValidateFacts(terms);
-                var projection = terms with { Facts = owner.Bind(terms.Facts) };
+                var replay = new ReviewedHistory(terms, ct);
+                var inputs = terms.Facts;
+                if (selected.Value.Terms.History is { } history)
+                {
+                    Require(history.CompleteThrough == date);
+                    inputs = replay.Resolve(history.Rows);
+                }
+                var projection = terms with { Facts = owner.Bind(inputs) };
                 var calculated = Calculate(projection, ct, cutoff);
                 calculated.Lines.AddRange(owner.Report.Lines);
                 return result with
                 {
                     Snapshot = projection with
                     {
-                        Facts = JsonSerializer.SerializeToElement(new { Owner = owner.Evidence, Projection = projection.Facts })
+                        Facts = JsonSerializer.SerializeToElement(new { Owner = owner.Evidence, Projection = projection.Facts, Revisions = replay.Evidence })
                     },
                     Lines = calculated.Lines,
                     DocumentId = selected.Value.Id
@@ -100,14 +109,14 @@ public sealed partial class MeridianReviewSource(IServiceProvider services) : IR
             await stream.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
             Require(Sha256Digest.FixedEquals(document.SourceHashSha256, Sha256Digest.Compute(bytes)));
             var terms = JsonSerializer.Deserialize<ReviewedTerms>(bytes, Json) ?? throw new InvalidDataException();
-            Require(terms.Snapshot.Scope == scope && terms.Snapshot.AsOf == date && terms.Snapshot.Known <= pin.Known &&
+            Require(terms.Snapshot.Scope == scope && terms.Snapshot.AsOf == date && terms.Snapshot.Known != default && terms.Snapshot.Known <= pin.Known &&
                 terms.Snapshot.Facts.ValueKind == JsonValueKind.Object);
             // The publisher cannot backdate the operator's knowledge before acceptance.
             candidates.Add((terms with { Snapshot = terms.Snapshot with { Known = pin.Known } }, pin.DocumentId));
         }
         var chosen = Select(candidates.Select(c => c.Terms.Snapshot).ToArray(), scope, date, cutoff);
         Require(candidates.GroupBy(c => c.Terms.Snapshot.Revision)
-            .All(g => g.Select(c => c.Terms.OwnerVersion).Distinct().Count() == 1));
+            .All(g => g.Select(c => JsonSerializer.Serialize(c.Terms)).Distinct().Count() == 1));
         return candidates.First(c => c.Terms.Snapshot.Revision == chosen.Revision);
     }
 }
