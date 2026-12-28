@@ -40,7 +40,10 @@ public static class PerformanceReturnFigures
             SubPeriodCount: figure.SubPeriodCount,
             CandidateRates: figure.CandidateRates,
             Source: source,
-            Reasons: figure.Reasons);
+            Reasons: figure.Reasons)
+        {
+            XirrStatus = figure.XirrStatus == XirrStatus.NotApplicable ? null : figure.XirrStatus.ToString(),
+        };
     }
 
     /// <summary>

@@ -96,30 +96,60 @@ internal static class StatisticsEngine
 
     internal static double Skewness(IReadOnlyList<double> values)
     {
-        if (values.Count < 3)
+        double n = values.Count;
+        if (n < 3)
             return 0;
-        var mean = values.Average();
-        var std = StdDev(values);
-        if (std == 0)
-            return 0;
-        var n = values.Count;
-        var sum = values.Sum(v => Math.Pow((v - mean) / std, 3));
-        return (double)n / ((n - 1) * (n - 2)) * sum;
+
+        var (m2, m3, _) = CentralSums(values);
+        return m2 == 0 ? 0 : n * Math.Sqrt(n - 1) / (n - 2) * (m3 / (m2 * Math.Sqrt(m2)));
     }
 
     internal static double Kurtosis(IReadOnlyList<double> values)
     {
-        if (values.Count < 4)
+        double n = values.Count;
+        if (n < 4)
             return 0;
-        var mean = values.Average();
-        var std = StdDev(values);
-        if (std == 0)
+
+        var (m2, _, m4) = CentralSums(values);
+        if (m2 == 0)
             return 0;
-        var n = values.Count;
-        var sum = values.Sum(v => Math.Pow((v - mean) / std, 4));
-        var kurtosis = (double)n * (n + 1) / ((n - 1) * (n - 2) * (n - 3)) * sum;
-        var correction = 3.0 * (n - 1) * (n - 1) / ((n - 2) * (n - 3));
-        return kurtosis - correction;
+
+        var excess = n * m4 / (m2 * m2) - 3;
+        return (n - 1) / ((n - 2) * (n - 3)) * ((n + 1) * excess + 6);
+    }
+
+    // Standardized moments are invariant to translation and positive scaling.
+    // Center relative to an observed value and scale before taking powers.
+    private static (double M2, double M3, double M4) CentralSums(IReadOnlyList<double> values)
+    {
+        var origin = values[0];
+        var scale = 0.0;
+        foreach (var value in values)
+            scale = Math.Max(scale, Math.Abs(value - origin));
+        if (scale == 0)
+            return default;
+
+        if (double.IsInfinity(scale))
+        {
+            origin = 0;
+            scale = double.MaxValue;
+        }
+
+        double sum = 0;
+        foreach (var value in values)
+            sum += (value - origin) / scale;
+        var mean = sum / values.Count;
+        double m2 = 0, m3 = 0, m4 = 0;
+        foreach (var value in values)
+        {
+            var deviation = (value - origin) / scale - mean;
+            var square = deviation * deviation;
+            m2 += square;
+            m3 += square * deviation;
+            m4 += square * square;
+        }
+
+        return (m2, m3, m4);
     }
 
     internal static IReadOnlyList<double> RollingMean(IReadOnlyList<double> values, int window)
@@ -148,21 +178,44 @@ internal static class StatisticsEngine
 
     internal static double[,] CorrelationMatrix(IReadOnlyList<IReadOnlyList<double>> returnStreams)
     {
+        var matrix = CovarianceMatrix(returnStreams);
         var n = returnStreams.Count;
-        var matrix = new double[n, n];
+        var sd = Enumerable.Range(0, n).Select(i => Math.Sqrt(matrix[i, i])).ToArray();
+        if (sd.Any(x => x == 0))
+            throw new InvalidOperationException("Correlation is undefined for constant returns.");
         for (var i = 0; i < n; i++)
-            for (var j = 0; j < n; j++)
-                matrix[i, j] = i == j ? 1.0 : Correlation(returnStreams[i], returnStreams[j]);
+        {
+            matrix[i, i] = 1;
+            for (var j = i + 1; j < n; j++)
+                matrix[i, j] = matrix[j, i] = Math.Clamp(matrix[i, j] / (sd[i] * sd[j]), -1, 1);
+        }
         return matrix;
     }
 
     internal static double[,] CovarianceMatrix(IReadOnlyList<IReadOnlyList<double>> returnStreams)
     {
         var n = returnStreams.Count;
+        if (n == 0 || returnStreams[0].Count < 2 || returnStreams.Any(r => r.Count != returnStreams[0].Count))
+            throw new InvalidOperationException("Sample covariance requires at least two common return intervals.");
+
+        // One centered observation matrix, one triangle of its Gram matrix.
+        var count = returnStreams[0].Count;
+        var centered = returnStreams.Select(r =>
+        {
+            var offset = r.Average(x => x - r[0]);
+            return r.Select(x => (x - r[0]) - offset).ToArray();
+        }).ToArray();
         var matrix = new double[n, n];
         for (var i = 0; i < n; i++)
-            for (var j = 0; j < n; j++)
-                matrix[i, j] = Covariance(returnStreams[i], returnStreams[j]);
+        {
+            for (var j = i; j < n; j++)
+            {
+                double sum = 0;
+                for (var t = 0; t < count; t++)
+                    sum += centered[i][t] * centered[j][t];
+                matrix[i, j] = matrix[j, i] = sum / (count - 1);
+            }
+        }
         return matrix;
     }
 

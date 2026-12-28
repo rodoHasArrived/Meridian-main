@@ -159,3 +159,50 @@ let ``A series with no rate is review-required as non-convergent`` () =
     result.Status |> should equal ReturnFigureStatus.ReviewRequired
     result.Value.HasValue |> should equal false
     result.Reasons |> Array.exists (fun r -> r.Contains "did not converge") |> should equal true
+
+[<Fact>]
+let ``Two crossings inside one old grid cell and a third farther away all block reporting`` () =
+    // Multiply NPV by (1+r)^3: -1,000,000 (r-.1002)(r-.1005)(r-.2).
+    let points = [ point (d 2025 1 1) 1000000m; point (d 2028 1 1) 1452924.12m ]
+    let flows = [ flow (d 2026 1 1) -3400700m; flow (d 2027 1 1) 3851610.10m ]
+    let result = ReturnMeasurement.moneyWeighted "USD" points flows
+    result.Status |> should equal ReturnFigureStatus.ReviewRequired
+    result.XirrStatus |> should equal XirrStatus.MultipleRoots
+    result.Value.HasValue |> should equal false
+    result.AnnualizedValue.HasValue |> should equal false
+    result.CandidateRates |> should haveLength 3
+    Array.iter2 (fun (actual: decimal) expected -> float actual |> should (equalWithin 1e-9) expected)
+        result.CandidateRates [| 0.1002; 0.1005; 0.20 |]
+
+[<Fact>]
+let ``A touching root cannot be mistaken for a unique crossing`` () =
+    let points = [ point (d 2025 1 1) 100m; point (d 2027 1 1) 0m ]
+    let flows = [ flow (d 2026 1 1) -220m; flow (d 2027 1 1) 121m ]
+    let result = ReturnMeasurement.moneyWeighted "USD" points flows
+    result.XirrStatus |> should equal XirrStatus.Unresolved
+    result.AnnualizedValue.HasValue |> should equal false
+    result.Value.HasValue |> should equal false
+
+[<Fact>]
+let ``Same-day payments net before sign variation and zero series has no unique root`` () =
+    let points = [ point (d 2025 1 1) 100m; point (d 2026 1 1) 110m ]
+    let flows = [ flow (d 2025 6 1) -200m; flow (d 2025 6 1) 200m ]
+    let result = ReturnMeasurement.moneyWeighted "USD" points flows
+    result.XirrStatus |> should equal XirrStatus.Unique
+    result.AnnualizedValue.Value |> should equal 0.1m
+    let empty = ReturnMeasurement.moneyWeighted "USD" (points |> List.map (fun p -> { p with Value = 0m })) flows
+    empty.XirrStatus |> should equal XirrStatus.Unresolved
+    empty.Value.HasValue |> should equal false
+
+[<Fact>]
+let ``A root on the reporting boundary does not hide the second rate`` () =
+    let points = [ point (d 2025 1 1) 100m; point (d 2027 1 1) 0m ]
+    let result = ReturnMeasurement.moneyWeighted "USD" points [ flow (d 2026 1 1) -111m; flow (d 2027 1 1) 1.10m ]
+    result.XirrStatus |> should equal XirrStatus.MultipleRoots
+    result.CandidateRates |> Array.toList |> should equal [ -0.99m; 0.10m ]
+
+[<Fact>]
+let ``A ten year doubling rounds the period independently of the annual figure`` () =
+    let start = d 2025 1 1
+    let result = ReturnMeasurement.moneyWeighted "USD" [ point start 100m; point (start.AddDays 3650) 200m ] []
+    result.Value.Value |> should equal 1m

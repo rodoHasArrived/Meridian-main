@@ -84,7 +84,7 @@ public static partial class PortfolioBuilder
     /// <see cref="EfficientFrontier"/>, infeasible constraints and an unavailable solver are reported
     /// explicitly instead of silently falling back to equal weights.
     /// <para>
-    /// Inputs: mean daily simple returns and the sample covariance computed over the dates common to
+    /// Inputs: mean daily simple returns and the sample covariance computed over adjacent intervals common to
     /// every series (so the covariance is positive semidefinite by construction).
     /// </para>
     /// </summary>
@@ -103,32 +103,9 @@ public static partial class PortfolioBuilder
         if (series.Length == 0)
             throw new ArgumentException("At least one series is required", nameof(series));
 
-        var daily = series.Select(static s => s.DailyReturns().Points.ToDictionary(static p => p.Date, static p => p.Value)).ToArray();
-        var common = daily.Skip(1).Aggregate(
-                (IEnumerable<DateOnly>)daily[0].Keys,
-                static (dates, next) => dates.Intersect(next.Keys))
-            .Order()
-            .ToArray();
-
-        var n = series.Length;
-        var mu = new double[n];
-        var covariance = new double[n, n];
-        if (common.Length >= 2)
-        {
-            for (var i = 0; i < n; i++)
-                mu[i] = common.Average(d => daily[i][d]);
-            for (var i = 0; i < n; i++)
-            {
-                for (var j = i; j < n; j++)
-                {
-                    var sum = 0.0;
-                    foreach (var d in common)
-                        sum += (daily[i][d] - mu[i]) * (daily[j][d] - mu[j]);
-                    covariance[i, j] = covariance[j, i] = sum / (common.Length - 1);
-                }
-            }
-        }
-
+        var sample = PortfolioObservations.Align(series);
+        var common = sample.Ends;
+        var mu = sample.Streams.Select(r => r.Length > 0 ? r.Average() : 0.0).ToArray();
         var assets = series.Select((s, i) =>
         {
             var (min, max) = constraints.WeightOverrides is { } overrides && overrides.TryGetValue(s.Symbol, out var bounds)
@@ -148,6 +125,7 @@ public static partial class PortfolioBuilder
         }
         else
         {
+            var covariance = StatisticsEngine.CovarianceMatrix(sample.Streams);
             var request = new MinimumVarianceRequest(assets, covariance, constraints.TargetReturn, constraints.GroupLimits, "mean daily simple return");
             result = new MinimumVariancePortfolio(engine).Optimize(request, cancellationToken: cancellationToken);
         }

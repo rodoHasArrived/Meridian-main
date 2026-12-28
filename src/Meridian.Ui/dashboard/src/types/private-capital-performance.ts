@@ -6,6 +6,7 @@ export interface PerformanceReturnFigure {
   periodStart: string;
   periodEnd: string;
   value?: number | null;
+  xirrStatus?: string | null;
   annualizedValue?: number | null;
   subPeriodCount: number;
   candidateRates: number[];
