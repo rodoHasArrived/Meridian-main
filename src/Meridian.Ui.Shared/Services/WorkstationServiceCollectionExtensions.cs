@@ -636,6 +636,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<Meridian.Execution.Sdk.IOrderInstrumentCoverageSource>(sp => sp.GetRequiredService<EquityOrderSessionPolicy>());
         services.TryAddSingleton<Meridian.Execution.Sdk.IOrderMarketReferenceSource, FeedOrderMarketReferenceSource>();
         services.TryAddSingleton<ExecutionJournalView>();
+        services.TryAddSingleton<Meridian.Execution.Events.TradeFillAcknowledgementView>();
         services.TryAddSingleton<ExecutionJournal>(sp => new ExecutionJournal(
             Path.Combine(ResolveWorkstationDataDirectory(sp), "execution", "journal"))
         {

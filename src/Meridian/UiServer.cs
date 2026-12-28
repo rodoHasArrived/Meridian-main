@@ -274,7 +274,10 @@ public sealed class UiServer : IAsyncDisposable
                             sp.GetRequiredService<ILedgerJournalStore>()),
                     sp => new WalTradeFillPostingStore(
                         new TradeFillPostingStoreOptions(tradeFillStoreRoot, postingContext),
-                        sp.GetRequiredService<ILogger<WalTradeFillPostingStore>>()),
+                        sp.GetRequiredService<ILogger<WalTradeFillPostingStore>>())
+                    {
+                        InvestigationView = sp.GetRequiredService<TradeFillAcknowledgementView>()
+                    },
                     _ => new AtomicTradeFillHandoffFailureStore(
                         new TradeFillHandoffFailureStoreOptions(
                             tradeFillStoreRoot,

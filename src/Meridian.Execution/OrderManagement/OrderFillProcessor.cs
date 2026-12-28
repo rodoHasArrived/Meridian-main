@@ -347,6 +347,18 @@ internal sealed class OrderFillProcessor(
                                   : fillIncrement.LotMultiplier
                                     ?? ResolveFillContractMultiplier(order)))) with
                     {
+                        Origin = order is
+                        {
+                            IsUnadmittedOrder: false, JournalAttemptId: { } attempt,
+                            FundAccountId: { } account, AccountingRunId: { } run, StrategyId: { } strategy,
+                            AdmittedJournalScope: { } scope
+                        } && attempt != Guid.Empty && account != Guid.Empty
+                            && (fillIncrement.ClientOrderId ?? fillIncrement.OrderId) == order.OrderId
+                            && Guid.TryParse(financialAccountId, out var owner) && owner == account
+                            ? new ExecutionFillOrigin(scope, order.OrderId, attempt, account, run, strategy,
+                                order.StrategyArtifactId, PaperSessionFillRecord.ComputeCanonicalHash(key),
+                                key.Commission, key.Fees)
+                            : null,
                         AccountingEvidenceVersion = 1,
                         AccountingEvidence = progress.AccountingEvidence,
                         MarketDataEvidence = progress.MarketDataEvidence ?? fillIncrement.MarketDataEvidence
