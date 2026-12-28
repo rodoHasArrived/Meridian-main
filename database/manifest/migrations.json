@@ -739,6 +739,15 @@
       "sha256": "8193e173d4325ee01b686f60c7e28de7cd14c0a8cef0505e8ad1ef9b3cff3f95"
     },
     {
+      "filename": "085_option_series_contract_index.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 85,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/085_option_series_contract_index.sql",
+      "schema": "security_master",
+      "sha256": "462b673937c5b8fb40bd7901f11582f39d32a55b0ed967409ccdfa454ab3e827"
+    },
+    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",

@@ -32666,10 +32666,32 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "97610bcd5ed72458805258ac53784c2b50c3e2cacdb8eca6a19a6f39ba987eaf",
+      "fingerprint": "cbfb5c190af2423b598bac794662b79c6e76760c81f3c2af685b926b57483c0e",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_option_series_projection_contract_symbol ON security_master.option_series_projection USING btree (contract_symbol)",
+          "expression": null,
+          "fingerprint": "2e2d7ba6febad712a7d5759266131d2776727d8d6cdf27569b9be40d7087cca9",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "contract_symbol"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_option_series_projection_contract_symbol",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE UNIQUE INDEX option_series_projection_pkey ON security_master.option_series_projection USING btree (option_chain_id, contract_symbol)",
@@ -89403,10 +89425,32 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "97610bcd5ed72458805258ac53784c2b50c3e2cacdb8eca6a19a6f39ba987eaf",
+      "fingerprint": "cbfb5c190af2423b598bac794662b79c6e76760c81f3c2af685b926b57483c0e",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_option_series_projection_contract_symbol ON security_master.option_series_projection USING btree (contract_symbol)",
+          "expression": null,
+          "fingerprint": "2e2d7ba6febad712a7d5759266131d2776727d8d6cdf27569b9be40d7087cca9",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "contract_symbol"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_option_series_projection_contract_symbol",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE UNIQUE INDEX option_series_projection_pkey ON security_master.option_series_projection USING btree (option_chain_id, contract_symbol)",

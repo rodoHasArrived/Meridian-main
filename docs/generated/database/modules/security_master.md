@@ -2178,7 +2178,7 @@ erDiagram
 | `option_alias_projection` | table | 5 | `contract_symbol`, `alias_kind`, `alias_value`, `provider` | 1 | 2 | - |
 | `option_contract_projection` | table | 14 | `contract_symbol` | 2 | 4 | - |
 | `option_lifecycle_projection` | table | 6 | `contract_symbol` | 1 | 1 | - |
-| `option_series_projection` | table | 6 | `option_chain_id`, `contract_symbol` | 1 | 1 | - |
+| `option_series_projection` | table | 6 | `option_chain_id`, `contract_symbol` | 1 | 2 | - |
 | `otc_collateral_agreements` | table | 16 | `collateral_agreement_id` | 1 | 2 | Credit support annexes under a master agreement: thresholds, minimum transfer amount, independent amount, rounding, valuation cadence and eligible collateral with haircuts. |
 | `otc_collateral_balances` | table | 17 | `balance_id` | 2 | 2 | Collateral posted by the fund or received from the counterparty under a collateral agreement: eligible-collateral line, quantity, unit value, valued amount, the haircut copied from the agreement and the valuation date. A zero quantity is a fully returned line. |
 | `otc_contract_lifecycle_events` | table | 9 | `event_id` | 1 | 3 | Immutable versioned contract servicing facts, with explicit event identity, source and actor, and exact predecessor/successor snapshots. Written atomically with the contract version; no ledger posting or cash movement is implied. |
