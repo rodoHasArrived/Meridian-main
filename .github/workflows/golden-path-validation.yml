@@ -185,14 +185,7 @@ jobs:
           python3 build/scripts/docs/generate-pilot-readiness-dashboard.py --output artifacts/pilot-acceptance/latest/pilot-readiness-dashboard.md --json-output artifacts/pilot-acceptance/latest/pilot-readiness-dashboard.json
 
       - name: Require complete pilot reports
-        shell: bash
-        run: |
-          for report in artifacts/pilot-acceptance/latest/pilot-readiness{,-dashboard}.{json,md}; do
-            if [[ ! -f "$report" || ! -s "$report" ]]; then
-              echo "::error::Missing or empty pilot report $report"
-              exit 1
-            fi
-          done
+        run: python3 build/scripts/docs/generate-pilot-readiness-dashboard.py --verify-pilot-reports
 
       - name: Upload pilot acceptance evidence
         if: always()

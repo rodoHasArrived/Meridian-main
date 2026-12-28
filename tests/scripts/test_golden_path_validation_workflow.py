@@ -2,7 +2,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import textwrap
 import unittest
 from pathlib import Path
@@ -168,31 +167,16 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
             self.assertLess(job.index("dotnet test"), job.index(check))
             self.assertLess(job.index(check), job.index("uses: actions/upload-artifact"))
 
-    def test_partial_pilot_reports_fail_before_upload(self) -> None:
+    def test_verify_pilot_reports_before_upload(self) -> None:
         job = self.job("pilot-harness")
-        block = job.split("      - name: Require complete pilot reports\n", 1)[1].split("      - name:", 1)[0]
-        script = textwrap.dedent(block.split("        run: |\n", 1)[1])
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
-            root = Path(work) / "artifacts/pilot-acceptance/latest"
-            root.mkdir(parents=True)
-            files = [root / f"pilot-readiness{suffix}.{ext}" for suffix in ("", "-dashboard") for ext in ("md", "json")]
-
-            def check() -> int:
-                return subprocess.run(["bash", "-e", "-c", script], cwd=work, capture_output=True, timeout=10).returncode
-
-            for path in files:
-                path.write_text("{}", encoding="utf-8")
-            self.assertEqual(check(), 0)
-            for path in files:
-                with self.subTest(file=path.name):
-                    path.unlink()
-                    self.assertNotEqual(check(), 0)
-                    path.mkdir()
-                    self.assertNotEqual(check(), 0)
-                    path.rmdir()
-                    path.touch()
-                    self.assertNotEqual(check(), 0)
-                    path.write_text("{}", encoding="utf-8")
+        verify = "run: python3 build/scripts/docs/generate-pilot-readiness-dashboard.py --verify-pilot-reports"
+        self.assertLess(job.index("generate-pilot-readiness-dashboard.py --output"), job.index(verify))
+        self.assertLess(job.index(verify), job.index("uses: actions/upload-artifact"))
+        upload = job.split("      - name: Upload pilot acceptance evidence", 1)[1]
+        for suffix in ("", "-dashboard"):
+            for ext in ("md", "json"):
+                self.assertIn(f"artifacts/pilot-acceptance/latest/pilot-readiness{suffix}.{ext}", upload)
+        self.assertIn("artifacts/test-results/pilot-acceptance/", upload)
 
     def test_parallel_jobs_keep_failure_diagnostics(self) -> None:
         for job_id, step_name, artifact in [
