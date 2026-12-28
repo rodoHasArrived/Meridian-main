@@ -69,6 +69,21 @@ internal static class HoldingsDistributionProbe
                             if (result.Current is null || (result.Proposed is not null) != paired ||
                                 result.Sessions != sessions - (sparse ? 2 : 0))
                                 throw new InvalidOperationException($"{id} failed eligibility: {result.Summary}");
+                            if (args.Contains("--diagnostics-only"))
+                            {
+                                // Reuse the exact unformatted values in Series. File reads and preparing
+                                // the two vectors are excluded to isolate the incremental work.
+                                var current = result.Series.Select(p => p.Change).ToArray();
+                                var proposed = paired ? result.Series.Select(p => p.ProposedChange!.Value).ToArray() : null;
+                                HoldingsLossStudyDto Attach() => result with
+                                {
+                                    Distribution = HoldingsLossDistribution.Create(result, current, proposed)
+                                };
+                                if (result.Distribution is null || Attach().Distribution != result.Distribution)
+                                    throw new InvalidOperationException("Isolated diagnostics did not match the service.");
+                                DistributionTiming.Measure($"diagnostics-{id}", result.Sessions, Attach, 100);
+                                continue;
+                            }
                             var bytes = JsonSerializer.SerializeToUtf8Bytes(result, JsonSerializerOptions.Web);
                             var legacy = JsonNode.Parse(bytes)!.AsObject();
                             legacy.Remove("distribution");
