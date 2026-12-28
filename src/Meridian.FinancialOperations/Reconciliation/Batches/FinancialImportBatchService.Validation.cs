@@ -52,6 +52,7 @@ public sealed partial class FinancialImportBatchService
         try
         {
             totals = FinancialImportControls.Compare(population, opening, controls, findings);
+            FinancialImportControls.CompareInterim(batch.Subject, staged, population, controls, findings);
         }
         catch (OverflowException ex)
         {

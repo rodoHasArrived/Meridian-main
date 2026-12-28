@@ -1,7 +1,9 @@
 using FluentAssertions;
 using Meridian.Reporting;
 using Meridian.Storage.Reporting;
+using Meridian.Tests.Ui;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage.Reporting;
 
@@ -13,28 +15,47 @@ public sealed partial class ReportingGovernanceRepositoryTests
         var probe = new PostgresReportingDeploymentProbe(_database.Options).Probe();
         probe.HasTable("reporting_financial_impact_revisions").Should().BeTrue();
         probe.HasTrigger("trg_reporting_financial_impact_guard").Should().BeTrue();
-        var scenario = NewScenario();
+        var evidence = await ReportLedgerAmountProvenanceTests.CreateCorrectionEvidenceAsync("combined");
+        var before = evidence.Before;
+        var scope = before.OperationalScope!;
+        var scenario = new GovernanceScenario(scope.TenantId,
+            new(before.RunId, $"series-{Guid.NewGuid():N}", before.TemplateId, "1", scope,
+                before.ImmutableAccessScope!, before.CertifiedSnapshot!),
+            Authority("creator", scope), Authority("approver", scope), Authority("releaser", scope), Authority("independent", scope));
         var service = NewService(_database.Repository);
         var original = await CreateReleasedRunAsync(service, scenario);
-        var simulation = Correction(original, scenario.Creator);
+        var simulation = evidence.Preview;
         var first = await Register(service, original, simulation, scenario.Creator);
         var replay = await Register(service, original, simulation, scenario.Creator);
         replay.Should().BeEquivalentTo(first);
-        var restarted = NewService(new PostgresReportingGovernanceRepository(_database.Options));
-        var next = await ApprovedReplacement(restarted, original, scenario, 'f');
+        var restarted = new ReportingGovernanceService(new PostgresReportingGovernanceRepository(_database.Options),
+            correctionProofs: evidence.Proofs);
+        var next = await ApprovedReplacement(restarted, original, scenario, 'f', evidence.After);
         Func<Task> release = () => ReleaseReplacement(restarted, next, scenario);
         await release.Should().ThrowAsync<ReportingGovernanceException>().WithMessage("*unresolved*");
         (await LoadRunAsync(_database.Repository, scenario.TenantId, next.RunId))!.Release.Should().BeNull();
         var confirmed = await Decide(restarted, first, "Confirm", simulation, scenario.Creator);
         var remediating = await Decide(restarted, confirmed, "Remediate", simulation, scenario.Creator);
+        Func<Task> noProof = () => Decide(service, remediating, "SubmitReview", simulation, scenario.Creator, next.RunId);
+        await noProof.Should().ThrowAsync<ReportingGovernanceException>().WithMessage("*posted correction*");
         var review = await Decide(restarted, remediating, "SubmitReview", simulation, scenario.Creator, next.RunId);
+        review.CorrectionProof!.PostedJournalIds.Should().BeEquivalentTo(evidence.Adjustments);
+        review.EvidenceReference.Should().Be(review.CorrectionProof.ComputeHash());
         (await restarted.ReadImpactsAsync(next.RunId, scenario.Creator)).Actions.Single().Decisions.Should().NotContain("Complete");
         (await restarted.ReadImpactsAsync(next.RunId, scenario.RestatementApprover)).Actions.Single().Decisions.Should().Contain("Complete");
         Func<Task> selfReview = () => Decide(restarted, review, "Complete", simulation, scenario.Creator);
         await selfReview.Should().ThrowAsync<ReportingGovernanceAuthorizationException>();
         await release.Should().ThrowAsync<ReportingGovernanceException>().WithMessage("*unresolved*");
+        evidence.Runs.GetManifest(scope.TenantId, next.RunId).Returns(before);
+        Func<Task> changed = () => Decide(restarted, review, "Complete", simulation, scenario.RestatementApprover);
+        await changed.Should().ThrowAsync<ReportingGovernanceException>();
+        evidence.Runs.GetManifest(scope.TenantId, next.RunId).Returns(evidence.After);
         var completed = await Decide(restarted, review, "Complete", simulation, scenario.RestatementApprover);
         completed.Status.Should().Be("Completed");
+        evidence.Runs.GetManifest(scope.TenantId, next.RunId).Returns((ReportingOutputManifest?)null);
+        await release.Should().ThrowAsync<ReportingGovernanceException>();
+        (await LoadRunAsync(_database.Repository, scenario.TenantId, next.RunId))!.Release.Should().BeNull();
+        evidence.Runs.GetManifest(scope.TenantId, next.RunId).Returns(evidence.After);
         var published = await ReleaseReplacement(restarted, next, scenario);
         var later = await ApprovedReplacement(restarted, published, scenario, '2');
         var latest = await ReleaseReplacement(restarted, later, scenario);
@@ -171,17 +192,17 @@ public sealed partial class ReportingGovernanceRepositoryTests
             $"Decision {action} from retained support", replacement, preview.SimulationId), preview, actor).AsTask();
 
     private static async Task<GovernedReportingRun> ApprovedReplacement(ReportingGovernanceService service,
-        GovernedReportingRun predecessor, GovernanceScenario scenario, char snapshot)
+        GovernedReportingRun predecessor, GovernanceScenario scenario, char snapshot, ReportingOutputManifest? replacement = null)
     {
         var request = await service.RequestRestatementAsync(new(predecessor.RunId, predecessor.Version,
             "Dividend correction", [new("nav", "100", "101", ["statement"])]), scenario.Creator);
         var result = await service.ApproveRestatementAsync(new(request.RequestId, request.Version,
-            predecessor.Snapshot with
+            replacement?.CertifiedSnapshot ?? predecessor.Snapshot with
             {
                 SnapshotId = $"replacement-{Guid.NewGuid():N}",
                 SnapshotHash = new(snapshot, 64),
                 CapturedAtUtc = DateTimeOffset.UtcNow
-            }, $"replacement-{Guid.NewGuid():N}", request.ChangedLines), scenario.RestatementApprover);
+            }, replacement?.RunId ?? $"replacement-{Guid.NewGuid():N}", request.ChangedLines), scenario.RestatementApprover);
         var run = result.DraftRun;
         run = await service.BeginExecutionAsync(run.RunId, run.Version, scenario.Creator);
         run = await service.CompleteExecutionAsync(run.RunId, run.Version, scenario.Creator);

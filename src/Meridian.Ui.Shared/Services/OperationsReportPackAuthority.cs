@@ -1,3 +1,4 @@
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
@@ -23,19 +24,45 @@ public sealed class OperationsReportPackAuthority(
     IAccountingReportPackageService? packages = null,
     ILedgerBookService? books = null,
     IFundProfileTenancyRegistry? ownership = null,
-    ILedgerJournalStore? journals = null) : IOperationsReportPackAuthority
+    ILedgerJournalStore? journals = null,
+    ICloseReadinessSubjectSource? subjects = null) : IOperationsReportPackAuthority
 {
     private const string RevisionSource = "accounting-report-package-revision";
 
+    internal static bool CoversWholeBook(LedgerBookDto book, LedgerDimensionSetDto dimensions)
+    {
+        if (!CloseBookOwnership.IsShared(book))
+            return true;
+
+        // A member account, individual strategy, or other narrower filter cannot attest the shared ledger.
+        if (dimensions.ExternalGlDimensions.Count != 0 ||
+            dimensions.FundId is { } fund && fund != book.FundProfileId ||
+            dimensions.BookId is { } id && (!Guid.TryParse(id, out var key) || key != book.LedgerBookId))
+            return false;
+        if (dimensions.EntityId is { } entity && (book.FundStructureNodeKind != FundStructureNodeKindDto.Entity ||
+            !Guid.TryParse(entity, out var entityId) || entityId != book.FundStructureNodeId))
+            return false;
+        if (dimensions.SleeveId is { } sleeve && (book.FundStructureNodeKind != FundStructureNodeKindDto.Sleeve ||
+            !Guid.TryParse(sleeve, out var sleeveId) || sleeveId != book.FundStructureNodeId))
+            return false;
+        return dimensions == new LedgerDimensionSetDto(FundId: dimensions.FundId, BookId: dimensions.BookId,
+            EntityId: dimensions.EntityId, SleeveId: dimensions.SleeveId, ExternalGlDimensions: dimensions.ExternalGlDimensions);
+    }
+
     public static bool MatchesRetainedRevision(OperationsReportPackReadinessDto retained,
         OperationsReportPackReadinessDto current)
+        => GetMatchedRevision(retained, current) is not null;
+
+    internal static string? GetMatchedRevision(OperationsReportPackReadinessDto retained,
+        OperationsReportPackReadinessDto current)
     {
-        var revisions = current.EvidenceLinks.Where(link => link.Source == RevisionSource).ToArray();
-        return retained.IsReady && current.IsReady && retained.ReportPackId == current.ReportPackId
-            && revisions.Length == 1
-            && retained.EvidenceLinks.Count(link => link.Source == RevisionSource) == 1
-            && retained.EvidenceLinks.Any(link => link.Source == RevisionSource
-                && link.EvidenceId == revisions[0].EvidenceId);
+        if (!retained.IsReady || !current.IsReady || string.IsNullOrWhiteSpace(current.ReportPackId)
+            || retained.ReportPackId != current.ReportPackId)
+            return null;
+        var actual = current.EvidenceLinks.Where(link => link.Source == RevisionSource).ToArray();
+        var reviewed = retained.EvidenceLinks.Where(link => link.Source == RevisionSource).ToArray();
+        return actual.Length == 1 && reviewed.Length == 1 && !string.IsNullOrWhiteSpace(actual[0].EvidenceId)
+            && actual[0].EvidenceId == reviewed[0].EvidenceId ? actual[0].EvidenceId : null;
     }
 
     public async Task<OperationsReportPackReadinessDto> ResolveAsync(
@@ -53,13 +80,21 @@ public sealed class OperationsReportPackAuthority(
             || string.IsNullOrWhiteSpace(packageId) || workflow.LedgerBookId is not { } bookId)
             return Block("Select a retained report package for the exact authenticated account, book, and period.");
         var book = await books.GetBookAsync(bookId, ct).ConfigureAwait(false);
-        if (book is null || book.FundStructureNodeId != workflow.FundAccountId)
+        if (book is null || book.LedgerBookId != bookId)
             return Block("The selected ledger book does not belong to the workflow account.");
         var owner = await ownership.ResolveAsync(book.FundProfileId, ct).ConfigureAwait(false);
         if (owner is null || !owner.IsHeldBy(tenantId)
             || !string.Equals(owner.CompanyId, companyId, StringComparison.Ordinal))
             return Block("The retained report package belongs to another tenant or company.");
-        var retained = await packages.ListPackagesAsync(book.FundProfileId, workflow.PeriodId,
+        var periods = await books.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: bookId), ct).ConfigureAwait(false);
+        var period = LedgerPeriodCloseControl.ResolvePeriod(periods, bookId, workflow.PeriodId);
+        if (period is null || !await CloseBookOwnership.IncludesAsync(book, period, workflow.FundAccountId,
+                subjects as ISharedBookCloseSource, ct).ConfigureAwait(false))
+            return Block("The report support cannot resolve one canonical ledger period and workflow account.");
+        var periodId = period.PeriodId;
+        // The workflow and retained report may use different keys for the same period.
+        // Read one scoped snapshot and require an unambiguous package and period on both sides.
+        var retained = await packages.ListPackagesAsync(book.FundProfileId, null,
             bookId, tenantId: tenantId, companyId: companyId, ct: ct).ConfigureAwait(false);
         var matches = retained.Where(package => package.FinancialStatements.PackageId == packageId).ToArray();
         if (matches.Length != 1)
@@ -68,7 +103,8 @@ public sealed class OperationsReportPackAuthority(
         var statement = selected.FinancialStatements;
         if (selected.TenantId != tenantId || selected.CompanyId != companyId
             || statement.FundProfileId != book.FundProfileId || statement.LedgerBookId != bookId
-            || statement.PeriodId != workflow.PeriodId
+            || LedgerPeriodCloseControl.ResolvePeriod(periods, bookId, statement.PeriodId)?.PeriodId != periodId
+            || !CoversWholeBook(book, statement.Dimensions)
             || (selected.CloseWorkflowId.HasValue && selected.CloseWorkflowId != workflow.WorkflowId)
             || (statement.Dimensions.AccountId is { Length: > 0 } accountId
                 && !string.Equals(accountId, workflow.FundAccountId.ToString("D"), StringComparison.OrdinalIgnoreCase)))
@@ -95,13 +131,6 @@ public sealed class OperationsReportPackAuthority(
         // Resolve the canonical period and include the actual scoped journal, so those changes
         // also invalidate report review. Period status is deliberately excluded: the hard-close
         // transition follows this check and must not invalidate its own pre-close evidence.
-        var periods = await books.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: bookId), ct).ConfigureAwait(false);
-        var matchesByPeriod = periods.Where(period => period.LedgerBookId == bookId
-            && (period.PeriodId.ToString("D") == workflow.PeriodId || period.Label == workflow.PeriodId))
-            .DistinctBy(period => period.PeriodId).ToArray();
-        if (matchesByPeriod.Length != 1)
-            return Block("The report support cannot resolve one canonical ledger period.");
-        var periodId = matchesByPeriod[0].PeriodId;
         var records = (await journals.QueryAsync(new LedgerJournalEntryQuery(
             LedgerBookId: bookId, PeriodId: periodId), ct).ConfigureAwait(false))
             .OrderBy(record => record.GlobalSequence).ThenBy(record => record.Entry.JournalEntryId).ToArray();

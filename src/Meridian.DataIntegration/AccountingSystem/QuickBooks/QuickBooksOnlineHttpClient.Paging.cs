@@ -21,8 +21,14 @@ public sealed partial class QuickBooksOnlineHttpClient
             var first = seen.Count + 1;
             var query = FormattableString.Invariant($"select * from {resource}{condition} orderby Id startposition {first} maxresults {pageSize}");
             using var response = await GetJsonAsync(BuildQueryUri(connection, query), token, ct).ConfigureAwait(false);
-            if (!TryGetProperty(response.RootElement, "QueryResponse", out var result) || result.ValueKind != JsonValueKind.Object)
+            if (TryGetProperty(response.RootElement, "Fault", out _) || TryGetProperty(response.RootElement, "Warnings", out _) ||
+                !TryGetProperty(response.RootElement, "QueryResponse", out var result) || result.ValueKind != JsonValueKind.Object)
                 throw new InvalidOperationException("QuickBooks did not return the requested query response.");
+            var more = ReadBool(result, "hasMore");
+            if (more is null && TryGetProperty(result, "hasMore", out _) ||
+                new[] { "startPosition", "totalCount", "maxResults" }.Any(name =>
+                    TryGetProperty(result, name, out _) && ReadString(result, name) is null))
+                throw new InvalidOperationException("QuickBooks returned malformed pagination metadata.");
             if (ReadString(result, "startPosition") is { } position &&
                 (!int.TryParse(position, NumberStyles.None, CultureInfo.InvariantCulture, out var observed) || observed != first))
                 throw new InvalidOperationException("QuickBooks returned a different page than requested.");
@@ -35,11 +41,14 @@ public sealed partial class QuickBooksOnlineHttpClient
             }
             if (!TryGetProperty(result, resource, out var rows))
             {
-                if (total.HasValue && total.Value != seen.Count || ReadString(result, "maxResults") is not (null or "0"))
+                if (more == true || total.HasValue && total.Value != seen.Count || ReadString(result, "maxResults") is not (null or "0"))
                     throw new InvalidOperationException("QuickBooks omitted a required result page.");
                 yield break;
             }
-            if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > pageSize)
+            if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > pageSize ||
+                ReadString(result, "maxResults") is { } returned &&
+                (!int.TryParse(returned, NumberStyles.None, CultureInfo.InvariantCulture, out var records) || records != rows.GetArrayLength()) ||
+                rows.GetArrayLength() < pageSize && !total.HasValue && more == true)
                 throw new InvalidOperationException("QuickBooks returned an invalid page.");
             foreach (var record in rows.EnumerateArray())
             {
@@ -48,7 +57,8 @@ public sealed partial class QuickBooksOnlineHttpClient
                     throw new InvalidOperationException("QuickBooks returned a missing or duplicate record identity.");
                 yield return record;
             }
-            if (total.HasValue && seen.Count > total.Value || rows.GetArrayLength() == 0 && total > seen.Count)
+            if (total.HasValue && (seen.Count > total || rows.GetArrayLength() == 0 && total > seen.Count ||
+                more.HasValue && more.Value != (seen.Count < total)))
                 throw new InvalidOperationException("QuickBooks page counts disagree with the provider total.");
             if (total.HasValue ? seen.Count == total.Value : rows.GetArrayLength() < pageSize)
                 yield break;
@@ -58,8 +68,8 @@ public sealed partial class QuickBooksOnlineHttpClient
 
     private static decimal ReadBalance(JsonElement column)
     {
-        var text = ReadString(column, "value");
-        return string.IsNullOrWhiteSpace(text) ? 0m : ParseDecimal(text)
+        var text = ReadString(column, "value") ?? throw new InvalidOperationException("QuickBooks omitted a report amount.");
+        return text.Length == 0 ? 0m : ParseDecimal(text)
             ?? throw new InvalidOperationException("Invalid QuickBooks trial balance amount.");
     }
 

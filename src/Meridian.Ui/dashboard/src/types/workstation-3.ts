@@ -757,6 +757,8 @@ export interface AccountingSystemImportSummary {
   chartAccountCount: number;
   journalEntryCount: number;
   trialBalanceLineCount: number;
+  journalCoverage?: { source: string; start: string; end: string; currency: string;
+    journalCount: number; lineCount: number; totalDebits: number; totalCredits: number } | null;
   evidenceReferences: string[];
   warnings: string[];
 }

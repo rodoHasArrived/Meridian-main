@@ -68,6 +68,8 @@ function MappingEditor({ api, scope, workspace, selected, update }: Props & { se
   const [dimensions, setDimensions] = useState<Dimension[]>([]);
   const active = workspace.policies.filter(p => p.profile.certificationState === "Certified");
   const prior = active.find(p => p.policyId === replacement);
+  const coverage = selected.import?.summary?.journalCoverage;
+  const verified = Boolean(coverage?.source) && !/(?:-fixture$|^trial-balance-file$)/i.test(scope.providerId);
   const chart = selected.import?.chartAccounts.filter(a => a.isActive) ?? [];
   const complete = accounts.every(r => r.meridianAccount.trim() && chart.some(a => a.externalAccountId === r.externalAccountId))
     && dimensions.every(r => r.value.trim() && r.target.trim() && r.mapped.trim());
@@ -106,8 +108,9 @@ function MappingEditor({ api, scope, workspace, selected, update }: Props & { se
         <DatePicker label="Effective from" value={from} disabled={Boolean(prior)} onChange={setFrom}/>
         <DatePicker label="Effective through" value={through} disabled={Boolean(prior)} onChange={setThrough}/>
       </FormGrid>
-      <Checkbox checked={required} disabled={scope.providerId === "trial-balance-file" || prior?.requiredForClose} onCheckedChange={setRequired}
+      <Checkbox checked={required} disabled={!verified || prior?.requiredForClose} onCheckedChange={setRequired}
         label="Require reconciliation before closing this book"/>
+      {!verified && <p className="text-muted-foreground">A complete ledger import from a connected company is required for close and transfers.</p>}
       {prior && prior.profile.dimensionMappings.length > 0 && <StatusBanner tone="warning" title="Review all prior dimensions and re-enter them for the replacement chart."/>}
       {overlap && <StatusBanner tone="warning" title="These dates overlap a certified version. Select that version to replace it."/>}
       <p className="text-muted-foreground">Map each Meridian account once. Multiple accounts may roll into one provider balance.</p>
@@ -137,7 +140,7 @@ function MappingEditor({ api, scope, workspace, selected, update }: Props & { se
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" onClick={() => setAccounts(old => [...old, emptyAccount()])}>Add account</Button>
         <Button type="button" variant="outline" onClick={() => setDimensions(old => [...old, { source: "costCenterId", value: "", target: "", mapped: "" }])}>Add dimension</Button>
-        <Button type="button" disabled={!complete || duplicate || overlap || !name.trim() || !from || !through || through < from
+        <Button type="button" disabled={!complete || duplicate || overlap || (required && !verified) || !name.trim() || !from || !through || through < from
           || Boolean(prior?.profile.dimensionMappings.length && !dimensions.length)} onClick={save}>Save mapping draft</Button>
         <Badge variant="outline">Review only</Badge>
       </div>

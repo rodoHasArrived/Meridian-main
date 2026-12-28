@@ -13,7 +13,16 @@ public sealed record AcceptedFinancialTransaction(
     string RunId,
     string Institution,
     Guid BatchId,
-    StatementCanonicalRecord Record);
+    StatementCanonicalRecord Record)
+{
+    // Derived only from the verified selection. The immutable classification journal
+    // stores the original batch reference, never a caller-supplied supersession list.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> ReconciledImports { get; init; } = [];
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal IReadOnlySet<Guid>? IdenticalPredecessors { get; init; }
+}
 
 /// <summary>
 /// Reads the current accepted activities for the exact financial subject. Staged rows,
