@@ -55,6 +55,11 @@ public sealed partial class WorkstationEndpointsTests
             study.Current!.ExpectedShortfall.Should().BeApproximately(1_400d, 0.01);
             study.Current.ExpectedShortfallOfPortfolio.Should().BeApproximately(1_400d / 250_000d, 1e-7);
             study.Currency.Should().BeNull("this book does not state one");
+            study.Distribution!.Current.MeanLoss.Value.Should().BeApproximately(140, 1e-8);
+            study.Distribution.Proposed!.MeanLoss.Value.Should().BeApproximately(-10, 1e-8);
+            study.Distribution.Sessions.Should().Be(20);
+            study.Distribution.Change.Should().BeNull();
+            study.Distribution.ComparisonUnavailable.Should().Be("Currency unknown");
             // Without AAPL only the short is left: +400, then -200. The worst two sessions are -200 and 0.
             study.Proposed!.ExpectedShortfall.Should().BeApproximately(100d, 0.01);
             state.Positions["AAPL"].Quantity.Should().Be(100, "a tried trade is not an order");

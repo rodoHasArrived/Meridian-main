@@ -27,6 +27,7 @@ import {
 import { BASIS_CHOICE_LABELS, declaredBasis } from "@/screens/portfolio-price-basis";
 import { periodReplayHrefAfterDay } from "@/screens/portfolio-period-replay.form";
 import { useAddressedStudy } from "@/hooks/use-addressed-study";
+import { DailyLossDistribution } from "@/screens/portfolio-loss-distribution";
 import type { HoldingsLossDay, HoldingsLossHolding, HoldingsLossMeasure, HoldingsLossStudy } from "@/types/holdings-loss-study";
 
 const CHART_ROWS = 12;
@@ -247,6 +248,7 @@ function Result({ study, form, busy, onChoose }: { study: HoldingsLossStudy; for
       {current ? (
         <>
           <Measures study={{ ...study, current }} />
+          <DailyLossDistribution study={study} />
           <DailyChanges study={{ ...study, current }} />
         </>
       ) : null}
