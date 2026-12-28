@@ -157,6 +157,13 @@ Alpaca's [latest bars](https://docs.alpaca.markets/us/reference/stocklatestbars-
 the observation's age. [Select a separate historical feed](../reference/appsettings-schema.md)
 before testing reconciliation. Access to older SIP data cannot certify real-time SIP.
 
+For option pricing, check the underlying stock trade independently of the options feed.
+[Alpaca identifies IEX by exchange code `V`](https://docs.alpaca.markets/us/docs/market-data-faq).
+When a latest-trade response to an IEX request supplies a different or invalid `x`, Meridian
+reports `underlying-exchange-mismatch` before selecting strikes or returning an option quote.
+SIP can include multiple venues. Older responses that omit `x` remain readable but provide
+no independent venue confirmation. The original sale timestamp still determines age.
+
 Alpaca's [stock quote REST schema](https://docs.alpaca.markets/us/reference/stockquotes-1)
 reports sizes in shares from November 3, 2025, and round lots before that Eastern date.
 The [stock WebSocket guide](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data)
