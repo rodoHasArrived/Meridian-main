@@ -132,10 +132,8 @@ public sealed class QuantDataContext(
 
         if (closest?.Payload is Contracts.Domain.Models.LOBSnapshot snap)
         {
-            var bids = snap.Bids?.Select(l => (l.Price, (long)l.Size)).ToList()
-                ?? new List<(decimal, long)>();
-            var asks = snap.Asks?.Select(l => (l.Price, (long)l.Size)).ToList()
-                ?? new List<(decimal, long)>();
+            var bids = snap.Bids?.Select(static level => (level.Price, level.Size)).ToArray() ?? [];
+            var asks = snap.Asks?.Select(static level => (level.Price, level.Size)).ToArray() ?? [];
             return new ScriptOrderBook(closest.Timestamp, bids, asks);
         }
         return null;

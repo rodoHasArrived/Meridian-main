@@ -14,7 +14,8 @@ namespace Meridian.QuantScript.Runtime;
 
 internal static class QuantScriptWorkerProtocol
 {
-    public const int Version = 1;
+    // Older workers accept only whole order-book sizes. Reject mixed binaries at handshake.
+    public const int Version = 2;
     public const string Execute = "execute";
     public const string DataRequest = "data-request";
     public const string DataResponse = "data-response";
@@ -209,7 +210,7 @@ internal sealed record WorkerPriceSeries(string Symbol, IReadOnlyList<PriceBar> 
     public PriceSeries ToPriceSeries() => new(Symbol, Bars);
 }
 
-internal sealed record WorkerOrderBookLevel(decimal Price, long Size);
+internal sealed record WorkerOrderBookLevel(decimal Price, decimal Size);
 
 internal sealed record WorkerOrderBook(
     DateTimeOffset Timestamp,
