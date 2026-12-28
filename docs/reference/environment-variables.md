@@ -2,7 +2,7 @@
 title: Environment Variable Reference
 status: active
 owner: core-team
-reviewed: 2026-12-23
+reviewed: 2026-12-28
 audience: developers-and-operators
 ---
 
@@ -159,7 +159,7 @@ strictly non-owning.
 |----------|------------|-------------|----------|---------|
 | `MDC_ALPACA_KEY_ID` | `Alpaca:KeyId` | Alpaca API key ID | When using Alpaca | — |
 | `MDC_ALPACA_SECRET_KEY` | `Alpaca:SecretKey` | Alpaca API secret key | When using Alpaca | — |
-| `MDC_ALPACA_FEED` | `Alpaca:Feed` | Data feed: `iex` (free), `sip` (paid) | No | `iex` |
+| `MDC_ALPACA_FEED` | `Alpaca:Feed` | US stock stream. Select `iex`, `sip`, `delayed_sip` (15 minutes), `boats` or `overnight`. [Check feed access](../development/provider-implementation.md#check-a-stock-stream-without-trading) separately. | No | `iex` |
 | `MDC_ALPACA_OPTIONS_FEED` | `Alpaca:OptionsFeed` | Exact options observation feed: `indicative` or `opra`; never substitutes a feed after entitlement refusal. | No | Explicit `indicative` |
 | `MDC_ALPACA_OPTIONS_UNDERLYING_FEED` | `Alpaca:OptionsUnderlyingFeed` | Independent underlying stock trade feed for options: `iex`, `sip`, or `delayed_sip`. | No | `iex` |
 | `MDC_ALPACA_SANDBOX` | `Alpaca:UseSandbox` | Select the sandbox endpoint for the configured Alpaca market-data client. Trading credentials use the separate environment selector below. | No | `false` |

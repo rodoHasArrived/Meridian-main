@@ -47,8 +47,9 @@ public sealed record MarketTradeUpdate(
     public decimal? ExactSize { get; init; }
 
     /// <summary>
-    /// Set only by an adapter whose feed supplies neither a trade ID nor a sequence and never
-    /// resends a print. See <see cref="Meridian.Contracts.Domain.Models.Trade.ArrivalId"/>.
+    /// Set only when a feed supplies neither a trade ID nor a sequence. An arrival can be
+    /// recognized on durable replay, but cannot prove whether a new wire print is a redelivery.
+    /// See <see cref="Meridian.Contracts.Domain.Models.Trade.ArrivalId"/>.
     /// </summary>
     public string? ArrivalId { get; init; }
 

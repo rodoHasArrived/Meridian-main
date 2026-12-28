@@ -8,6 +8,7 @@ using Meridian.Core.Config;
 using Meridian.Core.Exceptions;
 using Meridian.Domain.Collectors;
 using Meridian.Infrastructure.Adapters.Alpaca;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Resilience;
 using Meridian.Tests.TestHelpers;
 using Microsoft.AspNetCore.Builder;
@@ -18,7 +19,7 @@ using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
 
-public sealed class AlpacaConnectionReadinessTests
+public sealed partial class AlpacaConnectionReadinessTests
 {
     [Fact]
     public async Task Connect_WaitsForAuthenticationBeforeInitialSubscriptionReplayAndReadiness()
@@ -100,6 +101,16 @@ public sealed class AlpacaConnectionReadinessTests
         ProviderFailureClassifier.IsRetryable(expected).Should().Be(expected is not
             (ProviderFailureKind.AuthenticationOrAuthorizationFailure or ProviderFailureKind.LocalConfigurationError));
         client.GetConnectionDiagnosticsSnapshot().LastFailureKind.Should().Be(expected);
+        client.LastControlRejection.Should().Be(code switch
+        {
+            401 => StreamControlRejection.NotAuthenticated,
+            402 => StreamControlRejection.AuthenticationFailed,
+            405 => StreamControlRejection.SymbolLimit,
+            406 => StreamControlRejection.ConnectionLimit,
+            409 => StreamControlRejection.InsufficientSubscription,
+            410 => StreamControlRejection.InvalidChannel,
+            _ => StreamControlRejection.Other
+        });
     }
 
     [Fact]
@@ -227,6 +238,7 @@ public sealed class AlpacaConnectionReadinessTests
         await using var client = CreateClient(server.Uri);
         var first = client.SubscribeTrades(new("AAPL"));
         var second = client.SubscribeTrades(new("MSFT"));
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var connecting = client.ConnectAsync(timeout.Token);
         var connection = await server.AcceptAsync(timeout.Token);
@@ -241,6 +253,8 @@ public sealed class AlpacaConnectionReadinessTests
         proof.Requested.Should().BeEquivalentTo(new[] { first, second });
         proof.Acknowledged.Should().Contain(first);
         proof.Acknowledged.Contains(second).Should().Be(corrected && cancelled);
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(corrected && cancelled ? 2 : 1);
+        (await client.WaitForSubscriptionsAsync([], timeout.Token)).Entitled.Should().BeFalse();
         proof.Covers([first, second]).Should().Be(corrected && cancelled);
         proof.HistoricalCoverageRecovered.Should().BeFalse();
         (await client.WaitForSubscriptionsAsync([first], timeout.Token)).Covers([first]).Should().BeTrue();
@@ -251,11 +265,13 @@ public sealed class AlpacaConnectionReadinessTests
             """);
         var reduced = await client.WaitForSubscriptionsAsync([first, second], timeout.Token);
         reduced.Acknowledged.Should().Equal(first);
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(1);
         reduced.Covers([first, second]).Should().BeFalse();
         await client.ReceiveForTestAsync("""
             {"T":"subscription","trades":["AAPL","MSFT"],"corrections":["AAPL","MSFT"],"cancelErrors":["AAPL","MSFT"]}
             """);
         (await client.WaitForSubscriptionsAsync([first, second], timeout.Token)).Covers([first, second]).Should().BeTrue();
+        client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(2);
     }
 
     [Fact]
@@ -842,10 +858,12 @@ public sealed class AlpacaConnectionReadinessTests
         { ControlAcknowledgmentTimeout = controlTimeout ?? TimeSpan.FromSeconds(10) };
     }
 
-    private sealed class TestAlpacaClient(TradeDataCollector trades, QuoteCollector quotes, Uri uri, int reconnectAttempts)
+    private sealed class TestAlpacaClient(TradeDataCollector trades, QuoteCollector quotes, Uri uri, int reconnectAttempts,
+        TimeSpan? heartbeatInterval = null)
         : AlpacaMarketDataClient(trades, quotes, new AlpacaOptions(KeyId: "test-key", SecretKey: "test-secret", SubscribeQuotes: true),
             WebSocketConnectionConfig.Default with
             {
+                HeartbeatInterval = heartbeatInterval ?? WebSocketConnectionConfig.Default.HeartbeatInterval,
                 MaxRetries = 1,
                 MaxReconnectAttempts = reconnectAttempts,
                 RetryBaseDelay = TimeSpan.Zero,
@@ -949,6 +967,8 @@ public sealed class AlpacaConnectionReadinessTests
         public ValueTask<string> ReadAsync(CancellationToken ct) => _messages.Reader.ReadAsync(ct);
         public Task SendAsync(string message, CancellationToken ct)
             => socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(message)), WebSocketMessageType.Text, true, ct);
+        public Task SendBinaryAsync(string hex, bool end, CancellationToken ct)
+            => socket.SendAsync(new ArraySegment<byte>(Convert.FromHexString(hex)), WebSocketMessageType.Binary, end, ct);
         public Task CloseAsync(CancellationToken ct)
             => socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "reconnect test", ct);
 
@@ -967,7 +987,8 @@ public sealed class AlpacaConnectionReadinessTests
                             await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "closed", ct);
                         return;
                     }
-                    message.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+                    message.Append(result.MessageType == WebSocketMessageType.Binary ?
+                        Convert.ToHexStringLower(buffer.AsSpan(0, result.Count)) : Encoding.UTF8.GetString(buffer, 0, result.Count));
                     if (result.EndOfMessage)
                     {
                         await _messages.Writer.WriteAsync(message.ToString(), ct);

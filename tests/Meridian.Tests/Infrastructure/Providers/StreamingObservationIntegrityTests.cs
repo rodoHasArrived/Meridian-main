@@ -276,6 +276,38 @@ public sealed partial class StreamingObservationIntegrityTests : IDisposable
         UsEquityTradeDate.Resolve(DateTimeOffset.Parse(at, CultureInfo.InvariantCulture))
             .Should().Be(DateOnly.Parse(expected, CultureInfo.InvariantCulture));
 
+    [Theory]
+    [InlineData("2026-11-29T21:30:00-05:00", "2026-11-29")]
+    [InlineData("2026-12-06T19:59:59-05:00", "2026-12-06")]
+    [InlineData("2026-12-06T20:00:00-05:00", "2026-12-07")]
+    [InlineData("2026-12-07T02:30:00Z", "2026-12-07")]
+    [InlineData("2026-12-07T20:00:00-05:00", "2026-12-08")]
+    [InlineData("2026-12-11T21:30:00-05:00", "2026-12-11")]
+    [InlineData("2026-12-12T21:30:00-05:00", "2026-12-12")]
+    [InlineData("2027-03-14T20:00:00-04:00", "2027-03-15")]
+    public void AlpacaTradeDate_RollsAtTheOvernightAtsOpen(string at, string date) =>
+        UsEquityTradeDate.ResolveAlpaca(DateTimeOffset.Parse(at, CultureInfo.InvariantCulture))
+            .Should().Be(DateOnly.Parse(date, CultureInfo.InvariantCulture));
+
+    [Fact]
+    public async Task Alpaca_AmendmentsAcrossMidnightRetainTheOvernightSessionAndReplay()
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        var monday = new DateOnly(2026, 12, 7);
+        await client.FrameAsync(Original.Replace("14:30:00", "02:30:00"));
+        _stats.TryGet("PREF")!.SessionDate.Should().Be(monday);
+        await client.FrameAsync(Correction.Replace("14:30:04", "05:00:04"));
+        _trades.GetRecentTrades("PREF").Should().ContainSingle().Which.Quantity.Should().Be(800);
+        _stats.TryGet("PREF")!.Vwap.Should().Be(24.75m);
+        await client.FrameAsync(Cancel.Replace("14:30:05", "05:00:05"));
+        _trades.GetRecentTrades("PREF").Should().BeEmpty();
+        var history = _publisher.PublishedEvents.Where(e => e.Payload is Trade or TradeAmendment).ToArray();
+        history.Should().HaveCount(3);
+        history.Select(e => e.Payload).OfType<TradeAmendment>().Should().OnlyContain(a => a.TradingDate == monday);
+        await WriteAsync(new StorageOptions { RootPath = _root }, history);
+        (await ReadAsync(new JsonlReplayer(_root) { EffectiveObservations = true })).Should().BeEmpty();
+    }
+
     [Fact]
     public void OvernightSequences_DoNotResetAtMidnight_TheyResetAtNineEastern()
     {

@@ -2,7 +2,6 @@ using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
-using Meridian.Core.Diagnostics;
 using Meridian.Core.Exceptions;
 using Meridian.Core.Config;
 using Meridian.Core.Logging;
@@ -83,7 +82,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
         : base(
             providerName: "Polygon",
-            config: WebSocketConnectionConfig.Default with { MaxReconnectAttempts = maxReconnectAttempts },
+            config: WebSocketConnectionConfig.Default with { MaxReconnectAttempts = maxReconnectAttempts, UseProtocolKeepAlive = true, RequireTextMessages = true },
             subscriptionStartId: ProviderSubscriptionRanges.PolygonStart)
     {
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
@@ -129,9 +128,9 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
     public override bool IsEnabled => HasValidCredentials;
 
     /// <summary>
-    /// Gets the current connection state.
+    /// Gets the initialized connection state. Channel access requires a separate acknowledgment.
     /// </summary>
-    public bool IsConnected => Connected;
+    public bool IsConnected => base.GetConnectionDiagnosticsSnapshot().IsConnected;
 
     /// <summary>
     /// Gets the configured feed type (stocks, options, forex, crypto).
@@ -185,7 +184,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
     /// <inheritdoc/>
     public string[] ProviderWarnings => new[]
     {
-        "Free tier has 15-minute delayed data for most feeds."
+        "Stock WebSocket access depends on the plan, live or delayed endpoint, and requested channels."
     };
 
 
@@ -210,6 +209,53 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
     /// </remarks>
     protected override async Task AuthenticateAsync(CancellationToken ct)
     {
+        RequireHandshakeStatus(await ReadHandshakeMessageAsync(ct).ConfigureAwait(false), "connected");
+        var authMessage = JsonSerializer.Serialize(new { action = "auth", @params = _options.ApiKey });
+        await SendAsync(authMessage, ct).ConfigureAwait(false);
+        RequireHandshakeStatus(await ReadHandshakeMessageAsync(ct).ConfigureAwait(false), "auth_success");
+
+        // Do not spend the authentication window or REST quota on an optional
+        // reference request before this socket has accepted the credential.
+        await RefreshExchangeDirectoryAsync(ct).ConfigureAwait(false);
+        _acknowledgments.Begin();
+        Log.Information("Polygon authentication successful");
+    }
+
+    internal void RequireHandshakeStatus(string? response, string expected)
+    {
+        if (!string.IsNullOrWhiteSpace(response))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(response, new JsonDocumentOptions { AllowDuplicateProperties = false });
+                if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0)
+                {
+                    var messages = doc.RootElement.EnumerateArray();
+                    if (RecordNegativeStatus(doc.RootElement))
+                    {
+                        if (messages.Any(IsCredentialRejection))
+                            throw new AuthenticationException("Polygon refused authentication or feed access.");
+                        throw new ConnectionException("Polygon declined the connection.", provider: "Polygon");
+                    }
+                    if (messages.All(element =>
+                        element.ValueKind == JsonValueKind.Object &&
+                        element.TryGetProperty("ev", out var type) && type.ValueKind == JsonValueKind.String &&
+                        type.ValueEquals("status") &&
+                        element.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String &&
+                        status.ValueEquals(expected)))
+                        return;
+                }
+            }
+            catch (JsonException)
+            {
+                // Provider responses can echo credentials. Only report the missing protocol step.
+            }
+        }
+        throw new ConnectionException($"Polygon did not confirm {expected}.", provider: "Polygon");
+    }
+
+    private async Task RefreshExchangeDirectoryAsync(CancellationToken ct)
+    {
         if (Feed == PolygonFeeds.Stocks && _refreshAfter <= DateTimeOffset.UtcNow)
         {
             // Reference acquisition uses the existing bounded REST transport. A missing entitlement
@@ -228,93 +274,6 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 Log.Warning("Polygon exchange directory unavailable ({Reason}), retaining previous reference", error.GetType().Name);
             }
         }
-
-        // Step 1 – read the initial connection confirmation from Polygon
-        var connectedMsg = await ReadHandshakeMessageAsync(ct).ConfigureAwait(false);
-        if (connectedMsg != null)
-        {
-            Log.Debug("Received Polygon connection message: {Message}", RuntimeDiagnosticRedactor.SanitizeText(connectedMsg));
-            try
-            {
-                using var doc = JsonDocument.Parse(connectedMsg);
-                if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var elem in doc.RootElement.EnumerateArray())
-                    {
-                        if (elem.TryGetProperty("ev", out var evProp) &&
-                            evProp.GetString() == "status" &&
-                            elem.TryGetProperty("status", out var statusProp) &&
-                            statusProp.GetString() == "connected")
-                        {
-                            Log.Debug("Polygon connection status confirmed");
-                            break;
-                        }
-                    }
-                }
-            }
-            catch (JsonException ex)
-            {
-                Log.Warning(ex, "Failed to parse Polygon connection message; proceeding with auth");
-            }
-        }
-
-        // Step 2 – authenticate
-        var authMessage = JsonSerializer.Serialize(new { action = "auth", @params = _options.ApiKey });
-        await SendAsync(authMessage, ct).ConfigureAwait(false);
-        Log.Debug("Sent Polygon authentication message, waiting for response");
-
-        // Step 3 – read auth response
-        var authResponse = await ReadHandshakeMessageAsync(ct).ConfigureAwait(false);
-        if (authResponse != null)
-        {
-            Log.Debug("Received Polygon auth response: {Response}", RuntimeDiagnosticRedactor.SanitizeText(authResponse));
-            try
-            {
-                using var doc = JsonDocument.Parse(authResponse);
-                if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.EnumerateArray().Any(IsNegativeStatus))
-                {
-                    // A refused key stays refused, so it must stop the reconnect; "max_connections" and
-                    // "error" can clear by themselves and stay retryable.
-                    if (doc.RootElement.EnumerateArray().Any(IsCredentialRejection))
-                        throw new AuthenticationException("Polygon rejected the API key.");
-                    throw new ConnectionException("Polygon authentication rejected.", provider: "Polygon");
-                }
-                if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var elem in doc.RootElement.EnumerateArray())
-                    {
-                        if (elem.TryGetProperty("ev", out var evProp) && evProp.GetString() == "status")
-                        {
-                            var status = elem.TryGetProperty("status", out var statusProp)
-                                ? statusProp.GetString() : null;
-                            var message = elem.TryGetProperty("message", out var msgProp)
-                                ? msgProp.GetString() : null;
-
-                            if (status == "auth_success")
-                            {
-                                _acknowledgments.Begin();
-                                Log.Information("Polygon authentication successful");
-                                return;
-                            }
-                            else if (status == "auth_failed")
-                            {
-                                throw new ConnectionException(
-                                    $"Polygon authentication failed: {RuntimeDiagnosticRedactor.SanitizeText(message)}",
-                                    provider: "Polygon");
-                            }
-                        }
-                    }
-                }
-            }
-            catch (JsonException ex)
-            {
-                Log.Warning(ex, "Failed to parse Polygon auth response");
-            }
-        }
-
-        throw new ConnectionException(
-            "Did not receive valid authentication response from Polygon",
-            provider: "Polygon");
     }
 
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(30);
@@ -341,8 +300,9 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         if (string.IsNullOrWhiteSpace(message))
             return Task.CompletedTask;
         RecordActivity();
-        ProcessMessage(message);
-        return Task.CompletedTask;
+        return ProcessMessage(message) is { } refusal
+            ? ReportConnectionFailureAsync(refusal)
+            : Task.CompletedTask;
     }
 
     /// <inheritdoc/>
@@ -382,6 +342,9 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 .ConfigureAwait(false);
             Log.Information("Re-subscribed to {Count} aggregate channels", aggregateSyms.Count);
         }
+        // No receive loop exists yet. Complete the initial subscription transaction
+        // here so rejected reconnects cannot briefly advertise a healthy stream.
+        await ConfirmInitialSubscriptionsAsync(ReadOneMessageAsync, ct).ConfigureAwait(false);
     }
 
 
@@ -615,36 +578,29 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
 
 
 
-    private async Task SendSubscribeAsync(string channel, CancellationToken ct = default)
-    {
-        try
-        {
-            _acknowledgments.Request(channel);
-            await SendAsync(
-                JsonSerializer.Serialize(new { action = "subscribe", @params = channel }),
-                ct).ConfigureAwait(false);
-            Log.Debug("Sent subscribe request for {Channel}", channel);
-        }
-        catch (Exception ex)
-        {
-            _acknowledgments.Reject();
-            Log.Warning(ex, "Failed to send subscribe message for {Channel}", channel);
-        }
-    }
+    private Task SendSubscribeAsync(string channel) => ChangeSubscriptionAsync(channel, subscribe: true);
+    private Task SendUnsubscribeAsync(string channel) => ChangeSubscriptionAsync(channel, subscribe: false);
 
-    private async Task SendUnsubscribeAsync(string channel, CancellationToken ct = default)
+    private async Task ChangeSubscriptionAsync(string channel, bool subscribe)
     {
-        _acknowledgments.Remove(channel);
+        // Before authentication, the replay snapshot owns the desired subscriptions.
+        if (!_acknowledgments.TryChange(channel, subscribe, out var generation, out var operation))
+            return;
         try
         {
-            await SendAsync(
-                JsonSerializer.Serialize(new { action = "unsubscribe", @params = channel }),
-                ct).ConfigureAwait(false);
-            Log.Debug("Sent unsubscribe request for {Channel}", channel);
+            using var timeout = new CancellationTokenSource(HandshakeTimeout);
+            var action = subscribe ? "subscribe" : "unsubscribe";
+            await SendAsync(JsonSerializer.Serialize(new { action, @params = channel }), timeout.Token)
+                .ConfigureAwait(false);
+            await _acknowledgments.WaitForChangeAsync(channel, generation, operation, timeout.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "Failed to send unsubscribe message for {Channel}", channel);
+            // An old operation must not invalidate a replacement connection.
+            if (_acknowledgments.Reject(generation))
+                await ReportConnectionFailureAsync(ex is OperationCanceledException
+                    ? new TimeoutException("Polygon did not confirm the subscription change in time.")
+                    : ex).ConfigureAwait(false);
         }
     }
 
@@ -653,8 +609,9 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
     /// <summary>
     /// Processes an incoming WebSocket message (string form, called by the base receive loop).
     /// </summary>
-    private void ProcessMessage(string message)
+    private Exception? ProcessMessage(string message)
     {
+        Exception? refusal = null;
         try
         {
             using var doc = JsonDocument.Parse(message);
@@ -662,20 +619,43 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
             {
                 Log.Warning("Unexpected Polygon message format (not array), length: {Length}", message.Length);
-                return;
+                RecordParseFailure();
+                return null;
             }
 
-            var admitted = _canPublish?.Invoke() != false;
             // A negative status takes precedence over any successes in the same frame.
-            if (doc.RootElement.EnumerateArray().Any(IsNegativeStatus))
+            if (StreamControlFields.Ambiguous(doc.RootElement, "ev"u8))
+            {
+                RecordParseFailure();
+                refusal = new JsonException("Ambiguous Polygon control message.");
+            }
+            else if (RecordNegativeStatus(doc.RootElement))
+                refusal = LastControlRejection is StreamControlRejection.NotAuthorized or StreamControlRejection.AuthenticationFailed
+                    ? new AuthenticationException("Polygon denied the WebSocket subscription.")
+                    : new ConnectionException("Polygon rejected a WebSocket control operation.", provider: "Polygon");
+            else
+            {
+                foreach (var element in doc.RootElement.EnumerateArray())
+                {
+                    if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty("ev", out var kind) &&
+                        kind.ValueKind == JsonValueKind.String && kind.ValueEquals("status") && !ProcessStatus(element))
+                    {
+                        refusal = new ConnectionException("Polygon withdrew a required channel.", provider: "Polygon");
+                        break;
+                    }
+                }
+            }
+            if (refusal is not null)
                 _acknowledgments.Reject();
+            var admitted = refusal is null && !_acknowledgments.Invalidated && _canPublish?.Invoke() != false;
             foreach (var elem in doc.RootElement.EnumerateArray())
             {
                 if (elem.ValueKind != JsonValueKind.Object || !elem.TryGetProperty("ev", out var evProp) || evProp.ValueKind != JsonValueKind.String)
                     continue;
 
                 var eventType = evProp.GetString();
-                if (eventType is "T" or "Q" or "A" or "AM" && (!admitted || _canPublish?.Invoke() == false))
+                if (eventType is "T" or "Q" or "A" or "AM" &&
+                    (!admitted || _canPublish?.Invoke() == false || !_acknowledgments.CanPublish(eventType, elem)))
                 {
                     _tradeCollector.RecordUncommitted(MarketDataSources.Polygon,
                         elem.TryGetProperty("sym", out var ticker) && ticker.ValueKind == JsonValueKind.String ? ticker.GetString() : null,
@@ -697,7 +677,6 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                         ProcessAggregate(elem, Domain.Models.AggregateTimeframe.Minute);
                         break;
                     case "status":
-                        ProcessStatus(elem);
                         break;
                     default:
                         Log.Debug("Unhandled Polygon event type: {EventType}", eventType);
@@ -710,6 +689,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             RecordParseFailure();
             Log.Warning(ex, "Failed to parse Polygon message, length: {Length}", message.Length);
         }
+        return refusal;
     }
 
     /// <summary>
@@ -1018,29 +998,6 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         IsNegativeStatus(element) &&
         element.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String &&
         status.GetString() is "auth_failed" or "not_authorized";
-
-    private void ProcessStatus(JsonElement elem)
-    {
-        var status = elem.TryGetProperty("status", out var statusProp) && statusProp.ValueKind == JsonValueKind.String ? statusProp.GetString() : null;
-        var message = elem.TryGetProperty("message", out var msgProp) && msgProp.ValueKind == JsonValueKind.String ? msgProp.GetString() : null;
-
-        if (status == "error" || status == "auth_failed")
-        {
-            _acknowledgments.Reject();
-            Log.Error("Polygon server error: {Status} - {Message}", status, RuntimeDiagnosticRedactor.SanitizeText(message));
-            return;
-        }
-
-        if (status == "success" && message?.StartsWith("subscribed to:", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            _acknowledgments.Confirm(message["subscribed to:".Length..]);
-            return;
-        }
-
-        Log.Debug("Polygon status: {Status} - {Message}", status, message);
-    }
-
-
 
     /// <summary>
     /// Maps Polygon CTA/UTP trade condition codes to aggressor side.

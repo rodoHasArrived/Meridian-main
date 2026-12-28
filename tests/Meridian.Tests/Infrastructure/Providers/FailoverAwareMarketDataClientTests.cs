@@ -83,6 +83,17 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Diagnostics_DoNotPromoteARequestWhileTheActiveProviderAwaitsAcknowledgment()
+    {
+        await _sut.ConnectAsync();
+        _primaryClient.Acknowledgment = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _sut.SubscribeTrades(new SymbolConfig("SPY", SubscribeTrades: true)).Should().BePositive();
+        _sut.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(0);
+        _primaryClient.Acknowledgment.SetResult(true);
+        _sut.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(1);
+    }
+
+    [Fact]
     public async Task ConnectAsync_DelegatesToActiveClient()
     {
         await _sut.ConnectAsync();
@@ -1185,7 +1196,8 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
                     ? DateTimeOffset.UtcNow - _lastConnectedAt.Value
                     : null,
                 IdleDuration: null,
-                ActiveSubscriptions: DepthSubscriptions.Count + TradeSubscriptions.Count);
+                ActiveSubscriptions: Acknowledgment is null || Acknowledgment.Task is { IsCompletedSuccessfully: true, Result: true }
+                    ? DepthSubscriptions.Count + TradeSubscriptions.Count : 0);
 
         public async Task ConnectAsync(CancellationToken ct = default)
         {

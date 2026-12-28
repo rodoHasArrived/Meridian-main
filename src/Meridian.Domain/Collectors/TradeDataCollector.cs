@@ -207,7 +207,8 @@ public sealed partial class TradeDataCollector
     {
         var symbol = update.Symbol;
         var seq = update.SequenceNumber;
-        var amendable = source == MarketDataSources.Alpaca && update.Origin?.TradeId is not null;
+        var amendable = source == MarketDataSources.Alpaca && update.Origin is { TradeId: not null } native &&
+            UsEquityTradeDate.IsAlpacaStockFeed(native.Feed);
         var state = amendable ? null : _stateBySymbol.GetOrAdd(BuildSequenceStreamKey(symbolId, update),
             _ => new SymbolTradeState(_rollingWindows));
 

@@ -144,6 +144,8 @@ public sealed partial class TradeDataCollector
 
     private bool RecordAmendableTrade(SymbolId symbol, Trade trade, string source, ActiveView view)
     {
+        var retained = trade;
+        trade = TradeSession.Project(source, trade);
         var native = trade.Origin!;
         var session = _sessions.GetOrAdd((symbol, source, native.Feed), static _ => new());
         var key = (trade.Venue, native.Tape, native.TradeId!);
@@ -154,7 +156,7 @@ public sealed partial class TradeDataCollector
                 RejectObservation(source, "conflicting-native-id", trade.Symbol);
             return true;
         }
-        if (!PublishOriginal(trade, source))
+        if (!PublishOriginal(retained, source))
             return false;
         if (!session.Select(native.TradingDate))
             return true;
@@ -167,7 +169,7 @@ public sealed partial class TradeDataCollector
         if (!SelectView(view, symbol, trade, source))
             return true;
         if (returning || trade.Timestamp < view.Last || resolution.Status != TradeDisposition.Active)
-            Rebuild(session, source, symbol, native.Feed, trade.Timestamp, trade.NativeIdentity());
+            Rebuild(session, source, symbol, native.Feed, trade.Timestamp, retained.NativeIdentity());
         else
         {
             var stream = BuildStreamKey(symbol, native.Feed, null, session.Date);
@@ -183,7 +185,8 @@ public sealed partial class TradeDataCollector
         lock (view)
         {
             var session = _sessions.GetOrAdd((symbol, source, change.Feed), static _ => new());
-            if (session.Date == change.TradingDate && session.Lifecycle.Contains(source, change))
+            var date = TradeSession.Project(source, change).TradingDate;
+            if (session.Date == date && session.Lifecycle.Contains(source, change))
                 return session.Lifecycle.Resolve(source, change,
                     session.Affected(source, change).Select(entry => entry.Original)).Status;
 
@@ -194,7 +197,7 @@ public sealed partial class TradeDataCollector
                 RejectObservation(source, "unpublished-amendment", change.Symbol);
                 return TradeDisposition.Unresolved;
             }
-            if (!session.Select(change.TradingDate))
+            if (!session.Select(date))
                 return TradeDisposition.Unresolved;
             session.Lifecycle.Add(source, change, item.ReceivedAtUtc);
             var affected = session.Affected(source, change).ToArray();

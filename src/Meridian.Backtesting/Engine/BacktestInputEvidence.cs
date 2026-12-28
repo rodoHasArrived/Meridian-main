@@ -238,6 +238,9 @@ internal sealed class BacktestInputEvidence(
         {
             HistoricalBar bar => bar.SessionDate,
             AggregateBarPayload bar when item.Source == MarketDataSources.Polygon => UsEquityTradeDate.Resolve(bar.StartTime),
+            AggregateBarPayload { Timeframe: AggregateTimeframe.Minute } bar when
+                item.Source == MarketDataSources.Alpaca && UsEquityTradeDate.IsAlpacaStockFeed(bar.Feed)
+                => UsEquityTradeDate.ResolveAlpaca(bar.StartTime),
             AggregateBarPayload bar => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(bar.StartTime, UsEquitiesTimeZone).DateTime),
             _ => null
         };

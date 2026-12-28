@@ -19,6 +19,51 @@ public sealed class FSharpEventValidatorTests
 {
     private readonly FSharpEventValidator _validator = new();
 
+    [Theory]
+    [InlineData("ABCDEF261218C00025000", "opra", "ALPACA", true)]
+    [InlineData("ABCDEF261218C00025000", "opra", "TEST", false)]
+    [InlineData("ABCDEF261218C00025000", "iex", "ALPACA", false)]
+    [InlineData("ABCDEF261332C00025000", "opra", "ALPACA", false)]
+    [InlineData("ABCDEF261218X00025000", "opra", "ALPACA", false)]
+    public void Validate_AcceptsLongOccRootsOnlyForRecognizedOpraEvents(string symbol, string feed, string source, bool valid)
+    {
+        var print = CreateTradeEvent(symbol, 1.25m, 1);
+        var trade = (Trade)print.Payload;
+        print = print with
+        {
+            Source = source,
+            Payload = trade with { Origin = new TradeOrigin(feed, new DateOnly(2026, 12, 7), null, null) }
+        };
+        _validator.Validate(in print).IsValid.Should().Be(valid);
+
+        var book = CreateQuoteEvent(symbol, 1.20m, 1.30m);
+        var quote = (BboQuotePayload)book.Payload;
+        quote = quote with { Origin = new QuoteOrigin(feed, QuoteSizeUnit.Contracts, null, null, null, null, null, null) };
+        book = book with { Source = source, Payload = quote };
+        _validator.Validate(in book).IsValid.Should().Be(valid);
+        var withdrawal = book with { Payload = quote with { BidPrice = 0, BidSize = 0, AskPrice = 0, AskSize = 0, Spread = null, MidPrice = null } };
+        _validator.Validate(in withdrawal).IsValid.Should().Be(valid);
+    }
+
+    [Theory]
+    [InlineData("0.25", 0, true)]
+    [InlineData("1.25", 1, true)]
+    [InlineData("-0.25", 0, false)]
+    [InlineData("1.25", 0, false)]
+    [InlineData("100000000.1", 100000000, false)]
+    public void Validate_UsesFractionalQuantitiesBeforeApplyingWholeUnitBounds(string size, long legacy, bool expected)
+    {
+        var evt = CreateQuoteEvent("SYN/USD", 24, 26);
+        var quote = (BboQuotePayload)evt.Payload;
+        var origin = new QuoteOrigin("us", QuoteSizeUnit.BaseAsset, null, null, null, null, null, null)
+        {
+            ExactBidSize = decimal.Parse(size, System.Globalization.CultureInfo.InvariantCulture),
+            ExactAskSize = 200.5m
+        };
+        var reported = evt with { Payload = quote with { BidSize = legacy, Origin = origin } };
+        _validator.Validate(in reported).IsValid.Should().Be(expected);
+    }
+
     // ── Trade validation ──────────────────────────────────────────────────────
 
     [Fact]

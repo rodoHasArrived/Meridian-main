@@ -26,7 +26,7 @@ public sealed record TradeOrigin(string Feed, DateOnly TradingDate, string? Trad
         ? true : Exchange?.Type == "exchange" ? false : null;
 }
 
-public enum QuoteSizeUnit { Unknown, RoundLots, Shares }
+public enum QuoteSizeUnit { Unknown, RoundLots, Shares, BaseAsset, Contracts }
 
 /// <summary>A quote is a replacement snapshot, including absent sides. Sizes retain the reported unit.</summary>
 public sealed record QuoteOrigin(string Feed, QuoteSizeUnit SizeUnit, ExchangeReference? BidExchange,
@@ -37,27 +37,50 @@ public sealed record QuoteOrigin(string Feed, QuoteSizeUnit SizeUnit, ExchangeRe
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? AskExchangeCode { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConditionCode { get; init; }
+
+    /// <summary>Reported quantities in units of the base asset. Null for integer-only feeds.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactBidSize { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactAskSize { get; init; }
 }
 
-/// <summary>Massive US stocks trade dates, including the 2026 consolidated overnight cutover.</summary>
+/// <summary>US stock trade dates, including provider-specific overnight boundaries from December 2026.</summary>
 public static class UsEquityTradeDate
 {
+    /// <summary>Only these Alpaca streams share the US equity reporting day.</summary>
+    public static bool IsAlpacaStockFeed(string? feed) =>
+        feed is "iex" or "sip" or "delayed_sip" or "boats" or "overnight";
+
     public static readonly DateOnly FirstOvernightDate = new(2026, 12, 7);
     private static readonly TimeZoneInfo Eastern = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
     public static DateOnly CalendarDate(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Eastern).Date);
 
-    public static DateOnly Resolve(DateTimeOffset instant)
+    /// <summary>Massive's consolidated session begins at 21:00 Eastern.</summary>
+    public static DateOnly Resolve(DateTimeOffset instant) => Resolve(instant, 21);
+
+    /// <summary>
+    /// Alpaca's reporting day rolls at 20:00 Eastern. Overnight ATS trading starts
+    /// then, an hour before the NMS exchanges join the session.
+    /// </summary>
+    public static DateOnly ResolveAlpaca(DateTimeOffset instant) => Resolve(instant, 20);
+
+    private static DateOnly Resolve(DateTimeOffset instant, int startHour)
     {
         var local = TimeZoneInfo.ConvertTime(instant, Eastern);
         var date = DateOnly.FromDateTime(local.Date);
-        return date >= FirstOvernightDate.AddDays(-1) && local.Hour >= 21 &&
+        return date >= FirstOvernightDate.AddDays(-1) && local.Hour >= startHour &&
             local.DayOfWeek is not (DayOfWeek.Friday or DayOfWeek.Saturday)
             ? date.AddDays(1) : date;
     }
 
-    /// <summary>Start of a daily aggregate and of the split-adjustment period for an ex-date.</summary>
+    /// <summary>Start of a Massive daily aggregate and of its split-adjustment period for an ex-date.</summary>
     public static DateTimeOffset StartUtc(DateOnly tradeDate)
     {
         var local = tradeDate.ToDateTime(TimeOnly.MinValue);

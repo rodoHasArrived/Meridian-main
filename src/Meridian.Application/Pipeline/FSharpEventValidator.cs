@@ -1,4 +1,7 @@
+using System.Globalization;
+using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.DataIntegration.Monitoring;
 using Meridian.Domain.Events;
 using Meridian.Infrastructure.Contracts;
@@ -8,6 +11,8 @@ using FSharpQuoteEventWrapper = Meridian.FSharp.Interop.QuoteEventWrapper;
 using FSharpQuoteValidator = Meridian.FSharp.Interop.QuoteValidator;
 using FSharpTradeEventWrapper = Meridian.FSharp.Interop.TradeEventWrapper;
 using FSharpTradeValidator = Meridian.FSharp.Interop.TradeValidator;
+using QuoteValidation = Meridian.FSharp.Validation.QuoteValidator;
+using TradeValidation = Meridian.FSharp.Validation.TradeValidator;
 
 namespace Meridian.Application.Pipeline;
 
@@ -76,6 +81,27 @@ public sealed class FSharpEventValidator : IEventValidator
         };
     }
 
+    // Compact OSI permits a six-character root followed by 15 contract characters.
+    // Only widen the normal validation limit for a verified symbol on that feed.
+    private static bool IsLongOptionSymbol(string? symbol, string? feed, string? source) =>
+        symbol is { Length: 21 } && feed == "opra" && source == MarketDataSources.Alpaca &&
+        SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, symbol, out _) &&
+        DateOnly.TryParseExact(symbol.AsSpan(6, 6), "yyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
+    private static TradeValidation.TradeValidationConfig OptionTradeConfig(bool historical)
+    {
+        var basis = historical ? TradeValidation.TradeValidationConfigModule.CreateHistorical()
+            : TradeValidation.TradeValidationConfigModule.CreateDefault();
+        return new(basis.MaxPrice, basis.MaxQuantity, 21, basis.MaxTimestampAge, basis.LastSequenceNumber);
+    }
+
+    private static QuoteValidation.QuoteValidationConfig OptionQuoteConfig(bool historical)
+    {
+        var basis = historical ? QuoteValidation.QuoteValidationConfigModule.CreateHistorical()
+            : QuoteValidation.QuoteValidationConfigModule.CreateDefault();
+        return new(basis.MaxPrice, basis.MaxSize, 21, basis.MaxTimestampAge, basis.AllowZeroSize, basis.AllowCrossedQuotes);
+    }
+
     // ── Trade validation ──────────────────────────────────────────────────────
 
     private ValidationResult ValidateTrade(in MarketEvent evt)
@@ -97,7 +123,9 @@ public sealed class FSharpEventValidator : IEventValidator
             evt.Timestamp
         ).ToFSharpEvent();
 
-        var result = isRelaxed
+        var result = IsLongOptionSymbol(trade.Symbol, trade.Origin?.Feed, evt.Source)
+            ? FSharpTradeValidator.ValidateWithConfig(fsharpTrade, OptionTradeConfig(isRelaxed))
+            : isRelaxed
             ? FSharpTradeValidator.ValidateHistorical(fsharpTrade)
             : FSharpTradeValidator.Validate(fsharpTrade);
 
@@ -124,17 +152,35 @@ public sealed class FSharpEventValidator : IEventValidator
 
         var isRelaxed = _relaxedSymbols.Contains(evt.EffectiveSymbol);
 
-        // The stock NBBO feed can explicitly withdraw either side. The original
+        if (quote.Origin is { ExactBidSize: not null } or { ExactAskSize: not null })
+        {
+            // The F# DTO exposes whole units. Validate exact dimensions before
+            // handing it a legacy projection that can legitimately contain zero.
+            var limit = isRelaxed ? 1_000_000_000m : 100_000_000m;
+            if (quote.Origin.SizeUnit != Meridian.Contracts.Domain.Models.QuoteSizeUnit.BaseAsset ||
+                !quote.Origin.ExactBidSize.HasValue || !quote.Origin.ExactAskSize.HasValue ||
+                quote.BidQuantity < 0 || quote.AskQuantity < 0 || quote.BidQuantity > limit || quote.AskQuantity > limit ||
+                quote.BidSize != decimal.Truncate(quote.BidQuantity) || quote.AskSize != decimal.Truncate(quote.AskQuantity))
+            {
+                ValidationMetrics.RecordValidated("quote");
+                string[] errors = ["Invalid exact quote quantities or incompatible units."];
+                ValidationMetrics.RecordRejection("quote", errors);
+                return ValidationResult.Failed(errors);
+            }
+        }
+
+        var longOptionSymbol = IsLongOptionSymbol(quote.Symbol, quote.Origin?.Feed, evt.Source);
+        // The NBBO feed can explicitly withdraw either side. The original
         // validator requires two prices, so validate this separate contract directly.
         if (quote.Origin is not null && (!quote.HasBid || !quote.HasAsk))
         {
             var maxPrice = isRelaxed ? 10_000_000m : 1_000_000m;
             var maxSize = isRelaxed ? 1_000_000_000L : 100_000_000L;
             ValidationMetrics.RecordValidated("quote");
-            if (string.IsNullOrWhiteSpace(quote.Symbol) || quote.Symbol.Length > 20 ||
+            if (string.IsNullOrWhiteSpace(quote.Symbol) || (quote.Symbol.Length > 20 && !longOptionSymbol) ||
                 quote.BidPrice < 0 || quote.AskPrice < 0 || quote.BidPrice > maxPrice || quote.AskPrice > maxPrice ||
                 quote.BidSize < 0 || quote.AskSize < 0 || quote.BidSize > maxSize || quote.AskSize > maxSize ||
-                !quote.HasBid && quote.BidSize != 0 || !quote.HasAsk && quote.AskSize != 0 ||
+                !quote.HasBid && quote.BidQuantity != 0 || !quote.HasAsk && quote.AskQuantity != 0 ||
                 quote.MidPrice != null || quote.Spread != null)
                 return ValidationResult.Failed(["Invalid one-sided quote or withdrawal."]);
             return ValidationResult.Valid;
@@ -150,7 +196,9 @@ public sealed class FSharpEventValidator : IEventValidator
             evt.Timestamp
         ).ToFSharpEvent();
 
-        var result = isRelaxed
+        var result = longOptionSymbol
+            ? FSharpQuoteValidator.ValidateWithConfig(fsharpQuote, OptionQuoteConfig(isRelaxed))
+            : isRelaxed
             ? FSharpQuoteValidator.ValidateHistorical(fsharpQuote)
             : FSharpQuoteValidator.Validate(fsharpQuote);
 

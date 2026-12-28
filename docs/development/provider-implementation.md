@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-30
+**Reviewed:** 2026-12-28
 
 ## Overview
 
@@ -88,10 +88,99 @@ and restoration of acknowledged subscriptions with deterministic fixtures.
 
 ### Streaming equity observations
 
-Evidence as of 2026-12-20 is **synthetic-verified** for the offline scenarios below and
-**live-untested** for both vendor connections. Feed rights and completeness remain separate
-decisions. The [offline fixtures](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.cs)
+On 2026-12-28 the public WebSocket greetings were **live-verified** on Alpaca's US equity
+endpoints and on both the live and delayed stock hosts at Polygon and Massive. Authenticated
+Meridian subscriptions remain **live-untested**. The scenarios below are **synthetic-verified**.
+The [offline fixtures](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.cs)
 exercise the same adapters, event envelopes, admission, WAL recovery and storage used by the host.
+
+#### Check a stock stream without trading
+
+Use the [read-only probe](../../tools/providers/check-stock-stream.cs) from the repository root
+with .NET 10. Set `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY` or `POLYGON_API_KEY` through the
+runtime's secret settings. The probe reads only those variables. Run one at a time when the
+account has a free stream connection. A connection limit does not prove a feed denial.
+
+```sh
+dotnet run --file tools/providers/check-stock-stream.cs -- --read-only alpaca iex all
+dotnet run --file tools/providers/check-stock-stream.cs -- --read-only polygon delayed quotes
+```
+
+Select exactly one feed and one channel group (`trades`, `quotes`, `bars` or `all`). The
+[Alpaca stock API](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data) routes
+`iex`, `sip` and `delayed_sip` through `v2` and `boats` and `overnight` through `v1beta1`.
+OTC remains available to the historical adapter subject to subscription. Production sockets
+exclude the synthetic test feed. For [Polygon/Massive](https://massive.com/docs/websocket/quickstart)
+choose `live` or `delayed`. Access to individual channels can differ.
+
+The probe uses one SPY subscription group and the real market-data adapters. It opens no
+brokerage session and writes no market events or account settings. Alpaca bar requests include
+trades, corrections, cancellations and the three bar channels. Polygon requests both second
+and minute aggregates. The probe rechecks acknowledgment after observing messages for up to
+15 seconds, or 75 seconds with bars. The clock comparison shifts the observation window back
+15 minutes on delayed feeds. A late revision, daily partial or old snapshot alone cannot prove
+timely delivery. Check the host clock before interpreting a quiet window.
+
+| Exit | Evidence |
+| --- | --- |
+| 0 | The provider acknowledged the requested channels and Meridian observed each expected tick or bar type in the sampling window. |
+| 1 | A connection, acknowledgment, parsing or feed-identity check failed. An unconfirmed subscription alone cannot establish the reason. |
+| 2 | The arguments or required credentials were missing or invalid. No connection was attempted. |
+| 3 | The subscription was acknowledged. At least one expected observation was missing or outside the window. |
+
+The probe reports channel timestamps and control state. Keep run output private. A positive REST
+response, an authenticated WebSocket and a channel acknowledgment answer different questions.
+None of these establishes complete historical coverage or access for another credential.
+The `rejection` field reports recognized control responses. Alpaca's
+[error codes](https://docs.alpaca.markets/us/docs/streaming-market-data) distinguish
+insufficient subscription (409), symbol limit (405), connection limit (406) and failed
+authentication (402). Polygon's `not_authorized` identifies an access refusal without naming
+the plan. A missing rejection or `None` provides no evidence of access.
+
+Alpaca's [latest bars](https://docs.alpaca.markets/us/reference/stocklatestbars-1) accept
+`delayed_sip` and `overnight`. Its v2 range APIs reject those feed names, regardless of
+the observation's age. [Select a separate historical feed](../reference/appsettings-schema.md)
+before testing reconciliation. Access to older SIP data cannot certify real-time SIP.
+
+Alpaca's [stock quote REST schema](https://docs.alpaca.markets/us/reference/stockquotes-1)
+reports sizes in shares from November 3, 2025, and round lots before that Eastern date.
+The [stock WebSocket guide](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data)
+still describes round lots. Meridian preserves each reported number and the unit documented
+for its interface. Confirm the unit with the vendor before comparing across interfaces.
+An absent side or crossed historical quote cannot supply a usable midpoint or spread.
+Alpaca timestamps must carry an offset. Meridian truncates fractional seconds to 100 ns
+at ingestion, so a publication cannot round into the following minute or trading date.
+
+#### Check asset-specific delivery
+
+The stock probe cannot verify options, crypto or news. On 2026-12-28 Meridian received
+the public greetings for OPRA, news and all three crypto locations on production and
+sandbox. Only the greeting was **live-verified**. Authenticated delivery remains
+**live-untested**. Keep channel access evidence separate for each endpoint.
+
+The default Alpaca factory creates a stock client. Select the asset-specific adapter for
+options, crypto or news. Requests that explicitly name an incompatible security type
+are refused. Legacy requests with the default `STK` and `Equity` values leave routing
+to the caller. Use an explicit type for mixed watchlists.
+
+* [Alpaca options](https://docs.alpaca.markets/us/docs/real-time-option-data) use
+  `/v1beta1/opra` and `application/msgpack`. Meridian decodes the complete binary
+  frame before applying the control checks. Stock, crypto and news connections
+  expect text frames. The configured options stream requires an explicit OPRA
+  selection. No refusal can silently switch the source to indicative data.
+* An OPRA trade can lack a native ID and sequence. Two identical arrivals may
+  represent two prints. The collector retains both, stamps each once and suppresses
+  a replay of the stored event. A fresh network delivery cannot be classified as
+  a duplicate from those fields alone. Quote sizes count contracts.
+* [Crypto](https://docs.alpaca.markets/us/docs/real-time-crypto-pricing-data) uses
+  `/v1beta3/crypto/{loc}`. Preserve the location, pair separator, taker side and
+  decimal quantities. Use `Trade.Quantity`, `BidQuantity` and `AskQuantity` for
+  research. Whole-unit compatibility fields can be zero for a positive size.
+  Do not assume a location will always correspond to the same exchange.
+
+The [asset fixtures](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.Assets.cs)
+cover the retained values and replay. The [loopback tests](../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaConnectionReadinessTests.Control.cs)
+exercise binary framing, rejected controls and subscription acknowledgments offline.
 
 #### Select a publication without changing history
 
@@ -137,6 +226,12 @@ and share a timestamp without losing the second snapshot. The active collector r
 and an index for the current session of each amendable symbol and feed. Provide capacity for
 that population. Prior-session changes remain replay evidence.
 
+From the evening of December 6, 2026, [Alpaca's reporting day](https://docs.alpaca.markets/us/docs/nms-exchanges-235-overnight-dec-6-2026-faq)
+rolls at 20:00 Eastern from Sunday through Thursday. NMS trading joins the session at 21:00.
+Use one date for a print and its changes across midnight. Effective replay recognizes the
+earlier calendar-date encoding for that evening interval and collapses equivalent redeliveries.
+Raw replay preserves the recorded date and identity. Earlier sessions retain their original dates.
+
 `Alpaca.SubscribeBars` adds `b`, `u` and `d` channels to the trade request when enabled.
 Daily updates are partial. `Polygon.SubscribeAggregates` includes both `A` and `AM` with trades.
 Select one resolution before summing any interval. An absent aggregate alone cannot establish
@@ -159,6 +254,10 @@ acknowledgments. Its financial messages produce integrity receipts with code 101
 until the transition commits. A denied, timed-out or disconnected request cannot close the
 switch successfully. The switch marker discloses the uncertain interval. Historical recovery
 requires separate evidence. A quiet but acknowledged market remains subscribed.
+Alpaca and Polygon use WebSocket PING/PONG control frames to detect a broken transport. Their
+active counts require acknowledged channels. Duplicate control fields invalidate the proof.
+Polygon requires the initial `connected` status before sending credentials and `auth_success`
+before requesting the optional exchange directory.
 Alpaca must also confirm each equity trade symbol on both automatic channels, `corrections` and
 `cancelErrors`. A later subscription snapshot can revoke this proof. Missing channel lists can
 keep a legacy connection open but cannot prove full coverage for a handoff.

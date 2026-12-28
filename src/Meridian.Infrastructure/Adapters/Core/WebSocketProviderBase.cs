@@ -41,6 +41,14 @@ public abstract class WebSocketProviderBase :
 {
     private readonly WebSocketConnectionManager _connectionManager;
     private Uri? _wsUri;
+    private volatile StreamControlRejection _lastControlRejection;
+
+    /// <summary>Last classified refusal on this transport, without the provider's response text.</summary>
+    public StreamControlRejection LastControlRejection
+    {
+        get => _lastControlRejection;
+        protected set => _lastControlRejection = value;
+    }
 
     /// <summary>
     /// Logger instance for the derived provider.
@@ -273,6 +281,7 @@ public abstract class WebSocketProviderBase :
 
     private async Task InitializeConnectionAsync(CancellationToken ct)
     {
+        LastControlRejection = StreamControlRejection.None;
         await AuthenticateAsync(ct).ConfigureAwait(false);
         await ResubscribeAsync(ct).ConfigureAwait(false);
         _connectionManager.StartReceiveLoop(HandleMessageAsync);
