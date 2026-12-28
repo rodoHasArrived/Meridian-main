@@ -987,7 +987,7 @@ export function ReconciliationMatchWorkbenchScreen({ data }: FinanceStandardScre
           </FormRow>
           {selectedBreak?.sourceImportId ? (
             <StatementManualMatch key={selectedBreak.breakId} runId={selectedBreak.sourceImportId}
-              accountId={selectedBreak.fundAccountId} onSaved={() => setMatched({ navigationKey, revision: revision + 1 })} />
+              accountId={selectedBreak.fundAccountId} operatorId={operatorId} cases={breaks} onSaved={() => setMatched({ navigationKey, revision: revision + 1 })} />
           ) : selectedBreak ? (
             <p className="text-sm text-muted-foreground">Select a statement case to match settlement records or re-run matching.</p>
           ) : null}
