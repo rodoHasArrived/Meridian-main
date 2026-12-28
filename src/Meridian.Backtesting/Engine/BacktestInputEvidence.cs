@@ -237,7 +237,10 @@ internal sealed class BacktestInputEvidence(
         DateOnly? date = item.Payload switch
         {
             HistoricalBar bar => bar.SessionDate,
-            AggregateBarPayload bar when item.Source == MarketDataSources.Polygon => UsEquityTradeDate.Resolve(bar.StartTime),
+            AggregateBarPayload { Feed: "crypto:live" or "forex:live" } bar when item.Source == MarketDataSources.Polygon
+                => DateOnly.FromDateTime(bar.StartTime.UtcDateTime),
+            AggregateBarPayload { Feed: "stocks" or "stocks:live" or "stocks:delayed" or null } bar when item.Source == MarketDataSources.Polygon
+                => UsEquityTradeDate.Resolve(bar.StartTime),
             AggregateBarPayload { Timeframe: AggregateTimeframe.Minute } bar when
                 item.Source == MarketDataSources.Alpaca && UsEquityTradeDate.IsAlpacaStockFeed(bar.Feed)
                 => UsEquityTradeDate.ResolveAlpaca(bar.StartTime),

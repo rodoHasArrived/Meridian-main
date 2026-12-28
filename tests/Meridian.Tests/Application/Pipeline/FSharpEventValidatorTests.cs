@@ -21,11 +21,15 @@ public sealed class FSharpEventValidatorTests
 
     [Theory]
     [InlineData("ABCDEF261218C00025000", "opra", "ALPACA", true)]
+    [InlineData("ABCDEF261218C00025000", "options:delayed", "POLYGON", true)]
+    [InlineData("ABCDEF261218C00025000", "options:live", "POLYGON", true)]
+    [InlineData("ABCDEF261218C00025000", "stocks:live", "POLYGON", false)]
+    [InlineData("ABCDEF261218C00025000", "options:live", "ALPACA", false)]
     [InlineData("ABCDEF261218C00025000", "opra", "TEST", false)]
     [InlineData("ABCDEF261218C00025000", "iex", "ALPACA", false)]
     [InlineData("ABCDEF261332C00025000", "opra", "ALPACA", false)]
     [InlineData("ABCDEF261218X00025000", "opra", "ALPACA", false)]
-    public void Validate_AcceptsLongOccRootsOnlyForRecognizedOpraEvents(string symbol, string feed, string source, bool valid)
+    public void Validate_AcceptsLongOccRootsOnlyForRecognizedOptionFeeds(string symbol, string feed, string source, bool valid)
     {
         var print = CreateTradeEvent(symbol, 1.25m, 1);
         var trade = (Trade)print.Payload;

@@ -77,22 +77,27 @@ public sealed partial class PolygonMarketDataClient
             return true;
         var message = text.GetString()!;
         if (message.StartsWith("subscribed to:", StringComparison.OrdinalIgnoreCase))
-            _acknowledgments.Confirm(message["subscribed to:".Length..]);
+            _acknowledgments.Confirm(_channels.Acknowledgment(message["subscribed to:".Length..]));
         else if (message.StartsWith("unsubscribed from:", StringComparison.OrdinalIgnoreCase))
-            return _acknowledgments.ConfirmRemoval(message["unsubscribed from:".Length..]);
+            return _acknowledgments.ConfirmRemoval(_channels.Acknowledgment(message["unsubscribed from:".Length..]));
         return true;
     }
 
     public override WebSocketConnectionDiagnostics GetConnectionDiagnosticsSnapshot()
     {
         var snapshot = base.GetConnectionDiagnosticsSnapshot();
-        if (!snapshot.IsConnected)
-            return snapshot with { ActiveSubscriptions = 0 };
+        var requests = Subscriptions.GetAllSubscriptions();
         var confirmed = _acknowledgments.ConfirmedChannels();
-        return snapshot with
-        {
-            ActiveSubscriptions = Subscriptions.GetAllSubscriptions().Count(s => Channels(s).All(confirmed.Contains))
-        };
+        var active = snapshot.IsConnected
+            ? requests.Count(s => Channels(s).All(confirmed.Contains)) : 0;
+        var rejection = LastControlRejection;
+        return WithSubscriptionEvidence(snapshot, !SupportedRoute ? [] :
+        [
+            new(_channels.Asset, FeedIdentity, active > 0 && rejection == StreamControlRejection.None
+                    ? "Acknowledged channels" : "Unconfirmed",
+                snapshot.LifecycleState, snapshot.IsConnected, UseDelayed,
+                UseDelayed ? "15-minute delayed delivery." : null)
+        ], _channels.Asset, requests.Count, active, rejection);
     }
 
     public async Task<SubscriptionReadiness> WaitForSubscriptionsAsync(IReadOnlyCollection<int> required, CancellationToken ct)
@@ -113,14 +118,14 @@ public sealed partial class PolygonMarketDataClient
     }
 
     private bool WantsAggregates(string symbol) => Subscriptions.HasSubscription(symbol, "aggregates") ||
-        _options.SubscribeAggregates && Subscriptions.HasSubscription(symbol, "trades");
+        _options.SubscribeAggregates && Subscriptions.HasSubscription(symbol, "trades") ||
+        BarsOnQuotes && Subscriptions.HasSubscription(symbol, "quotes");
 
     private string[] Channels(Subscription subscription) => subscription.Kind switch
     {
-        "trades" when _options.SubscribeAggregates => [$"T.{subscription.Symbol}", $"A.{subscription.Symbol}", $"AM.{subscription.Symbol}"],
-        "trades" => [$"T.{subscription.Symbol}"],
-        "quotes" => [$"Q.{subscription.Symbol}"],
-        "aggregates" => [$"A.{subscription.Symbol}", $"AM.{subscription.Symbol}"],
+        "trades" => _channels.Trades(subscription.Symbol, _options.SubscribeAggregates),
+        "quotes" => _channels.Quotes(subscription.Symbol, BarsOnQuotes),
+        "aggregates" => _channels.Aggregates(subscription.Symbol),
         _ => throw new InvalidOperationException("Unsupported Polygon subscription kind.")
     };
 
@@ -216,7 +221,7 @@ public sealed partial class PolygonMarketDataClient
             }
         }
 
-        public bool CanPublish(string kind, JsonElement element)
+        public bool CanPublish(string channel)
         {
             lock (_gate)
             {
@@ -224,8 +229,7 @@ public sealed partial class PolygonMarketDataClient
                 // an explicit confirmation, even while replay is still in progress.
                 if (_generation == 0)
                     return true;
-                return _authenticated && element.TryGetProperty("sym", out var symbol) &&
-                    symbol.ValueKind == JsonValueKind.String && _confirmed.Contains($"{kind}.{symbol.GetString()}");
+                return _authenticated && _confirmed.Contains(channel);
             }
         }
 

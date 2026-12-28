@@ -22,6 +22,10 @@ public sealed record TradeOrigin(string Feed, DateOnly TradingDate, string? Trad
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? RetrievalDigest { get; init; }
 
+    /// <summary>The provider's receipt clock, distinct from the execution and Meridian receipt clocks.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ProviderReceivedTime { get; init; }
+
     public bool? IsOffExchange => ReportingFacilityId.HasValue || Exchange?.IsReportingFacility is true
         ? true : Exchange?.Type == "exchange" ? false : null;
 }
@@ -40,6 +44,14 @@ public sealed record QuoteOrigin(string Feed, QuoteSizeUnit SizeUnit, ExchangeRe
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ConditionCode { get; init; }
+
+    /// <summary>The provider's receipt clock, distinct from the execution and Meridian receipt clocks.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ProviderReceivedTime { get; init; }
+
+    /// <summary>The channel publishes prices without sizes. Compatibility zeros are not observed quantities.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SizesUnavailable { get; init; }
 
     /// <summary>Reported quantities in units of the base asset. Null for integer-only feeds.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

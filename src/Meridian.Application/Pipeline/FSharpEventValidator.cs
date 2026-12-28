@@ -84,7 +84,9 @@ public sealed class FSharpEventValidator : IEventValidator
     // Compact OSI permits a six-character root followed by 15 contract characters.
     // Only widen the normal validation limit for a verified symbol on that feed.
     private static bool IsLongOptionSymbol(string? symbol, string? feed, string? source) =>
-        symbol is { Length: 21 } && feed == "opra" && source == MarketDataSources.Alpaca &&
+        symbol is { Length: 21 } &&
+        (feed == "opra" && source == MarketDataSources.Alpaca ||
+         feed is "options:live" or "options:delayed" && source == MarketDataSources.Polygon) &&
         SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, symbol, out _) &&
         DateOnly.TryParseExact(symbol.AsSpan(6, 6), "yyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
@@ -158,7 +160,7 @@ public sealed class FSharpEventValidator : IEventValidator
             // handing it a legacy projection that can legitimately contain zero.
             var limit = isRelaxed ? 1_000_000_000m : 100_000_000m;
             if (quote.Origin.SizeUnit != Meridian.Contracts.Domain.Models.QuoteSizeUnit.BaseAsset ||
-                !quote.Origin.ExactBidSize.HasValue || !quote.Origin.ExactAskSize.HasValue ||
+                quote.HasBid && !quote.Origin.ExactBidSize.HasValue || quote.HasAsk && !quote.Origin.ExactAskSize.HasValue ||
                 quote.BidQuantity < 0 || quote.AskQuantity < 0 || quote.BidQuantity > limit || quote.AskQuantity > limit ||
                 quote.BidSize != decimal.Truncate(quote.BidQuantity) || quote.AskSize != decimal.Truncate(quote.AskQuantity))
             {

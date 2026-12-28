@@ -124,6 +124,9 @@ public sealed partial class AlpacaConnectionReadinessTests
         var error = await Assert.ThrowsAsync<AuthenticationException>(() => connecting);
         error.Message.Should().NotContain("fixture-private");
         client.LastControlRejection.Should().Be(StreamControlRejection.InsufficientSubscription);
+        var observed = client.GetConnectionDiagnosticsSnapshot().Streams!.Single(s => s.RequestedSubscriptions != null);
+        observed.AcknowledgedSubscriptions.Should().Be(0);
+        observed.LastControlRejection.Should().Be(nameof(StreamControlRejection.InsufficientSubscription));
         await client.ReceiveForTestAsync($"[{Subscribed},{Print}]");
         publisher.PublishedEvents.Should().NotContain(e => e.Type == MarketEventType.Trade);
         publisher.PublishedEvents.Count(e => e.Type == MarketEventType.Integrity).Should().Be(2);

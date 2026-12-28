@@ -254,6 +254,14 @@ public sealed partial class AlpacaConnectionReadinessTests
         proof.Acknowledged.Should().Contain(first);
         proof.Acknowledged.Contains(second).Should().Be(corrected && cancelled);
         client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(corrected && cancelled ? 2 : 1);
+        var streams = client.GetConnectionDiagnosticsSnapshot().Streams!;
+        var equity = streams.Single(stream => stream.AssetClass == MarketDataAssetClass.Equities);
+        equity.RequestedSubscriptions.Should().Be(2);
+        equity.AcknowledgedSubscriptions.Should().Be(proof.Acknowledged.Count);
+        equity.LastControlRejection.Should().BeNull();
+        streams.Where(stream => stream.AssetClass != MarketDataAssetClass.Equities)
+            .Should().OnlyContain(stream => stream.RequestedSubscriptions == null &&
+                stream.AcknowledgedSubscriptions == null && stream.LastControlRejection == null);
         (await client.WaitForSubscriptionsAsync([], timeout.Token)).Entitled.Should().BeFalse();
         proof.Covers([first, second]).Should().Be(corrected && cancelled);
         proof.HistoricalCoverageRecovered.Should().BeFalse();

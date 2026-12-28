@@ -19,6 +19,35 @@ public enum StreamControlRejection
 /// <summary>Reject ambiguous control evidence without treating an unrelated bad tick as a failed handshake.</summary>
 internal static class StreamControlFields
 {
+    // The normal path uses the runtime's duplicate-name check. Only a rejected
+    // frame needs a second parse and per-record isolation.
+    public static JsonDocument ParseFrame(string json, out bool inspectNames)
+    {
+        try
+        {
+            inspectNames = false;
+            return JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        }
+        catch (JsonException)
+        {
+            inspectNames = true;
+            return JsonDocument.Parse(json);
+        }
+    }
+
+    public static bool HasDuplicateNames(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+            return element.EnumerateArray().Any(HasDuplicateNames);
+        if (element.ValueKind != JsonValueKind.Object)
+            return false;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in element.EnumerateObject())
+            if (!names.Add(property.Name) || HasDuplicateNames(property.Value))
+                return true;
+        return false;
+    }
+
     public static bool Ambiguous(JsonElement frame, ReadOnlySpan<byte> discriminator)
     {
         if (frame.ValueKind != JsonValueKind.Array)
@@ -44,12 +73,7 @@ internal static class StreamControlFields
             if (!type.ValueEquals("status"u8) && !type.ValueEquals("subscription"u8) &&
                 !type.ValueEquals("error"u8) && !type.ValueEquals("success"u8))
                 continue;
-            // Allocate only on the infrequent control path.
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in element.EnumerateObject())
-                if (!names.Add(property.Name))
-                    return true;
-            return false;
+            return HasDuplicateNames(element);
         }
         return false;
     }

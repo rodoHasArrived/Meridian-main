@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Resilience;
 
 namespace Meridian.Infrastructure.Adapters.Alpaca;
@@ -16,39 +17,16 @@ public partial class AlpacaMarketDataClient
             return kind == "news";
         if (AssetClass == MarketDataAssetClass.Options && kind == "quotes" && cfg.Symbol == "*")
             return false;
-        if (cfg.InstrumentType != InstrumentType.Equity && !SupportedInstrumentTypes.Contains(cfg.InstrumentType))
-            return false;
-        return cfg.SecurityType?.Trim().ToUpperInvariant() switch
-        {
-            "CRYPTO" => AssetClass == MarketDataAssetClass.Crypto,
-            "OPT" or "IND_OPT" => AssetClass == MarketDataAssetClass.Options,
-            "STK" or null or "" => true,
-            _ => false
-        };
+        return StreamCapabilityProfiles.MatchesAsset(cfg, AssetClass);
     }
 
     private string AssetStreamId => AssetClass == MarketDataAssetClass.Equities ? "ALPACA" :
         $"ALPACA:{AssetClass}:{AlpacaStreamProfiles.FeedFor(Options, AssetClass)}";
 
-    private decimal? CryptoQuantity(JsonElement element, string field)
-    {
-        if (AssetClass != MarketDataAssetClass.Crypto)
-            return null;
-        var value = element.GetProperty(field);
-        var amount = value.GetDecimal();
-        if (amount < 0 || amount > long.MaxValue || field == "s" && amount == 0)
-            throw new JsonException();
-        // Decimal parsing can round quantities below its supported scale. Reject those
-        // rather than certifying an inferred zero or a rounded value as venue evidence.
-        var text = value.GetRawText();
-        if (text.Length > 28 || text.Contains('e', StringComparison.OrdinalIgnoreCase))
-        {
-            using var projected = JsonDocument.Parse(amount.ToString("G29", CultureInfo.InvariantCulture));
-            if (!JsonElement.DeepEquals(value, projected.RootElement))
-                throw new JsonException();
-        }
-        return amount;
-    }
+    private decimal? CryptoQuantity(JsonElement element, string field) =>
+        AssetClass == MarketDataAssetClass.Crypto
+            ? StreamingQuantity.Read(element.GetProperty(field), positive: field == "s")
+            : null;
 
     private AggressorSide TakerSide(JsonElement element) =>
         AssetClass == MarketDataAssetClass.Crypto && element.TryGetProperty("tks", out var side)

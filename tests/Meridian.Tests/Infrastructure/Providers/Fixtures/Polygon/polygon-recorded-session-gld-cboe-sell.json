@@ -1,5 +1,5 @@
 {
-  "description": "Recorded-style Polygon stock feed session for GLD (SPDR Gold Shares ETF) on IEX (code 15). Covers Sell aggressor via condition code 29 and a legacy quote without bx or ax.",
+  "description": "Recorded-style Polygon stock feed session for GLD (SPDR Gold Shares ETF) on IEX (code 15). Covers seller settlement condition 29 without aggressor evidence and a legacy quote without bx or ax.",
   "subscriptions": {
     "trades": [
       "GLD"
@@ -19,7 +19,7 @@
       "timestampMs": 1742740800050,
       "streamId": "77654321",
       "venue": "IEXG",
-      "aggressor": "Sell",
+      "aggressor": "Unknown",
       "rawConditions": [
         "29"
       ]

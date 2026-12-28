@@ -50,6 +50,24 @@ public abstract class WebSocketProviderBase :
         protected set => _lastControlRejection = value;
     }
 
+    /// <summary>Attach channel evidence only to the stream this adapter actually observes.</summary>
+    protected static WebSocketConnectionDiagnostics WithSubscriptionEvidence(
+        WebSocketConnectionDiagnostics snapshot, IReadOnlyList<ProviderStreamDiagnostics> streams,
+        MarketDataAssetClass observed, int requested, int acknowledged, StreamControlRejection rejection)
+    {
+        var active = snapshot.IsConnected && rejection == StreamControlRejection.None ? acknowledged : 0;
+        return snapshot with
+        {
+            ActiveSubscriptions = active,
+            Streams = streams.Select(stream => stream.AssetClass != observed ? stream : stream with
+            {
+                RequestedSubscriptions = requested,
+                AcknowledgedSubscriptions = active,
+                LastControlRejection = rejection == StreamControlRejection.None ? null : rejection.ToString()
+            }).ToArray()
+        };
+    }
+
     /// <summary>
     /// Logger instance for the derived provider.
     /// </summary>

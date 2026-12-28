@@ -93,14 +93,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             new(expected.GetValueOrDefault("trades") ?? [], StringComparer.OrdinalIgnoreCase);
     }
 
-    // Content-based trade deduplication: sliding window keyed on (symbol, price, size, timestamp).
-    // Alpaca's WebSocket is known to re-deliver identical trade messages during reconnections and
-    // under high load. Using a bounded HashSet avoids double-counting duplicates without the
-    // overhead of the sequence-based PersistentDedupLedger (which won't catch trades that arrive
-    // with the same content but different assigned sequence numbers).
-    private readonly HashSet<(string symbol, long tradeId, string? venue, string? tape, decimal price, decimal size, DateTimeOffset ts)> _recentTrades = new();
-    private readonly Queue<(string symbol, long tradeId, string? venue, string? tape, decimal price, decimal size, DateTimeOffset ts)> _recentTradeOrder = new();
-    private const int MaxDedupWindowSize = 2048;
+    private readonly StreamTradeWindow _recentTrades = new();
 
     public AlpacaMarketDataClient(TradeDataCollector tradeCollector, QuoteCollector quoteCollector, AlpacaOptions opt, ProviderValidationProfile? validationProfile = null,
         int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
@@ -127,7 +120,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
     }
 
     /// <inheritdoc/>
-    public override bool IsEnabled => true;
+    public override bool IsEnabled => IsSubscriptionAvailable;
 
     /// <summary>The asset class served by this independent WebSocket adapter.</summary>
     public virtual MarketDataAssetClass AssetClass => MarketDataAssetClass.Equities;
@@ -151,38 +144,50 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
     public override int ProviderPriority => 10;
 
     /// <inheritdoc/>
-    public override ProviderCapabilities ProviderCapabilities { get; } = ProviderCapabilities.Streaming(
-        trades: true,
-        quotes: true,
-        depth: false) with
+    public override ProviderCapabilities ProviderCapabilities
     {
-        SupportedMarkets = new[] { "US" },
-        MaxRequestsPerWindow = 200,
-        RateLimitWindow = TimeSpan.FromMinutes(1),
-        MinRequestDelay = TimeSpan.FromMilliseconds(300)
-    };
+        get
+        {
+            if (!IsSubscriptionAvailable)
+                return ProviderCapabilities.None;
+            var feed = AlpacaStreamProfiles.FeedFor(Options, AssetClass);
+            var coverage = feed switch
+            {
+                "iex" => "IEX venue only.",
+                "boats" => "Blue Ocean ATS only.",
+                "overnight" => "Derived overnight feed.",
+                "opra" => "OPRA options in contracts.",
+                "sip" or "delayed_sip" => "Consolidated US equities.",
+                _ when AssetClass == MarketDataAssetClass.News => "News only.",
+                _ => "Crypto venue data in base-asset units."
+            };
+            return StreamCapabilityProfiles.Describe(new ProviderCapabilities
+            {
+                MaxRequestsPerWindow = 200,
+                RateLimitWindow = TimeSpan.FromMinutes(1),
+                MinRequestDelay = TimeSpan.FromMilliseconds(300)
+            }, AssetClass, feed, delayed: feed == "delayed_sip", consolidated: feed is "sip" or "delayed_sip" or "opra",
+                trades: AssetClass != MarketDataAssetClass.News, quotes: AssetClass != MarketDataAssetClass.News && Options.SubscribeQuotes,
+                bars: AssetClass == MarketDataAssetClass.Equities && Options.SubscribeBars, coverage: coverage);
+        }
+    }
 
     /// <summary>
-    /// Returns diagnostics for every distinct Alpaca asset-class stream. Equities is backed by
-    /// this live adapter; options, crypto, and news remain separately visible rather than being
-    /// incorrectly reported as covered by the equities socket.
+    /// Report channel evidence for this socket and configuration only for the other streams.
     /// </summary>
     public override WebSocketConnectionDiagnostics GetConnectionDiagnosticsSnapshot()
     {
         var snapshot = base.GetConnectionDiagnosticsSnapshot();
+        var requests = Subscriptions.GetAllSubscriptions();
         var active = 0;
         if (snapshot.IsConnected)
         {
-            var requests = Subscriptions.GetAllSubscriptions();
             lock (_controlSync)
                 if (_subscriptionsInitialized && !_controlRefused)
                     active = requests.Count(IsAcknowledged);
         }
-        return snapshot with
-        {
-            Streams = AlpacaStreamProfiles.Create(Options, snapshot, AssetClass),
-            ActiveSubscriptions = active
-        };
+        return WithSubscriptionEvidence(snapshot, AlpacaStreamProfiles.Create(Options, snapshot, AssetClass),
+            AssetClass, requests.Count, active, LastControlRejection);
     }
 
     // Caller holds _controlSync. A local ID alone cannot prove coverage.
@@ -286,9 +291,9 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
         // Alpaca sends arrays of objects: [{"T":"success",...}, {"T":"t",...}]
         try
         {
-            using var doc = JsonDocument.Parse(message);
+            using var doc = StreamControlFields.ParseFrame(message, out var inspectNames);
             var admitted = _canPublish?.Invoke() != false;
-            if (StreamControlFields.Ambiguous(doc.RootElement, "T"u8))
+            if (inspectNames && StreamControlFields.Ambiguous(doc.RootElement, "T"u8))
             {
                 RejectAmbiguousControl();
                 admitted = false;
@@ -298,11 +303,11 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             if (doc.RootElement.ValueKind == JsonValueKind.Array)
             {
                 foreach (var element in doc.RootElement.EnumerateArray())
-                    AdmitElement(element, admitted);
+                    AdmitElement(element, admitted, inspectNames);
             }
             else if (doc.RootElement.ValueKind == JsonValueKind.Object)
             {
-                AdmitElement(doc.RootElement, admitted);
+                AdmitElement(doc.RootElement, admitted, inspectNames);
             }
         }
         catch (JsonException ex)
@@ -864,6 +869,8 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 return;
             }
 
+            var conditions = TradeConditions(el);
+            var origin = TradeProvenance(el, dto, tradeId);
             var update = new MarketTradeUpdate(
                 Timestamp: dto,
                 Symbol: sym!,
@@ -877,10 +884,14 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 // Preserve i for existing consumers. The lifecycle collector uses it as
                 // an exchange-scoped identity, never as a dense ordering guarantee.
                 SequenceIsContiguous: false,
-                RawConditions: TradeConditions(el)
+                SequenceStreamId: AssetClass == MarketDataAssetClass.Equities ? null : AssetStreamId,
+                SequenceSessionDate: origin.TradingDate,
+                RawConditions: conditions
             )
             {
-                Origin = TradeProvenance(el, dto, tradeId),
+                Origin = origin,
+                SkipQuoteInference = AssetClass == MarketDataAssetClass.Equities &&
+                    conditions?.Any(code => code is "R" or "L" or "U" or "Z") == true,
                 ArrivalId = AssetClass == MarketDataAssetClass.Options && tradeId <= 0 ? Guid.NewGuid().ToString("N") : null,
                 ExactSize = exactSize
             };
@@ -892,36 +903,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 return;
             }
 
-            // OPRA can publish multiple identical prints without identifiers. Keep each arrival,
-            // with a stable local identity for replay. A fresh delivery cannot prove duplication.
-            if (update.ArrivalId is not null)
-            {
-                _tradeCollector.TryOnTrade(update);
-                return;
-            }
-
-            // Content-based deduplication: Alpaca's WebSocket is known to re-deliver identical
-            // trade messages during reconnections. Deduplicate on (symbol, trade id, venue, price,
-            // size, exchange timestamp) using a bounded sliding window so we don't double-count
-            // phantom trades. A re-delivered message repeats every field, while the trade id and
-            // venue keep distinct prints at the same price, size, and timestamp from collapsing.
-            var dedupKey = (sym!, tradeId, venue, update.Origin?.Tape, price, exactSize ?? size, dto);
-            lock (_recentTrades)
-            {
-                if (_recentTrades.Contains(dedupKey))
-                {
-                    Log.Debug("Alpaca duplicate trade suppressed: {Symbol} @ {Price} x {Size} at {Timestamp}",
-                        sym, price, size, dto);
-                    return;
-                }
-                if (!_tradeCollector.TryOnTrade(update))
-                    return;
-                _recentTrades.Add(dedupKey);
-                _recentTradeOrder.Enqueue(dedupKey);
-                // Evict oldest entries when the window is full to bound memory usage.
-                while (_recentTradeOrder.Count > MaxDedupWindowSize)
-                    _recentTrades.Remove(_recentTradeOrder.Dequeue());
-            }
+            _recentTrades.Publish(_tradeCollector, update);
         }
 
         // Handle Alpaca quotes ("T":"q") - BBO updates

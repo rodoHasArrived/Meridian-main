@@ -122,6 +122,7 @@ public sealed partial class TradeDataCollector
     private sealed class ActiveView
     {
         public (string Source, string? Feed)? Owner;
+        public DateOnly? TradingDate;
         public DateTimeOffset Last;
         public SymbolTradeState? State;
     }
@@ -129,6 +130,10 @@ public sealed partial class TradeDataCollector
     private bool SelectView(ActiveView view, SymbolId symbol, Trade trade, string source)
     {
         var requested = (source, trade.Origin?.Feed);
+        // Raw publication has already succeeded. A previous session's late print
+        // stays on the tape without replacing this session's book or rolling state.
+        if (view.Owner == requested && trade.Origin?.TradingDate < view.TradingDate)
+            return false;
         if (view.Owner is { } owner && owner != requested)
         {
             if (trade.Timestamp < view.Last)
@@ -137,6 +142,7 @@ public sealed partial class TradeDataCollector
             _sessionStats?.TryRemove(symbol.Value);
         }
         view.Owner = requested;
+        view.TradingDate = trade.Origin?.TradingDate;
         if (trade.Timestamp > view.Last)
             view.Last = trade.Timestamp;
         return true;

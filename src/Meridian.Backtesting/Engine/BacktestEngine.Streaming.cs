@@ -79,8 +79,13 @@ public sealed partial class BacktestEngine
                 case AggregateBarPayload bar:
                     // Historical aggregates carry no universally reliable price basis.
                     // Admit only known raw equity feeds with a proven receipt.
-                    if (!AggregateRevision.IsStreaming(item) || string.IsNullOrWhiteSpace(bar.Feed) ||
-                        item.Source is not (MarketDataSources.Polygon or MarketDataSources.Alpaca) ||
+                    var equityFeed = item.Source switch
+                    {
+                        MarketDataSources.Polygon => bar.Feed is "stocks" or "stocks:live" or "stocks:delayed",
+                        MarketDataSources.Alpaca => UsEquityTradeDate.IsAlpacaStockFeed(bar.Feed),
+                        _ => false
+                    };
+                    if (!AggregateRevision.IsStreaming(item) || !equityFeed || bar.QuoteActivity.HasValue ||
                         item.ReceivedAtUtc == default || bar.IsPartial)
                         return StreamAction.EvidenceOnly;
                     if (bar.EndTime < _markedAt)

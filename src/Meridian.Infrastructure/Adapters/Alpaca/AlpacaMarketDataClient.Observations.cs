@@ -92,7 +92,7 @@ public partial class AlpacaMarketDataClient
 
     // Control messages have already been examined as one complete frame. Data
     // admission cannot complete, fault or cancel a pending subscription waiter.
-    private void AdmitElement(JsonElement element, bool admitted)
+    private void AdmitElement(JsonElement element, bool admitted, bool inspectNames)
     {
         string? kind = null;
         string? symbol = null;
@@ -100,6 +100,11 @@ public partial class AlpacaMarketDataClient
         {
             if (element.ValueKind != JsonValueKind.Object)
                 throw new JsonException();
+            if (admitted && inspectNames && StreamControlFields.HasDuplicateNames(element))
+            {
+                kind = "ambiguous";
+                throw new JsonException();
+            }
             if (element.TryGetProperty("T", out var type))
             {
                 kind = type.GetString();

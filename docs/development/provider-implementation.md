@@ -131,6 +131,14 @@ timely delivery. Check the host clock before interpreting a quiet window.
 The probe reports channel timestamps and control state. Keep run output private. A positive REST
 response, an authenticated WebSocket and a channel acknowledgment answer different questions.
 None of these establishes complete historical coverage or access for another credential.
+
+Stream diagnostics retain the legacy `Entitlement` label. Alpaca fills it from configuration.
+Compare `RequestedSubscriptions` with `AcknowledgedSubscriptions` on the observed stream.
+Each count refers to local subscription IDs. A request counts as acknowledged only when
+the provider has confirmed all its required channels. Two zeros do not establish a grant.
+Null counts mean this adapter did not observe the stream. `LastControlRejection` records
+a classified refusal for this connection, without the server's message or a guessed plan.
+
 The `rejection` field reports recognized control responses. Alpaca's
 [error codes](https://docs.alpaca.markets/us/docs/streaming-market-data) distinguish
 insufficient subscription (409), symbol limit (405), connection limit (406) and failed
@@ -150,6 +158,14 @@ for its interface. Confirm the unit with the vendor before comparing across inte
 An absent side or crossed historical quote cannot supply a usable midpoint or spread.
 Alpaca timestamps must carry an offset. Meridian truncates fractional seconds to 100 ns
 at ingestion, so a publication cannot round into the following minute or trading date.
+
+[Massive stock sale conditions](https://massive.com/glossary/conditions-indicators) are
+separate from trade direction. For example, code 29 corresponds to `R`, the seller's
+settlement terms in the [UTP specification](https://www.utpplan.com/DOC/UtpBinaryOutputSpec.pdf).
+Alpaca and Polygon retain the sale conditions. Neither infers an aggressor from the
+current book for those settlement terms or sold-out-of-sequence prints. For ordinary
+prints, a quote must predate or coincide with execution when a participant time is
+available. Crypto `XT` conditions 1 and 2 explicitly indicate direction.
 
 #### Check asset-specific delivery
 
@@ -181,6 +197,38 @@ to the caller. Use an explicit type for mixed watchlists.
 The [asset fixtures](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.Assets.cs)
 cover the retained values and replay. The [loopback tests](../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaConnectionReadinessTests.Control.cs)
 exercise binary framing, rejected controls and subscription acknowledgments offline.
+
+#### Check the configured Polygon or Massive asset
+
+Each adapter instance uses one asset endpoint. On 2026-12-28 both domains returned
+public greetings on the live stock, option, crypto and forex routes. Delayed stock
+and option routes also responded. The four delayed crypto and forex URLs returned
+HTTP 404. Meridian rejects unsupported routes before authentication. These checks
+**live-verified** reachability only. Authenticated delivery is **live-untested**.
+
+| Feed | Meridian symbol | Wire channels | Measurement |
+| --- | --- | --- | --- |
+| [Stocks](https://massive.com/docs/websocket/stocks/trades) | `SPY` | `T`, `Q`, `A`, `AM` | Equity prints, top of book and trade bars |
+| [Options](https://massive.com/docs/websocket/options/quotes) | Compact OCC identifier | `T.O:`, `Q.O:`, `A.O:`, `AM.O:` followed by the identifier | Contract counts and separate bid and ask venues |
+| [Crypto](https://massive.com/docs/websocket/crypto/trades) | `BTC/USD` | `XT.BTC-USD`, `XQ.BTC-USD`, `XAS.BTC-USD`, `XA.BTC-USD` | Decimal quantities in base units, venue-specific quotes and a separate provider receipt timestamp |
+| [Forex](https://massive.com/docs/websocket/forex/quotes) | `EUR/USD` | `C.EUR-USD`, `CAS.EUR-USD`, `CA.EUR-USD` | Prices only. Separate exchange identifier and no displayed sizes |
+
+Enable `SubscribeQuotes` on the client and `SubscribeDepth` on a symbol to request its
+top of book. Meridian exposes no L2 book for these feeds. `SubscribeAggregates`
+adds second and minute channels to a trade subscription or to the quote subscription
+for forex. Acknowledgment must cover every requested channel, including after reconnect.
+Use slash-separated pairs and bare compact OCC symbols in watchlists and retained queries.
+Only the subscription layer translates provider-specific wire names.
+
+[Forex aggregates](https://massive.com/docs/websocket/forex/aggregates-per-minute) use
+quotes. Preserve raw `v` in `QuoteActivity`. Use `TradedQuantity` for financial work.
+It is null for these bars, and `SizesUnavailable` marks the corresponding quotes.
+If the FX source omits `e`, the channel duration determines the window end and
+`EndTimeDerived` records the inference. A supplied end must agree with the channel.
+The published option and crypto per-second examples span a minute. Meridian rejects
+those two inconsistent windows and retains valid neighboring observations.
+The [offline fixtures](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.PolygonAssets.cs)
+exercise subscription ownership, route validation, channel proof, units and replay.
 
 #### Select a publication without changing history
 

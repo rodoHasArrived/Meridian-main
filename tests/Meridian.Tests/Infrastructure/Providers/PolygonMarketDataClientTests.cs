@@ -453,7 +453,7 @@ public class PolygonMarketDataClientTests : IDisposable
     #region Options Configuration Tests
 
     [Fact]
-    public void Constructor_WithCustomOptions_UsesProvidedOptions()
+    public void Constructor_DelayedCryptoRetainsCredentialsAndRefusesTheUnavailableRoute()
     {
         // Arrange
         var options = new PolygonOptions(
@@ -471,7 +471,9 @@ public class PolygonMarketDataClientTests : IDisposable
             options);
 
         // Assert
-        client.IsEnabled.Should().BeTrue();
+        client.HasValidCredentials.Should().BeTrue();
+        client.IsEnabled.Should().BeFalse();
+        client.ProviderCapabilities.SupportsStreaming.Should().BeFalse();
     }
 
     #endregion
@@ -498,6 +500,10 @@ public class PolygonMarketDataClientTests : IDisposable
         int[] ids = [client.SubscribeTrades(new("SPY")), client.SubscribeMarketDepth(new("SPY"))];
         ids.Should().OnlyContain(id => id > 0);
         client.GetConnectionDiagnosticsSnapshot().ActiveSubscriptions.Should().Be(0);
+        var pending = client.GetConnectionDiagnosticsSnapshot().Streams!.Single();
+        pending.RequestedSubscriptions.Should().Be(2);
+        pending.AcknowledgedSubscriptions.Should().Be(0);
+        pending.LastControlRejection.Should().BeNull();
         var acks = client.SubscriptionAcknowledgments;
         acks.Begin();
         acks.Request("T.SPY,Q.SPY,A.SPY,AM.SPY");
@@ -510,6 +516,9 @@ public class PolygonMarketDataClientTests : IDisposable
         proof.Entitled.Should().BeFalse();
         client.ProcessTestMessage("""[{"ev":"status","status":"not_authorized"}]""");
         client.LastControlRejection.Should().Be(StreamControlRejection.NotAuthorized);
+        var refusal = client.GetConnectionDiagnosticsSnapshot().Streams!.Single();
+        refusal.AcknowledgedSubscriptions.Should().Be(0);
+        refusal.LastControlRejection.Should().Be(nameof(StreamControlRejection.NotAuthorized));
         acks.ConfirmedChannels().Should().BeEmpty();
     }
 

@@ -1298,6 +1298,11 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
     [InlineData("stocks", false, false, false)]
     [InlineData("stocks", true, true, false)]
     [InlineData("stocks", true, false, true)]
+    [InlineData("stocks:live", true, false, true)]
+    [InlineData("stocks:delayed", true, false, true)]
+    [InlineData("options:delayed", true, false, false)]
+    [InlineData("crypto:live", true, false, false)]
+    [InlineData("forex:live", true, false, false)]
     public async Task StreamingAggregates_OnlyAdmittedWindowsContributeToSessionCoverage(
         string? feed, bool received, bool partial, bool admitted)
     {
