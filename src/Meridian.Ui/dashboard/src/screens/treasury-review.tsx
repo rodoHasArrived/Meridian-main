@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -27,6 +27,10 @@ export default function TreasuryReview({ defaultFundProfileId }: { defaultFundPr
 function ReviewSelection({ initial }: { initial: string }) {
   const [profile, setProfile] = useState(initial);
   const [opened, setOpened] = useState(false);
+  const profileId = profile.trim();
+  const hintId = useId();
+  const describedBy = profileId ? undefined : hintId;
+  const hint = "Enter a fund profile ID to review treasury.";
   return <Card id="treasury-review" className="min-w-0">
     <CardHeader>
       <CardTitle>Fund treasury</CardTitle>
@@ -35,12 +39,15 @@ function ReviewSelection({ initial }: { initial: string }) {
     <CardContent className="grid min-w-0 gap-3 text-xs">
       {!opened ? <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
         event.preventDefault();
-        if (profile.trim()) { setProfile(profile.trim()); setOpened(true); }
+        if (profileId) { setProfile(profileId); setOpened(true); }
       }}>
         <label className="grid min-w-60 gap-1">Fund profile ID
-          <Input value={profile} required onChange={e => setProfile(e.target.value)} />
+          <Input value={profile} required aria-describedby={describedBy} onChange={e => setProfile(e.target.value)} />
         </label>
-        <Button type="submit" disabled={!profile.trim()}>Review treasury</Button>
+        <Button type="submit" disabled={!profileId} disabledReason={hint} aria-describedby={describedBy}>
+          Review treasury
+        </Button>
+        {!profileId && <p id={hintId} className="basis-full text-muted-foreground">{hint}</p>}
       </form> : <ReviewSession profile={profile} close={() => setOpened(false)} />}
     </CardContent>
   </Card>;

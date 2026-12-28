@@ -68,6 +68,29 @@ describe("fund treasury", () => {
 
   beforeEach(() => { vi.resetAllMocks(); });
 
+  it("explains the required fund profile and sends only a nonblank selection", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getJson).mockResolvedValue(report);
+    render(<TreasuryReview />);
+    const input = screen.getByRole("textbox", { name: "Fund profile ID" });
+    const review = screen.getByRole("button", { name: "Review treasury" });
+    const reason = "Enter a fund profile ID to review treasury.";
+    expect(review).toBeDisabled();
+    expect(review).toHaveAccessibleDescription(reason);
+    expect(input).toHaveAccessibleDescription(reason);
+    expect(screen.getByText(reason)).toBeVisible();
+    await user.type(input, "  {Enter}");
+    expect(review).toBeDisabled();
+    expect(getJson).not.toHaveBeenCalled();
+    await user.type(input, profile + " ");
+    expect(review).toBeEnabled();
+    expect(review).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("table", { name: "Current outside facilities" });
+    expect(getJson).toHaveBeenCalledWith(route + query, expect.anything());
+  });
+
   it("shows an exact minimum and holds a correction for review until explicit confirmation", async () => {
     const { container } = await openReview();
     expect(getJson).toHaveBeenCalledWith(route + query, expect.objectContaining({
