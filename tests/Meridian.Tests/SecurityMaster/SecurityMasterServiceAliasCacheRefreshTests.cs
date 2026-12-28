@@ -4,6 +4,7 @@ using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Catalog;
 using Meridian.Storage.SecurityMaster;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -174,6 +175,92 @@ public sealed class SecurityMasterServiceAliasCacheRefreshTests
         await recovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         attempts.Should().BeGreaterThanOrEqualTo(2);
         await store.Received(1).UpsertAliasAsync(Arg.Any<SecurityAliasDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShutdownThroughMultipleWriteInterfaces_CancelsOneSharedLifetime(bool asynchronous)
+    {
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.UpsertAliasAsync(Arg.Any<SecurityAliasDto>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<SecurityAliasDto>());
+        CancellationToken lifetime = default;
+        store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                lifetime = call.Arg<CancellationToken>();
+                return Task.FromResult<SecurityProjectionRecord?>(null);
+            });
+        var services = new ServiceCollection();
+        services.AddSingleton<ISecurityMasterService>(_ => CreateService(store, new SecurityMasterProjectionCache()));
+        services.AddSingleton<ISecurityMasterAmender>(sp => (ISecurityMasterAmender)sp.GetRequiredService<ISecurityMasterService>());
+        services.AddSingleton<IGovernedPublicationAmender>(sp => (IGovernedPublicationAmender)sp.GetRequiredService<ISecurityMasterService>());
+        var provider = services.BuildServiceProvider();
+        var service = provider.GetRequiredService<ISecurityMasterService>();
+        provider.GetRequiredService<ISecurityMasterAmender>().Should().BeSameAs(service);
+        provider.GetRequiredService<IGovernedPublicationAmender>().Should().BeSameAs(service);
+        await service.UpsertAliasAsync(Request(Guid.NewGuid(), "ACME.OQ"));
+        lifetime.CanBeCanceled.Should().BeTrue();
+        lifetime.IsCancellationRequested.Should().BeFalse();
+
+        if (asynchronous)
+            await provider.DisposeAsync();
+        else
+            provider.Dispose();
+
+        lifetime.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShutdownDuringFailedReadback_DoesNotReportTheCommittedAliasAsAFailedWrite(bool cancelledRead)
+    {
+        var store = Substitute.For<ISecurityMasterStore>();
+        var service = CreateService(store, new SecurityMasterProjectionCache());
+        store.UpsertAliasAsync(Arg.Any<SecurityAliasDto>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<SecurityAliasDto>());
+        store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                service.Dispose();
+                return cancelledRead
+                    ? Task.FromCanceled<SecurityProjectionRecord?>(call.Arg<CancellationToken>())
+                    : Task.FromException<SecurityProjectionRecord?>(new IOException("readback interrupted"));
+            });
+
+        var persisted = await service.UpsertAliasAsync(Request(Guid.NewGuid(), "ACME.OQ"));
+
+        persisted.AliasValue.Should().Be("ACME.OQ");
+        await store.Received(1).UpsertAliasAsync(Arg.Any<SecurityAliasDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ShutdownWaitingForRefreshGate_ReturnsCommittedAliasAndLeavesGateWithItsOwner()
+    {
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.UpsertAliasAsync(Arg.Any<SecurityAliasDto>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<SecurityAliasDto>());
+        var cache = new SecurityMasterProjectionCache();
+        var service = CreateService(store, cache);
+        await cache.RefreshGate.WaitAsync();
+        try
+        {
+            var write = service.UpsertAliasAsync(Request(Guid.NewGuid(), "ACME.OQ"));
+            write.IsCompleted.Should().BeFalse();
+            service.Dispose();
+
+            var alias = await write.WaitAsync(TimeSpan.FromSeconds(5));
+
+            alias.AliasValue.Should().Be("ACME.OQ");
+            cache.RefreshGate.CurrentCount.Should().Be(0);
+            await store.DidNotReceive().GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            cache.RefreshGate.Release();
+        }
     }
 
     private static SecurityMasterService CreateService(ISecurityMasterStore store, SecurityMasterProjectionCache cache,
