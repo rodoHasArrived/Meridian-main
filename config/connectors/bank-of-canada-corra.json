@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "connectorId": "bank-of-canada-corra",
   "displayName": "Bank of Canada Valet",
-  "connectorVersion": "1.0.0",
+  "connectorVersion": "1.0.1",
   "transport": "rest",
   "baseUrl": "https://www.bankofcanada.ca",
   "rateLimit": {
@@ -20,11 +20,11 @@
     "rowsPath": "$.observations",
     "fields": {
       "date": "$.d",
-      "value": "$.CORRA.v"
+      "value": "$[\"AVG.INTWO\"].v"
     },
     "series": {
       "CORRA": {
-        "code": "CORRA",
+        "code": "AVG.INTWO",
         "unit": "percent",
         "currency": "CAD",
         "description": "Canadian Overnight Repo Rate Average"
