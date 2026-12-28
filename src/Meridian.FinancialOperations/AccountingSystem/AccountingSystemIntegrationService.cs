@@ -1497,6 +1497,17 @@ public sealed partial class AccountingSystemIntegrationService
         IReadOnlyList<AccountingSystemJournalEntryDto> journalEntries,
         IReadOnlyList<AccountingSystemTrialBalanceLineDto> trialBalance)
     {
+        // Covered imports must bind exact line amounts, dimensions, company, dates and controls.
+        // Keep the previous digest for old imports, which have no coverage receipt.
+        if (summary.JournalCoverage is not null)
+            return Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Schema = "external-ledger-coverage-v1",
+                Summary = summary with { ContentHash = null },
+                chartAccounts,
+                journalEntries,
+                trialBalance
+            }));
         var payload = string.Join(
             "|",
             summary.ImportId,

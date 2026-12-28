@@ -157,7 +157,7 @@ public static partial class WorkstationEndpoints
             new("Statements", "NotChecked", "No verified attempt allocation. Provider matches and case status cannot establish settlement.", ended, ended)
         ];
         var (references, commissions, changing) = await CurrentJournalContextAsync(context, run, scope, page,
-            cut is null ? snapshot : null).ConfigureAwait(false);
+            cut is null ? snapshot : null, orders.Skip(start).Take(page.Count).ToArray()).ConfigureAwait(false);
         if (changing)
             coverage.Add(new("Current commission receipts", "NotChecked",
                 "Evidence changed during this read. Refresh to investigate.", ended, clock.GetUtcNow()));
@@ -165,7 +165,7 @@ public static partial class WorkstationEndpoints
             coverage.Add(new("Current commission receipts", "Partial",
                 "Uncorrected synthetic USD share fills only. Compacted acknowledgements remain unknown. Statement coverage is independent.",
                 ended, clock.GetUtcNow()));
-        var checkedHandoff = commissions.Any(c => c.AttemptId != null);
+        var checkedHandoff = page.Any(o => o.Fills.Any(f => f.CurrentHandoff is not null)) || commissions.Any(c => c.AttemptId != null);
         coverage.Add(new("Handoff", checkedHandoff ? "Partial" : "NotChecked",
             checkedHandoff ? "Current posting receipts only. Unlisted fills and missing publisher snapshots remain unverified."
                 : "No verified current handoff for this selection. Acknowledgement unknown.", ended, clock.GetUtcNow()));
@@ -181,7 +181,7 @@ public static partial class WorkstationEndpoints
     }
 
     private static async Task<(IReadOnlyList<StrategyJournalReference>, IReadOnlyList<StrategyCommissionEvidence>, bool)> CurrentJournalContextAsync(HttpContext context,
-        StrategyRunEntry run, StrategyRunReadScope scope, List<StrategyAttemptEvidence> page, ExecutionAttemptSnapshot? snapshot)
+        StrategyRunEntry run, StrategyRunReadScope scope, List<StrategyAttemptEvidence> page, ExecutionAttemptSnapshot? snapshot, JournalOrder[] admitted)
     {
         var ct = context.RequestAborted;
         var ids = page.SelectMany(o => o.Fills).Select(f => f.FillId).OfType<Guid>().ToHashSet();
@@ -223,6 +223,19 @@ public static partial class WorkstationEndpoints
                 refs.Add(new(book.LedgerBookId, record.PeriodId, entry.JournalEntryId, fill, m.ActivityType,
                     record.CreatedAt, entry.Timestamp, m.EffectiveDate));
             }
+            // The existing book authorization governs this acknowledgements lookup. No writer is resolved.
+            var handoff = services.GetService<TradeFillAcknowledgementView>() is { } acknowledgements
+                ? await acknowledgements.ReadAsync(run.FundAccountId!.Value, book.LedgerBookId, ids, ct).ConfigureAwait(false) : null;
+            if (handoff is not null)
+                for (var i = 0; i < page.Count; i++)
+                {
+                    var row = page[i];
+                    var fills = row.Fills.Select(f => f with
+                    {
+                        CurrentHandoff = StrategyAccountingInvestigation.CurrentHandoff(admitted[i], run, f, handoff, book, postings)
+                    }).ToArray();
+                    page[i] = row with { Fills = fills };
+                }
             if (before is null || passive is null || snapshot is null)
                 return (refs, [], false);
             var commissions = await CurrentCommissionsAsync(ledger, scope, run, book, passive, before,

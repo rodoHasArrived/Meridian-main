@@ -47,6 +47,8 @@ The six capability columns mean implementations of the shared streaming, histori
 | [Plaid](#plaid) | `plaid` | partial | No | No | No | No | No | No |
 | [Polygon](#polygon) | `polygon` | partial | Yes | Yes | Yes | Yes | No | No |
 | [Robinhood](#robinhood) | `robinhood` | experimental | Yes | Yes | Yes | Yes | No | Yes |
+| [Schwab](#schwab) | n/a | experimental | No | No | No | No | No | No |
+| [SnapTrade](#snaptrade) | n/a | experimental | No | No | No | No | No | No |
 | [Stooq](#stooq) | `stooq` | partial | No | Yes | No | No | No | No |
 | [Synthetic](#synthetic) | `synthetic` | complete | Yes | Yes | Yes | Yes | No | No |
 | [Templates](#templates) | `templates` | template-only | No | No | No | No | No | No |
@@ -413,12 +415,13 @@ The six capability columns mean implementations of the shared streaming, histori
 
 **Aliases:** `ib`, `interactive-brokers`, `interactive_brokers`, `interactivebrokers`
 
-**Credentials:** Authenticated TWS or IB Gateway session, configured host/port/client ID, account access and relevant market-data subscriptions; Flex reconciliation has separate credentials and identity.
+**Credentials:** Authenticated TWS or IB Gateway session, configured host/port/client ID, account access and relevant market-data subscriptions; Flex reconciliation has separate credentials and identity. The separate ibkr-web comparison requires a trusted local Client Portal Gateway and an explicit host assignment.
 
 **Optional SDK:** Official IBApi DLL/project for real TWS/Gateway connectivity with EnableIbApiVendor=true; EnableIbApiSmoke=true provides local-stub compile and reconnect verification, not the vendor runtime.
 
 **Risks and external dependencies:**
 
+- Client Portal requires manual sign-in. Its account reader cannot supply TWS trading readiness or order recovery.
 - Historical pacing is 60 requests/10 minutes with 15-second minimum spacing in the guidance surface.
 - Vendor version, local socket reachability, account permissions and live/frozen/delayed entitlements determine usable runtime behavior.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
@@ -435,9 +438,12 @@ The six capability columns mean implementations of the shared streaming, histori
 
 - [ProviderCapabilityDescriptorCatalog](../../../src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs) (`src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs`)
 - [ProviderFactory](../../../src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.Runtime.cs) (`src/Meridian.Infrastructure/Adapters/Core/ProviderFactory.Runtime.cs`)
+- [HostedConnectionBrokerageSyncSource](../../../src/Meridian/HostedConnectionBrokerageSyncSource.cs) (`src/Meridian/HostedConnectionBrokerageSyncSource.cs`)
 
 **Targeted evidence:**
 
+- Source: [ClientPortalSnapshotReader](../../../src/Meridian.Infrastructure/Adapters/InteractiveBrokers/ClientPortalSnapshotReader.cs) (`src/Meridian.Infrastructure/Adapters/InteractiveBrokers/ClientPortalSnapshotReader.cs`)
+- Test: [HostedSnapshotBrokerageTests](../../../tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs) (`tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs`)
 - Test: [IBMarketDataClientContractTests](../../../tests/Meridian.Tests/Infrastructure/Providers/IBMarketDataClientContractTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/IBMarketDataClientContractTests.cs`)
 - Test: [IBHistoricalProviderContractTests](../../../tests/Meridian.Tests/Infrastructure/Providers/IBHistoricalProviderContractTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/IBHistoricalProviderContractTests.cs`)
 - Test: [IBBrokerageGatewayTests](../../../tests/Meridian.Tests/Infrastructure/Providers/IBBrokerageGatewayTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/IBBrokerageGatewayTests.cs`)
@@ -749,6 +755,72 @@ The six capability columns mean implementations of the shared streaming, histori
 - Test: [RobinhoodBrokerageGatewayTests](../../../tests/Meridian.Tests/Infrastructure/Providers/RobinhoodBrokerageGatewayTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/RobinhoodBrokerageGatewayTests.cs`)
 - Test: [RobinhoodReadOnlyBrokerageSyncAdapterTests](../../../tests/Meridian.Tests/Infrastructure/Providers/RobinhoodReadOnlyBrokerageSyncAdapterTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/RobinhoodReadOnlyBrokerageSyncAdapterTests.cs`)
 - Source: [RobinhoodOptionsChainProvider](../../../src/Meridian.Infrastructure/Adapters/Robinhood/RobinhoodOptionsChainProvider.cs) (`src/Meridian.Infrastructure/Adapters/Robinhood/RobinhoodOptionsChainProvider.cs`)
+
+## Schwab
+
+**Owner:** Brokerage account sync
+
+**Next action:** Validate account identity, denomination and token expiry with authorized read access.
+
+**Aliases:** None.
+
+**Credentials:** Externally managed Trader API OAuth access token on the schwab connection for one confirmed USD account.
+
+**Optional SDK:** None. Meridian reads balances and equity positions over HTTPS for comparison.
+
+**Risks and external dependencies:**
+
+- The operator confirms USD because Schwab can omit currency. A conflicting currency blocks the read.
+- Access and data quality depend on the external grant. Synthetic tests do not establish live access.
+
+**Degradation / fail-closed behavior:** A failed read keeps the original date on retained amounts. No order gateway or alternate login is used.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [HostedConnectionBrokerageSyncSource](../../../src/Meridian/HostedConnectionBrokerageSyncSource.cs) (`src/Meridian/HostedConnectionBrokerageSyncSource.cs`)
+
+**Targeted evidence:**
+
+- Source: [SchwabSnapshotReader](../../../src/Meridian.Infrastructure/Adapters/Schwab/SchwabSnapshotReader.cs) (`src/Meridian.Infrastructure/Adapters/Schwab/SchwabSnapshotReader.cs`)
+- Test: [BrokerageSnapshotReaderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Brokerage/BrokerageSnapshotReaderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Brokerage/BrokerageSnapshotReaderTests.cs`)
+- Test: [HostedSnapshotBrokerageTests](../../../tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs) (`tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs`)
+
+## SnapTrade
+
+**Owner:** Brokerage account sync
+
+**Next action:** Validate read consent, account discovery and freshness against an authorized brokerage connection.
+
+**Aliases:** None.
+
+**Credentials:** Externally managed OAuth token with read access on the snaptrade connection.
+
+**Optional SDK:** None. Meridian reads balances and equity positions over HTTPS for comparison.
+
+**Risks and external dependencies:**
+
+- Broker data can be delayed. The older balance or position date determines comparison freshness.
+- Access and data quality depend on the external grant. Synthetic tests do not establish live access.
+
+**Degradation / fail-closed behavior:** A failed read keeps the original date on retained amounts. No order gateway or alternate login is used.
+
+**Implementation types:**
+
+- No catalogued provider implementation is listed; see the scoped evidence below.
+
+**Registration path:**
+
+- [HostedConnectionBrokerageSyncSource](../../../src/Meridian/HostedConnectionBrokerageSyncSource.cs) (`src/Meridian/HostedConnectionBrokerageSyncSource.cs`)
+
+**Targeted evidence:**
+
+- Source: [SnapTradeSnapshotReader](../../../src/Meridian.Infrastructure/Adapters/SnapTrade/SnapTradeSnapshotReader.cs) (`src/Meridian.Infrastructure/Adapters/SnapTrade/SnapTradeSnapshotReader.cs`)
+- Test: [BrokerageSnapshotReaderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Brokerage/BrokerageSnapshotReaderTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Brokerage/BrokerageSnapshotReaderTests.cs`)
+- Test: [HostedSnapshotBrokerageTests](../../../tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs) (`tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.cs`)
 
 ## Stooq
 

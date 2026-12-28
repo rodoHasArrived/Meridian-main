@@ -291,7 +291,7 @@ public sealed record OpenFigiConfig(
 /// <param name="Enabled">Enable this provider.</param>
 /// <param name="KeyId">API Key ID (falls back to ALPACA_KEY_ID env var).</param>
 /// <param name="SecretKey">API Secret Key (falls back to ALPACA_SECRET_KEY env var).</param>
-/// <param name="Feed">Data feed: "iex" (free), "sip" (paid), or "delayed_sip" (free, 15-min delay).</param>
+/// <param name="Feed">Explicit v2 historical feed (iex, sip, boats or otc). An omitted feed inherits the stock selection.</param>
 /// <param name="Adjustment">Price adjustment: "raw", "split", "dividend", or "all".</param>
 /// <param name="Priority">Priority in fallback chain (lower = tried first).</param>
 /// <param name="RateLimitPerMinute">Maximum requests per minute.</param>
@@ -299,12 +299,32 @@ public sealed record AlpacaBackfillConfig(
     bool Enabled = true,
     string? KeyId = null,
     string? SecretKey = null,
-    string Feed = "iex",
+    string? Feed = null,
     string Adjustment = "all",
     int Priority = BackfillProviderCatalog.AlpacaPriority,
     int RateLimitPerMinute = BackfillProviderCatalog.AlpacaPerMinute,
     string TierId = "free"
-);
+)
+{
+    /// <summary>Range reads accept a different set of sources from latest stock data and streaming.</summary>
+    public static bool SupportsRange(string? feed) => feed?.ToLowerInvariant() is "iex" or "sip" or "boats" or "otc";
+
+    /// <summary>
+    /// Preserve the module override for feeds common to history and streaming.
+    /// An explicit backfill configuration can supply a separate historical source for
+    /// delayed SIP or derived overnight streams. Without one, retain the unsupported
+    /// name so acquisition fails closed instead of substituting a different feed.
+    /// </summary>
+    public static string ResolveFeed(string? moduleFeed, string? backfillFeed, string? stockFeed)
+    {
+        if (!string.IsNullOrWhiteSpace(moduleFeed) &&
+            (moduleFeed.ToLowerInvariant() is not ("delayed_sip" or "overnight") || string.IsNullOrWhiteSpace(backfillFeed)))
+            return moduleFeed;
+        if (!string.IsNullOrWhiteSpace(backfillFeed))
+            return backfillFeed;
+        return string.IsNullOrWhiteSpace(stockFeed) ? "iex" : stockFeed;
+    }
+}
 
 /// <summary>
 /// Tiingo provider configuration.

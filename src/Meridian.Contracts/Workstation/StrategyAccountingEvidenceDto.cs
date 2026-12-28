@@ -30,7 +30,16 @@ public sealed record StrategyAttemptEvidence(
 public sealed record StrategyExecutionEvidence(
     Guid? FillId, string EventId, DateTimeOffset RecordedAt, DateTimeOffset OccurredAt,
     string Quantity, string? Unit, string? Price, string? Multiplier, string? Commission, string? Fees,
-    Guid? SecurityId, string BookingStatus);
+    Guid? SecurityId, string BookingStatus)
+{
+    /// <summary>Current retained handoff, independent of historical execution and effective booking.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyCurrentHandoffEvidence? CurrentHandoff { get; init; }
+}
+
+public sealed record StrategyCurrentHandoffEvidence(string Status, Guid BookId, Guid PeriodId,
+    DateTimeOffset AcceptedAt, DateTimeOffset? AcknowledgedAt, IReadOnlyList<Guid> ConfirmedJournalIds,
+    string? OutstandingCommission, string? Currency);
 
 /// <summary>Attribution to this run only. No implied attribution to an individual order attempt.</summary>
 public sealed record StrategyJournalReference(

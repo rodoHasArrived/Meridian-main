@@ -80,18 +80,24 @@ public static class StrategyRunMonitoringTokens
 /// <param name="ActivationId">The activation the figures belong to. A host restart begins a new one.</param>
 /// <param name="ActivationStartedAt">When that activation began.</param>
 /// <param name="ResumesRun">
-/// True when the run had been active before this activation. The engine's book for the run then
-/// starts again without the holdings the run already had.
+/// True when the run had been active before this activation. Unless <paramref name="ContinuesRunBook"/>
+/// is true, the engine's book for the run then starts again without the holdings the run already had.
 /// </param>
 /// <param name="Kind">One of the <see cref="StrategyRunMonitoringTokens"/> observation kinds.</param>
 /// <param name="Sequence">1 for the activation's first observation, increasing by one.</param>
 /// <param name="SessionDate">The market date closed, in UTC as the engine keeps its days.</param>
-/// <param name="StartingCapital">The equity the activation began with.</param>
+/// <param name="StartingCapital">
+/// The equity the activation began with. When the run's book is continued, the equity the previous
+/// activation ended with.
+/// </param>
 /// <param name="DescribesWholeAccount">
 /// True when cash, equity and drawdown were read from the run's financial account, which can hold
 /// other activity. They are then not this run's own figures.
 /// </param>
-/// <param name="MaxDrawdown">Largest fall from a peak between day closes, as an amount.</param>
+/// <param name="MaxDrawdown">
+/// Largest fall from a peak between day closes, as an amount. When the run's book is continued, it is
+/// measured from the run's first activation.
+/// </param>
 /// <param name="MaxDrawdownFraction">Largest fall from a peak between day closes, as a fraction of the peak.</param>
 /// <param name="OpenPositions">How many instruments the run held when observed.</param>
 /// <param name="TradedNotional">Sum of |quantity| x quoted fill price, with no contract multiplier.</param>
@@ -103,6 +109,16 @@ public static class StrategyRunMonitoringTokens
 /// <param name="PreviousActivationId">
 /// The activation the run record names before this one; null when it names none. An activation that
 /// is named and has no observation of its own is a gap in the record.
+/// </param>
+/// <param name="HoldingMarks">The price each holding was valued at; null when the run's own book was not read, or in an older record.</param>
+/// <param name="ContinuesRunBook">
+/// True when this activation of a restarted run is valued from the run's own capital, fills and
+/// holdings, rebuilt from its journal and checked against its last observation.
+/// </param>
+/// <param name="RunBookGap">Why the book of a restarted run could not be continued; null otherwise.</param>
+/// <param name="OrdersNotAccounted">
+/// Orders the run stopped tracking without knowing all they filled: a fill reported without a price,
+/// or a send that failed. The run's holdings are not certain while this is above zero.
 /// </param>
 public sealed record StrategyRunObservationDto(
     string ObservationId,
@@ -132,7 +148,11 @@ public sealed record StrategyRunObservationDto(
     int OrdersRefused,
     int OrdersAwaitingApproval,
     int OrdersWorking,
-    string? PreviousActivationId = null);
+    string? PreviousActivationId = null,
+    IReadOnlyDictionary<string, decimal>? HoldingMarks = null,
+    bool ContinuesRunBook = false,
+    string? RunBookGap = null,
+    int OrdersNotAccounted = 0);
 
 /// <summary>What the trading engine is doing with a run at the moment it is asked.</summary>
 /// <param name="Status">One of the <see cref="StrategyRunMonitoringTokens"/> activity values.</param>

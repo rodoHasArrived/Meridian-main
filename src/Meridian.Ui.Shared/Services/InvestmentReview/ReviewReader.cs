@@ -9,7 +9,7 @@ public sealed record ReviewGrant(string Actor, ReviewScope Scope, string OwnerId
 public sealed record ReviewDocument(string VaultId, string DocumentId, DateOnly AsOf, DateTimeOffset Known);
 
 public sealed record ReviewResult(ReviewSnapshot Snapshot, DateTimeOffset Cutoff, List<ReviewLine> Lines,
-    string Version = "investment-review/2", string? OwnerVersion = null, string? DocumentId = null);
+    string Version = "investment-review/3", string? OwnerVersion = null, string? DocumentId = null);
 
 public interface IReviewSource
 {

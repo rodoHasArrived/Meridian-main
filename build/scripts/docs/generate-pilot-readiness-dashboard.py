@@ -590,12 +590,45 @@ def render_pilot_readiness_dashboard_markdown(payload: dict[str, Any]) -> str:
     )
 
 
+def verify_pilot_reports(root: Path) -> None:
+    """Check the Golden Path upload without regenerating missing or stale files."""
+    source = root / PILOT_ACCEPTANCE_ARTIFACT
+    summary = source.with_suffix(".md")
+    dashboard = source.with_name("pilot-readiness-dashboard.json")
+    markdown = dashboard.with_suffix(".md")
+    for path in (source, summary, dashboard, markdown):
+        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"Missing, empty or non-regular pilot report: {path.name}")
+
+    artifact = load_pilot_acceptance_artifact(root)
+    if artifact["status"] != "loaded" or not artifact["all_stages_ready"]:
+        raise ValueError("Pilot evidence is unreadable, incomplete or inconsistent")
+    pack = artifact["key_evidence"]["report_pack_id"]
+    lines = summary.read_text(encoding="utf-8").splitlines()
+    if not pack or f"- Report pack: `{pack}`" not in lines:
+        raise ValueError("Pilot Markdown does not identify the harness report pack")
+
+    for gate in artifact["stage_gates"]:
+        claims = ", ".join(gate["wave_claims"])
+        prefix = f"| {gate['stage']} | {claims} | {gate['status']} |"
+        if not any(line.startswith(prefix) for line in lines):
+            raise ValueError(f"Pilot Markdown lacks the expected {gate['stage']} stage row")
+
+    canonical = load_canonical_json(dashboard)
+    if not isinstance(canonical, dict) or canonical.get("pilot_acceptance_artifact") != artifact:
+        raise ValueError("Dashboard JSON does not match the pilot harness evidence")
+    if markdown.read_text(encoding="utf-8") != render_pilot_readiness_dashboard_markdown(canonical):
+        raise ValueError("Dashboard Markdown does not match its canonical JSON")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Generate the DK1 pilot readiness dashboard.")
     parser.add_argument("--output", "-o", type=Path, help="Markdown output path.")
     parser.add_argument("--json-output", "-j", type=Path, help="JSON output path.")
     parser.add_argument("--root", "-r", type=Path, default=Path("."), help="Repository root.")
     parser.add_argument("--summary", "-s", action="store_true", help="Print a CLI summary.")
+    parser.add_argument("--verify-pilot-reports", action="store_true",
+                        help="Verify existing Golden Path reports without writing outputs.")
     return parser
 
 
@@ -605,6 +638,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not root.is_dir():
         print(f"Error: root directory does not exist: {root}", file=sys.stderr)
         return 1
+    if args.verify_pilot_reports:
+        if args.output or args.json_output or args.summary:
+            print("Verification cannot be combined with generation options.", file=sys.stderr)
+            return 1
+        try:
+            verify_pilot_reports(root)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+            print(f"Pilot report verification failed: {error}", file=sys.stderr)
+            return 1
+        return 0
     if args.output and not args.json_output:
         print(
             "Error: --output requires --json-output so markdown is rendered from canonical JSON.",

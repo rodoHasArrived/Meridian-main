@@ -21,6 +21,22 @@ public sealed record FinancialPublicationDto(
 public sealed record FinancialImpactMaterialityDto(
     string PolicyId, string Version, string Currency, string PolicyHash, string Outcome, string CheckpointHash);
 
+/// <summary>Reproducible evidence from the approved ledger population, never supplied by a decision request.</summary>
+public sealed record FinancialCorrectionProofDto(
+    string Method, string SimulationId, Guid JournalEntryId, string PreviousPopulationHash,
+    string ReplacementPopulationHash, ImmutableArray<Guid> PostedJournalIds, string EffectHash)
+{
+    public string ComputeHash() => Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(
+        this, FinancialRestatementJsonContext.Default.FinancialCorrectionProofDto));
+}
+
+/// <summary>Reads immutable artifacts and certified journals without opening another governance transaction.</summary>
+public interface IFinancialCorrectionProofSource
+{
+    ValueTask<FinancialCorrectionProofDto> VerifyAsync(FinancialImpactRevisionDto review,
+        GovernedReportingRun source, GovernedReportingRun publication, GovernedReportingRun replacement, CancellationToken ct);
+}
+
 /// <summary>One append-only revision in the review chain for a released report and correction.</summary>
 public sealed record FinancialImpactRevisionDto(
     string ImpactId, long Version, string? PreviousHash, string RevisionHash,
@@ -31,6 +47,9 @@ public sealed record FinancialImpactRevisionDto(
     string? ReplacementRunId = null, string? ReplacementSnapshotHash = null, long? ReplacementVersion = null,
     FinancialImpactMaterialityDto? Materiality = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FinancialCorrectionProofDto? CorrectionProof { get; init; }
+
     public string ComputeHash() => Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(
         this with { RevisionHash = "" }, FinancialRestatementJsonContext.Default.FinancialImpactRevisionDto));
 }
@@ -58,6 +77,7 @@ public interface IFinancialRestatementTransaction
 [JsonSerializable(typeof(FinancialImpactOpenDto))]
 [JsonSerializable(typeof(FinancialImpactDecisionDto))]
 [JsonSerializable(typeof(FinancialImpactRevisionDto))]
+[JsonSerializable(typeof(FinancialCorrectionProofDto))]
 [JsonSerializable(typeof(FinancialImpactRegisterDto))]
 [JsonSerializable(typeof(ReportingReviewMaterialityPolicy))]
 public sealed partial class FinancialRestatementJsonContext : JsonSerializerContext;

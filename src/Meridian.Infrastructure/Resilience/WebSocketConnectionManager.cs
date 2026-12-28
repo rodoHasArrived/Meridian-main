@@ -296,7 +296,8 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             if (_webSocket?.State != WebSocketState.Open)
                 throw new WebSocketException("WebSocket closed before provider initialization completed.");
 
-            StartHeartbeat();
+            if (!_config.UseProtocolKeepAlive)
+                StartHeartbeat();
         }
         catch (OperationCanceledException)
         {
@@ -327,6 +328,13 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             _transportAttemptId = _supervisor.ConnectionAttemptId;
             Volatile.Write(ref _sendSession, new WebSocketSendSession(socket, _connectionCts.Token));
             socket.Options.CollectHttpResponseDetails = DiscardRefusedCredentials is not null;
+            if (_config.UseProtocolKeepAlive)
+            {
+                // The socket handles PING/PONG and faults the receive loop on missing PONG.
+                // A quiet symbol need never publish a financial event to keep the link alive.
+                socket.Options.KeepAliveInterval = _config.HeartbeatInterval;
+                socket.Options.KeepAliveTimeout = _config.HeartbeatTimeout;
+            }
             configureSocket?.Invoke(socket);
 
             try
@@ -380,7 +388,7 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads a single text message from the WebSocket.
+    /// Reads one complete, size-bounded control message using the configured wire format.
     /// Must only be called after <see cref="ConnectAsync(Uri, Action{ClientWebSocket}, CancellationToken)"/> and before
     /// <see cref="StartReceiveLoop"/> — it reads directly from the socket
     /// for initial handshake sequences (e.g., Polygon "connected" + "auth_success").
@@ -396,7 +404,7 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
         if (_receiveTask != null || _receiveLoopCts != null)
             throw new InvalidOperationException("ReadOneMessageAsync can only be called before StartReceiveLoop is started.");
         var buffer = new byte[4096];
-        var sb = new StringBuilder();
+        var assembled = new ArrayBufferWriter<byte>();
 
         WebSocketReceiveResult result;
         do
@@ -404,12 +412,37 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
             result = await _webSocket.ReceiveAsync(buffer, ct).ConfigureAwait(false);
             if (result.MessageType == WebSocketMessageType.Close)
                 return null;
-            if (result.MessageType == WebSocketMessageType.Text)
-                sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+            if (result.Count > _config.MaxMessageSizeBytes - assembled.WrittenCount)
+            {
+                Interlocked.Increment(ref _oversizedMessages);
+                throw new InvalidDataException("WebSocket control message exceeded the configured limit.");
+            }
+            assembled.Write(buffer.AsSpan(0, result.Count));
         }
         while (!result.EndOfMessage);
 
-        return sb.ToString();
+        // Preserve the text-only handshake of providers without a binary protocol.
+        if (result.MessageType == WebSocketMessageType.Binary && _config.BinaryCodec is null && !_config.RequireTextMessages)
+            return string.Empty;
+        return DecodeMessage(assembled.WrittenSpan, result.MessageType);
+    }
+
+    private string DecodeMessage(ReadOnlySpan<byte> payload, WebSocketMessageType type)
+    {
+        try
+        {
+            if (_config.RequireTextMessages && type != WebSocketMessageType.Text)
+                throw new InvalidDataException("Expected a text WebSocket frame.");
+            if (_config.BinaryCodec is not { } codec)
+                return Encoding.UTF8.GetString(payload);
+            return type == WebSocketMessageType.Binary ? codec.Decode(payload) :
+                throw new InvalidDataException("Expected a binary WebSocket frame.");
+        }
+        catch (InvalidDataException)
+        {
+            RecordParseFailure();
+            throw;
+        }
     }
 
     /// <summary>
@@ -429,8 +462,10 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                 $"Cannot send message because the {_providerName} WebSocket transport is not open.");
         }
 
-        var bytes = Encoding.UTF8.GetBytes(message);
-        await session.SendAsync(bytes, WebSocketMessageType.Text, ct).ConfigureAwait(false);
+        var codec = _config.BinaryCodec;
+        var bytes = codec?.Encode(message) ?? Encoding.UTF8.GetBytes(message);
+        var type = codec is null ? WebSocketMessageType.Text : WebSocketMessageType.Binary;
+        await session.SendAsync(bytes, type, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -814,13 +849,13 @@ public sealed class WebSocketConnectionManager : IAsyncDisposable
                         {
                             if (result.EndOfMessage && assembled.WrittenCount == 0)
                             {
-                                message = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                                message = DecodeMessage(buffer.AsSpan(0, result.Count), result.MessageType);
                             }
                             else
                             {
                                 assembled.Write(buffer.AsSpan(0, result.Count));
                                 if (result.EndOfMessage)
-                                    message = Encoding.UTF8.GetString(assembled.WrittenSpan);
+                                    message = DecodeMessage(assembled.WrittenSpan, result.MessageType);
                             }
                         }
                         else

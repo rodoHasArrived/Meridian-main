@@ -29,7 +29,7 @@ function monitoring(overrides: Partial<StrategyRunMonitoring> = {}): StrategyRun
     measures: [{ code: "max-drawdown", label: "Largest fall from a peak", unit: "fraction", research: 0.08, observed: 0.1, ratio: 1.25, lowerBound: null, upperBound: 0.08, reading: "above-range", detail: "Observed is 1.25x research." }],
     tolerance: { draftId: "dd-1", draftRevision: 1, lossTolerance: 8500, currency: "USD", plannedCapital: 250000, runCapital: 100000, maxDrawdown: 10000, exceeded: true },
     observations: [observation(), observation({ observationId: "a1-1", sequence: 1, kind: "opened", equity: 100000, maxDrawdown: 0, maxDrawdownFraction: 0, fillCount: 0 })],
-    observationCount: 2, unreadableRecords: 0, method: "run-monitoring/1", authorityStatement: "This reading describes the run.", ...overrides
+    observationCount: 2, unreadableRecords: 0, method: "run-monitoring/2", authorityStatement: "This reading describes the run.", ...overrides
   };
 }
 
@@ -42,6 +42,19 @@ function respondWith(body: unknown, status = 200) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("StrategyRunMonitoringPanel", () => {
+  it("marks the equity of an activation whose own book was not continued", async () => {
+    respondWith(monitoring({ observations: [
+      observation({ observationId: "a3-1", activationId: "a3", resumesRun: true, continuesRunBook: true }),
+      observation({ observationId: "a2-1", activationId: "a2", resumesRun: true, runBookGap: "an order was still open." })
+    ] }));
+    render(<StrategyRunMonitoringPanel runId="paper-1" />);
+
+    const table = await screen.findByRole("table", { name: "Observations, newest first" });
+    const [, continued, restarted] = within(table).getAllByRole("row");
+    expect(continued).not.toHaveTextContent("Without earlier holdings");
+    expect(restarted).toHaveTextContent("Without earlier holdings");
+  });
+
   it("shows a passed tolerance with its figures, when it arose, and the observations behind it", async () => {
     const fetchMock = respondWith(monitoring());
     render(<StrategyRunMonitoringPanel runId="paper-1" />);
@@ -161,4 +174,26 @@ it("keeps the unposted 30 shares distinct from the working remainder", async () 
   expect(screen.getByText(/Effective trade shares 70/)).toHaveTextContent("Fully booked 40 · Posting incomplete 30");
   expect(screen.getByText(/Executed 70/)).toHaveTextContent("Potentially working 30");
   expect(screen.getByText(/Expected cash -733.50/)).toHaveTextContent("Journal cash -732 USD");
+});
+
+it("keeps a scoped pending commission separate from booking and historical evidence", async () => {
+  respondWith(monitoring());
+  render(<StrategyRunMonitoringPanel runId="paper-1" />);
+  const read = await screen.findByRole("button", { name: "Read evidence" });
+  respondWith({
+    runId: "paper-1", strategyId: "s-1", runMode: "Paper", accountId: "account", asOf: null,
+    observationId: null, activationId: null, sequence: null, currentRunJournals: [], coverage: [],
+    orders: [{ orderId: "O1", attemptId: "attempt", environment: "local-paper", symbol: "ABC", side: "Buy",
+      status: "PartiallyFilled", ordered: "100", executed: "70", potentiallyWorking: "30", cancelled: null,
+      admissionEventId: "admission", recordedAt: "2026-11-03T13:00:00Z", obligations: [],
+      fills: [{ fillId: "F2", eventId: "F2", recordedAt: "2026-11-03T13:00:00Z", quantity: "30",
+        unit: "shares", price: "11", commission: "1.50", fees: null,
+        currentHandoff: { status: "Pending", bookId: "book", periodId: "period", acceptedAt: "2026-11-03T13:00:00Z",
+          acknowledgedAt: null, confirmedJournalIds: [], outstandingCommission: "1.50", currency: "USD" } }] }]
+  });
+  await userEvent.click(read);
+  expect(await screen.findByText(/Observed outstanding commission: USD 1\.50/)).toBeInTheDocument();
+  expect(screen.getByText(/Current handoff · Pending/)).toBeInTheDocument();
+  expect(screen.getByText(/Booking and settlement remain unverified/)).toBeInTheDocument();
+  expect(screen.queryByText(/Historically acknowledged/)).not.toBeInTheDocument();
 });

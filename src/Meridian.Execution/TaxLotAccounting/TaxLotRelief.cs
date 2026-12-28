@@ -12,7 +12,7 @@ namespace Meridian.Execution.TaxLotAccounting;
 /// <param name="ClosePrice">The execution price at which the lot was closed.</param>
 public sealed record RelievedLot(
     TaxLot Lot,
-    long RelievedQuantity,
+    decimal RelievedQuantity,
     decimal ClosePrice)
 {
     /// <summary>Realized gain/(loss) for this specific lot parcel.</summary>
@@ -42,5 +42,5 @@ public sealed record TaxLotReliefResult(
     public decimal TotalRealizedPnl => RelievedLots.Sum(r => r.RealizedPnl);
 
     /// <summary>Total number of shares/contracts relieved.</summary>
-    public long TotalRelievedQuantity => RelievedLots.Sum(r => r.RelievedQuantity);
+    public decimal TotalRelievedQuantity => RelievedLots.Sum(r => r.RelievedQuantity);
 }

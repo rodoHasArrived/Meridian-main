@@ -470,6 +470,17 @@ public sealed class LatencyHistogramTests : IDisposable
     }
 
     [Fact]
+    public void GlobalMeanMatchesRoundedTrackerMeansAcrossProvidersAndEvictions()
+    {
+        using var histogram = new LatencyHistogram(new() { MaxSamples = 1 });
+        histogram.GlobalMeanMs().Should().Be(0);
+        histogram.RecordLatency("A", 1.2344, "X");
+        histogram.RecordLatency("A", 2.2344, "X");
+        histogram.RecordLatency("A", 4.5678, "Y");
+        histogram.GlobalMeanMs().Should().Be(histogram.GetStatistics().GlobalMeanMs);
+    }
+
+    [Fact]
     public void RecordLatency_ShouldTrackSamples()
     {
         // Arrange & Act

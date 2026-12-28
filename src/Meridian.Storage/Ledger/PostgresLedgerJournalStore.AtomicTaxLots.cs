@@ -669,10 +669,10 @@ public sealed partial class PostgresLedgerJournalStore
 
             // Durable numeric columns retain twelve decimal places. Refuse a movement that would
             // silently round the certified quantity or basis when its mutation is persisted.
-            if (decimal.Round(selection.Quantity, 12) != selection.Quantity ||
-                decimal.Round(selection.ExpectedOpenQuantity, 12) != selection.ExpectedOpenQuantity ||
-                decimal.Round(selection.ExpectedUnitCost, 12) != selection.ExpectedUnitCost ||
-                decimal.Round(selection.ExpectedCostBasis, 12) != selection.ExpectedCostBasis)
+            if (!LedgerDecimal.FitsLot(selection.Quantity) ||
+                !LedgerDecimal.FitsLot(selection.ExpectedOpenQuantity) ||
+                !LedgerDecimal.FitsLot(selection.ExpectedUnitCost) ||
+                !LedgerDecimal.FitsLot(selection.ExpectedCostBasis))
             {
                 throw new LedgerValidationException(
                     "Atomic disposal quantity and basis must be exactly representable at durable twelve-decimal precision.");

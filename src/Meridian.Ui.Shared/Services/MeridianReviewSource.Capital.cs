@@ -15,7 +15,7 @@ public sealed partial class MeridianReviewSource
             date, cutoff, ct).ConfigureAwait(false);
         Require(read.IsAvailable);
         var row = read.Commitments.Single(c => c.CommitmentId == grant.OwnerId);
-        Require(row.EntityId == scope.Entity && row.Currency == scope.Currency && row.AsOfDate <= date &&
+        Require(row.EntityId == scope.Entity && row.Currency == scope.Currency && row.AsOfDate <= date && !(row.ValuationDate > date) &&
             row.BalancesAvailable && row.SourceRevision > 0 && row.RecordedAtUtc <= cutoff &&
             !string.IsNullOrWhiteSpace(row.SnapshotId) && !string.IsNullOrWhiteSpace(row.SourceContentSha256));
         var id = row.SnapshotId!;

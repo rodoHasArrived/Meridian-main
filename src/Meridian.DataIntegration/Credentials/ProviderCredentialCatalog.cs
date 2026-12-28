@@ -33,6 +33,37 @@ public static class ProviderCredentialCatalog
             RecommendedActionWhenMissing: "Add Alpaca paper API keys and verify /v2/account.",
             ActionHref: "/settings#alpaca-provider-setup"),
         new(
+            ProviderId: "snaptrade",
+            DisplayName: "SnapTrade",
+            Capability: ProviderConnectionCapabilityDto.Brokerage,
+            RequiredFields: [new ProviderCredentialFieldDefinition("AccessToken", [])],
+            DefaultEnvironment: "live",
+            AffectedWorkflows: ["Brokerage portfolio comparison"],
+            RecommendedActionWhenMissing: "Save a read-only OAuth access token on the connection for a SnapTrade investment account.")
+            { SnapshotOnly = true },
+        new(
+            ProviderId: "schwab",
+            DisplayName: "Charles Schwab",
+            Capability: ProviderConnectionCapabilityDto.Brokerage,
+            RequiredFields:
+            [
+                new ProviderCredentialFieldDefinition("AccessToken", []),
+                new ProviderCredentialFieldDefinition("AccountCurrency", [])
+            ],
+            DefaultEnvironment: "live",
+            AffectedWorkflows: ["Brokerage portfolio comparison"],
+            RecommendedActionWhenMissing: "Save a Schwab Trader API access token and confirm the account currency.")
+            { SnapshotOnly = true },
+        new(
+            ProviderId: "ibkr-web",
+            DisplayName: "Interactive Brokers Client Portal",
+            Capability: ProviderConnectionCapabilityDto.Brokerage,
+            RequiredFields: [],
+            DefaultEnvironment: "gateway",
+            AffectedWorkflows: ["Brokerage portfolio comparison"],
+            RecommendedActionWhenMissing: "Assign the account in host settings and sign in to the local Client Portal Gateway.")
+            { SnapshotOnly = true },
+        new(
             ProviderId: "polygon",
             DisplayName: "Polygon.io",
             Capability: ProviderConnectionCapabilityDto.Data,
@@ -326,7 +357,7 @@ public static class ProviderCredentialCatalog
             return ProviderCredentialInputKindDto.Url;
         }
 
-        if (fieldName is "TenantId" or "AccountId" or "SubsidiaryId" or "AccountingBookId" ||
+        if (fieldName is "AccountCurrency" or "TenantId" or "AccountId" or "SubsidiaryId" or "AccountingBookId" ||
             fieldName.Equals("RealmId", StringComparison.OrdinalIgnoreCase) ||
             fieldName.Equals("CompanyName", StringComparison.OrdinalIgnoreCase))
         {
@@ -339,6 +370,7 @@ public static class ProviderCredentialCatalog
     private static string LabelCredentialField(string fieldName)
         => fieldName switch
         {
+            "AccountCurrency" => "Confirmed account currency",
             "ApiKey" => "API key",
             "KeyId" => "Key ID",
             "SecretKey" => "Secret key",
@@ -359,6 +391,9 @@ public static class ProviderCredentialCatalog
         => ProviderCredentialCatalog.NormalizeProviderId(providerId) switch
         {
             "alpaca" => "Stored in Meridian's encrypted local provider store for Alpaca account verification.",
+            "snaptrade" => "Use an OAuth token granted the read scope only. Replace it when it expires.",
+            "schwab" when field.Name == "AccountCurrency" => "Enter USD only after confirming this account reports in US dollars. The API may omit the currency.",
+            "schwab" => "Use a Trader API access token. Replace it when it expires. Never enter a refresh token.",
             "plaid" => "Used server-side to create Plaid link tokens and retain bank evidence.",
             "quickbooks" => field.Name switch
             {
@@ -433,9 +468,13 @@ public sealed record ProviderCredentialCatalogEntry(
     string RecommendedActionWhenMissing = "Add and verify credentials before using this provider for repair.",
     string? ActionHref = null)
 {
+    /// <summary>Only connection-scoped, read-only portfolio observations. No host credential selection.</summary>
+    public bool SnapshotOnly { get; init; }
     public bool RequiresCredentials => RequiredFields.Count > 0;
 
-    public string ResolvedActionHref => ActionHref ?? $"/settings#provider-{ProviderId}-connection";
+    public string ResolvedActionHref => ActionHref ?? (SnapshotOnly
+        ? $"/settings/providers/{ProviderId}/setup"
+        : $"/settings#provider-{ProviderId}-connection");
 
     public string NormalizeEnvironment(string? value)
     {

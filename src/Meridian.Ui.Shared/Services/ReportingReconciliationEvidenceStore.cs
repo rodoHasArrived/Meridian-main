@@ -33,11 +33,19 @@ public sealed class ReportingReconciliationEvidenceRetentionService
     /// exact ledger source itself and derives the immutable reporting receipt; no public request can
     /// provide source rows, source identity, or a reporting reconciliation hash.
     /// </summary>
-    public async ValueTask<ReportingReconciliationEvidenceReceipt> RetainCompletionAsync(
+    public ValueTask<ReportingReconciliationEvidenceReceipt> RetainCompletionAsync(
         ReportingRunParametersDto parameters,
         ReportAccessQueryContext accessContext,
         ReportingReconciliationCompletionEvidence completion,
         CancellationToken cancellationToken = default)
+        => RetainBookCompletionAsync(parameters, accessContext, completion, null, cancellationToken);
+
+    internal async ValueTask<ReportingReconciliationEvidenceReceipt> RetainBookCompletionAsync(
+        ReportingRunParametersDto parameters,
+        ReportAccessQueryContext accessContext,
+        ReportingReconciliationCompletionEvidence completion,
+        Func<ReportingCloseWorkflowCompletionEvidence, Task<ReportingReconciliationCompletionEvidence>>? verifyOwner,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(accessContext);
@@ -69,6 +77,24 @@ public sealed class ReportingReconciliationEvidenceRetentionService
         var receipt = ReportingReconciliationEvidenceValidation.CreateReceipt(
             capture.Checkpoint,
             completion);
+        if (verifyOwner is not null && completion.CloseWorkflowCompletion is { } current)
+        {
+            var retained = await _store.GetExactAsync(receipt.TenantId, receipt.OrganizationId, receipt.CompanyId,
+                receipt.FundId, receipt.LedgerBookId, receipt.AccountingPeriodId, receipt.AccountingBasis,
+                receipt.AsOfDate, receipt.SourceCheckpointId, receipt.SourceCheckpointHash, cancellationToken).ConfigureAwait(false);
+            if (retained is not null)
+            {
+                var owner = ReportingReconciliationEvidenceValidation.RequireCommittedCloseWorkflow(retained);
+                if (owner.WorkflowId != current.WorkflowId)
+                {
+                    var verified = await verifyOwner(owner).ConfigureAwait(false);
+                    var expected = ReportingReconciliationEvidenceValidation.CreateReceipt(capture.Checkpoint, verified);
+                    if (!ReportingReconciliationEvidenceValidation.SameReceipt(retained, expected))
+                        throw new ReportingArtifactCatalogIntegrityException("The shared ledger's committed close no longer matches its receipt.");
+                    return retained;
+                }
+            }
+        }
         await _store.RetainAsync(receipt, cancellationToken).ConfigureAwait(false);
         return receipt;
     }

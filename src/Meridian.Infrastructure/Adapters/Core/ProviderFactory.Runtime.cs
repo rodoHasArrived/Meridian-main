@@ -152,14 +152,7 @@ public sealed partial class ProviderFactory
     {
         if (_moduleContexts is null || !_moduleContexts.TryGetValue("alpaca", out var context))
             return options;
-        return options with
-        {
-            Feed = context.GetSetting("feed") ?? options.Feed,
-            OptionsFeed = context.GetSetting("optionsFeed") ?? options.OptionsFeed,
-            OptionsUnderlyingFeed = context.GetSetting("optionsUnderlyingFeed") ?? options.OptionsUnderlyingFeed,
-            UseSandbox = bool.TryParse(context.GetSetting("useSandbox"), out var sandbox) ? sandbox : options.UseSandbox,
-            SubscribeQuotes = bool.TryParse(context.GetSetting("subscribeQuotes"), out var quotes) ? quotes : options.SubscribeQuotes
-        };
+        return AlpacaStreamProfiles.ApplySettings(options, context);
     }
 
     internal IMarketDataClient CreatePolygonStreamingClient()

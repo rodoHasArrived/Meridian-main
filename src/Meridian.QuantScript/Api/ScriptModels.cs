@@ -10,5 +10,5 @@ public sealed record ScriptTrade(DateTimeOffset Timestamp, decimal Price, decima
 /// <summary>Lightweight order book snapshot for script consumption.</summary>
 public sealed record ScriptOrderBook(
     DateTimeOffset Timestamp,
-    IReadOnlyList<(decimal Price, long Size)> Bids,
-    IReadOnlyList<(decimal Price, long Size)> Asks);
+    IReadOnlyList<(decimal Price, decimal Size)> Bids,
+    IReadOnlyList<(decimal Price, decimal Size)> Asks);

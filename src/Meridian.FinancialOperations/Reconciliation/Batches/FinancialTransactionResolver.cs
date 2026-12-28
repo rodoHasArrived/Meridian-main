@@ -3,7 +3,11 @@ using Meridian.FinancialOperations.Reconciliation.Connectors;
 namespace Meridian.FinancialOperations.Reconciliation;
 
 internal sealed record FinancialSourceRow(string SegmentId, int Number, string EconomicId, string RevisionId,
-    StatementCanonicalRecord Record, string? PriorRevision = null, string? Reverses = null);
+    StatementCanonicalRecord Record, string? PriorRevision = null, string? Reverses = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ReconciledImports { get; init; }
+}
 
 internal sealed record FinancialExcludedRow(string SegmentId, int Number, string Reason, string? MatchedId);
 
@@ -22,7 +26,7 @@ internal sealed record FinancialPopulation(FinancialSourceRow[] Rows, FinancialE
 }
 
 internal sealed record FinancialPriorActivity(string Id, string Revision, StatementCanonicalRecord Record,
-    bool SamePeriod, bool MustCarry);
+    bool SamePeriod, bool MustCarry, string? ImportId = null, string[]? ReconciledImports = null);
 
 /// <summary>
 /// Selects one canonical period population. A repeated provider id only collapses with equal
@@ -39,6 +43,7 @@ internal static class FinancialTransactionResolver
         var current = new Dictionary<string, FinancialSourceRow>(StringComparer.Ordinal);
         var known = prior.GroupBy(p => p.Id, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.LastOrDefault(p => !p.SamePeriod) ?? g.Last(), StringComparer.Ordinal);
+        var files = prior.Where(p => p.SamePeriod && p.ImportId is not null).ToLookup(p => p.Id, StringComparer.Ordinal);
         var decisions = batch.Reviews.ToDictionary(r => r.CandidateId, StringComparer.Ordinal);
         var exclusions = new List<FinancialExcludedRow>();
         var serial = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -60,13 +65,14 @@ internal static class FinancialTransactionResolver
 
                 var providerId = FinancialEventIdentity.ProviderKey(subject.TenantId, subject.CompanyId,
                     account, institution, row);
+                var economicKey = FinancialEventIdentity.EconomicKey(row);
                 var identity = providerId ?? FinancialImportJournal.Hash(new
                 {
                     subject.AccountKey,
                     institution,
                     ExternalAccount = subject.ExternalAccountId.ToUpperInvariant(),
-                    revision,
-                    Occurrence = serial.GetValueOrDefault(revision)
+                    revision = economicKey,
+                    Occurrence = serial.GetValueOrDefault(economicKey)
                 });
                 var candidate = new FinancialSourceRow(segment.Id, number, identity, revision, row);
 
@@ -86,8 +92,9 @@ internal static class FinancialTransactionResolver
                     }
                     exclusions.Add(new(first.SegmentId, first.Number, "Replaced", identity));
                     current.Remove(identity);
-                    if (economics.GetValueOrDefault(first.RevisionId)?.EconomicId == identity)
-                        economics.Remove(first.RevisionId);
+                    var replacedKey = FinancialEventIdentity.EconomicKey(first.Record);
+                    if (economics.GetValueOrDefault(replacedKey)?.EconomicId == identity)
+                        economics.Remove(replacedKey);
                     candidate = candidate with { PriorRevision = first.RevisionId };
                 }
 
@@ -100,15 +107,32 @@ internal static class FinancialTransactionResolver
                         exclusions.Add(new(segment.Id, number, "AnotherPeriod", identity));
                         continue;
                     }
-                    if (previous.Revision != revision)
+                    if (previous.ImportId is null && previous.Revision != revision)
                     {
                         Review("Correction", candidate, previous.Id, previous.Revision, previous.Record,
                             "This provider ID changes retained economics. Review the amendment before preparing a correction.", "UseIncoming");
                         candidate = candidate with { PriorRevision = previous.Revision };
                     }
+
+                    // Bind the supersession to the exact immutable imports seen at assessment.
+                    // An accepted batch is appended after the single files in PriorAsync.
+                    var reviewed = previous.ReconciledImports?.ToHashSet(StringComparer.Ordinal) ?? [];
+                    foreach (var file in files[identity].DistinctBy(f => (f.ImportId, f.Revision))
+                                 .OrderBy(f => f.ImportId, StringComparer.Ordinal))
+                    {
+                        if (file.Revision != revision && previous.ReconciledImports?.Contains(file.ImportId!, StringComparer.Ordinal) != true)
+                        {
+                            Review("Correction", candidate, file.ImportId!, file.Revision, file.Record,
+                                "This selection changes a retained standalone import. Review the exact amendment.", "UseIncoming");
+                            candidate = candidate with { PriorRevision = file.Revision };
+                        }
+                        reviewed.Add(file.ImportId!);
+                    }
+                    if (reviewed.Count != 0)
+                        candidate = candidate with { ReconciledImports = reviewed.Order(StringComparer.Ordinal).ToArray() };
                 }
 
-                if (economics.TryGetValue(revision, out var similar) && similar.EconomicId != identity)
+                if (economics.TryGetValue(economicKey, out var similar) && similar.EconomicId != identity)
                 {
                     var resolution = Review("PossibleDuplicate", candidate, similar.EconomicId, similar.RevisionId,
                         similar.Record, "The amount, date and economic fields match another row. Confirm whether both occurred.",
@@ -121,9 +145,9 @@ internal static class FinancialTransactionResolver
                 }
 
                 if (providerId is null)
-                    serial[revision] = checked(serial.GetValueOrDefault(revision) + 1);
+                    serial[economicKey] = checked(serial.GetValueOrDefault(economicKey) + 1);
                 current.Add(identity, candidate);
-                economics.TryAdd(revision, candidate);
+                economics.TryAdd(economicKey, candidate);
             }
         }
 

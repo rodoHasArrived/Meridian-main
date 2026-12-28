@@ -19,6 +19,11 @@ interface Page {
     fills: {
       fillId: string | null; eventId: string; recordedAt: string; quantity: string; unit: string | null;
       price: string | null; commission: string | null; fees: string | null;
+      currentHandoff?: {
+        status: string; bookId: string; periodId: string; acceptedAt: string;
+        acknowledgedAt: string | null; confirmedJournalIds: string[];
+        outstandingCommission: string | null; currency: string | null;
+      } | null;
     }[];
   }[];
   currentCommissions: {
@@ -127,6 +132,13 @@ export function AccountingEvidence({ run }: { run: StrategyRunMonitoring }) {
           <summary className="cursor-pointer">{f.quantity} {f.unit ?? "units unknown"} · Price {f.price ?? "unknown"} · <time dateTime={f.recordedAt} title={f.recordedAt}>{formatTimestamp(f.recordedAt)}</time></summary>
           <p>Fill {f.fillId ?? "identity unavailable"} · Event {f.eventId}</p>
           <p>Commission {f.commission ?? "unknown"} · Other fees {f.fees ?? "unknown"} · Currency unverified</p>
+          {f.currentHandoff ? <>
+            <p>Current handoff · {f.currentHandoff.status} · Accepted <time dateTime={f.currentHandoff.acceptedAt}>{formatTimestamp(f.currentHandoff.acceptedAt)}</time></p>
+            {f.currentHandoff.acknowledgedAt && <p>Historically acknowledged <time dateTime={f.currentHandoff.acknowledgedAt}>{formatTimestamp(f.currentHandoff.acknowledgedAt)}</time> · Current effective booking unverified</p>}
+            {f.currentHandoff.outstandingCommission !== null && f.currentHandoff.currency &&
+              <p>Observed outstanding commission: {f.currentHandoff.currency} {f.currentHandoff.outstandingCommission} · Current ledger read, not historical or atomic</p>}
+            <p>Book {f.currentHandoff.bookId} · Period {f.currentHandoff.periodId} · Confirmed journal references {f.currentHandoff.confirmedJournalIds.length}</p>
+          </> : <p>Handoff unverified</p>}
         </details>)}
       </details>)}
       {page.currentRunJournals.length > 0 && <details>

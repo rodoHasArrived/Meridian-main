@@ -13,7 +13,7 @@ namespace Meridian.Tests.Ui;
 public sealed partial class WorkstationEndpointsTests
 {
     internal static async Task VerifyScopedReviewAsync(ReviewGrant grant, Action<IServiceCollection> register,
-        string label, string expected)
+        string label, string expected, Action<bool> delay, Task started)
     {
         var scope = grant.Scope;
         using var json = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new { InvestmentReview = new { Grants = new[] { grant } } }));
@@ -28,11 +28,23 @@ public sealed partial class WorkstationEndpointsTests
         var url = $"/api/workstation/investment-review?entity={scope.Entity}&account={scope.Account}" +
             $"&instrumentRevision={scope.InstrumentRevision}&population={scope.Population}&currency={scope.Currency}" +
             $"&family={scope.Family}&asOf=2024-02-29&cutoff=2024-02-29T13:00Z";
+        var priorUrl = url.Replace("T13:00Z", "T12:00Z", StringComparison.Ordinal);
+        var prior = await client.GetStringAsync(priorUrl);
+        prior.Should().Contain("Missing reviewed terms").And.NotContain("Revisions");
         var reads = await Task.WhenAll(client.GetStringAsync(url), client.GetStringAsync(url));
         reads[0].Should().Be(reads[1]);
         using var response = JsonDocument.Parse(reads[0]);
         response.RootElement.GetProperty("lines").EnumerateArray().Should().Contain(x =>
             x.GetProperty("label").GetString() == label && x.GetProperty("value").GetString() == expected);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        delay(true);
+        var pending = client.GetAsync(url, stop.Token);
+        await started.WaitAsync(stop.Token);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        delay(false);
+        (await client.GetStringAsync(url)).Should().Be(reads[0]);
+        (await client.GetStringAsync(priorUrl)).Should().Be(prior);
         var denied = await client.GetAsync(url.Replace(scope.Account, Guid.NewGuid().ToString()));
         denied.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await denied.Content.ReadAsStringAsync()).Should().BeEmpty();

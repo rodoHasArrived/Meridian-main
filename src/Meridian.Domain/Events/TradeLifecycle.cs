@@ -1,3 +1,4 @@
+using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
@@ -9,6 +10,31 @@ public enum TradeDisposition { Active, Corrected, Cancelled, Unresolved }
 public sealed record TradeResolution(TradeDisposition Status, Trade? Effective, string? LastAmendmentId);
 
 /// <summary>
+/// Older Alpaca streams recorded the Eastern calendar date even for the new overnight
+/// session. Reconcile that exact legacy shape in projections only. Retained trades,
+/// amendment IDs, archival hashes and the raw replay remain unchanged.
+/// </summary>
+internal static class TradeSession
+{
+    private static bool UsesLegacyDate(string source, string feed, DateTimeOffset at, DateOnly stored) =>
+        source == MarketDataSources.Alpaca && UsEquityTradeDate.IsAlpacaStockFeed(feed) &&
+        stored >= UsEquityTradeDate.FirstOvernightDate.AddDays(-1) &&
+        // In the affected hours UTC is already on the following date, including during DST.
+        DateOnly.FromDateTime(at.UtcDateTime).DayNumber == stored.DayNumber + 1 &&
+        UsEquityTradeDate.CalendarDate(at) == stored && UsEquityTradeDate.ResolveAlpaca(at) != stored;
+
+    public static Trade Project(string source, Trade trade) =>
+        trade.Origin is { TradeId: not null } origin && UsesLegacyDate(source, origin.Feed, trade.Timestamp, origin.TradingDate)
+            ? trade with { Origin = origin with { TradingDate = origin.TradingDate.AddDays(1) } }
+            : trade;
+
+    public static TradeAmendment Project(string source, TradeAmendment change) =>
+        UsesLegacyDate(source, change.Feed, change.Timestamp, change.TradingDate)
+            ? change with { TradingDate = change.TradingDate.AddDays(1) }
+            : change;
+}
+
+/// <summary>
 /// Index only the amendments, scoped to a native trade namespace. A correction is an
 /// edge, never a trade. Resolving from an immutable original works in either arrival order.
 /// </summary>
@@ -16,8 +42,7 @@ public sealed class TradeLifecycle
 {
     private readonly record struct Key(string Source, string Symbol, string Feed, DateOnly Date, string Venue, string? Tape, string Id);
 
-    private readonly Dictionary<Key, TradeAmendment> _changes = new();
-    private readonly Dictionary<Key, DateTimeOffset> _observed = [];
+    private readonly Dictionary<Key, (TradeAmendment Change, DateTimeOffset Observed)> _changes = [];
     private readonly HashSet<Key> _conflicts = [];
     private readonly Dictionary<Key, Key> _parents = new();
     // A failed admission cannot authorize a new price or enter the redelivery set.
@@ -26,6 +51,7 @@ public sealed class TradeLifecycle
 
     internal bool Defer(string source, TradeAmendment change)
     {
+        change = TradeSession.Project(source, change);
         var digest = change.Identity();
         if (_received.Contains(source + ":" + digest))
             return false;
@@ -51,30 +77,37 @@ public sealed class TradeLifecycle
     }
     private readonly HashSet<string> _received = new(StringComparer.Ordinal);
 
-    public bool Contains(string source, TradeAmendment change) => _received.Contains(source + ":" + change.Identity());
+    public bool Contains(string source, TradeAmendment change) =>
+        _received.Contains(source + ":" + TradeSession.Project(source, change).Identity());
 
     public bool Add(string source, TradeAmendment change, DateTimeOffset received = default)
     {
+        var retained = change;
+        change = TradeSession.Project(source, change);
         var key = new Key(source, change.Symbol, change.Feed, change.TradingDate,
             change.Venue, change.Tape, change.OriginalId);
         var observed = received == default ? change.Timestamp : received;
         var digest = change.Identity();
-        if (!_received.Add(source + ":" + digest))
+        var first = _received.Add(source + ":" + digest);
+        // The same normalized correction may have two retained identities across an
+        // upgrade. Pair its earliest receipt with that exact raw observation. Resolve
+        // equal receipt times independently of file order.
+        if (_changes.TryGetValue(key, out var existing))
         {
-            if (observed < _observed[key])
-                _observed[key] = observed;
-            return false;
-        }
-        Admit(key, digest);
-        _observed[key] = observed;
-        if (!_changes.TryAdd(key, change))
-        {
-            var previous = _changes[key];
+            var previous = existing.Change;
+            if (observed < existing.Observed || observed == existing.Observed &&
+                string.CompareOrdinal(retained.Identity(), previous.Identity()) < 0)
+                _changes[key] = (retained, observed);
+            if (!first)
+                return false;
             // Both a cancel and an error retire the same print.
             if (previous.CorrectedId is not null || change.CorrectedId is not null ||
                 previous.OriginalPrice != change.OriginalPrice || previous.OriginalSize != change.OriginalSize)
                 _conflicts.Add(key);
         }
+        else
+            _changes.Add(key, (retained, observed));
+        Admit(key, digest);
         if (change.CorrectedId is { } corrected)
         {
             var target = key with { Id = corrected };
@@ -90,6 +123,7 @@ public sealed class TradeLifecycle
     internal TradeResolution Resolve(string source, Trade original, out bool deferred)
     {
         deferred = false;
+        original = TradeSession.Project(source, original);
         if (original.Origin is not { TradeId: { } id } origin || original.Venue is null)
             return new(TradeDisposition.Active, original, null);
         var key = new Key(source, original.Symbol, origin.Feed, origin.TradingDate, original.Venue, origin.Tape, id);
@@ -107,12 +141,13 @@ public sealed class TradeLifecycle
                 deferred = true;
                 return new(TradeDisposition.Unresolved, null, last);
             }
-            if (!_changes.TryGetValue(key, out var change))
+            if (!_changes.TryGetValue(key, out var entry))
                 break;
+            var (change, observed) = entry;
             var identity = change.Identity();
             last = last is null ? identity : Sha256Digest.ComputeUtf8($"correction-chain:v1|{last}|{identity}");
-            if (_observed[key] > knownAt)
-                knownAt = _observed[key];
+            if (observed > knownAt)
+                knownAt = observed;
             if (++traversed > _changes.Count || _conflicts.Contains(key) ||
                 current.Price != change.OriginalPrice || current.Quantity != change.OriginalSize)
                 return new(TradeDisposition.Unresolved, null, last);
@@ -143,6 +178,7 @@ public sealed class TradeLifecycle
     // both branches must become unresolved, including any separately printed child.
     internal IEnumerable<string> AffectedIds(string source, TradeAmendment change)
     {
+        change = TradeSession.Project(source, change);
         var first = new Key(source, change.Symbol, change.Feed, change.TradingDate,
             change.Venue, change.Tape, change.OriginalId);
         var visited = new HashSet<Key>();
@@ -162,7 +198,8 @@ public sealed class TradeLifecycle
     /// <summary>Unmatched evidence remains explicitly unresolved until an original is available.</summary>
     public TradeResolution Resolve(string source, TradeAmendment change, IEnumerable<Trade> originals)
     {
-        var key = new Key(source, change.Symbol, change.Feed, change.TradingDate, change.Venue, change.Tape, change.OriginalId);
+        var date = TradeSession.Project(source, change).TradingDate;
+        var key = new Key(source, change.Symbol, change.Feed, date, change.Venue, change.Tape, change.OriginalId);
         var traversed = 0;
         while (_parents.TryGetValue(key, out var parent))
         {
@@ -174,7 +211,7 @@ public sealed class TradeLifecycle
         {
             if (original.Symbol == key.Symbol && original.Venue == key.Venue &&
                 original.Origin is { } origin && origin.Feed == key.Feed && origin.Tape == key.Tape &&
-                origin.TradeId == key.Id && origin.TradingDate == key.Date)
+                origin.TradeId == key.Id && TradeSession.Project(source, original).Origin!.TradingDate == key.Date)
                 return Resolve(source, original);
         }
         return new(TradeDisposition.Unresolved, null, change.Identity());
@@ -197,7 +234,7 @@ public sealed class TradeMarkProjection
     /// <summary>Withdraw only a mark affected by an unadmitted amendment. Never consume the retry.</summary>
     public bool Defer(MarketEvent item)
     {
-        if (item.Payload is not TradeAmendment change || !Select(change.TradingDate) ||
+        if (item.Payload is not TradeAmendment change || !Select(TradeSession.Project(item.Source, change).TradingDate) ||
             !_changes.Defer(item.Source, change) || _original is null || Current is null ||
             _source != item.Source || _changes.Resolve(item.Source, _original).Effective is not null)
             return false;
@@ -210,8 +247,9 @@ public sealed class TradeMarkProjection
     {
         if (item.Payload is TradeAmendment change)
         {
-            if (!Select(change.TradingDate) || !_changes.Add(item.Source, change, item.ReceivedAtUtc) ||
-                _original is null || _source != item.Source || _original.Origin?.TradingDate != change.TradingDate ||
+            var date = TradeSession.Project(item.Source, change).TradingDate;
+            if (!Select(date) || !_changes.Add(item.Source, change, item.ReceivedAtUtc) ||
+                _original is null || _source != item.Source || _original.Origin?.TradingDate != date ||
                 _original.Origin.Feed != change.Feed)
                 return false;
             var replacement = _changes.Resolve(item.Source, _original).Effective;
@@ -224,10 +262,12 @@ public sealed class TradeMarkProjection
 
         if (item.Payload is not Trade trade)
             return false;
+        trade = TradeSession.Project(item.Source, trade);
         if (_original is not null && trade.Timestamp < _original.Timestamp)
             return false;
-        if (item.Source == Meridian.Contracts.Domain.MarketDataSources.Alpaca &&
-            trade.Origin is { TradeId: not null } origin && !Select(origin.TradingDate))
+        if (item.Source == MarketDataSources.Alpaca &&
+            trade.Origin is { TradeId: not null } origin && UsEquityTradeDate.IsAlpacaStockFeed(origin.Feed) &&
+            !Select(origin.TradingDate))
             return false;
 
         var effective = _changes.Resolve(item.Source, trade, out var deferred).Effective;
@@ -260,6 +300,7 @@ public sealed class NativeTradeIndex
 
     public bool Add(string source, Trade trade)
     {
+        trade = TradeSession.Project(source, trade);
         if (trade.Origin is not { TradeId: { } id } origin)
             return true;
 

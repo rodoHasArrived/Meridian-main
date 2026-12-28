@@ -1,3 +1,4 @@
+import { BorrowerCoverage } from "./financial-arrangement-coverage";
 import { useEffect, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -187,6 +188,9 @@ export function FinancialArrangementObligationPanel({ alternatives, discountRate
             ))}
           </ul>
           <p className="text-muted-foreground">{ladder.methodology}</p>
+          {ladder.isComplete && ladder.sources.every((s) => s.perspective === "Borrower") ? (
+            <BorrowerCoverage request={{ arrangements: alternatives, asOfDate, bucket }} currencies={ladder.currencyTotals.map((t) => t.currency)} />
+          ) : <p>Cash coverage requires a complete ladder with only borrower arrangements.</p>}
         </div>
       ) : null}
     </div>

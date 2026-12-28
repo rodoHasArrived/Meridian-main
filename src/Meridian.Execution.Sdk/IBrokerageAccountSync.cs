@@ -122,7 +122,12 @@ public sealed record BrokeragePortfolioSnapshotDto(
     IReadOnlyList<BrokerageTaxLotSnapshotDto>? TaxLots = null,
     IReadOnlyList<BrokerageBorrowPositionSnapshotDto>? BorrowPositions = null,
     bool IsComplete = false,
-    IReadOnlyList<string>? CompletenessIssues = null);
+    IReadOnlyList<string>? CompletenessIssues = null)
+{
+    /// <summary>Read-only cross-check. Excluded from aggregate balances, accounting history and live readiness.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ComparisonOnly { get; init; }
+}
 
 /// <summary>
 /// Missing or invalid provider evidence. The legacy numeric fields remain non-nullable for
@@ -168,6 +173,17 @@ public sealed record BrokerageBalanceSnapshotDto(
         | (string.IsNullOrWhiteSpace(currency) ? BrokerageBalanceGaps.Currency : BrokerageBalanceGaps.None);
 }
 
+/// <summary>Amounts a broker omitted. Legacy numeric fields remain readable by existing integrations.</summary>
+[Flags]
+public enum BrokeragePositionGaps
+{
+    None = 0,
+    AverageEntryPrice = 1,
+    MarketPrice = 2,
+    MarketValue = 4,
+    UnrealizedPnl = 8
+}
+
 public sealed record BrokeragePositionSnapshotDto(
     string Symbol,
     decimal Quantity,
@@ -181,6 +197,14 @@ public sealed record BrokeragePositionSnapshotDto(
     string? Currency = null,
     IReadOnlyDictionary<string, string>? Metadata = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BrokeragePositionGaps Gaps { get; init; }
+
+    [JsonIgnore] public decimal? ReportedAverageEntryPrice => Gaps.HasFlag(BrokeragePositionGaps.AverageEntryPrice) ? null : AverageEntryPrice;
+    [JsonIgnore] public decimal? ReportedMarketPrice => Gaps.HasFlag(BrokeragePositionGaps.MarketPrice) ? null : MarketPrice;
+    [JsonIgnore] public decimal? ReportedMarketValue => Gaps.HasFlag(BrokeragePositionGaps.MarketValue) ? null : MarketValue;
+    [JsonIgnore] public decimal? ReportedUnrealizedPnl => Gaps.HasFlag(BrokeragePositionGaps.UnrealizedPnl) ? null : UnrealizedPnl;
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? AccruedInterest { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

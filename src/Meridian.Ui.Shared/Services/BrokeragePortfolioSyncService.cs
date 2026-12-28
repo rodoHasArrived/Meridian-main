@@ -89,48 +89,6 @@ public sealed partial class BrokeragePortfolioSyncService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public async Task<WorkstationBrokerageSyncStatusDto> GetStatusAsync(Guid fundAccountId, CancellationToken ct = default)
-    {
-        var projection = await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false);
-        if (projection is not null)
-        {
-            return RefreshStatus(projection.Status);
-        }
-
-        WorkstationBrokerageAccountLinkDto? link;
-        try
-        {
-            link = await ResolveLinkAsync(fundAccountId, request: null, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or UnauthorizedAccessException)
-        {
-            return UnlinkedStatus(fundAccountId, "The brokerage account link could not be verified. Inspect the retained link before retrying.");
-        }
-        if (link is null)
-        {
-            return UnlinkedStatus(fundAccountId, "Fund account is not linked to a brokerage account.");
-        }
-
-        return new WorkstationBrokerageSyncStatusDto(
-            FundAccountId: fundAccountId,
-            ProviderId: link.ProviderId,
-            ExternalAccountId: link.ExternalAccountId,
-            Health: WorkstationBrokerageSyncHealth.Stale,
-            IsLinked: true,
-            IsStale: true,
-            LastAttemptedSyncAt: null,
-            LastSuccessfulSyncAt: null,
-            LastError: null,
-            PositionCount: 0,
-            OpenOrderCount: 0,
-            FillCount: 0,
-            CashTransactionCount: 0,
-            SecurityMissingCount: 0,
-            Warnings: ["Brokerage account is linked, but no sync has been run."],
-            AccountKind: link.AccountKind)
-        { Environment = link.Environment, LinkId = link.LinkId };
-    }
-
     private async Task<WorkstationBrokerageSyncStatusDto> SyncAccountAsync(Guid fundAccountId,
         WorkstationBrokerageSyncRunRequestDto request, string? passportTenantId, string? passportCompanyId, CancellationToken ct,
         WorkstationBrokerageAccountLinkDto? scheduledLink, Func<CancellationToken, Task<bool>>? authorize)
@@ -159,6 +117,9 @@ public sealed partial class BrokeragePortfolioSyncService
             return status;
         }
 
+        if (!MatchesLinkOwner(link, passportTenantId, passportCompanyId))
+            return UnlinkedStatus(fundAccountId, "No authorized brokerage account link.");
+
         // The account gate is shared with explicit relinking. Check again after waiting
         // for it so yesterday's schedule can never discover or read a replacement link.
         var checkingAuthority = false;
@@ -172,15 +133,32 @@ public sealed partial class BrokeragePortfolioSyncService
                 throw new UnauthorizedAccessException("The scheduled account link or its authorization changed.");
             checkingAuthority = false;
         }
+
+        // An assignment can be revoked before opening the reader or between provider calls.
+        // Keep the failed attempt only for the same owner and link, never for a stale request.
+        async Task<WorkstationBrokerageSyncStatusDto> RefuseAsync(string reason)
+        {
+            var failure = FailedStatus(fundAccountId, link, attemptedAt, reason);
+            if (ComparisonProvider(link.ProviderId) && MatchesRequest(link, request)
+                && MatchesLinkOwner(link, passportTenantId, passportCompanyId)
+                && await IsStillLinkedAsync(link, ct).ConfigureAwait(false)
+                && await BuildPassportScopeAsync(fundAccountId, passportTenantId, passportCompanyId, ct).ConfigureAwait(false) == link.ComparisonScope)
+            {
+                await RecheckAsync(ct).ConfigureAwait(false);
+                return await PersistFailureProjectionAsync(fundAccountId, link, failure, attemptedAt, ct).ConfigureAwait(false);
+            }
+            return failure;
+        }
+
         await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var runtime, link.ConnectionId, link.ExternalAccountId)
             || !MatchesRequest(link, request)
             || link.ConnectionId != runtime.ConnectionId || link.Environment != runtime.Environment
             || runtime.ExternalAccountId is not null && runtime.ExternalAccountId != link.ExternalAccountId)
         {
-            return FailedStatus(fundAccountId, link, attemptedAt, runtime.AccountSyncOff && runtime.ConnectionId == link.ConnectionId
+            return await RefuseAsync(runtime.AccountSyncOff && runtime.ConnectionId == link.ConnectionId
                 ? "Account sync is turned off for this account on its connection. Turn it on there before syncing."
-                : "Brokerage scope could not be verified. Check the active account, connection and environment before syncing.");
+                : "Brokerage scope could not be verified. Check the active account, connection and environment before syncing.").ConfigureAwait(false);
         }
 
         await using var ownLogin = runtime.OwnLogin is { } own
@@ -200,7 +178,7 @@ public sealed partial class BrokeragePortfolioSyncService
                     : "This connection's saved credentials are missing or could not be read. Save them on the connection, test it, then sync again.");
             if (runtime.OwnLogin is not null)
                 await RecordSyncOutcomeAsync(runtime, passportTenantId, ownLogin, AccountSyncFailureKindDto.CredentialMissing, ct).ConfigureAwait(false);
-            await PersistFailureProjectionAsync(fundAccountId, link, status, attemptedAt, ct).ConfigureAwait(false);
+            status = await PersistFailureProjectionAsync(fundAccountId, link, status, attemptedAt, ct).ConfigureAwait(false);
             await RecordSharedSyncHistoryAsync(
                 fundAccountId,
                 link,
@@ -235,6 +213,12 @@ public sealed partial class BrokeragePortfolioSyncService
                 if (portfolio is { IsComplete: false, CompletenessIssues.Count: > 0 })
                     warnings.Add("The broker reported an incomplete portfolio. Review account evidence before use.");
             }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && ComparisonProvider(link.ProviderId))
+            {
+                // Continue through the same authority rechecks and persistence as other refused reads.
+                connectionFailure = AccountSyncFailureKindDto.Timeout;
+                warnings.Add("The portfolio comparison timed out. Check the connection before retrying.");
+            }
             catch (OperationCanceledException)
             {
                 // A provider timeout surfaces as a cancellation the caller did not ask for.
@@ -258,8 +242,7 @@ public sealed partial class BrokeragePortfolioSyncService
         await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var beforeActivity, link.ConnectionId, link.ExternalAccountId) || beforeActivity != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
-            return FailedStatus(fundAccountId, link, attemptedAt,
-                "The brokerage connection changed during synchronization. Verify the active link and retry.");
+            return await RefuseAsync("The brokerage connection changed during synchronization. Verify the active link and retry.").ConfigureAwait(false);
         if (activityAdapter is not null)
         {
             var reader = new ScopedActivityReader(activityAdapter, _timeProvider, RecheckAsync,
@@ -292,15 +275,18 @@ public sealed partial class BrokeragePortfolioSyncService
         }
         else
         {
-            warnings.Add($"Provider '{link.ProviderId}' has no activity sync adapter registered.");
+            warnings.Add(portfolio is { ComparisonOnly: true }
+                ? "Portfolio comparison only. Activity is unavailable. Balances and holdings are excluded from totals and accounting history."
+                : $"Provider '{link.ProviderId}' has no activity sync adapter registered.");
+            if (portfolio?.Account.Metadata?.GetValueOrDefault("currencyBasis") == "operator-confirmed")
+                warnings.Add("The operator confirmed USD as the account currency.");
         }
 
         await RecheckAsync(ct).ConfigureAwait(false);
         if (!TryResolveBrokerRuntime(link.ProviderId, passportTenantId, out var after, link.ConnectionId, link.ExternalAccountId) || after != runtime
             || !await IsStillLinkedAsync(link, ct).ConfigureAwait(false))
         {
-            return FailedStatus(fundAccountId, link, attemptedAt,
-                "The brokerage connection changed during synchronization. Verify the active link and retry.");
+            return await RefuseAsync("The brokerage connection changed during synchronization. Verify the active link and retry.").ConfigureAwait(false);
         }
 
         // With the activity unread for a local reason, this sync neither proves nor disproves the connection.
@@ -308,6 +294,9 @@ public sealed partial class BrokeragePortfolioSyncService
             await RecordSyncOutcomeAsync(runtime, passportTenantId, ownLogin, connectionFailure, ct).ConfigureAwait(false);
         var passportScope = portfolio is null ? null
             : await BuildPassportScopeAsync(fundAccountId, passportTenantId, passportCompanyId, ct).ConfigureAwait(false);
+        if (portfolio is not null && (portfolio.ComparisonOnly != ComparisonProvider(link.ProviderId)
+            || (portfolio.ComparisonOnly && (passportScope is null || passportScope != link.ComparisonScope))))
+            return await RefuseAsync("The comparison scope changed. Check the account link.").ConfigureAwait(false);
         var raw = new BrokerageRawSyncSnapshot(
             CapturedAt: attemptedAt,
             ProviderId: link.ProviderId,
@@ -334,7 +323,7 @@ public sealed partial class BrokeragePortfolioSyncService
             ct).ConfigureAwait(false);
         projection = CarryForwardLastGoodState(
             projection with { AmountPassportSnapshot = passportSnapshot },
-            await TryLoadPriorProjectionAsync(projection.FundAccountId, ct).ConfigureAwait(false),
+            await TryLoadPriorProjectionAsync(projection.FundAccountId, ct, projection.Link.ComparisonScope).ConfigureAwait(false),
             portfolioMissing: portfolio is null,
             activityMissing: activity is null,
             minorUnitRefused: minorUnitRefused);
@@ -363,7 +352,7 @@ public sealed partial class BrokeragePortfolioSyncService
             }, MapCorporateActions(activity, retainedActivity), coveredIntervals, holdingTransfers, ct).ConfigureAwait(false);
         }
 
-        if (portfolio is not null &&
+        if (portfolio is { ComparisonOnly: false } &&
             _services.GetService<IAccountingPositionSnapshotCaptureService>() is { } accountingSnapshotCapture)
         {
             try
@@ -402,7 +391,7 @@ public sealed partial class BrokeragePortfolioSyncService
             rawPath,
             projection.ProjectionPath,
             ct).ConfigureAwait(false);
-        if (portfolio is not null)
+        if (portfolio is { ComparisonOnly: false })
         {
             // Only a balance fetched in this attempt may be recorded as a balance snapshot; a
             // balance carried forward from an earlier sync is not a new observation.
@@ -413,15 +402,15 @@ public sealed partial class BrokeragePortfolioSyncService
     }
 
     public async Task<IReadOnlyList<FundAccountBrokeragePositionDto>> GetPositionsAsync(
-        Guid fundAccountId,
-        CancellationToken ct = default)
+        Guid fundAccountId, CancellationToken ct = default, string? tenantId = null, string? companyId = null)
     {
-        var projection = await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false);
+        var projection = await LoadProjectionAsync(fundAccountId, ct, tenantId, companyId).ConfigureAwait(false);
         return projection?.Positions ?? [];
     }
 
-    public async Task<FundAccountBrokerageSyncActivityDto?> GetActivityAsync(Guid fundAccountId, CancellationToken ct = default)
-        => await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false);
+    public async Task<FundAccountBrokerageSyncActivityDto?> GetActivityAsync(Guid fundAccountId, CancellationToken ct = default,
+        string? tenantId = null, string? companyId = null)
+        => await LoadProjectionAsync(fundAccountId, ct, tenantId, companyId).ConfigureAwait(false);
 
     /// <summary>
     /// Every cash transaction a sync has observed for the account, deduplicated by provider
@@ -477,7 +466,7 @@ public sealed partial class BrokeragePortfolioSyncService
         Guid fundAccountId,
         BrokerageAccountLinkRequestDto request,
         CancellationToken ct = default,
-        string? tenantId = null)
+        string? tenantId = null, string? companyId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -510,6 +499,8 @@ public sealed partial class BrokeragePortfolioSyncService
             ConnectionId: NormalizeOptional(request.ConnectionId))
         {
             LinkId = Guid.NewGuid(),
+            ComparisonScope = ComparisonProvider(providerId)
+                ? await BuildPassportScopeAsync(fundAccountId, tenantId, companyId, ct).ConfigureAwait(false) : null,
             Environment = NormalizeOptional(request.Environment)
                 ?? LinkEnvironment(providerId, NormalizeOptional(request.ConnectionId), tenantId)
         };
@@ -519,6 +510,10 @@ public sealed partial class BrokeragePortfolioSyncService
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (!CanSaveBrokerageLink(link, tenantId) || !MatchesLinkOwner(link, tenantId, companyId)
+                || await LoadLinkAsync(fundAccountId, ct).ConfigureAwait(false) is { } current && !MatchesLinkOwner(current, tenantId, companyId))
+                return null;
+
             liveSync?.InvalidateAccountBinding(fundAccountId, providerId, externalAccountId, committed: false);
             // The immutable history record is written before the current-link pointer moves, so every
             // link the pointer ever named is in the history.
@@ -610,7 +605,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 CashValue: BalanceValue(projection, projection.Balance?.Cash, "Cash"),
                 EquityValue: BalanceValue(projection, projection.Balance?.Equity, "Equity"),
                 BuyingPowerValue: BalanceValue(projection, projection.Balance?.BuyingPower, "BuyingPower"))
-            { LinkId = projection.Link.LinkId, Environment = projection.Link.Environment })
+            { LinkId = projection.Link.LinkId, Environment = projection.Link.Environment, ComparisonAsOf = projection.Status.ComparisonAsOf })
             .ToArray();
         accounts = MarkDuplicateHouseholdLinks(accounts, projections);
         var positions = projections
@@ -638,6 +633,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 QuantityUnit: HouseholdQuantityUnit(projection.Link.ProviderId, position.AssetClass))
             {
                 AccruedInterest = position.AccruedInterest,
+                ComparisonAsOf = projection.Status.ComparisonAsOf,
                 ValuationBasis = position.ValuationBasis,
                 AmountPassports = BuildPositionReferences(projection, position, index, passportTenantId, passportCompanyId)
             }))
@@ -690,10 +686,10 @@ public sealed partial class BrokeragePortfolioSyncService
             positions.Add(new FundAccountBrokeragePositionDto(
                 Symbol: position.Symbol,
                 Quantity: position.Quantity,
-                AverageEntryPrice: position.AverageEntryPrice,
-                MarketPrice: position.MarketPrice,
-                MarketValue: position.MarketValue,
-                UnrealizedPnl: position.UnrealizedPnl,
+                AverageEntryPrice: position.ReportedAverageEntryPrice,
+                MarketPrice: position.ReportedMarketPrice,
+                MarketValue: position.ReportedMarketValue,
+                UnrealizedPnl: position.ReportedUnrealizedPnl,
                 AssetClass: position.AssetClass,
                 Security: security,
                 Description: position.Description,
@@ -701,6 +697,7 @@ public sealed partial class BrokeragePortfolioSyncService
                 Currency: position.Currency)
             {
                 AccruedInterest = position.AccruedInterest,
+                ComparisonAsOf = portfolio is { ComparisonOnly: true } ? portfolio.RetrievedAt : null,
                 ValuationBasis = position.ValuationBasis.ToString()
             });
         }
@@ -743,12 +740,16 @@ public sealed partial class BrokeragePortfolioSyncService
             Environment = link.Environment,
             LinkId = link.LinkId,
             PortfolioReceived = portfolio is not null,
+            ComparisonAsOf = portfolio is { ComparisonOnly: true } ? portfolio.RetrievedAt : null,
             ActivityReceived = activity is not null,
-            PortfolioComplete = portfolio is null ? null : portfolio.IsComplete && portfolio.Balance.Gaps == BrokerageBalanceGaps.None,
+            PortfolioComplete = portfolio is null ? null : portfolio.IsComplete && portfolio.Balance.Gaps == BrokerageBalanceGaps.None
+                && portfolio.Positions.All(static row => row.Gaps == BrokeragePositionGaps.None),
             ActivityComplete = activity?.Cursor?.IsComplete,
-            CashTransactionsSupported = activity?.CashTransactionsSupported
+            CashTransactionsSupported = portfolio is { ComparisonOnly: true } ? false : activity?.CashTransactionsSupported
         };
 
+        if (status.ComparisonAsOf.HasValue)
+            status = RefreshStatus(status);
         var projectionPath = BuildProjectionPath(fundAccountId);
         return new FundAccountBrokerageSyncActivityDto(
             FundAccountId: fundAccountId,
@@ -799,7 +800,7 @@ public sealed partial class BrokeragePortfolioSyncService
         {
             AccountAliasDigests = ProviderAliasDigests(link, portfolio?.AccountSnapshot),
             PortfolioRetrievedAt = portfolio?.RetrievedAt,
-            AccountState = BrokerReportedAccountState.From(fundAccountId, link, portfolio, attemptedAt)
+            AccountState = IsComparison(status) ? null : BrokerReportedAccountState.From(fundAccountId, link, portfolio, attemptedAt)
         };
     }
 
@@ -816,7 +817,7 @@ public sealed partial class BrokeragePortfolioSyncService
             Commission: fill.Commission,
             RealizedPnl: fill.RealizedPnl)).ToArray();
 
-    private async Task PersistFailureProjectionAsync(
+    private async Task<WorkstationBrokerageSyncStatusDto> PersistFailureProjectionAsync(
         Guid fundAccountId,
         WorkstationBrokerageAccountLinkDto link,
         WorkstationBrokerageSyncStatusDto status,
@@ -838,20 +839,20 @@ public sealed partial class BrokeragePortfolioSyncService
             ProjectionPath: projectionPath);
         projection = CarryForwardLastGoodState(
             projection,
-            await TryLoadPriorProjectionAsync(projection.FundAccountId, ct).ConfigureAwait(false),
+            await TryLoadPriorProjectionAsync(projection.FundAccountId, ct, projection.Link.ComparisonScope).ConfigureAwait(false),
             portfolioMissing: true,
             activityMissing: true);
 
         await PersistProjectionAsync(projection, ct).ConfigureAwait(false);
+        return ComparisonProvider(link.ProviderId) ? RefreshStatus(projection.Status) : status;
     }
 
     private async Task<FundAccountBrokerageSyncActivityDto?> TryLoadPriorProjectionAsync(
-        Guid fundAccountId,
-        CancellationToken ct)
+        Guid fundAccountId, CancellationToken ct, AmountPassportScopeDto? owner = null)
     {
         try
         {
-            return await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false);
+            return await LoadProjectionAsync(fundAccountId, ct, owner?.TenantId, owner?.CompanyId).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -920,6 +921,7 @@ public sealed partial class BrokeragePortfolioSyncService
             };
             status = status with
             {
+                ComparisonAsOf = prior.Status.ComparisonAsOf,
                 PositionCount = prior.Positions.Count,
                 SecurityMissingCount = prior.Status.SecurityMissingCount
             };
@@ -1079,6 +1081,10 @@ public sealed partial class BrokeragePortfolioSyncService
         string? projectionPath,
         CancellationToken ct)
     {
+        // An observation for comparison cannot renew operational readiness or close coverage.
+        if (IsComparison(status))
+            return;
+
         var management = _services.GetService<IAccountManagementService>();
         var fundAccountService = _services.GetService<IFundAccountService>();
         if (management is null && fundAccountService is null)
@@ -1306,7 +1312,8 @@ public sealed partial class BrokeragePortfolioSyncService
             && source.EndsWith(DisjointBalanceSourceSuffix, StringComparison.Ordinal)
             && !string.IsNullOrWhiteSpace(source[BrokerageBalanceSourcePrefix.Length..^DisjointBalanceSourceSuffix.Length]);
 
-    private async Task<FundAccountBrokerageSyncActivityDto?> LoadProjectionAsync(Guid fundAccountId, CancellationToken ct)
+    private async Task<FundAccountBrokerageSyncActivityDto?> LoadProjectionAsync(Guid fundAccountId, CancellationToken ct,
+        string? tenantId = null, string? companyId = null)
     {
         var path = BuildProjectionPath(fundAccountId);
         if (!File.Exists(path))
@@ -1315,6 +1322,10 @@ public sealed partial class BrokeragePortfolioSyncService
         }
 
         var projection = await ReadProjectionFileAsync(path, ct).ConfigureAwait(false);
+        if (projection?.Link is not { } link || !MatchesLinkOwner(link, tenantId, companyId))
+            return null;
+        if (projection.Status?.ComparisonAsOf is not null)
+            projection = projection with { Status = RefreshStatus(projection.Status) };
         return projection is not null && projection.FundAccountId == fundAccountId
             && await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false) ? projection : null;
     }
@@ -1456,33 +1467,6 @@ public sealed partial class BrokeragePortfolioSyncService
         }
 
         return "Other";
-    }
-
-    private WorkstationBrokerageSyncStatusDto RefreshStatus(WorkstationBrokerageSyncStatusDto status)
-    {
-        if (!status.IsLinked || status.LastSuccessfulSyncAt is null)
-        {
-            return status;
-        }
-
-        var age = _timeProvider.GetUtcNow() - status.LastSuccessfulSyncAt.Value;
-        if (age <= _options.StaleAfter)
-        {
-            return status;
-        }
-
-        var warnings = status.Warnings.Contains("Brokerage sync is stale.", StringComparer.OrdinalIgnoreCase)
-            ? status.Warnings
-            : status.Warnings.Concat(["Brokerage sync is stale."]).ToArray();
-
-        return status with
-        {
-            Health = status.Health == WorkstationBrokerageSyncHealth.Failed
-                ? WorkstationBrokerageSyncHealth.Failed
-                : WorkstationBrokerageSyncHealth.Stale,
-            IsStale = true,
-            Warnings = warnings
-        };
     }
 
     private async Task<WorkstationBrokerageAccountLinkDto?> ResolveLinkAsync(

@@ -43,8 +43,9 @@ public sealed partial class FinancialImportBatchService
         {
             var population = await ReadSelectionAsync(store, accepted, ct).ConfigureAwait(false);
             foreach (var item in population.Rows.Where(r => StatementTransactionLineage.IsActivity(r.Record.Kind)))
-                prior.Add(new(item.EconomicId, item.RevisionId, item.Record, accepted.Subject.Scope == owner.Scope,
-                    accepted.BatchId == batch.Supersedes));
+                prior.Add(new(item.EconomicId, FinancialEventIdentity.Revision(item.Record), item.Record,
+                    accepted.Subject.Scope == owner.Scope, accepted.BatchId == batch.Supersedes,
+                    ReconciledImports: item.ReconciledImports));
         }
         return prior.ToArray();
     }

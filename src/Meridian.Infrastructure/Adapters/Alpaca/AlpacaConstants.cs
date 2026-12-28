@@ -1,3 +1,6 @@
+using Meridian.Core.Config;
+using Meridian.Core.Exceptions;
+
 namespace Meridian.Infrastructure.Adapters.Alpaca;
 
 /// <summary>
@@ -12,16 +15,27 @@ internal static class AlpacaEndpoints
     public const string SandboxHost = "stream.data.sandbox.alpaca.markets";
 
     /// <summary>
-    /// Returns the WebSocket URI for the given host and data feed.
+    /// The stock feed determines the protocol version. The synthetic FAKEPACA
+    /// socket cannot be selected through production settings or module overrides.
     /// </summary>
-    public static Uri WssUri(string host, string feed) =>
-        new($"wss://{host}/v2/{feed}");
+    public static Uri WssUri(bool sandbox, string feed)
+    {
+        if (!AlpacaOptions.IsEquityMarketFeed(feed))
+            throw new ConfigurationException("Unsupported Alpaca US equity WebSocket feed.", configPath: "Alpaca:Feed");
+        var version = feed is "boats" or "overnight" ? "v1beta1" : "v2";
+        return new Uri($"wss://{(sandbox ? SandboxHost : LiveHost)}/{version}/{feed}");
+    }
 
-    /// <summary>Dedicated endpoint for the US crypto stream.</summary>
-    public static Uri CryptoWssUri(string host) => new($"wss://{host}/v1beta3/crypto/us");
+    public static bool IsCryptoFeed(string? location) => location is "us" or "us-1" or "eu-1";
+
+    public static Uri CryptoWssUri(string host, string location) => IsCryptoFeed(location)
+        ? new($"wss://{host}/v1beta3/crypto/{location}")
+        : throw new ConfigurationException("Unsupported Alpaca crypto location.", configPath: "Alpaca:CryptoFeed");
 
     /// <summary>Dedicated endpoint for the options stream.</summary>
-    public static Uri OptionsWssUri(string host) => new($"wss://{host}/v1beta1/options");
+    public static Uri OptionsWssUri(string host, string? feed) => string.Equals(feed, "opra", StringComparison.OrdinalIgnoreCase)
+        ? new($"wss://{host}/v1beta1/opra")
+        : throw new ConfigurationException("Alpaca options streaming requires an explicit OPRA selection.", configPath: "Alpaca:OptionsFeed");
 
     /// <summary>Dedicated endpoint for the news stream.</summary>
     public static Uri NewsWssUri(string host) => new($"wss://{host}/v1beta1/news");

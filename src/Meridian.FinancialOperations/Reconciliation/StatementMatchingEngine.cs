@@ -482,6 +482,8 @@ public sealed record InternalLedgerTransaction(
 
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<Guid> LedgerEntryIds { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Meridian.Contracts.Reconciliation.StatementLedgerOperand? LedgerOperand { get; init; }
     internal Meridian.Contracts.Reconciliation.StatementFxConversion? FxConversion { get; init; }
     string IStatementMatchItem.MatchId => TransactionId;
 }

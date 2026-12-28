@@ -51,6 +51,9 @@
     <!-- Reactive Extensions -->
     <PackageReference Include="System.Reactive" />
 
+    <!-- Required by the binary-only Alpaca options WebSocket. -->
+    <PackageReference Include="MessagePack" />
+
     <!-- DI -->
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />

@@ -94,6 +94,9 @@ public sealed class ProviderConnectionRuntimeService(
         if (family.Equals("plaid", StringComparison.OrdinalIgnoreCase))
             return DescribePlaid(config, connection);
 
+        if (ProviderCredentialCatalog.Find(family) is { SnapshotOnly: true })
+            return DescribeComparison(config, connection, family);
+
         var paths = new List<ProviderConnectionRuntimePathDto>();
         if (DescribeMarketData(connection, family) is { } marketData)
             paths.Add(marketData);
@@ -125,6 +128,27 @@ public sealed class ProviderConnectionRuntimeService(
         }
 
         return paths;
+    }
+
+    // A comparison reader is never the shared market-data or order gateway. Even a
+    // matching order account on this host cannot change the connection's authority.
+    private IReadOnlyList<ProviderConnectionRuntimePathDto> DescribeComparison(
+        AppConfig config, ProviderConnectionConfig connection, string family)
+    {
+        ProviderConnectionRuntimePathDto sync = source?.ReadBrokerage(family, connection.ExternalAccountId) switch
+        {
+            null when source is null => new(AccountSync, NotApplicable, "This host runs no brokerage adapters."),
+            null => new(AccountSync, NotConfirmed, "The host could not verify its account reader."),
+            { SyncAdapterRegistered: false } or { SyncOpensPerConnection: false } =>
+                new(AccountSync, NotServed, "This host has no reader for this connection."),
+            _ when !connection.Enabled => new(AccountSync, NotServed, "This connection is disabled."),
+            _ => DescribeOwnLogin(config, connection, family)
+        };
+        return
+        [
+            sync with { Reason = $"Read-only portfolio comparison. {sync.Reason}" },
+            new(OrderRouting, NotApplicable, "A comparison reader cannot route orders.")
+        ];
     }
 
     // These imports read credentials through LegacyProviderRuntimeCredentialStore, which refuses a
@@ -316,6 +340,9 @@ public sealed class ProviderConnectionRuntimeService(
         try
         {
             var scope = ConnectionBrokerageSyncRules.RequireScope(config, family, connection.ConnectionId, connection.TenantId);
+            if (family == "ibkr-web")
+                return new(AccountSync, NotConfirmed,
+                    "The host assigned this account to Client Portal. Each refresh verifies the local session and account.", scope.Environment);
             return new(AccountSync, NotConfirmed,
                 "Account sync signs in with this connection's own saved credentials each time it runs, and refuses the result if they reach a different account.",
                 scope.Environment);

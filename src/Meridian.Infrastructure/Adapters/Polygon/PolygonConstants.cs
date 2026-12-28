@@ -1,3 +1,5 @@
+using Meridian.Core.Exceptions;
+
 namespace Meridian.Infrastructure.Adapters.Polygon;
 
 /// <summary>
@@ -17,8 +19,17 @@ internal static class PolygonEndpoints
     /// <summary>
     /// Returns the appropriate live or delayed WebSocket URI for the given feed.
     /// </summary>
-    public static Uri WssUri(string feed, bool useDelayed) =>
-        new((useDelayed ? DelayedWssBase : LiveWssBase).Replace("{feed}", feed));
+    public static Uri WssUri(string feed, bool useDelayed)
+    {
+        if (!Supports(feed, useDelayed))
+            throw new ConfigurationException("Unsupported Polygon streaming route. Delayed data is available only for stocks and options.",
+                configPath: "Polygon:Feed", fieldName: "Feed");
+        return new((useDelayed ? DelayedWssBase : LiveWssBase).Replace("{feed}", feed));
+    }
+
+    public static bool Supports(string feed, bool useDelayed) =>
+        feed is PolygonFeeds.Stocks or PolygonFeeds.Options ||
+        !useDelayed && feed is PolygonFeeds.Crypto or PolygonFeeds.Forex;
 }
 
 /// <summary>

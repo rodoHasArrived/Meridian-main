@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Core.Config;
@@ -88,13 +89,19 @@ public interface IAlpacaNewsSubscriptionClient
 /// <summary>Dedicated Alpaca US options WebSocket adapter.</summary>
 public sealed class AlpacaOptionsMarketDataClient : AlpacaMarketDataClient
 {
-    public AlpacaOptionsMarketDataClient(TradeDataCollector trades, QuoteCollector quotes, AlpacaOptions options) : base(trades, quotes, options) { }
+    public AlpacaOptionsMarketDataClient(TradeDataCollector trades, QuoteCollector quotes, AlpacaOptions options)
+        : base(trades, quotes, options, WebSocketConnectionConfig.Default with { BinaryCodec = AlpacaOptionsCodec.Instance }) { }
     public override MarketDataAssetClass AssetClass => MarketDataAssetClass.Options;
     public override IReadOnlyList<InstrumentType> SupportedInstrumentTypes => [InstrumentType.EquityOption, InstrumentType.IndexOption];
     public override bool IsSubscriptionAvailable => string.Equals(Options.OptionsFeed, "opra", StringComparison.OrdinalIgnoreCase);
     public override string ProviderId => "alpaca-options-stream";
     public override string ProviderDisplayName => "Alpaca Options Streaming";
-    protected override Uri BuildWebSocketUri() => AlpacaEndpoints.OptionsWssUri(Host);
+    protected override Uri BuildWebSocketUri() => AlpacaEndpoints.OptionsWssUri(Host, Options.OptionsFeed);
+    protected override void ConfigureWebSocket(ClientWebSocket webSocket)
+    {
+        base.ConfigureWebSocket(webSocket);
+        webSocket.Options.SetRequestHeader("Content-Type", "application/msgpack");
+    }
     private string Host => Options.UseSandbox ? AlpacaEndpoints.SandboxHost : AlpacaEndpoints.LiveHost;
 }
 
@@ -104,10 +111,10 @@ public sealed class AlpacaCryptoMarketDataClient : AlpacaMarketDataClient
     public AlpacaCryptoMarketDataClient(TradeDataCollector trades, QuoteCollector quotes, AlpacaOptions options) : base(trades, quotes, options) { }
     public override MarketDataAssetClass AssetClass => MarketDataAssetClass.Crypto;
     public override IReadOnlyList<InstrumentType> SupportedInstrumentTypes => [InstrumentType.Crypto];
-    public override bool IsSubscriptionAvailable => IsConfiguredFeed(Options.CryptoFeed);
+    public override bool IsSubscriptionAvailable => AlpacaEndpoints.IsCryptoFeed(Options.CryptoFeed);
     public override string ProviderId => "alpaca-crypto-stream";
     public override string ProviderDisplayName => "Alpaca Crypto Streaming";
-    protected override Uri BuildWebSocketUri() => AlpacaEndpoints.CryptoWssUri(Host);
+    protected override Uri BuildWebSocketUri() => AlpacaEndpoints.CryptoWssUri(Host, Options.CryptoFeed);
     private string Host => Options.UseSandbox ? AlpacaEndpoints.SandboxHost : AlpacaEndpoints.LiveHost;
 }
 
