@@ -172,7 +172,7 @@ class GoldenPathValidationWorkflowTests(unittest.TestCase):
         job = self.job("pilot-harness")
         block = job.split("      - name: Require complete pilot reports\n", 1)[1].split("      - name:", 1)[0]
         script = textwrap.dedent(block.split("        run: |\n", 1)[1])
-        with tempfile.TemporaryDirectory() as work:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
             root = Path(work) / "artifacts/pilot-acceptance/latest"
             root.mkdir(parents=True)
             files = [root / f"pilot-readiness{suffix}.{ext}" for suffix in ("", "-dashboard") for ext in ("md", "json")]
