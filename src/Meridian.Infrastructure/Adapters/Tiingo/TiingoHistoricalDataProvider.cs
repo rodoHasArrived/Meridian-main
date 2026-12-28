@@ -242,7 +242,11 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
                     DividendAmount: dividend.Value,
                     PriceBasis: HistoricalPriceBasis.Raw,
                     AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted
-                ));
+                )
+                {
+                    ExactVolume = FractionalVolume(price.Volume),
+                    ExactAdjustedVolume = FractionalVolume(price.AdjVolume)
+                });
             }
 
             Log.Information("Fetched {Count} bars for {Symbol} from Tiingo", bars.Count, symbol);
@@ -255,6 +259,11 @@ public sealed class TiingoHistoricalDataProvider : BaseHistoricalDataProvider
         }
     }
 
+
+    // Tiingo divides volume by the split factor, so an adjusted volume need not be whole. Only a
+    // value the whole-share field cannot hold is carried, so other bars stay byte for byte the same.
+    private static decimal? FractionalVolume(decimal? volume)
+        => volume is { } value && value != decimal.Truncate(value) ? value : null;
 
     private DataProviderException InvalidResponse(string symbol, string reason)
         => new($"Tiingo historical response rejected: {reason}.", provider: Name, symbol: symbol);

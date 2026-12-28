@@ -583,7 +583,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
             highs[idx] = bar.High;
             lows[idx] = bar.Low;
             closes[idx] = bar.Close;
-            volumes[idx] = bar.Volume;
+            // The column has always been decimal, so an exact volume needs no new file version.
+            volumes[idx] = bar.Quantity;
             sequences[idx] = bar.SequenceNumber;
             sources[idx] = evt.Source;
             priceBases[idx] = bar.PriceBasis.ToString();
