@@ -9,6 +9,9 @@ const string VelocityJob = "velocity";
 if (args.Contains("--holdings-example"))
     return HoldingsDistributionProbe.Example();
 
+if (args.Contains("--distribution"))
+    return DistributionProbe.Run();
+
 if (args.Contains("--holdings-distribution"))
     return HoldingsDistributionProbe.Run(args);
 
