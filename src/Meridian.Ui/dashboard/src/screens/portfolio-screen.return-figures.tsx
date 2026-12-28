@@ -1,3 +1,4 @@
+import { canShowReturn } from "@/lib/return-figures";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { formatRatioAsPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import type { PerformanceReturnFigure } from "@/types";
@@ -15,7 +16,7 @@ const percent = (value: number | null | undefined) =>
   formatRatioAsPercent(value, { signed: true, minimumFractionDigits: 2, maximumFractionDigits: 2, fallback: VALUE_STATE_LABELS.unavailable });
 
 // Only a reported or pro-forma figure is a return. Anything else is withheld, whatever value came with it.
-const isShown = (figure: PerformanceReturnFigure) => figure.value != null && (figure.status === "Reported" || figure.status === "ProForma");
+const isShown = (figure: PerformanceReturnFigure) => figure.value != null && canShowReturn(figure);
 
 /** Returns by method. Only cash paid in or out is left out. The server withholds a return when holdings were transferred in the period. */
 export function BrokerageReturnFigures({ figures }: { figures: PerformanceReturnFigure[] }) {

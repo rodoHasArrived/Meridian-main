@@ -17,55 +17,69 @@ public sealed class PortfolioResult
         IReadOnlyDictionary<string, double> weights,
         IReadOnlyList<PriceSeries> series)
     {
-        Weights = weights;
-        Symbols = [.. weights.Keys];
-        _series = series;
+        var symbols = series.Select(s => s.Symbol).ToArray();
+        if (symbols.Length == 0 || symbols.Distinct().Count() != symbols.Length ||
+            symbols.Length != weights.Count || symbols.Any(s => !weights.TryGetValue(s, out var w) || !double.IsFinite(w)))
+            throw new ArgumentException("Each security must have exactly one finite weight.", nameof(weights));
+
+        Symbols = Array.AsReadOnly(symbols);
+        Weights = symbols.ToDictionary(s => s, s => weights[s]).AsReadOnly();
+        _series = series.ToArray();
+        _observations = new(() => PortfolioObservations.Align(_series));
     }
 
-    /// <summary>Weighted portfolio daily return series.</summary>
-    public ReturnSeries Returns()
+    private readonly Lazy<PortfolioObservations> _observations;
+
+    public PortfolioCoverage Coverage => _observations.Value.Coverage;
+
+    /// <summary>Weighted returns only for complete common intervals. Missing prices are never zero returns.</summary>
+    public ReturnSeries Returns() => CalculateReturns(out _);
+
+    private ReturnSeries CalculateReturns(out double maxGross)
     {
-        var dailyBySymbol = _series.ToDictionary(
-            s => s.Symbol,
-            s => s.DailyReturns().Points.ToDictionary(p => p.Date, p => p.Value));
-
-        var allDates = dailyBySymbol.Values
-            .SelectMany(d => d.Keys)
-            .Distinct()
-            .OrderBy(d => d)
-            .ToList();
-
-        var pts = allDates.Select(date =>
+        maxGross = 0;
+        var sample = _observations.Value;
+        var points = new ReturnPoint[sample.Ends.Length];
+        for (var t = 0; t < points.Length; t++)
         {
-            double r = 0;
-            foreach (var (sym, returns) in dailyBySymbol)
+            double value = 0, gross = 0;
+            for (var i = 0; i < Symbols.Count; i++)
             {
-                if (returns.TryGetValue(date, out var ret) && Weights.TryGetValue(sym, out var w))
-                    r += w * ret;
+                var contribution = Weights[Symbols[i]] * sample.Streams[i][t];
+                value += contribution;
+                gross += Math.Abs(contribution);
             }
-            return new ReturnPoint(date, r);
-        }).ToList();
-
-        return new ReturnSeries("Portfolio", ReturnKind.Arithmetic, pts);
+            maxGross = Math.Max(maxGross, gross);
+            points[t] = new ReturnPoint(sample.Ends[t], value);
+        }
+        return new ReturnSeries("Portfolio", ReturnKind.Arithmetic, points);
     }
 
-    public double[,] CorrelationMatrix()
+    /// <summary>In Symbols order. Requires two common returns and nonconstant returns for each security.</summary>
+    public double[,] CorrelationMatrix() => StatisticsEngine.CorrelationMatrix(_observations.Value.Streams);
+
+    /// <summary>In Symbols order. Requires two common returns.</summary>
+    public double[,] CovarianceMatrix() => StatisticsEngine.CovarianceMatrix(_observations.Value.Streams);
+
+    /// <summary>Requires variation distinguishable from rounding on the common portfolio intervals.</summary>
+    public double SharpeRatio(double riskFreeRate = 0.04)
     {
-        var streams = _series.Select(s => (IReadOnlyList<double>)s.DailyReturns().Points.Select(p => p.Value).ToList()).ToList();
-        return StatisticsEngine.CorrelationMatrix(streams);
+        var returns = CalculateReturns(out var maxGross);
+        var volatility = returns.AnnualizedVolatility();
+        // Bound rounding in both endpoints of the observed range, allowing for
+        // conversion, multiplication and one addition per security. Scale by
+        // gross contributions so offsetting positions cannot hide the error.
+        var tolerance = 2 * (Symbols.Count + 4d) * Math.ScaleB(maxGross, -52);
+        if (volatility == 0 || !double.IsFinite(volatility) ||
+            returns.Points.Max(p => p.Value) - returns.Points.Min(p => p.Value) <= tolerance)
+            throw new InvalidOperationException("Portfolio Sharpe requires at least two common returns with measurable variation.");
+        return (returns.Points.Average(p => p.Value) * StatisticsEngine.TradingDaysPerYear - riskFreeRate) / volatility;
     }
-
-    public double[,] CovarianceMatrix()
-    {
-        var streams = _series.Select(s => (IReadOnlyList<double>)s.DailyReturns().Points.Select(p => p.Value).ToList()).ToList();
-        return StatisticsEngine.CovarianceMatrix(streams);
-    }
-
-    public double SharpeRatio(double riskFreeRate = 0.04) =>
-        Returns().SharpeRatio(riskFreeRate);
 
     public IReadOnlyList<ReturnPoint> Drawdowns() =>
-        Returns().DrawdownSeries();
+        Coverage.HasInternalGaps
+            ? throw new InvalidOperationException("Drawdowns require a continuous sequence of common return intervals.")
+            : Returns().DrawdownSeries();
 
     /// <summary>Enqueues a correlation heatmap chart.</summary>
     public void PlotHeatmap(string? title = null)
@@ -126,6 +140,8 @@ public static partial class PortfolioBuilder
     {
         ArgumentNullException.ThrowIfNull(weights);
         ArgumentNullException.ThrowIfNull(series);
+        if (Math.Abs(weights.Values.Sum() - 1) > 1e-8)
+            throw new ArgumentException("Portfolio weights must sum to one.", nameof(weights));
         return new PortfolioResult(weights, series);
     }
 
@@ -154,12 +170,8 @@ public static partial class PortfolioBuilder
         if (series.Length == 1)
             return new PortfolioResult(new Dictionary<string, double> { [series[0].Symbol] = 1.0 }, series);
 
-        // Collect aligned daily return streams.
-        var returnStreams = series
-            .Select(static s => (IReadOnlyList<double>)s.DailyReturns().Points.Select(static p => p.Value).ToList())
-            .ToList();
-
-        var mu = returnStreams.Select(static r => r.Count > 0 ? r.Average() : 0.0).ToArray();
+        var returnStreams = PortfolioObservations.Align(series).Streams;
+        var mu = returnStreams.Select(static r => r.Length > 0 ? r.Average() : 0.0).ToArray();
         var sigma = StatisticsEngine.CovarianceMatrix(returnStreams);
 
         // Degenerate covariance — fall back to equal weight.

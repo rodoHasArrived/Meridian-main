@@ -1,3 +1,4 @@
+import { canShowReturn } from "@/lib/return-figures";
 import type { ReportLedgerAmountBinding } from "@/types/report-amount-proof";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -162,10 +163,11 @@ export function buildCapitalAccountPerformance(
 
   const currency = performance.currency;
   const residualMissing = performance.residualValue === null || performance.residualValue === undefined;
-  const irr = performance.netReturn?.annualizedValue;
+  const net = performance.netReturn;
+  const irr = net && canShowReturn(net) ? net.annualizedValue : null;
   const netIrrLabel = typeof irr === "number" && Number.isFinite(irr)
     ? `${formatRatioAsPercent(irr, { maximumFractionDigits: 2, signed: true })} a year`
-    : residualMissing ? NOT_CERTIFIED : PERFORMANCE_STATUS_LABEL[performance.netReturn?.status ?? ""] ?? "Not available";
+    : residualMissing ? NOT_CERTIFIED : net && !canShowReturn(net) ? "Review required" : "Not available";
   const statusLabel = PERFORMANCE_STATUS_LABEL[performance.status] ?? performance.status;
   const view: CapitalAccountPerformanceViewModel = {
     id: `${performance.scope}:${performance.capitalAccountId ?? "fund"}:${performance.investorId ?? ""}:${currency}`,
