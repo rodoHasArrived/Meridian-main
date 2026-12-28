@@ -34,6 +34,7 @@ erDiagram
         timestamp_with_time_zone recorded_at
         numeric_24_8_ pik_interest_amount
         boolean pik_capitalization_deferred
+        jsonb period_totals
     }
     security_master_bond_accrual_convention_projection {
         uuid security_id PK,FK
@@ -867,6 +868,8 @@ erDiagram
         numeric_18_8_ prepayment_penalty_rate
         jsonb pik_capitalization_json
         jsonb rate_reset_schedule_json
+        integer projection_version
+        integer accrual_formula_version
     }
     security_master_money_market_fund_projection {
         uuid security_id PK
@@ -2110,7 +2113,7 @@ erDiagram
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
 | `accounting_period_lock` | table | 10 | `ledger_basis`, `period_start_date`, `period_end_date` | 0 | 1 | - |
-| `accrual_entry_projection` | table | 10 | `accrual_entry_id` | 0 | 2 | - |
+| `accrual_entry_projection` | table | 11 | `accrual_entry_id` | 0 | 2 | - |
 | `bond_accrual_convention_projection` | table | 9 | `security_id` | 1 | 1 | - |
 | `bond_issuer_projection` | table | 8 | `security_id` | 1 | 2 | - |
 | `bond_lifecycle_projection` | table | 13 | `security_id` | 1 | 1 | - |
@@ -2171,7 +2174,7 @@ erDiagram
 | `loan_servicing_projection` | table | 20 | `loan_id` | 0 | 1 | - |
 | `loan_snapshot` | table | 5 | `loan_id`, `aggregate_version` | 0 | 2 | - |
 | `loan_state` | table | 6 | `loan_id` | 0 | 1 | - |
-| `loan_terms_version` | table | 30 | `loan_id`, `terms_version` | 0 | 2 | - |
+| `loan_terms_version` | table | 32 | `loan_id`, `terms_version` | 0 | 2 | - |
 | `money_market_fund_projection` | table | 9 | `security_id` | 0 | 3 | - |
 | `ndf_projection` | table | 13 | `security_id` | 0 | 3 | Relational projection of NonDeliverableForward asset-specific terms, keyed by security_id. Additive read model over securities.asset_specific_terms. |
 | `operations_workflow_audit` | table | 28 | `audit_id` | 0 | 5 | - |

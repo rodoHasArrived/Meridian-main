@@ -34,8 +34,14 @@ The library has no service, broker, clock or persistence dependencies.
 Supply annualized volatility, continuous rates and dividend yields as fractions.
 Theta is per year of elapsed time. Vega and rho are per unit change in volatility and rate.
 Synthetic chains convert theta to a calendar day and vega to a percentage point.
-Use the American tree explicitly when early exercise matters. The synthetic provider
-uses this tree when `AmericanExerciseSteps` is set to 2–2,048. An explicitly European
+The covered-call request and synthetic provider both accept `DividendYield` and
+`AmericanExerciseSteps`. Zero steps preserves the analytic approximation. Positive
+steps select the American model only for American contracts. The covered-call
+strategy freezes entry IV, calibrating missing IV from mid with the selected model.
+With configured carry or tree pricing it skips an entry when IV cannot be identified.
+A discrete dividend used by the assignment filter is separate from continuous carry.
+`OptionPricing.Mark` calculates price and delta in a single traversal, while
+`Value` includes volatility and rate bumps. The synthetic provider uses the tree when `AmericanExerciseSteps` is set to 2–2,048. An explicitly European
 contract always uses the analytic model and keeps its supplied multiplier.
 
 Pricing and calibration use Hart's rational approximation to the normal probability

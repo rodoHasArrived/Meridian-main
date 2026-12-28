@@ -919,6 +919,15 @@
       "sha256": "814d88dae7a6566084317a2468a8fe06f6f61367ce16b52ee622df50c41a3d26"
     },
     {
+      "filename": "018_contractual_accrual_totals.sql",
+      "immutable": true,
+      "migration_set_id": "direct-lending",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/DirectLending/Migrations/018_contractual_accrual_totals.sql",
+      "schema": "security_master",
+      "sha256": "db011b6f19757de54a58318cf2d2915c9998b0e286a8f6cab4506d969a37ffec"
+    },
+    {
       "filename": "001_asset_operations.sql",
       "immutable": true,
       "migration_set_id": "asset-operations",

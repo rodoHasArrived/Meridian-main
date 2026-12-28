@@ -17,6 +17,78 @@ public sealed class DirectLendingServicingSchedulePostgresTests
     private static readonly DateOnly Origination = new(2026, 3, 23); // Monday
 
     [DirectLendingDatabaseFact]
+    public async Task ContractualAmounts_RoundTripAndRebuild_WithoutLosingResiduals()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+            return;
+
+        var start = new DateOnly(2026, 1, 1);
+        var template = BuildCreateRequest();
+        var request = template with
+        {
+            EffectiveDate = start,
+            Terms = template.Terms with
+            {
+                OriginationDate = start,
+                MaturityDate = start.AddMonths(2),
+                DayCountBasis = DayCountBasis.Thirty360,
+                RateTypeKind = RateTypeKind.Fixed,
+                FixedAnnualRate = 0.06m,
+                InterestIndexName = null,
+                SpreadBps = null,
+                RateResetSchedule = null,
+                PikCapitalization = null,
+                ProjectionVersion = 2,
+                AccrualFormulaVersion = 2
+            }
+        };
+        var loan = await db.Service.CreateLoanAsync(request);
+        var id = loan!.LoanId;
+        await db.Service.ActivateLoanAsync(id, new ActivateLoanRequest(start));
+        await db.Service.BookDrawdownAsync(id, new BookDrawdownRequest(1_000_000m, start, start, "wire"));
+        var run = await db.Service.RequestProjectionAsync(id, start);
+        run.EngineVersion.Should().Be("dl-engine-v2");
+        var flows = await db.Service.GetProjectedCashFlowsAsync(run.ProjectionRunId);
+        flows.Select(f => f.Amount).Should().Equal(5_000m, 5_000m, 1_000_000m);
+
+        for (var day = 0; day < 31; day++)
+        {
+            var result = await db.CommandService.PostDailyAccrualAsync(id, new PostDailyAccrualRequest(start.AddDays(day)));
+            result.IsSuccess.Should().BeTrue(result.Error?.Message);
+        }
+        var terms = (await db.QueryService.GetTermsVersionProjectionsAsync(id)).Single().Terms;
+        terms.ProjectionVersion.Should().Be(2);
+        terms.AccrualFormulaVersion.Should().Be(2);
+        var state = (await db.QueryService.GetServicingProjectionAsync(id))!;
+        state.AccrualEntries.Should().HaveCount(31);
+        state.AccrualEntries.Sum(e => e.InterestAmount).Should().Be(5_000m);
+        state.AccrualEntries.First().InterestAmount.Should().Be(0m);
+        state.AccrualEntries.Last().InterestAmount.Should().Be(166.67m);
+        var rebuilt = db.Rebuilder.Rebuild(id, await db.QueryService.GetHistoryAsync(id))!;
+        rebuilt.Servicing.AccrualEntries.Select(e => e.PeriodTotals)
+            .Should().Equal(state.AccrualEntries.Select(e => e.PeriodTotals));
+        rebuilt.Servicing.Balances.InterestAccruedUnpaid.Should().Be(5_000m);
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task ContractualProjection_RejectsMissingFixing_WithoutPersistingZeroFlows()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+            return;
+        var template = BuildCreateRequest();
+        var loan = await db.Service.CreateLoanAsync(template with
+        {
+            Terms = template.Terms with { ProjectionVersion = 2, PikCapitalization = null }
+        });
+        var result = await db.CommandService.RequestProjectionAsync(loan!.LoanId, Origination);
+        result.Error!.Code.Should().Be(DirectLendingErrorCode.Validation);
+        result.Error.Message.Should().Contain("reset");
+        (await db.Service.GetProjectionsAsync(loan.LoanId)).Should().BeEmpty();
+    }
+
+    [DirectLendingDatabaseFact]
     public async Task IndexFixingStore_KeepsRevisionsAndServesTheLatest()
     {
         await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
