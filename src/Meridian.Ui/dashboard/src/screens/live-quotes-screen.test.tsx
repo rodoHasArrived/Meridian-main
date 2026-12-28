@@ -1251,6 +1251,8 @@ describe("buildLiveQuotesMarketViewModel", () => {
       loadStarterSet: vi.fn(), pinSymbolSet: vi.fn(), togglePaused: vi.fn()
     });
     expect(workspace.matrixRows.find((row) => row.symbol === "AAPL")).toMatchObject({ stateLabel: "Delayed", stateTone: "warning" });
+    expect(workspace.diagnostics.connectionQualityLabel).toBe("Meridian responding");
+    expect(workspace.diagnostics.summary).toContain("source timestamp");
     const row = workspace.matrixRows.find((entry) => entry.symbol === fractional.symbol);
     expect(row?.bidLabel).toContain("x 0.000000001");
     expect(row?.ariaLabel).toContain("x 1.23456789");
@@ -1783,6 +1785,8 @@ describe("LiveQuotesScreen quick trade", () => {
 
     expect(screen.getByLabelText(/Market panels updated/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Quote matrix updated/)).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Quote age" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Latency" })).not.toBeInTheDocument();
   });
 
   it("opens the exact trade print from the chart even when it falls outside the tape table limit", async () => {

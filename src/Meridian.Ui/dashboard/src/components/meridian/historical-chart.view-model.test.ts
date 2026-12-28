@@ -29,7 +29,7 @@ vi.mock("@/lib/historical-chart/indicators-worker-client", () => ({
 }));
 
 function bar(start: string, open: number, high: number, low: number, close: number, volume: number): HistoricalBarPoint {
-  return { start, open, high, low, close, volume, vwap: close, tradeCount: 1 };
+  return { start, open, high, low, close, volume, vwap: close, tradeCount: 1, exactSizeTradeCount: 0 };
 }
 
 function deferred<T>() {
@@ -178,6 +178,23 @@ describe("computeChartStats", () => {
     expect(stats.last).toBe(25);
     expect(stats.vwap).toBeNull();
     expect(computeChartStats([{ ...first, vwap: 25260 / 1010 }, next]).vwap).toBeCloseTo(27760 / 1110);
+  });
+
+  it("can recover a single execution price but withholds ambiguous or invalid VWAPs", () => {
+    const first = { ...bar("2026-12-07T14:30:00Z", 10, 10, 10, 10, 0.5), vwap: 0 };
+    const next = bar("2026-12-07T14:31:00Z", 20, 20, 20, 20, 1.5);
+    expect(computeChartStats([first, next]).vwap).toBe(17.5);
+    for (const item of [
+      { ...first, tradeCount: 0 },
+      { ...first, tradeCount: 2 },
+      { ...first, high: 11 },
+      { ...first, vwap: -1 },
+      { ...first, vwap: Number.NaN }
+    ]) {
+      const result = computeChartStats([item, next]);
+      expect(result.vwap).toBeNull();
+      expect(result.volume).toBe(2);
+    }
   });
 });
 

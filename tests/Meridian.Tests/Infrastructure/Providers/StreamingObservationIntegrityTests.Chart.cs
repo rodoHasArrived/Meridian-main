@@ -1,4 +1,6 @@
+using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
@@ -17,6 +19,44 @@ namespace Meridian.Tests.Providers;
 
 public sealed partial class StreamingObservationIntegrityTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LiveQuoteWire_SeparatesMissingSequenceEvidenceFromTrueAndFalse(bool? providerSequence)
+    {
+        var quote = new QuoteDataResponse("PREF", Time, 24, 1, 25, 1, 24.5m, 1, 7, "ALPACA", null,
+            IsProviderSequence: providerSequence);
+        var wire = JsonSerializer.SerializeToElement(quote, JsonSerializerOptions.Web);
+        wire.TryGetProperty("isProviderSequence", out var flag).Should().Be(providerSequence.HasValue);
+        if (providerSequence.HasValue)
+            flag.GetBoolean().Should().Be(providerSequence.Value);
+        wire.Deserialize<QuoteDataResponse>(JsonSerializerOptions.Web)!.IsProviderSequence.Should().Be(providerSequence);
+    }
+
+    [Fact]
+    public void MarketDataWire_PreservesOptionalArrivalIdentityAndExactCoverage()
+    {
+        var trade = new TradeDataResponse("SYN/USD", Time, 2m, 0.125m, "Unknown", 0, "POLYGON", null,
+            ExactSize: 0.125m, ArrivalId: "arrival-1");
+        var point = new HistoricalBarPoint(Time, 2m, 2m, 2m, 2m, 0.125m, 2m, 1, ExactSizeTradeCount: 1);
+        var print = JsonSerializer.SerializeToElement(trade, JsonSerializerOptions.Web);
+        var bar = JsonSerializer.SerializeToElement(point, JsonSerializerOptions.Web);
+        print.GetProperty("arrivalId").GetString().Should().Be("arrival-1");
+        bar.GetProperty("exactSizeTradeCount").GetInt32().Should().Be(1);
+        print.Deserialize<TradeDataResponse>(JsonSerializerOptions.Web).Should().Be(trade);
+        bar.Deserialize<HistoricalBarPoint>(JsonSerializerOptions.Web).Should().Be(point);
+        JsonSerializer.SerializeToElement(trade with { ArrivalId = null }, JsonSerializerOptions.Web)
+            .TryGetProperty("arrivalId", out _).Should().BeFalse();
+        var legacy = JsonSerializer.Deserialize<HistoricalBarPoint>(
+            """{"start":"2026-12-07T14:30:00Z","open":25,"high":25,"low":25,"close":25,"volume":100,"vwap":25,"tradeCount":1}""",
+            JsonSerializerOptions.Web)!;
+        legacy.Volume.Should().Be(100m);
+        legacy.ExactSizeTradeCount.Should().Be(0);
+        JsonSerializer.SerializeToElement(legacy, JsonSerializerOptions.Web)
+            .GetProperty("exactSizeTradeCount").GetInt32().Should().Be(0);
+    }
+
     [Theory]
     [InlineData(true, "2026-12-08T00:59:59Z", true)]
     [InlineData(true, "2026-12-08T01:00:00Z", false)]
@@ -47,6 +87,9 @@ public sealed partial class StreamingObservationIntegrityTests
                 """);
         }
         var quote = LiveDataEndpoints.TryBuildQuotesSnapshotResponse(services, "PREF")!.Quotes.Single();
+        quote.IsProviderSequence.Should().Be(!alpaca);
+        JsonSerializer.SerializeToElement(quote, JsonSerializerOptions.Web)
+            .GetProperty("isProviderSequence").GetBoolean().Should().Be(!alpaca);
         quote.LastPrice.Should().Be(25);
         quote.LastTradeTimestamp.Should().BeBefore(quote.Timestamp);
         (quote.Session?.Volume).Should().Be(sameSession ? 1000m : null);

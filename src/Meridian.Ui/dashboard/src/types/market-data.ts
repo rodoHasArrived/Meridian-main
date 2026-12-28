@@ -85,7 +85,7 @@ export interface QuoteDataResponse {
   midPrice: number | null;
   spread: number | null;
   sequenceNumber: number;
-  isProviderSequence?: boolean;
+  isProviderSequence?: boolean | null;
   streamId: string | null;
   venue: string | null;
   session: SessionStatsDto | null;
@@ -111,7 +111,7 @@ export interface QuotesSnapshotItem {
   lastSize: number | null;
   lastTradeTimestamp: string | null;
   sequenceNumber: number;
-  isProviderSequence?: boolean;
+  isProviderSequence?: boolean | null;
   streamId: string | null;
   venue: string | null;
   session: SessionStatsDto | null;
@@ -194,7 +194,7 @@ export interface HistoricalBarPoint {
   volume: number;
   vwap: number;
   tradeCount: number;
-  exactSizeTradeCount?: number;
+  exactSizeTradeCount: number;
   source?: string | null;
   isAdjusted?: boolean | null;
 }

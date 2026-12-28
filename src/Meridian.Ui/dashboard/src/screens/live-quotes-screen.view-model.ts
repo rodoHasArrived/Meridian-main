@@ -1214,7 +1214,7 @@ export function buildLiveMarketDataWorkspaceViewModel({
 
   return {
     title: "Live quotes",
-    description: "Monitor real-time quotes, trades, BBO, spreads, provider health, and latency from one symbol set.",
+    description: "Monitor trades, bid and ask prices, spreads and quote age for the selected symbols.",
     symbolSet: [...symbolSet],
     symbolSetLabel: symbolSet.join(", "),
     hasSymbols: symbolSet.length > 0,
@@ -1343,7 +1343,7 @@ function buildLiveMarketDataDetail(
       ariaLabel: "Selected symbol summary",
       title: "No symbol selected",
       subtitle: "Load a symbol set to inspect detail",
-      description: "The selected-symbol detail panel announces quote status, venue, spread, tick health, and latency once a row is selected.",
+      description: "Select a row to inspect the quote status, venue, spread and quote age.",
       statusLabel: "Empty",
       statusTone: "default",
       fields: []
@@ -1401,12 +1401,12 @@ function buildLiveMarketDataDiagnostics({
     ? `${formatCount(matrixRows.filter((row) => row.stateTone === "success").length, "symbol")} live`
     : "No provider ticks";
   const connectionQualityLabel = errorCount > 0
-    ? `${formatCount(errorCount, "feed")} degraded`
+    ? `${formatCount(errorCount, "data request")} failed`
     : snapshotRefreshing
       ? "Refreshing"
       : paused
         ? "Updates paused"
-        : "Connected";
+        : matrixRows.length === 0 ? "Connected" : snapshot.data ? "Meridian responding" : "Awaiting snapshot";
   const tickHealthLabel = warningRows > 0
     ? `${formatCount(warningRows, "symbol")} ${warningRows === 1 ? "needs" : "need"} review`
     : waitingRows > 0
@@ -1416,16 +1416,16 @@ function buildLiveMarketDataDiagnostics({
   return {
     statusLabel,
     statusTone,
-    summary: `${connectionQualityLabel}; ${providerLatencyLabel}; ${tickHealthLabel}.`,
+    summary: "Quote age starts at the source timestamp. A refresh can return an earlier quote or a delayed feed.",
     providerLatencyLabel,
     throughputLabel,
     connectionQualityLabel,
     tickHealthLabel,
     items: [
-      { id: "provider-latency", label: "Provider health", value: providerLatencyLabel },
-      { id: "throughput", label: "Throughput", value: throughputLabel },
-      { id: "connection", label: "Connection quality", value: connectionQualityLabel },
-      { id: "tick-health", label: "Tick health", value: tickHealthLabel }
+      { id: "provider-latency", label: "Current quotes", value: providerLatencyLabel },
+      { id: "throughput", label: "Recent trades", value: throughputLabel },
+      { id: "connection", label: "Dashboard requests", value: connectionQualityLabel },
+      { id: "tick-health", label: "Quote status", value: tickHealthLabel }
     ]
   };
 }

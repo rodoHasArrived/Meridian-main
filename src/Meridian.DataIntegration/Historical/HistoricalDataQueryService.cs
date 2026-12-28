@@ -606,10 +606,8 @@ public sealed partial class HistoricalDataQueryService
                 1 when !_hasUnattributedEvents => _sources.First(),
                 _ => HistoricalBarPoint.MixedSources
             };
-            return new HistoricalBarPoint(Start, _open, _high, _low, _close, _volume, vwap, _tradeCount, source, _isAdjusted)
-            {
-                ExactSizeTradeCount = _exactSizeTradeCount
-            };
+            return new HistoricalBarPoint(Start, _open, _high, _low, _close, _volume, vwap, _tradeCount, source, _isAdjusted,
+                ExactSizeTradeCount: _exactSizeTradeCount);
         }
     }
 
@@ -1121,13 +1119,12 @@ public sealed record HistoricalBarPoint(
     decimal Vwap,
     int TradeCount,
     string? Source = null,
-    bool? IsAdjusted = null
+    bool? IsAdjusted = null,
+    // Count only prints with explicit exact size evidence, including zero when all prints are legacy.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    int ExactSizeTradeCount = 0
 )
 {
-    /// <summary>Legacy whole quantities contribute to volume without becoming certified exact observations.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public int ExactSizeTradeCount { get; init; }
-
     /// <summary>
     /// Sentinel <see cref="Source"/> value for a bucket whose contributing events do not share
     /// a single provenance state (multiple vendors, or labeled mixed with unlabeled events).

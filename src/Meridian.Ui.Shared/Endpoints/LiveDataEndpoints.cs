@@ -476,10 +476,8 @@ public static class LiveDataEndpoints
                 StreamId: t.StreamId,
                 Venue: t.Venue,
                 Origin: t.Origin,
-                ExactSize: t.ExactSize)
-            {
-                ArrivalId = t.ArrivalId
-            });
+                ExactSize: t.ExactSize,
+                ArrivalId: t.ArrivalId));
         }
 
         return new TradesResponse(

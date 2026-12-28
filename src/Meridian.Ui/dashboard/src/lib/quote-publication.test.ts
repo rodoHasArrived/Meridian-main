@@ -51,6 +51,8 @@ describe("quote receipt ordering", () => {
     expect(isNewerPublication(quote, bidOnly)).toBe(true);
     expect(isNewerPublication({ ...quote, isProviderSequence: false }, bidOnly)).toBe(false);
     expect(isNewerPublication(quote, { ...bidOnly, isProviderSequence: undefined })).toBe(false);
+    expect(isNewerPublication(quote, { ...bidOnly, isProviderSequence: null })).toBe(false);
+    expect(isNewerPublication({ ...quote, isProviderSequence: null }, bidOnly)).toBe(false);
     expect(isNewerPublication({ ...quote, sequenceNumber: 2 ** 53 }, bidOnly)).toBe(false);
     expect(quoteFeedLabel(delayed, "Unknown")).toBe("POLYGON · stocks:delayed");
   });

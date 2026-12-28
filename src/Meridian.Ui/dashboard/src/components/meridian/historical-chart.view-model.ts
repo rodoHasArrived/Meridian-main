@@ -1586,8 +1586,15 @@ export function computeChartStats(bars: readonly HistoricalBarPoint[]): Historic
     if (bar.low < low) low = bar.low;
     if (Number.isFinite(bar.volume) && bar.volume > 0) {
       quantities.push(bar.volume);
-      if (Number.isFinite(bar.vwap) && bar.vwap > 0) pxVolume += bar.vwap * bar.volume;
-      else hasEveryVwap = false;
+      if (Number.isFinite(bar.vwap) && bar.vwap > 0) {
+        pxVolume += bar.vwap * bar.volume;
+      } else if ((bar.vwap == null || bar.vwap === 0) && bar.tradeCount === 1 && bar.open > 0
+        && bar.open === bar.high && bar.open === bar.low && bar.open === bar.close) {
+        // A single observed execution has one price. A close alone cannot recover a missing VWAP.
+        pxVolume += bar.open * bar.volume;
+      } else {
+        hasEveryVwap = false;
+      }
     }
   }
 

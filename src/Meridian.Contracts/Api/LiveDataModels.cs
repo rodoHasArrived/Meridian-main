@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 
@@ -16,13 +17,11 @@ public sealed record TradeDataResponse(
     string? StreamId,
     string? Venue,
     TradeOrigin? Origin = null,
-    decimal? ExactSize = null
-)
-{
-    /// <summary>Retained local identity for a print without a provider identifier or sequence.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public string? ArrivalId { get; init; }
-}
+    decimal? ExactSize = null,
+    // Retained local identity for a print without a provider identifier or sequence.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ArrivalId = null
+);
 
 /// <summary>
 /// Response DTO for the trades endpoint, wrapping a list of recent trades.
@@ -70,7 +69,9 @@ public sealed record QuoteDataResponse(
     string? Venue,
     SessionStatsDto? Session = null,
     QuoteOrigin? Origin = null,
-    bool IsProviderSequence = false
+    // Older responses did not distinguish local receipt order from a provider sequence.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsProviderSequence = null
 )
 {
     public bool HasBid => BidPrice > 0;
@@ -109,7 +110,8 @@ public sealed record QuotesSnapshotItem(
     string? Venue,
     SessionStatsDto? Session = null,
     QuoteOrigin? Origin = null,
-    bool IsProviderSequence = false
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsProviderSequence = null
 )
 {
     public bool HasBid => BidPrice > 0;
@@ -184,7 +186,8 @@ public sealed record BboResponse(
     string? StreamId,
     string? Venue,
     QuoteOrigin? Origin = null,
-    bool IsProviderSequence = false
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? IsProviderSequence = null
 )
 {
     public bool HasBid => BidPrice > 0;
