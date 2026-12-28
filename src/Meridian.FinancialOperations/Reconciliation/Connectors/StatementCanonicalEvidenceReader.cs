@@ -50,6 +50,21 @@ public sealed class StatementCanonicalEvidenceReader(string dataRoot)
         return new(Path.GetRelativePath(dataRoot, path).Replace('\\', '/'), artifact);
     }
 
+    /// <summary>Reads the original delivery beside its evidence. Returns null when it is no longer retained.</summary>
+    internal async Task<byte[]?> ReadSourceAsync(CanonicalStatementImport import, CancellationToken ct)
+    {
+        var name = import.SourcePath.Split('/', '\\')[^1];
+        if (name.Length == 0 || await ReadImportEnvelopeAsync(import, ct).ConfigureAwait(false) is not { } envelope)
+            return null;
+        var path = Path.Combine(dataRoot, Path.GetDirectoryName(envelope.RelativePath)!, "source", name);
+        if (!File.Exists(path))
+            return null;
+        var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        if (!string.Equals(Sha256Digest.Compute(bytes), import.SourceFileHash, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The retained statement source differs from its recorded hash.");
+        return bytes;
+    }
+
     internal static string? RetainedDirectoryFromSourcePath(string? sourcePath, string directory)
     {
         if (string.IsNullOrWhiteSpace(sourcePath))
