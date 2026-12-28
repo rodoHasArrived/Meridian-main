@@ -70,8 +70,17 @@ public static partial class FundAccountEndpoints
                 return history.Accounts.SingleOrDefault(a => a.FundAccountId == fundAccountId);
             }
 
+            async Task<bool> CanReadAccountAsync() =>
+                (await ResolveAccessibleBrokerageFundAccountsAsync([fundAccountId], context, ct, fundAccountId)
+                    .ConfigureAwait(false)).Contains(fundAccountId);
+
+            // A relink invalidates the prior report. Check the account grant separately before
+            // distinguishing a missing current report from an inaccessible account.
+            async Task<IResult> ChangedOrForbiddenAsync() =>
+                await CanReadAccountAsync().ConfigureAwait(false) ? Changed() : EndpointHelpers.Forbidden();
+
             if (await AccountAsync().ConfigureAwait(false) is not { } account)
-                return EndpointHelpers.Forbidden();
+                return await ChangedOrForbiddenAsync().ConfigureAwait(false);
             if (account.LinkId != linkId || !string.Equals(account.Environment, "live", StringComparison.OrdinalIgnoreCase))
                 return Changed();
             async Task<BrokerageAccountLinkRecordDto?> LinkAsync()
@@ -100,8 +109,7 @@ public static partial class FundAccountEndpoints
             var selection = await SelectAsync().ConfigureAwait(false);
             if (selection is null)
                 return Results.Problem("Charge evidence is incomplete or ambiguous. Review the underlying statement.", statusCode: 422);
-            if (!(await ResolveAccessibleBrokerageFundAccountsAsync([fundAccountId], context, ct, fundAccountId)
-                .ConfigureAwait(false)).Contains(fundAccountId))
+            if (!await CanReadAccountAsync().ConfigureAwait(false))
                 return EndpointHelpers.Forbidden();
             if (await LinkAsync().ConfigureAwait(false) != link)
                 return Changed();
@@ -116,11 +124,14 @@ public static partial class FundAccountEndpoints
 
             // Only the two public index dates leave the host. No provider or account identity is sent.
             var levels = await provider.GetSofrIndexLevelsAsync(request.FirstDay, request.LastDay.AddDays(1), ct).ConfigureAwait(false);
+            // The fund may have changed hands while the index request was in flight.
+            if (!await CanReadAccountAsync().ConfigureAwait(false))
+                return EndpointHelpers.Forbidden();
             if (await SelectAsync().ConfigureAwait(false) is not { } refreshed ||
                 !refreshed.Charges.Contains(charge))
-                return Changed();
+                return await ChangedOrForbiddenAsync().ConfigureAwait(false);
             if (await AccountAsync().ConfigureAwait(false) is not { } current)
-                return EndpointHelpers.Forbidden();
+                return await ChangedOrForbiddenAsync().ConfigureAwait(false);
             if (await LinkAsync().ConfigureAwait(false) != link || current.LinkId != linkId || current.ExternalAccountId != account.ExternalAccountId ||
                 current.ProviderId != account.ProviderId || current.Environment != account.Environment ||
                 current.Days.Count != account.Days.Count ||

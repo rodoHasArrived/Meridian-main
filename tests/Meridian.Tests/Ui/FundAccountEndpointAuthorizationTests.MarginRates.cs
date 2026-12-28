@@ -74,14 +74,16 @@ public sealed partial class FundAccountEndpointAuthorizationTests
         var root = Directory.CreateTempSubdirectory("margin-review-");
         var fund = Guid.NewGuid();
         var id = Guid.NewGuid();
+        var ungranted = Guid.NewGuid();
         var registry = Substitute.For<IFundProfileTenancyRegistry>();
-        registry.ResolveAsync(fund.ToString("D"), Arg.Any<CancellationToken>())
-            .Returns(new FundProfileOwnership(fund.ToString("D"), "tenant-test", "company-test"));
+        var owner = new FundProfileOwnership(fund.ToString("D"), "tenant-test", "company-test");
+        registry.ResolveAsync(fund.ToString("D"), Arg.Any<CancellationToken>()).Returns(_ => owner);
         var clock = new MovableClock(ReportTime.AddHours(-1));
         var imports = new List<CanonicalStatementImport>();
         var workflow = Substitute.For<IStatementRunWorkflowService>();
         workflow.ListImportsAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyList<CanonicalStatementImport>>(imports.ToArray()));
         var correctDuringRead = false;
+        var revokeDuringRead = false;
         using var handler = new StubHttpMessageHandler(message =>
         {
             message.RequestUri!.PathAndQuery.Should().EndWith("/secured/sofrai/search.json?startDate=2026-12-14&endDate=2026-12-15");
@@ -89,6 +91,8 @@ public sealed partial class FundAccountEndpointAuthorizationTests
             message.Content.Should().BeNull();
             if (correctDuringRead)
                 imports.Clear();
+            if (revokeDuringRead)
+                owner = owner with { TenantId = "another-tenant" };
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("""
@@ -103,7 +107,10 @@ public sealed partial class FundAccountEndpointAuthorizationTests
         try
         {
             await using var app = await CreateAppAsync(
-                [new CreateAccountRequest(id, AccountTypeDto.Brokerage, "PA-123", "Test", "USD", ReportTime.AddDays(-1), "tests", FundId: fund)],
+                [
+                    new CreateAccountRequest(id, AccountTypeDto.Brokerage, "PA-123", "Test", "USD", ReportTime.AddDays(-1), "tests", FundId: fund),
+                    new CreateAccountRequest(ungranted, AccountTypeDto.Brokerage, "PA-456", "Other", "USD", ReportTime.AddDays(-1), "tests", FundId: fund)
+                ],
                 [(AccessScopeKindDto.Account, id)], UserPermission.ViewSecurityMaster | UserPermission.ViewTrades,
                 includeTenantScope: true,
                 configureServices: services =>
@@ -123,10 +130,14 @@ public sealed partial class FundAccountEndpointAuthorizationTests
             var live = new BrokerageAccountLinkRequestDto("alpaca", "PA-123") { Environment = "live" };
             var link = (await sync.LinkAccountAsync(id, live))!;
             clock.Now = ReportTime;
-            await sync.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-123", "tests"));
+            var status = await sync.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-123", "tests"));
+            status.Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+            status.LinkId.Should().Be(link.LinkId);
             clock.Now = ReportTime.AddDays(2);
             var client = app.GetTestClient();
-            var charges = $"{UiApiRoutes.PortfolioMarginInterestEvents}?fundAccountId={id}&linkId={link.LinkId}&chargedOn=2026-12-15";
+            string Charges(Guid accountId) =>
+                $"{UiApiRoutes.PortfolioMarginInterestEvents}?fundAccountId={accountId}&linkId={link.LinkId}&chargedOn=2026-12-15";
+            var charges = Charges(id);
             var compare = UiApiRoutes.PortfolioMarginRateComparison;
             async Task<MarginChargeSelectionDto> Selection() => (await client.GetFromJsonAsync<MarginChargeSelectionDto>(charges))!;
 
@@ -143,6 +154,8 @@ public sealed partial class FundAccountEndpointAuthorizationTests
             selected.EvidencePath.Should().StartWith("reconciliation/statement-connector-imports/");
             var request = new MarginRateComparisonRequest(id, link.LinkId!.Value, ChargeDate, selected.Version,
                 ChargeDate.AddDays(-1), ChargeDate.AddDays(-1), true, true);
+            (await client.GetAsync(Charges(ungranted))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.PostAsJsonAsync(compare, request with { FundAccountId = ungranted })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
             foreach (var invalid in new[]
             {
                 request with { FundAccountId = Guid.NewGuid() }, request with { LinkId = Guid.NewGuid() },
@@ -177,13 +190,25 @@ public sealed partial class FundAccountEndpointAuthorizationTests
             imports.Add(ambiguous);
             (await client.GetAsync(charges)).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
             imports.Remove(ambiguous);
+            revokeDuringRead = true;
+            (await client.PostAsJsonAsync(compare, request)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            handler.CallCount.Should().Be(2);
+            revokeDuringRead = false;
+            owner = owner with { TenantId = "tenant-test" };
             correctDuringRead = true;
             (await client.PostAsJsonAsync(compare, request)).StatusCode.Should().Be(HttpStatusCode.Conflict);
             imports.Add(await RetainInterestAsync(root.FullName, id, "altered", retainedAmount: -10m));
             (await client.GetAsync(charges)).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-            await sync.LinkAccountAsync(id, live);
+            var replacement = await sync.LinkAccountAsync(id, live);
+            replacement!.LinkId.Should().HaveValue().And.NotBe(link.LinkId!.Value);
             (await client.GetAsync(charges)).StatusCode.Should().Be(HttpStatusCode.Conflict);
-            handler.CallCount.Should().Be(2);
+            (await client.PostAsJsonAsync(compare, request)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            // Once the fund belongs to a different tenant, even the stale-link response is private.
+            owner = owner with { TenantId = "another-tenant" };
+            (await client.GetAsync(charges)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await client.PostAsJsonAsync(compare, request)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            handler.CallCount.Should().Be(3);
         }
         finally
         {
@@ -224,14 +249,15 @@ public sealed partial class FundAccountEndpointAuthorizationTests
         };
     }
 
-    private sealed class LiveLoanAdapter : IBrokeragePortfolioSync
+    private sealed class LiveLoanAdapter : IBrokeragePortfolioSync, IBrokerageSyncEnvironment
     {
         public string ProviderId => "alpaca";
+        public string SyncEnvironment => "live";
 
         public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
             => Task.FromResult(new BrokeragePortfolioSnapshotDto(
                 new BrokerageExternalAccountDto(ProviderId, externalAccountId, externalAccountId, "active", "USD", ReportTime,
-                    new Dictionary<string, string> { ["environment"] = "live" }),
+                    new Dictionary<string, string> { ["environment"] = SyncEnvironment }),
                 new BrokerageBalanceSnapshotDto(-12_000m, 44_000m, 80_000m, "USD", MarginBalance: 12_000m),
                 [], ReportTime, AccountSnapshot: new BrokerageAccountSnapshotDto(ProviderId, externalAccountId,
                     ReportTime, "USD", "active", BrokerageMarginRegime.RegulationT, Cash: -12_000m, Equity: 44_000m, BuyingPower: 80_000m,
