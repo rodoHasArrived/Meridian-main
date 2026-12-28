@@ -88,6 +88,7 @@ export type * from "./types/security-master-trust";
 export * from "./types/private-capital-performance";
 export * from "./types/brokerage-value-bridge.types";
 export type * from "./types/margin-loan-history.types";
+export type * from "./types/margin-rate-comparison";
 export * from "./types/workstation-7";
 export type * from "./types/backfill-history";
 export type * from "./types/provider-route-preview.types";

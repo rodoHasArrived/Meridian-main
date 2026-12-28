@@ -410,6 +410,14 @@ This layer owns external integration details while depending on lower contracts 
 
 ## Important workflows
 
+The New York Fed adapter reads SOFR Index levels separately from percentage fixings.
+`GetSofrIndexLevelsAsync` returns the published level with its observation and retrieval dates.
+The [margin comparison](../../docs/operators/brokerage-account-sync.md#compare-one-margin-charge-with-sofr)
+requires the two exact boundary dates. Keep the index outside the rate-fixing catalog.
+For a Canadian dollar overnight rate, see the separate
+[Bank of Canada definition](../../docs/development/declarative-connectors.md#bank-of-canada-corra).
+
+
 The Alpaca equity handoff verifies each trade symbol against both automatic correction and
 cancellation lists on the current connection. A trade subscription alone can keep the normal
 transport connected without qualifying the client for a verified failover.
