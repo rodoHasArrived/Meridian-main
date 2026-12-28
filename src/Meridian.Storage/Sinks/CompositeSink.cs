@@ -337,7 +337,16 @@ public sealed class CompositeSink : IRecoverableStorageSink, IWalCheckpointSink
                 var left = first.Result;
                 var right = second.Result;
                 if (left.Accepted && right.Accepted)
+                {
+                    // Both children may only have buffered the event. Keep it available
+                    // for redelivery if either circuit opens before a successful flush.
+                    if (_deliveries is not null)
+                    {
+                        _deliveries[0].Accepted(evt);
+                        _deliveries[1].Accepted(evt);
+                    }
                     return;
+                }
                 await FinishAppendAsync(evt, [left, right], null, ct).ConfigureAwait(false);
                 return;
             }
