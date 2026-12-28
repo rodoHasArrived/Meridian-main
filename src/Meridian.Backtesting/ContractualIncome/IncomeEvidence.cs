@@ -9,7 +9,7 @@ internal static class IncomeEvidence
     {
         if (study.AsOf == default || study.Horizon <= study.AsOf || UtcDate(study.KnowledgeCutoff) != study.AsOf
             || study.MaxPositions < 1 || study.Budget <= 0 || study.MaxWeight is <= 0 or > 1
-            || study.FundingRate < 0 || !Enum.IsDefined(study.Objective) || universe.Count == 0)
+            || study.FundingRate < 0 || !Enum.IsDefined(study.Objective) || !Enum.IsDefined(study.AllocationMethod) || universe.Count == 0)
             throw new ArgumentException("Require a dated, funded study with a positive horizon, valid limits and a nonempty universe.");
 
         ValidateCurve(study, study.DiscountCurve);
