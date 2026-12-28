@@ -214,6 +214,56 @@ public class ParquetConversionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SameLengthCorrectionWithOriginalTimestamp_RefreshesCopyAndThenReusesIt()
+    {
+        var source = Path.Combine(_testDataRoot, Yesterday("IBM") + ".jsonl");
+        var oldTime = DateTime.UtcNow.AddDays(-1);
+        await File.WriteAllTextAsync(source, """{"Price":1.123456789012345678}""");
+        File.SetLastWriteTimeUtc(source, oldTime);
+        (await _service.ConvertCompletedDaysAsync()).FilesConverted.Should().Be(1);
+
+        await File.WriteAllTextAsync(source, """{"Price":2.123456789012345678}""");
+        File.SetLastWriteTimeUtc(source, oldTime);
+
+        var refreshed = await _service.ConvertCompletedDaysAsync();
+        refreshed.StaleCopiesRefreshed.Should().Be(1);
+        (await _service.ConvertCompletedDaysAsync()).SkippedAlreadyConverted.Should().Be(1);
+        await using var stream = File.OpenRead(SingleParquet());
+        await using var reader = await ParquetReader.CreateAsync(stream);
+        using var group = reader.OpenRowGroupReader(0);
+        var prices = await group.ReadColumnAsync(reader.Schema.GetDataFields().Single());
+        prices.Data.Should().BeEquivalentTo(new decimal?[] { 2.123456789012345678m });
+    }
+
+    [Fact]
+    public async Task ArchiveChangesBetweenPasses_KeepsPriorOutputAndRecoversOnRetry()
+    {
+        var name = Yesterday("IBM") + ".jsonl";
+        await WriteArchiveAsync(name, 1);
+        (await _service.ConvertCompletedDaysAsync()).FilesConverted.Should().Be(1);
+        var prior = await File.ReadAllBytesAsync(SingleParquet());
+
+        await WriteArchiveAsync(name, 2);
+        _service.Checkpoint = phase =>
+        {
+            if (phase == "discovered")
+                File.AppendAllText(Path.Combine(_testDataRoot, name), "{\"Size\":3,\"Venue\":\"XNAS\"}\n");
+        };
+
+        var interrupted = await _service.ConvertCompletedDaysAsync();
+        interrupted.Errors.Should().Be(1);
+        interrupted.FilesConverted.Should().Be(0);
+        (await File.ReadAllBytesAsync(SingleParquet())).Should().Equal(prior);
+
+        var restarted = new ParquetConversionService(new StorageOptions { RootPath = _testDataRoot });
+        (await restarted.ConvertCompletedDaysAsync()).RecordsConverted.Should().Be(3);
+        (await RowCountAsync(SingleParquet())).Should().Be(3);
+        await using var stream = File.OpenRead(SingleParquet());
+        await using var reader = await ParquetReader.CreateAsync(stream);
+        reader.Schema.GetDataFields().Select(f => f.Name).Should().Contain("Venue");
+    }
+
+    [Fact]
     public async Task ConvertCompletedDaysAsync_SourceAppendedAfterConversion_RefreshesTheStaleCopy()
     {
         // data-pipeline-015: an existing Parquet copy used to be skipped forever, even after a
