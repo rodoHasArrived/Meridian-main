@@ -127,7 +127,8 @@ describe("Import batch review", () => {
     expect(file.text).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[2][0]).toEqual(batchEndpoint);
     expect(screen.queryByRole("button", { name: /Stage (\d+ )?individual draft/ })).toBeNull();
-    expect(screen.getByRole("link", { name: /Link for the independent reviewer/ })).toHaveAttribute("href", expect.stringContaining(id));
+    expect(screen.getByRole("link", { name: /Link for the independent reviewer/ }))
+      .toHaveAttribute("href", "/workstation/accounting/security-master?securityImportBatch=" + id);
     fireEvent.change(screen.getByLabelText("Independent reviewer"), { target: { value: "checker" } });
     fireEvent.change(screen.getByLabelText("Review reason"), { target: { value: "Verified issue" } });
     click("Submit 1 draft");
@@ -135,6 +136,31 @@ describe("Import batch review", () => {
     expect(fetch.mock.calls[3][0]).toBe(batchEndpoint + "/" + id + "/submit");
     expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ reviewer: "checker", rationale: "Verified issue", expectedReviewSha256: "b".repeat(64) });
     expect(screen.getByLabelText("Review reason")).toHaveValue("");
+  });
+
+  it("only links to a verified review and clears the link when the batch field changes", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(json(review("Submitted"))).mockResolvedValueOnce(json(review("Submitted")));
+    vi.stubGlobal("fetch", fetch);
+    window.history.replaceState(null, "", "?securityImportBatch=" + batchId.toUpperCase());
+    try {
+      render(<SecurityImportPanel />);
+      const link = { name: "Link for the independent reviewer" };
+      expect(await screen.findByRole("link", link))
+        .toHaveAttribute("href", "/workstation/accounting/security-master?securityImportBatch=" + batchId);
+      const input = screen.getByLabelText("Batch ID");
+      fireEvent.change(input, { target: { value: batchId + "&extra=1" } });
+      expect(screen.queryByRole("link", link)).toBeNull();
+      expect(screen.getByRole("button", { name: "Load batch" })).toBeDisabled();
+      expect(fetch).toHaveBeenCalledTimes(1);
+
+      fireEvent.change(input, { target: { value: "11111111-2222-4333-8444-555555555555" } });
+      click("Load batch");
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(screen.queryByRole("link", link)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Approve 1 submitted" })).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("loads an independent review, locks stale actions and keeps approval separate from publication", async () => {

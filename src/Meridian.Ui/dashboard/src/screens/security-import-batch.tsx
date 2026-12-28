@@ -131,7 +131,6 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
     advisories.set(issue, (advisories.get(issue) ?? 0) + 1);
   }
   const rows = review?.rows.filter(row => !onlyErrors || row.error) ?? [];
-  const link = "/workstation/accounting/security-master?securityImportBatch=" + batchId;
   if (!show) return <Button size="sm" variant={canStage && eligibleRows.length > 1 ? "default" : "outline"} type="button" disabled={locked} onClick={chooseSource}>
     {canStage ? "Review new securities as a batch" : "Open an import batch"}
   </Button>;
@@ -173,7 +172,9 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
         <p>Prepared by {review.maker} · Fund {review.accounting.fundProfileId} · Period {review.accounting.periodId}</p>
         <p>Account {review.accounting.fundAccountId} · Book {review.accounting.ledgerBookId}</p>
         <p className="font-mono text-xs">File SHA-256 {review.fileSha256}</p>
-        <a className="underline" href={link}>Link for the independent reviewer</a>
+        <a className="underline" href={"/workstation/accounting/security-master?securityImportBatch=" + encodeURIComponent(review.batchId)}>
+          Link for the independent reviewer
+        </a>
       </div>
       <p role="status">{review.rows.length} {review.rows.length === 1 ? "revision" : "revisions"} · {draftCount} {draftLabel} · {counts("Submitted")} submitted · {counts("Approved")} approved · {counts("Published")} published</p>
       {advisories.size > 0 && <div role="note" className="space-y-1">

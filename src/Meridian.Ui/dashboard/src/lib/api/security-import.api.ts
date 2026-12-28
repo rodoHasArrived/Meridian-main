@@ -72,7 +72,8 @@ const batches = UI_API_ROUTES.SecurityMasterImportBatches;
 export const isBatchId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
 function verifiedReview(id: string, review: ImportReview) {
-  if (review.batchId.toLowerCase() !== id.toLowerCase() || !/^[0-9a-f]{64}$/i.test(review.reviewSha256)
+  if (!isBatchId(review.batchId) || review.batchId.toLowerCase() !== id.toLowerCase()
+    || !/^[0-9a-f]{64}$/i.test(review.reviewSha256)
     || !/^[0-9a-f]{64}$/i.test(review.fileSha256) || !Array.isArray(review.rows) || review.rows.length > 500
     || !Array.isArray(review.unstagedRows) || !review.accounting?.fundProfileId || !review.maker
     || new Set(review.rows.map(row => row.sourceRowNumber)).size !== review.rows.length
