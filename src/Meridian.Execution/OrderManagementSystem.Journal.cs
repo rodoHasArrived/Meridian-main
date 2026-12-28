@@ -103,7 +103,7 @@ public sealed partial class OrderManagementSystem
     private static string JournalEventId(string eventId, Guid? attemptId) =>
         attemptId is { } attempt ? $"{eventId}:{attempt:N}" : eventId;
 
-    private async Task RecordJournalIntentAsync(
+    private async Task<ExecutionJournalEntry?> RecordJournalIntentAsync(
         OrderRequest request,
         string kind,
         Guid? attemptId,
@@ -112,7 +112,7 @@ public sealed partial class OrderManagementSystem
         bool deferFlush = false)
     {
         if (_journal is null)
-            return;
+            return null;
         var id = request.ClientOrderId ?? throw new InvalidOperationException("Journal intent requires an assigned client order ID.");
         var hash = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(request, ExecutionJsonContext.Default.OrderRequest));
         var reportingAssetClass = kind == "Dispatch" && _instrumentCoverage is not null
@@ -122,6 +122,33 @@ public sealed partial class OrderManagementSystem
             Reference: kind == "Dispatch" ? _marketReferences?.GetReference(request.Symbol, request.Side) : null,
             ReportingAssetClass: reportingAssetClass, AttemptId: attemptId, Authority: authority);
         await (deferFlush ? _journal.AppendDeferredAsync(entry, ct) : _journal.AppendAsync(entry, ct)).ConfigureAwait(false);
+        return entry;
+    }
+
+    private async Task RequireSubmissionRecoveryAsync(string orderId, ExecutionJournalEntry? dispatch)
+    {
+        try
+        {
+            _recoveryJournal.RequireRecovery(orderId);
+        }
+        finally
+        {
+            // Even if the recovery store failed, retain the warning. The broker may have disconnected
+            // or changed accounts since dispatch. Never read the current connection to scope this event.
+            if (_journal is not null && dispatch is not null)
+            {
+                try
+                {
+                    await _journal.AppendAsync(new(1, $"unconfirmed:{dispatch.EventId}", dispatch.Scope, dispatch.AccountId,
+                        orderId, "SubmissionOutcomeUnconfirmed", DateTimeOffset.UtcNow, AttemptId: dispatch.AttemptId),
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _executionFailureState.MarkJournalFailure(ex, "Could not retain the unconfirmed submission for alerting.");
+                }
+            }
+        }
     }
 
     // A false result identifies an exact replay already retained for an earlier local attempt.
