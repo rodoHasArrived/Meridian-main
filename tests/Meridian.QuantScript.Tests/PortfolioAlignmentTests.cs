@@ -11,25 +11,33 @@ public sealed class PortfolioAlignmentTests
     [Fact]
     public void Optimizers_IgnoreUnmatchedExtremeReturns_ProduceKnownMinimumVarianceWeights()
     {
-        // Only the two shared intervals count. Both returns vanish when 0.1w = 0.2(1 - w).
+        static void Check(PortfolioResult portfolio, int observations, double expectedVariance)
+        {
+            portfolio.Coverage.Observations.Should().Be(observations);
+            portfolio.Weights["A"].Should().BeApproximately(2d / 3, 1e-6);
+            portfolio.Weights["B"].Should().BeApproximately(1d / 3, 1e-6);
+            var points = portfolio.Returns().Points;
+            var mean = points.Average(p => p.Value);
+            var variance = points.Sum(p => Math.Pow(p.Value - mean, 2)) / (observations - 1);
+            variance.Should().BeApproximately(expectedVariance, 1e-12);
+        }
+
         foreach (var (firstA, lastB) in new[] { (10m, 960m), (500m, 960m), (10m, 12m) })
         {
+            // The two shared returns vanish when 0.1w = 0.2(1 - w).
             var a = Prices("A", firstA, 100, 110, 99);
             var b = Prices("B", null, 100, 80, 96, lastB);
-            var frontier = PortfolioBuilder.EfficientFrontier(new() { TargetReturn = -1 }, a, b);
-            var minimum = PortfolioBuilder.MinimumVariance(new(), a, b);
-            minimum.IsUsable.Should().BeTrue();
-            minimum.Observations.Should().Be(2);
+            Check(PortfolioBuilder.EfficientFrontier(new() { TargetReturn = -1 }, a, b), 2, 0);
 
-            foreach (var portfolio in new[] { frontier, minimum.Portfolio! })
-            {
-                portfolio.Coverage.Observations.Should().Be(2);
-                portfolio.Weights["A"].Should().BeApproximately(2d / 3, 1e-6);
-                portfolio.Weights["B"].Should().BeApproximately(1d / 3, 1e-6);
-                var points = portfolio.Returns().Points;
-                var variance = Math.Pow(points[1].Value - points[0].Value, 2) / 2;
-                variance.Should().BeApproximately(0, 1e-12);
-            }
+            // A common +3% interval keeps the optimum and avoids a zero objective for
+            // the relative duality-gap check. Returns [0, 0, 0.03] have sample variance 0.0003.
+            var minimum = PortfolioBuilder.MinimumVariance(new(),
+                Prices("A", firstA, 100, 110, 99, 101.97m),
+                Prices("B", null, 100, 80, 96, 98.88m, lastB));
+            minimum.IsUsable.Should().BeTrue(minimum.ToString());
+            minimum.Observations.Should().Be(3);
+            minimum.Result.Variance.Should().BeApproximately(0.0003, 1e-12);
+            Check(minimum.Portfolio!, 3, 0.0003);
         }
     }
 
