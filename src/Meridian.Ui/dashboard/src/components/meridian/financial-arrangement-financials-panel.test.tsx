@@ -1,3 +1,5 @@
+import { saveValuationEvidence, verifyValuationEvidence } from "@/lib/api/financial-arrangement-valuation-evidence.api";
+import { ValuationReplay } from "./financial-arrangement-valuation-evidence";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +8,9 @@ import { FinancialArrangementFinancialsPanel } from "./financial-arrangement-fin
 import type { ArrangementAccountingPreview, ArrangementValuation } from "@/types/financial-arrangement-financials.types";
 import type { FinancialArrangementDefinition } from "@/types/financial-arrangement.types";
 
+vi.mock("@/lib/api/financial-arrangement-valuation-evidence.api", () => ({
+  saveValuationEvidence: vi.fn(), verifyValuationEvidence: vi.fn()
+}));
 vi.mock("@/lib/api/financial-arrangement-financials.api", () => ({
   valueFinancialArrangement: vi.fn(), measureFinancialArrangementRisk: vi.fn(), previewFinancialArrangementAccounting: vi.fn()
 }));
@@ -15,7 +20,7 @@ vi.mock("@/components/meridian/exact-curve-inputs", () => ({
 }));
 
 const api = vi.mocked(financialsApi);
-afterEach(() => vi.resetAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.resetAllMocks(); });
 
 const bond: FinancialArrangementDefinition = {
   templateId: "fixed-rate-bullet", name: "Bond", currency: "USD", startDate: "2026-01-01", maturityDate: "2028-01-01", principal: "100000", paymentMonths: 12, dayCount: "Thirty360",
@@ -38,6 +43,46 @@ const accounted: ArrangementAccountingPreview = {
 const set = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("FinancialArrangementFinancialsPanel", () => {
+  it("saves the exact verified blob for the same pins, spread and date as the displayed value", async () => {
+    const blob = new Blob(['{"contentHash":"synthetic"}']);
+    api.valueFinancialArrangement.mockResolvedValue(valued);
+    vi.mocked(saveValuationEvidence).mockResolvedValue(blob);
+    const create = vi.fn(() => "blob:valuation");
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: create });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<FinancialArrangementFinancialsPanel definition={bond} />);
+    set("Valuation date", "2026-01-01");
+    set("Credit spread", "0");
+    set("Credit spread source", "Desk");
+    fireEvent.click(screen.getByRole("button", { name: "Pin curves" }));
+    fireEvent.click(screen.getByRole("button", { name: "Value and measure risk" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Recalculate and download valuation evidence" }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(blob));
+    expect(vi.mocked(saveValuationEvidence).mock.calls[0][0]).toEqual(api.valueFinancialArrangement.mock.calls[0][0]);
+  });
+
+  it("replays the original bytes separately from the draft and suppresses stale estimates after a refusal", async () => {
+    vi.mocked(verifyValuationEvidence).mockResolvedValueOnce({ content: { valuation: valued, methodVersion: "v1" }, contentHash: "h" })
+      .mockRejectedValueOnce(new Error("Invalid package"));
+    render(<ValuationReplay />);
+    const open = (raw: string) => {
+      const file = new File([raw], "value.json");
+      Object.defineProperty(file, "text", { value: async () => raw });
+      fireEvent.change(screen.getByLabelText("Open valuation evidence"), { target: { files: [file] } });
+    };
+    const raw = '{"value":"9007199254740993.00000001"}';
+    open(raw);
+    expect(await screen.findByText(/Reproduced partial estimate/)).toHaveTextContent("101,100 USD");
+    expect(vi.mocked(verifyValuationEvidence).mock.calls[0][0]).toBe(raw);
+    expect(screen.getByText(/Excluded/)).toHaveTextContent("issuer's call right");
+    expect(screen.getByRole("table", { name: "Reproduced discounted payments" })).toHaveTextContent("5,700");
+    expect((await axe(document.body)).violations).toEqual([]);
+    open("{}");
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/Reproduced partial estimate/)).toBeNull();
+  });
+
   it("needs a stated spread and discount curve, then names what the value leaves out", async () => {
     api.valueFinancialArrangement.mockResolvedValue(valued);
     render(<FinancialArrangementFinancialsPanel definition={bond} />);

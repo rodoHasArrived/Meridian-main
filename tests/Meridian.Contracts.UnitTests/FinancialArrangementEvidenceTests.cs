@@ -26,6 +26,52 @@ public sealed class FinancialArrangementEvidenceTests
     private static readonly Guid CurveVersionId = Guid.Parse("5cf281e6-8f91-493c-ac8d-7e74556bc2e6");
 
     [Fact]
+    public void FundingStudy_ReplaysPinnedFloatingServiceOnAHostWithoutCurves()
+    {
+        var floating = FloatingRequest();
+        var ladder = new FinancialArrangementObligationLadderRequest(
+            [floating.Definition with { Perspective = ArrangementPerspective.Borrower }], Start, Cutoff,
+            RateScenario: StructuredCashFlowScenario.Up100, CurvePins: floating.CurvePins);
+        var study = new ArrangementStudyRequest(Ladder: ladder, Funding: [new("USD", Start, "1500")]);
+        var package = FinancialArrangementEvidence.ExportStudy(study, curves: [Curve()]);
+        var replay = FinancialArrangementEvidence.ReplayStudy(package);
+        replay.Should().Be(package);
+        using var parsed = JsonDocument.Parse(replay);
+        var usd = parsed.RootElement.GetProperty("content").GetProperty("coverage").GetProperty("currencies")[0];
+        // 6% x 90/360 paid from opening, then 6% x 91/360 plus principal.
+        decimal.Parse(usd.GetProperty("additionalOpeningCash").GetString()!, CultureInfo.InvariantCulture).Should().Be(101516.66666667m);
+        var wrongIndex = Curve() with { Definition = Curve().Definition with { IndexName = "OTHER-INDEX" } };
+        Assert.Throws<ArgumentException>(() => FinancialArrangementEvidence.ExportStudy(study, curves: [wrongIndex]));
+        Assert.Throws<ArgumentException>(() => FinancialArrangementEvidence.ExportStudy(study));
+    }
+
+    [Fact]
+    public void FundingStudy_UsesRetainedHolidayAndKeepsCurrenciesAndFundingDatesSeparate()
+    {
+        var usd = Bullet() with
+        {
+            Perspective = ArrangementPerspective.Borrower,
+            Fees = null,
+            Conventions = new("Following", false, ["SYNTHETIC"], null, null, null, null, null, null, null, null, null)
+        };
+        var calendars = new StaticBusinessDayCalendarSource([new HolidayBusinessDayCalendar("SYNTHETIC", 1, [YearOne])]);
+        var study = new ArrangementStudyRequest(Ladder: new([usd, usd with { Currency = "EUR" }], Start),
+            Funding: [new("USD", Start, "0"), new("USD", YearOne.AddDays(3), "112000"), new("EUR", Start, "0")]);
+        var limited = new StaticBusinessDayCalendarSource([new HolidayBusinessDayCalendar("SYNTHETIC", 1, [YearOne],
+            coverage: new CalendarCoverage(Start, YearOne))]);
+        var provisional = FinancialArrangementObligations.Ladder(study.Ladder!, limited);
+        FinancialArrangementCoverage.Analyze(provisional, study.Funding).Diagnostics.Should().Contain(d => d.Code == "CalendarCoverageExceeded");
+        Assert.Throws<ArgumentException>(() => FinancialArrangementEvidence.ExportStudy(study, limited));
+        var saved = FinancialArrangementEvidence.ExportStudy(study, calendars);
+        var replay = FinancialArrangementEvidence.ReplayStudy(saved);
+        using var parsed = JsonDocument.Parse(replay);
+        var rows = parsed.RootElement.GetProperty("content").GetProperty("coverage").GetProperty("currencies");
+        rows[0].GetProperty("firstShortfall").GetString().Should().Be("2027-01-04");
+        rows[1].GetProperty("firstShortfall").ValueKind.Should().Be(JsonValueKind.Null);
+        Assert.Throws<ArgumentException>(() => FinancialArrangementEvidence.ExportStudy(study));
+    }
+
+    [Fact]
     public async Task Replay_FeeBearingAmortizingLoanReopenedFromFile_PreservesEveryComponentAndPrincipal()
     {
         var definition = Bullet() with
