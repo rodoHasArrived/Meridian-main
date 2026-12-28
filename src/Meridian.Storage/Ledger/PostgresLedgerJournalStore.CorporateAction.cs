@@ -136,10 +136,12 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
                 throw new LedgerValidationException("Successor security authority contains inconsistent expected versions or hashes.");
             var expected = group.First();
             var actual = await securities.LockForLotPostingAsync(connection, transaction, group.Key, ct).ConfigureAwait(false);
+            // Retirement permits the predecessor to run off, never a new lot on an inactive successor.
+            var sourceOnly = group.Key == source.SecurityId && group.Count() == 1;
             if (actual is null || actual.Version != expected.Version || !OpenLotAmortization.AcceptedSecurityHashes(actual).Contains(expected.Hash)
-                || actual.Currency != source.Acquisition.AcquisitionCurrency || actual.Status != SecurityStatusDto.Active
+                || actual.Currency != source.Acquisition.AcquisitionCurrency || !(actual.Status == SecurityStatusDto.Active || sourceOnly && actual.Status == SecurityStatusDto.Inactive)
                 || DateOnly.FromDateTime(actual.EffectiveFrom.UtcDateTime) > effectiveDate
-                || (actual.EffectiveTo is { } until && DateOnly.FromDateTime(until.UtcDateTime) < effectiveDate))
+                || (actual.Status == SecurityStatusDto.Active && actual.EffectiveTo is { } until && DateOnly.FromDateTime(until.UtcDateTime) < effectiveDate))
                 throw new LedgerValidationException("Successor Security Master version or hash is missing or stale; rebuild and review the projection.");
         }
         var book = await LoadLedgerBookAsync(connection, transaction, command.LedgerBookId, ct).ConfigureAwait(false)

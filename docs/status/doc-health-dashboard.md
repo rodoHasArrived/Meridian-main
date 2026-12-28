@@ -24,7 +24,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 
 ### Files without headings
 
-- Value: **19%**
+- Value: **18%**
 - Weight: 25 pts. All files should have at least one heading.
 
 ### Stale files (>90 days)

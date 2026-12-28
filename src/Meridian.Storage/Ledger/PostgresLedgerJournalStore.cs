@@ -550,7 +550,8 @@ public sealed partial class PostgresLedgerJournalStore :
         if (!string.IsNullOrWhiteSpace(identity.IdempotencyKey))
         {
             aggregatePredicates.Add(
-                "lower(btrim(je.metadata ->> 'idempotencyKey')) = lower(@identity_idempotency_key)");
+                "(nullif(btrim(je.metadata ->> 'idempotencyKey'), '') is not null" +
+                " and lower(btrim(je.metadata ->> 'idempotencyKey')) = lower(@identity_idempotency_key))");
             command.Parameters.AddWithValue("identity_idempotency_key", identity.IdempotencyKey.Trim());
         }
 

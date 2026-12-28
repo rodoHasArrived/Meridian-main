@@ -13,6 +13,7 @@ type ValuationBasis =
     | Units
     | FaceValue
     | Contract of Multiplier: decimal
+    | ScaledUnits of UnitMultiplier: decimal
     | Package
 
 module OrderValuation =
@@ -29,6 +30,12 @@ module OrderValuation =
             let routed = BrokerNotionalMetadata.TryRead(request.Metadata, request.Quantity)
             if routed.HasValue then ValuationBasis.BrokerNotional routed.Value
             elif package then ValuationBasis.Package
+            elif request.ResolvedMultiplier.HasValue then
+                if not (isNull request.OptionContract) || IsOccOptionSymbol request.Symbol then
+                    ValuationBasis.Contract request.ResolvedMultiplier.Value
+                elif request.ResolvedMultiplier.Value <> 1m then
+                    ValuationBasis.ScaledUnits request.ResolvedMultiplier.Value
+                else ValuationBasis.Units
             elif not (isNull request.OptionContract) then
                 ValuationBasis.Contract (OptionContractSizing.ResolveMultiplier request.OptionContract)
             elif IsOccOptionSymbol request.Symbol then
@@ -58,23 +65,31 @@ module OrderValuation =
             contractValue request leg.RatioQuantity (OptionContractSizing.ResolveMultiplier contract) live snapshot
 
     let Measure (request: OrderRequest, basis, live: Nullable<decimal>, snapshot: decimal) =
+        // A native paper market order can carry a caller price hint that the matcher
+        // ignores. Prefer observed executable evidence on the same side of the book.
+        let market = request.Type = OrderType.Market && request.PaperReferencePrice.HasValue
+        let live =
+            if request.PaperReferencePrice.HasValue && (not live.HasValue || live.Value < request.PaperReferencePrice.Value)
+            then request.PaperReferencePrice else live
         match basis with
         | _ when not (Enum.IsDefined request.Side) -> Nullable()
         | ValuationBasis.BrokerNotional amount -> Nullable amount
         | ValuationBasis.Package -> Nullable() // Cannot value a package from the top-level price.
         | ValuationBasis.Contract multiplier -> contractValue request 1m multiplier live snapshot
-        | ValuationBasis.Units | ValuationBasis.FaceValue ->
+        | ValuationBasis.Units | ValuationBasis.FaceValue | ValuationBasis.ScaledUnits _ ->
             let mark = if live.HasValue && live.Value > 0m then live.Value else snapshot
-            let stated = (quotedPrice request).GetValueOrDefault()
+            let stated = if market then 0m else (quotedPrice request).GetValueOrDefault()
             // A buy limit caps the fill. A sell floor or stop trigger requires a market
             // reference and must never understate the cost of execution at the mark.
-            let capped = request.Side = OrderSide.Buy && request.LimitPrice.GetValueOrDefault() > 0m
+            let capped = not market && request.Side = OrderSide.Buy && request.LimitPrice.GetValueOrDefault() > 0m
             if not capped && mark <= 0m then Nullable()
             else
                 let price = if capped then stated else max stated mark
                 // Scale before multiplying so a representable par value cannot overflow.
-                let unitPrice = if basis = ValuationBasis.FaceValue then price / 100m else price
-                Nullable (abs request.Quantity * unitPrice)
+                match basis with
+                | ValuationBasis.FaceValue -> Nullable (abs request.Quantity * (price / 100m))
+                | ValuationBasis.ScaledUnits scale -> Nullable (abs request.Quantity * price * scale)
+                | _ -> Nullable (abs request.Quantity * price)
 
     /// An amendment's existing reservation is already in the portfolio. A per-order
     /// ceiling still measures the full amended amount even if this delta is zero.

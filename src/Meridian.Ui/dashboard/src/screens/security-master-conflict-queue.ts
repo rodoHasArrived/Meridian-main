@@ -70,7 +70,7 @@ export function useSecurityConflictQueue(
   }, [reviewKey, readQueue]);
 
   const resolveConflict = useCallback(async (
-    conflictId: string, resolution: ResolveConflictRequest["resolution"], reason: string
+    conflictId: string, resolution: ResolveConflictRequest["resolution"], reason: string, reviewFund?: string
   ): Promise<SecurityConflictResolutionResult> => {
     if (!active || writing.current) return { ok: false, error: new Error("A decision cannot be submitted now.") };
     const request = new AbortController();
@@ -82,7 +82,8 @@ export function useSecurityConflictQueue(
     setConflictActionError(null);
     try {
       const updated = await services.resolveConflict({
-        conflictId, resolution, resolvedBy: operator?.trim() || "operator", reason: reason.trim()
+        conflictId, resolution, resolvedBy: operator?.trim() || "operator", reason: reason.trim(),
+        ...(resolution !== "Dismiss" && (fundProfileId || reviewFund) ? { fundProfileId: fundProfileId || reviewFund } : {})
       }, { signal: request.signal });
       if (request.signal.aborted) return { ok: false, error: new Error("Selection changed.") };
       setConflicts(current => current?.map(row => row.conflictId === conflictId ? updated : row) ?? current);
@@ -97,7 +98,7 @@ export function useSecurityConflictQueue(
         setConflictResolvingId(null);
       }
     }
-  }, [active, services, refreshEvidence, operator]);
+  }, [active, services, refreshEvidence, operator, fundProfileId]);
 
   const disabledReason = !operator?.trim() ? "Sign in to apply resolutions."
     : !fundProfileId || !snapshot?.downstreamImpact?.isScoped ? "Select a verified fund to apply resolutions."

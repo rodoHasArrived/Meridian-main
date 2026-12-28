@@ -6,11 +6,15 @@ using FluentAssertions;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Config;
 using Meridian.Core.Serialization;
+using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
 using Meridian.Identity.Auth;
+using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Storage;
 using Meridian.Storage.Policies;
+using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -92,6 +96,61 @@ public sealed class TimeSeriesAlignmentEndpointsTests : IDisposable
         var nextOpening = result.Rows.Single(row => row.Provider == "ALPACA" && row.SessionDate == day.AddDays(2) &&
             row.Timestamp.Hour == 9 && row.Timestamp.Minute == 30);
         nextOpening.Close.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ForexAlignment_RetainsPricesAndLeavesExecutionVolumeAbsentEvenForFilledIntervals()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var publisher = new TestMarketEventPublisher();
+        var quotes = new QuoteCollector(publisher);
+        await using var provider = new PolygonMarketDataClient(publisher, new TradeDataCollector(publisher, quotes), quotes,
+            new PolygonOptions(Feed: "forex", SubscribeQuotes: true, SubscribeAggregates: true));
+        provider.SubscribeMarketDepth(new("USD/EUR", InstrumentType: InstrumentType.Forex));
+        provider.ProcessTestMessage("""
+            [{"ev":"CA","pair":"USD/EUR","o":0.99,"h":1.01,"l":0.98,"c":1,"v":24,"s":1796653800000},
+             {"ev":"CA","pair":"USD/EUR","o":1.00,"h":1.02,"l":0.99,"c":1.01,"v":37,"s":1796654400000}]
+            """);
+        var bars = publisher.PublishedEvents.Where(e => e.Payload is AggregateBarPayload).ToArray();
+        bars.Should().HaveCount(2);
+        foreach (var bar in bars)
+        {
+            await WriteAsync(bar);
+            var comparison = (AggregateBarPayload)bar.Payload;
+            await WriteAsync(bar with { Source = "TEST", Payload = comparison with { Source = "TEST", Feed = "fixture" } });
+        }
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["USD/EUR"], day, day, Interval: "Minute5", Timezone: "UTC",
+            InputKind: "AggregateBars", MarketHoursOnly: false, GapStrategy: "ForwardFill", MaxGapIntervals: 1);
+        var result = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate, request);
+        var observed = result.Rows.Where(row => row.Provider == "POLYGON" && row.ValueStatus == "Observed");
+        observed.Select(row => row.Close).Should().Equal(1m, 1.01m);
+        result.Rows.Should().Contain(row => row.Provider == "POLYGON" && row.ValueStatus == "ForwardFilled" && row.Close == 1);
+        result.Rows.Should().OnlyContain(row => row.Volume == null);
+        using var invalid = await client.PostAsJsonAsync(UiApiRoutes.AlignmentPreview, request with { Symbols = ["../EUR"] });
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task PairTrades_DuplicateFilesKeepOneCopyOfEachUnsequencedArrival()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        const string pair = "SYN/USD";
+        var trade = new Trade(at, pair, 25, 0, AggressorSide.Unknown, 0, "POLYGON", "EX_1")
+        { ArrivalId = "arrival-1", ExactSize = 0.125m, Origin = new("crypto:live", day, null, null) };
+        foreach (var row in new[] { trade, trade, trade with { ArrivalId = "arrival-2" } })
+            await WriteAsync(MarketEvent.Trade(at, pair, row, "POLYGON"));
+        await WriteAsync(MarketEvent.Trade(at, pair,
+            trade with { ArrivalId = null, Origin = new("us", day, "123", null) }, "ALPACA"));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest([pair], day, day,
+            Interval: "Minute5", Timezone: "UTC", MarketHoursOnly: false, InputKind: "LiveTrades");
+        var result = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate, request);
+        result.Rows.Single(row => row.Provider == "POLYGON" && row.ValueStatus == "Observed").Volume.Should().Be(0.25m);
+        result.Summary.Series.Single(row => row.Provider == "POLYGON").DuplicateRecords.Should().Be(1);
     }
 
     [Fact]

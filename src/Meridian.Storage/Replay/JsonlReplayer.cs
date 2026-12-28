@@ -50,6 +50,7 @@ public sealed partial class JsonlReplayer
         .Select(static _ => new SemaphoreSlim(1, 1)).ToArray();
 
     private static readonly string[] RequiredEnvelopeFields = ["timestamp", "symbol", "type", "schemaVersion", "payload"];
+    private static readonly int PayloadField = 1 << Array.IndexOf(RequiredEnvelopeFields, "payload");
     private static readonly byte[][] RequiredEnvelopeFieldsUtf8 = RequiredEnvelopeFields
         .Select(static name => Encoding.UTF8.GetBytes(name)).ToArray();
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -61,6 +62,9 @@ public sealed partial class JsonlReplayer
     private readonly string _spoolRoot;
     private readonly DateOnly? _fromUtcDate;
     private readonly DateOnly? _toUtcDate;
+    private IReadOnlySet<string>? TradePartitions { get; init; }
+    private IReadOnlySet<string>? NativeOnlyPartitions { get; init; }
+    private Action<string, Trade>? ObserveChartOriginal { get; init; }
 
     public JsonlReplayer(string path)
         : this(path, SortRunRecordLimit, MaxMergeReaders)
@@ -124,6 +128,25 @@ public sealed partial class JsonlReplayer
     /// knowledge at a cutoff, only observations with a proven receipt time qualify.
     /// </summary>
     public bool EffectiveObservations { get; init; }
+
+    /// <summary>
+    /// Restates trades for an interactive chart from a subset of the local archive.
+    /// The names only filter independently discovered files. They grant no access to
+    /// additional paths and provide no evidence of a sealed research working set.
+    /// </summary>
+    public static JsonlReplayer ForTradeProjection(
+        string dataRoot, string symbol, IEnumerable<string> relativePaths, DateOnly? from, DateOnly? to,
+        IReadOnlySet<string>? nativeOnlyPartitions = null, Action<string, Trade>? observeOriginal = null)
+    {
+        var symbols = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [symbol] = 0 };
+        return new JsonlReplayer(dataRoot, symbols, from ?? DateOnly.MinValue, to ?? DateOnly.MaxValue)
+        {
+            EffectiveObservations = true,
+            TradePartitions = relativePaths.ToHashSet(StringComparer.Ordinal),
+            NativeOnlyPartitions = nativeOnlyPartitions?.ToHashSet(StringComparer.Ordinal),
+            ObserveChartOriginal = observeOriginal
+        };
+    }
     public DateTimeOffset? KnownBy { get; init; }
 
     /// <summary>For a causal simulation, release native observations no earlier than receipt.
@@ -159,7 +182,8 @@ public sealed partial class JsonlReplayer
         SpoolRunWriter? spoolWriter = null;
         SpoolPageReader? pages = null;
         var lifecycle = EffectiveObservations ? new TradeLifecycle() : null;
-        var originals = EffectiveObservations || OrderByReceipt ? new NativeTradeIndex() : null;
+        var originals = EffectiveObservations || OrderByReceipt
+            ? new NativeTradeIndex(verifyDuplicateContent: TradePartitions is not null) : null;
         var replayCompleted = false;
         var excluded = new Dictionary<(string Symbol, DataGranularity Granularity), long>();
         NonDailyBarsExcluded = [];
@@ -185,6 +209,8 @@ public sealed partial class JsonlReplayer
             {
                 ct.ThrowIfCancellationRequested();
                 var nonDaily = IncludeNonDailyBars ? null : BackfillBarFiles.DeclaredNonDaily(files[fileIndex]);
+                var nativeOnly = NativeOnlyPartitions is { Count: > 0 } adjacent &&
+                    adjacent.Contains(Path.GetRelativePath(_path, files[fileIndex]));
                 await foreach (var record in ReadFileAsync(files[fileIndex], ct).ConfigureAwait(false))
                 {
                     // Validate every source record before filtering by the requested symbols.
@@ -198,6 +224,15 @@ public sealed partial class JsonlReplayer
                     {
                         lifecycle.Add(item.Source, change, item.ReceivedAtUtc);
                         continue;
+                    }
+                    if (TradePartitions is not null)
+                    {
+                        if (item.Payload is not Trade trade || nativeOnly && trade.Origin is null)
+                            continue;
+                        // The chart buckets executions. Sort and filter on the same
+                        // timestamp even if an older envelope used the receipt time.
+                        if (item.Timestamp != trade.Timestamp)
+                            item = item with { Timestamp = trade.Timestamp };
                     }
                     if (originals is not null && item.Payload is AggregateBarPayload { IsPartial: true })
                         continue;
@@ -271,7 +306,12 @@ public sealed partial class JsonlReplayer
                     var item = evt;
                     if (evt.Payload is Trade trade)
                     {
+                        // Even a subsequently cancelled execution establishes that
+                        // its feed covered this bucket. Validate before retiring it.
+                        ObserveChartOriginal?.Invoke(evt.Source, trade);
                         var resolution = lifecycle.Resolve(evt.Source, trade);
+                        if (TradePartitions is not null && resolution.Status == TradeDisposition.Unresolved)
+                            throw new InvalidDataException("A retained trade amendment could not be resolved.");
                         if (resolution.Effective is null)
                             continue;
                         item = evt with { Payload = resolution.Effective };
@@ -322,6 +362,8 @@ public sealed partial class JsonlReplayer
     {
         if (!JsonlArchiveFiles.Exists(_path) && !Directory.Exists(_path))
         {
+            if (TradePartitions is not null)
+                throw new InvalidDataException("The requested trade archive disappeared before replay.");
             if (VerifiedPartitions is not null)
                 throw new InvalidDataException("The sealed data root disappeared before replay.");
             return [];
@@ -332,6 +374,13 @@ public sealed partial class JsonlReplayer
             : JsonlArchiveFiles.Enumerate(_path)
                 .OrderBy(static file => file, StringComparer.Ordinal)
                 .ToArray();
+
+        if (TradePartitions is { } selected)
+        {
+            files = files.Where(file => selected.Contains(Path.GetRelativePath(_path, file))).ToArray();
+            if (files.Count != selected.Select(JsonlArchiveFiles.LogicalPath).Distinct(StringComparer.Ordinal).Count())
+                throw new InvalidDataException("A requested trade partition disappeared before replay.");
+        }
 
         if (VerifiedPartitions is { } verified)
         {
@@ -401,7 +450,7 @@ public sealed partial class JsonlReplayer
     /// object root, then deserializes the same UTF-8 once. Non-object roots are left to the
     /// serializer, which rejects them or yields null exactly as before.
     /// </summary>
-    private static MarketEvent? ParseSourceEvent(string line)
+    private MarketEvent? ParseSourceEvent(string line)
     {
         var maxBytes = StrictUtf8.GetMaxByteCount(line.Length);
         byte[]? rented = null;
@@ -411,7 +460,7 @@ public sealed partial class JsonlReplayer
         try
         {
             var utf8 = buffer[..StrictUtf8.GetBytes(line, buffer)];
-            if (!HasEnvelopeFields(utf8))
+            if (!HasEnvelopeFields(utf8, validateSizes: EffectiveObservations || OrderByReceipt))
             {
                 // Scheduled backfills used to store bars without an envelope. Those files are read as
                 // they are; anything else without the envelope stays malformed.
@@ -429,7 +478,7 @@ public sealed partial class JsonlReplayer
         }
     }
 
-    private static bool HasEnvelopeFields(ReadOnlySpan<byte> utf8)
+    private static bool HasEnvelopeFields(ReadOnlySpan<byte> utf8, bool validateSizes)
     {
         var reader = new Utf8JsonReader(utf8);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
@@ -438,12 +487,33 @@ public sealed partial class JsonlReplayer
         var seen = 0;
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
-            seen |= RequiredEnvelopeFieldBit(ref reader);
+            var field = RequiredEnvelopeFieldBit(ref reader);
+            seen |= field;
             reader.Read();
-            reader.Skip();
+            if (validateSizes && field == PayloadField && reader.TokenType == JsonTokenType.StartObject)
+                ValidateQuantity(ref reader);
+            else
+                reader.Skip();
         }
 
         return seen == (1 << RequiredEnvelopeFields.Length) - 1;
+    }
+
+    private static void ValidateQuantity(ref Utf8JsonReader reader)
+    {
+        var quantity = new StoredTradeQuantity();
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            var size = StoredTradeQuantity.IsField(ref reader);
+            reader.Read();
+            if (size)
+            {
+                quantity.Read(ref reader);
+                if (quantity.Invalid)
+                    throw new JsonException("A stored trade has an invalid exact quantity.");
+            }
+            reader.Skip();
+        }
     }
 
     private static int RequiredEnvelopeFieldBit(ref Utf8JsonReader reader)
@@ -541,7 +611,9 @@ public sealed partial class JsonlReplayer
 
     private SpoolKey SortKey(MarketEvent evt, int fileIndex, long lineNumber) =>
         new(evt.Timestamp.UtcTicks, SymbolRank(evt),
-            OrderByReceipt && evt.ReceivedAtUtc != default ? evt.ReceivedAtMonotonic : 0,
+            TradePartitions is not null && evt.Payload is Trade trade
+                ? NativeTradeIndex.TimestampOrder(evt, trade)
+                : (0L, 0L, OrderByReceipt && evt.ReceivedAtUtc != default ? evt.ReceivedAtMonotonic : 0L),
             fileIndex, lineNumber);
 
     // Without a rank map every rank is zero, so ordering falls through to file and line position.

@@ -279,7 +279,9 @@ public sealed partial class TradeDataCollector
             // A crossed or locked book cannot distinguish the two initiating sides.
             var executedAt = update.Origin?.ParticipantTime ?? update.Timestamp;
             var quoteAge = executedAt - bbo.Timestamp;
+            // A quote later in this tick cannot establish the book at the trade.
             if (executedAt <= update.Timestamp && quoteAge >= TimeSpan.Zero && quoteAge <= QuoteFreshnessThreshold
+                && (quoteAge != TimeSpan.Zero || bbo.Origin?.NanosecondRemainder is null or 0)
                 && (bbo.AskPrice == 0m || bbo.BidPrice < bbo.AskPrice))
             {
                 if (bbo.AskPrice > 0m && update.Price >= bbo.AskPrice)
@@ -374,7 +376,12 @@ public sealed partial class TradeDataCollector
             if (last?.Origin?.Feed != feed)
                 return default;
             var session = sessions?.TryGet(quote.Symbol);
-            if (last?.Origin is { } origin && session?.SessionDate != origin.TradingDate)
+            // A quote can be the first observation of the next trading date.
+            // Keep the timestamped last sale, but do not carry its open or VWAP
+            // into the new book while waiting for the first print.
+            if (session is not null && last?.Origin is { } origin &&
+                (session.SessionDate != origin.TradingDate ||
+                 !TradeSession.CoversQuote(view.Owner?.Source, origin, quote.Timestamp)))
                 session = null;
             return (last, session);
         }

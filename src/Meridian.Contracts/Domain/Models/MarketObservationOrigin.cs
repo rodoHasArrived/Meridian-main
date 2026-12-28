@@ -45,6 +45,18 @@ public sealed record QuoteOrigin(string Feed, QuoteSizeUnit SizeUnit, ExchangeRe
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ConditionCode { get; init; }
 
+    /// <summary>String array reported by equity feeds. Missing and explicitly empty are distinct.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? RawConditions { get; init; }
+
+    /// <summary>Native text tape identifier. Numeric feeds use <see cref="Tape"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TapeCode { get; init; }
+
+    /// <summary>Additional nanoseconds after the stored 100 ns tick, from 0 to 99.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte NanosecondRemainder { get; init; }
+
     /// <summary>The provider's receipt clock, distinct from the execution and Meridian receipt clocks.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ProviderReceivedTime { get; init; }

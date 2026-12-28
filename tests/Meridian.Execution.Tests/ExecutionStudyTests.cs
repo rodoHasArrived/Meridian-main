@@ -141,6 +141,34 @@ public sealed partial class ExecutionStudyTests : IDisposable
     }
 
     [Fact]
+    public async Task InterruptionStopsObservationAtDetectionWithoutInventingACancellation()
+    {
+        await using var journal = new ExecutionJournal(_root);
+        const string scope = "local-paper:paper";
+        await journal.AppendAsync(Dispatch("resting") with { Scope = scope });
+        var before = (await journal.ReadAsync(Account)).Count;
+        await journal.AppendAsync(new(1, "interruption", scope, Account, "resting", "PaperOrderInterrupted", At(3),
+            State: new OrderState
+            {
+                OrderId = "resting",
+                Symbol = "XYZ",
+                Side = OrderSide.Buy,
+                Type = OrderType.Market,
+                Quantity = 10,
+                Status = OrderStatus.Interrupted,
+                CreatedAt = At(0),
+                LastUpdatedAt = At(1),
+                FundAccountId = Account
+            }));
+        var measured = Assert.Single((await journal.ExecutionStudyAsync(Account, scope, Window(9), [])).Orders);
+        Assert.Equal(ExecutionExit.Censored, measured.Completion.Cause);
+        Assert.Equal(Sec(3), measured.Completion.Elapsed);
+        Assert.Equal(Sec(3), measured.FirstFill.Elapsed);
+        var earlier = await journal.ExecutionStudyAsync(Account, scope, Window(9), [], throughRevision: before);
+        Assert.Equal(Sec(9), Assert.Single(earlier.Orders).Completion.Elapsed);
+    }
+
+    [Fact]
     public async Task AsOfPrecedesLateJournalEvidenceAndFiltersAccountsScopesAndRuns()
     {
         await using var journal = new ExecutionJournal(_root);

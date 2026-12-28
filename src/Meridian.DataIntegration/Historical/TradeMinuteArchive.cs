@@ -5,7 +5,8 @@ namespace Meridian.DataIntegration.Historical;
 /// <summary>Disposable closed-day minutes. Never match an archive scanner's *.jsonl* glob.</summary>
 internal static class TradeMinuteArchive
 {
-    private const int Format = 1;
+    // Older sidecars held integer volume without exact-size coverage. Rebuild from the source.
+    private const int Format = 2;
     private const int MaxBytes = 16 * 1024 * 1024;
 
     private static string Sidecar(string path, string symbol)

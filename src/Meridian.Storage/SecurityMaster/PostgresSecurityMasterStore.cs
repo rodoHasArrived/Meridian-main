@@ -879,12 +879,6 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
             return null;
         }
 
-        // A retired security keeps its identifiers open. Once it ended, or was merged into another, a
-        // security that still carries the identifier comes first (SecurityIdentityClaims.InWindow).
-        var retiredLast = $"""
-            (s.status <> 'Active' and s.effective_to <= @as_of) is true,
-                exists (select 1 from {Qualified("security_master_redirects")} r where r.retired_security_id = s.security_id)
-            """;
         foreach (var sql in new[]
         {
             $"""
@@ -897,21 +891,21 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
               and i.valid_from <= @as_of
               and (i.valid_to is null or i.valid_to > @as_of)
               and (@include_inactive = true or s.status = 'Active')
-            order by {retiredLast}, i.is_primary desc, i.valid_from desc, i.security_id
+            order by i.is_primary desc, i.valid_from desc, i.security_id
             limit 1;
             """,
             $"""
             select s.security_id
             from {Qualified("security_aliases")} a
             join {Qualified("securities")} s on s.security_id = a.security_id
-            where a.alias_kind = @identifier_kind
+            where lower(a.alias_kind) = lower(@identifier_kind)
               and a.normalized_alias_value = @normalized_identifier_value
               and ((@normalized_provider is null and a.normalized_provider is null) or a.normalized_provider = @normalized_provider)
               and a.valid_from <= @as_of
               and (a.valid_to is null or a.valid_to > @as_of)
               and a.is_enabled = true
               and (@include_inactive = true or s.status = 'Active')
-            order by {retiredLast}, a.valid_from desc, a.security_id
+            order by a.valid_from desc, a.security_id
             limit 1;
             """,
             $"""
@@ -949,6 +943,15 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
 
         return null;
     }
+
+    public bool HasCompleteIdentityClaims => true;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SecurityIdentityClaim>> FindExactIdentityClaimsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset asOfUtc,
+        bool ignoreValidityWindow = false, CancellationToken ct = default)
+        => LoadIdentityClaimsAsync(kind, value, provider, asOfUtc, asOfUtc, ignoreValidityWindow, ct, exactProvider: true);
+
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
@@ -1023,8 +1026,8 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
             ? ToNullableString(SecurityIdentifierNormalizer.NormalizeProvider(provider))
             : null;
 
-        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
         command.CommandText = $"""
             with recursive claims as (
                 select i.security_id, i.valid_from, i.valid_to
@@ -1035,14 +1038,14 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                 union all
                 select a.security_id, a.valid_from, a.valid_to
                 from {Qualified("security_aliases")} a
-                where a.alias_kind = @identifier_kind
+                where lower(a.alias_kind) = lower(@identifier_kind)
                   and a.normalized_alias_value = @normalized_identifier_value
                   and (@scoped = false or a.normalized_provider is not distinct from @normalized_provider)
                   and a.is_enabled = true
                 union all
                 select p.security_id, null, null
                 from {Qualified("securities")} p
-                where p.primary_identifier_kind = @identifier_kind
+                where lower(p.primary_identifier_kind) = lower(@identifier_kind)
                   and p.normalized_primary_identifier_value = @normalized_identifier_value
                   and (@scoped = false or @normalized_provider is null)
                   and not exists (
@@ -1104,6 +1107,79 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         return windows;
 
         DateTimeOffset? Instant(int ordinal) => reader.IsDBNull(ordinal) ? null : new DateTimeOffset(reader.GetDateTime(ordinal), TimeSpan.Zero);
+    }
+
+    // Overlap checks reserve the exact source owner under the ambient mutation lock.
+    // A pricing redirect must never transfer or suppress another owner's legal claim.
+    private async Task<IReadOnlyList<SecurityIdentityClaim>> LoadIdentityClaimsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset from,
+        DateTimeOffset through, bool ignoreValidityWindow, CancellationToken ct, bool throughExclusive = false,
+        bool exactProvider = false)
+    {
+        var normalizedIdentifierValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
+        if (normalizedIdentifierValue.Length == 0)
+        {
+            return [];
+        }
+
+        // A canonical lookup treats provider as provenance for global identifiers.
+        // An exact lookup restricts both identifiers and aliases to the requested source.
+        var scoped = exactProvider || SecurityIdentifierNormalizer.IsProviderScoped(kind);
+        var normalizedProvider = scoped
+            ? ToNullableString(SecurityIdentifierNormalizer.NormalizeProvider(provider))
+            : null;
+
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.CommandText = $"""
+            select s.security_id, s.status = 'Active' as is_active
+            from (
+                select i.security_id
+                from {Qualified("security_identifiers")} i
+                where i.identifier_kind = @identifier_kind
+                  and i.normalized_identifier_value = @normalized_identifier_value
+                  and (@scoped = false or i.normalized_provider is not distinct from @normalized_provider)
+                  and (@ignore_window or (i.valid_from {(throughExclusive ? "<" : "<=")} @through and (i.valid_to is null or i.valid_to > @window_start)))
+                union
+                select a.security_id
+                from {Qualified("security_aliases")} a
+                where lower(a.alias_kind) = lower(@identifier_kind)
+                  and a.normalized_alias_value = @normalized_identifier_value
+                  and (@scoped = false or a.normalized_provider is not distinct from @normalized_provider)
+                  and a.is_enabled = true
+                  and (@ignore_window or (a.valid_from {(throughExclusive ? "<" : "<=")} @through and (a.valid_to is null or a.valid_to > @window_start)))
+                union
+                select p.security_id
+                from {Qualified("securities")} p
+                where lower(p.primary_identifier_kind) = lower(@identifier_kind)
+                  and p.normalized_primary_identifier_value = @normalized_identifier_value
+                  and (@scoped = false or @normalized_provider is null)
+                  and not exists (
+                      select 1
+                      from {Qualified("security_identifiers")} x
+                      where x.security_id = p.security_id
+                        and x.identifier_kind = @identifier_kind
+                        and x.normalized_identifier_value = @normalized_identifier_value)
+            ) c
+            join {Qualified("securities")} s on s.security_id = c.security_id
+            order by s.security_id;
+            """;
+        command.Parameters.AddWithValue("identifier_kind", kind.ToString());
+        command.Parameters.AddWithValue("normalized_identifier_value", normalizedIdentifierValue);
+        command.Parameters.AddWithValue("scoped", scoped);
+        command.Parameters.Add(new NpgsqlParameter("normalized_provider", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)normalizedProvider ?? DBNull.Value });
+        command.Parameters.AddWithValue("window_start", from.UtcDateTime);
+        command.Parameters.AddWithValue("through", through.UtcDateTime);
+        command.Parameters.AddWithValue("ignore_window", ignoreValidityWindow);
+
+        var claims = new List<SecurityIdentityClaim>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            claims.Add(new SecurityIdentityClaim(reader.GetGuid(0), reader.GetBoolean(1)));
+        }
+
+        return claims;
     }
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct)

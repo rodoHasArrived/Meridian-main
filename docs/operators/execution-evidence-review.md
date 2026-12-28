@@ -412,3 +412,13 @@ unless it was built with the vendor SDK. Expanded order management is still in p
 the already initialized execution journal. A missing reader, unverified attempt or
 incomplete fill history leaves coverage incomplete. Compare the original account,
 environment and attempt before reviewing a timeline. A broker execution ID can recur.
+
+For current canonical paper orders, inspect **Current commission evidence** for a
+failed posting after a strategy restart. Compare the commission journal separately
+from trade shares. A pending acknowledgement can coexist with a posted charge.
+A missing publisher snapshot leaves full booking unknown.
+
+To investigate a retained statement, use the exact statement run ID on current
+paper orders. The original attempt report must independently identify the broker
+activity. An internal fill ID alone cannot link it. Check the displayed cash
+difference separately from fees and from the unexecuted order remainder.

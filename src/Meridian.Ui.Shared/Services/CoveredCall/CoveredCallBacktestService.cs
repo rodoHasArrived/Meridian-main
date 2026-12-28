@@ -624,6 +624,9 @@ public sealed class CoveredCallBacktestService : ICoveredCallBacktestService, IH
                 ["to"] = request.To.ToString("O"),
                 ["minStrike"] = request.MinStrike.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["overwriteRatio"] = request.OverwriteRatio.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["americanExerciseSteps"] = request.AmericanExerciseSteps.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["dividendYield"] = request.DividendYield.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["riskFreeRate"] = request.RiskFreeRate.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["maxDelta"] = request.MaxDelta.ToString(System.Globalization.CultureInfo.InvariantCulture)
             };
             if (!string.IsNullOrWhiteSpace(request.Label))
@@ -979,6 +982,7 @@ public sealed class CoveredCallBacktestService : ICoveredCallBacktestService, IH
         if (request.InitialUnderlyingShares < 0)
             throw new ArgumentException("InitialUnderlyingShares cannot be negative.", nameof(request));
 
+        _ = CoveredCallRunProjection.ToParams(request);
         _ = CoveredCallRunProjection.RequireEvidenceLoop(request);
     }
 

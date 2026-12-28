@@ -1918,10 +1918,11 @@ describe("trading order ticket view model", () => {
     expect(result.current.statusAnnouncement).toContain("parked for risk approval");
   });
 
-  it("restores the exact scoped paper command after a lost response and remount", async () => {
+  it.each(["Accepted", "Interrupted"])("restores the exact scoped command after a lost response and reports the %s receipt", async (status) => {
     const submitOrder = vi.fn<OrderTicketServices["submitOrder"]>()
       .mockRejectedValueOnce(new TypeError("Connection lost"))
-      .mockResolvedValueOnce({ success: true, orderId: "paper-1", reason: null, intentStatus: "Retained" });
+      .mockResolvedValueOnce({ success: true, orderId: "paper-1", reason: null, intentStatus: "Retained",
+        paperOrderInterrupted: status === "Interrupted" ? true : undefined });
     const renderTicket = (scope = "synthetic-order-operator") => renderHook(() => useOrderTicketViewModel({
       services: { submitOrder },
       scopedPaperIntentKey: scope,
@@ -1951,7 +1952,15 @@ describe("trading order ticket view model", () => {
     act(() => reopened.result.current.updateField("quantity", "3"));
     await act(async () => reopened.result.current.submitOrder());
     expect(submitOrder.mock.calls[1][0]).toEqual(original);
-    expect(reopened.result.current.successText).toBe("Order submitted - paper-1.");
+    if (status === "Interrupted") {
+      expect(reopened.result.current.phase).toBe("interrupted");
+      expect(reopened.result.current.successText).toBeNull();
+      expect(reopened.result.current.statusAnnouncement).toContain("Paper order paper-1 was interrupted");
+      expect(reopened.result.current.statusAnnouncement).toContain("No order was resubmitted");
+      expect(reopened.result.current.statusAnnouncement).not.toContain("Order submitted");
+    } else {
+      expect(reopened.result.current.successText).toBe("Order submitted - paper-1.");
+    }
     reopened.unmount();
     expect(renderTicket().result.current.phase).toBe("idle");
   });

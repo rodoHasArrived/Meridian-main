@@ -107,6 +107,28 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
     [LedgerDatabaseFact]
     [Trait("Category", "Integration")]
+    public async Task RetiredSecurity_AllowsOnlyCurrentVersionDisposalAndReplaysOnce()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var (command, authority) = await PrepareReferencePostingAsync(database, disposal: true);
+        var retired = authority.Security with
+        {
+            Status = SecurityStatusDto.Inactive,
+            Version = authority.Security.Version + 1,
+            EffectiveTo = command.Journal.Entry.Timestamp.AddDays(-1)
+        };
+        await authority.Securities.UpsertProjectionAsync(retired);
+        var stale = () => database.JournalStore.AppendAssetPostingAsync(command);
+        await stale.Should().ThrowAsync<LedgerValidationException>().WithMessage("*reference authority*");
+        command = (command with { ReferenceVersions = new(retired.Version, authority.Position.Version) }).WithComputedFingerprint();
+        var posted = await database.JournalStore.AppendAssetPostingAsync(command);
+        posted.IsExactReplay.Should().BeFalse();
+        posted.Mutations.Should().ContainSingle();
+        (await database.RestartJournalStore().AppendAssetPostingAsync(command)).IsExactReplay.Should().BeTrue();
+    }
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
     public async Task ReferenceAuthority_RejectsInactiveIneffectiveCurrencyAndFullBookScopeDrift()
     {
         await using var database = await LedgerPostgresTestDatabase.CreateAsync();

@@ -7,12 +7,13 @@ namespace Meridian.Execution.Sdk;
 public static class OrderStatusFacts
 {
     /// <summary>
-    /// Filled, cancelled, rejected or expired: the order can no longer trade and its id may be
-    /// reclaimed by a later submission. Excludes <see cref="OrderStatus.PendingCancel"/>: an order
+    /// The order can no longer trade. An interrupted local paper order has lost its resting
+    /// remainder. Retained ticket and broker identities still have their own replay protections.
+    /// Excludes <see cref="OrderStatus.PendingCancel"/>: an order
     /// awaiting cancel confirmation is still working at the broker and its id must not be reused.
     /// </summary>
     public static bool IsTerminal(OrderStatus status) =>
-        status is OrderStatus.Filled or OrderStatus.Cancelled or OrderStatus.Rejected or OrderStatus.Expired;
+        status is OrderStatus.Filled or OrderStatus.Cancelled or OrderStatus.Rejected or OrderStatus.Expired or OrderStatus.Interrupted;
 
     /// <summary>
     /// Pending new, accepted, partially filled or pending cancel: the order has been sent towards

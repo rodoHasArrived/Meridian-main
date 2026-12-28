@@ -887,6 +887,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
             <OrderStatusBanner
               successText={orderTicket.successText}
               parkedText={orderTicket.parkedText}
+              interruptedText={orderTicket.phase === "interrupted" ? orderTicket.statusAnnouncement : null}
               riskWarnings={orderTicket.riskWarnings}
             />
           )}

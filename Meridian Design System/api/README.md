@@ -69,7 +69,6 @@ Search by purpose in the native implementations table, then look up the componen
 | `meridian.Badge` | primitives | Show a compact label or count beside its subject. | `src/Meridian.Ui/dashboard/src/components/ui/badge.tsx`<br>`src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx` | `src/Meridian.Wpf/Controls/ToneBadge.xaml` |
 | `meridian.Breadcrumb` | composites | Show the location path and allow return to an ancestor. | `src/Meridian.Ui/dashboard/src/components/ui/breadcrumb.tsx` | Unmapped |
 | `meridian.Button` | primitives | Invoke one operator action. | `src/Meridian.Ui/dashboard/src/components/ui/button.tsx`<br>`src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx` | `src/Meridian.Wpf/Styles/ThemeControls.xaml` |
-| `meridian.CandleChart` | analytics | Show open, high, low and close observations. | `src/Meridian.Ui/dashboard/src/components/charts/CandleChart.tsx` | Unmapped |
 | `meridian.ChartCard` | analytics | Frame a chart with its title, evidence and supporting controls. | `src/Meridian.Ui/dashboard/src/components/charts/ChartCard.tsx` | Unmapped |
 | `meridian.Checkbox` | primitives | Toggle one boolean operator choice. | `src/Meridian.Ui/dashboard/src/components/ui/checkbox.tsx` | Unmapped |
 | `meridian.Combobox` | composites | Choose one value from a searchable list. | `src/Meridian.Ui/dashboard/src/components/ui/combobox.tsx` | Unmapped |
@@ -83,7 +82,6 @@ Search by purpose in the native implementations table, then look up the componen
 | `meridian.DensityToggle` | workstation | Let the operator choose row density for dense surfaces. | `src/Meridian.Ui/dashboard/src/components/ui/density-toggle.tsx` | Unmapped |
 | `meridian.DepthChart` | analytics | Show order-book depth by price level. | `src/Meridian.Ui/dashboard/src/components/charts/DepthChart.tsx` | Unmapped |
 | `meridian.Dialog` | composites | Move focus into a bounded inspection or confirmation task. | `src/Meridian.Ui/dashboard/src/components/ui/dialog.tsx` | Unmapped |
-| `meridian.DrawdownChart` | analytics | Show declines from prior peaks over time. | `src/Meridian.Ui/dashboard/src/components/charts/DrawdownChart.tsx` | Unmapped |
 | `meridian.Drawer` | composites | Present a side panel for inspection or a bounded edit beside the current context. | `src/Meridian.Ui/dashboard/src/components/ui/drawer.tsx` | Unmapped |
 | `meridian.EditableCell` | composites | Edit one table cell in place. | `src/Meridian.Ui/dashboard/src/components/data/editable-cell.tsx` | Unmapped |
 | `meridian.EmptyState` | composites | Explain why a region has no records and what the operator can do. | `src/Meridian.Ui/dashboard/src/components/data/empty-state.tsx` | `src/Meridian.Wpf/Controls/EmptyStatePanel.xaml` |

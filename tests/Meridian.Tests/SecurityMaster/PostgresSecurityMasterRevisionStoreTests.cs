@@ -23,6 +23,49 @@ public sealed class PostgresSecurityMasterRevisionStoreTests : IClassFixture<Sec
     private PostgresSecurityMasterRevisionStore NewStore() => new(_fixture.Options);
 
     [SecurityMasterDatabaseFact]
+    public async Task BlockedIdentifierWithdrawal_PreservesTheApprovedWorkflowAndTheSeparateReviewerReason()
+    {
+        var draft = await NewStore().CreateDraftAsync(Guid.NewGuid(), "maker", SecurityMasterIdentifierChange.FieldPath,
+            DateTimeOffset.UtcNow, "Original notice", fundProfileId: null,
+            fieldValue: new SecurityMasterRevisionFieldValue("proposal"));
+        var workflowId = Guid.NewGuid();
+        await NewStore().TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Draft,
+            SecurityMasterRevisionStateDto.Submitted, "maker", workflowIdForSubmit: workflowId);
+        await NewStore().TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Submitted,
+            SecurityMasterRevisionStateDto.Approved, "retry.operator");
+        var reason = "A second owner claimed the replacement";
+        await FluentActions.Invoking(() => NewStore().WithdrawBlockedIdentifierAsync(
+                draft.RevisionId, "reviewer", reason, SecurityMasterRevisionStateDto.Submitted))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        (await NewStore().GetAsync(draft.RevisionId))!.IdentifierWithdrawalReason.Should().BeNull();
+        await NewStore().WithdrawBlockedIdentifierAsync(draft.RevisionId, "reviewer", reason);
+        var stored = await NewStore().GetAsync(draft.RevisionId);
+        stored!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
+        stored.Actor.Should().Be("reviewer");
+        stored.FieldJustification.Should().Be("Original notice");
+        stored.IdentifierWithdrawalReason.Should().Be(reason);
+        stored.WorkflowId.Should().Be(workflowId);
+        await FluentActions.Invoking(() => NewStore().WithdrawBlockedIdentifierAsync(draft.RevisionId, "other", "rewrite"))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        (await NewStore().GetAsync(draft.RevisionId))!.IdentifierWithdrawalReason.Should().Be(reason);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task CandidateDecision_PreservesTheOriginalSourceRankingAcrossReopenAndApproval()
+    {
+        var decision = new SecurityMasterCandidateDecision(Guid.NewGuid(), "Feed B", "Feed A",
+            "SourcePrecedence", "Feed A ranked above Feed B.", true, "The trustee confirms the correction.");
+        var draft = await NewStore().CreateDraftAsync(Guid.NewGuid(), "maker", "assetSpecificTerms.couponRate",
+            DateTimeOffset.UtcNow, decision.Reason, fundProfileId: null,
+            fieldValue: new SecurityMasterRevisionFieldValue("4.5") { CandidateDecision = decision });
+        await NewStore().TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Draft,
+            SecurityMasterRevisionStateDto.Submitted, "maker", workflowIdForSubmit: Guid.NewGuid());
+        await NewStore().TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Submitted,
+            SecurityMasterRevisionStateDto.Approved, "reviewer");
+        (await NewStore().GetAsync(draft.RevisionId))!.CandidateDecision.Should().Be(decision);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task CreateDraft_IssuesDistinctDraftRevisions()
     {
         var store = NewStore();

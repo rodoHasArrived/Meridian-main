@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Inbox } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,7 +11,9 @@ import {
   type SecurityMasterPendingRevision
 } from "@/lib/api/security-master-workbench.api";
 
+import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
+import { canRequestIdentityWithdrawal, isIdentityReview, isRestoreReview } from "./security-identity-review";
 import { isCreationRevision, SecurityRevisionReview, type SecurityRevisionReviewService } from "./security-revision-review";
 
 /**
@@ -25,6 +28,8 @@ export interface SecurityMasterReviewInboxPanelProps extends SecurityMasterQueue
   discard?: (row: SecurityMasterPendingRevision, reason: string) => Promise<unknown>;
   /** Injectable client for the opened revision's review. */
   reviewService?: Partial<SecurityRevisionReviewService>;
+  draftSequence?: number;
+  onPublished?: () => void;
   onOpenSecurity?: (securityId: string) => void;
 }
 
@@ -43,11 +48,16 @@ export function formatRevisionAge(ageHours: number): string {
   return `${Math.round(ageHours / 24)}d`;
 }
 
-export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, onOpenSecurity, onOutstandingChange }: SecurityMasterReviewInboxPanelProps) {
+export function SecurityMasterReviewInboxPanel({
+  load, discard, reviewService, draftSequence, onPublished, onOpenSecurity, onOutstandingChange
+}: SecurityMasterReviewInboxPanelProps) {
   const [state, setState] = useState<InboxState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
+  useOnGlobalRefresh(() => setReloadCount(count => count + 1));
   const [notice, setNotice] = useState<string | null>(null);
   const [opened, setOpened] = useState<SecurityMasterPendingRevision | null>(null);
+  const [withdrawing, setWithdrawing] = useState<SecurityMasterPendingRevision | null>(null);
+  const [withdrawalReason, setWithdrawalReason] = useState("");
   const [busyRevisionId, setBusyRevisionId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -75,14 +85,16 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
     return () => {
       cancelled = true;
     };
-  }, [load, onOutstandingChange, reloadCount]);
+  }, [load, onOutstandingChange, reloadCount, draftSequence]);
 
   const onDiscard = useCallback(
-    async (row: SecurityMasterPendingRevision) => {
+    async (row: SecurityMasterPendingRevision, reason = "Discarded from the review inbox.") => {
       setBusyRevisionId(row.revisionId);
       setNotice(null);
       try {
-        await (discard ?? defaultDiscard)(row, "Discarded from the review inbox.");
+        await (discard ?? defaultDiscard)(row, reason);
+        setWithdrawing(null);
+        setWithdrawalReason("");
         setNotice(`Discarded revision on ${row.fieldPath ?? "the security"}.`);
         setOpened((current) => (current?.revisionId === row.revisionId ? null : current));
         setReloadCount((count) => count + 1);
@@ -134,8 +146,8 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
             rows={state.rows}
             getRowId={row => row.revisionId}
             columns={[
-              { id: "field", label: "Field", className: "font-mono text-xs", render: row => isCreationRevision(row) ? "New security" : row.fieldPath ?? "—" },
-              { id: "value", label: "Proposed value", render: row => row.proposedSummary ?? (isCreationRevision(row) ? null : row.fieldValue) ?? "—" },
+              { id: "field", label: "Field", className: "font-mono text-xs", render: row => isCreationRevision(row) ? "New security" : isIdentityReview(row) ? "Identity" : row.fieldPath ?? "—" },
+              { id: "value", label: "Proposed value", render: row => row.proposedSummary ?? (isIdentityReview(row) ? "Review identity proposal" : isCreationRevision(row) ? null : row.fieldValue) ?? "—" },
               { id: "actor", label: "Drafted by", render: row => row.draftedBy ?? row.actor },
               { id: "state", label: "State", render: row => row.state },
               { id: "waiting", label: "Waiting", render: row => formatRevisionAge(row.ageHours) },
@@ -151,7 +163,13 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
                         Open security
                       </Button>
                     )}
-                    {(row.state === "Draft" || row.state === "Submitted") && (
+                    {(row.state === "Approved" || row.state === "Submitted") && canRequestIdentityWithdrawal(row) && (
+                      <Button size="sm" variant="ghost" disabled={busyRevisionId !== null}
+                        onClick={() => { setWithdrawing(row); setWithdrawalReason(""); setNotice(null); }}>
+                        {row.state === "Submitted" ? "Withdraw change" : "Withdraw blocked change"}
+                      </Button>
+                    )}
+                    {(row.state === "Draft" || (row.state === "Submitted" && !canRequestIdentityWithdrawal(row))) && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -167,10 +185,31 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
             ]}
           />
         )}
+        {withdrawing && (
+          <fieldset disabled={busyRevisionId !== null} className="grid gap-2 rounded-md border border-border p-3 text-sm">
+            <legend>{isRestoreReview(withdrawing) ? "Withdraw a restore proposal" : "Withdraw an identifier change"}</legend>
+            <p className="break-words">{withdrawing.proposedSummary ?? withdrawing.fieldPath} · {withdrawing.securityId}</p>
+            {withdrawing.state === "Submitted" && <p>A pending submission will be rejected by its assigned reviewer.</p>}
+            <p>After approval, only the approving reviewer can withdraw this change, and only if{" "}
+              {isRestoreReview(withdrawing)
+                ? "another active security claims an identifier or alias this restore would reactivate."
+                : "the security was retired or another security claimed the replacement."}{" "}
+              If the change already took effect, retry publication.</p>
+            <label>Reason for withdrawal
+              <Input value={withdrawalReason} onChange={event => setWithdrawalReason(event.target.value)} />
+            </label>
+            <div className="flex gap-2">
+              <Button size="sm" variant="destructive" disabled={!withdrawalReason.trim()}
+                onClick={() => void onDiscard(withdrawing, withdrawalReason.trim())}>Confirm withdrawal</Button>
+              <Button size="sm" variant="outline" onClick={() => setWithdrawing(null)}>Cancel</Button>
+            </div>
+          </fieldset>
+        )}
         {opened && (
           <SecurityRevisionReview
             revision={opened}
             service={reviewService}
+            onPublished={onPublished}
             onChanged={() => setReloadCount((count) => count + 1)}
             onClose={() => setOpened(null)}
           />

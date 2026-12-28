@@ -662,8 +662,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
     /// <summary>
     /// Publishes one row group. A checkpoint part always has a new path. Only standalone
     /// hourly parts and historical day files can require copying an existing file.
-    /// An existing file that is unreadable or has an incompatible schema is quarantined (never
-    /// overwritten) and a fresh file is written in its place.
+    /// A readable incompatible file stays in place. The batch remains queued for retry.
     /// </summary>
     private async Task WriteRowGroupAtomicallyAsync(
         string path,
@@ -695,33 +694,31 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
                 schema,
                 tempStream,
                 new ParquetOptions { CompressionMethod = _parquetOptions.CompressionMethod },
-                append: appendToExisting).ConfigureAwait(false);
+                append: appendToExisting,
+                cancellationToken: ct).ConfigureAwait(false);
             if (_windowMetadata is not null && path.EndsWith(PartFileExtension, StringComparison.Ordinal))
                 groupWriter.CustomMetadata = _windowMetadata;
             using var rowGroupWriter = groupWriter.CreateRowGroup();
 
             foreach (var column in columns)
             {
-                await rowGroupWriter.WriteColumnAsync(column).ConfigureAwait(false);
+                await rowGroupWriter.WriteColumnAsync(column, ct).ConfigureAwait(false);
             }
         }, ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Validates that the existing file at <paramref name="path"/> is a readable Parquet file
-    /// whose schema matches the row group about to be appended. On mismatch or corruption the
-    /// file is quarantined so its bytes are preserved for manual recovery.
+    /// whose schema matches the row group about to be appended. A different schema is valid history.
+    /// Only an unreadable file can enter the existing quarantine path.
     /// </summary>
     private async Task<bool> CanAppendToExistingFileAsync(string path, ParquetSchema schema, CancellationToken ct)
     {
+        ParquetSchema retained;
         try
         {
-            var retained = await ReadParquetFileAsync(
+            retained = await ReadParquetFileAsync(
                 path, static (reader, _) => Task.FromResult(reader.Schema), ct).ConfigureAwait(false);
-            if (retained.Equals(schema))
-                return true;
-
-            _log.Warning("Existing Parquet file {Path} has an incompatible schema; quarantining it before writing a fresh file", path);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -734,10 +731,14 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
         catch (Exception ex)
         {
             _log.Warning(ex, "Existing Parquet file {Path} is unreadable; quarantining it before writing a fresh file", path);
+            QuarantineExistingFile(path);
+            return false;
         }
 
-        QuarantineExistingFile(path);
-        return false;
+        if (!retained.Equals(schema))
+            throw new InvalidDataException($"Parquet schema mismatch at '{path}'. Preserve the existing file and use a compatible writer or a versioned path.");
+
+        return true;
     }
 
     /// <summary>

@@ -116,13 +116,15 @@ public sealed partial class AssetObligationProjectionService
         };
         var declaresConventions = SecurityVersionedTerms.ReadDeclaredScheduleConventions(
             security.AssetClass, security.AssetSpecificTerms).Status != SecurityDeclaredConventionsStatus.None;
-        var negativeInterestBlocker = calculatedProjection?.Blocker
+        var projectionBlocker = calculatedProjection?.Blocker
+            ?? (calculatedProjection is null && !declaresConventions
+                ? SecurityBondCalculationSupport.LegacyObligationBlocker(security) : null)
             ?? StructuredCreditBlocker(security, calculatedProjection, declaresConventions)
             ?? (IsFixedIncome(security.AssetClass)
                 && SecurityRateFieldUnits.Find(security.AssetClass, SecurityRateFieldUnits.CouponFieldKey(security.AssetClass))?.AllowsNegative == true
                 && StructuredCashFlowTermsResolver.Resolve(security).CouponRate is < 0m
                 ? SecurityInterestSupport.NegativeInterestBlocker : null);
-        var blockedReason = negativeInterestBlocker?.Reason ?? calculatedProjection?.BlockedReason
+        var blockedReason = projectionBlocker?.Reason ?? calculatedProjection?.BlockedReason
             ?? (declaresConventions && calculatedProjection is null
                 ? "Declared bond economics require the shared cash-flow calculation; legacy fallback is disabled."
                 : null);
@@ -150,7 +152,7 @@ public sealed partial class AssetObligationProjectionService
                 termsContentSha256 = AssetOperationsProjectionBuilder.BondTermsContentHash(terms[0].ExtensionPayload!.Value),
                 inputManifest = calculatedProjection?.InputManifest
             }))
-        { Blocker = negativeInterestBlocker };
+        { Blocker = projectionBlocker };
         IReadOnlyList<AssetProjectedCashFlowDto> flows = blockedReason is not null ? []
             : calculatedProjection is not null
                 ? AssetOperationsProjectionBuilder.MapCanonicalBondCashFlows(security, calculatedProjection, projectionRunId)

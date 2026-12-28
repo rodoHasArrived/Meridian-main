@@ -133,13 +133,57 @@ it("preserves the observation offset and ticks and rejects a different activatio
   expect(screen.getByText("Engine running it")).toBeInTheDocument();
 });
 
+it("shows a retained failed commission independently of a zero-fill restart", async () => {
+  respondWith(monitoring({ observations: [observation({ resumesRun: true, fillCount: 0 })] }));
+  render(<StrategyRunMonitoringPanel runId="paper-1" />);
+  const read = await screen.findByRole("button", { name: "Read evidence" });
+  const get = respondWith({
+    runId: "paper-1", strategyId: "s-1", runMode: "Paper", asOf: null, observationId: null,
+    activationId: null, sequence: null, orders: [], currentRunJournals: [], statementAllocations: [], coverage: [],
+    currentCommissions: [{ orderId: "O1", attemptId: "A1", fillId: "F2", tradeJournalId: "J2",
+      tradeShares: "30", fullyBookedShares: "0", currency: "USD", expectedCommission: "1.50",
+      postedCommission: "0", outstandingCommission: "1.50", handoff: "Failed", journalCash: "-330", expectedCash: "-331.50" }]
+  });
+  await userEvent.click(read);
+  await userEvent.click(await screen.findByText(/Outstanding commission 1.50 USD/));
+  expect(screen.getByText(/Expected cash -331.50/)).toHaveTextContent("Journal cash -330 USD");
+  expect(screen.getByText(/Trade shares 30/)).toHaveTextContent("Fully booked shares 0");
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the unposted 30 shares distinct from the working remainder", async () => {
+  respondWith(monitoring());
+  render(<StrategyRunMonitoringPanel runId="paper-1" />);
+  const read = await screen.findByRole("button", { name: "Read evidence" });
+  const binding = { orderId: "O1", attemptId: "A1", bookId: "book", periodId: "p", currency: "USD" };
+  const recordedAt = "2026-11-03T13:00:00Z";
+  respondWith({
+    runId: "paper-1", strategyId: "s-1", runMode: "Paper", asOf: null, observationId: null,
+    activationId: null, sequence: null, currentRunJournals: [], statementAllocations: [], coverage: [],
+    orders: [{ ...binding, ordered: "100", executed: "70", potentiallyWorking: "30", obligations: [],
+      recordedAt, symbol: "ABC", fills: [{ eventId: "e1", fillId: "F1", quantity: "40", recordedAt },
+        { eventId: "e2", fillId: "F2", quantity: "30", recordedAt }] }],
+    currentCommissions: [
+      { ...binding, fillId: "F1", tradeJournalId: "J1", tradeShares: "40", fullyBookedShares: "40",
+        outstandingCommission: "0", handoff: "Acknowledged", journalCash: "-402", expectedCash: "-402" },
+      { ...binding, fillId: "F2", tradeJournalId: "J2", tradeShares: "30", fullyBookedShares: "0",
+        outstandingCommission: "1.50", handoff: "Failed", journalCash: "-330", expectedCash: "-331.50" }]
+  });
+  await userEvent.click(read);
+  await userEvent.click(await screen.findByText(/100 ABC/));
+  expect(screen.getByText(/Effective trade shares 70/)).toHaveTextContent("Fully booked 40 · Posting incomplete 30");
+  expect(screen.getByText(/Executed 70/)).toHaveTextContent("Potentially working 30");
+  expect(screen.getByText(/Expected cash -733.50/)).toHaveTextContent("Journal cash -732 USD");
+});
+
 it("keeps a scoped pending commission separate from booking and historical evidence", async () => {
   respondWith(monitoring());
   render(<StrategyRunMonitoringPanel runId="paper-1" />);
   const read = await screen.findByRole("button", { name: "Read evidence" });
   respondWith({
     runId: "paper-1", strategyId: "s-1", runMode: "Paper", accountId: "account", asOf: null,
-    observationId: null, activationId: null, sequence: null, currentRunJournals: [], coverage: [],
+    observationId: null, activationId: null, sequence: null, currentRunJournals: [], statementAllocations: [], coverage: [],
+    currentCommissions: [],
     orders: [{ orderId: "O1", attemptId: "attempt", environment: "local-paper", symbol: "ABC", side: "Buy",
       status: "PartiallyFilled", ordered: "100", executed: "70", potentiallyWorking: "30", cancelled: null,
       admissionEventId: "admission", recordedAt: "2026-11-03T13:00:00Z", obligations: [],
@@ -153,4 +197,31 @@ it("keeps a scoped pending commission separate from booking and historical evide
   expect(screen.getByText(/Current handoff · Pending/)).toBeInTheDocument();
   expect(screen.getByText(/Booking and settlement remain unverified/)).toBeInTheDocument();
   expect(screen.queryByText(/Historically acknowledged/)).not.toBeInTheDocument();
+});
+
+it("binds trade differences to one statement selection and clears stale rows", async () => {
+  respondWith(monitoring());
+  render(<StrategyRunMonitoringPanel runId="paper-1" />);
+  const input = await screen.findByRole("textbox", { name: /Statement run ID/ });
+  await userEvent.type(input, "S1");
+  const binding = { orderId: "O1", attemptId: "A1", fillId: "F2", bookId: "B", periodId: "P", currency: "USD" };
+  const recordedAt = "2026-12-31T23:00:00Z";
+  const get = respondWith({
+    runId: "paper-1", strategyId: "s-1", runMode: "Paper", asOf: null, observationId: null,
+    activationId: null, sequence: null, currentRunJournals: [], coverage: [],
+    orders: [{ ...binding, recordedAt, obligations: [], fills: [{ fillId: "F2", recordedAt }] }],
+    currentCommissions: [{ ...binding, tradeJournalId: "J2", handoff: "Failed", outstandingCommission: "1.50" }],
+    statementAllocations: [{ ...binding, journalId: "J2", completedAt: recordedAt, statementRunId: "S1",
+      rowReference: "S1:2", statementAmount: "-300", ledgerAmount: "-330", ledgerMinusStatement: "-30",
+      breakId: "break2", caseId: "case:break2", tolerance: "0.01" }]
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Read evidence" }));
+  await userEvent.click(await screen.findByText(/Amount break · Difference -30 USD/));
+  expect(String(get.mock.calls[0]?.[0])).toContain("statementRunId=S1");
+  expect(screen.getByText(/Ledger -330 · Statement -300/)).toHaveTextContent("Tolerance 0.01 USD");
+  expect(screen.getByText(/Original case case:break2/)).toBeInTheDocument();
+  await userEvent.type(input, "2");
+  expect(screen.queryByText(/Amount break/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Read evidence" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Evidence unavailable");
 });

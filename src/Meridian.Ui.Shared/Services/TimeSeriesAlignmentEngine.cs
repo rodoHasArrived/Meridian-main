@@ -5,6 +5,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.DataIntegration.Historical;
 using Meridian.Domain.Events;
@@ -76,7 +77,9 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             string.Empty, plan.RegularHours ? "US_EQUITIES_REGULAR" : "CONTINUOUS",
             TimestampRule(plan),
             plan.Zone.Id, plan.InputKind.ToString(), plan.Interval, plan.Gap.ToString(), plan.MaxGap,
-            "Price carry and interpolation are limited to intraday gaps within one session. Filled volume is zero.",
+            input.Records.Values.Any(series => series.Any(record => record.Volume is null))
+                ? "Price carry and interpolation are limited to intraday gaps within one session. Quote-derived volume is unavailable."
+                : "Price carry and interpolation are limited to intraday gaps within one session. Filled volume is zero.",
             plan.Adjustment.ToString(), DuplicatePolicy, plan.Fields, plan.Slots.Count,
             summaries.Sum(x => x.SourceRecords), rows.Count, summaries.Sum(x => x.Gaps),
             summaries.Sum(x => x.GapsFilled), input.OutsideCalendar, summaries, differences);
@@ -93,7 +96,9 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
 
     private static AlignmentPlan BuildPlan(TimeSeriesAlignmentRequest request)
     {
-        var symbols = NormalizeNames(request.Symbols, 1, MaxSymbols, "symbols", HistoricalDataQueryService.IsSafeSymbolPathComponent);
+        // The alignment reader encodes a literal pair into one storage path segment.
+        var symbols = NormalizeNames(request.Symbols, 1, MaxSymbols, "symbols",
+            value => HistoricalDataQueryService.IsSafeSymbolPathComponent(value) || SecurityIdentifierNormalizer.IsMarketPair(value));
         var providers = request.Providers is null or { Length: 0 } ? null :
             NormalizeNames(request.Providers, 2, MaxProviders, "providers", IsProviderId);
         if (request.FromDate is not { } from || request.ToDate is not { } to || from > to ||
@@ -340,9 +345,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
 
         var evt = retained.Event;
         var id = retained.SourceId;
-        // Equity trade IDs on Alpaca are exchange-local. On a timestamp tie the
-        // original receipt, never a later correction or redelivery, orders the prints.
-        var useReceipt = evt.Source == MarketDataSources.Alpaca && evt.Payload is Trade { Origin.TradeId: not null };
+        var order = evt.Payload is Trade print ? NativeTradeIndex.TimestampOrder(evt, print) : default;
         return evt.Payload switch
         {
             HistoricalBar bar when evt.Type == MarketEventType.HistoricalBar => new(
@@ -353,7 +356,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
                 bar.Open > 0 && bar.Close > 0 && bar.High >= Math.Max(bar.Open, bar.Close) &&
                 bar.Low > 0 && bar.Low <= Math.Min(bar.Open, bar.Close) && bar.Volume >= 0 => new(
                 id, $"window:{bar.StartTime.UtcTicks}:{bar.EndTime.UtcTicks}", bar.StartTime, bar.EndTime, null,
-                evt.Sequence, Basis.Unknown, bar.Open, bar.High, bar.Low, bar.Close, bar.Quantity),
+                evt.Sequence, Basis.Unknown, bar.Open, bar.High, bar.Low, bar.Close, bar.TradedQuantity),
             HistoricalTrade trade when evt.Type == MarketEventType.HistoricalTrade && trade.Timestamp != default => new(
                 id, trade.Origin is { TradeId: not null } origin
                     ? NativeKey(origin, trade.Exchange)
@@ -362,10 +365,11 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             Trade trade when evt.Type == MarketEventType.Trade && trade.Timestamp != default => new(
                 id, trade.Origin is { TradeId: not null } native
                     ? NativeKey(native, trade.Venue)
-                    : trade.SequenceNumber > 0 ? $"trade:{trade.Timestamp.UtcTicks}:{trade.StreamId}:{trade.Venue}:{trade.SequenceNumber}" : id,
-                trade.Timestamp, null, null, useReceipt ? 0 : evt.Sequence, Basis.Raw,
+                    : trade.SequenceNumber > 0 ? $"trade:{trade.Timestamp.UtcTicks}:{trade.StreamId}:{trade.Venue}:{trade.SequenceNumber}"
+                    : trade.ArrivalId is { Length: > 0 } arrival ? $"arrival:{trade.Origin?.Feed}:{trade.Venue}:{arrival}" : id,
+                trade.Timestamp, null, null, order.Sequence, Basis.Raw,
                 trade.Price, trade.Price, trade.Price, trade.Price, trade.Quantity)
-            { Receipt = useReceipt ? (evt.ReceivedAtUtc.UtcTicks, evt.ReceivedAtMonotonic) : default },
+            { Receipt = (order.ReceiptTicks, order.Monotonic) },
             _ => throw new InvalidDataException("A selected archive payload has invalid market data or timestamps.")
         };
     }
@@ -436,11 +440,11 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
     }
     private sealed record Observation(string SourceId, string DuplicateKey, DateTimeOffset Timestamp,
         DateTimeOffset? End, DateOnly? SessionDate, long Sequence, Basis Basis, decimal Open, decimal High,
-        decimal Low, decimal Close, decimal Volume, int Slot = -1, MarketEventType EventType = MarketEventType.Unknown)
+        decimal Low, decimal Close, decimal? Volume, int Slot = -1, MarketEventType EventType = MarketEventType.Unknown)
     {
         public (long Ticks, long Monotonic) Receipt { get; init; }
     }
-    private sealed record AlignedValue(decimal Open, decimal High, decimal Low, decimal Close, decimal Volume,
+    private sealed record AlignedValue(decimal Open, decimal High, decimal Low, decimal Close, decimal? Volume,
         string Status, string[] SourceIds);
     private sealed record AlignedSeries(TimeSeriesAlignmentSeries Summary, AlignedValue?[] Values);
 }

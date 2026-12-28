@@ -12,13 +12,17 @@ public sealed record SecurityMasterRedirect(
     string MergedBy,
     string Reason);
 
+/// <summary>A single audited retirement edge, including its effective date.</summary>
+public interface ISecurityMasterRedirectReader
+{
+    Task<SecurityMasterRedirect?> GetAsync(Guid retiredSecurityId, CancellationToken ct = default);
+}
+
 /// <summary>Durable survivorship redirects (migration 076).</summary>
-public interface ISecurityMasterRedirectStore
+public interface ISecurityMasterRedirectStore : ISecurityMasterRedirectReader
 {
     /// <summary>Records a redirect; idempotent for the same pair, refused for a different survivor.</summary>
     Task AddAsync(SecurityMasterRedirect redirect, CancellationToken ct = default);
-
-    Task<SecurityMasterRedirect?> GetAsync(Guid retiredSecurityId, CancellationToken ct = default);
 
     /// <summary>The securities merged directly into <paramref name="survivorSecurityId"/>.</summary>
     Task<IReadOnlyList<SecurityMasterRedirect>> GetMergedIntoAsync(Guid survivorSecurityId, CancellationToken ct = default);
@@ -79,13 +83,26 @@ public sealed class PostgresSecurityMasterRedirectStore : ISecurityMasterRedirec
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
+    /// <summary>Lock both streams before reading either projection, including for opposing merges.</summary>
+    public Task<T> ExecuteMergeAsync<T>(Guid retired, Guid survivor, Func<Task<T>> operation, CancellationToken ct)
+        => PostgresSecurityMasterMutation.ExecuteCanonicalAsync(_options, retired, async () =>
+        {
+            await using (var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false))
+            {
+                foreach (var id in new[] { retired, survivor }.Order())
+                    await PostgresSecurityMasterEventStore.LockStreamAsync(lease.Connection, lease.Transaction!, id, ct).ConfigureAwait(false);
+            }
+            return await operation().ConfigureAwait(false);
+        }, ct);
+
     private string Table => $"{_options.Schema}.security_master_redirects";
 
     public async Task AddAsync(SecurityMasterRedirect redirect, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(redirect);
-        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.Transaction = lease.Transaction;
         command.CommandText = $"""
             insert into {Table} (retired_security_id, survivor_security_id, merged_at, merged_by, reason)
             values (@retired, @survivor, @merged_at, @merged_by, @reason)
@@ -100,11 +117,12 @@ public sealed class PostgresSecurityMasterRedirectStore : ISecurityMasterRedirec
         if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is Guid)
             return;
 
-        var existing = await GetAsync(redirect.RetiredSecurityId, ct).ConfigureAwait(false);
-        if (existing is not null && existing.SurvivorSecurityId != redirect.SurvivorSecurityId)
+        command.CommandText = $"select survivor_security_id from {Table} where retired_security_id = @retired";
+        var existing = (Guid?)await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        if (existing != redirect.SurvivorSecurityId)
         {
             throw new InvalidOperationException(
-                $"Security '{redirect.RetiredSecurityId:D}' was already merged into '{existing.SurvivorSecurityId:D}'.");
+                $"Security '{redirect.RetiredSecurityId:D}' was already merged into '{existing:D}'.");
         }
     }
 
@@ -116,8 +134,9 @@ public sealed class PostgresSecurityMasterRedirectStore : ISecurityMasterRedirec
 
     private async Task<IReadOnlyList<SecurityMasterRedirect>> ReadAsync(string column, Guid securityId, CancellationToken ct)
     {
-        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.Transaction = lease.Transaction;
         command.CommandText = $"""
             select retired_security_id, survivor_security_id, merged_at, merged_by, reason
             from {Table}
@@ -137,14 +156,5 @@ public sealed class PostgresSecurityMasterRedirectStore : ISecurityMasterRedirec
         }
 
         return redirects;
-    }
-
-    private async Task<NpgsqlConnection> OpenAsync(CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(_options.ConnectionString))
-            throw new InvalidOperationException("SecurityMasterOptions.ConnectionString is not configured.");
-        var connection = new NpgsqlConnection(_options.ConnectionString);
-        await connection.OpenAsync(ct).ConfigureAwait(false);
-        return connection;
     }
 }

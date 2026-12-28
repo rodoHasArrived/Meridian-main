@@ -61,6 +61,7 @@ public static class StrategyPositionAccountingProjector
                 && (string.Equals(flow.Symbol, account.Symbol, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(flow.RelatedSymbol, account.Symbol, StringComparison.OrdinalIgnoreCase))).ToArray();
             var quantity = 0m;
+            var faceChanges = new List<StrategyFaceChange>();
             string? failure = null;
             var units = new HashSet<SecurityLotUnitKind>();
             var multipliers = new HashSet<decimal>();
@@ -68,7 +69,10 @@ public static class StrategyPositionAccountingProjector
             {
                 if (SecurityTradePositionEvidence.TryRead(journal, out var effect, out var problem, chart) && effect is not null)
                 {
-                    quantity += isShort ? -effect.ShortQuantityChange : effect.LongQuantityChange;
+                    var change = isShort ? -effect.ShortQuantityChange : effect.LongQuantityChange;
+                    quantity += change;
+                    if (effect.QuantityUnit == SecurityLotUnitKind.FaceValue && change != 0m)
+                        faceChanges.Add(new(DateOnly.FromDateTime(journal.Timestamp.UtcDateTime), isShort ? -change : change));
                     units.Add(effect.QuantityUnit);
                     multipliers.Add(effect.Multiplier);
                 }
@@ -112,7 +116,11 @@ public static class StrategyPositionAccountingProjector
                 units.Count == 1 ? units.Single().ToString() : null, multipliers.Count == 1 ? multipliers.Single() : null,
                 currency, failure ?? (marked ? "Valuation journals require canonical historical lot-basis evidence." : null),
                 sources.Select(static journal => $"journal:{journal.JournalEntryId:D}")
-                    .Concat(events.Select(flow => $"processed-asset:{flow.AccountId}:{flow.Symbol}:{flow.Timestamp:O}:{flow.EventType}")).ToArray()));
+                    .Concat(events.Select(flow => $"processed-asset:{flow.AccountId}:{flow.Symbol}:{flow.Timestamp:O}:{flow.EventType}")).ToArray())
+            {
+                FaceChanges = failure is null && events.Length == 0 && faceChanges.Count > 0
+                    ? faceChanges.AsReadOnly() : null
+            });
         }
         return result;
     }

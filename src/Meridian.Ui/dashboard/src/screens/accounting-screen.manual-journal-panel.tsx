@@ -795,7 +795,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
           <Badge variant={view.draft.status === "Submitted" ? "success" : view.draft.status === "NeedsFix" ? "warning" : "outline"} dot>
             {view.statusLabel}
           </Badge>
-          <Button size="sm" variant="outline" disabled={view.loading} onClick={() => void view.refresh()}>
+          <Button size="sm" variant="outline" disabled={view.loading || view.submitBusy} onClick={() => void view.refresh()}>
             <RefreshCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Refresh
           </Button>
@@ -811,7 +811,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
       {view.draft.assetAccountingDraft ? <p role="status" className="rounded border border-warning/30 bg-warning/10 p-3 text-sm">{view.assetWorkflow?.capability ? "This asset accounting draft is immutable. Available approval and posting decisions use the authenticated asset workflow below. Corrections remain unavailable here." : "This is an immutable asset accounting review draft. Validate and submit it for review here. Approval, posting and corrections require retained approval evidence through the asset workflow and remain unavailable until supported workflow capabilities are loaded."}</p> : null}
       <ManualJournalHealthBar view={view} hasInvalidAmountEdits={hasInvalidAmountEdits} invalidAmountReason={invalidAmountReason} />
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(14rem,0.28fr)_minmax(0,1fr)]">
+      <fieldset aria-label="Journal editor" disabled={view.submitBusy} className="grid min-w-0 gap-4 xl:grid-cols-[minmax(14rem,0.28fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <section className="accounting-draft-rail" data-appearance="light" aria-label="Manual journal draft queue">
             <div className="accounting-reference-heading">
@@ -1298,7 +1298,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
             <fieldset disabled={Boolean(view.draft.assetAccountingDraft)} className="min-w-0" aria-label="Journal attribution"><ManualJournalDimensionsInspector view={view} /></fieldset>
           </div>
         </div>
-      </div>
+      </fieldset>
       {recurringQueue}
     </section>
   );

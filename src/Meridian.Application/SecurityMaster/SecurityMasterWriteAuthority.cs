@@ -33,6 +33,9 @@ public static class SecurityMasterWriteAuthority
 
     internal static bool BelongsToRevision(SecurityMasterEventEnvelope e, Guid revisionId)
     {
+        if (e.EventType is "SecurityDeactivated" or "SecurityRestored")
+            return e.Metadata.ValueKind == JsonValueKind.Object
+                && SecurityMasterEventPayloads.ApprovedRevisionId(e.Metadata) == revisionId;
         if (e.EventType is not ("SecurityCreated" or "TermsAmended"))
             return false;
 

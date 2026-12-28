@@ -8,6 +8,9 @@ Plaid is Meridian's governed bank and financial-account provider family for cash
 depository transactions, account verification evidence, investment evidence, and sandbox-gated
 transfer testing. Plaid is not a market-data adapter and does not implement `IMarketDataClient`.
 
+For a single authorized balance, transaction or holdings read outside the workstation, see
+[Verify a bank or brokerage connection](verify-financial-connections.md).
+
 ## Scope
 
 Use Plaid for:

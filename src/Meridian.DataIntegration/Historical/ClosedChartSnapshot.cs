@@ -11,7 +11,8 @@ namespace Meridian.DataIntegration.Historical;
 /// </summary>
 internal sealed class ClosedChartSnapshot
 {
-    private const int Format = 2;
+    // Older sidecars held integer volume without exact-size coverage. Rebuild from the source.
+    private const int Format = 3;
     private const int MaxBytes = 4 * 1024 * 1024;
     private readonly string _path;
     private readonly byte[] _identity;
@@ -29,6 +30,7 @@ internal sealed class ClosedChartSnapshot
         writer.Write(Format);
         writer.Write(CultureInfo.CurrentCulture.Name);
         writer.Write(query.Symbol);
+        writer.Write(query.UseEncodedSymbolPath);
         writer.Write(query.From!.Value.DayNumber);
         writer.Write(query.To!.Value.DayNumber);
         writer.Write(query.IntervalMinutes);
@@ -99,8 +101,9 @@ internal sealed class ClosedChartSnapshot
             {
                 result.Bars.Add(new HistoricalBarPoint(new DateTimeOffset(reader.ReadInt64(), TimeSpan.Zero),
                     reader.ReadDecimal(), reader.ReadDecimal(), reader.ReadDecimal(), reader.ReadDecimal(),
-                    reader.ReadInt64(), reader.ReadDecimal(), reader.ReadInt32(),
-                    reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadBoolean() : null));
+                    reader.ReadDecimal(), reader.ReadDecimal(), reader.ReadInt32(),
+                    reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadBoolean() : null,
+                    ExactSizeTradeCount: reader.ReadInt32()));
             }
             return reader.BaseStream.Position == reader.BaseStream.Length && Unchanged() ? result : null;
         }
@@ -166,6 +169,7 @@ internal sealed class ClosedChartSnapshot
                 writer.Write(bar.IsAdjusted.HasValue);
                 if (bar.IsAdjusted.HasValue)
                     writer.Write(bar.IsAdjusted.Value);
+                writer.Write(bar.ExactSizeTradeCount);
                 if (stream.Length > MaxBytes)
                     return;
             }

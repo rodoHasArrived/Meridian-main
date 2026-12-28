@@ -28,19 +28,19 @@ class CodeqlLanguageDetectionTests(unittest.TestCase):
         self.assertTrue(detector.requires_analysis(CSHARP, []))
         self.assertTrue(detector.requires_analysis(JS, []))
 
-    def test_dashboard_only_change_skips_csharp_but_not_typescript(self):
+    def test_dashboard_only_change_requires_a_complete_comparison(self):
         paths = ["src/Meridian.Ui/dashboard/src/screens/Trading.tsx",
                  "src/Meridian.Ui/dashboard/package-lock.json", "docs/ui.md"]
-        self.assertFalse(detector.requires_analysis(CSHARP, paths))
+        self.assertTrue(detector.requires_analysis(CSHARP, paths))
         self.assertTrue(detector.requires_analysis(JS, paths))
 
-    def test_dotnet_only_change_skips_typescript_but_not_csharp(self):
+    def test_dotnet_only_change_requires_a_complete_comparison(self):
         paths = ["src/Meridian.Ledger/Book.cs", "src/Meridian.FSharp/Pricing.fs",
                  "src/Meridian.Wpf/Views/Main.xaml", "src/Meridian.Ledger/Meridian.Ledger.csproj",
                  "Directory.Packages.props", "src/Meridian.Ledger/packages.lock.json",
                  "global.json", "NuGet.Config"]
         self.assertTrue(detector.requires_analysis(CSHARP, paths))
-        self.assertFalse(detector.requires_analysis(JS, paths))
+        self.assertTrue(detector.requires_analysis(JS, paths))
 
     def test_test_only_change_requires_neither_language(self):
         paths = ["tests/Meridian.Tests/Ledger/BookTests.cs", "tests/Meridian.Tests/Meridian.Tests.csproj",
@@ -76,6 +76,20 @@ class CodeqlLanguageDetectionTests(unittest.TestCase):
                 self.assertTrue(detector.requires_analysis(CSHARP, [path]))
                 self.assertTrue(detector.requires_analysis(JS, [path]))
 
+    def test_a_single_language_upload_never_leaves_the_baseline_incomplete(self):
+        # #4972 changed only C# and tests. The JS job reported success without a SARIF upload.
+        for paths in [
+            ["src/Meridian.Application/SecurityMaster/SecurityMasterService.cs",
+             "tests/Meridian.Tests/SecurityMaster/SecurityMasterPostgresRoundTripTests.cs"],
+            ["src/Meridian.Ui/dashboard/src/App.tsx"],
+            ["Directory.Packages.props"],
+            ["tests/a.cs", "docs/a.md"],
+            ["src/Meridian.Ui/dashboard/../other.cs"],
+            [],
+        ]:
+            with self.subTest(paths=paths):
+                self.assertEqual(detector.requires_analysis(CSHARP, paths), detector.requires_analysis(JS, paths))
+
     def test_unknown_language_is_rejected(self):
         with self.assertRaises(ValueError):
             detector.irrelevant_to("python", "README.md")
@@ -101,13 +115,13 @@ class CodeqlLanguageDetectionTests(unittest.TestCase):
             git("add", "-A")
             git("commit", "-qm", "head")
             head = git("rev-parse", "HEAD")
-            for language, expected in ((CSHARP, "analyze=false"), (JS, "analyze=true")):
+            for language in (CSHARP, JS):
                 with self.subTest(language=language):
                     output = repo / f"out-{language}"
                     subprocess.run(["python3", str(SCRIPT), "--base", base, "--head", head,
                                     "--language", language, "--github-output", str(output)],
                                    cwd=repo, check=True, capture_output=True)
-                    self.assertEqual(output.read_text(encoding="utf-8").strip(), expected)
+                    self.assertEqual(output.read_text(encoding="utf-8").strip(), "analyze=true")
 
 
 class CodeqlWorkflowSkipTests(unittest.TestCase):
@@ -117,6 +131,11 @@ class CodeqlWorkflowSkipTests(unittest.TestCase):
                              Loader=yaml.BaseLoader)
         cls.job = workflow["jobs"]["analyze"]
         cls.steps = {step["name"]: step for step in cls.job["steps"]}
+
+    def test_every_configured_language_reports_under_the_baseline_category(self):
+        matrix = self.job["strategy"]["matrix"]["include"]
+        self.assertCountEqual([entry["language"] for entry in matrix], detector.LANGUAGES)
+        self.assertEqual(self.steps["Perform CodeQL analysis"]["with"]["category"], "/language:${{ matrix.language }}")
 
     def test_job_always_runs_so_required_check_names_report(self):
         self.assertEqual(self.job["name"], "Analyze ${{ matrix.language }}")

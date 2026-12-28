@@ -204,6 +204,10 @@ export function buildOrderTicketStatusAnnouncement({
     return `Order submission failed: ${errorText}`;
   }
 
+  if (phase === "interrupted") {
+    return `Paper order${orderId ? ` ${orderId}` : ""} was interrupted when the simulator restarted. No order was resubmitted. Review fills in the trade journal.`;
+  }
+
   if (phase === "submitted") {
     // The order routed, but a warning the rails raised describes exposure the operator now
     // holds — it belongs in the announcement, not only in the visible banner.

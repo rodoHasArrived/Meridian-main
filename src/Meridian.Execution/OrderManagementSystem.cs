@@ -160,7 +160,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             portfolioState, sessionPersistence, _accountingHandoff, _executionReportHub, _executionAudit, logger, _intentJournal);
         _lifecycle = new OrderManagementLifecycleCoordinator(
             PumpGatewayExecutionReportsAsync, _accountingHandoff, _executionReportHub,
-            _executionFailureState, operatorControls, ResolveWorkingReductionQuantity);
+            _executionFailureState, operatorControls, ResolveWorkingReductionQuantity,
+            prepareStart: gateway is PaperTradingGateway && journal is not null && !_recoveryJournal.HasStore
+                ? ct => RecoverPaperInterruptionsAsync(journal, ct) : null);
 
         RestoreBrokerageOrders();
         RehydrateParkedOrderReservations();

@@ -39,6 +39,17 @@ internal static class DirectLendingServiceSupport
 
     public static DirectLendingCommandError? ValidateTerms(DirectLendingTermsDto terms)
     {
+        if (terms.ProjectionVersion is not (null or 1 or 2) || terms.AccrualFormulaVersion is not (null or 1 or 2))
+            return new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Unsupported loan calculation version.");
+
+        if (terms.AccrualFormulaVersion == 2 && terms.CommitmentFeeRate is < 0m)
+            return new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Commitment fee rate cannot be negative.");
+
+        if ((terms.ProjectionVersion == 2 || terms.AccrualFormulaVersion == 2) &&
+            (terms.MaturityDate <= terms.OriginationDate || !Enum.IsDefined(terms.PaymentFrequency)
+                || !Enum.IsDefined(terms.DayCountBasis) || terms.BaseCurrency == CurrencyCode.Other || !Enum.IsDefined(terms.BaseCurrency)))
+            return new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Contractual calculations require valid dates, currency, payment frequency and day count.");
+
         if (terms.CommitmentAmount <= 0m)
         {
             return new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Commitment amount must be positive.");
