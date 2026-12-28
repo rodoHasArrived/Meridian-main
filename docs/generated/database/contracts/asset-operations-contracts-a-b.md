@@ -633,6 +633,7 @@ classDiagram
     }
     class Meridian_Contracts_AssetOperations_BookReceiptQueryDto["BookReceiptQueryDto"] {
         +DateOnly AsOfDate
+        +DateOnly? RetainedCoverageStart
         +BookReceiptScopeDto Scope
     }
     class Meridian_Contracts_AssetOperations_BookReceiptQueueItemDto["BookReceiptQueueItemDto"] {
