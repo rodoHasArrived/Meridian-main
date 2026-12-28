@@ -49,6 +49,10 @@ module Distribution =
             { Value = Nullable x; UnitPower = power; Status = "Available"; Reason = null }
         else missing power "Outside numeric range"
 
+    let private standardized numerator ratio =
+        if ratio = 0.0 && numerator <> 0.0 then missing 0 "Underflow"
+        else metric 0 ratio
+
     let private rescale power shift value =
         let x = Math.ScaleB(value, shift)
         if x = 0.0 && value <> 0.0 then missing power "Underflow"
@@ -189,18 +193,19 @@ module Distribution =
                     if low <> high && x = 0.0 && r % 2 = 0 then missing r "Underflow"
                     else average r ce x
                 let central = [|metric 1 0.0; center 2 m2.Value; center 3 m3.Value; center 4 m4.Value|]
-                let k4 = if central[3].Value.HasValue then average 4 ce (m4.Value - 3.0 * v * m2.Value) else central[3]
+                let fourthCumulant = m4.Value - 3.0 * v * m2.Value
+                let k4 = if central[3].Value.HasValue then average 4 ce fourthCumulant else central[3]
                 let k = [|raw[0]; central[1]; central[2]; k4|]
-                let shape x =
+                let shape numerator x =
                     if low = high then missing 0 "Zero variance"
                     elif m2.Value <= 0.0 || m4.Value <= 0.0 then missing 0 "Underflow"
-                    else metric 0 x
+                    else standardized numerator x
                 let sigma = if Double.IsNormal v then sqrt v else sqrt m2.Value / sqrt mass
-                let kurt = m4.Value / m2.Value / sigma / sigma
+                let fourthRatio x = shape x (x / m2.Value / sigma / sigma)
                 let sd = if low <> high && sigma = 0.0 then missing 1 "Underflow" else rescale 1 ce sigma
                 summary unitName horizon (if weighted then "Finite probability law" else "Empirical population (N)")
                     (if weighted then "Normalized masses" else "Equal") raw central k sd
-                    (shape (m3.Value / m2.Value / sigma)) (shape kurt) (shape (kurt - 3.0))
+                    (shape m3.Value (m3.Value / m2.Value / sigma)) (fourthRatio m4.Value) (fourthRatio fourthCumulant)
         { result with Count = Nullable n; PositiveSupport = Nullable support; WeightTotal = Nullable total.Value }
 
     let Describe (values, unitName, horizon) = describe values null unitName horizon
@@ -262,15 +267,23 @@ module Distribution =
                 excess <- flat
             elif order >= 3 then
                 let s = k[3] / v / sqrt v
-                skew <- metric 0 s
+                skew <- standardized k[3] s
                 if order = 4 then
                     let ex = k[4] / v / v
                     // Pearson's inequality, allowing 64 binary64 roundoff units in the comparison only.
                     let lower = s * s - 2.0
-                    if not (Double.IsFinite lower) || ex < lower - 64.0 * 2.220446049250313e-16 * max 1.0 (abs lower) then
-                        invalidArg "input" "Fourth moment is inconsistent with skewness."
+                    let tolerance = 64.0 * 2.220446049250313e-16
+                    let inconsistent =
+                        if Double.IsPositiveInfinity lower && Double.IsPositiveInfinity ex then
+                            // Both standardized sides overflow on some legitimate rare events.
+                            // Compare |k3| / sqrt(v) <= sqrt(k4 + 2 v^2) instead. Here k4 > 0
+                            // and 2 v^2 is below an ulp of k4 because k4 / v^2 overflowed.
+                            abs k[3] / sqrt v > sqrt k[4] * (1.0 + tolerance)
+                        else
+                            not (Double.IsFinite lower) || ex < lower - tolerance * max 1.0 (abs lower)
+                    if inconsistent then invalidArg "input" "Fourth moment is inconsistent with skewness."
                     kurt <- metric 0 (ex + 3.0)
-                    excess <- metric 0 ex
+                    excess <- standardized k[4] ex
         summary unitName horizon "Supplied population moments" "Analytical" raw central cumulants sd skew kurt excess
 
     let FromRawMoments (order, moments, unitName, horizon) = convert true order moments unitName horizon

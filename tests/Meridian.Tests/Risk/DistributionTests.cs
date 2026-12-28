@@ -160,6 +160,11 @@ public sealed class DistributionTests
         var tiny = Distribution.FromCumulants(4, [0, 1e-200, 0, 0], "USD", "day");
         tiny.Central[3].Reason.Should().Be("Underflow");
         tiny.Raw[3].Reason.Should().Be("Underflow");
+
+        var wide = Distribution.FromCumulants(4, [0, 1e100, 1e-300, 1e-300], "USD", "day");
+        wide.Skewness.Reason.Should().Be("Underflow");
+        wide.ExcessKurtosis.Reason.Should().Be("Underflow");
+        Near(wide.Kurtosis, 3);
     }
 
     [Fact]
@@ -261,6 +266,20 @@ public sealed class DistributionTests
             Near(x.StandardDeviation, Math.Sqrt(Math.ScaleB(w, 500) / 3), 0);
             Near(x.Skewness, Math.Sqrt(3) / Math.Sqrt(w), 0);
             x.ExcessKurtosis.Status.Should().Be("Unavailable");
+            var identity = Distribution.AffineTransform(x, 1, 0);
+            var sum = Distribution.CombineIndependent(x, Describe(0), Dependence.Independent);
+            foreach (var transformed in new[] { identity, sum })
+            {
+                for (int r = 1; r <= 4; r++)
+                    Near(transformed.Cumulants[r - 1], Math.ScaleB(w, 250 * r) / 3, 0);
+                Near(transformed.Skewness, Math.Sqrt(3) / Math.Sqrt(w), 0);
+                transformed.ExcessKurtosis.Value.Should().BeNull();
+            }
         }
+        var poisson = Distribution.FromCumulants(4, [1e-316, 1e-316, 1e-316, 1e-316], "count", "year");
+        Near(poisson.Skewness, 1 / Math.Sqrt(1e-316), 0);
+        poisson.ExcessKurtosis.Value.Should().BeNull();
+        Assert.Throws<ArgumentException>(() => Distribution.FromCumulants(4,
+            [0, 1e-316, 2e-316, 1e-316], "count", "year"));
     }
 }
