@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.FundStructure;
 using Meridian.Ui.Shared.Services;
+using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -187,24 +188,22 @@ public sealed class FundStructureSetupViewModel : BindableBase
                 null, entityType, LegalEntityCode, LegalEntityName, Jurisdiction, BaseCurrency,
                 LegalForm: form,
                 LifecycleStatus: status,
-                RegistrationNumber: Optional(RegistrationNumber),
+                RegistrationNumber: NormalizeOptional(RegistrationNumber),
                 BeneficialOwners: hasOwner && IsControlPerson is { } control
                     ? [new BeneficialOwnerSummaryDto(BeneficialOwnerName.Trim(), percent, IsControlPerson: control)]
                     : [],
                 InitialLifecycleEventKind: initialEvent,
-                InitialLifecycleEventSummary: Optional(InitialLifecycleEventSummary)),
+                InitialLifecycleEventSummary: NormalizeOptional(InitialLifecycleEventSummary)),
             new FundStructureSetupVehicleDraftDto(null, VehicleCode, VehicleName, BaseCurrency),
             new FundStructureSetupInvestmentPortfolioDraftDto(null, PortfolioCode, PortfolioName, BaseCurrency),
             new FundStructureSetupAccountHandoffDraftDto(AccountCode, AccountDisplayName, accountType, BaseCurrency,
-                Optional(Institution), Optional(LedgerReference)),
+                NormalizeOptional(Institution), NormalizeOptional(LedgerReference)),
             InitialOwnershipLinks: [],
             RequestedBy: RequestedBy);
     }
 
     private static string NormalizePercent(string value) =>
         (value.Contains('.') ? value.TrimEnd('0').TrimEnd('.') : value).TrimStart('0');
-
-    private static string? Optional(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static FundStructureSetupDraftDto? Incomplete(string field, string message, out FundStructureSetupValidationIssueDto? issue)
     {
