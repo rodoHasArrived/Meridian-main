@@ -1,3 +1,4 @@
+import { AccountingEvidence } from "./strategy-screen.accounting-evidence";
 import { useCallback, useEffect, useState } from "react";
 import { FinancialValue } from "@/components/meridian/financial-value";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
@@ -129,6 +130,7 @@ export function StrategyRunMonitoringPanel({ runId }: { runId: string }) {
           </ul>
         ) : null}
         <Tolerance reading={monitoring.tolerance} />
+        {monitoring.runId === runId ? <AccountingEvidence key={runId + monitoring.asOf} run={monitoring} /> : null}
         {!ended && monitoring.measures.length > 0
           ? <ul aria-label="Behaviour so far compared with the backtest" className="space-y-2">{monitoring.measures.map((measure) => <MeasureItem key={measure.code} measure={measure} />)}</ul>
           : null}

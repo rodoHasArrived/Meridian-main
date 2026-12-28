@@ -166,6 +166,9 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
 
         if (entry.AccountId is not { } accountId)
             return;
+        if (!_accountPositions.TryGetValue(accountId, out var positions))
+            _accountPositions.Add(accountId, positions = []);
+        positions.Add(_entries.Count - 1);
         var account = (entry.Scope, accountId);
         if (entry.Opening is not null)
             _openings.Add(account);
@@ -518,6 +521,7 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
             entries.Add(entry);
         }
         _entries.Clear();
+        _accountPositions.Clear();
         _byOrder.Clear();
         _paperBooks.Clear();
         _openings.Clear();
@@ -528,6 +532,7 @@ public sealed partial class ExecutionJournal : IAsyncDisposable
         foreach (var pair in hashes)
             _hashes.Add(pair.Key, pair.Value);
         _initialized = true;
+        InvestigationView?.Publish(this);
     }
 
     private static string? Metadata(OrderRequest? request, string key) => request?.Metadata?.GetValueOrDefault(key);

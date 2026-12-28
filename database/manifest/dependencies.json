@@ -31516,6 +31516,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyAttemptEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyBriefingAlert"
     },
     {
@@ -31696,6 +31708,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyEvidenceCoverage"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyExecutionEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionApprovalQueueDto"
     },
     {
@@ -31751,6 +31775,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyJournalReference"
     },
     {
       "kind": "contract-set-member",
@@ -79875,6 +79905,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyAttemptEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyEvidenceCoverage"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyJournalReference"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyAttemptEvidence",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyExecutionEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyBriefingDto",
       "target": "contract:Meridian.Contracts.Workstation.InsightFeed"
     },
@@ -127024,6 +127078,18 @@
       "label": "Meridian.Contracts.Workstation.StpStateTransition"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyAccountingEvidenceDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyAttemptEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyAttemptEvidence"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.StrategyBriefingAlert",
       "kind": "contract-type",
@@ -127204,6 +127270,18 @@
       "label": "Meridian.Contracts.Workstation.StrategyDesignValidationResult"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyEvidenceCoverage",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyEvidenceCoverage"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyExecutionEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyExecutionEvidence"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionApprovalQueueDto",
       "kind": "contract-type",
@@ -127262,6 +127340,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyJournalReference",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyJournalReference"
     },
     {
       "classification": "record",

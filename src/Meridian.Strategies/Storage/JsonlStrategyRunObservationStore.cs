@@ -64,6 +64,10 @@ public sealed class JsonlStrategyRunObservationStore : IStrategyRunObservationSt
         return await LoadCoreAsync(path, runId, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Read one immutable file version without taking or creating the writer lock.</summary>
+    public Task<StrategyRunObservationLoad> ReadSnapshotAsync(string runId, CancellationToken ct) =>
+        LoadCoreAsync(HistoryPath(runId), runId, ct);
+
     private string HistoryPath(string runId) => Path.Combine(_directory, $"{Sha256Digest.ComputeUtf8(runId)}.jsonl");
 
     private static async Task<StrategyRunObservationLoad> LoadCoreAsync(string path, string runId, CancellationToken ct)

@@ -16,6 +16,44 @@ public sealed class PostedStrategyRunLedgerSource(
     public async Task<IReadOnlyLedger?> ReadAsync(StrategyRunEntry run, StrategyRunReadScope scope,
         CancellationToken ct = default)
     {
+        var book = await ResolveBookAsync(run, scope, ct).ConfigureAwait(false);
+        if (book is null || journals is null)
+            return null;
+        var accountId = book.FundStructureNodeId;
+        var result = new Meridian.Ledger.Ledger();
+        var periods = new Dictionary<Guid, LedgerAccountingPeriod?>();
+        var records = await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: book.LedgerBookId), ct)
+            .ConfigureAwait(false);
+        foreach (var record in records)
+        {
+            ct.ThrowIfCancellationRequested();
+            var entry = record.Entry;
+            if (!LedgerRunAttribution.TryGetTrustedRunId(entry.Metadata, out var sourceRunId)
+                || !string.Equals(sourceRunId, run.RunId, StringComparison.Ordinal))
+                continue;
+            if (!periods.TryGetValue(record.PeriodId, out var period))
+            {
+                period = await journals.GetPeriodAsync(record.PeriodId, ct).ConfigureAwait(false);
+                periods.Add(record.PeriodId, period);
+            }
+            if (period?.LedgerBookId != book.LedgerBookId)
+                throw new InvalidDataException("The posted run journal belongs to a different accounting book.");
+            if (!string.Equals(entry.Metadata.StrategyId, run.StrategyId, StringComparison.Ordinal)
+                || !string.Equals(entry.Metadata.FinancialAccountId, accountId.ToString("D"), StringComparison.OrdinalIgnoreCase)
+                || entry.Lines.Any(line => !string.Equals(line.Account.FinancialAccountId,
+                    accountId.ToString("D"), StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Posted run provenance conflicts with its retained strategy or account.");
+            result.Post(entry);
+        }
+        // Book access proves ownership, not that its journal can reconstruct this run. Historical
+        // immutable postings may predate run attribution, and a new run may have no posts yet.
+        // Preserve the retained-run fallback (or its missing-ledger warning) until at least one
+        // independently validated journal establishes an attributed population for this run.
+        return result.Journal.Count > 0 ? result : null;
+    }
+
+    internal async Task<LedgerBookRecord?> ResolveBookAsync(StrategyRunEntry run, StrategyRunReadScope scope, CancellationToken ct)
+    {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(scope);
         if (journals is null || tenancy is null || run.RunType == RunType.Backtest
@@ -41,7 +79,7 @@ public sealed class PostedStrategyRunLedgerSource(
         if (bookId is { } selectedBook)
         {
             var book = await journals.GetLedgerBookAsync(selectedBook, ct).ConfigureAwait(false);
-            books = book is null ? [] : [book];
+            books = book is null || book.LedgerBookId != selectedBook ? [] : [book];
         }
         else
         {
@@ -53,8 +91,6 @@ public sealed class PostedStrategyRunLedgerSource(
                 return null;
         }
 
-        var result = new Meridian.Ledger.Ledger();
-        var periods = new Dictionary<Guid, LedgerAccountingPeriod?>();
         foreach (var book in books)
         {
             if (book.FundStructureNodeId != accountId
@@ -65,38 +101,12 @@ public sealed class PostedStrategyRunLedgerSource(
             if (owner is null || !owner.IsHeldBy(scope.TenantId)
                 || !string.Equals(owner.CompanyId, scope.CompanyId, StringComparison.OrdinalIgnoreCase))
                 continue;
-            var records = await journals.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: book.LedgerBookId), ct)
-                .ConfigureAwait(false);
-            foreach (var record in records)
-            {
-                ct.ThrowIfCancellationRequested();
-                var entry = record.Entry;
-                if (!LedgerRunAttribution.TryGetTrustedRunId(entry.Metadata, out var sourceRunId)
-                    || !string.Equals(sourceRunId, run.RunId, StringComparison.Ordinal))
-                    continue;
-                if (!periods.TryGetValue(record.PeriodId, out var period))
-                {
-                    period = await journals.GetPeriodAsync(record.PeriodId, ct).ConfigureAwait(false);
-                    periods.Add(record.PeriodId, period);
-                }
-                if (period?.LedgerBookId != book.LedgerBookId)
-                    throw new InvalidDataException("The posted run journal belongs to a different accounting book.");
-                if (!string.Equals(entry.Metadata.StrategyId, run.StrategyId, StringComparison.Ordinal)
-                    || !string.Equals(entry.Metadata.FinancialAccountId, accountId.Value.ToString("D"), StringComparison.OrdinalIgnoreCase)
-                    || entry.Lines.Any(line => !string.Equals(line.Account.FinancialAccountId,
-                        accountId.Value.ToString("D"), StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidDataException("Posted run provenance conflicts with its retained strategy or account.");
-                result.Post(entry);
-            }
+            return book;
         }
-        // Book access proves ownership, not that its journal can reconstruct this run. Historical
-        // immutable postings may predate run attribution, and a new run may have no posts yet.
-        // Preserve the retained-run fallback (or its missing-ledger warning) until at least one
-        // independently validated journal establishes an attributed population for this run.
-        return result.Journal.Count > 0 ? result : null;
+        return null;
     }
 
-    private static (Guid? Id, bool HasLegacyLabel) ReadScopeBinding(StrategyRunEntry run, params string[] keys)
+    internal static (Guid? Id, bool HasLegacyLabel) ReadScopeBinding(StrategyRunEntry run, params string[] keys)
     {
         Guid? result = null;
         var hasLegacyLabel = false;

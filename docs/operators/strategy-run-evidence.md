@@ -104,3 +104,36 @@ Check the [route constants](../../src/Meridian.Contracts/Api/UiApiRoutes.cs),
 [handlers](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs),
 [curve calculation](../../src/Meridian.Strategies/Services/StrategyRunReadService.cs) and
 [focused browser tests](../engineering/README.md#browser-workstation-slices) when these reads change.
+
+## Investigate accounting evidence
+
+In a paper or live run, open **Accounting evidence** under monitoring. Select current
+orders, a finding or a dated observation and choose **Read evidence**. A finding narrows
+the investigation by date when available. It does not establish why an order occurred.
+An undated finding opens current orders. An observation preserves its identifier,
+activation and exact offset timestamp.
+
+The order list covers typed admissions for the run across retained activations.
+A restart with zero fills does not release an outstanding order. Expand an attempt
+to see its retained state and individual increments. For example, cumulative reports
+of 40 and 70 on a 100-share order give increments of 40 and 30, leaving 30 potentially
+executable. A confirmed cancellation affects the working remainder only.
+Missing charges are unknown. Never infer booked quantity from execution quantity.
+
+The selected time filters durable order records inclusively before grouping. Provider
+activity is excluded. Journal references are a separate current read. They identify
+the authorized run, book and period but cannot establish attempt ownership, fee
+completion, acknowledgement or statement allocation. No historical or restated
+accounting verdict is available. Treat all gaps as outstanding investigation work.
+Refresh after a stale page. No action in this panel posts, retries, reconciles or
+approves anything. The WPF client does not yet display this panel.
+
+### Read API
+
+`GET /api/workstation/runs/{runId}/accounting-evidence` accepts `asOf` with an explicit
+offset, optional `observationId` at that exact cut, `take` (1–100, default 50) and
+the returned `cursor`. Preserve all other parameters between pages. A 409 requires
+a fresh read. Pages contain at most 500 fills. More than 50 reports per attempt or
+150,000 account events produces an explicit gap. Values are decimal strings. No
+complete-population totals are implied. Access requires a signed-in strategy reader
+with trade access to the run account. Ledger references require separate book access.
