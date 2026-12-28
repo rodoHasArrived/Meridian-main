@@ -122,29 +122,11 @@ internal static class StatisticsEngine
         return kurtosis - correction;
     }
 
-    internal static IReadOnlyList<double> RollingMean(IReadOnlyList<double> values, int window)
-    {
-        var result = new double[values.Count];
-        for (var i = 0; i < values.Count; i++)
-        {
-            if (i < window - 1)
-            { result[i] = double.NaN; continue; }
-            result[i] = values.Skip(i - window + 1).Take(window).Average();
-        }
-        return result;
-    }
+    internal static IReadOnlyList<double> RollingMean(IReadOnlyList<double> values, int window) =>
+        RollingMoments.Calculate(values, window, standardDeviation: false);
 
-    internal static IReadOnlyList<double> RollingSd(IReadOnlyList<double> values, int window)
-    {
-        var result = new double[values.Count];
-        for (var i = 0; i < values.Count; i++)
-        {
-            if (i < window - 1)
-            { result[i] = double.NaN; continue; }
-            result[i] = StdDev(values.Skip(i - window + 1).Take(window).ToList());
-        }
-        return result;
-    }
+    internal static IReadOnlyList<double> RollingSd(IReadOnlyList<double> values, int window) =>
+        RollingMoments.Calculate(values, window, standardDeviation: true);
 
     internal static double[,] CorrelationMatrix(IReadOnlyList<IReadOnlyList<double>> returnStreams)
     {

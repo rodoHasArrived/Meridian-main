@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Meridian.Application.Monitoring;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.DataIntegration.Monitoring.DataQuality;
@@ -33,12 +34,12 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
     private readonly DataQualityMonitoringService _quality;
     private readonly DataFreshnessSlaMonitor? _freshness;
     private readonly Meridian.DataIntegration.Monitoring.ProviderLatencyService? _latency;
-    private long _latencyCandidates;
+    private readonly LatencyBlockSampler _latencySampler = new(LatencySampleStride);
 
     // One in LatencySampleStride observed samples feeds provider latency. The tracker locks and
     // keeps a rolling sample window, so recording every sample would slow the quality consumer
     // and make it drop data-quality samples under load; a sixteenth is ample for percentiles.
-    private const long LatencySampleStride = 16;
+    private const int LatencySampleStride = 16;
     private readonly ILogger<QualityMonitoringPublisher> _logger;
     private readonly Channel<MarketEvent> _samples;
     private readonly Task _consumer;
@@ -189,7 +190,7 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
         }
 
         // Runs on the single sample consumer, never on the publish path.
-        if (evt.EstimatedLatencyMs is { } latencyMs && ++_latencyCandidates % LatencySampleStride == 0)
+        if (evt.EstimatedLatencyMs is { } latencyMs && _latencySampler.ShouldSample())
         {
             Meridian.Application.Monitoring.ProviderReceiveMetrics.ObserveLag(evt.Source, latencyMs);
             _latency?.RecordLatency(evt.Source, latencyMs, evt.EffectiveSymbol);

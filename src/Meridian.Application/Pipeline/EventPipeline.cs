@@ -97,10 +97,8 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
     private long _lastPublishTimestamp;
 
     // Processing latency is reported for one persisted event in this many (power of two).
-    private const long LatencySampleStride = 8;
-    // Consumer-side sample counter. Consumers may race on it; a lost increment only shifts which
-    // event is sampled, never what is measured.
-    private long _latencySampleCounter;
+    private const int LatencySampleStride = 8;
+    private readonly LatencyBlockSampler _latencySampler = new(LatencySampleStride);
     private bool _highWaterMarkWarned;
 
     // WAL tracking: last sequence committed to primary storage
@@ -1687,7 +1685,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
     /// Reports per-event processing latency (publish to the end of the batch's WAL, sink append and
     /// flush) for a sample of a completed batch's persisted events, through the injected
     /// <see cref="IEventMetrics"/>. One event in <see cref="LatencySampleStride"/> is sampled, on a
-    /// counter that runs across batches, so a slow feed still reports and a fast one pays for a
+    /// randomized schedule that spans batches, so a fast feed pays for a
     /// fraction of its events. Runs on the consumer, never on the publish path.
     /// </summary>
     private void RecordBatchLatency(List<TracedMarketEvent> batch)
@@ -1701,7 +1699,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             if (traced.Suppressed || traced.PublishedTimestamp == 0)
                 continue;
 
-            if ((_latencySampleCounter++ & (LatencySampleStride - 1)) != 0)
+            if (!_latencySampler.ShouldSample())
                 continue;
 
             _metrics.RecordLatency(traced.PublishedTimestamp);
