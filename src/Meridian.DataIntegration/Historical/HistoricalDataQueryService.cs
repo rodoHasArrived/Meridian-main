@@ -257,7 +257,7 @@ public sealed partial class HistoricalDataQueryService
 
     private async Task<HistoricalBarsResult> AggregateBarsAsync(
         HistoricalBarsQuery query, string fileSymbol, List<string> candidates, ClosedChartSnapshot? snapshot,
-        System.Diagnostics.Stopwatch stopwatch, CancellationToken ct)
+        System.Diagnostics.Stopwatch stopwatch, CancellationToken ct, bool allowEarlyStop = true)
     {
         // Older envelopes can be dated by receipt or local session. Include the
         // neighboring partitions, then filter the executions to the exact UTC dates.
@@ -269,10 +269,17 @@ public sealed partial class HistoricalDataQueryService
 
         // Only trades make bars. Files the layout names as another event type are not opened.
         var files = FindDataFiles(fileQuery, candidates)
-            .Where(file => !HoldsOtherEventType(Path.GetRelativePath(_dataRoot, file), fileSymbol))
+            .Where(file =>
+            {
+                var relative = Path.GetRelativePath(_dataRoot, file);
+                // Enumerate amendment partitions exactly once during native replay,
+                // even for Flat layouts or an empty amendment file.
+                return !HoldsOtherEventType(relative, fileSymbol) && !IsAmendmentPartition(relative);
+            })
             .ToList();
         var bars = new SortedDictionary<DateTimeOffset, BarAccumulator>();
         var nativeFiles = new List<string>();
+        TradePage? page = null;
         var adjacentPartitions = new HashSet<string>(StringComparer.Ordinal);
         var filesProcessed = 0;
         var failures = new List<HistoricalFileFailure>();
@@ -294,6 +301,7 @@ public sealed partial class HistoricalDataQueryService
             .ToList();
         // Bound prefetch and fold in file order, including partial results from damaged gzip files.
         var width = Math.Clamp(Environment.ProcessorCount, 1, 4);
+        DateOnly? lastCheck = null;
         for (var index = 0; index < ordered.Count && skipped == 0; index += width)
         {
             ct.ThrowIfCancellationRequested();
@@ -316,10 +324,17 @@ public sealed partial class HistoricalDataQueryService
             for (var offset = 0; offset < reads.Length; offset++)
             {
                 var (file, date) = batch[offset];
-                if (date is { } day && maxBars > 0 && bars.Count >= maxBars && StartsAfter(day, bars.Keys.ElementAt(maxBars - 1)))
+                if (allowEarlyStop && date is { } day && maxBars > 0 && day != lastCheck)
                 {
-                    skipped = ordered.Count - index - offset;
-                    break;
+                    lastCheck = day;
+                    var complete = page is null
+                        ? PageIsClosed(day)
+                        : await page.IsCompleteAsync(day, bars.Keys, adjacentPartitions, ct).ConfigureAwait(false);
+                    if (complete)
+                    {
+                        skipped = ordered.Count - index - offset;
+                        break;
+                    }
                 }
 
                 // Only native trades can have an envelope on a neighboring date.
@@ -330,6 +345,8 @@ public sealed partial class HistoricalDataQueryService
                 if (needsReplay)
                 {
                     nativeFiles.Add(file);
+                    page ??= new TradePage(this, AmendmentsInRange(candidates, fileQuery), query, bucketTicks, maxBars);
+                    page.Add(file, date);
                     if (adjacent)
                         adjacentPartitions.Add(Path.GetRelativePath(_dataRoot, file));
                     continue;
@@ -357,9 +374,15 @@ public sealed partial class HistoricalDataQueryService
         {
             try
             {
-                IncludeAmendmentFiles(nativeFiles, fileSymbol, fileQuery);
-                files.AddRange(nativeFiles.Except(files).ToArray());
-                var minutes = await ReadEffectiveMinutesAsync(nativeFiles, adjacentPartitions, query, bucketTicks,
+                var until = skipped == 0 ? null : lastCheck;
+                var selection = until is { } next ? query with { To = next.AddDays(-2) } : query;
+                foreach (var change in AmendmentsInRange(FindDataFilesForSymbol(fileSymbol), fileQuery))
+                {
+                    files.Add(change.File);
+                    if (until is null || change.Date is null || change.Date < until)
+                        nativeFiles.Add(change.File);
+                }
+                var minutes = await ReadEffectiveMinutesAsync(nativeFiles, adjacentPartitions, selection, bucketTicks,
                     bars.ContainsKey, ct)
                     .ConfigureAwait(false);
                 AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary);
@@ -371,20 +394,24 @@ public sealed partial class HistoricalDataQueryService
             }
             catch (Exception ex)
             {
-                _log.LogWarning(ex, "Could not resolve retained trades for {Symbol}", query.Symbol);
+                _log.LogWarning("Could not resolve retained trades across {FileCount} partitions ({FailureType})",
+                    nativeFiles.Count, ex.GetType().Name);
                 // Never fall back to an uncorrected total when a trade or amendment failed.
                 bars.Clear();
-                failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, nativeFiles[0]),
+                failures.Add(new HistoricalFileFailure("(trade projection)",
                     "Trade history is incomplete or contains incompatible feeds or amendments."));
             }
         }
 
-        // A file's date can be the exchange's day rather than UTC's, so leave a day between them.
-        bool StartsAfter(DateOnly day, DateTimeOffset lastReturnedBar) =>
-            day.ToDateTime(TimeOnly.MinValue) - lastReturnedBar.UtcDateTime
-                > TimeSpan.FromDays(1) + TimeSpan.FromTicks(bucketTicks);
+        bool PageIsClosed(DateOnly day) => bars.Count >= maxBars &&
+            IsClosedBefore(day, bars.Keys.ElementAt(maxBars - 1), bucketTicks);
 
         ct.ThrowIfCancellationRequested();
+        // A correction may have arrived while reading the page. If a preview
+        // overestimated its size, consult the remaining history exactly once.
+        if (skipped > 0 && failures.Count == 0 && lastCheck is { } frontier && !PageIsClosed(frontier))
+            return await AggregateBarsAsync(query, fileSymbol, FindDataFilesForSymbol(fileSymbol),
+                null, stopwatch, ct, allowEarlyStop: false).ConfigureAwait(false);
         stopwatch.Stop();
         if (skipped > 0)
         {

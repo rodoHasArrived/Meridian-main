@@ -312,6 +312,19 @@ Daily updates are partial. `Polygon.SubscribeAggregates` includes both `A` and `
 Select one resolution before summing any interval. An absent aggregate alone cannot establish
 an outage.
 
+#### Compare a retained chart with a provider bar
+
+Meridian's trade chart uses every effective stored execution for prices, volume, count
+and VWAP. Alpaca can apply a different eligibility rule to each measurement. In a minute
+with an odd lot of 10 shares at 26 followed by 1,000 regular shares at 25, both views
+can report 1,010 shares and two prints. The chart opens at 26 and its VWAP is
+25,260 ÷ 1,010. A provider bar that excludes condition `I` from prices and VWAP opens
+at 25 with a VWAP of 25. An odd-lot-only minute can have prints without a bar.
+
+Compare a single feed and time window after applying revisions and cancellations.
+Keep the [two measurements](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.Chart.cs)
+separate. Check conditions and eligible trades before treating a difference as a gap.
+
 #### Preserve native measurements
 
 | Native evidence | Interpretation |

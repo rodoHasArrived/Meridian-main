@@ -277,7 +277,7 @@ internal sealed class TradeMinuteScanner
         var payload = default(PayloadFields);
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
-            if (reader.ValueTextEquals("type"u8))
+            if (IsField(ref reader, "type"u8))
             {
                 reader.Read();
                 isAmendment = reader.TokenType switch
@@ -294,14 +294,14 @@ internal sealed class TradeMinuteScanner
                 };
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("symbol"u8))
+            else if (IsField(ref reader, "symbol"u8))
             {
                 reader.Read();
                 symbolMatches = reader.TokenType == JsonTokenType.String &&
                     (reader.ValueTextEquals(_symbolUtf8) || IsText(ref reader, _symbol));
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("canonicalSymbol"u8))
+            else if (IsField(ref reader, "canonicalSymbol"u8))
             {
                 reader.Read();
                 canonicalMatches = reader.TokenType == JsonTokenType.Null ? null :
@@ -309,18 +309,18 @@ internal sealed class TradeMinuteScanner
                     (reader.ValueTextEquals(_symbolUtf8) || IsText(ref reader, _symbol));
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("timestamp"u8))
+            else if (IsField(ref reader, "timestamp"u8))
             {
                 reader.Read();
                 eventTime = ReadTimestamp(ref reader);
             }
-            else if (reader.ValueTextEquals("source"u8))
+            else if (IsField(ref reader, "source"u8))
             {
                 reader.Read();
                 source = reader.TokenType == JsonTokenType.String ? ReadSource(ref reader) : null;
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("payload"u8))
+            else if (IsField(ref reader, "payload"u8))
             {
                 reader.Read();
                 payload = default;
@@ -378,7 +378,7 @@ internal sealed class TradeMinuteScanner
     {
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
-            if (reader.ValueTextEquals("price"u8))
+            if (IsField(ref reader, "price"u8))
             {
                 reader.Read();
                 payload.Price = reader.TokenType switch
@@ -390,7 +390,7 @@ internal sealed class TradeMinuteScanner
                 };
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("size"u8))
+            else if (IsField(ref reader, "size"u8))
             {
                 reader.Read();
                 payload.Size = reader.TokenType switch
@@ -408,25 +408,25 @@ internal sealed class TradeMinuteScanner
                 payload.Quantity.Read(ref reader);
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("timestamp"u8))
+            else if (IsField(ref reader, "timestamp"u8))
             {
                 reader.Read();
                 payload.Timestamp = ReadTimestamp(ref reader);
             }
-            else if (reader.ValueTextEquals("kind"u8))
+            else if (IsField(ref reader, "kind"u8))
             {
                 reader.Read();
                 payload.KindIsTrade = reader.TokenType == JsonTokenType.String && IsText(ref reader, "trade");
                 payload.KindIsAmendment = reader.TokenType == JsonTokenType.String && IsText(ref reader, "trade_amendment");
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("origin"u8))
+            else if (IsField(ref reader, "origin"u8))
             {
                 reader.Read();
                 payload.HasOrigin = reader.TokenType != JsonTokenType.Null;
                 reader.Skip();
             }
-            else if (reader.ValueTextEquals("isAdjusted"u8))
+            else if (IsField(ref reader, "isAdjusted"u8))
             {
                 reader.Read();
                 payload.IsAdjusted = reader.TokenType switch
@@ -444,6 +444,12 @@ internal sealed class TradeMinuteScanner
             }
         }
     }
+
+    // Match the case-insensitive stored-event reader, including escaped field
+    // names. A missed origin would let a cached minute bypass later corrections.
+    private static bool IsField(ref Utf8JsonReader reader, ReadOnlySpan<byte> name) => reader.ValueIsEscaped
+        ? string.Equals(reader.GetString(), Encoding.UTF8.GetString(name), StringComparison.OrdinalIgnoreCase)
+        : Ascii.EqualsIgnoreCase(reader.ValueSpan, name);
 
     private static bool IsText(ref Utf8JsonReader reader, string expected) =>
         reader.ValueTextEquals(expected) || string.Equals(reader.GetString(), expected, StringComparison.OrdinalIgnoreCase);

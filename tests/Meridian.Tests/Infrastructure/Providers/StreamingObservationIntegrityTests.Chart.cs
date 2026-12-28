@@ -96,6 +96,51 @@ public sealed partial class StreamingObservationIntegrityTests
         _stats.TryGet("PREF")!.Volume.Should().Be(1000);
     }
 
+    [Theory]
+    [InlineData(1010, 10)]
+    [InlineData(1000, 11)]
+    [InlineData(1010, 11)]
+    public async Task UpdatedMinute_KeepsNewVolumeOrTradeCountWhenEveryPriceIsUnchanged(int volume, int count)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        client.SubscribeTrades(new("PREF"));
+        static string Bar(string kind, int size, int trades) => JsonSerializer.Serialize(new
+        {
+            T = kind,
+            S = "PREF",
+            t = Time,
+            o = 25,
+            h = 26,
+            l = 24,
+            c = 25,
+            vw = 25,
+            v = size,
+            n = trades
+        });
+        var first = Bar("b", 1000, 10);
+        var change = Bar("u", volume, count);
+        await client.FrameAsync(first, change, first, change);
+        var events = _publisher.PublishedEvents.Where(AggregateRevision.IsStreaming)
+            .Select((e, i) => e with { ReceivedAtUtc = Time.AddSeconds(61 + i), ReceivedAtMonotonic = i + 1 }).ToArray();
+        events.Should().HaveCount(4);
+        events.Select(e => AggregateRevision.From(e).WindowId).Distinct().Should().ContainSingle();
+        events.Select(e => AggregateRevision.From(e).RevisionId).Distinct().Should().HaveCount(2);
+        await WriteAsync(new StorageOptions { RootPath = _root, Compress = true }, events);
+        async Task<AggregateBarPayload> Effective(DateTimeOffset? knownBy)
+        {
+            var replay = new JsonlReplayer(_root) { EffectiveObservations = true, KnownBy = knownBy };
+            return (await ReadAsync(replay)).Should().ContainSingle().Which.Payload.As<AggregateBarPayload>();
+        }
+
+        var before = await Effective(events[0].ReceivedAtUtc);
+        before.Volume.Should().Be(1000);
+        before.TradeCount.Should().Be(10);
+        var after = await Effective(null);
+        after.Volume.Should().Be(volume);
+        after.TradeCount.Should().Be(count);
+        after.Vwap.Should().Be(before.Vwap);
+    }
+
     [Fact]
     public async Task RetainedChart_UsesAllEffectiveTradesAndKeepsTheProviderMinuteSeparate()
     {
@@ -225,6 +270,155 @@ public sealed partial class StreamingObservationIntegrityTests
         Directory.GetFiles(_root, "*.chart").Should().BeEmpty();
         Directory.GetFiles(_root, "*.minutes", SearchOption.AllDirectories).Should().BeEmpty();
         (await ReadAsync(new JsonlReplayer(_root))).Should().HaveCount(4);
+    }
+
+    private static MarketEvent LaterPrint(MarketEvent original, int days, decimal price)
+    {
+        var trade = (Trade)original.Payload;
+        var time = trade.Timestamp.AddDays(days);
+        var origin = trade.Origin!;
+        var later = new Trade(time, trade.Symbol, price, trade.Size, trade.Aggressor, trade.SequenceNumber,
+            trade.StreamId, trade.Venue, trade.RawConditions)
+        {
+            Origin = origin with { TradingDate = origin.TradingDate.AddDays(days) }
+        };
+        return MarketEvent.Trade(time, trade.Symbol, later, MarketDataSources.Alpaca);
+    }
+
+    [Theory]
+    [InlineData(false, false, 25, 1000, 1)]
+    [InlineData(true, false, 24.75, 800, 2)]
+    [InlineData(true, true, 27, 1000, 3)]
+    public async Task RetainedChart_StopsAfterTheRequestedEffectiveBarsAreComplete(
+        bool correct, bool cancel, decimal close, int volume, int processed)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original, Correction, Cancel);
+        var events = _publisher.PublishedEvents.Where(e => e.Payload is Trade or TradeAmendment).ToArray();
+        var options = new StorageOptions { RootPath = _root, NamingConvention = FileNamingConvention.Flat };
+        var original = events[0];
+        await WriteAsync(options, original, LaterPrint(original, 9, 25), LaterPrint(original, 9, 26));
+        await File.WriteAllTextAsync(Path.Combine(_root, "PREF_TradeAmendment_2026-12-16.jsonl"), "");
+        if (correct)
+            await WriteAsync(options, events[1] with { Timestamp = events[1].Timestamp.AddDays(1) });
+        if (cancel)
+            await WriteAsync(options, events[2] with { Timestamp = events[2].Timestamp.AddDays(1) }, LaterPrint(original, 4, 27));
+
+        var chart = new HistoricalDataQueryService(_root);
+        var query = new HistoricalBarsQuery("PREF", 1, MaxBars: 1, DataType: "Trade");
+        var first = await chart.GetBarsAsync(query);
+        first.Success.Should().BeTrue();
+        first.FilesProcessed.Should().Be(processed);
+        first.TotalFiles.Should().Be(processed + 2);
+        var bar = first.Bars.Should().ContainSingle().Which;
+        bar.Close.Should().Be(close);
+        bar.Volume.Should().Be(volume);
+        bar.TradeCount.Should().Be(1);
+
+        // The same native ID carries two prices nine days later. A request
+        // that needs this partition must still report the conflict.
+        var larger = await chart.GetBarsAsync(query with { MaxBars = 2 });
+        larger.TotalFiles.Should().Be(first.TotalFiles);
+        larger.Success.Should().BeFalse();
+        larger.Bars.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1440)]
+    public async Task RetainedChart_ClosesTheLastBucketAtMidnightAfterAllowingTheNextPartition(int interval)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original.Replace("14:30:00", "23:59:59", StringComparison.Ordinal));
+        var first = _publisher.PublishedEvents.Single(e => e.Payload is Trade);
+        await WriteAsync(new StorageOptions { RootPath = _root }, first,
+            LaterPrint(first, 2, 25), LaterPrint(first, 2, 26));
+        var chart = await new HistoricalDataQueryService(_root).GetBarsAsync(new("PREF", interval, MaxBars: 1));
+        chart.Success.Should().BeTrue();
+        chart.Bars.Should().ContainSingle().Which.Close.Should().Be(25);
+        chart.FilesProcessed.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetainedChart_ResumesWhenACancellationAppearsAfterDiscovery(bool mixed)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original, Correction, Cancel);
+        var events = _publisher.PublishedEvents.Where(e => e.Payload is Trade or TradeAmendment).ToArray();
+        var options = new StorageOptions { RootPath = _root, NamingConvention = FileNamingConvention.Flat };
+        var next = LaterPrint(events[0], 1, 27);
+        // The envelope for the next session's first execution lands one day
+        // after that execution. A later legacy minute cannot close this page.
+        await WriteAsync(options, events[0], next with { Timestamp = next.Timestamp.AddDays(1) });
+        if (mixed)
+        {
+            var later = Time.AddDays(1).AddHours(1);
+            var legacy = new Trade(later, "PREF", 28, 75, AggressorSide.Unknown, 19);
+            await WriteAsync(options, MarketEvent.Trade(later, "PREF", legacy, MarketDataSources.Alpaca));
+        }
+        var incoming = Path.Combine(_root, "incoming");
+        await WriteAsync(options with { RootPath = incoming }, events[1], events[2]);
+        var changes = Directory.GetFiles(incoming, "*.jsonl").Single();
+        var moved = 0;
+        var chart = new HistoricalDataQueryService(_root, null, file =>
+        {
+            if (Interlocked.Exchange(ref moved, 1) == 0)
+                File.Move(changes, Path.Combine(_root, Path.GetFileName(changes)));
+            return File.OpenRead(file);
+        });
+        var page = await chart.GetBarsAsync(new("PREF", 1, MaxBars: 1));
+        moved.Should().Be(1);
+        page.Success.Should().BeTrue();
+        page.Bars.Should().ContainSingle().Which.Close.Should().Be(27);
+        page.FilesProcessed.Should().Be(mixed ? 4 : 3);
+    }
+
+    [Theory]
+    [InlineData("Origin")]
+    [InlineData("O\\u0072IgIN")]
+    public async Task RetainedChart_CaseInsensitiveOriginStillRequiresAmendmentReplay(string origin)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original, Correction);
+        var events = _publisher.PublishedEvents.Where(e => e.Payload is Trade or TradeAmendment).ToArray();
+        var options = new StorageOptions { RootPath = _root, NamingConvention = FileNamingConvention.BySymbol };
+        await WriteAsync(options, events);
+        var path = Directory.GetFiles(Path.Combine(_root, "PREF", "Trade"), "*.jsonl", SearchOption.AllDirectories).Single();
+        var json = await File.ReadAllTextAsync(path);
+        json.Should().Contain("\"origin\":");
+        await File.WriteAllTextAsync(path, json.Replace("\"origin\":", $"\"{origin}\":", StringComparison.Ordinal));
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new("PREF", 1, DataType: "Trade"));
+        result.Success.Should().BeTrue();
+        result.Bars.Should().ContainSingle().Which.Volume.Should().Be(800);
+        result.FilesProcessed.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetainedChart_AccountsForFlatAmendmentPartitionsOnce(bool corrupt)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        await client.FrameAsync(Original);
+        await WriteAsync(new StorageOptions { RootPath = _root, NamingConvention = FileNamingConvention.Flat },
+            _publisher.PublishedEvents.Single(e => e.Payload is Trade));
+        var file = "PREF_TradeAmendment_2026-12-07.jsonl";
+        await File.WriteAllTextAsync(Path.Combine(_root, file), corrupt ? "[\n" : "");
+        var result = await new HistoricalDataQueryService(_root).GetBarsAsync(new("PREF", 1));
+        result.TotalFiles.Should().Be(2);
+        result.Success.Should().Be(!corrupt);
+        if (corrupt)
+        {
+            result.Bars.Should().BeEmpty();
+            result.FileFailures.Should().ContainSingle().Which.SourceFile.Should().Be("(trade projection)");
+        }
+        else
+        {
+            result.FilesProcessed.Should().Be(2);
+            result.Bars.Should().ContainSingle().Which.Volume.Should().Be(1000);
+        }
     }
 
     [Fact]
