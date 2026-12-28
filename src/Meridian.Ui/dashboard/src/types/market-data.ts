@@ -54,6 +54,9 @@ export interface MarketQuoteOrigin {
   bidExchangeCode?: string | null;
   askExchangeCode?: string | null;
   conditionCode?: string | null;
+  rawConditions?: string[] | null;
+  tapeCode?: string | null;
+  nanosecondRemainder?: number;
   exactBidSize?: number | null;
   exactAskSize?: number | null;
   sizesUnavailable?: boolean;

@@ -156,8 +156,11 @@ The [stock WebSocket guide](https://docs.alpaca.markets/us/docs/real-time-stock-
 still describes round lots. Meridian preserves each reported number and the unit documented
 for its interface. Confirm the unit with the vendor before comparing across interfaces.
 An absent side or crossed historical quote cannot supply a usable midpoint or spread.
-Alpaca timestamps must carry an offset. Meridian truncates fractional seconds to 100 ns
+Alpaca timestamps must carry an offset. Meridian truncates the base clock to 100 ns
 at ingestion, so a publication cannot round into the following minute or trading date.
+Streaming quotes retain the final two digits as `nanosecondRemainder` in their origin.
+When execution time resolves only to the same clock tick, a nonzero remainder means
+that the quote cannot establish trade direction.
 
 [Massive stock sale conditions](https://massive.com/glossary/conditions-indicators) are
 separate from trade direction. For example, code 29 corresponds to `R`, the seller's
@@ -258,6 +261,30 @@ before aggregation. Preserve the raw files when reproducing earlier research.
   file and leave the sealed bytes untouched. An already verified replay can pin its partition
   list. A future replay that discovers an unsealed partition fails closed. Seal the wider scope
   under a new working-set ID to include the revision.
+
+#### Retain Alpaca quote conditions
+
+Alpaca reports an array of stock quote conditions in `c` and a text tape in `z`. The quote
+origin keeps them as `rawConditions` and `tapeCode`. Two updates with the same timestamp,
+prices and sizes can differ in either field. Meridian retains both and suppresses a repeated
+copy of either. A legacy quote without these extensions keeps its existing identity. Its missing
+metadata cannot prove whether a later, more complete update is a duplicate. A zero price
+withdraws that side of the book. Neither midpoint nor spread is available on a one-sided quote.
+
+Deploy the adapter, contracts, ledger and Meridian.Core serializer from the same build.
+An older source-generated serializer can omit these fields during persistence. Check a
+round trip before admitting retained observations for condition or tape research.
+
+For Alpaca and Polygon quotes with native origins that share a timestamp, a provider sequence can prove a new
+publication. Without that sequence, the active book keeps the latest distinct observation.
+For example, bids of 24, 25 and a replay of the original 24 at the same timestamp leave 25
+on screen. A withdrawn side stays unavailable until a later time or an advancing sequence
+establishes a replacement. Once the clock advances, the same bid can be a new observation.
+
+An identical retry can recover a rejected write. While a quote awaits admission, monitoring
+can show the raw observation, but it cannot establish an executable price or trade direction.
+A conflicting retry or a lower sequence from that feed at the same time generates integrity
+event 1004. Recording the conflicting price would make replay disagree with the live book.
 
 #### Apply trade changes once
 

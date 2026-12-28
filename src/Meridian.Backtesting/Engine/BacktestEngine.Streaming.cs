@@ -13,7 +13,7 @@ public sealed partial class BacktestEngine
     private sealed class StreamingMark
     {
         private readonly TradeMarkProjection _prints = new();
-        private (string Source, BboQuotePayload Payload)? _quote;
+        private QuoteSelection? _quote;
         // A second and a minute can end together. Keep their distinct revision
         // histories until the economic clock advances past both windows.
         private readonly Dictionary<string, HashSet<string>> _windows = new(StringComparer.Ordinal);
@@ -66,9 +66,12 @@ public sealed partial class BacktestEngine
                     break;
 
                 case BboQuotePayload quote:
-                    if (_quote is { } prior && !quote.Supersedes(prior.Payload, prior.Source == item.Source))
+                    var selected = QuoteSelection.Select(_quote, quote, item.Source);
+                    if (ReferenceEquals(selected, _quote))
                         return StreamAction.Ignore;
-                    _quote = (item.Source, quote);
+                    _quote = selected;
+                    if (!ReferenceEquals(selected.Payload, quote))
+                        return StreamAction.Ignore;
                     if (!quote.IsTwoSided)
                         return _quoteMark && !_bookHoldsMark ? StreamAction.Withdraw : StreamAction.Dispatch;
                     if (quote.Timestamp < _markedAt)

@@ -44,6 +44,18 @@ describe("quote receipt ordering", () => {
     expect(retainLatestQuote(fallback, newerBook).lastTradeTimestamp).toBe(fallback.lastTradeTimestamp);
   });
 
+  it("keeps a genuine reopening later in the same .NET tick and rejects a repeated withdrawal", () => {
+    const withdrawn = {
+      ...quote, isProviderSequence: false, askPrice: 0, askSize: 0, midPrice: null, spread: null,
+      origin: { ...quote.origin!, feed: "iex", nanosecondRemainder: 30 }
+    };
+    const open = { ...quote, isProviderSequence: false, origin: { ...withdrawn.origin, nanosecondRemainder: 90 } };
+    expect(isNewerPublication(open, withdrawn)).toBe(true);
+    expect(isNewerPublication(withdrawn, open)).toBe(false);
+    expect(retainLatestQuote(withdrawn, open).askPrice).toBe(open.askPrice);
+    expect(retainLatestQuote(open, withdrawn).askPrice).toBe(open.askPrice);
+  });
+
   it("only uses sequences from the same feed to reopen a side at the same instant", () => {
     const bidOnly = { ...quote, askPrice: 0, askSize: 0, midPrice: null, spread: null, sequenceNumber: 1 };
     const delayed = { ...quote, origin: { ...quote.origin!, feed: "stocks:delayed" } };

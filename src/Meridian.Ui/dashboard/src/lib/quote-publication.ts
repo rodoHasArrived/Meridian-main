@@ -24,7 +24,8 @@ export function isOlderSnapshot(incoming?: string, current?: string): boolean {
 
 /** Compare the observed BBO, independently of the time an HTTP response or stream frame reached the browser. */
 export function isNewerPublication(incoming: QuoteDataResponse, current: QuoteDataResponse): boolean {
-  const order = compareTime(incoming.timestamp, current.timestamp);
+  const order = compareTime(incoming.timestamp, current.timestamp)
+    || (incoming.origin?.nanosecondRemainder ?? 0) - (current.origin?.nanosecondRemainder ?? 0);
   if (order !== 0) return order > 0;
 
   // A locally assigned counter can restart. Only the same provider's sequence
