@@ -461,11 +461,14 @@ public sealed class HistoricalBackfillService : IDisposable
 
                 // Reuse the same coverage decision as financial admission. A
                 // resumed or incomplete pull cannot replace an adjusted history.
+                // With an open bound the provider may cap our history or lag
+                // today's session. Only the returned extent is established.
                 if (_checkpointStore is not null && request.Granularity == DataGranularity.Daily && !request.ResumeFromCheckpoint
+                    && (effectiveFrom ?? firstBarDate) is { } downloadFrom && (effectiveTo ?? lastBarDate) is { } downloadTo
                     && coversRequestedRange && !isStale && !incompleteRefresh && partialAcquisitions.IsEmpty && !fetchedDaily.IsEmpty)
                 {
                     await _checkpointStore.SeriesDownloads.RecordAsync(Guid.NewGuid().ToString("N"),
-                        effectiveFrom ?? DateOnly.MinValue, effectiveTo ?? utcToday,
+                        downloadFrom, downloadTo,
                         DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
                 }
 

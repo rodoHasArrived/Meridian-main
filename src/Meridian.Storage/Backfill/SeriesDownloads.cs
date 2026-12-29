@@ -49,6 +49,12 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
     private readonly string _directory = Path.Combine(Path.GetFullPath(dataRoot), "_status", "series-downloads");
     private readonly ConcurrentDictionary<string, IReadOnlyList<SeriesDownloadPart>> _parts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(HistoricalSeriesKey Series, DateOnly From), SeriesDownload?> _chosen = new();
+    private readonly ConcurrentDictionary<DateOnly, ConcurrentDictionary<HistoricalSeriesKey, DateTimeOffset>> _pending = new();
+
+    // A chronological replay verifies one window at a time. Keep unresolved
+    // scale changes with this reader, scoped to the same requested history.
+    internal ConcurrentDictionary<HistoricalSeriesKey, DateTimeOffset> PendingRestatements(DateOnly from) =>
+        _pending.GetOrAdd(from, static _ => new());
     private readonly ILookup<string, SeriesDownloadPart>? _sealed;
     private readonly bool _legacySeal;
 

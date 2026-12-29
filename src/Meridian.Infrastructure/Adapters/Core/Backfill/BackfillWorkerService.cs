@@ -1149,7 +1149,9 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                     bar.Volume, source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)
                 { ExactVolume = bar.ExactVolume, AggregateWindow = bar.AggregateWindow };
         }).ToArray();
-        var partitions = normalized.GroupBy(bar => bar.SessionDate);
+        // Persist earlier corrections before new sessions from the same
+        // response, including providers returning newest first.
+        var partitions = normalized.GroupBy(bar => bar.SessionDate).OrderBy(static group => group.Key);
         foreach (var partition in partitions)
         {
             ct.ThrowIfCancellationRequested();

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
@@ -91,7 +92,7 @@ public static class HistoricalBarVersions
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(downloads);
         await downloads.LoadAsync(events, ct).ConfigureAwait(false);
-        return Select(events, onSetAside, series => downloads.Find(series, from));
+        return Select(events, onSetAside, series => downloads.Find(series, from), downloads.PendingRestatements(from));
     }
 
     /// <summary>The bars to use when no download is known to have replaced an adjusted series.</summary>
@@ -103,7 +104,8 @@ public static class HistoricalBarVersions
     }
 
     private static IReadOnlyList<MarketEvent> Select(
-        IReadOnlyList<MarketEvent> events, Action<MarketEvent, BarVersionSetAside>? onSetAside, Func<HistoricalSeriesKey, SeriesDownload?> downloadOf)
+        IReadOnlyList<MarketEvent> events, Action<MarketEvent, BarVersionSetAside>? onSetAside, Func<HistoricalSeriesKey, SeriesDownload?> downloadOf,
+        ConcurrentDictionary<HistoricalSeriesKey, DateTimeOffset>? pending = null)
     {
         Dictionary<BarKey, List<MarketEvent>>? groups = null;
         foreach (var item in events)
@@ -123,15 +125,45 @@ public static class HistoricalBarVersions
             var (chosen, reason) = Choose(key, versions, download);
             if (chosen is null)
                 continue;
+            MarketEvent? basis = null;
             foreach (var item in versions.Where(item => !chosen.Contains(ContentOf(item))))
             {
                 (setAside ??= new(ReferenceEqualityComparer.Instance)).Add(item);
                 onSetAside?.Invoke(item, reason);
+                if (chosen.Count == 0 || key.Series.Basis == HistoricalPriceBasis.Raw || key.Series.Intraday is not null ||
+                    item.ReceivedAtUtc <= (download?.ReceivedAtUtc ?? default))
+                    continue;
+                basis ??= versions.Where(row => chosen.Contains(ContentOf(row))).MinBy(static row => row.ReceivedAtUtc);
+                if (basis is not null && item.ReceivedAtUtc > basis.ReceivedAtUtc && PricesDiffer(basis, item))
+                    (pending ??= new()).AddOrUpdate(key.Series, item.ReceivedAtUtc,
+                        (_, current) => current < item.ReceivedAtUtc ? current : item.ReceivedAtUtc);
+            }
+        }
+
+        // Taking a new Wednesday from a partial post-split refresh while
+        // keeping pre-split Monday and Tuesday creates a fictitious return.
+        // Withhold first appearances on that unverified scale. A complete
+        // later download establishes a new baseline on the next read.
+        if (pending is { IsEmpty: false })
+        {
+            foreach (var (key, versions) in groups ?? [])
+            {
+                if (!pending.TryGetValue(key.Series, out var since) || versions.Any(row => row.ReceivedAtUtc < since))
+                    continue;
+                foreach (var item in versions)
+                {
+                    if ((setAside ??= new(ReferenceEqualityComparer.Instance)).Add(item))
+                        onSetAside?.Invoke(item, BarVersionSetAside.PartialRestatement);
+                }
             }
         }
 
         return setAside is null ? events : events.Where(item => !setAside.Contains(item)).ToArray();
     }
+
+    private static bool PricesDiffer(MarketEvent left, MarketEvent right) =>
+        left.Payload is HistoricalBar a && right.Payload is HistoricalBar b &&
+        (a.Open != b.Open || a.High != b.High || a.Low != b.Low || a.Close != b.Close);
 
     /// <summary>The values to use, or null when every version stays.</summary>
     private static (HashSet<string>? Chosen, BarVersionSetAside Reason) Choose(BarKey key, List<MarketEvent> versions, SeriesDownload? download)

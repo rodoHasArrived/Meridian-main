@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.Backfill;
+using Meridian.Application.Pipeline;
 using Meridian.Application.UI;
 using Meridian.Contracts.Backfill;
 using Meridian.Contracts.Configuration;
@@ -12,7 +13,11 @@ using Meridian.Core.Exceptions;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
 using Meridian.Infrastructure.Contracts;
+using Meridian.Storage;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Backfill;
+using Meridian.Storage.Policies;
+using Meridian.Storage.Sinks;
 using Microsoft.Extensions.DependencyInjection;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
 using Acquisition = Meridian.ProviderSdk.HistoricalDailyBarAcquisition;
@@ -298,6 +303,42 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         result.ForTenant("requester").RoutingAttempts.Should().BeSameAs(result.RoutingAttempts);
         result.ForTenant("owner").RoutingAttempts.Should().BeNull();
         runtime.Admission!.GetStatus(restricted.Name)!.RequestsInWindow.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("ordinary")]
+    [InlineData("partial")]
+    [InlineData("future")]
+    [InlineData("stale")]
+    public async Task OpenEndedRefreshCannotCertifyDatesTheProviderNeverReturned(string quality)
+    {
+        var first = new DateOnly(2000, 1, 3);
+        var last = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(quality == "stale" ? -30 : -1);
+        HistoricalBar Bar(string symbol, DateOnly day) => new(symbol, day, 75, 76, 74, 75, 1_000, "alpaca",
+            PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+        var provider = quality == "partial"
+            ? new PartialProvider("alpaca", symbol => [Bar(symbol, first), Bar(symbol, last)])
+            : new RecordingProvider("alpaca", symbol => quality == "future"
+                ? [Bar(symbol, first), Bar(symbol, last), Bar(symbol, last.AddYears(1))]
+                : [Bar(symbol, first), Bar(symbol, last)]);
+        var store = new BackfillStatusStore(_directory);
+        using var service = new HistoricalBackfillService([provider], checkpointStore: store);
+        var options = new StorageOptions { RootPath = _directory };
+        await using var pipeline = new EventPipeline(new JsonlStorageSink(options, new JsonlStoragePolicy(options)),
+            capacity: 100, enablePeriodicFlush: false);
+
+        var result = await service.RunAsync(new BackfillRequest("alpaca", ["SPY"], null, null), pipeline);
+        result.BatchReceipts.Should().ContainSingle("the accepted rows remain available as evidence");
+        var recorded = await store.SeriesDownloads.SnapshotAsync(["SPY"], DateOnly.MinValue, DateOnly.MaxValue, default);
+        if (quality == "ordinary")
+        {
+            var part = recorded.Should().ContainSingle().Which;
+            part.From.Should().Be(first);
+            part.To.Should().Be(last);
+            part.Rows.Should().HaveCount(2);
+        }
+        else
+            recorded.Should().BeEmpty("no incomplete refresh should authorize the removal of another session");
     }
 
     [Theory]

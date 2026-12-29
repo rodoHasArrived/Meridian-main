@@ -367,6 +367,39 @@ public sealed class JsonlBackfillBarWriterTests
     }
 
     [Fact]
+    public async Task SeriesDownloads_RestrictsNewAdjustedSessionsAfterAnIncompleteRepricingUntilAFreshDownload()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_RestrictsNewAdjustedSessionsAfterAnIncompleteRepricingUntilAFreshDownload));
+        var first = new DateOnly(2026, 6, 29);
+        MarketEvent Day(int offset, decimal price, int receipt, string symbol = "AAPL") =>
+            Event(receipt, new HistoricalBar(symbol, first.AddDays(offset), price, price, price, price, 100, "stooq",
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+        MarketEvent[] original = [Day(0, 100m, 1), Day(1, 102m, 1)];
+        var changed = Day(0, 50m, 2);
+        var added = Day(2, 52m, 2);
+        var other = Day(2, 80m, 2, "MSFT");
+        MarketEvent[] input = [added, .. original, changed, other];
+        var downloads = new SeriesDownloads(artifacts.RootPath);
+        await new JsonlBackfillBarWriter(artifacts.RootPath, new FixedClock(Downloaded.AddHours(2)))
+            .RecordIncompleteDownloadAsync("partial", "AAPL", first, first.AddDays(2));
+        Assert.Equal([.. original, other], await HistoricalBarVersions.SelectAsync(input, downloads));
+        Assert.Equal([.. original, other], HistoricalBarVersions.Select(input));
+
+        // Backtests consume independent chronological windows with one shared receipt cutoff.
+        Assert.Equal([original[0]], await HistoricalBarVersions.SelectAsync([original[0], changed], downloads, first, null));
+        Assert.Equal([original[1]], await HistoricalBarVersions.SelectAsync([original[1]], downloads, first, null));
+        Assert.Equal([other], await HistoricalBarVersions.SelectAsync([added, other], downloads, first, null));
+
+        var missing = Day(1, 51m, 3);
+        var received = Downloaded.AddHours(3);
+        await downloads.RecordAsync("complete", first, DateOnly.FromDateTime(received.UtcDateTime), received, [changed, missing, added]);
+        var projected = await HistoricalBarVersions.SelectAsync([.. original, changed, missing, added], new SeriesDownloads(artifacts.RootPath));
+        Assert.Equal([50m, 51m, 52m], projected.Select(Close).ToArray());
+        var earlier = new SeriesDownloads(artifacts.RootPath, Downloaded.AddHours(2));
+        Assert.Equal([.. original, other], await HistoricalBarVersions.SelectAsync(input, earlier));
+    }
+
+    [Fact]
     public async Task SeriesDownloads_AnEarlyEndingRefreshCannotDropUnrequestedLaterWeekdays()
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_AnEarlyEndingRefreshCannotDropUnrequestedLaterWeekdays));
