@@ -6,10 +6,10 @@ using Meridian.Ui.Shared.Contracts;
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
-/// Reads the synced brokerage accounts for the supplied, already authorized fund accounts. The
-/// brokerage service owns duplicate-link detection and comparison-only status.
+/// Reads the synced brokerage accounts and positions for the supplied, already authorized fund
+/// accounts. The brokerage service owns duplicate-link detection and comparison-only status.
 /// </summary>
-public delegate Task<IReadOnlyList<BrokerageHouseholdAccountDto>> HouseholdBrokerageAccountReader(
+public delegate Task<BrokerageHouseholdPortfolioDto> HouseholdBrokerageAccountReader(
     IReadOnlySet<Guid> fundAccountIds, CancellationToken ct);
 
 public sealed partial class FamilyOfficeReadService
@@ -43,14 +43,19 @@ public sealed partial class FamilyOfficeReadService
 
         try
         {
-            var rows = await _brokerageAccounts(accounts.Select(static account => account.AccountId).ToHashSet(), ct).ConfigureAwait(false);
+            var household = await _brokerageAccounts(accounts.Select(static account => account.AccountId).ToHashSet(), ct).ConfigureAwait(false);
+            var rows = household.Accounts;
             var duplicates = rows.Where(static row => row.HasDuplicateLink).Select(static row => row.FundAccountId).ToHashSet();
             if (duplicates.Count > 0)
                 warnings.Add($"{duplicates.Count} account(s) may be linked to the same brokerage account; they are left out of household totals until the links are corrected.");
             return new BrokerageCoverage(duplicates,
                 rows.Where(static row => row.ComparisonAsOf.HasValue).Select(static row => row.FundAccountId).ToHashSet(),
                 rows.Where(static row => IsPaperEnvironment(row.Environment)).Select(static row => row.FundAccountId).ToHashSet(),
-                IsChecked: true);
+                IsChecked: true)
+            {
+                Accounts = rows.ToLookup(static row => row.FundAccountId),
+                Positions = household.Positions.ToLookup(static row => row.FundAccountId)
+            };
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {
@@ -181,5 +186,11 @@ public sealed partial class FamilyOfficeReadService
     private sealed record BrokerageCoverage(IReadOnlySet<Guid> Duplicates, IReadOnlySet<Guid> Comparisons, IReadOnlySet<Guid> Paper, bool IsChecked)
     {
         public static BrokerageCoverage Empty { get; } = new(new HashSet<Guid>(), new HashSet<Guid>(), new HashSet<Guid>(), IsChecked: true);
+
+        public ILookup<Guid, BrokerageHouseholdAccountDto> Accounts { get; init; }
+            = Array.Empty<BrokerageHouseholdAccountDto>().ToLookup(static row => row.FundAccountId);
+
+        public ILookup<Guid, BrokerageHouseholdPositionDto> Positions { get; init; }
+            = Array.Empty<BrokerageHouseholdPositionDto>().ToLookup(static row => row.FundAccountId);
     }
 }

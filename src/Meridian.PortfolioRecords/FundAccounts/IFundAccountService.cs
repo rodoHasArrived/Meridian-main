@@ -65,6 +65,11 @@ public interface IFundAccountService
     Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(
         Guid accountId, DateOnly asOfDate, CancellationToken ct = default);
 
+    /// <summary>The accepted full statement in force on <paramref name="asOf"/>, with its position lines.</summary>
+    Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(
+        Guid accountId, DateOnly asOf, DateTimeOffset? knownAt = null, CancellationToken ct = default)
+        => Task.FromException<CustodianHoldingSnapshotDto?>(new NotSupportedException("Accepted custodian snapshots are unavailable."));
+
     Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(
         Guid accountId,
         DateOnly? fromDate = null,

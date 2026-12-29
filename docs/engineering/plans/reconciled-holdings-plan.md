@@ -1,6 +1,6 @@
 # Reconciled Holdings Delivery Plan
 
-**Status:** active; slices 1 and 2 implemented, slices 3 to 8 not started
+**Status:** active; slices 1 to 3 implemented, slices 4 to 8 not started
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-28 (source read at `6ec1c0fff`, before slice 1)
 **Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
@@ -120,6 +120,19 @@ later record wins, so preview shows what it would replace. Promotion changes no 
 
 The same service later accepts a read-only comparison observation in place of a statement. Each
 observation is promoted separately; there is no standing approval in this plan.
+
+### 3.3a Position detail
+
+The holdings list shows an account's positions only when they came with the balance that is being counted:
+
+- **Statement balance:** the accepted lines must name the same import and date as the balance.
+- **Synced balance:** the retained sync must have the same external account, currency, cash and equity.
+
+Otherwise the account keeps one summary line, as before. Position detail never changes a total. The
+lines add up to the account's securities value: whatever the positions do not explain is its own line,
+with a cent per position allowed for rounding. A position with no usable value is listed without one, and
+a position in another currency keeps its own currency; neither is added in, so both appear in the
+difference. A statement line has no cost, so its gain is unknown.
 
 ### 3.4 Returns above the account
 

@@ -199,7 +199,7 @@ public sealed record FamilyAssetSummaryDto(
     string? Symbol,
     string Currency,
     decimal Quantity,
-    decimal MarketValue,
+    decimal? MarketValue,
     decimal? CostBasis,
     decimal? UnrealizedGainLoss,
     decimal? PercentOfNetWorth,

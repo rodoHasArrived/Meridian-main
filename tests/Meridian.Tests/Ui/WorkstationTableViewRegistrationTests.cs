@@ -115,6 +115,7 @@ public sealed class WorkstationTableViewRegistrationTests
 
     [Theory]
     [InlineData("family-office-account-coverage")]
+    [InlineData("family-office-holdings")]
     [InlineData("family-office-relationship-evidence")]
     public void FamilyOfficeSavedViews_UseTheOverviewReadPermissions(string workbenchId)
     {

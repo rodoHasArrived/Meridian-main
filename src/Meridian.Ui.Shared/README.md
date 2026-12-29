@@ -3576,7 +3576,9 @@ Single-family-office workstation contracts live in `Contracts/FamilyOfficeContra
 matching `Serialization/FamilyOfficeJsonContext.cs` source-generated JSON context. The shared
 `FamilyOfficeReadService` assembles the workstation overview from fund-structure, fund-account,
 portfolio, ledger, and reconciliation read seams and exposes `/api/workstation/family-office/*`
-endpoint reads for overview, balance sheet, entities, and ownership graph. Family-office financial
+endpoint reads for overview, balance sheet, entities, and ownership graph. `PublicAssets` lists an
+account's positions when they were reported with its current balance, and the part they do not explain as
+an `UnmatchedValue` line; a null market value means unknown, not zero. Family-office financial
 summaries must carry source-system, source-document, as-of, valuation, evidence completeness,
 reconciliation, review metadata, empty-state guidance, and degraded-state warnings so browser and
 WPF operators can trace values back to governed evidence without client-local schema forks.

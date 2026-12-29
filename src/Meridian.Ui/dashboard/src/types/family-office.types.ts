@@ -150,7 +150,8 @@ export interface FamilyAssetSummary {
   symbol?: string | null;
   currency: string;
   quantity: number;
-  marketValue: number;
+  /** Absent when the source reported no usable value; unknown is not zero. */
+  marketValue?: number | null;
   /** Absent when the source retained no cost; unknown is not zero. */
   costBasis?: number | null;
   unrealizedGainLoss?: number | null;

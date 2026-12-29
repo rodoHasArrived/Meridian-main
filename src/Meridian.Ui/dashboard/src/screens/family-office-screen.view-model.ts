@@ -70,6 +70,9 @@ export interface FamilyOfficeCommitmentSummary {
   unfundedAmount: number;
 }
 
+export type FamilyOfficeHoldingNode = Pick<FamilyAssetSummary,
+  "assetId" | "entityId" | "displayName" | "currency" | "marketValue" | "evidenceCompleteness">;
+
 export interface FamilyOfficeEntityStructure {
   familyOfficeId: string;
   displayName: string;
@@ -80,7 +83,10 @@ export interface FamilyOfficeEntityStructure {
   privateAssets: FamilyOfficePrivateAssetSummary[];
   commitments: FamilyOfficeCommitmentSummary[];
   ownershipGraph?: FamilyOwnershipGraph;
-  publicAssets?: FamilyAssetSummary[];
+  /** Ownership-map entries; an account with several positions is one entry. */
+  publicAssets?: FamilyOfficeHoldingNode[];
+  /** Every position, for the holdings table. */
+  holdings?: FamilyAssetSummary[];
   warnings?: string[];
   ownershipSource?: { graph: FamilyOwnershipGraph; publicAssets: FamilyAssetSummary[]; privateAssets: PrivateAssetSummary[] };
   capitalLifecycle?: { commitments: CapitalCommitment[]; activities: CapitalActivity[]; asOfDate: string };
@@ -502,7 +508,7 @@ function buildOwnershipNodes(entityStructure: FamilyOfficeEntityStructure): Arra
   }));
   const publicNodes = (entityStructure.publicAssets ?? []).map((asset) => ({
     id: asset.assetId, label: asset.displayName, type: "asset" as const,
-    value: `${asset.currency} ${formatNumber(asset.marketValue)}`, percentage: "Association only",
+    value: asset.marketValue == null ? "Value not reported" : `${asset.currency} ${formatNumber(asset.marketValue)}`, percentage: "Association only",
     detail: `Recorded account/entity association. ${asset.evidenceCompleteness} evidence; this does not establish legal title.`,
     parentId: asset.entityId, tone: "default" as const
   }));

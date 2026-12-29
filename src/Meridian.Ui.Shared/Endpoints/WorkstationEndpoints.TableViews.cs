@@ -218,7 +218,7 @@ public static partial class WorkstationEndpoints
         // Mirrors the family-office overview and ownership graph reads.
         Add([UserPermission.ViewDirectLending, UserPermission.ManageDirectLending,
                 UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
-            "family-office-account-coverage", "family-office-relationship-evidence");
+            "family-office-account-coverage", "family-office-holdings", "family-office-relationship-evidence");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
             "accounting-capital-command-centers", "accounting-capital-investor-accounts", "capital-account-currency-roll-forward",
             "capital-posting-by-currency", "capital-posting-sources",

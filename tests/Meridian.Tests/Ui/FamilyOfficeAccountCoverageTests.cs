@@ -103,7 +103,7 @@ public sealed class FamilyOfficeAccountCoverageTests
         await household.ReadAsync((ids, _) =>
         {
             asked = ids;
-            return Task.FromResult<IReadOnlyList<BrokerageHouseholdAccountDto>>([]);
+            return Task.FromResult(Synced([]));
         });
 
         asked.Should().BeEquivalentTo([linked]);
@@ -158,11 +158,116 @@ public sealed class FamilyOfficeAccountCoverageTests
         overview.BalanceSheet.NetWorth.Should().Be(400m, "a stale balance is flagged, not dropped");
     }
 
+    [Fact]
+    public async Task SyncedPositions_ReplaceTheSingleLine_AndAddUpToTheAccount()
+    {
+        var household = await Household.CreateAsync();
+        var id = await household.AddAsync("Synced", 100m, 300m);
+        var synced = Brokerage(id) with { ExternalAccountId = "statement-Synced", Cash = 100m, Equity = 400m };
+
+        var assets = (await household.ReadAsync(synced, Position(id, "ABC", 10m, 350m, 50m), Position(id, "XYZ", -1m, -50m))).PublicAssets;
+
+        assets.Select(row => (row.Symbol, row.Quantity, row.MarketValue, row.CostBasis, row.PercentOfNetWorth, row.AssetClass)).Should().Equal(
+            ("ABC", 10m, 350m, 300m, 87.5m, "Equity"),
+            ("XYZ", -1m, -50m, null, -12.5m, "Equity"));
+        assets.Select(static row => row.AssetId).Should().OnlyHaveUniqueItems();
+    }
+
+    [Theory]
+    [InlineData(299.98, "USD", false)] // a cent for each of the two positions is rounding
+    [InlineData(290d, "USD", true)]
+    [InlineData(310d, "USD", true)]
+    [InlineData(300d, "EUR", true)]
+    [InlineData(null, "USD", true)]
+    public async Task PositionsThatDoNotAddUp_LeaveTheDifferenceOnItsOwnLine(double? value, string currency, bool differs)
+    {
+        var household = await Household.CreateAsync();
+        var id = await household.AddAsync("Synced", 100m, 300m);
+        var synced = Brokerage(id) with { ExternalAccountId = "statement-Synced", Cash = 100m, Equity = 400m };
+
+        // The same symbol twice, as two lots, must stay two lines.
+        var overview = await household.ReadAsync(synced, Position(id, "ABC", 10m, (decimal?)value, currency: currency), Position(id, "ABC", 0m, 0m));
+
+        var difference = overview.PublicAssets.Where(row => row.AssetClass == FamilyOfficeReadService.UnmatchedValueClass).ToArray();
+        difference.Should().HaveCount(differs ? 1 : 0);
+        if (differs)
+        {
+            overview.PublicAssets.Where(row => row.Currency == "USD").Sum(row => row.MarketValue ?? 0m).Should().Be(300m);
+            difference[0].EvidenceCompleteness.Should().Be("Partial");
+        }
+
+        overview.PublicAssets.Count(row => row.Symbol == "ABC").Should().Be(2);
+        overview.PublicAssets.Select(static row => row.AssetId).Should().OnlyHaveUniqueItems();
+        overview.Readiness.Blockers.Any(text => text.Contains("do not add up")).Should().Be(differs);
+        overview.BalanceSheet.NetWorth.Should().Be(400m, "position detail never changes the total");
+    }
+
+    [Theory]
+    [InlineData("other-account", 400, false)]
+    [InlineData("statement-Synced", 401, false)]
+    [InlineData("statement-Synced", 400, true)]
+    public async Task PositionsOfAnotherBalance_AreNotUsed(string external, int equity, bool compared)
+    {
+        var household = await Household.CreateAsync();
+        var id = await household.AddAsync("Synced", 100m, 300m);
+        var synced = Brokerage(id, compared: compared) with { ExternalAccountId = external, Cash = 100m, Equity = equity };
+
+        var asset = (await household.ReadAsync(synced, Position(id, "ABC", 10m, 300m))).PublicAssets.Should().ContainSingle().Subject;
+
+        asset.Should().BeEquivalentTo(new { AssetClass = "MarketableSecurities", MarketValue = 300m });
+    }
+
+    [Fact]
+    public async Task PaperPositions_AreListedWithoutAShareOrAWarning()
+    {
+        var household = await Household.CreateAsync();
+        await household.AddAsync("Real", 100m, 0m);
+        var paper = await household.AddAsync("Paper", 100m, 300m);
+        var synced = Brokerage(paper) with { ExternalAccountId = "statement-Paper", Environment = "paper", Cash = 100m, Equity = 400m };
+
+        var overview = await household.ReadAsync(synced, Position(paper, "ABC", 10m, 250m));
+
+        overview.PublicAssets.Should().HaveCount(2).And.OnlyContain(row => row.PercentOfNetWorth == null);
+        overview.Readiness.Blockers.Should().NotContain(text => text.Contains("do not add up"));
+        overview.BalanceSheet.NetWorth.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task AcceptedStatementPositions_AreListedOnlyWithTheirOwnBalance()
+    {
+        var household = await Household.CreateAsync();
+        var id = await household.AddAsync("Imported");
+        var source = StatementBalanceSource.For("csv-mapped");
+        await household.IngestAsync(id, "import-1", ("ABC", 10m, 250m), ("XYZ", -2m, -60m));
+        await household.RecordAsync(id, 100m, 190m, source, "import-1");
+
+        var overview = await household.ReadAsync();
+        var assets = overview.PublicAssets;
+        assets.Select(row => (row.Symbol, row.Quantity, row.MarketValue, row.SourceSystem)).Should().Equal(
+            ("ABC", 10m, 250m, source), ("XYZ", -2m, -60m, source));
+        assets.Should().OnlyContain(row => row.CostBasis == null && row.EvidenceCompleteness == overview.Accounts[0].EvidenceCompleteness);
+
+        // A later balance from another import must not borrow these lines.
+        await household.RecordAsync(id, 100m, 500m, source, "import-2");
+        (await household.ReadAsync()).PublicAssets.Should().ContainSingle().Which.AssetClass.Should().Be("MarketableSecurities");
+    }
+
+    private static BrokerageHouseholdPositionDto Position(
+        Guid id, string symbol, decimal quantity, decimal? value, decimal? gain = null, string currency = "USD")
+        => new(id, "alpaca", "EXT", BrokerageAccountKindDto.Unknown, symbol, quantity, null, null, value, gain, "us_equity", null,
+            Currency: currency,
+            MarketValueAmount: WorkstationFinancialValueDto.FromDecimal(value, "MarketValue", currency),
+            UnrealizedPnlValue: WorkstationFinancialValueDto.FromDecimal(gain, "UnrealizedPnl", currency));
+
     private static (string, bool, bool) State(IReadOnlyList<FamilyAccountCoverageDto> rows, Guid id)
         => (Row(rows, id).State, Row(rows, id).IsInTotal, Row(rows, id).IsStale);
 
     private static FamilyAccountCoverageDto Row(IReadOnlyList<FamilyAccountCoverageDto> rows, Guid id)
         => rows.Single(row => row.AccountId == id.ToString("D"));
+
+    private static BrokerageHouseholdPortfolioDto Synced(
+        IReadOnlyList<BrokerageHouseholdAccountDto> accounts, IReadOnlyList<BrokerageHouseholdPositionDto>? positions = null)
+        => new("all", Now, [], accounts, positions ?? [], []);
 
     private static BrokerageHouseholdAccountDto Brokerage(Guid id, bool duplicate = false, bool compared = false)
         => new(id, "synthetic", "EXT", "Synthetic", BrokerageAccountKindDto.Unknown, WorkstationBrokerageSyncHealth.Healthy,
@@ -182,6 +287,18 @@ public sealed class FamilyOfficeAccountCoverageTests
             await structure.CreateClientAsync(new(client, business, "CLI", "Household", "USD", start, "test", ClientSegmentKind: segment));
             await structure.CreateInvestmentPortfolioAsync(new(portfolio, business, "PORT", "Portfolio", "USD", start, "test", ClientId: client));
             return new Household(structure, accounts, business, portfolio);
+        }
+
+        public Task RecordAsync(Guid id, decimal cash, decimal securities, string source, string reference)
+            => accounts.RecordBalanceSnapshotAsync(new(id, Today, "USD", cash, source, SecuritiesMarketValue: securities, ExternalReference: reference));
+
+        public Task IngestAsync(Guid id, string import, params (string Symbol, decimal Quantity, decimal Value)[] lines)
+        {
+            var batch = Guid.NewGuid();
+            return accounts.IngestCustodianStatementAsync(new(batch, id, Today, "Synthetic", "test", null,
+                [.. lines.Select(line => new CustodianPositionLineDto(Guid.NewGuid(), batch, id, Today, line.Symbol, "Symbol",
+                    line.Quantity, line.Value, "USD", null, null, line.Quantity < 0m))],
+                "test", Authority: new(1, StatementBalanceSource.EvidenceFor(import), new string('a', 64))));
         }
 
         public async Task<Guid> AddClientAsync(string name, ClientSegmentKind segment)
@@ -204,7 +321,10 @@ public sealed class FamilyOfficeAccountCoverageTests
         }
 
         public Task<FamilyOfficeOverviewDto> ReadAsync(params BrokerageHouseholdAccountDto[] brokerage)
-            => ReadAsync((_, _) => Task.FromResult<IReadOnlyList<BrokerageHouseholdAccountDto>>(brokerage));
+            => ReadAsync((_, _) => Task.FromResult(Synced(brokerage)));
+
+        public Task<FamilyOfficeOverviewDto> ReadAsync(BrokerageHouseholdAccountDto account, params BrokerageHouseholdPositionDto[] positions)
+            => ReadAsync((_, _) => Task.FromResult(Synced([account], positions)));
 
         public Task<FamilyOfficeOverviewDto> ReadAsync(HouseholdBrokerageAccountReader reader)
             => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(), brokerageAccounts: reader).GetOverviewAsync();

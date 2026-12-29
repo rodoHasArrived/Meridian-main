@@ -116,6 +116,12 @@ A statement balance is marked out of date after 35 days; a synced balance after 
 Accepting a statement you imported yourself is labeled self-attested and not independently reviewed.
 An accepted statement never counts as Meridian's own books when they are compared with the institution.
 
+After you accept, **Portfolio → Family office → Holdings** lists the statement's positions with their
+account, value and share of net worth. Synced accounts list theirs too. If the positions do not add up to
+the account's securities value, the difference has its own line. Check it against the statement; accrued
+interest and holdings the institution could not price are common causes. An account whose positions cannot
+be tied to its current balance shows one summary line instead.
+
 Paper brokerage accounts and simulated strategy runs are listed in account coverage and never counted.
 
 The workstation exposes GET and POST on
