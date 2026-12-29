@@ -193,6 +193,12 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
 
     private static AlmAlternativeStressDto[] CompareStresses(AssetLiabilityAnalysisResult baseline, AssetLiabilityAnalysisResult changed, List<string> notes)
     {
+        // First attainment of the rounded requirement can precede the lowest raw balance.
+        static DateOnly? FirstFullFunding(AlmRetainedFundingDto? path)
+            => path is { RequiredFunding: > 0m }
+                ? path.Observations.First(o => o.RequiredToDate == path.RequiredFunding).Date
+                : null;
+
         // Both builds receive the very same validated, ordered definitions. Compare stressed to stressed,
         // not ClosingLiquidityChange (which compares each stress to its own unstressed portfolio).
         var rows = new List<AlmAlternativeStressDto>();
@@ -217,7 +223,9 @@ public sealed class AssetLiabilityAlternativeService(IBondWorkflowService bonds,
                         .. complete ? Array.Empty<string>() : new[] { "A complete stressed ladder is required for both portfolios." }])
                 {
                     BaseRequiredFunding = left?.RetainedFunding?.RequiredFunding,
-                    AlternativeRequiredFunding = right?.RetainedFunding?.RequiredFunding
+                    AlternativeRequiredFunding = right?.RetainedFunding?.RequiredFunding,
+                    BaseFullFundingDate = complete ? FirstFullFunding(left?.RetainedFunding) : null,
+                    AlternativeFullFundingDate = complete ? FirstFullFunding(right?.RetainedFunding) : null
                 });
             }
         }

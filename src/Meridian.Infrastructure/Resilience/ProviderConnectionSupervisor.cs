@@ -211,10 +211,10 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
             {
                 await connectTransaction(operationCts.Token).ConfigureAwait(false);
                 transactionCompleted = true;
-                operationCts.Token.ThrowIfCancellationRequested();
 
                 lock (_sync)
                 {
+                    operationCts.Token.ThrowIfCancellationRequested();
                     if (_stopping)
                         throw new OperationCanceledException(lifetimeToken);
 
@@ -234,7 +234,9 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
             catch (Exception ex)
             {
                 var initializationFailure = EndInitialization();
-                if (initializationFailure != null && transactionCompleted)
+                // The caller can cancel between a successful transaction and publication.
+                // An explicit disconnect owns its own transport cleanup.
+                if (transactionCompleted && (initializationFailure != null || ct.IsCancellationRequested))
                     await CleanupRejectedInitializationAsync(cleanupRejectedInitialization).ConfigureAwait(false);
 
                 if (operationCts.IsCancellationRequested)
@@ -315,9 +317,15 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
     /// Cancels the connection lifetime, waits for the tracked reconnect operation, and
     /// then invokes transport-specific cleanup exactly once for this disconnect call.
     /// </summary>
-    public async Task DisconnectAsync(
+    public Task DisconnectAsync(
         Func<CancellationToken, Task> disconnectTransaction,
         CancellationToken ct = default)
+        => DisconnectAsync(disconnectTransaction, abortPendingTransport: null, ct);
+
+    internal async Task DisconnectAsync(
+        Func<CancellationToken, Task> disconnectTransaction,
+        Action? abortPendingTransport,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(disconnectTransaction);
 
@@ -352,62 +360,88 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
                 // A concurrent completed operation may already have released the source.
             }
 
-            if (reconnectTask != null)
-            {
-                try
-                {
-                    await reconnectTask.WaitAsync(ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-                {
-                    // Expected when disconnect cancels the connection lifetime.
-                }
-            }
-
-            await _operationGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                try
+                if (reconnectTask != null)
                 {
-                    var disconnectTask = disconnectTransaction(ct);
                     try
                     {
-                        await disconnectTask.WaitAsync(ct).ConfigureAwait(false);
+                        await reconnectTask.WaitAsync(ct).ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested && !disconnectTask.IsCompleted)
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
-                        ObserveDeferredDisconnect(disconnectTask);
-                        throw;
+                        // Expected when disconnect cancels the connection lifetime.
                     }
+                }
+
+                await _operationGate.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested && abortPendingTransport != null)
+            {
+                // Only the owner of the disconnect gate may detach this transport. Its
+                // cancelled initializer still owns the operation gate until it unwinds.
+                try
+                {
+                    abortPendingTransport();
                 }
                 finally
                 {
-                    lock (_sync)
-                    {
-                        _lastDisconnectedAt = DateTimeOffset.UtcNow;
-                        _isReconnecting = false;
-                        _reconnectTask = null;
-                        _lifetimeCts = null;
-                        _stopping = false;
-                        _lastError = null;
-                        _lastFailureKind = null;
-                        _lifecycleState = ProviderConnectionLifecycleState.Disconnected;
-                        snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
-                    }
+                    CompleteDisconnect(lifetimeCts);
+                }
+                throw;
+            }
 
-                    lifetimeCts?.Dispose();
-                    Publish(snapshot);
+            try
+            {
+                var disconnectTask = disconnectTransaction(ct);
+                try
+                {
+                    await disconnectTask.WaitAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested && !disconnectTask.IsCompleted)
+                {
+                    ObserveDeferredDisconnect(disconnectTask);
+                    throw;
                 }
             }
             finally
             {
-                _operationGate.Release();
+                try
+                {
+                    CompleteDisconnect(lifetimeCts);
+                }
+                finally
+                {
+                    _operationGate.Release();
+                }
             }
         }
         finally
         {
             _disconnectGate.Release();
         }
+    }
+
+    private void CompleteDisconnect(CancellationTokenSource? lifetimeCts)
+    {
+        ProviderConnectionSupervisorSnapshot snapshot;
+        lock (_sync)
+        {
+            _lastDisconnectedAt = DateTimeOffset.UtcNow;
+            _isReconnecting = false;
+            // An interrupted reconnect clears its own task and releases any joiners on exit.
+            if (_reconnectTask is { IsCompleted: true })
+                _reconnectTask = null;
+            _lifetimeCts = null;
+            _stopping = false;
+            _lastError = null;
+            _lastFailureKind = null;
+            _lifecycleState = ProviderConnectionLifecycleState.Disconnected;
+            snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
+        }
+
+        lifetimeCts?.Dispose();
+        Publish(snapshot);
     }
 
     /// <summary>
@@ -480,7 +514,7 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
         ProviderConnectionSupervisorSnapshot snapshot;
         lock (_sync)
         {
-            if (_disposed)
+            if (IsStoppedLocked)
                 return;
 
             _lastError = error.Message;
@@ -571,16 +605,20 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
         }
     }
 
+    // A cancelled initializer may finish after forced shutdown published Disconnected.
+    private bool IsStoppedLocked => _disposed || _stopping || _lifecycleState == ProviderConnectionLifecycleState.Disconnected;
+
     private void RecordConnectCancellation(OperationCanceledException error)
     {
         ProviderConnectionSupervisorSnapshot snapshot;
         lock (_sync)
         {
+            if (IsStoppedLocked)
+                return;
             _reconnectEnabled = false;
             _lastError = error.Message;
             _lastFailureKind = ProviderFailureKind.Cancelled;
-            if (!_stopping)
-                _lifecycleState = ProviderConnectionLifecycleState.Disconnected;
+            _lifecycleState = ProviderConnectionLifecycleState.Disconnected;
             snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
         }
 
@@ -592,10 +630,11 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
         ProviderConnectionSupervisorSnapshot snapshot;
         lock (_sync)
         {
+            if (IsStoppedLocked)
+                return;
             _lastError = error.Message;
             _lastFailureKind = ProviderFailureKind.Cancelled;
-            if (!_stopping)
-                _lifecycleState = ProviderConnectionLifecycleState.Degraded;
+            _lifecycleState = ProviderConnectionLifecycleState.Degraded;
             snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
         }
 
@@ -609,14 +648,13 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
 
         lock (_sync)
         {
+            if (IsStoppedLocked)
+                return;
             _reconnectEnabled = false;
             _lastError = error.Message;
             _lastFailureKind = ProviderFailureClassifier.Classify(error);
-            if (!_stopping)
-            {
-                _lifecycleState = ProviderConnectionLifecycleState.Failed;
-                _connectFailureIsRetryable = ProviderFailureClassifier.IsRetryable(_lastFailureKind.Value);
-            }
+            _lifecycleState = ProviderConnectionLifecycleState.Failed;
+            _connectFailureIsRetryable = ProviderFailureClassifier.IsRetryable(_lastFailureKind.Value);
 
             lifetimeCts = _lifetimeCts;
             snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
@@ -638,9 +676,10 @@ public sealed partial class ProviderConnectionSupervisor : IAsyncDisposable
         ProviderConnectionSupervisorSnapshot snapshot;
         lock (_sync)
         {
+            if (IsStoppedLocked)
+                return;
             _reconnectEnabled = false;
-            if (!_stopping)
-                _lifecycleState = ProviderConnectionLifecycleState.Failed;
+            _lifecycleState = ProviderConnectionLifecycleState.Failed;
             snapshot = CreateSnapshotLocked(DateTimeOffset.UtcNow);
         }
 

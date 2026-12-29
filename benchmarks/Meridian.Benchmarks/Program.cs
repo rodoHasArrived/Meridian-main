@@ -6,6 +6,27 @@ using Meridian.Benchmarks;
 const string VelocityJob = "velocity";
 
 #if !PIPELINE_BUDGET_ONLY
+if (args.Contains("--holdings-example"))
+    return HoldingsDistributionProbe.Example();
+
+if (args.Contains("--distribution"))
+    return DistributionProbe.Run();
+
+if (args.Contains("--holdings-distribution"))
+    return HoldingsDistributionProbe.Run(args);
+
+if (args.Contains("--credit-comparison"))
+    return LossComparisonProbe.Credit();
+
+if (args.Contains("--loss-calibration"))
+    return LossCalibration.Run();
+
+if (args.Contains("--loss-holdout"))
+    return LossComparisonProbe.Holdout();
+
+if (args.Contains("--loss-sampling"))
+    return LossComparisonProbe.Run(args.Contains("--json"));
+
 if (args.Contains("--workflow"))
     return await WorkflowProbe.RunAsync(args);
 #endif

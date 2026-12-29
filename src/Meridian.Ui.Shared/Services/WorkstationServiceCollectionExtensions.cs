@@ -43,6 +43,7 @@ using Meridian.FinancialOperations.Onboarding.OpeningBalances;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.FinancialOperations.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Identity;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
@@ -1157,7 +1158,18 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetService<IFundStructureService>(),
             sp.GetService<Meridian.PortfolioRecords.FundAccounts.IFundAccountService>(),
             sp.GetService<StrategyRunReadService>(),
-            privateCapitalSource: sp.GetService<IPrivateCapitalLifecycleSource>()));
+            privateCapitalSource: sp.GetService<IPrivateCapitalLifecycleSource>(),
+            brokerageAccounts: async (accountIds, ct) =>
+            {
+                var tenant = sp.GetService<IWorkstationTenantContextAccessor>() is { } accessor
+                    && accessor.TryGetCurrent(out var current) ? current : null;
+                return await sp.GetRequiredService<BrokeragePortfolioSyncService>().GetHouseholdAsync(
+                    providerId: null,
+                    (candidates, _) => Task.FromResult<IReadOnlySet<Guid>>(candidates.Where(accountIds.Contains).ToHashSet()),
+                    ct, tenant?.TenantId, tenant?.CompanyId).ConfigureAwait(false);
+            },
+            returnHistory: sp.GetService<BrokeragePortfolioSyncService>(),
+            observedPositions: (accountId, balance, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().ReadRecordedPositionsAsync(accountId, balance, ct)));
         services.TryAddSingleton<IOperationsStatusDerivationService, OperationsStatusDerivationService>();
         services.TryAddSingleton<IOperationsContinuityRepository>(sp =>
         {
@@ -1621,6 +1633,19 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new FileBrokerStatementCashStore(ResolveWorkstationDataDirectory(sp)));
         services.TryAddSingleton<IBrokerStatementCashSource>(sp => sp.GetRequiredService<BrokeragePortfolioSyncService>());
         services.TryAddSingleton<BrokerStatementCashService>();
+        // A host without account records has nowhere to keep an accepted balance; the route answers 501.
+        services.TryAddSingleton<StatementHoldingPromotionService>(sp =>
+            sp.GetService<StatementHoldingEvidenceReader>() is { } evidence
+            && sp.GetService<IAccountQueryService>() is { } accounts
+            && sp.GetService<IAccountManagementService>() is { } management
+                ? new StatementHoldingPromotionService(evidence, accounts, management, sp.GetService<TimeProvider>())
+                : null!);
+        services.TryAddSingleton<StatementTieOutService>(sp =>
+            sp.GetService<Meridian.PortfolioRecords.FundAccounts.IFundAccountService>() is { } accounts
+                ? new StatementTieOutService(accounts,
+                    (accountId, balance, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().ReadRecordedPositionsAsync(accountId, balance, ct),
+                    sp.GetService<TimeProvider>())
+                : null!);
         services.TryAddSingleton<IStatementReconciliationIntakeAuthority>(sp =>
             new StatementReconciliationIntakeAuthority(
                 sp.GetService<IAccountQueryService>(),

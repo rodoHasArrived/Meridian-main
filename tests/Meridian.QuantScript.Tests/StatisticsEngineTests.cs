@@ -2,6 +2,16 @@ namespace Meridian.QuantScript.Tests;
 
 public sealed class StatisticsEngineTests
 {
+    [Fact]
+    public void ShapeUsesCorrectedSampleSkewAndExcess()
+    {
+        var values = BuildReturns([-1, -1, -1, 3]);
+        values.Skewness().Should().BeApproximately(2, 1e-12);
+        values.Kurtosis().Should().BeApproximately(4, 1e-12);
+        BuildReturns([7, 7, 7, 7]).Kurtosis().Should().Be(0);
+        BuildReturns([]).Skewness().Should().Be(0);
+    }
+
     private static ReturnSeries BuildReturns(IReadOnlyList<double> values)
     {
         var pts = values.Select((v, i) =>

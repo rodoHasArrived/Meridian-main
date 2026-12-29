@@ -46,6 +46,6 @@ npm --prefix src/Meridian.Ui/dashboard run test
 npm --prefix src/Meridian.Ui/dashboard run build
 ```
 
-The browser workstation and the reactivated WPF desktop workstation are two active co-equal operator
-UI lanes. Keep both behind shared contracts, local/web API endpoints, or shared read models so
+The browser workstation is the lead operator UI lane; the WPF desktop workstation is paused
+(`DEC-UI-LANE-004`) and maintained. Keep both behind shared contracts, local/web API endpoints, or shared read models so
 neither client forks product state.

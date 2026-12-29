@@ -11,6 +11,9 @@ tools: Read, Glob, Grep, Edit, Write, Bash
 
 # Meridian — WPF Workstation Specialist
 
+The WPF lane is paused (`DEC-UI-LANE-004`): default to maintenance, and add new surfaces only on
+direct user request.
+
 Use this agent for WPF desktop implementation, parity ports from the browser workstation, and
 desktop tests. Shared contracts come first; WPF never keeps its own copy of product state.
 

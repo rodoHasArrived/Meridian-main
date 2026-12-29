@@ -2,7 +2,7 @@
 title: Journal file import
 status: active
 owner: core-team
-reviewed: 2026-12-24
+reviewed: 2026-12-28
 ---
 
 # Journal file import
@@ -23,7 +23,7 @@ Open it from **Accounting → Journal entries → Import journals from a file**.
 
 1. Choose the journal file. Meridian reads its columns and first rows.
 2. Select **New profile**. Name the profile and the ledger, state how the file writes debits and credits,
-   and pick a column for each field.
+   and pick a column for each field. Where a heading matches a known name, select **Use** to take it.
 3. Save, enter the legal entity and preview. The preview lists every account that has no Meridian account.
 4. Select **Match accounts**, choose a Meridian account for each, and save the next revision.
 5. Preview again, then create the drafts.
@@ -39,6 +39,19 @@ there, the page offers to save it.
 
 The desktop application does not have this page.
 
+### Column suggestions
+
+Meridian compares the file's headings with known names for each field, such as `Journal No.` or `Posting Date`.
+It ignores case, spaces and punctuation, but a similar spelling is not a match.
+
+- Nothing is filled in until you select **Use** for that field, and nothing is kept until you save the profile.
+- If several headings match, the page names them and you choose.
+- The sign convention, date format and separators are never suggested. Check each column against the first rows.
+
+There are no ready-made profiles for particular accounting systems, because their layouts differ by report and
+region. Some cannot be imported at all: a report that prints the journal number only on a journal's first line,
+as grouped reports do, is rejected because its other lines cannot be tied to a journal.
+
 ## API
 
 | Route | Permission | Effect |
@@ -47,7 +60,7 @@ The desktop application does not have this page.
 | `GET /api/ledger/journal-file-import/profiles?fundProfileId=` | ledger read | Lists the current revision of each saved profile |
 | `GET /api/ledger/journal-file-import/profiles/{profileId}?fundProfileId=&revision=` | ledger read | Returns the current or the named revision |
 | `PUT /api/ledger/journal-file-import/profiles/{profileId}` | ledger mutation | Saves the next revision. Requires the revision the change was based on |
-| `POST /api/ledger/journal-file-import/inspect` | ledger mutation | Returns a file's columns and first five rows. Keeps nothing |
+| `POST /api/ledger/journal-file-import/inspect` | ledger mutation | Returns a file's columns, first five rows and column suggestions. Keeps nothing |
 | `GET /api/ledger/journal-file-import/receipts?fundProfileId=&ledgerBookId=&limit=` | ledger read | Lists past imports, newest first |
 | `POST /api/ledger/journal-file-import/preview` | ledger management (as for draft validation; read-only report access never satisfies a POST) | Read-only preview. Changes nothing |
 | `POST /api/ledger/journal-file-import/accept` | ledger mutation | Creates drafts for the journals marked **New**. Requires the preview fingerprint |

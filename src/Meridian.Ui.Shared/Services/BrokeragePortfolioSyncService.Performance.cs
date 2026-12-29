@@ -298,12 +298,15 @@ public sealed partial class BrokeragePortfolioSyncService
         Guid fundAccountId,
         DateOnly? from,
         DateOnly? to,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool closingBalances = false)
     {
         ct.ThrowIfCancellationRequested();
 
         var projection = await LoadProjectionAsync(fundAccountId, ct).ConfigureAwait(false);
         var timeline = await GetBalanceHistoryAsync(fundAccountId, from, to, ct).ConfigureAwait(false);
+        if (closingBalances)
+            timeline = ClosingBalances(timeline);
         var warnings = new List<string>();
         if (projection is null && timeline.Count == 0)
             warnings.Add("No current brokerage sync projection exists for this fund account.");

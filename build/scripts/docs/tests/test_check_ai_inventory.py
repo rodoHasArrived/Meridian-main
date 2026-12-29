@@ -670,6 +670,26 @@ class CheckAiInventoryTests(unittest.TestCase):
                 )
             )
 
+    def test_check_catalog_drift_reports_stale_co_equal_lane_language(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_required_docs(root, "Shared AI documentation docs/ai/")
+            write_ui_platform_policy_docs(root)
+            stale = ".github/prompts/stale.prompt.yml"
+            current = ".github/prompts/current.prompt.yml"
+            write(root / stale, "Browser and WPF are two active co-equal operator UI lanes.\n")
+            write(root / current, "The browser workstation leads; the WPF desktop workstation is paused.\n")
+
+            inventory = check_ai_inventory.collect_inventory(root)
+            flagged = {
+                finding.path
+                for finding in check_ai_inventory.check_catalog_drift(root, inventory)
+                if finding.kind == "stale-operator-surface-language"
+            }
+
+            self.assertIn(stale, flagged)
+            self.assertNotIn(current, flagged)
+
     def test_check_catalog_drift_reports_stale_wpf_language_in_skill_references(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

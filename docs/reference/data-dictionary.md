@@ -415,7 +415,8 @@ Daily OHLCV (Open-High-Low-Close-Volume) bars from backfill providers.
 | `High` | `decimal` | Highest price during session | Yes | > 0 | No | `186.50` |
 | `Low` | `decimal` | Lowest price during session | Yes | > 0 | No | `184.25` |
 | `Close` | `decimal` | Closing price | Yes | > 0 | No | `185.75` |
-| `Volume` | `long` | Total volume during session | Yes | >= 0 | No | `45000000` |
+| `Volume` | `long` | Total volume during session, without any fraction | Yes | >= 0 | No | `45000000` |
+| `ExactVolume` | `decimal?` | The reported volume when `Volume` dropped a fraction of it; omitted when null | No | >= 0 | Yes | `1234.5` |
 | `Source` | `string` | Provider name | No | Non-empty | No | `"stooq"` |
 | `SequenceNumber` | `long` | Event sequence | No | >= 0 | No | `1` |
 | `IsAdjusted` | `bool?` | Legacy coarse adjustment flag; derived from `PriceBasis` when a basis is declared | No | `true`, `false` | Yes | `false` |
@@ -430,7 +431,8 @@ Daily OHLCV (Open-High-Low-Close-Volume) bars from backfill providers.
 - `PriceBasis` must be a defined value, and a non-null `IsAdjusted` must agree with it (`Raw` → `false`; any adjusted basis → `true`)
 
 **Calculated Properties:**
-- `Range`, `BodySize`, `IsBullish`, `IsBearish`, `ChangePercent`, `TypicalPrice`, `Notional` (Close × Volume)
+- `Range`, `BodySize`, `IsBullish`, `IsBearish`, `ChangePercent`, `TypicalPrice`, `Notional` (Close × `ExactVolume`, or `Volume` when there is none)
+- `Quantity` (`ExactVolume`, or `Volume` when there is none) is not serialized
 
 **Helper Methods:**
 - `ToTimestampUtc()`: Converts SessionDate to DateTimeOffset at UTC midnight

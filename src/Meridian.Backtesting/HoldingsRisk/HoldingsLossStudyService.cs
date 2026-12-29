@@ -179,7 +179,7 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
                 : dto;
         }).ToArray();
 
-        return new HoldingsLossStudyDto(
+        var study = new HoldingsLossStudyDto(
             left.Length == 0 ? Tokens.StatusStudied : Tokens.StatusPartial,
             Summarize(held.Length > 0 ? current.Dto : proposed?.Dto ?? current.Dto, window, request.Confidence, book.Currency, held.Length, left.Length),
             now,
@@ -205,6 +205,8 @@ public sealed class HoldingsLossStudyService(StrategyBuilderDiscoveryService bar
             Checks(included, window, asOf),
             Limitations(request, lines),
             Digest(lines, included, window, request));
+        ct.ThrowIfCancellationRequested();
+        return study with { Distribution = HoldingsLossDistribution.Create(study, current.Changes, proposed?.Changes) };
     }
 
     // ------------------------------------------------------------------ //

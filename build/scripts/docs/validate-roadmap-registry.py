@@ -20,7 +20,7 @@ from common import (
     repo_root,
 )
 
-STATUSES = {"planned", "in_progress", "ready_for_acceptance", "accepted", "done"}
+STATUSES = {"planned", "paused", "in_progress", "ready_for_acceptance", "accepted", "done"}
 HEALTH = {"green", "yellow", "red", "on_track", "watch", "at_risk", "blocked"}
 REQUIRED_ITEM_FIELDS = {
     "id",
@@ -165,6 +165,10 @@ def validate(root: Path) -> list[Finding]:
             for module_id in item.get("source_modules", []) or []:
                 if source_ids and module_id not in source_ids:
                     findings.append(Finding("error", repo_path(roadmap_path), f"{item_id} references unknown source module {module_id}"))
+            if item.get("status") == "paused" and not item.get("resume_when"):
+                findings.append(Finding("error", repo_path(roadmap_path), f"{item_id} is paused without resume_when"))
+            if item.get("status") != "paused" and "resume_when" in item:
+                findings.append(Finding("error", repo_path(roadmap_path), f"{item_id} declares resume_when but is not paused"))
             if item.get("status") in {"accepted", "done"} and not item.get("evidence"):
                 findings.append(Finding("error", repo_path(roadmap_path), f"{item_id} is {item.get('status')} without evidence"))
             if not item.get("exit_criteria"):
@@ -197,6 +201,7 @@ def validate(root: Path) -> list[Finding]:
                         findings.append(Finding("error", repo_path(roadmap_path), f"{item_id} references unknown decision {decision}"))
                 findings.extend(validate_detail_link(root, roadmap_path, item.get("status_detail"), str(item_id)))
 
+        paused_ids = {str(item.get("id")) for item in items if item.get("status") == "paused"}
         program_data = loaded.get("program-state.yml", {})
         if str(program_data.get("schema", {}).get("version", "")).startswith("2."):
             program = program_data.get("program", {})
@@ -205,6 +210,8 @@ def validate(root: Path) -> list[Finding]:
                 for field in ("roadmap_items", "work_queue"):
                     values = scope.get(field, [])
                     for item_id in values if isinstance(values, list) else []:
+                        if item_id in paused_ids:
+                            findings.append(Finding("error", repo_path(data_dir / "program-state.yml"), f"active_scope.{field} lists paused roadmap item {item_id}"))
                         if item_id not in item_ids:
                             findings.append(Finding("error", repo_path(data_dir / "program-state.yml"), f"active_scope.{field} references unknown roadmap item {item_id}"))
                 values = scope.get("decision_ids", [])

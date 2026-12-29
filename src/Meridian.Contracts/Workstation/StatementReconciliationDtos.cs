@@ -436,6 +436,20 @@ public sealed record StatementMatchCandidateDto(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ComparedAs { get; init; }
+
+    /// <summary>
+    /// The settlement date the source states. Null when it states none, and on matches retained
+    /// before this was recorded. It is shown for review and takes no part in matching.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? SettlementDate { get; init; }
+
+    /// <summary>
+    /// The source's own ID for the transaction. Null when it states none, and on matches retained
+    /// before this was recorded. It is shown for review and takes no part in matching.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExternalTransactionId { get; init; }
 }
 
 public sealed record StatementManualMatchGroupDto(

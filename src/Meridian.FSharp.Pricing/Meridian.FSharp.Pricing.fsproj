@@ -17,6 +17,7 @@
     <Compile Include="BlackScholes.fs" />
     <Compile Include="OptionModels.fs" />
     <Compile Include="FixedIncome.fs" />
+    <Compile Include="RateLattice.fs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -440,8 +440,10 @@ Open **Accounting → Trial balance file** (`/accounting/reconciliation/trial-ba
 1. Choose the ledger book. The link keeps the book, so a saved link returns to its current comparison.
 2. Choose the CSV or Excel file and the accounting period. State whether the amounts are balances at the period
    end or activity during the period, and how amounts are written.
-3. Match source columns to fields when the file does not use the contract's column names. The next file
-   starts from the last accepted choices, except the period dates.
+3. Match source columns to fields when the file does not use the contract's column names. Select
+   **Use** to take a column whose heading matches a known name; nothing is filled in for you. The next file
+   starts from the last accepted choices, except the period dates. A heading that states which balance it holds,
+   such as *Closing balance* or *YTD debit*, is never suggested, because you state what the balances measure.
 4. Preview. Fix anything marked *Must fix*, then select **Accept as evidence**.
 5. Read the comparison. It lists only accounts that differ until you include the ones that agree.
 6. Under **Account pairings**, pair accounts that do not share a code, enter a review reference and
@@ -462,7 +464,7 @@ the mapping it used in `AppliedMappingProfileId` and counts the paired accounts 
 | Step | Route | Effect |
 | --- | --- | --- |
 | Preview | `POST /api/accounting-system/trial-balance-files/preview` | Read-only. Returns rows, findings by row and field, totals per currency, a classification and a `PreviewToken`. |
-| Inspect | `POST /api/accounting-system/trial-balance-files/inspect` | Read-only. Returns a file's columns and first five rows. Keeps nothing. |
+| Inspect | `POST /api/accounting-system/trial-balance-files/inspect` | Read-only. Returns a file's columns, first five rows and column suggestions. Keeps nothing. |
 | Accept | `POST /api/accounting-system/trial-balance-files/accept` | Retains a receipt, then publishes the file as the scope's latest `trial-balance-file` import. |
 | Reconcile | `GET /api/accounting-system/reconciliation/latest?providerId=trial-balance-file&fundProfileId=…&ledgerBookId=…` | Uses the existing comparison against posted balances. |
 | Receipts | `GET /api/accounting-system/trial-balance-files/receipts` | Lists every accepted file for the scope, newest first, including superseded revisions. |
