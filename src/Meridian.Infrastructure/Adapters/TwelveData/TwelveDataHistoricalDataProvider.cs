@@ -278,9 +278,7 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
             if (!IsValidOhlc(open, high, low, close) || low > high || open < low || open > high || close < low || close > high)
                 throw InvalidResponse(symbol, "inconsistent daily prices");
 
-            long volume = 0;
-            if (!string.IsNullOrEmpty(value.Volume)
-                && (!long.TryParse(value.Volume, NumberStyles.Integer, CultureInfo.InvariantCulture, out volume) || volume < 0))
+            if (!TryReadVolume(value.Volume, out var volume, out var exactVolume))
                 throw InvalidResponse(symbol, "invalid daily volume");
 
             bars.Add(new HistoricalBar(
@@ -293,12 +291,43 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
                 Volume: volume,
                 Source: Name,
                 SequenceNumber: sessionDate.DayNumber,
-                PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted)
+            {
+                ExactVolume = exactVolume
+            });
         }
 
         if (response.Values.Count > 0 && bars.Count == 0)
             throw InvalidResponse(symbol, "response contained no usable daily bars");
         return new HistoricalPage(bars, UnknownSymbol: false, Identity: identity);
+    }
+
+    private static bool TryReadVolume(string? text, out long whole, out decimal? exact)
+    {
+        whole = 0;
+        exact = null;
+        if (string.IsNullOrEmpty(text))
+            return true;
+        if (text.Contains('\0'))
+            return false;
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out whole))
+            return whole >= 0;
+
+        // Decimal.TryParse can round excess digits. All nonzero fractional
+        // places must survive, even when the coefficient is close to its limit.
+        var raw = text.AsSpan().Trim();
+        var point = raw.IndexOf('.');
+        if (point < 1 || point == raw.Length - 1 || !char.IsAsciiDigit(raw[point - 1]) ||
+            !decimal.TryParse(raw, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out var quantity) ||
+            quantity is < 0 or > long.MaxValue ||
+            raw[(point + 1)..].TrimEnd('0').Length > quantity.Scale)
+            return false;
+
+        whole = decimal.ToInt64(quantity);
+        if (quantity != whole)
+            exact = quantity;
+        return true;
     }
 
     private HistoricalInstrumentIdentity VerifyMetadata(TwelveDataMetadata? meta, string symbol)

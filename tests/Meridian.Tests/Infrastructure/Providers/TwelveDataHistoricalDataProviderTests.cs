@@ -196,10 +196,89 @@ public sealed class TwelveDataHistoricalDataProviderTests
     }
 
     [Theory]
+    [InlineData("12.375", 12L)]
+    [InlineData("0.000000000001", 0L)]
+    [InlineData("0.000000000000000001", 0L)]
+    [InlineData("0.0000000000000000001", 0L)]
+    [InlineData("0.0000000000000000000000000001", 0L)]
+    [InlineData("7922816251426433759.3543950335", 7922816251426433759L)]
+    [InlineData("12.375000000000000000000000000000000000", 12L)]
+    public async Task GetDailyBarsAsync_FractionalVolume_PreservesSourceAndWholeProjection(string text, long whole)
+    {
+        var day = new DateOnly(2024, 1, 2);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(DailyBody(day, day, volume: text)));
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler), rateLimiterRegistry: TwelveDataTestBudget.Create());
+
+        var bar = (await provider.GetDailyBarsAsync("MSFT", day, day)).Should().ContainSingle().Which;
+        var expected = decimal.Parse(text, CultureInfo.InvariantCulture);
+        bar.Volume.Should().Be(whole);
+        bar.ExactVolume.Should().Be(expected);
+        bar.Quantity.Should().Be(expected);
+        bar.Notional.Should().Be(bar.Close * expected);
+        bar.MeasurementIdentitySuffix().Should().NotBeEmpty();
+        JsonSerializer.Deserialize<HistoricalBar>(JsonSerializer.Serialize(bar))!.ExactVolume.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task GetAdjustedDailyBarsAsync_InheritedMapping_RetainsReportedVolume()
+    {
+        var day = new DateOnly(2024, 1, 2);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(DailyBody(day, day, volume: "12.375")));
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler), rateLimiterRegistry: TwelveDataTestBudget.Create());
+
+        var adjusted = (await provider.GetAdjustedDailyBarsAsync("MSFT", day, day)).Should().ContainSingle().Which;
+        adjusted.Volume.Should().Be(12);
+        adjusted.ExactVolume.Should().Be(12.375m);
+        adjusted.ExactAdjustedVolume.Should().BeNull();
+        adjusted.ToHistoricalBar().Quantity.Should().Be(12.375m);
+    }
+
+    [Theory]
+    [InlineData("123\0")]
+    [InlineData("12.5\0")]
+    [InlineData("12.")]
+    [InlineData(".5")]
+    [InlineData("+.5")]
+    public async Task GetDailyBarsAsync_MalformedNumericText_RejectsObservation(string text)
+    {
+        var day = new DateOnly(2024, 1, 2);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(DailyBody(day, day, volume: text)));
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler), rateLimiterRegistry: TwelveDataTestBudget.Create());
+
+        await provider.Invoking(p => p.GetDailyBarsAsync("MSFT", day, day))
+            .Should().ThrowAsync<DataProviderException>().WithMessage("*invalid daily volume*");
+    }
+
+    [Theory]
+    [InlineData("123", 123L)]
+    [InlineData("123.0000", 123L)]
+    [InlineData("9223372036854775807", long.MaxValue)]
+    [InlineData(null, 0L)]
+    [InlineData("", 0L)]
+    public async Task GetDailyBarsAsync_WholeOrMissingVolume_KeepsLegacyEvidence(string? text, long expected)
+    {
+        var day = new DateOnly(2024, 1, 2);
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(DailyBody(day, day, volume: text)));
+        using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler), rateLimiterRegistry: TwelveDataTestBudget.Create());
+
+        var bar = (await provider.GetDailyBarsAsync("MSFT", day, day)).Should().ContainSingle().Which;
+        bar.Volume.Should().Be(expected);
+        bar.ExactVolume.Should().BeNull();
+        bar.MeasurementIdentitySuffix().Should().BeEmpty();
+        JsonSerializer.Serialize(bar).Should().NotContain(nameof(HistoricalBar.ExactVolume));
+    }
+
+    [Theory]
     [InlineData("bad-date", "1", "1")]
     [InlineData("2024-01-03", "bad-price", "1")]
     [InlineData("2024-01-03", "0", "1")]
     [InlineData("2024-01-03", "1", "bad-volume")]
+    [InlineData("2024-01-03", "1", "-0.001")]
+    [InlineData("2024-01-03", "1", "1,234.5")]
+    [InlineData("2024-01-03", "1", "9223372036854775808")]
+    [InlineData("2024-01-03", "1", "9223372036854775807.1")]
+    [InlineData("2024-01-03", "1", "0.00000000000000000000000000001")]
+    [InlineData("2024-01-03", "1", "7922816251426433759.3543950336")]
     public async Task GetDailyBarsAsync_MixedValidAndMalformedRows_RefusesPartialCoverage(string date, string open, string volume)
     {
         var body = "{\"meta\":{\"symbol\":\"MSFT\",\"interval\":\"1day\",\"currency\":\"USD\"},\"status\":\"ok\",\"values\":[" +
@@ -565,7 +644,7 @@ public sealed class TwelveDataHistoricalDataProviderTests
     private static string ErrorBody(int code, string message)
         => JsonSerializer.Serialize(new { status = "error", code, message });
 
-    private static string DailyBody(DateOnly start, DateOnly end, string symbol = "MSFT", string currency = "USD")
+    private static string DailyBody(DateOnly start, DateOnly end, string symbol = "MSFT", string currency = "USD", string? volume = "1000")
         => JsonSerializer.Serialize(new
         {
             meta = new { symbol, interval = "1day", currency },
@@ -578,7 +657,7 @@ public sealed class TwelveDataHistoricalDataProviderTests
                     high = "105",
                     low = "95",
                     close = "102",
-                    volume = "1000"
+                    volume
                 })
         });
 

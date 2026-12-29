@@ -203,10 +203,7 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
         CancellationToken ct = default)
     {
         var bars = await GetDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);
-        return bars.Select(b => new AdjustedHistoricalBar(
-            b.Symbol, b.SessionDate, b.Open, b.High, b.Low, b.Close, b.Volume, b.Source, b.SequenceNumber,
-            PriceBasis: b.PriceBasis
-        )).ToList();
+        return bars.Select(DailyBarProjection.WithoutAdjustments).ToList();
     }
 
 
@@ -310,6 +307,16 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
     /// </summary>
     void IDisposable.Dispose() { }
 
+}
+
+internal static class DailyBarProjection
+{
+    internal static AdjustedHistoricalBar WithoutAdjustments(HistoricalBar bar) =>
+        new(bar.Symbol, bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume,
+            bar.Source, bar.SequenceNumber, PriceBasis: bar.PriceBasis)
+        {
+            ExactVolume = bar.ExactVolume
+        };
 }
 
 /// <summary>
