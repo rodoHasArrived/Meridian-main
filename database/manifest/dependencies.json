@@ -94658,6 +94658,12 @@
       "kind": "contains",
       "label": "",
       "source": "schema:identity_access",
+      "target": "database:identity_access.assignment_service_logins"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:identity_access",
       "target": "database:identity_access.identity_access_schema_migrations"
     },
     {
@@ -132753,6 +132759,12 @@
       "kind": "database-table",
       "label": "fund_structure.vehicle",
       "schema": "fund_structure"
+    },
+    {
+      "id": "database:identity_access.assignment_service_logins",
+      "kind": "database-table",
+      "label": "identity_access.assignment_service_logins",
+      "schema": "identity_access"
     },
     {
       "id": "database:identity_access.identity_access_schema_migrations",
