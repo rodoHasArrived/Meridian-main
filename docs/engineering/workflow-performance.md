@@ -196,3 +196,130 @@ original baseline. Account for these changes before selecting more work.
 | Posting (#4887, #4888, #4893) | Balance validation, posting admission, batched journal and lending writes | Test sustained saturation through admission timeout with a disposable database |
 | Storage and streaming (#4860, #4873, #4930) | Fewer paper-order syncs, single archive conversion and pipeline stall visibility | Track durable tail latency and recovery separately in #4933 |
 | Data and UI (#4894, #4906) | Reduced repeated reads and improved comparison sorting | Repeat startup pairs and measure browser and WPF responsiveness on physical workstations |
+
+## Fixed offered-arrival comparison
+
+Use the same count (5–10,000) and interval (1–60,000 ms) on each revision and case, rather than letting the number of
+requests depend on the completion speed of the previous request:
+
+```bash
+python3 benchmarks/run-workflow-matrix.py /tmp/fixed-arrivals --runs 3 --arrivals 60 --arrival-interval-ms 250
+```
+
+A single serial reader offers requests at fixed intended monotonic-clock offsets, including
+while an earlier response is in flight. It drains every request, including those dispatched
+or completed after the first background worker finishes. Each receipt records sequence,
+intended arrival, dispatch, queue delay, service time, end-to-end response time and three
+load-boundary flags. Offered p95 is nearest rank over the entire fixed population and includes
+queue delay; the prior complete and started-under-load statistics and limits remain separate.
+In background-work cases, post-load requests cannot satisfy the existing five-overlapping-responses requirement; the idle control has no background cutoff.
+The runner rejects a missing or reordered offer. Cancellation diagnostics must use the
+ordinary mode. This synthetic serial-reader experiment does not represent multiple concurrent
+browser clients or physical workstation capacity. Preserve the raw receipts and compare
+the same offered population (not the completion-driven p95) for both revisions. GC pause share uses the entire scheduled trial elapsed time, including any idle waits after background work ends; it is not a mixed-load-only pause fraction.
+
+Use the cold-store file-read diagnostic at the three retained populations:
+
+```bash
+for n in 100 1000 5000; do
+  dotnet "$probe" --workflow --listing-only --profile-reads --records "$n"
+done
+```
+
+It reads identical synthetic retained records in three rotated passes with a synchronous file
+handle plus asynchronous JSON (current behavior), an asynchronous handle plus asynchronous JSON,
+synchronous streaming JSON, synchronous/asynchronous whole-file buffering followed by parsing, and bounded cleared pooled buffering.
+Streaming read and parsing overlap and are reported together; buffered modes report the two phases.
+Each pass retains elapsed time, allocated bytes, GC pauses and sampled memory. Fixtures are written
+before the measurements; filesystem caches are warm. These are diagnostic candidates, not production
+reader changes or cold-SSD measurements. Keep full validation and authorization in any subsequent
+reader optimization.
+
+See the [December 29 retained-read diagnostic](../../benchmarks/results/retained-read-profile-2026-12-29/README.md).
+Those results are exploratory under concurrent compilation, not an idle matched hardware comparison.
+
+## Remaining scoped measurement work
+
+- **Conflict refresh:** `PostgresSecurityMasterConflictService.GetOpenConflictsAsync` acquires
+  the reconciliation advisory lock before loading the universe, detecting every claimant pair,
+  reconciling existing rows and superseding disappeared evaluable pairs. The stored single-security
+  read does not invoke this refresh. Benchmark both on the existing disposable schema fixture.
+  For a future change, record lock wait and hold separately, rows scanned and pairs emitted, with
+  zero, one, ten and 100 changed securities. Include changes at validity boundaries, alias and
+  projection revisions, reassigned providers, both claimants, and new-node/restart behavior. A
+  notification alone is not authoritative invalidation. Never supersede unknown kinds or decisions
+  merely because a scoped scan did not see them.
+- **Scoped details:** compare the per-ID path with `ICurrentSecurityBatchReader` on the identical
+  100-ID population. The existing PostgreSQL implementation uses four commands in one
+  repeatable-read snapshot rather than four per ID, with mutation-local visibility kept separate.
+  This is a source-derived command-count expectation, not measured SQL telemetry. Count commands
+  and rows with a disposable database and preserve historical reads, missing IDs, duplicate IDs,
+  authority and concurrent-revision semantics in any caller conversion.
+- **Direct lending:** `PostgresDirectLendingStateStore.AppendLedgerJournalEntriesAsync` loops over
+  `ITransactionalLedgerJournalStore.AppendAsync` in the caller's transaction. Each new append
+  checks audit history/head through `LockAndCheckLedgerAuditForPostingAsync` and appends actual
+  persisted journal facts. A possible transaction-local cursor must be created only after a
+  successful full policy-selected verification, be tied to the exact connection and transaction,
+  advance only after each verified append, and be discarded on failure, rollback, commit, restart
+  or intervening audit mutation. Preserve the existing entitlement, period and audit-head lock
+  order. Test old-history corruption before the batch, two competing writers, rollback after the
+  first entry, idempotent replay, restart and both full-chain/newest-link policy modes; independently
+  compare retained journal legs, event sequence, head hash and balances. No cross-transaction
+  verification cache or change in policy is justified by source inspection alone.
+
+## Physical workstation envelope protocol
+
+Use an SSD-equipped Windows workstation and an exclusively reserved synthetic PostgreSQL
+instance. Capture CPU model and cores, RAM, SSD model and free space, filesystem, OS build,
+.NET runtime, browser version, PostgreSQL version/configuration, power settings, dataset seed
+and commit. Run baseline and candidate in alternating order, three or more fresh processes
+per case with the same arrivals, fixture, runtime profile, database and storage path.
+Record individual observations and misses rather than just averages.
+
+| Surface | Observe | Separate controls |
+|---|---|---|
+| Windows desktop (existing WPF) | startup, dispatcher latency, time to render history and portfolio views, cancellation | idle versus research and ingestion; do not add product surfaces |
+| Browser workstation | navigation, API duration, DOM paint, first/steady responses and long tasks | server preparation versus end-to-end browser latency, fixed arrivals |
+| PostgreSQL | p50/p95/p99, lock wait/hold, query count, buffers read/hit, WAL bytes, recovery | warm versus fresh service; disposable schema and same transaction isolation |
+| Durable ingestion | offered and persisted events, backlog, durable flush tail, memory, reconciliation after forced process exit | identical event sequence, restart, zero missing/duplicate events |
+
+Repeat retained populations 100/1,000/5,000 and concurrent studies 0/1/2/4. Report mixed-load
+budgets above as provisional investigation limits, not measured capacity. Test physical
+hardware before declaring a sustainable concurrency or throughput envelope.
+
+The ledger posting benchmark now also offers a ten-journal caller-transaction workload under
+each existing verification policy, holding the same authority lease as the direct-lending
+append loop and rolling back to retain the same history for the next invocation. The fixture
+uses synthetic fill journals, not the full lending command; it isolates ledger verification.
+Setup checks the chain count using a new verifier after rollback. Run only with a disposable
+`MERIDIAN_LEDGER_CONNECTION_STRING`; a real concurrent direct-lending/restart regression
+remains required before adopting verification reuse. The Security Master benchmark similarly
+requires a disposable `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`.
+
+The [December 29 fixed-arrival matrix](../../benchmarks/results/workflow-fixed-arrivals-2026-12-29/README.md)
+preserves all 12 trials and their runtime configurations. The denser forced-reread schedule
+revealed two genuine response p95 misses despite started-response service latency below budget.
+
+See also the [December 29 local PostgreSQL diagnostics](../../benchmarks/results/database-workloads-2026-12-29/README.md).
+A scoped 100-ID detail read recorded 7 tracked statements versus 500 individual statements
+in both tested universes. The coverage reader is the initial scoped consumer of the bounded
+batch contract; missing IDs and legacy readers retain their prior semantics. The ledger
+batch timing establishes a reuse opportunity without changing audit policy.
+
+### Matched compiled candidate and validation
+
+The [retained read-path comparison](../../benchmarks/results/retained-read-profile-2026-12-29/README.md)
+compares actual production assemblies, three independent trials per variant at 100,
+1,000 and 5,000 retained runs. At 5,000, first-open median improved from 773.49 to 697.56 ms
+while allocation rose from 242.95 to 259.62 MB. Under dense force-reread arrivals,
+median offered p95 improved from 1773.9 to 1471.0 ms; all six trials missed the response
+budget. The pooled listing change remains a performance candidate, not a verified budget
+pass. No production ledger policy was changed.
+
+The affected production assemblies compiled. The final benchmark build passed with zero
+warnings/errors. An isolated xUnit project linking the exact repository test files and
+actual built production assemblies ran 24 tests (zero failures or skips). The complete
+Meridian.Tests compilation was stopped after a resource-intensive wait; it was not a
+full-suite pass. The direct-lending remittance-identity suite ran 11 tests against the
+isolated PostgreSQL 17.12 server (zero failures or skips), including the new full-chain
+assertions. The Python arrival matrix tests passed 11/11.

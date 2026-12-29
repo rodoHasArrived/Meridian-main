@@ -69,6 +69,11 @@ public class LedgerPostingAuditBenchmarks
         var verified = await _store.VerifyLedgerEventAuditAsync();
         if (verified.ChainedEvents != Journals + 1)
             throw new InvalidOperationException($"Expected {Journals + 1} chained events, verified {verified.ChainedEvents}.");
+        await FullVerificationBatch();
+        await NewestLinkVerificationBatch();
+        var reopened = await new PostgresLedgerJournalStore(_options).VerifyLedgerEventAuditAsync();
+        if (reopened.ChainedEvents != verified.ChainedEvents)
+            throw new InvalidOperationException("A rolled-back benchmark batch changed the retained chain.");
     }
 
     [GlobalCleanup]
@@ -86,6 +91,27 @@ public class LedgerPostingAuditBenchmarks
 
     [Benchmark]
     public Task<LedgerEventAuditVerification> VerifyAudit() => _store.VerifyLedgerEventAuditAsync();
+
+    // Model the ledger part of the direct-lending persistence batch: the caller owns one
+    // serializable transaction and authority lease across all append calls. Roll back so
+    // successive measured invocations retain the same historical population.
+    [Benchmark]
+    public Task FullVerificationBatch() => AppendBatchAndRollbackAsync(_store);
+
+    [Benchmark]
+    public Task NewestLinkVerificationBatch() => AppendBatchAndRollbackAsync(_newestLinkStore);
+
+    private async Task AppendBatchAndRollbackAsync(ITransactionalLedgerJournalStore store)
+    {
+        var entries = Enumerable.Range(0, 10).Select(_ => CreateWrite()).ToArray();
+        await using var connection = new NpgsqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        await using var authority = await store.AcquirePostingAuthorityAsync(connection, transaction, entries);
+        foreach (var entry in entries)
+            await store.AppendAsync(connection, transaction, entry);
+        await transaction.RollbackAsync();
+    }
 
     private LedgerJournalEntryWrite CreateWrite(int lines = 4)
     {

@@ -27,6 +27,9 @@ public class SecurityMasterReadBenchmarks
     private PostgresSecurityMasterStore _store = null!;
     private SecurityValidationService _validation = null!;
     private SecurityMasterClassificationDriftReportService _drift = null!;
+    private PostgresSecurityMasterConflictService _conflicts = null!;
+    private Guid[] _scope = [];
+    private SecurityProjectionRecord[] _recheckScope = [];
     private Guid _unique;
     private Guid _duplicated;
 
@@ -49,6 +52,8 @@ public class SecurityMasterReadBenchmarks
         await new SecurityMasterMigrationRunner(_options).EnsureMigratedAsync();
         await SeedAsync();
         _store = new PostgresSecurityMasterStore(_options);
+        _conflicts = new PostgresSecurityMasterConflictService(_store, _options,
+            NullLogger<PostgresSecurityMasterConflictService>.Instance);
         _validation = new SecurityValidationService(_store, AssetClassValidatorRegistry.CreateDefault());
         _drift = new SecurityMasterClassificationDriftReportService(_store, new PostgresSecurityMasterEventStore(_options),
             NullLogger<SecurityMasterClassificationDriftReportService>.Instance);
@@ -61,6 +66,50 @@ public class SecurityMasterReadBenchmarks
         _unique = universe.Single(static r => r.DisplayName == "Security 000250").SecurityId;
         if (!await HasDuplicateAsync(_duplicated) || await HasDuplicateAsync(_unique))
             throw new InvalidOperationException("The seeded duplicate ISIN was not reported as expected.");
+        _scope = universe.OrderBy(static row => row.SecurityId).Take(100).Select(static row => row.SecurityId).ToArray();
+        var fullConflicts = await RefreshOpenConflicts();
+        var scopedConflicts = await ReadStoredConflict();
+        var expectedPairs = Enumerable.Range(1, (Securities - 1) / 500).Select(i =>
+        {
+            var first = universe.Single(row => row.DisplayName == $"Security {i * 500:000000}").SecurityId;
+            var second = universe.Single(row => row.DisplayName == $"Security {i * 500 + 1:000000}").SecurityId;
+            return (first, second);
+        }).ToArray();
+        bool Matches(SecurityMasterConflict row, (Guid First, Guid Second) pair)
+            => row.ConflictKind == SecurityMasterConflictKinds.IdentifierAmbiguity
+                && Guid.TryParse(row.ValueB, out var other)
+                && ((row.SecurityId == pair.First && other == pair.Second)
+                    || (row.SecurityId == pair.Second && other == pair.First));
+        if (fullConflicts.Count != expectedPairs.Length ||
+            expectedPairs.Any(pair => fullConflicts.Count(row => Matches(row, pair)) != 1) ||
+            scopedConflicts.Count != 1 || !Matches(scopedConflicts[0], expectedPairs[0]) ||
+            !fullConflicts.Any(full => full.ConflictId == scopedConflicts[0].ConflictId))
+            throw new InvalidOperationException("Retained conflict population did not agree with the refresh.");
+        // A bounded recheck including one known claimant measures the ingest-side
+        // path without changing economic terms between iterations.
+        _recheckScope = universe.Where(row => row.SecurityId != _duplicated)
+            .OrderBy(static row => row.SecurityId).Prepend(universe.Single(row => row.SecurityId == _duplicated))
+            .Take(100).ToArray();
+        try
+        {
+            await _conflicts.RecordConflictsForProjectionsAsync(
+                [_recheckScope[0] with { Version = _recheckScope[0].Version - 1 }], CancellationToken.None);
+            throw new InvalidOperationException("The stale conflict input was accepted.");
+        }
+        catch (InvalidOperationException error) when (error.Message.StartsWith("Security projections changed.", StringComparison.Ordinal))
+        {
+            // Required stale-revision refusal, not a successful reconciliation.
+        }
+        await RecheckHundredProjections();
+        var recheckedConflicts = await ReadStoredConflict();
+        if (recheckedConflicts.Count != 1 || recheckedConflicts[0].ConflictId != scopedConflicts[0].ConflictId)
+            throw new InvalidOperationException("Scoped reconciliation changed a still-valid conflict.");
+        var individual = await IndividualScopedDetails();
+        var batch = await BatchedScopedDetails();
+        if (individual.Count != _scope.Length || batch.Count != individual.Count ||
+            individual.Any(pair => !batch.TryGetValue(pair.Key, out var value) ||
+                JsonSerializer.Serialize(pair.Value) != JsonSerializer.Serialize(value)))
+            throw new InvalidOperationException("Scoped projected details did not agree.");
         var drift = await ClassificationDriftReport();
         if (drift.SecuritiesScanned != Securities || drift.DriftedSecurityCount != Securities / 10 || drift.UnreadableCount != 0)
             throw new InvalidOperationException("The seeded classification drift was not reported as expected.");
@@ -80,6 +129,40 @@ public class SecurityMasterReadBenchmarks
 
     [Benchmark]
     public Task<SecurityClassificationDriftReportDto> ClassificationDriftReport() => _drift.BuildReportAsync();
+
+    [Benchmark]
+    public Task<IReadOnlyList<SecurityMasterConflict>> RefreshOpenConflicts()
+        => _conflicts.GetOpenConflictsAsync(CancellationToken.None);
+
+    [Benchmark]
+    public Task<IReadOnlyList<SecurityMasterConflict>> ReadStoredConflict()
+        => _conflicts.GetStoredOpenConflictsAsync(_duplicated, CancellationToken.None);
+
+    [Benchmark]
+    public Task RecheckOneProjection() => RecheckAsync(1);
+
+    [Benchmark]
+    public Task RecheckTenProjections() => RecheckAsync(10);
+
+    [Benchmark]
+    public Task RecheckHundredProjections() => RecheckAsync(100);
+
+    private Task RecheckAsync(int count) =>
+        _conflicts.RecordConflictsForProjectionsAsync(_recheckScope[..count], CancellationToken.None);
+
+    [Benchmark]
+    public async Task<IReadOnlyDictionary<Guid, SecurityDetailDto>> IndividualScopedDetails()
+    {
+        var result = new Dictionary<Guid, SecurityDetailDto>();
+        foreach (var id in _scope)
+            if (await _store.GetDetailAsync(id) is { } detail)
+                result.Add(id, detail);
+        return result;
+    }
+
+    [Benchmark]
+    public Task<IReadOnlyDictionary<Guid, SecurityDetailDto>> BatchedScopedDetails()
+        => _store.GetCurrentDetailsAsync(_scope);
 
     private async Task<bool> HasDuplicateAsync(Guid id)
         => (await _validation.ValidateSecurityAsync(id)).Issues

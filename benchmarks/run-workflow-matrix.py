@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 import subprocess
 
@@ -28,7 +29,14 @@ def main():
     parser.add_argument("--cases", choices=CASES, nargs="+", default=list(CASES))
     parser.add_argument("--cancel-listing", action="store_true")
     parser.add_argument("--unread-listing", action="store_true", help="read every stress run again for each response")
+    parser.add_argument("--arrivals", type=int, help="fixed offered arrivals per trial")
+    parser.add_argument("--arrival-interval-ms", type=int, help="interval between intended arrivals")
     args = parser.parse_args()
+    if (args.arrivals is None) != (args.arrival_interval_ms is None):
+        parser.error("specify both scheduled-arrival options")
+    if args.arrivals is not None and (not 5 <= args.arrivals <= 10000 or
+                                      not 1 <= args.arrival_interval_ms <= 60000 or args.cancel_listing):
+        parser.error("scheduled mode requires 5–10000 arrivals, 1–60000 ms interval and no cancellation probe")
     if args.runs < 1:
         parser.error("runs must be positive")
     args.output.mkdir(parents=True, exist_ok=False)
@@ -53,6 +61,8 @@ def main():
                 cmd.append("--cancel-listing")
             if args.unread_listing:
                 cmd.append("--unread-listing")
+            if args.arrivals is not None:
+                cmd.extend(["--arrivals", str(args.arrivals), "--arrival-interval-ms", str(args.arrival_interval_ms)])
             result = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False)
             path = args.output / f"{case}-{trial}.json"
             path.write_text(result.stdout)
@@ -61,8 +71,29 @@ def main():
             data = json.loads(result.stdout)
             if result.returncode != int(bool(data["failures"])):
                 raise RuntimeError(f"Inconsistent exit status for {path}")
+            if args.arrivals is not None:
+                receipts = data["offeredInteractions"]
+                if (data["expectedArrivals"] != args.arrivals or
+                        data["arrivalIntervalMs"] != args.arrival_interval_ms or
+                        data["offeredSamples"] != args.arrivals or
+                        [r["Sequence"] for r in receipts] != list(range(args.arrivals)) or
+                        any(not math.isclose(r["DueMs"], i * args.arrival_interval_ms,
+                                             rel_tol=0, abs_tol=0.001)
+                            for i, r in enumerate(receipts))):
+                    raise RuntimeError(f"Incomplete or inconsistent scheduled population for {path}")
+                times = []
+                for r in receipts:
+                    queue, service, response = (r[k] for k in ("QueueMs", "ServiceMs", "ResponseMs"))
+                    if (not all(math.isfinite(x) and x >= 0 for x in (queue, service, response)) or
+                            not math.isclose(queue, r["StartMs"] - r["DueMs"], rel_tol=0, abs_tol=0.001) or
+                            not math.isclose(response, queue + service, rel_tol=0, abs_tol=0.001)):
+                        raise RuntimeError(f"Inconsistent arrival timing for {path}")
+                    times.append(response)
+                p95 = sorted(times)[math.ceil(0.95 * len(times)) - 1]
+                if not math.isclose(data["offeredP95Ms"], p95, rel_tol=0, abs_tol=0.001):
+                    raise RuntimeError(f"Inconsistent offered p95 for {path}")
             failed |= bool(data["failures"])
-            print(path.name, round(data["startedP95Ms"], 1), "ms", data["failures"], flush=True)
+            print(path.name, round(data["offeredP95Ms"] if args.arrivals is not None else data["startedP95Ms"], 1), "ms", data["failures"], flush=True)
     return int(failed)
 
 

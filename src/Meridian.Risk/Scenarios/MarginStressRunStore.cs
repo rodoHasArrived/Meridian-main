@@ -20,6 +20,7 @@ public sealed record MarginStressRunRecord(MarginStressRunDto Run, IReadOnlyList
 public sealed class MarginStressRunStore(string dataRoot)
 {
     private const int MaxReadRuns = 5000;
+    private const int MaxBufferedListingBytes = 64 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
 
     private readonly WriteOnceJsonStore<MarginStressRunRecord> _runs = new(
@@ -53,7 +54,7 @@ public sealed class MarginStressRunStore(string dataRoot)
 
     internal async Task<(IReadOnlyList<Listing> Runs, int UnreadableCount)> ListSummariesAsync(CancellationToken ct)
     {
-        var (items, unreadable, _) = await _runs.ListProjectedAsync(MaxReadRuns, Project, _listings, ct).ConfigureAwait(false);
+        var (items, unreadable, _) = await _runs.ListProjectedAsync(MaxReadRuns, Project, _listings, MaxBufferedListingBytes, ct).ConfigureAwait(false);
         return (items.OrderByDescending(static item => item.ExecutedAtUtc).ToArray(), unreadable);
     }
 

@@ -362,7 +362,7 @@ public sealed class MultiAssetCoverageReadService : IMultiAssetCoverageReadServi
     /// guessed from the evidence text. Securities that cannot be read (or an unavailable query
     /// service) are simply absent, and the caller falls back to the evidence-shape inference.
     /// </summary>
-    private async Task<IReadOnlyDictionary<Guid, string>> ResolveDeclaredAssetClassesAsync(
+    internal async Task<IReadOnlyDictionary<Guid, string>> ResolveDeclaredAssetClassesAsync(
         IEnumerable<Guid?> securityIds,
         CancellationToken ct)
     {
@@ -372,20 +372,38 @@ public sealed class MultiAssetCoverageReadService : IMultiAssetCoverageReadServi
         }
 
         var declaredAssetClasses = new Dictionary<Guid, string>();
-        foreach (var securityId in securityIds
-                     .Where(static securityId => securityId is { } value && value != Guid.Empty)
-                     .Select(static securityId => securityId!.Value)
-                     .Distinct())
+        var ids = securityIds
+            .Where(static securityId => securityId is { } value && value != Guid.Empty)
+            .Select(static securityId => securityId!.Value)
+            .Distinct();
+        void Add(Guid id, SecurityDetailDto? detail)
         {
-            var detail = await _securityMasterQuery.GetByIdAsync(securityId, ct).ConfigureAwait(false);
             if (detail is not null && !string.IsNullOrWhiteSpace(detail.AssetClass))
             {
                 // Normalize vendor spellings onto the canonical catalog name; an unrecognized class
                 // is still the record's own declared value, so it is kept rather than dropped.
-                declaredAssetClasses[securityId] = !SecurityAssetClassCatalog.TryGet(detail.AssetClass, out var descriptor)
+                declaredAssetClasses[id] = !SecurityAssetClassCatalog.TryGet(detail.AssetClass, out var descriptor)
                     ? detail.AssetClass.Trim()
                     : descriptor.AssetClass;
             }
+        }
+
+        if (_securityMasterQuery is ICurrentSecurityBatchReader batch)
+        {
+            foreach (var chunk in ids.Chunk(ICurrentSecurityBatchReader.MaxBatchSize))
+            {
+                ct.ThrowIfCancellationRequested();
+                var details = await batch.GetCurrentDetailsAsync(chunk, ct).ConfigureAwait(false);
+                // Read only the requested IDs, preserving absent and unclassified rows.
+                foreach (var id in chunk)
+                    if (details.TryGetValue(id, out var detail))
+                        Add(id, detail);
+            }
+        }
+        else
+        {
+            foreach (var id in ids)
+                Add(id, await _securityMasterQuery.GetByIdAsync(id, ct).ConfigureAwait(false));
         }
 
         return declaredAssetClasses;

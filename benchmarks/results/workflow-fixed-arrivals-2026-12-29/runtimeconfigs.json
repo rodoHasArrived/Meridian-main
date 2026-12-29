@@ -1,0 +1,250 @@
+{
+  "matrix-fixed/combined.runtimeconfig": {
+    "runtimeOptions": {
+      "tfm": "net10.0",
+      "frameworks": [
+        {
+          "name": "Microsoft.NETCore.App",
+          "version": "10.0.0"
+        },
+        {
+          "name": "Microsoft.AspNetCore.App",
+          "version": "10.0.0"
+        }
+      ],
+      "configProperties": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0,
+        "System.GC.RetainVM": true,
+        "System.GC.HeapHardLimit": 0,
+        "System.GC.LOHThreshold": 85000,
+        "System.GC.HeapCount": 0,
+        "System.Threading.ThreadPool.MinThreads": 8,
+        "System.Threading.ThreadPool.MaxThreads": 100,
+        "System.IO.Compression.UseStrictValidation": true,
+        "MVVMTOOLKIT_ENABLE_INOTIFYPROPERTYCHANGING_SUPPORT": true,
+        "System.Globalization.Invariant": false,
+        "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+        "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      }
+    }
+  },
+  "matrix-fixed/control.runtimeconfig": {
+    "runtimeOptions": {
+      "tfm": "net10.0",
+      "frameworks": [
+        {
+          "name": "Microsoft.NETCore.App",
+          "version": "10.0.0"
+        },
+        {
+          "name": "Microsoft.AspNetCore.App",
+          "version": "10.0.0"
+        }
+      ],
+      "configProperties": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0,
+        "System.GC.RetainVM": true,
+        "System.GC.HeapHardLimit": 0,
+        "System.GC.LOHThreshold": 85000,
+        "System.GC.HeapCount": 0,
+        "System.Threading.ThreadPool.MinThreads": 8,
+        "System.Threading.ThreadPool.MaxThreads": 100,
+        "System.IO.Compression.UseStrictValidation": true,
+        "MVVMTOOLKIT_ENABLE_INOTIFYPROPERTYCHANGING_SUPPORT": true,
+        "System.Globalization.Invariant": false,
+        "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+        "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      }
+    }
+  },
+  "matrix-fixed/representative.runtimeconfig": {
+    "runtimeOptions": {
+      "tfm": "net10.0",
+      "frameworks": [
+        {
+          "name": "Microsoft.NETCore.App",
+          "version": "10.0.0"
+        },
+        {
+          "name": "Microsoft.AspNetCore.App",
+          "version": "10.0.0"
+        }
+      ],
+      "configProperties": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0,
+        "System.GC.RetainVM": true,
+        "System.GC.HeapHardLimit": 0,
+        "System.GC.LOHThreshold": 85000,
+        "System.GC.HeapCount": 0,
+        "System.Threading.ThreadPool.MinThreads": 8,
+        "System.Threading.ThreadPool.MaxThreads": 100,
+        "System.IO.Compression.UseStrictValidation": true,
+        "MVVMTOOLKIT_ENABLE_INOTIFYPROPERTYCHANGING_SUPPORT": true,
+        "System.Globalization.Invariant": false,
+        "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+        "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      }
+    }
+  },
+  "matrix-unread/combined.runtimeconfig": {
+    "runtimeOptions": {
+      "tfm": "net10.0",
+      "frameworks": [
+        {
+          "name": "Microsoft.NETCore.App",
+          "version": "10.0.0"
+        },
+        {
+          "name": "Microsoft.AspNetCore.App",
+          "version": "10.0.0"
+        }
+      ],
+      "configProperties": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0,
+        "System.GC.RetainVM": true,
+        "System.GC.HeapHardLimit": 0,
+        "System.GC.LOHThreshold": 85000,
+        "System.GC.HeapCount": 0,
+        "System.Threading.ThreadPool.MinThreads": 8,
+        "System.Threading.ThreadPool.MaxThreads": 100,
+        "System.IO.Compression.UseStrictValidation": true,
+        "MVVMTOOLKIT_ENABLE_INOTIFYPROPERTYCHANGING_SUPPORT": true,
+        "System.Globalization.Invariant": false,
+        "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+        "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      }
+    }
+  },
+  "matrix-unread/control.runtimeconfig": {
+    "runtimeOptions": {
+      "tfm": "net10.0",
+      "frameworks": [
+        {
+          "name": "Microsoft.NETCore.App",
+          "version": "10.0.0"
+        },
+        {
+          "name": "Microsoft.AspNetCore.App",
+          "version": "10.0.0"
+        }
+      ],
+      "configProperties": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0,
+        "System.GC.RetainVM": true,
+        "System.GC.HeapHardLimit": 0,
+        "System.GC.LOHThreshold": 85000,
+        "System.GC.HeapCount": 0,
+        "System.Threading.ThreadPool.MinThreads": 8,
+        "System.Threading.ThreadPool.MaxThreads": 100,
+        "System.IO.Compression.UseStrictValidation": true,
+        "MVVMTOOLKIT_ENABLE_INOTIFYPROPERTYCHANGING_SUPPORT": true,
+        "System.Globalization.Invariant": false,
+        "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+        "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      }
+    }
+  },
+  "matrix-unread/representative.runtimeconfig": {
+    "runtimeOptions": {
+      "tfm": "net10.0",
+      "frameworks": [
+        {
+          "name": "Microsoft.NETCore.App",
+          "version": "10.0.0"
+        },
+        {
+          "name": "Microsoft.AspNetCore.App",
+          "version": "10.0.0"
+        }
+      ],
+      "configProperties": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0,
+        "System.GC.RetainVM": true,
+        "System.GC.HeapHardLimit": 0,
+        "System.GC.LOHThreshold": 85000,
+        "System.GC.HeapCount": 0,
+        "System.Threading.ThreadPool.MinThreads": 8,
+        "System.Threading.ThreadPool.MaxThreads": 100,
+        "System.IO.Compression.UseStrictValidation": true,
+        "MVVMTOOLKIT_ENABLE_INOTIFYPROPERTYCHANGING_SUPPORT": true,
+        "System.Globalization.Invariant": false,
+        "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+        "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      }
+    }
+  },
+  "matrix-dense/representative.runtimeconfig": {
+    "runtimeOptions": {
+      "tfm": "net10.0",
+      "frameworks": [
+        {
+          "name": "Microsoft.NETCore.App",
+          "version": "10.0.0"
+        },
+        {
+          "name": "Microsoft.AspNetCore.App",
+          "version": "10.0.0"
+        }
+      ],
+      "configProperties": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0,
+        "System.GC.RetainVM": true,
+        "System.GC.HeapHardLimit": 0,
+        "System.GC.LOHThreshold": 85000,
+        "System.GC.HeapCount": 0,
+        "System.Threading.ThreadPool.MinThreads": 8,
+        "System.Threading.ThreadPool.MaxThreads": 100,
+        "System.IO.Compression.UseStrictValidation": true,
+        "MVVMTOOLKIT_ENABLE_INOTIFYPROPERTYCHANGING_SUPPORT": true,
+        "System.Globalization.Invariant": false,
+        "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+        "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      }
+    }
+  },
+  "matrix-dense-unread/representative.runtimeconfig": {
+    "runtimeOptions": {
+      "tfm": "net10.0",
+      "frameworks": [
+        {
+          "name": "Microsoft.NETCore.App",
+          "version": "10.0.0"
+        },
+        {
+          "name": "Microsoft.AspNetCore.App",
+          "version": "10.0.0"
+        }
+      ],
+      "configProperties": {
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0,
+        "System.GC.RetainVM": true,
+        "System.GC.HeapHardLimit": 0,
+        "System.GC.LOHThreshold": 85000,
+        "System.GC.HeapCount": 0,
+        "System.Threading.ThreadPool.MinThreads": 8,
+        "System.Threading.ThreadPool.MaxThreads": 100,
+        "System.IO.Compression.UseStrictValidation": true,
+        "MVVMTOOLKIT_ENABLE_INOTIFYPROPERTYCHANGING_SUPPORT": true,
+        "System.Globalization.Invariant": false,
+        "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+        "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      }
+    }
+  }
+}

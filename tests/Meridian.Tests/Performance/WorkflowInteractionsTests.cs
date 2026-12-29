@@ -101,4 +101,48 @@ public sealed class WorkflowInteractionsTests
         Assert.Empty(_failures);
         Assert.True(new WorkflowInteractions.Distribution(20, 3001, 1000, 3001).ExceedsBudget);
     }
+    [Fact]
+    public void FixedArrivalsIncludeQueuedAndPostBoundaryResponses()
+    {
+        var tick = Stopwatch.Frequency / 1000;
+        var origin = 100 * tick;
+        var boundary = origin + 250 * tick;
+        // Three intended arrivals under load; the slow first response delays dispatch.
+        _samples.RecordOffered(origin, 0, origin, origin, origin + 300 * tick, boundary);
+        _samples.RecordOffered(origin, 1, WorkflowInteractions.Due(origin, 1, 100),
+            origin + 300 * tick, origin + 350 * tick, boundary);
+        _samples.RecordOffered(origin, 2, WorkflowInteractions.Due(origin, 2, 100),
+            origin + 350 * tick, origin + 400 * tick, boundary);
+        _samples.RecordOffered(origin, 3, WorkflowInteractions.Due(origin, 3, 100),
+            origin + 400 * tick, origin + 450 * tick, boundary);
+
+        var summary = _samples.SummarizeOffered(4, _failures);
+        Assert.Equal(4, summary.Count);
+        Assert.Equal(300, summary.P95Ms);
+        Assert.Equal(200, _samples.Offered[1].QueueMs);
+        Assert.Equal(50, _samples.Offered[1].ServiceMs);
+        Assert.Equal(250, _samples.Offered[1].ResponseMs);
+        Assert.Equal(3, _samples.Offered.Count(r => r.OfferedUnderLoad));
+        Assert.Single(_samples.Offered.Where(r => r.StartedUnderLoad));
+        Assert.Empty(_samples.Offered.Where(r => r.CompletedUnderLoad));
+        Assert.Empty(_failures);
+    }
+
+    [Fact]
+    public void QueueDelayCannotDisappearFromTailLatency()
+    {
+        var tick = Stopwatch.Frequency / 1000;
+        _samples.RecordOffered(0, 0, 0, 1200 * tick, 1250 * tick, long.MaxValue);
+        Assert.Equal(1250, _samples.SummarizeOffered(1, _failures).P95Ms);
+        Assert.Equal("offered-arrival response latency", Assert.Single(_failures));
+    }
+
+    [Fact]
+    public void MissingAndInvalidOffersCannotPass()
+    {
+        Assert.Throws<InvalidDataException>(() => _samples.RecordOffered(0, 1, 0, 1, 2, 3));
+        Assert.Throws<InvalidDataException>(() => _samples.RecordOffered(0, 0, 2, 1, 3, 4));
+        _samples.SummarizeOffered(1, _failures);
+        Assert.Equal("incomplete offered-arrival population", Assert.Single(_failures));
+    }
 }

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Text.Json;
 using Meridian.Contracts.Workstation;
@@ -18,6 +19,16 @@ internal static class WorkflowProbe
         var count = Array.IndexOf(args, "--records") is >= 0 and var i ? int.Parse(args[i + 1]) : 100;
         if (count is < 1 or > 5000)
             throw new ArgumentOutOfRangeException(nameof(args));
+        var intervalIndex = Array.IndexOf(args, "--arrival-interval-ms");
+        var arrivalsIndex = Array.IndexOf(args, "--arrivals");
+        if ((intervalIndex >= 0) != (arrivalsIndex >= 0))
+            throw new ArgumentException("Specify both --arrival-interval-ms and --arrivals.");
+        var arrivalIntervalMs = intervalIndex >= 0 ? int.Parse(args[intervalIndex + 1]) : 0;
+        var offeredCount = arrivalsIndex >= 0 ? int.Parse(args[arrivalsIndex + 1]) : 0;
+        var scheduled = intervalIndex >= 0;
+        if (scheduled && (!mixed || args.Contains("--cancel-listing") ||
+            arrivalIntervalMs is < 1 or > 60000 || offeredCount is < 5 or > 10000))
+            throw new ArgumentException("Scheduled arrivals require mixed mode, 1–60000 ms interval, 5–10000 arrivals, and no cancellation probe.");
         var root = Directory.CreateTempSubdirectory("meridian-workflow-").FullName;
         var initialized = false;
         try
@@ -25,6 +36,8 @@ internal static class WorkflowProbe
             var store = new MarginStressRunStore(root);
             await SeedAsync(store, count);
             var service = new MarginStressScenarioService(null!, store);
+            if (!mixed && args.Contains("--profile-reads"))
+                return await ProfileReadsAsync(root, count);
             if (!mixed)
                 return args.Contains("--reopen")
                     ? await ReopenAsync(store, root, count)
@@ -52,6 +65,7 @@ internal static class WorkflowProbe
             var start = Stopwatch.GetTimestamp();
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var active = 0;
+            long loadStart = 0;
             long boundary = long.MaxValue;
             var boundaryLock = new Lock();
             void Finish()
@@ -68,7 +82,12 @@ internal static class WorkflowProbe
             {
                 // Include the reader so ingestion alone cannot run inline before the first read.
                 if (Interlocked.Increment(ref active) == participants + 1)
+                {
+                    // Set the common origin before releasing any participant. A delayed
+                    // reader must count that delay from the intended first arrival.
+                    loadStart = Stopwatch.GetTimestamp();
                     ready.TrySetResult();
+                }
                 return ready.Task;
             }
 
@@ -89,7 +108,6 @@ internal static class WorkflowProbe
                 await pipeline;
             }
             await joined;
-            var loadStart = Stopwatch.GetTimestamp();
             if (args.Contains("--signal"))
                 Console.WriteLine("workflow-started");
             double overlapMs = 0;
@@ -99,9 +117,22 @@ internal static class WorkflowProbe
             var workers = Task.WhenAll(studies);
             try
             {
-                while (Volatile.Read(ref boundary) == long.MaxValue && pipeline?.IsCompleted != true &&
+                while (scheduled ? interactions.Offered.Count < offeredCount :
+                    Volatile.Read(ref boundary) == long.MaxValue && pipeline?.IsCompleted != true &&
                     studies.All(static t => !t.IsCompleted) && (participants != 0 || interactions.Receipts.Count < 30))
                 {
+                    var sequence = interactions.Offered.Count;
+                    var due = scheduled ? WorkflowInteractions.Due(loadStart, sequence, arrivalIntervalMs) : 0;
+                    if (scheduled)
+                    {
+                        // A single reader drains the fixed schedule in order. When a response overruns
+                        // an arrival the next request is already queued; no arrivals are dropped.
+                        while (Stopwatch.GetTimestamp() < due)
+                        {
+                            var remaining = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), due);
+                            await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, remaining.TotalMilliseconds)));
+                        }
+                    }
                     var since = Stopwatch.GetTimestamp();
                     if (unread)
                         service = new MarginStressScenarioService(null!, new MarginStressRunStore(root));
@@ -120,6 +151,8 @@ internal static class WorkflowProbe
                     long cutoff;
                     lock (boundaryLock)
                         cutoff = boundary;
+                    if (scheduled)
+                        interactions.RecordOffered(loadStart, sequence, due, since, end, cutoff);
                     interactions.Record(loadStart, since, listed, valued, discounted, end, cutoff);
                     if (end <= cutoff)
                         overlapMs = Stopwatch.GetElapsedTime(loadStart, end).TotalMilliseconds;
@@ -155,6 +188,7 @@ internal static class WorkflowProbe
             var studyMs = await workers;
             var failures = new List<string>();
             var (complete, started) = interactions.Summarize(failures);
+            var offered = scheduled ? interactions.SummarizeOffered(offeredCount, failures) : (WorkflowInteractions.Distribution?)null;
             if (ingestion != null && (ingestion.EventsPerSecond < 2000 || ingestion.FlushesPerEvent > 0.02))
                 failures.Add("durable throughput or flush rate");
             if (studyMs.Any(ms => ms > 60000))
@@ -181,7 +215,15 @@ internal static class WorkflowProbe
                 completedBeforeCancel,
                 cancellationObserved,
                 cancellationMs,
-                verifiedResponses = started.Count,
+                scheduled,
+                arrivalIntervalMs = scheduled ? arrivalIntervalMs : (int?)null,
+                expectedArrivals = scheduled ? offeredCount : (int?)null,
+                offeredSamples = offered?.Count,
+                offeredFirstMs = offered?.FirstMs,
+                offeredP95Ms = offered?.P95Ms,
+                offeredMaxMs = offered?.MaxMs,
+                offeredInteractions = interactions.Offered,
+                verifiedResponses = scheduled ? interactions.Offered.Count : started.Count,
                 curvePresentValue = expectedCurve,
                 firstMs = complete.FirstMs,
                 p95Ms = complete.P95Ms,
@@ -349,6 +391,97 @@ internal static class WorkflowProbe
             medianBytes = again.Select(static open => open.Bytes).Order().ElementAt(again.Count / 2),
             afterSaveMs = afterSave.Ms
         }));
+        return 0;
+    }
+
+    // Read exactly the same retained synthetic files in each mode. This separates array
+    // buffering/read time from parsing where possible; streaming parsing and reads interleave.
+    // Seed writes warm the OS cache, so this is a cold *store*, not a cold physical disk.
+    private static async Task<int> ProfileReadsAsync(string root, int count)
+    {
+        var files = Directory.GetFiles(Path.Combine(root, "risk", "margin-stress-runs"), "*.json")
+            .Order(StringComparer.Ordinal).ToArray();
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true };
+        var modes = new[] { "sync-handle-async-json", "async-handle-async-json", "sync-json",
+            "buffered-sync-read", "buffered-async-read", "pooled-async-read" };
+
+        async Task<MarginStressRunRecord?> ReadAsync(string path, string mode, Action<double, double> record)
+        {
+            var start = Stopwatch.GetTimestamp();
+            if (mode == "pooled-async-read")
+            {
+                await using var pooledStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                // This is a synthetic diagnostic, not a new production record limit.
+                if (pooledStream.Length > 4 * 1024 * 1024)
+                    throw new InvalidDataException("Synthetic retained fixture exceeded the pooled diagnostic bound.");
+                var length = checked((int)pooledStream.Length);
+                var buffer = ArrayPool<byte>.Shared.Rent(length);
+                try
+                {
+                    await pooledStream.ReadExactlyAsync(buffer.AsMemory(0, length));
+                    var readMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    start = Stopwatch.GetTimestamp();
+                    var value = JsonSerializer.Deserialize<MarginStressRunRecord>(buffer.AsSpan(0, length), options);
+                    record(readMs, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    return value;
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                }
+            }
+            if (mode.StartsWith("buffered-", StringComparison.Ordinal))
+            {
+                var bytes = mode == "buffered-sync-read" ? File.ReadAllBytes(path) : await File.ReadAllBytesAsync(path);
+                var readMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                start = Stopwatch.GetTimestamp();
+                var value = JsonSerializer.Deserialize<MarginStressRunRecord>(bytes, options);
+                record(readMs, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                return value;
+            }
+
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                4096, mode == "async-handle-async-json" ? FileOptions.Asynchronous : FileOptions.None);
+            return mode == "sync-json"
+                ? JsonSerializer.Deserialize<MarginStressRunRecord>(stream, options)
+                : await JsonSerializer.DeserializeAsync<MarginStressRunRecord>(stream, options);
+        }
+
+        foreach (var mode in modes)
+            _ = await ReadAsync(files[0], mode, (_, _) => { });
+        for (var pass = 0; pass < 3; pass++)
+            foreach (var mode in modes.Skip(pass).Concat(modes.Take(pass)))
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                double readMs = 0, parseMs = 0;
+                using var resources = new ResourceProbe();
+                var start = Stopwatch.GetTimestamp();
+                foreach (var path in files)
+                {
+                    var record = await ReadAsync(path, mode, (read, parse) => { readMs += read; parseMs += parse; });
+                    // Verify the deterministic full-record fixture's identity, owned population and economic values.
+                    if (record is null || record.Run.RunId != Path.GetFileNameWithoutExtension(path)
+                        || record.Owners.Count != (Convert.ToInt32(record.Run.RunId, 16) % 4 == 0 ? 2 : 1)
+                        || record.Run.Baselines.Single().Positions?.Count != 128
+                        || record.Run.Baselines.Single().Positions.Sum(p => p.MarketValue) != 825600m)
+                        throw new InvalidDataException("Retained profile differs from the synthetic fixture.");
+                }
+                var elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                var memory = resources.Finish();
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    count,
+                    pass,
+                    mode,
+                    elapsedMs,
+                    readMs = (mode.StartsWith("buffered-", StringComparison.Ordinal) || mode == "pooled-async-read") ? readMs : (double?)null,
+                    parseMs = (mode.StartsWith("buffered-", StringComparison.Ordinal) || mode == "pooled-async-read") ? parseMs : (double?)null,
+                    memory
+                }));
+            }
         return 0;
     }
 
