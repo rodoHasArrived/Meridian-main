@@ -18906,6 +18906,10 @@
       "object": "column:fund_accounts.account_balance_snapshot.unrealized_pnl"
     },
     {
+      "fingerprint": "833f5cfde6c5ddbcb28d8e516ccf709b4ee94517806efd0b7b7881359566bade",
+      "object": "column:fund_accounts.account_balance_snapshot.use_exact_amounts"
+    },
+    {
       "fingerprint": "4b15c6ff3f1cd73e4e782da242d169d9e877cfa3ee22eafea0b59be64fae282d",
       "object": "column:fund_accounts.account_balance_snapshot_amounts.accrued_interest"
     },
@@ -32618,6 +32622,10 @@
       "object": "comment:column:fund_accounts.account_balance_snapshot.provider_balance_at"
     },
     {
+      "fingerprint": "509f9634acf78b35ce4f863fc9f2d65ae796bc8eacbf870b81a32c35ca499ef8",
+      "object": "comment:column:fund_accounts.account_balance_snapshot.use_exact_amounts"
+    },
+    {
       "fingerprint": "6e1646a139ffa15f394c7a70259c8595d3b0b2d868c4a90979849777a7b6d5e6",
       "object": "comment:column:ledger.atomic_tax_lot_posting_batches.proceeds_decimals"
     },
@@ -44238,8 +44246,16 @@
       "object": "function:banking.refuse_bank_transaction_rewrite()"
     },
     {
+      "fingerprint": "815e816cad4020a25702a4936b049613bce99ea867f78c23924e4741dfe2e93e",
+      "object": "function:fund_accounts.activate_exact_balance_writes()"
+    },
+    {
       "fingerprint": "2c171224cf5c4e1e431b89e7bacd5bc96e3bcf082ae1b87da9b7e90b7af0fa06",
       "object": "function:fund_accounts.backfill_balance_snapshot_amounts(after_id uuid, batch_size integer)"
+    },
+    {
+      "fingerprint": "6bc38c63ba4bd7b21bdd79689dfa5245c4442d7ac4a71b766fb858b1234c3ee1",
+      "object": "function:fund_accounts.check_exact_snapshot_amounts()"
     },
     {
       "fingerprint": "e1ea1473e8553ce4491f64874281cd0a69df0e1de44e842363a950ada7d159b7",
@@ -49714,7 +49730,7 @@
       "object": "table:fund_accounts.account_balance_precision_exceptions"
     },
     {
-      "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
+      "fingerprint": "1ea31bd988eac3a90f7c93e201101af92f4faff48099e66bfd24a24ea528e382",
       "object": "table:fund_accounts.account_balance_snapshot"
     },
     {
@@ -51060,6 +51076,14 @@
     {
       "fingerprint": "20a25ae94f647c9f4d7e32e097a2fcca5a2fbb310caebce6bc5a88c37ed51fcf",
       "object": "trigger:fund_accounts.account_balance_precision_exceptions.keep_snapshot_precision_exceptions"
+    },
+    {
+      "fingerprint": "7748720a531231df7fd9d136883de8b1b4a15ab427720f6e57a443f2d1c3ada4",
+      "object": "trigger:fund_accounts.account_balance_snapshot.check_exact_snapshot_amounts"
+    },
+    {
+      "fingerprint": "7bfd32501c19eed8b096f81cfa9dd92aa4d5077dcf3fb856a748398d900877eb",
+      "object": "trigger:fund_accounts.account_balance_snapshot.retain_exact_snapshot_amounts"
     },
     {
       "fingerprint": "ca238497b92acb72352b0a7d1b465588e4194c3a4f22ccad00e141cb5cfeb603",
@@ -70151,6 +70175,12 @@
           "object_type": "column"
         },
         {
+          "comment": "Set only by the exact writer at insertion. An earlier snapshot always retains its six-place result.",
+          "fingerprint": "509f9634acf78b35ce4f863fc9f2d65ae796bc8eacbf870b81a32c35ca499ef8",
+          "object": "fund_accounts.account_balance_snapshot.use_exact_amounts",
+          "object_type": "column"
+        },
+        {
           "comment": "Exact source observations that exceed the money scale. Any exception blocks the balance read cutover.",
           "fingerprint": "4aff8432e300602f9efd597093ffd3821062739b1ef5290681d2074a7b0570a6",
           "object": "fund_accounts.account_balance_precision_exceptions",
@@ -72276,6 +72306,31 @@
             }
           ],
           "comment": null,
+          "definition_hash": "392419d31b1e6a8be0aa04d229551fe9956edcc3d910afe7f8c460aa90eb5ae7",
+          "fingerprint": "815e816cad4020a25702a4936b049613bce99ea867f78c23924e4741dfe2e93e",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "activate_exact_balance_writes",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "void",
+          "schema": "fund_accounts",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "activate_exact_balance_writes()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
           "definition_hash": "936be8cd68f162fe108e5ba2c930b5c0c563ec8131a0fe55ad4f1f77ab1865c3",
           "fingerprint": "2c171224cf5c4e1e431b89e7bacd5bc96e3bcf082ae1b87da9b7e90b7af0fa06",
           "kind": "function",
@@ -72288,6 +72343,37 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "backfill_balance_snapshot_amounts(after_id uuid, batch_size integer)",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "55be29feb628de022f2851f17868fcc2d5055916f6f634f09fe061f0e2bbc193",
+          "fingerprint": "6bc38c63ba4bd7b21bdd79689dfa5245c4442d7ac4a71b766fb858b1234c3ee1",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "check_exact_snapshot_amounts",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "fund_accounts",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "check_exact_snapshot_amounts()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -72927,6 +73013,22 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Set only by the exact writer at insertion. An earlier snapshot always retains its six-place result.",
+              "data_type": "boolean",
+              "default": "false",
+              "fingerprint": "833f5cfde6c5ddbcb28d8e516ccf709b4ee94517806efd0b7b7881359566bade",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "use_exact_amounts",
+              "nullable": false,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "bool",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -72976,7 +73078,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
+          "fingerprint": "1ea31bd988eac3a90f7c93e201101af92f4faff48099e66bfd24a24ea528e382",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -73039,7 +73141,42 @@
           "schema": "fund_accounts",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE CONSTRAINT TRIGGER check_exact_snapshot_amounts AFTER INSERT ON fund_accounts.account_balance_snapshot DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.check_exact_snapshot_amounts()",
+              "definition_hash": "8ad2ffe16ecce58041ac9a457ea623967db68a8b2dfb814b57b6f6cdb54e180b",
+              "enabled": "origin",
+              "events": [
+                "insert"
+              ],
+              "fingerprint": "7748720a531231df7fd9d136883de8b1b4a15ab427720f6e57a443f2d1c3ada4",
+              "function_schema": "fund_accounts",
+              "function_signature": "check_exact_snapshot_amounts()",
+              "level": "row",
+              "name": "check_exact_snapshot_amounts",
+              "relation": "account_balance_snapshot",
+              "schema": "fund_accounts",
+              "timing": "after"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER retain_exact_snapshot_amounts BEFORE UPDATE ON fund_accounts.account_balance_snapshot FOR EACH ROW WHEN (old.use_exact_amounts OR old.use_exact_amounts IS DISTINCT FROM new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+              "definition_hash": "6ec3e51353a494ed408f16a4a92bf68acc65665888dd48cfa074b2d9447ad05e",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "7bfd32501c19eed8b096f81cfa9dd92aa4d5077dcf3fb856a748398d900877eb",
+              "function_schema": "fund_accounts",
+              "function_signature": "reject_snapshot_amount_mutation()",
+              "level": "row",
+              "name": "retain_exact_snapshot_amounts",
+              "relation": "account_balance_snapshot",
+              "schema": "fund_accounts",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -87378,6 +87515,22 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Set only by the exact writer at insertion. An earlier snapshot always retains its six-place result.",
+              "data_type": "boolean",
+              "default": "false",
+              "fingerprint": "833f5cfde6c5ddbcb28d8e516ccf709b4ee94517806efd0b7b7881359566bade",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "use_exact_amounts",
+              "nullable": false,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "bool",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -87427,7 +87580,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ad5de2ad5b5a529584a747c69f7d9993e8a723a2be991c5908f799113fb6b89c",
+          "fingerprint": "1ea31bd988eac3a90f7c93e201101af92f4faff48099e66bfd24a24ea528e382",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -87490,7 +87643,42 @@
           "schema": "fund_accounts",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE CONSTRAINT TRIGGER check_exact_snapshot_amounts AFTER INSERT ON fund_accounts.account_balance_snapshot DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.check_exact_snapshot_amounts()",
+              "definition_hash": "8ad2ffe16ecce58041ac9a457ea623967db68a8b2dfb814b57b6f6cdb54e180b",
+              "enabled": "origin",
+              "events": [
+                "insert"
+              ],
+              "fingerprint": "7748720a531231df7fd9d136883de8b1b4a15ab427720f6e57a443f2d1c3ada4",
+              "function_schema": "fund_accounts",
+              "function_signature": "check_exact_snapshot_amounts()",
+              "level": "row",
+              "name": "check_exact_snapshot_amounts",
+              "relation": "account_balance_snapshot",
+              "schema": "fund_accounts",
+              "timing": "after"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER retain_exact_snapshot_amounts BEFORE UPDATE ON fund_accounts.account_balance_snapshot FOR EACH ROW WHEN (old.use_exact_amounts OR old.use_exact_amounts IS DISTINCT FROM new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+              "definition_hash": "6ec3e51353a494ed408f16a4a92bf68acc65665888dd48cfa074b2d9447ad05e",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "7bfd32501c19eed8b096f81cfa9dd92aa4d5077dcf3fb856a748398d900877eb",
+              "function_schema": "fund_accounts",
+              "function_signature": "reject_snapshot_amount_mutation()",
+              "level": "row",
+              "name": "retain_exact_snapshot_amounts",
+              "relation": "account_balance_snapshot",
+              "schema": "fund_accounts",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -100919,6 +101107,40 @@
           "level": "statement",
           "name": "keep_snapshot_precision_exceptions",
           "relation": "account_balance_precision_exceptions",
+          "schema": "fund_accounts",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE CONSTRAINT TRIGGER check_exact_snapshot_amounts AFTER INSERT ON fund_accounts.account_balance_snapshot DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.check_exact_snapshot_amounts()",
+          "definition_hash": "8ad2ffe16ecce58041ac9a457ea623967db68a8b2dfb814b57b6f6cdb54e180b",
+          "enabled": "origin",
+          "events": [
+            "insert"
+          ],
+          "fingerprint": "7748720a531231df7fd9d136883de8b1b4a15ab427720f6e57a443f2d1c3ada4",
+          "function_schema": "fund_accounts",
+          "function_signature": "check_exact_snapshot_amounts()",
+          "level": "row",
+          "name": "check_exact_snapshot_amounts",
+          "relation": "account_balance_snapshot",
+          "schema": "fund_accounts",
+          "timing": "after"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER retain_exact_snapshot_amounts BEFORE UPDATE ON fund_accounts.account_balance_snapshot FOR EACH ROW WHEN (old.use_exact_amounts OR old.use_exact_amounts IS DISTINCT FROM new.use_exact_amounts) EXECUTE FUNCTION fund_accounts.reject_snapshot_amount_mutation()",
+          "definition_hash": "6ec3e51353a494ed408f16a4a92bf68acc65665888dd48cfa074b2d9447ad05e",
+          "enabled": "origin",
+          "events": [
+            "update"
+          ],
+          "fingerprint": "7bfd32501c19eed8b096f81cfa9dd92aa4d5077dcf3fb856a748398d900877eb",
+          "function_schema": "fund_accounts",
+          "function_signature": "reject_snapshot_amount_mutation()",
+          "level": "row",
+          "name": "retain_exact_snapshot_amounts",
+          "relation": "account_balance_snapshot",
           "schema": "fund_accounts",
           "timing": "before"
         },

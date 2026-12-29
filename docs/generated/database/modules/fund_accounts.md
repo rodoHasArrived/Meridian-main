@@ -3,8 +3,8 @@
 # `fund_accounts` schema
 
 - Relations: 41
-- Functions/procedures: 2
-- Triggers: 2
+- Functions/procedures: 4
+- Triggers: 4
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -37,6 +37,7 @@ erDiagram
         text external_reference
         timestamp_with_time_zone provider_balance_at
         timestamp_with_time_zone fetched_at
+        boolean use_exact_amounts
     }
     fund_accounts_account_balance_snapshot_amounts {
         uuid snapshot_id PK,FK
@@ -530,7 +531,7 @@ erDiagram
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
 | `account_balance_precision_exceptions` | table | 7 | `snapshot_id` | 1 | 1 | Exact source observations that exceed the money scale. Any exception blocks the balance read cutover. |
-| `account_balance_snapshot` | table | 16 | `snapshot_id` | 1 | 2 | - |
+| `account_balance_snapshot` | table | 17 | `snapshot_id` | 1 | 2 | - |
 | `account_balance_snapshot_amounts` | table | 8 | `snapshot_id` | 1 | 1 | Append-only balance observations keyed to an account snapshot. Legacy6 copies only the digits retained before cutover. Observed retains up to ten places from the source. |
 | `account_definition` | table | 23 | `account_id` | 0 | 6 | - |
 | `account_margin_snapshot` | table | 32 | `margin_snapshot_id` | 1 | 3 | - |

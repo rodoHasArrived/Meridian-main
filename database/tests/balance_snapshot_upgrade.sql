@@ -104,3 +104,80 @@ begin
     exception when object_not_in_prerequisite_state then null;
     end;
 end $$;
+
+-- Switch on an expanded, populated database. A capture-only observation
+-- with more digits must not retroactively change the six-place read.
+begin;
+-- @switch
+commit;
+
+do $$
+begin
+    if exists (select from account_balance_snapshot where use_exact_amounts) then
+        raise exception 'Historical balance was reclassified';
+    end if;
+    begin
+        update account_balance_snapshot set use_exact_amounts = true
+            where snapshot_id = '20000000-0000-0000-0000-000000000001';
+        raise exception 'Captured balance was reclassified';
+    exception when object_not_in_prerequisite_state then null;
+    end;
+    begin
+        insert into account_balance_snapshot (snapshot_id, account_id, as_of_date, currency, cash_balance, source, use_exact_amounts)
+        values ('40000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001',
+                date '2026-02-03','USD', 7, 'missing', true);
+        set constraints check_exact_snapshot_amounts immediate;
+        raise exception 'Accepted an incomplete exact write';
+    exception when check_violation then null;
+    end;
+    begin
+        with accepted as (
+            insert into account_balance_snapshot (snapshot_id, account_id, as_of_date, currency, cash_balance, source, use_exact_amounts)
+            values ('40000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001',
+                    date '2026-02-03','USD', 7, 'mismatch', true)
+            returning snapshot_id
+        )
+        insert into account_balance_snapshot_amounts (snapshot_id,cash_balance,accrued_interest)
+        select snapshot_id, 7, 0 from accepted;
+        set constraints check_exact_snapshot_amounts immediate;
+        raise exception 'Accepted a null mirror mismatch';
+    exception when check_violation then null;
+    end;
+    if exists (select from account_balance_snapshot where use_exact_amounts)
+        then raise exception 'An incomplete pair survived rollback'; end if;
+end
+$$;
+
+-- Exercise owner activation and rollback on a disposable clone of the
+-- write protocol. No exception or historical row may be relabeled.
+begin;
+select activate_exact_balance_writes();
+-- A repeated script must not disable the contract or duplicate either trigger.
+-- @switch
+do $$
+begin
+    begin
+        insert into account_balance_snapshot (snapshot_id,account_id,as_of_date,currency,cash_balance,source)
+        values (gen_random_uuid(),'10000000-0000-0000-0000-000000000001',date '2026-02-03','USD',1,'old writer');
+        raise exception 'Accepted legacy writer after contract';
+    exception when check_violation then null;
+    end;
+end
+$$;
+with accepted as (
+    insert into account_balance_snapshot (snapshot_id,account_id,as_of_date,currency,cash_balance,source,use_exact_amounts)
+    values (gen_random_uuid(),'10000000-0000-0000-0000-000000000001',date '2026-02-03','USD',-0.0000005,'exact',true)
+    returning snapshot_id
+)
+insert into account_balance_snapshot_amounts (snapshot_id,cash_balance)
+    select snapshot_id,-0.0000005 from accepted;
+set constraints all immediate;
+rollback;
+do $$
+begin
+    if exists (select from pg_constraint where conrelid='account_balance_snapshot'::regclass
+            and conname='new_snapshots_require_exact_amounts') then
+        raise exception 'Rollback left the contract active';
+    end if;
+end
+$$;

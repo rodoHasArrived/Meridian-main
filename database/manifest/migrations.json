@@ -2125,6 +2125,15 @@
       "sha256": "7a5c716fdd2d98699220c6d31fedd46a8171e0c060e69fd660adfa90e7c5ce86"
     },
     {
+      "filename": "024_exact_balance_reads.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/024_exact_balance_reads.sql",
+      "schema": "fund_accounts",
+      "sha256": "b82c81c08e49b4993d26083a9d6ec2666149473a1f704b1c6cfd3ebbf1c0fa31"
+    },
+    {
       "filename": "001_banking.sql",
       "immutable": true,
       "migration_set_id": "banking",
