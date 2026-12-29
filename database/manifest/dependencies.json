@@ -84135,6 +84135,25 @@
       "target": "database:entity_master.legal_entities_pkey"
     },
     {
+      "constraint": "account_balance_precision_exceptions_snapshot_id_fkey",
+      "kind": "foreign-key",
+      "label": "snapshot_id",
+      "source": "database:fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_snapshot"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_snapshot.snapshot_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_snapshot_pkey"
+    },
+    {
       "constraint": "account_balance_snapshot_account_id_fkey",
       "kind": "foreign-key",
       "label": "account_id",
@@ -84152,6 +84171,31 @@
       "label": "",
       "source": "database:fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot",
       "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "constraint": "account_balance_snapshot_amounts_snapshot_id_fkey",
+      "kind": "foreign-key",
+      "label": "snapshot_id",
+      "source": "database:fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_snapshot_amounts_provenance_check on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.provenance"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot.snapshot_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_pkey"
     },
     {
       "declared": true,
@@ -84273,6 +84317,78 @@
       "label": "",
       "source": "database:fund_accounts.account_sync_history_superseded_by_sync_history_id_fkey on fund_accounts.account_sync_history",
       "target": "database:fund_accounts.account_sync_history_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.accrued_interest"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.cash_balance"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.pending_settlement"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.realized_pnl"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.securities_market_value"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "target": "database:fund_accounts.account_balance_precision_exceptions.unrealized_pnl"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.accrued_interest"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.cash_balance"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.pending_settlement"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.realized_pnl"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.securities_market_value"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts.unrealized_pnl"
     },
     {
       "constraint": "bank_statement_batch_account_id_fkey",
@@ -94619,7 +94735,19 @@
       "kind": "contains",
       "label": "",
       "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.account_balance_precision_exceptions"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
       "target": "database:fund_accounts.account_balance_snapshot"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.account_balance_snapshot_amounts"
     },
     {
       "kind": "contains",
@@ -131878,15 +132006,117 @@
       "label": "entity_master.security_issuer_links_issuer_entity_id_fkey on entity_master.security_issuer_links"
     },
     {
+      "id": "database:fund_accounts.account_balance_precision_exceptions",
+      "kind": "database-table",
+      "label": "fund_accounts.account_balance_precision_exceptions",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.accrued_interest",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.accrued_interest"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.cash_balance",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.cash_balance"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.pending_settlement",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.pending_settlement"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.realized_pnl",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.realized_pnl"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.securities_market_value",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.securities_market_value"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions.unrealized_pnl",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions.unrealized_pnl"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_precision_exceptions_snapshot_id_fkey on fund_accounts.account_balance_precision_exceptions"
+    },
+    {
       "id": "database:fund_accounts.account_balance_snapshot",
       "kind": "database-table",
       "label": "fund_accounts.account_balance_snapshot",
       "schema": "fund_accounts"
     },
     {
+      "id": "database:fund_accounts.account_balance_snapshot.snapshot_id",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot.snapshot_id"
+    },
+    {
       "id": "database:fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot",
       "kind": "database-object",
       "label": "fund_accounts.account_balance_snapshot_account_id_fkey on fund_accounts.account_balance_snapshot"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts",
+      "kind": "database-table",
+      "label": "fund_accounts.account_balance_snapshot_amounts",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.accrued_interest",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.accrued_interest"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.cash_balance",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.cash_balance"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.pending_settlement",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.pending_settlement"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.provenance",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.provenance"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.realized_pnl",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.realized_pnl"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.securities_market_value",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.securities_market_value"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts.unrealized_pnl",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts.unrealized_pnl"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts_provenance_check on fund_accounts.account_balance_snapshot_amounts",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts_provenance_check on fund_accounts.account_balance_snapshot_amounts"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_amounts_snapshot_id_fkey on fund_accounts.account_balance_snapshot_amounts"
+    },
+    {
+      "id": "database:fund_accounts.account_balance_snapshot_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.account_balance_snapshot_pkey"
     },
     {
       "id": "database:fund_accounts.account_definition",
@@ -131987,6 +132217,16 @@
       "id": "database:fund_accounts.account_sync_history_superseded_by_sync_history_id_fkey on fund_accounts.account_sync_history",
       "kind": "database-object",
       "label": "fund_accounts.account_sync_history_superseded_by_sync_history_id_fkey on fund_accounts.account_sync_history"
+    },
+    {
+      "id": "database:fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions",
+      "kind": "database-object",
+      "label": "fund_accounts.balance_amounts_exceed_scale on fund_accounts.account_balance_precision_exceptions"
+    },
+    {
+      "id": "database:fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts",
+      "kind": "database-object",
+      "label": "fund_accounts.balance_amounts_mirror_range on fund_accounts.account_balance_snapshot_amounts"
     },
     {
       "id": "database:fund_accounts.bank_statement_batch",
