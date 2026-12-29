@@ -4,12 +4,20 @@ doc_schema: meridian.product-boundary
 doc_schema_version: "1.0.0"
 owner: core-team
 status: active
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-28
 ---
 
 # Deferred Expansion Boundaries
 
 This document records the narrow acceptance boundaries for product areas that remain deferred beyond the operational-record baseline. These boundaries are not implementation claims; they define the minimum evidence that must exist before a future roadmap row can move one of these areas into active build scope. A completed boundary item in the implementation tracker means the scope decision and reopening gate are explicit, not that the deferred product has shipped.
+
+## Paused Is Not Deferred
+
+`DEC-PRINCIPAL-OFFICE-001` and `DEC-UI-LANE-004` (2026-12-28) pause nine rows that serve a later
+growth stage or a second client. A paused row was already adopted, and its code, tests and evidence
+are kept. It restarts on its `resume_when` event in the
+[roadmap register](../roadmap/generated/roadmap-register.md). The areas below are different: they were
+never adopted, and each still needs a new roadmap row that meets its boundary.
 
 ## Strategy and Order Management Are Explicit Objectives
 

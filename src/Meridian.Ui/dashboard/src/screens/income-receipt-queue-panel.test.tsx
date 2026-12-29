@@ -32,6 +32,21 @@ describe("book receipt queue", () => {
     expect(receipts.runBookReceiptQueue).not.toHaveBeenCalled();
     expect(ledger.getLedgerBooks).toHaveBeenCalledWith(expect.objectContaining({ allowDevelopmentFallback: false }));
   });
+  it("reviews due coupons from the selected observation without capture or additional reads", async () => {
+    const run = receiptRun();
+    run.items.push({ ...run.items[0]!, obligationKey: "future", displayName: "Future bond", dueDate: "2026-11-21" });
+    vi.mocked(receipts.getBookReceiptRun).mockResolvedValue(run);
+    const user = userEvent.setup();
+    renderQueue();
+    await loaded();
+    const reads = vi.mocked(receipts.getBookReceiptRun).mock.calls.length;
+    await user.selectOptions(screen.getByLabelText("Receipt status"), "coupons");
+    expect(screen.queryByText("Future bond")).toBeNull();
+    await user.click(screen.getByRole("row", { name: "Inspect Atlas 5.25% 2028 Coupon receipt" }));
+    expect(screen.getByText("Expected less received 750.00 USD · Received less posted 250.00 USD")).toBeInTheDocument();
+    expect(receipts.getBookReceiptRun).toHaveBeenCalledTimes(reads);
+    expect(receipts.runBookReceiptQueue).not.toHaveBeenCalled();
+  });
   it("retains currency precision without Number conversion", async () => {
     const run = receiptRun(); run.items[0]!.expectedAmount = "9007199254740993.123456789"; run.items[0]!.currency = "KWD";
     run.items.push({ ...run.items[0]!, obligationKey: "jpy", displayName: "Yen principal", currency: "JPY", expectedAmount: "1000" });

@@ -43,7 +43,9 @@ import {
   type TrialBalanceSignConvention
 } from "@/lib/api/trial-balance-file.api";
 import { isApiError } from "@/lib/api-errors";
+import { readFileBase64 } from "@/lib/file-base64";
 import { formatCurrencyAmount, formatTimestamp, pluralizeCount } from "@/lib/format";
+import type { LedgerColumnSuggestion } from "@/lib/journal-file-import-api";
 import { getLedgerBooks, getLedgerPeriods } from "@/lib/ledger-reports-api";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { TrialBalanceMappingSection } from "@/screens/accounting-trial-balance-file-mapping";
@@ -67,6 +69,7 @@ import {
   type TrialBalanceError,
   type TrialBalanceForm
 } from "@/screens/accounting-trial-balance-file.view-model";
+import { ColumnSuggestion } from "@/screens/ledger-column-suggestion";
 import { suggestHeaders } from "@/screens/portfolio-account-activity.view-model";
 import { Field, saveBlob } from "@/screens/portfolio-exchange-shared";
 import type { AccountingSystemReconciliationSummary, ExternalGlMappingProfile, LedgerBook, LedgerPeriod } from "@/types";
@@ -276,7 +279,7 @@ function ImportSection({ scope, form, reused, periods, onChange, onAccepted }: {
   onChange: (patch: Partial<TrialBalanceForm>) => void;
   onAccepted: () => void;
 }) {
-  const [file, setFile] = useState<{ name: string; content: string; workbookBase64?: string; headers: string[] } | null>(null);
+  const [file, setFile] = useState<{ name: string; content: string; workbookBase64?: string; headers: string[]; suggestions?: LedgerColumnSuggestion[] } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ request: TrialBalanceFileRequest; result: TrialBalanceFilePreview } | null>(null);
   const [accepted, setAccepted] = useState<{ receipt: TrialBalanceFileReceipt; alreadyAccepted: boolean } | null>(null);
@@ -305,13 +308,17 @@ function ImportSection({ scope, form, reused, periods, onChange, onAccepted }: {
         return;
       }
       if (!result.workbookBase64) {
-        setFile({ name: next.name, content: result.content, headers: suggestHeaders(result.content, ",") });
+        const headers = suggestHeaders(result.content, ",");
+        setFile({ name: next.name, content: result.content, headers });
+        // Suggestions are a convenience. Without them, the operator still matches every column here.
+        const suggested = await readFileBase64(next).then((bytes) => inspectTrialBalanceFile(bytes, ",")).catch(() => null);
+        if (reading.current === attempt && suggested?.suggestions) setFile({ name: next.name, content: result.content, headers, suggestions: suggested.suggestions });
         return;
       }
       const layout = await inspectTrialBalanceFile(result.workbookBase64);
       if (reading.current !== attempt) return;
       if (layout.problem) setFileError(layout.problem);
-      else setFile({ name: next.name, ...result, headers: layout.columns.filter(Boolean) });
+      else setFile({ name: next.name, ...result, headers: layout.columns.filter(Boolean), suggestions: layout.suggestions });
     } catch (failure) {
       if (reading.current === attempt && isApiError(failure)) {
         setError(describeTrialBalanceError(failure, "preview"));
@@ -425,7 +432,7 @@ function ImportSection({ scope, form, reused, periods, onChange, onAccepted }: {
             ) : null}
           </div>
           {yearWarning ? <StatusBanner tone="warning" title="Check the fiscal-year start" detail={yearWarning} /> : null}
-          {headers ? <ColumnMapping form={form} headers={headers} onChange={(columns) => change({ columns })} /> : null}
+          {headers ? <ColumnMapping form={form} headers={headers} suggestions={file?.suggestions} onChange={(columns) => change({ columns })} /> : null}
         </fieldset>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => void runPreview()} busy={busy === "preview"} busyLabel="Reading the file…" disabled={locked || blocker !== null} disabledReason={blocker ?? "The file is being processed."}>
@@ -445,7 +452,7 @@ function ImportSection({ scope, form, reused, periods, onChange, onAccepted }: {
   );
 }
 
-function ColumnMapping({ form, headers, onChange }: { form: TrialBalanceForm; headers: string[]; onChange: (columns: Record<string, string>) => void }) {
+function ColumnMapping({ form, headers, suggestions, onChange }: { form: TrialBalanceForm; headers: string[]; suggestions?: LedgerColumnSuggestion[]; onChange: (columns: Record<string, string>) => void }) {
   const fields = trialBalanceFields(form.signConvention);
   const complete = fields.every(({ field, required }) => !required || headers.some((header) => header === resolvedColumn(field, form.columns, headers)));
   const editor = (
@@ -463,6 +470,8 @@ function ColumnMapping({ form, headers, onChange }: { form: TrialBalanceForm; he
               {absent ? <option value={value}>{value} (not in this file)</option> : null}
               {headers.map((header) => <option key={header} value={header}>{header}</option>)}
             </Select>
+            <ColumnSuggestion field={field} label={label} suggestions={suggestions} headers={headers} value={value}
+              onUse={(column) => onChange({ ...form.columns, [field]: column })} />
           </div>
         );
       })}
@@ -473,7 +482,7 @@ function ColumnMapping({ form, headers, onChange }: { form: TrialBalanceForm; he
     : (
       <fieldset className="flex min-w-0 flex-col gap-2">
         <legend className="mb-1 text-sm font-semibold text-foreground">Source columns</legend>
-        <p className="text-xs text-muted-foreground">Match each field to a column in the file. Account types and currencies are read from the file, never guessed.</p>
+        <p className="text-xs text-muted-foreground">Match each field to a column in the file. Suggestions come from the column names only. Account types and currencies are read from the file, never guessed.</p>
         {editor}
       </fieldset>
     );

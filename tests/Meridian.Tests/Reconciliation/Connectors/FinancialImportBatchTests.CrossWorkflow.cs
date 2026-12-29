@@ -54,7 +54,7 @@ public sealed partial class FinancialImportBatchTests
 
         var contributors = host.GetServices<IFinancialCloseContributor>().Select(c => c.ContributorId).ToArray();
         contributors.Should().OnlyHaveUniqueItems();
-        contributors.Should().Contain(["journal-population", "classification", "import-completeness", "external-gl"]);
+        contributors.Should().Contain(["journal-population", "classification", "import-completeness", "external-gl", "statement-continuity"]);
         host.GetRequiredService<StatementAccountingService>().Should().NotBeNull();
         host.GetRequiredService<IFinancialOperationsCommandCenterReadService>().Should().NotBeNull();
     }

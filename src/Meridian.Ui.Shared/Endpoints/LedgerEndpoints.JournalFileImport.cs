@@ -166,7 +166,8 @@ public static partial class LedgerEndpoints
                 return EndpointHelpers.Forbidden();
             try
             {
-                return Results.Json(LedgerFileInspector.Inspect(request, JournalFileStaging.MaxFileBytes, context.RequestAborted), jsonOptions);
+                var layout = LedgerFileInspector.Inspect(request, JournalFileStaging.MaxFileBytes, context.RequestAborted);
+                return Results.Json(layout with { Suggestions = LedgerColumnSuggester.ForJournal(layout.Columns) }, jsonOptions);
             }
             catch (ArgumentException ex)
             {

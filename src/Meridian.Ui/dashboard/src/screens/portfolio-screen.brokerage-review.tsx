@@ -7,6 +7,7 @@ import { discoverBrokerAccess, explainBrokerageValueChange, reviewBrokerageAccou
 import { brokerageAmount } from "@/lib/brokerage-household-totals";
 import { formatTimestamp, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { BrokerAccountReport } from "@/components/meridian/broker-account-report";
+import { ObservedBalance } from "./observed-balance";
 import { BrokerageReturnFigures } from "./portfolio-screen.return-figures";
 import { BrokerageValueBridgeResult } from "./portfolio-screen.value-bridge";
 import type { BrokerageActivityCoverage, BrokerageActivityInterval, BrokerageHouseholdAccount } from "@/types";
@@ -134,10 +135,15 @@ function ActivityCoverage({ coverage, label }: { coverage?: BrokerageActivityCov
 
 export function BrokerageAccountReview({ account }: { account: BrokerageHouseholdAccount }) {
   if (account.comparisonAsOf) {
-    return <p className="text-sm text-muted-foreground">
-      Comparison as of <time dateTime={account.comparisonAsOf}>{formatTimestamp(account.comparisonAsOf)}</time>. This connection
-      supplies balances and positions only. Cash flow and performance history are unavailable.
-    </p>;
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">
+          Comparison as of <time dateTime={account.comparisonAsOf}>{formatTimestamp(account.comparisonAsOf)}</time>. This connection
+          supplies balances and positions only. Cash flow and performance history are unavailable.
+        </p>
+        <ObservedBalance key={JSON.stringify([account.fundAccountId, account.linkId, account.syncedAt, account.comparisonAsOf])} accountId={account.fundAccountId} />
+      </div>
+    );
   }
   const scope = [account.fundAccountId, account.providerId, account.externalAccountId, account.environment, account.linkId, account.syncedAt];
   return <AccountReviewPeriod key={JSON.stringify(scope)} account={account} />;

@@ -39,6 +39,29 @@ public static partial class WorkstationEndpoints
         .Produces<FamilyOfficeOverviewDto>(200)
         .Produces(501);
 
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationFamilyOfficeReturns), async Task<IResult> (HttpContext context, Guid? familyOfficeId) =>
+        {
+            var service = context.RequestServices.GetService<FamilyOfficeReadService>();
+            if (service is null)
+                return Results.Problem("Family-office read service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            if (!FundAccountEndpoints.TryReadCashWindow(context.Request.Query, out var from, out var to))
+                return Results.Problem("Use ordered UTC dates in yyyy-MM-dd format with a representable following day.", statusCode: 400);
+
+            // Balances and deposits over time need the same access as each account's own performance read.
+            var returns = await service.GetReturnsAsync(
+                accountId => FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(accountId, context),
+                from, to, familyOfficeId, context.RequestAborted).ConfigureAwait(false);
+            return returns is null ? EndpointHelpers.Forbidden()
+                : Results.Json(returns, FamilyOfficeJsonContext.Default.FamilyReturnsDto);
+        })
+        .WithName("GetWorkstationFamilyOfficeReturns").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending, UserPermission.ManageFundStructure, UserPermission.AdminMaintenance)
+        .WithDescription("Time-weighted and money-weighted returns for the household, each owner and each account, from retained balances and confirmed cash activity. No broker is contacted.")
+        .WithTags("Workstation Family Office")
+        .Produces<FamilyReturnsDto>(200)
+        .Produces(400)
+        .Produces(403)
+        .Produces(501);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationFamilyOfficeBalanceSheet), async Task<IResult> (HttpContext context, Guid? familyOfficeId) =>
         {
             var service = context.RequestServices.GetService<FamilyOfficeReadService>();

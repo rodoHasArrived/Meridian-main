@@ -4,17 +4,18 @@ This file is intentionally short. Keep it focused on actionable, high-signal ins
 Claude-compatible assistants. Use the linked AI indexes for broad repository navigation instead
 of copying generated trees into this file.
 
-**Last verified:** 2026-12-16
+**Last verified:** 2026-12-28
 
 ## What Meridian Is
 
-Meridian is a .NET 10 trading and operational-finance platform with fund operations as a first-class specialization and:
+Meridian is the self-hosted .NET 10 operating system for a principal-run investment office. One person
+owns the decisions, records and result. It includes:
 
 - market data ingestion, streaming, and historical backfill,
 - strategy, backtesting, paper validation, and execution workflows,
 - risk, ledger, reconciliation, approval, and governed reporting surfaces,
 - a browser-based operator workstation,
-- an active WPF desktop workstation (co-equal UI lane) whose current focus is web-UI parity over shared contracts,
+- a paused WPF desktop workstation that keeps building over the same shared contracts,
 - MCP and AI workflow assets for repository navigation and task automation.
 
 **Solo-developer default:** [Proportional AI-assisted workflow](docs/ai/solo-developer-workflow.md). One developer owns merge and activation decisions; use synthetic fixtures and targeted checks. Live accounts, invented human review teams, and full production certification are not prerequisites for ordinary development. GitHub required checks still apply.
@@ -53,6 +54,14 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
 
 ## Current Product Direction
 
+- **Rank work by the four W15 outcomes** (`DEC-PRINCIPAL-OFFICE-001`, charter Section 0.12): reconciled
+  holdings, entity books and tax records, decision records, then a first bounded live strategy. Ask
+  which outcome a change brings closer. Security, backup and data-integrity work always qualifies.
+- Do not extend rows with status `paused` until their `resume_when` event; fix breakage only. The
+  family-office and outside-investor stages open by owner decision, and live trading waits for the
+  first two outcomes on the traded account.
+- This repository is public. Never put real account data, holdings or personal financial detail in
+  source, fixtures, docs, issues or PRs.
 - Start documentation and planning orientation from `docs/README.md`, `docs/product/README.md`,
   `docs/engineering/README.md`, and the [canonical design charter](docs/product/meridian-design-document.md).
   Use the roadmap registry (`docs/roadmap/README.md` and
@@ -61,13 +70,11 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
   charter. Treat prior baselines and named productization targets as roadmap/status evidence, not
   development ceilings; expansion lanes can proceed when current source, roadmap, or user direction
   supports them.
-- Operator UI work runs across two active, co-equal lanes: the browser workstation in
-  `src/Meridian.Ui/dashboard/` and the reactivated WPF desktop workstation in `src/Meridian.Wpf/`.
-  The WPF lane's immediate focus is closing web-UI parity gaps (`W8-WPF-PARITY-001`); see
-  `docs/engineering/plans/wpf-web-ui-alignment-plan.md`.
-- Keep both the browser and WPF workflows backed by shared contracts, read models, and API seams so
-  neither client forks product state; new WPF parity surfaces consume the shared seam before
-  composing presentation.
+- Deliver operator UI work in the browser workstation, `src/Meridian.Ui/dashboard/`. The WPF desktop
+  in `src/Meridian.Wpf/` is paused (`DEC-UI-LANE-004`): keep it building and tested and fix breakage,
+  but add no new surfaces or parity work until `W8-WPF-PARITY-001` resumes.
+- Keep workflows backed by shared contracts, read models, and API seams so neither client forks
+  product state and the desktop can resume later.
 - **No mobile development lane:** do not create mobile applications, mobile-specific product
   surfaces, native iOS/Android clients, MAUI clients, React Native clients, Flutter clients, or
   mobile-first workflows. Responsive browser validation may continue for the browser workstation.
@@ -134,7 +141,7 @@ gh workflow run targeted-test.yml --ref <branch> -f mode=dotnet-filtered -f dotn
 - `src/Meridian.Ui/wwwroot/workstation/` - built workstation assets, served by the `src/Meridian/` host
   (`src/Meridian.Ui/` has no project file)
 - `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/` - shared UI/API read-model surface
-- `src/Meridian.Wpf/` - active Windows desktop workstation (co-equal UI lane); current focus is web-UI parity
+- `src/Meridian.Wpf/` - Windows desktop workstation (paused; maintained, no new surfaces)
 - `src/Meridian.Application/` - orchestration and pipelines
 - `src/Meridian.Infrastructure/` - provider and integration adapters
 - `src/Meridian.Storage/` - WAL, archival, packaging, and durability paths

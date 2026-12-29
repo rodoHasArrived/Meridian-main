@@ -351,7 +351,11 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             }
 
             var accountInformationElements = Descendants(statement, "AccountInformation").ToArray();
-            var cashReportElements = Descendants(statement, "CashReportCurrency").ToArray();
+            // BASE_SUMMARY restates the currency rows as one converted total. It is neither a currency nor
+            // a further balance, so it is not read as one.
+            var cashReportElements = Descendants(statement, "CashReportCurrency")
+                .Where(static element => !string.Equals(Attribute(element, "currency"), "BASE_SUMMARY", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
             var marginReportElements = Descendants(
                     statement,
                     "MarginReport",

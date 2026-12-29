@@ -28,6 +28,10 @@ public sealed class MarginStressRunStore(string dataRoot)
         "stress run",
         static record => record.Run is not null && record.Owners is not null);
 
+    // Retained runs never change, so a listing reads only runs it has not summarized yet. Opening, comparing and
+    // verifying a run still read its file.
+    private readonly WriteOnceProjections<Listing> _listings = new();
+
     public Task SaveAsync(MarginStressRunRecord record, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -49,7 +53,7 @@ public sealed class MarginStressRunStore(string dataRoot)
 
     internal async Task<(IReadOnlyList<Listing> Runs, int UnreadableCount)> ListSummariesAsync(CancellationToken ct)
     {
-        var (items, unreadable, _) = await _runs.ListProjectedAsync(MaxReadRuns, Project, ct).ConfigureAwait(false);
+        var (items, unreadable, _) = await _runs.ListProjectedAsync(MaxReadRuns, Project, _listings, ct).ConfigureAwait(false);
         return (items.OrderByDescending(static item => item.ExecutedAtUtc).ToArray(), unreadable);
     }
 

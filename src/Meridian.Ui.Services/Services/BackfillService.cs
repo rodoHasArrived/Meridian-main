@@ -643,7 +643,10 @@ public sealed class BackfillService
                         Source: source,
                         SequenceNumber: seq++,
                         IsAdjusted: isAdjusted,
-                        PriceBasis: priceBasis));
+                        PriceBasis: priceBasis)
+                    {
+                        ExactVolume = TryGetDecimal(root, "ExactVolume", out var exactVolume) ? exactVolume : null
+                    });
                 }
                 catch
                 {

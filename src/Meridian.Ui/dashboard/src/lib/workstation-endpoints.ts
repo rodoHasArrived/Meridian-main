@@ -204,7 +204,8 @@ export const FUND_STRUCTURE_API_ENDPOINTS = {
 } as const;
 
 export const FAMILY_OFFICE_API_ENDPOINTS = {
-  overview: UI_API_ROUTES.WorkstationFamilyOfficeOverview
+  overview: UI_API_ROUTES.WorkstationFamilyOfficeOverview,
+  returns: UI_API_ROUTES.WorkstationFamilyOfficeReturns
 } as const;
 
 export const WORKSTATION_API_ENDPOINT_TEMPLATES = {

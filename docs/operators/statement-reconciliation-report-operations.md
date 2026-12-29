@@ -2,7 +2,7 @@
 title: Statement Reconciliation Report Operations
 status: active
 owner: financial-operations
-reviewed: 2026-12-21
+reviewed: 2026-12-28
 audience: operators
 ---
 
@@ -801,6 +801,27 @@ The WPF desktop evaluates the same coverage in its close readiness. It reads the
 and dispositions under its configured data root, so point the desktop at the workstation's storage root.
 A desktop that cannot bind a declared source to its accounting scope reports the source as unbound and
 close stays blocked.
+
+### Check balances between statement files
+
+Period close checks that statements imported as single files roll forward. Source coverage only
+shows that the dates are present. This check compares the balances the statements state:
+
+- An opening balance must equal the preceding closing balance for the same institution, account
+  and currency. The preceding close can come from another file or an accepted batch, including
+  one in the previous period.
+- The opening balance plus the activity in the file must equal its closing balance.
+
+A difference blocks close under **Sources** and names the file, the dates and both amounts.
+Import the missing or corrected statement, then use **Refresh controls**. A later file replaces
+an earlier one when its stated balances cover the same dates and currencies. An accepted batch
+replaces the files it covers.
+
+Only camt.053 and BAI2 files state an opening balance that Meridian reads. Other formats, files
+without balances, summary-only files, the first statement for an account, and openings more than
+five days after the last close are reported as **not verified**. That note does not block close.
+Compare those balances yourself, or import the statements as a batch with control totals. The
+check reads the retained original file. An altered original makes the check unavailable.
 
 ### Continue the browser close handoff
 

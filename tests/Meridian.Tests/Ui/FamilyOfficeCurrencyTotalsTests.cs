@@ -114,8 +114,34 @@ public sealed class FamilyOfficeCurrencyTotalsTests
         asset.MarketValue.Should().Be(900m);
     }
 
+    [Theory]
+    [InlineData(RunType.Paper)]
+    [InlineData(RunType.Backtest)]
+    public async Task SimulatedRunMoney_IsNeverPartOfTheHousehold(RunType type)
+    {
+        var household = await Household.CreateAsync();
+        var real = await household.AddAccountAsync("USD");
+        await household.Accounts.RecordBalanceSnapshotAsync(new(real, Date, "USD", 100m, "custodian",
+            SecuritiesMarketValue: 300m, ExternalReference: "statement"));
+        var simulated = await household.AddAccountAsync("USD", runId: "run-simulated");
+        await household.Runs.RecordRunAsync(Run(type, "run-simulated", "USD", cash: 50_000m, longValue: 600m, shortValue: 0m,
+            new Position("SIM", 6, 90m, 60m, 0m)));
+
+        var overview = await household.ReadAsync();
+
+        overview.BalanceSheet.NetWorth.Should().Be(400m);
+        overview.AccountCoverage!.Single(row => row.AccountId == simulated.ToString("D"))
+            .Should().BeEquivalentTo(new { State = "Paper", IsInTotal = false });
+        overview.PublicAssets.Single(asset => asset.Symbol == "SIM").PercentOfNetWorth.Should().BeNull();
+        overview.PublicAssets.Single(asset => asset.Symbol != "SIM").PercentOfNetWorth.Should().Be(75m, "300 of 400");
+    }
+
     private static StrategyRunEntry Run(string runId, string currency, decimal cash, decimal longValue, decimal shortValue,
         params Position[] positions)
+        => Run(RunType.Live, runId, currency, cash, longValue, shortValue, positions);
+
+    private static StrategyRunEntry Run(RunType type, string runId, string currency, decimal cash, decimal longValue,
+        decimal shortValue, params Position[] positions)
     {
         var bySymbol = positions.ToDictionary(static position => position.Symbol, StringComparer.OrdinalIgnoreCase);
         var equity = cash + longValue + shortValue;
@@ -129,7 +155,7 @@ public sealed class FamilyOfficeCurrencyTotalsTests
             new Dictionary<string, SymbolAttribution>());
         var result = new BacktestResult(new BacktestRequest(Date.AddDays(-1), Date, [.. bySymbol.Keys], 1m, DataRoot: "./data"),
             bySymbol.Keys.ToHashSet(), [snapshot], [], [], metrics, new Meridian.Ledger.Ledger(), TimeSpan.Zero, 1);
-        return StrategyRunEntry.Start("strategy", "Strategy", RunType.Paper) with
+        return StrategyRunEntry.Start("strategy", "Strategy", type) with
         {
             RunId = runId,
             StartedAt = Now.AddHours(-1),
