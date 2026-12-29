@@ -9,7 +9,15 @@ namespace Meridian.Ui.Shared.Services;
 public sealed record AccountValuation(DateOnly Date, decimal Value);
 
 /// <summary>Money paid into (+) or taken out of (-) one account.</summary>
-public sealed record AccountCapitalFlow(Guid AccountId, string TransactionId, DateOnly Date, decimal Amount, bool IsTransfer);
+public sealed record AccountCapitalFlow(Guid AccountId, string TransactionId, DateOnly Date, decimal Amount, bool IsTransfer)
+{
+    public Guid? TransferJournal { get; init; }
+    public Guid? Counterparty { get; init; }
+    public string? EconomicId { get; init; }
+    public string? Revision { get; init; }
+    public string? OtherEconomicId { get; init; }
+    public string? OtherRevision { get; init; }
+}
 
 /// <summary>
 /// One account between two dates. Any blocker means the period cannot be measured, because a deposit or a
@@ -19,7 +27,11 @@ public sealed record AccountReturnHistory(
     IReadOnlyList<AccountValuation> Valuations,
     IReadOnlyList<AccountCapitalFlow> Flows,
     IReadOnlyList<string> Blockers,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes)
+{
+    public string? Currency { get; init; }
+    public IReadOnlyList<ReturnMovement> Movements { get; init; } = [];
+}
 
 /// <summary>Reads retained balances and confirmed cash activity for accounts the caller may already read.</summary>
 public interface IAccountReturnHistorySource
@@ -73,6 +85,12 @@ internal sealed class HouseholdReturns(
             return Withheld([.. accounts.Select(account =>
                 $"{account.Name}: balances from {Iso(dates[account.Id][0])} to {Iso(dates[account.Id][^1])}, but fewer than two dates are shared by every account.")]);
 
+        foreach (var requested in new[] { from, to }.OfType<DateOnly>())
+        {
+            if (!common.Contains(requested))
+                return Withheld([.. accounts.Where(a => !dates[a.Id].Contains(requested))
+                    .Select(a => $"{a.Name}: supply a balance including securities for {Iso(requested)}.")]);
+        }
         var (opening, closing, notes) = await FindPeriodAsync(accounts, common, ct).ConfigureAwait(false);
         if (opening < 0)
             return Withheld(notes);
@@ -94,9 +112,14 @@ internal sealed class HouseholdReturns(
         IReadOnlyList<Account> accounts, DateOnly[] common, CancellationToken ct)
     {
         var closing = common.Length - 1;
+        if (from.HasValue && to.HasValue)
+        {
+            var missing = await BlockersAsync(accounts, common[0], common[closing], ct).ConfigureAwait(false);
+            return (missing.Count == 0 ? 0 : -1, closing, missing);
+        }
         var atEnd = await BlockersAsync(accounts, common[closing - 1], common[closing], ct).ConfigureAwait(false);
         var blockers = atEnd;
-        for (var tried = 1; blockers.Count > 0 && tried < ClosingDatesTried && closing > 1; tried++)
+        for (var tried = 1; !to.HasValue && blockers.Count > 0 && tried < ClosingDatesTried && closing > 1; tried++)
         {
             closing--;
             blockers = await BlockersAsync(accounts, common[closing - 1], common[closing], ct).ConfigureAwait(false);
@@ -107,6 +130,7 @@ internal sealed class HouseholdReturns(
 
         var notes = new List<string>();
         if (closing < common.Length - 1)
+            notes.AddRange(atEnd);
             notes.Add($"Ends {Iso(common[closing])}, because deposits and withdrawals are not confirmed for the later balances yet.");
 
         int blocked = -1, measurable = closing - 1;
@@ -119,6 +143,8 @@ internal sealed class HouseholdReturns(
                 blocked = middle;
         }
 
+        if (from.HasValue && measurable > 0)
+            return (-1, -1, await BlockersAsync(accounts, common[0], common[closing], ct).ConfigureAwait(false));
         if (blocked >= 0)
         {
             notes.Add($"Starts {Iso(common[measurable])}. Before that:");
@@ -135,6 +161,8 @@ internal sealed class HouseholdReturns(
         foreach (var account in accounts)
         {
             var history = await ReadAsync(account.Id, opening, closing, ct).ConfigureAwait(false);
+            if (history.Currency is { } code && !string.Equals(code, currency, StringComparison.OrdinalIgnoreCase))
+                blockers.Add($"{account.Name}: cannot measure {code} balances in {currency}. Supply converted valuations and flows.");
             if (history.Blockers.Count > 0)
                 blockers.Add($"{account.Name}, {Iso(opening)} to {Iso(closing)}: {string.Join(" ", history.Blockers)}");
         }
@@ -156,14 +184,19 @@ internal sealed class HouseholdReturns(
             var history = await ReadAsync(account.Id, period[0], period[^1], ct).ConfigureAwait(false);
             var byDate = history.Valuations.ToDictionary(static point => point.Date, static point => point.Value);
             foreach (var date in period)
-                values[date] += byDate[date];
+            {
+                if (!byDate.TryGetValue(date, out var value))
+                    return scope with { MissingHistory = [$"{account.Name}: refresh the missing balance for {Iso(date)}."] };
+                values[date] += value;
+            }
             // A flow on the opening date is already in the opening value.
             flows.AddRange(history.Flows.Where(flow => flow.Date > period[0] && flow.Date <= period[^1]));
             notes.AddRange(history.Notes.Select(note => $"{account.Name}: {note}"));
         }
 
         var paired = Pair(flows);
-        var unpaired = flows.Where(flow => flow.IsTransfer && !paired.ContainsKey(flow)).ToArray();
+        var unpaired = flows.Where(flow => flow.IsTransfer && !paired.ContainsKey(flow)
+            && (flow.Counterparty is null || accounts.Any(a => a.Id == flow.Counterparty))).ToArray();
         // Both sides between the same two balances: the money was in the group at each valuation.
         // Otherwise it was in transit at one of them, and the two sides stay as money out and back in.
         int Interval(DateOnly date) => Array.FindIndex(period, day => date <= day);
@@ -218,7 +251,7 @@ internal sealed class HouseholdReturns(
         var oneSided = new List<string>();
         foreach (var flow in unpaired.OrderBy(static flow => flow.Date))
         {
-            if (Nearest(flow, candidates) is { } other)
+            if (flow.TransferJournal is null && Nearest(flow, candidates) is { } other)
             {
                 candidates.Remove(other);
                 continue;
@@ -235,8 +268,8 @@ internal sealed class HouseholdReturns(
     private static Dictionary<AccountCapitalFlow, AccountCapitalFlow> Pair(IReadOnlyList<AccountCapitalFlow> flows)
     {
         var pairs = new Dictionary<AccountCapitalFlow, AccountCapitalFlow>();
-        // Rows a broker calls transfers choose first, so an ordinary deposit of the same size cannot take their match.
-        foreach (var flow in flows.OrderByDescending(static flow => flow.IsTransfer).ThenBy(static flow => flow.Date))
+        // Only transfers may cancel. A posted pair must share its journal and counterparties.
+        foreach (var flow in flows.Where(static flow => flow.IsTransfer).OrderBy(static flow => flow.Date))
         {
             if (pairs.ContainsKey(flow) || Nearest(flow, flows.Where(candidate => !pairs.ContainsKey(candidate))) is not { } other)
                 continue;
@@ -248,7 +281,14 @@ internal sealed class HouseholdReturns(
     }
 
     private static AccountCapitalFlow? Nearest(AccountCapitalFlow flow, IEnumerable<AccountCapitalFlow> candidates)
-        => candidates.Where(other => other.AccountId != flow.AccountId && other.Amount == -flow.Amount && flow.Amount != 0m
+        => candidates.Where(other => other.AccountId != flow.AccountId && flow.IsTransfer && other.IsTransfer
+                && flow.TransferJournal == other.TransferJournal
+                && (flow.TransferJournal is null || (flow.Date == other.Date &&
+                    flow.OtherEconomicId == other.EconomicId && flow.OtherRevision == other.Revision &&
+                    other.OtherEconomicId == flow.EconomicId && other.OtherRevision == flow.Revision))
+                && (flow.Counterparty is null || flow.Counterparty == other.AccountId)
+                && (other.Counterparty is null || other.Counterparty == flow.AccountId)
+                && other.Amount == -flow.Amount && flow.Amount != 0m
                 && Math.Abs(other.Date.DayNumber - flow.Date.DayNumber) <= TransferDays)
             .OrderBy(other => Math.Abs(other.Date.DayNumber - flow.Date.DayNumber))
             .ThenByDescending(static other => other.IsTransfer)
