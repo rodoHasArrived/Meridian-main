@@ -50,7 +50,7 @@ SURFACES = [
         "dimension-scoped journal queries, which then return rows outside the requested scope",
     ),
     (
-        Path("src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.Serialization.cs"),
+        Path("src/Meridian.Storage/Ledger/LedgerPersistenceValues.cs"),
         "CanonicalizeLineDimensions",
         "properties",
         "canonicalization rebuilds the record field by field -- a dimension missing here is "
