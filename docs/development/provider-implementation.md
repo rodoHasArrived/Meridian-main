@@ -543,6 +543,11 @@ series and row hashes. A bounded replay can then set aside newly introduced
 adjusted rows even when an earlier conflicting session lies outside the
 requested range. The original observations remain available. An independent
 whole download can confirm an identical row without storing another copy.
+When only part of a series was repriced, use the matching receipt or recorded
+download to identify affected new sessions. The worker records the job start
+because it can write sessions out of order. Older manifests without that time
+cannot identify earlier arrivals as members of a later repricing. An unrelated
+new session remains eligible.
 Request a contiguous range including holidays if the provider skips closed days.
 The benchmark uses the strategy's recorded receipt cutoff.
 

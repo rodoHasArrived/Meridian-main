@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
@@ -105,7 +104,7 @@ public static class HistoricalBarVersions
 
     private static IReadOnlyList<MarketEvent> Select(
         IReadOnlyList<MarketEvent> events, Action<MarketEvent, BarVersionSetAside>? onSetAside, Func<HistoricalSeriesKey, SeriesDownload?> downloadOf,
-        SeriesDownloads? downloads = null, ConcurrentDictionary<HistoricalSeriesKey, DateTimeOffset>? pending = null)
+        SeriesDownloads? downloads = null, SeriesDownloads.RejectedRestatements? pending = null)
     {
         Dictionary<BarKey, List<MarketEvent>>? groups = null;
         foreach (var item in events)
@@ -149,20 +148,20 @@ public static class HistoricalBarVersions
                     continue;
                 basis ??= versions.Where(row => chosen.Contains(ContentOf(row))).MinBy(static row => row.ReceivedAtUtc);
                 if (basis is not null && item.ReceivedAtUtc > basis.ReceivedAtUtc && PricesDiffer(basis, item))
-                    (pending ??= new()).AddOrUpdate(key.Series, item.ReceivedAtUtc,
-                        (_, current) => current < item.ReceivedAtUtc ? current : item.ReceivedAtUtc);
+                    (pending ??= new(downloads)).Record(key.Series, key.Session, item);
             }
         }
 
         // Taking a new Wednesday from a partial post-split refresh while
         // keeping pre-split Monday and Tuesday creates a fictitious return.
-        // Withhold first appearances on that unverified scale. A complete
-        // later download establishes a new baseline on the next read.
+        // Bind the first appearance to the affected receipt or download.
+        // Independent sessions can arrive before the next full replacement.
         if (pending is { IsEmpty: false })
         {
             foreach (var (key, versions) in groups ?? [])
             {
-                if (!pending.TryGetValue(key.Series, out var since) || versions.Any(row => row.ReceivedAtUtc < since))
+                if (versions.MinBy(static row => row.ReceivedAtUtc) is not { } first ||
+                    !pending.Contains(key.Series, key.Session, first))
                     continue;
                 foreach (var item in versions)
                 {

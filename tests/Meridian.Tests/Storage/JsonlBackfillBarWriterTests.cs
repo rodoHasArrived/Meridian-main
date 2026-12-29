@@ -436,6 +436,60 @@ public sealed class JsonlBackfillBarWriterTests
     }
 
     [Fact]
+    public void AdjustedRestatements_RestrictOnlyTheReceiptsWithAConflictingPrice()
+    {
+        var monday = new DateOnly(2026, 6, 22);
+        MarketEvent Day(int offset, decimal price, int receipt) => Event(receipt, new HistoricalBar("AAPL",
+            monday.AddDays(offset), price, price, price, price, 100, "stooq", PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+        var original = Day(0, 100m, 1);
+        var independent = Day(2, 103m, 3);
+        var last = Day(4, 105m, 5);
+        MarketEvent[] input = [original, Day(0, 50m, 2), Day(1, 51m, 2), independent,
+            Day(0, 25m, 4), Day(3, 26m, 4), last];
+
+        Assert.Equal([original, independent, last], HistoricalBarVersions.Select(input));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task NonCoveringRefresh_OnlyRestrictsNewSessionsFromItsOwnJob(bool retainStart, bool newSessionFirst)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(NonCoveringRefresh_OnlyRestrictsNewSessionsFromItsOwnJob));
+        var monday = new DateOnly(2026, 6, 22);
+        MarketEvent Day(int offset, decimal price, int receipt) => Event(receipt, new HistoricalBar("AAPL",
+            monday.AddDays(offset), price, price, price, price, 100, "stooq", PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+        var original = Day(0, 100m, 1);
+        var tuesday = Day(1, 102m, 1);
+        var changed = Day(1, 51m, newSessionFirst ? 3 : 2);
+        var added = Day(2, 52m, newSessionFirst ? 2 : 3);
+        var independent = Day(3, 104m, 5);
+        var root = artifacts.RootPath;
+        var writer = new JsonlBackfillBarWriter(root, new FixedClock(Downloaded.AddHours(4)));
+        // This job fetched Tuesday and Wednesday successfully, but never requested Monday.
+        foreach (var bar in new[] { changed, added }.Select(item => (HistoricalBar)item.Payload))
+        {
+            if (retainStart)
+                await writer.RecordDownloadAsync("job", bar.SessionDate, bar.SessionDate, Downloaded.AddMinutes(90), [bar], "stooq");
+            else
+                await writer.RecordDownloadAsync("job", bar.SessionDate, bar.SessionDate, [bar], "stooq");
+        }
+
+        MarketEvent[] input = [original, tuesday, changed, added, independent];
+        var downloads = new SeriesDownloads(root);
+        var current = await HistoricalBarVersions.SelectAsync(input, downloads);
+        Assert.Equal([original, tuesday, independent], current);
+
+        var parts = await downloads.SnapshotAsync(["AAPL"], monday, monday.AddDays(3), default);
+        var reader = new SeriesDownloads(root, Downloaded.AddHours(6), parts);
+        var replay = new List<MarketEvent>();
+        foreach (var window in input.GroupBy(item => item.Timestamp))
+            replay.AddRange(await HistoricalBarVersions.SelectAsync(window.ToArray(), reader, monday, null));
+        Assert.Equal(current, replay);
+    }
+
+    [Fact]
     public async Task SeriesDownloads_AnEarlyEndingRefreshCannotDropUnrequestedLaterWeekdays()
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_AnEarlyEndingRefreshCannotDropUnrequestedLaterWeekdays));

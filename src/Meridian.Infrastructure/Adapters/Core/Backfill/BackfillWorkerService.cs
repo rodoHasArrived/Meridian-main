@@ -620,8 +620,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                     var refresh = currentJob?.Options is { SkipExistingData: false, FillGapsOnly: false };
                     var incomplete = partialAcquisition || futureDropped != 0 || staleVerdict is not null || request.RetainedSessions.Count != 0 ||
                         request.RoutingAttempts.Any(static attempt => attempt.Reason is "completed-partial" or "stale-data-accepted");
-                    var incompleteSince = refresh && incomplete ? currentJob!.StartedAt ?? currentJob.CreatedAt : (DateTimeOffset?)null;
-                    if (incompleteSince is { } since && bars.Count == 0)
+                    var refreshStarted = refresh ? currentJob!.StartedAt ?? currentJob.CreatedAt : (DateTimeOffset?)null;
+                    if (refreshStarted is { } since && incomplete && bars.Count == 0)
                         await _barWriter.RecordIncompleteDownloadAsync(request.JobId, request.Symbol,
                             request.FromDate, request.ToDate, since, [], providerName, ct).ConfigureAwait(false);
 
@@ -631,7 +631,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                         using var storageActivity = MarketDataTracing.StartBackfillStorageActivity(request.Symbol, bars.Count);
                         try
                         {
-                            await WriteBarsToStorageAsync(request, bars, refresh, incompleteSince, ct).ConfigureAwait(false);
+                            await WriteBarsToStorageAsync(request, bars, refreshStarted, incomplete, ct).ConfigureAwait(false);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                         {
@@ -1137,7 +1137,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     /// Write bars to storage.
     /// </summary>
     private async Task WriteBarsToStorageAsync(BackfillRequest request, IReadOnlyList<HistoricalBar> bars,
-        bool recordDownload, DateTimeOffset? incompleteSince, CancellationToken ct)
+        DateTimeOffset? refreshStarted, bool incomplete, CancellationToken ct)
     {
         var successful = request.RoutingAttempts.LastOrDefault(attempt =>
             attempt.Reason is "completed" or "completed-partial" or "stale-data-accepted")?.ProviderId ?? "unknown";
@@ -1176,15 +1176,17 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         }
 
         // Only a job that fetches stored sessions again can replace a series.
-        if (incompleteSince is { } since)
+        if (refreshStarted is not { } since)
+            return;
+        if (incomplete)
         {
             await _barWriter.RecordIncompleteDownloadAsync(request.JobId, request.Symbol, request.FromDate, request.ToDate,
                 since, normalized, successful, ct).ConfigureAwait(false);
         }
-        else if (recordDownload)
+        else
         {
             await _barWriter.RecordDownloadAsync(
-                request.JobId, request.FromDate, request.ToDate, normalized, successful, ct).ConfigureAwait(false);
+                request.JobId, request.FromDate, request.ToDate, since, normalized, successful, ct).ConfigureAwait(false);
         }
     }
 

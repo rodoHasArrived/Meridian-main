@@ -30,6 +30,10 @@ public sealed record SeriesDownloadPart(
     /// <summary>Start of an incomplete refresh. Earlier copies of the same values predate this job.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? IncompleteSinceUtc { get; init; }
+
+    /// <summary>First possible receipt for this refresh, including other partitions of the same job.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? StartedAtUtc { get; init; }
 }
 
 /// <summary>
@@ -50,12 +54,12 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
     private readonly ConcurrentDictionary<string, IReadOnlyList<SeriesDownloadPart>> _parts = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(HistoricalSeriesKey Series, DateOnly From), SeriesDownload?> _chosen = new();
     private readonly ConcurrentDictionary<string, ILookup<(HistoricalSeriesKey Series, string Day), UnconfirmedRow>> _unconfirmed = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<DateOnly, ConcurrentDictionary<HistoricalSeriesKey, DateTimeOffset>> _pending = new();
+    private readonly ConcurrentDictionary<DateOnly, RejectedRestatements> _pending = new();
 
     // A chronological replay verifies one window at a time. Keep unresolved
     // scale changes with this reader, scoped to the same requested history.
-    internal ConcurrentDictionary<HistoricalSeriesKey, DateTimeOffset> PendingRestatements(DateOnly from) =>
-        _pending.GetOrAdd(from, static _ => new());
+    internal RejectedRestatements PendingRestatements(DateOnly from) =>
+        _pending.GetOrAdd(from, _ => new(this));
     private readonly ILookup<string, SeriesDownloadPart>? _sealed;
     private readonly bool _legacySeal;
 
@@ -75,23 +79,30 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
         string downloadId, DateOnly from, DateOnly to, DateTimeOffset receivedAtUtc, IEnumerable<MarketEvent> bars, CancellationToken ct = default)
         => RecordPartAsync(downloadId, from, to, receivedAtUtc, bars, null, null, ct);
 
+    /// <summary>Retains the job start so independently written sessions can be linked to this refresh.</summary>
+    public Task RecordAsync(
+        string downloadId, DateOnly from, DateOnly to, DateTimeOffset startedAtUtc,
+        DateTimeOffset receivedAtUtc, IEnumerable<MarketEvent> bars, CancellationToken ct = default)
+        => RecordPartAsync(downloadId, from, to, receivedAtUtc, bars, null, startedAtUtc, ct);
+
     /// <summary>Retains the affected adjusted values even for a reader that never sees the conflicting session.</summary>
     public Task RecordIncompleteAsync(
         string downloadId, string symbol, DateOnly from, DateOnly to, DateTimeOffset startedAtUtc,
         DateTimeOffset receivedAtUtc, IEnumerable<MarketEvent> bars, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        if (startedAtUtc == default || startedAtUtc > receivedAtUtc)
-            throw new ArgumentOutOfRangeException(nameof(startedAtUtc));
         return RecordPartAsync(downloadId, from, to, receivedAtUtc, bars, symbol.Trim().ToUpperInvariant(), startedAtUtc, ct);
     }
 
     private async Task RecordPartAsync(
         string downloadId, DateOnly from, DateOnly to, DateTimeOffset receivedAtUtc,
-        IEnumerable<MarketEvent> bars, string? incompleteSymbol, DateTimeOffset? incompleteSince, CancellationToken ct)
+        IEnumerable<MarketEvent> bars, string? incompleteSymbol, DateTimeOffset? startedAtUtc, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(downloadId);
         ArgumentNullException.ThrowIfNull(bars);
+        if (startedAtUtc is { } started && (started == default || started > receivedAtUtc))
+            throw new ArgumentOutOfRangeException(nameof(startedAtUtc));
+        var incompleteSince = incompleteSymbol is null ? null : startedAtUtc;
         // A composite request can change serving provider between partitions.
         // The request bounds do not prove a complete download of each subset.
         var groups = bars.Select(static item => (Item: item, Key: HistoricalSeriesKey.Of(item)))
@@ -115,7 +126,8 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
             {
                 Feed = series.Key.Feed,
                 Mixed = populations[series.Key.Symbol] > 1,
-                IncompleteSinceUtc = incompleteSince
+                IncompleteSinceUtc = incompleteSince,
+                StartedAtUtc = incompleteSymbol is null ? startedAtUtc : null
             };
             await StorePartAsync(part, ct).ConfigureAwait(false);
             marked |= series.Key.Symbol == incompleteSymbol;
@@ -170,6 +182,59 @@ public sealed class SeriesDownloads(string dataRoot, DateTimeOffset? receivedThr
                 !accepted.Rows.TryGetValue(day, out var verified) || verified != row.Hash;
         }
         return false;
+    }
+
+    // A conflicting adjusted price disqualifies first appearances from the
+    // same receipt or download. Later independent observations remain usable.
+    internal sealed class RejectedRestatements(SeriesDownloads? downloads)
+    {
+        private readonly ConcurrentDictionary<(HistoricalSeriesKey Series, DateTimeOffset Receipt), byte> _receipts = new();
+        private readonly ConcurrentDictionary<(HistoricalSeriesKey Series, string Job), DateTimeOffset> _jobs = new();
+        private readonly ConcurrentDictionary<HistoricalSeriesKey, ILookup<string, SeriesDownloadPart>> _byDay = new();
+
+        internal bool IsEmpty => _receipts.IsEmpty;
+
+        internal void Record(HistoricalSeriesKey series, DateOnly session, MarketEvent item)
+        {
+            _receipts.TryAdd((series, item.ReceivedAtUtc), 0);
+            foreach (var part in MatchingParts(series, session, item))
+            {
+                // Legacy manifests name the rows but have no start clock.
+                // Keep observations that predate the first known repricing.
+                var since = part.StartedAtUtc ?? item.ReceivedAtUtc;
+                _jobs.AddOrUpdate((series, part.DownloadId), since, (_, prior) => prior < since ? prior : since);
+            }
+        }
+
+        internal bool Contains(HistoricalSeriesKey series, DateOnly session, MarketEvent item)
+        {
+            if (_receipts.ContainsKey((series, item.ReceivedAtUtc)))
+                return true;
+            return !_jobs.IsEmpty && _byDay.ContainsKey(series) && MatchingParts(series, session, item).Any(part =>
+                _jobs.TryGetValue((series, part.DownloadId), out var since) && item.ReceivedAtUtc >= since);
+        }
+
+        // Only build this index for series with conflicting prices. The
+        // reader supplies the same cutoff and sealed evidence used by Find.
+        private IEnumerable<SeriesDownloadPart> MatchingParts(HistoricalSeriesKey series, DateOnly session, MarketEvent item)
+        {
+            if (downloads is null || !downloads._parts.TryGetValue(series.Symbol, out var parts) || parts.Count == 0)
+                yield break;
+            var byDay = _byDay.GetOrAdd(series, key => parts
+                .Where(part => part.Source == key.Source && part.Feed == key.Feed && part.PriceBasis == key.Basis &&
+                    part.IsAdjusted == key.IsAdjusted && !part.IncompleteSinceUtc.HasValue)
+                .SelectMany(part => part.Rows.Keys.Select(day => (Day: day, Part: part)))
+                .ToLookup(static row => row.Day, static row => row.Part, StringComparer.Ordinal));
+            var date = Day(session);
+            string? hash = null;
+            foreach (var part in byDay[date])
+            {
+                if (part.ReceivedAtUtc < item.ReceivedAtUtc || part.StartedAtUtc > item.ReceivedAtUtc)
+                    continue;
+                if (part.Rows[date] == (hash ??= ShortHash(item)))
+                    yield return part;
+            }
+        }
     }
 
     private Task StorePartAsync(SeriesDownloadPart part, CancellationToken ct) =>

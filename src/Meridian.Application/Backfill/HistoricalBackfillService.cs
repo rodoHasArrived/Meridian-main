@@ -479,7 +479,7 @@ public sealed class HistoricalBackfillService : IDisposable
                     }
                     else if (coversRequestedRange)
                     {
-                        await downloads.RecordAsync(downloadId, downloadFrom, downloadTo,
+                        await downloads.RecordAsync(downloadId, downloadFrom, downloadTo, started,
                             DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
                     }
                 }
