@@ -259,6 +259,15 @@ public static partial class WorkstationEndpoints
             {
                 allocations = await StrategyStatementEvidence.ReadAsync(services, ledger, scope, book, statement,
                     page, admitted, snapshot, commissions, postings, ct).ConfigureAwait(false);
+                // Reading retained statement artifacts can take longer than the receipt projection.
+                // Do not attach allocations to a commission snapshot that changed in that interval.
+                if (allocations.Count > 0)
+                {
+                    var verified = await CurrentCommissionsAsync(ledger, scope, run, book, passive, before,
+                        snapshot, page, ids, postings, ct).ConfigureAwait(false);
+                    if (verified is null || !commissions.SequenceEqual(verified))
+                        return (refs, [], true, []);
+                }
             }
             return (refs, commissions ?? [], commissions is null, allocations);
         }
