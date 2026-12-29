@@ -105,7 +105,7 @@ public sealed partial class PostgresLedgerJournalStore
             throw new LedgerValidationException("Capital return cannot precede retained lot mutations or use unproved holdings.");
         await CorporateActionSuccessorAncestry.ValidateCapitalReturnAsync(before, instruction, async batchId =>
         {
-            var batch = await LoadAtomicTaxLotBatchAsync(connection, transaction, batchId, ct).ConfigureAwait(false);
+            var batch = await _lotReader.LoadBatchAsync(connection, transaction, new LedgerMutationBatchId(batchId), ct).ConfigureAwait(false);
             if (batch is null)
                 return null;
             if (batch.LedgerBookId != command.LedgerBookId)

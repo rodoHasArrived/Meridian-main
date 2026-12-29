@@ -153,12 +153,12 @@ public sealed partial class PostgresLedgerJournalStore
         command.Parameters.AddWithValue("tax_lot_record_id", lot.TaxLotRecordId);
         command.Parameters.AddWithValue("ledger_book_id", lot.LedgerBookId);
         AddAccountParameters(command, lot.Account);
-        command.Parameters.AddWithValue("lot_id", RequireLineageText(lot.LotId, nameof(lot.LotId)));
+        command.Parameters.AddWithValue("lot_id", LedgerPersistenceValues.RequireLineageText(lot.LotId, nameof(lot.LotId)));
         command.Parameters.AddWithValue("acquired_date", lot.AcquiredDate);
         command.Parameters.AddWithValue("original_quantity", lot.OriginalQuantity);
         command.Parameters.AddWithValue("open_quantity", lot.OpenQuantity);
         command.Parameters.AddWithValue("unit_cost", lot.UnitCost);
-        command.Parameters.AddWithValue("currency", RequireLineageText(lot.Currency, nameof(lot.Currency)).ToUpperInvariant());
+        command.Parameters.AddWithValue("currency", LedgerPersistenceValues.RequireLineageText(lot.Currency, nameof(lot.Currency)).ToUpperInvariant());
         command.Parameters.AddWithValue("source_journal_entry_id", (object?)lot.SourceJournalEntryId ?? DBNull.Value);
         command.Parameters.AddWithValue("evidence_ref", (object?)NormalizeOptional(lot.EvidenceRef) ?? DBNull.Value);
         command.Parameters.AddWithValue("version", lot.Version <= 0 ? 1 : lot.Version);
@@ -424,8 +424,8 @@ public sealed partial class PostgresLedgerJournalStore
             throw new ArgumentException("Ledger book id is required.", nameof(lot));
         }
 
-        _ = RequireLineageText(lot.LotId, nameof(lot.LotId));
-        _ = RequireLineageText(lot.Currency, nameof(lot.Currency));
+        _ = LedgerPersistenceValues.RequireLineageText(lot.LotId, nameof(lot.LotId));
+        _ = LedgerPersistenceValues.RequireLineageText(lot.Currency, nameof(lot.Currency));
 
         if (lot.OriginalQuantity <= 0m)
         {
