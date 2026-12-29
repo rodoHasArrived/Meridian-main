@@ -324,9 +324,16 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
             // directly, where the bar schema's legacy-file handling applies.
             var eventType = events[0].Type;
             var dayPath = GetFilePath(events[0]);
-            var path = eventType == MarketEventType.HistoricalBar ? dayPath :
-                _windowId is null ? GetPartPath(dayPath) : NewWindowPart(dayPath, events);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var appendToDay = eventType == MarketEventType.HistoricalBar;
+            Directory.CreateDirectory(Path.GetDirectoryName(dayPath)!);
+            // Take the logical day lock before the seal lease. A concurrent seal can redirect
+            // both writers to a new destination while they are waiting for the day.
+            await using var partition = appendToDay
+                ? await ArchiveAppendLock.AcquireAsync(dayPath, TimeSpan.FromMinutes(5), ct).ConfigureAwait(false)
+                : null;
+            var path = _windowId is not null
+                ? PrepareWindowWrite(dayPath, events, appendToDay)
+                : appendToDay ? dayPath : GetPartPath(dayPath);
 
             switch (eventType)
             {
@@ -355,7 +362,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
                     break;
             }
 
-            if (_windowId is not null && eventType != MarketEventType.HistoricalBar)
+            if (_windowId is not null && !appendToDay)
                 _windowParts.Enqueue((CurrentHourKey(), path, dayPath));
 
             _log.Debug("Flushed {Count} events to Parquet part file: {Path}", events.Count, path);
@@ -673,6 +680,9 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
     {
         var appendToExisting = File.Exists(path) && await CanAppendToExistingFileAsync(path, schema, ct).ConfigureAwait(false);
 
+        var metadata = path.EndsWith(PartFileExtension, StringComparison.Ordinal)
+            ? _windowMetadata
+            : await DayMetadataAsync(path, appendToExisting, ct).ConfigureAwait(false);
         await _writeAtomicallyAsync(path, async tempStream =>
         {
             if (appendToExisting)
@@ -697,8 +707,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
                 new ParquetOptions { CompressionMethod = _parquetOptions.CompressionMethod },
                 append: appendToExisting,
                 cancellationToken: ct).ConfigureAwait(false);
-            if (_windowMetadata is not null && path.EndsWith(PartFileExtension, StringComparison.Ordinal))
-                groupWriter.CustomMetadata = _windowMetadata;
+            if (metadata is { Count: > 0 })
+                groupWriter.CustomMetadata = metadata;
             using var rowGroupWriter = groupWriter.CreateRowGroup();
 
             foreach (var column in columns)
