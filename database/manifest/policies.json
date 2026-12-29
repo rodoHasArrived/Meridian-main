@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 329,
-    "warning": 329
+    "total": 328,
+    "warning": 328
   },
   "failed": false,
   "findings": [
@@ -3355,18 +3355,6 @@
     },
     {
       "details": {
-        "directory": "src/Meridian.Storage/DirectLending/Migrations",
-        "drift_policy": "reapply",
-        "migration_set": "direct-lending",
-        "schema": "security_master"
-      },
-      "message": "Migration set direct-lending uses legacy reapply-on-drift behavior.",
-      "object": "direct-lending",
-      "rule_id": "legacy-reapply-migration",
-      "severity": "warning"
-    },
-    {
-      "details": {
         "directory": "src/Meridian.Storage/EntityMaster/Migrations",
         "drift_policy": "reapply",
         "migration_set": "entity-master",
@@ -3624,5 +3612,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "f6d7d9c9b61214e1ebc5761619fc692c53443b3ee1abece7c061861f926bf487"
+  "fingerprint": "d0caebaa61198c753ae920ea4e2eef92722ddf147d553005d8d1dd280e131f8b"
 }

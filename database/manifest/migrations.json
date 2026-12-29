@@ -2537,7 +2537,7 @@
       ],
       "directory": "src/Meridian.Storage/DirectLending/Migrations",
       "display_name": "Direct Lending",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "direct-lending",
       "immutable": true,
