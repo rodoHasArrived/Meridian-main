@@ -5,6 +5,7 @@ using FluentAssertions;
 using Meridian.Backtesting.Engine;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Workstation;
+using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage;
 using Meridian.Storage.Backfill;
@@ -101,6 +102,51 @@ public sealed class BenchmarkRelativeBacktestTests : IDisposable
         JsonSerializer.SerializeToElement(Request(), BacktestSweepFingerprintJsonContext.Default.BacktestRequest)
             .TryGetProperty(nameof(BacktestRequest.BenchmarkSymbol), out _).Should().BeFalse(
                 "an unset benchmark must not change sweep fingerprints");
+    }
+
+    [Fact]
+    public async Task DailyBars_SealedBenchmarkIgnoresAWholeSeriesRefreshThatAddsNoNewPartitionBytes()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_dataRoot, "SPY", "HistoricalBar"));
+        var last = _sessions.Count - 1;
+        MarketEvent Version(int i, decimal price, int receiptHour)
+        {
+            var bar = new HistoricalBar("SPY", _sessions[i], price, price, price, price, 1000, "alpaca", i + 1,
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted)
+            {
+                AggregateWindow = new(SessionStart(i), "1Day", TimeSpan.FromDays(1), "daily", false)
+                { Feed = "iex", Vwap = price, TradeCount = 200 }
+            };
+            return MarketEvent.HistoricalBar(bar.ToTimestampUtc(), "SPY", bar, "alpaca", bar.SequenceNumber)
+                with
+            { ReceivedAtUtc = SessionStart(last).AddHours(receiptHour) };
+        }
+        var refresh = _sessions.Select((_, index) => Version(index, 100m + index, 1)).ToArray();
+        var change = Version(last, 139.5m, 2);
+        for (var i = 0; i <= last; i++)
+        {
+            var file = Path.Combine(directory.FullName, $"{_sessions[i]:yyyy-MM-dd}.jsonl");
+            var rows = i == last ? new[] { refresh[i], change } : [refresh[i]];
+            await File.WriteAllLinesAsync(file, rows.Select(e => JsonSerializer.Serialize(e, MarketDataJsonContext.HighPerformanceOptions)));
+        }
+        var store = new FileResearchWorkingSetStore(new StorageOptions { RootPath = _dataRoot });
+        var request = new ResearchWorkingSetRequest("Daily", ["SPY"], _sessions[0], _sessions[last]);
+        var before = await store.SealAsync(request, "researcher");
+        refresh[last] = change;
+        await new SeriesDownloads(_dataRoot).RecordAsync("refresh", _sessions[0], _sessions[last],
+            SessionStart(last).AddHours(3), refresh);
+        var after = await store.SealAsync(request, "researcher");
+        before.Entries.Should().Equal(after.Entries);
+        before.DatasetIdentity.Should().NotBe(after.DatasetIdentity);
+
+        foreach (var (set, expected) in new[] { (before, .39), (after, .395), (before, .39) })
+        {
+            var result = await Engine().RunAsync(Request() with
+            { ResearchWorkingSetId = set.WorkingSetId, BenchmarkSymbol = "SPY", AdjustForCorporateActions = false }, new IdleStrategy());
+            var metrics = result.Metrics.BenchmarkRelative!;
+            metrics.Status.Should().Be(BenchmarkMetricsStatuses.Available, metrics.UnavailableReason);
+            metrics.BenchmarkTotalReturn.Should().BeApproximately(expected, 1e-10);
+        }
     }
 
     [Fact]

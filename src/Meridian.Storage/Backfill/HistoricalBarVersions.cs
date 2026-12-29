@@ -38,6 +38,28 @@ public enum BarVersionSetAside
 public static class HistoricalBarVersions
 {
     /// <summary>
+    /// A reader with one daily value per provider cannot silently merge IEX with SIP
+    /// or assign an unknown legacy feed to either. Run after version selection and
+    /// source filtering. This leaves raw records available for cross-feed research.
+    /// </summary>
+    public static string? ProjectionProblem(IEnumerable<HistoricalBar> sourceBars)
+    {
+        foreach (var session in sourceBars.GroupBy(static bar => bar.SessionDate))
+        {
+            var first = session.First();
+            foreach (var other in session.Skip(1))
+            {
+                if (first.AggregateWindow?.Feed != other.AggregateWindow?.Feed)
+                    return $"Different or unknown feeds supply bars for {session.Key:yyyy-MM-dd}. Select one feed for this session.";
+                if ((first.MeasurementIdentitySuffix().Length > 0 || other.MeasurementIdentitySuffix().Length > 0)
+                    && BackfillBatchRevision.HashHistoricalRow(first) != BackfillBatchRevision.HashHistoricalRow(other))
+                    return $"Conflicting measurements remain for {session.Key:yyyy-MM-dd}. Review the stored versions.";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
     /// The bars a reader should use from everything it read, in their given order. Other events are
     /// kept. A download replaces an adjusted series when it covers the series from its first bar here.
     /// </summary>
@@ -97,7 +119,7 @@ public static class HistoricalBarVersions
         HashSet<MarketEvent>? setAside = null;
         foreach (var (key, versions) in groups ?? [])
         {
-            var download = key.Series.Basis == HistoricalPriceBasis.Raw ? null : downloadOf(key.Series);
+            var download = key.Series.Basis == HistoricalPriceBasis.Raw || key.Series.Intraday is not null ? null : downloadOf(key.Series);
             var (chosen, reason) = Choose(key, versions, download);
             if (chosen is null)
                 continue;

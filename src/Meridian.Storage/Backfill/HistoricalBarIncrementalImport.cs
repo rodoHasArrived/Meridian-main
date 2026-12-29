@@ -435,10 +435,7 @@ public static class HistoricalBarIncrementalImport
                 .Append(bar.Close.ToString(CultureInfo.InvariantCulture)).Append('|')
                 .Append(bar.Volume.ToString(CultureInfo.InvariantCulture)).Append('|')
                 .Append(bar.PriceBasis).Append('|')
-                .Append(bar.Source);
-            if (bar.ExactVolume is { } exact)
-                builder.Append("|exact-volume:v1|").Append(exact.ToString("G29", CultureInfo.InvariantCulture));
-            builder.Append('\n');
+                .Append(bar.Source).Append(bar.MeasurementIdentitySuffix()).Append('\n');
         }
 
         return Sha256Digest.ComputeUtf8(builder.ToString());

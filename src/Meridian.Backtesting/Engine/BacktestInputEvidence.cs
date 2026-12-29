@@ -8,13 +8,14 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Ledger;
 using Meridian.Platform.Scheduling;
 using Meridian.Storage.Backfill;
+using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Backtesting.Engine;
 
 /// <summary>Records replayed session dates and bar sources and verifies optional ingestion receipts.</summary>
 internal sealed class BacktestInputEvidence(
     string dataRoot, HistoricalSessionScheduleResolver scheduleResolver,
-    DateTimeOffset? receivedThrough = null)
+    DateTimeOffset? receivedThrough = null, ResearchWorkingSetManifest? workingSet = null)
 {
     private static readonly TimeZoneInfo UsEquitiesTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
@@ -23,6 +24,9 @@ internal sealed class BacktestInputEvidence(
     /// replaces the stored bars only when it covers every session from this day.
     /// </summary>
     internal DateOnly? ReplayFrom { get; set; }
+
+    /// <summary>The selected range has a partial restatement on an undeclared price basis.</summary>
+    internal bool HasUnresolvedPriceBasis { get; private set; }
 
     /// <summary>
     /// The name a recorded source is counted and matched under: trimmed and upper-cased, with a
@@ -151,10 +155,13 @@ internal sealed class BacktestInputEvidence(
         [EnumeratorCancellation] CancellationToken ct)
     {
         // A download that finished after the bars were read names values this run does not have.
-        _downloads ??= new SeriesDownloads(dataRoot, receivedThrough ?? ReadAt);
+        _downloads ??= workingSet?.OpenSeriesDownloads(dataRoot, receivedThrough ?? ReadAt)
+            ?? new SeriesDownloads(dataRoot, receivedThrough ?? ReadAt);
         // Without a start date nothing shows that a download covers the whole replay.
         window = await HistoricalBarVersions.SelectAsync(window, _downloads, ReplayFrom ?? DateOnly.MinValue, (item, reason) =>
         {
+            if (reason == BarVersionSetAside.PartialRestatement && item.Payload is HistoricalBar { PriceBasis: HistoricalPriceBasis.Unknown })
+                HasUnresolvedPriceBasis = true;
             var key = (item.EffectiveSymbol.ToUpperInvariant(), reason);
             _otherVersions[key] = _otherVersions.GetValueOrDefault(key) + 1;
         }, ct).ConfigureAwait(false);
@@ -200,6 +207,15 @@ internal sealed class BacktestInputEvidence(
         // An identical copy is one observation; different sources stay separate, because choosing
         // between them is the caller's decision. Versions of one bar were resolved above.
         var resolved = order.Select(item => item.Key is { } key ? selected[key] : item.Item).ToArray();
+        if (resolved.Length > 1)
+        {
+            foreach (var source in resolved.Where(static item => item.Payload is HistoricalBar)
+                .GroupBy(static item => (item.EffectiveSymbol.ToUpperInvariant(), SourceLabel(item.Source))))
+            {
+                if (HistoricalBarVersions.ProjectionProblem(source.Select(static item => (HistoricalBar)item.Payload)) is { } problem)
+                    throw new InvalidDataException(problem);
+            }
+        }
         var seen = resolved.Length > 1
             ? resolved.Where(static item => item.BackfillRevisionId is not null).Select(BarContent).OfType<BarIdentity>().ToHashSet()
             : [];
@@ -212,11 +228,11 @@ internal sealed class BacktestInputEvidence(
     }
 
     private sealed record BarIdentity(string Symbol, string Source, DateOnly Session, decimal Open, decimal High,
-        decimal Low, decimal Close, long Volume, HistoricalPriceBasis Basis, bool? IsAdjusted);
+        decimal Low, decimal Close, long Volume, HistoricalPriceBasis Basis, bool? IsAdjusted, string Measurements);
 
     private static BarIdentity? BarContent(MarketEvent item) => item.Payload is HistoricalBar bar
         ? new(item.EffectiveSymbol.ToUpperInvariant(), SourceLabel(item.Source), bar.SessionDate, bar.Open, bar.High,
-            bar.Low, bar.Close, bar.Volume, bar.PriceBasis, bar.IsAdjusted)
+            bar.Low, bar.Close, bar.Volume, bar.PriceBasis, bar.IsAdjusted, bar.MeasurementIdentitySuffix())
         : null;
 
     public void InvalidatePrice(string symbol)

@@ -151,6 +151,41 @@ public sealed class RetiredBackfillBarFormTests : IDisposable
     }
 
     [Theory]
+    [InlineData(103)]
+    [InlineData(104)]
+    public async Task DailyBars_QuantScriptCannotBreakEqualReceiptTiesByFileOrder(int otherClose)
+    {
+        var data = new QuantDataContext(new JsonlMarketDataStore(Root), NullLogger<QuantDataContext>.Instance);
+        var writer = new JsonlBackfillBarWriter(Root);
+        var window = new HistoricalAggregateWindow(Bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false)
+        { Feed = "iex", TradeCount = 10, Vwap = 102m };
+        var first = Bar with { AggregateWindow = window };
+        var second = new HistoricalBar("SPY", Bar.SessionDate, 100, 105, 99, otherClose, 500, "alpaca", 7)
+        { AggregateWindow = window };
+        await writer.WriteAsync(DataGranularity.Daily, [first, second], "alpaca");
+        var act = () => data.PricesAsync("SPY", Bar.SessionDate, Next.SessionDate, "alpaca");
+        if (otherClose != first.Close)
+            await act.Should().ThrowAsync<InvalidDataException>().WithMessage("*Conflicting measurements*");
+        else
+            (await act()).Bars.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("sip")]
+    public async Task DailyBars_QuantScriptCannotAppendTwoAlpacaFeedsToOnePriceSeries(string? secondFeed)
+    {
+        var data = new QuantDataContext(new JsonlMarketDataStore(Root), NullLogger<QuantDataContext>.Instance);
+        var writer = new JsonlBackfillBarWriter(Root);
+        var first = Bar with { AggregateWindow = new(Bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false) { Feed = "iex" } };
+        var second = secondFeed is null ? Bar : first with { AggregateWindow = first.AggregateWindow! with { Feed = secondFeed } };
+        await writer.WriteAsync(DataGranularity.Daily, [first], "alpaca");
+        await writer.WriteAsync(DataGranularity.Daily, [second], "alpaca");
+        var act = () => data.PricesAsync("SPY", Bar.SessionDate, Next.SessionDate, "alpaca");
+        await act.Should().ThrowAsync<InvalidDataException>().WithMessage("*feeds*");
+    }
+
+    [Theory]
     [InlineData("bar_weekly_2026-07-01.jsonl", DataGranularity.Weekly)]
     [InlineData("SPY_bar_15min_2026-07-01.jsonl.gz", DataGranularity.Minute15)]
     [InlineData("bar_daily_2026-07-01.jsonl", null)]

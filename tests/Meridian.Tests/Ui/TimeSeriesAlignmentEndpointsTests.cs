@@ -355,6 +355,47 @@ public sealed class TimeSeriesAlignmentEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task DailyBars_AlignmentKeepsOnlySourceLinesForTheCurrentRawRevision()
+    {
+        var day = new DateOnly(2024, 7, 1);
+        var at = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var bar = new HistoricalBar("AAPL", day, 100, 100, 100, 100, 100, "ALPACA", PriceBasis: HistoricalPriceBasis.Raw);
+        var window = new HistoricalAggregateWindow(at, "1Day", TimeSpan.FromDays(1), "daily", false) { Feed = "iex" };
+        foreach (var count in new[] { 9, 10 })
+        {
+            var revised = bar with { AggregateWindow = window with { TradeCount = count } };
+            await WriteAsync(MarketEvent.HistoricalBar(at, "AAPL", revised, "ALPACA") with { ReceivedAtUtc = at.AddDays(count) });
+        }
+        await WriteAsync(Bar("POLYGON", day, 101, false));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var result = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate,
+            new TimeSeriesAlignmentRequest(["AAPL"], day, day));
+        result.Summary.TotalSourceRecords.Should().Be(2);
+        result.Rows.Single(x => x.Close == 100m).SourceIds.Should().ContainSingle().Which.Should().Contain(":2:");
+    }
+
+    [Fact]
+    public async Task DailyBars_ContradictoryTradeCountsCannotBeCollapsedAsDuplicates()
+    {
+        var day = new DateOnly(2024, 7, 1);
+        var original = Bar("ALPACA", day, 100, false);
+        var bar = (HistoricalBar)original.Payload;
+        foreach (var count in new[] { 1, 2 })
+        {
+            var window = new HistoricalAggregateWindow(original.Timestamp, "1Day", TimeSpan.FromDays(1), "daily", false)
+            { TradeCount = count };
+            await WriteAsync(original with { Payload = bar with { AggregateWindow = window } });
+        }
+        await WriteAsync(Bar("POLYGON", day, 101, false));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync(UiApiRoutes.AlignmentCreate,
+            new TimeSeriesAlignmentRequest(["AAPL"], day, day));
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
     public async Task ContinuousTimeZoneKeepsRepeatedWallClockHoursDistinct()
     {
         var day = new DateOnly(2024, 10, 27);

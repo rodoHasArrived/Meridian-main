@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Meridian.Backtesting.Engine;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
@@ -12,7 +13,12 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <param name="Used">Whether a run over the requested days and cutoff reads it.</param>
 /// <param name="AfterCutoff">Whether it arrived after the requested data cutoff.</param>
 public sealed record StrategyBuilderBarVersion(
-    decimal Open, decimal High, decimal Low, decimal Close, long Volume, DateTimeOffset? ReceivedAtUtc, bool Used, bool AfterCutoff);
+    decimal Open, decimal High, decimal Low, decimal Close, long Volume, DateTimeOffset? ReceivedAtUtc, bool Used, bool AfterCutoff)
+{
+    /// <summary>Retains the feed, VWAP and count when those are what changed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HistoricalAggregateWindow? AggregateWindow { get; init; }
+}
 
 /// <summary>A session one source reported more than once with different values.</summary>
 /// <param name="Versions">Oldest first. None is used when the source left the session out of a later download of the whole series.</param>
@@ -87,17 +93,17 @@ public sealed class StrategyBuilderBarVersionService(string dataRoot)
             .ToHashSet(ReferenceEqualityComparer.Instance);
 
         return stored
-            .GroupBy(static item => (Source: BacktestInputEvidence.SourceLabel(item.Source), Bar(item).SessionDate, Bar(item).PriceBasis, Bar(item).IsAdjusted))
-            .Where(group => group.Select(Values).Distinct().Count() > 1 || group.Any(item => Known(item) && !used.Contains(item)))
+            .GroupBy(static item => (Source: BacktestInputEvidence.SourceLabel(item.Source), Bar(item).SessionDate,
+                Bar(item).PriceBasis, Bar(item).IsAdjusted, Bar(item).AggregateWindow?.Feed))
+            .Where(group => group.Select(BackfillBatchRevision.HashRow).Distinct().Skip(1).Any() || group.Any(item => Known(item) && !used.Contains(item)))
             .Select(group => new StrategyBuilderChangedBar(symbol.ToUpperInvariant(), group.Key.SessionDate, group.Key.Source, group.Key.PriceBasis,
                 [.. group.OrderBy(static item => item.ReceivedAtUtc)
                     .Select(item => new StrategyBuilderBarVersion(Bar(item).Open, Bar(item).High, Bar(item).Low, Bar(item).Close, Bar(item).Volume,
-                        item.ReceivedAtUtc == default ? null : item.ReceivedAtUtc, used.Contains(item), !Known(item)))
+                        item.ReceivedAtUtc == default ? null : item.ReceivedAtUtc, used.Contains(item), !Known(item))
+                    { AggregateWindow = Bar(item).AggregateWindow })
                     .Distinct()]));
     }
 
     private static HistoricalBar Bar(MarketEvent item) => (HistoricalBar)item.Payload;
 
-    private static (decimal, decimal, decimal, decimal, long) Values(MarketEvent item) =>
-        (Bar(item).Open, Bar(item).High, Bar(item).Low, Bar(item).Close, Bar(item).Volume);
 }

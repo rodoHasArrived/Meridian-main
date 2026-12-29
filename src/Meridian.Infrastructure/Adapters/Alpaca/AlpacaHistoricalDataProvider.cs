@@ -235,6 +235,9 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         ValidateCredentials();
         RequireRangeFeed();
 
+        if (from > to)
+            throw new ArgumentException("Daily bar dates require an ordered session window.", nameof(to));
+
         var normalizedSymbol = NormalizeSymbol(symbol);
         var sessions = new Dictionary<DateOnly, AdmittedDailyBar>();
         string? nextPageToken = null;
@@ -305,7 +308,13 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             DividendAmount: null,
             PriceBasis: RequestedPriceBasis,
             AdjustedPriceBasis: isAdjusted ? RequestedPriceBasis : HistoricalPriceBasis.Unknown
-        )).ToList();
+        )
+        {
+            // A nominal interval. The response does not declare which
+            // sessions contribute to each measurement.
+            AggregateWindow = new(bar.StartUtc, "1Day", TimeSpan.FromDays(1), "daily", false)
+            { Feed = _feed, TradeCount = bar.TradeCount, Vwap = bar.Vwap }
+        }).ToList();
 
         Log.Information("Fetched {Count} bars for {Symbol} from Alpaca", allBars.Count, SanitizeLogText(normalizedSymbol));
         return allBars;
@@ -631,11 +640,14 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
 
     private string BuildUrl(string symbol, DateOnly? from, DateOnly? to, string? pageToken, string? adjustment = null)
     {
-        var startDate = from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "2000-01-01";
-        var endDate = to?.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            ?? DateTime.UtcNow.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-        var url = $"{BaseUrl}/{symbol}/bars?timeframe=1Day&start={startDate}&end={endDate}&limit=10000&feed={Uri.EscapeDataString(_feed)}&adjustment={Uri.EscapeDataString(adjustment ?? _adjustment)}";
+        // Both limits are inclusive. Resolve each midnight independently for
+        // DST and stop before the following bar. With no end, Alpaca applies
+        // the requesting feed's own cutoff.
+        var start = UsEquityTradeDate.CalendarStartUtc(from ?? new DateOnly(2000, 1, 1));
+        var url = $"{BaseUrl}/{symbol}/bars?timeframe=1Day&start={FormatUtcInstant(start)}";
+        if (to is { } last && last < DateOnly.MaxValue)
+            url += $"&end={FormatUtcInstant(UsEquityTradeDate.CalendarStartUtc(last.AddDays(1)).AddTicks(-1))}";
+        url += $"&limit=10000&feed={Uri.EscapeDataString(_feed)}&adjustment={Uri.EscapeDataString(adjustment ?? _adjustment)}";
 
         if (!string.IsNullOrEmpty(pageToken))
         {

@@ -73,9 +73,9 @@ public sealed partial class AlpacaHistoricalDataProvider
         }
 
         var value = token.GetString();
-        if (value is not null && dataset is (TradesDataset or QuotesDataset) && string.IsNullOrWhiteSpace(value))
+        if (value is not null && string.IsNullOrWhiteSpace(value))
             throw Reject(AlpacaHistoricalRejection.MalformedEnvelope, dataset, symbol, "the continuation token is blank");
-        return string.IsNullOrEmpty(value) ? null : value;
+        return value;
     }
 
     /// <summary>
@@ -134,17 +134,6 @@ public sealed partial class AlpacaHistoricalDataProvider
         return (admitted, token);
     }
 
-    private static DateTimeOffset RequireTimestamp(JsonElement record, string dataset, string symbol)
-    {
-        if (!record.TryGetProperty("t", out var value) || value.ValueKind != JsonValueKind.String
-            || !value.TryGetDateTimeOffset(out var timestamp))
-        {
-            throw Reject(AlpacaHistoricalRejection.MissingRequiredField, dataset, symbol, "an observation has no readable timestamp (t)");
-        }
-
-        return timestamp;
-    }
-
     private static decimal RequireDecimal(JsonElement record, string field, string dataset, string symbol)
     {
         if (!record.TryGetProperty(field, out var value) || value.ValueKind != JsonValueKind.Number
@@ -195,7 +184,8 @@ public sealed partial class AlpacaHistoricalDataProvider
     }
 
     /// <summary>A daily bar whose required fields are all present and whose prices are positive.</summary>
-    private readonly record struct AdmittedDailyBar(DateOnly SessionDate, decimal Open, decimal High, decimal Low, decimal Close, long Volume);
+    private readonly record struct AdmittedDailyBar(DateOnly SessionDate, DateTimeOffset StartUtc,
+        decimal Open, decimal High, decimal Low, decimal Close, long Volume, int? TradeCount, decimal? Vwap);
 
     /// <summary>
     /// Reads one daily bar. A missing field is refused rather than read as zero; a zero volume is
@@ -207,21 +197,29 @@ public sealed partial class AlpacaHistoricalDataProvider
         if (record.ValueKind != JsonValueKind.Object)
             throw Reject(AlpacaHistoricalRejection.MalformedEnvelope, dataset, symbol, "a bar is not a JSON object");
 
-        var timestamp = RequireTimestamp(record, dataset, symbol);
+        if (!AlpacaObservationTime.TryRead(record, out var timestamp, out var remainder) || remainder != 0)
+            throw Reject(AlpacaHistoricalRejection.MissingRequiredField, dataset, symbol, "a daily bar has no representable start instant (t)");
         var open = RequireDecimal(record, "o", dataset, symbol);
         var high = RequireDecimal(record, "h", dataset, symbol);
         var low = RequireDecimal(record, "l", dataset, symbol);
         var close = RequireDecimal(record, "c", dataset, symbol);
         var volume = RequireNonNegativeInteger(record, "v", dataset, symbol);
 
-        if (!IsValidOhlc(open, high, low, close))
-            throw Reject(AlpacaHistoricalRejection.InvalidObservation, dataset, symbol, "a bar has a non-positive price");
+        if (!IsValidOhlc(open, high, low, close) || high < Math.Max(open, close) || low > Math.Min(open, close))
+            throw Reject(AlpacaHistoricalRejection.InvalidObservation, dataset, symbol, "a bar has invalid OHLC prices");
+
+        // Legacy rows may omit these fields. A supplied value must fit the
+        // shared historical measurement contract without truncation.
+        long? count = record.TryGetProperty("n", out _) ? RequireNonNegativeInteger(record, "n", dataset, symbol) : null;
+        decimal? vwap = record.TryGetProperty("vw", out _) ? RequireDecimal(record, "vw", dataset, symbol) : null;
+        if (count > int.MaxValue || vwap < 0)
+            throw Reject(AlpacaHistoricalRejection.InvalidObservation, dataset, symbol, "a daily measurement is out of range");
 
         var sessionDate = DateOnly.FromDateTime(timestamp.UtcDateTime);
         if ((from.HasValue && sessionDate < from.Value) || (to.HasValue && sessionDate > to.Value))
             throw Reject(AlpacaHistoricalRejection.OutsideRequestedWindow, dataset, symbol, "a bar's session is outside the requested window");
 
-        return new AdmittedDailyBar(sessionDate, open, high, low, close, volume);
+        return new AdmittedDailyBar(sessionDate, timestamp.ToUniversalTime(), open, high, low, close, volume, (int?)count, vwap);
     }
 
     // Both v2 tick bounds are inclusive. A print just past the upper bound can

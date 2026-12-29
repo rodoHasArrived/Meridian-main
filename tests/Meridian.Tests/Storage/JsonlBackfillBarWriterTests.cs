@@ -142,6 +142,32 @@ public sealed class JsonlBackfillBarWriterTests
     }
 
     [Fact]
+    public async Task WriteAsync_ChangedMeasurementsAreRevisionsOfOneSession_IncludingAReturnToEarlierValues()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(WriteAsync_ChangedMeasurementsAreRevisionsOfOneSession_IncludingAReturnToEarlierValues));
+        var root = artifacts.RootPath;
+        var original = Bar("AAPL", 25m, source: "polygon");
+        var window = new HistoricalAggregateWindow(original.ToTimestampUtc(), "1day", TimeSpan.FromDays(1), "daily", false)
+        { TradeCount = 10, Vwap = 25m };
+        original = original with { AggregateWindow = window };
+        var revised = original with { AggregateWindow = window with { TradeCount = 11 } };
+        var other = revised with { AggregateWindow = revised.AggregateWindow! with { Vwap = 25.01m } };
+        await WriteAsync(root, 1, original);
+        await WriteAsync(root, 2, revised);
+        await WriteAsync(root, 3, other);
+        await WriteAsync(root, 4, other);
+        var stored = await ReadAsync(root);
+        Assert.Equal(3, stored.Count);
+        Assert.Equal(other, Assert.Single(HistoricalBarVersions.Select(stored)).Payload);
+
+        await WriteAsync(root, 5, original);
+        var all = await ReadAsync(root);
+        Assert.Equal(4, all.Count);
+        Assert.Equal([original, original], HistoricalBarVersions.Select(all).Select(item => (HistoricalBar)item.Payload));
+        Assert.Equal(other, Assert.Single(HistoricalBarVersions.Select(stored)).Payload);
+    }
+
+    [Fact]
     public async Task WriteAsync_IntradayBarsOfOneSessionAreNotVersions()
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(WriteAsync_IntradayBarsOfOneSessionAreNotVersions));
@@ -216,6 +242,106 @@ public sealed class JsonlBackfillBarWriterTests
 
         static HistoricalBar LaterBar() => new("AAPL", new DateOnly(2025, 6, 2), 100m, 100m, 100m, 100m, 100, "stooq",
             PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+    }
+
+    [Fact]
+    public async Task SeriesDownloads_RestatementRequiresEverySessionOfOneFeed_AndRespectsTheCutoff()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_RestatementRequiresEverySessionOfOneFeed_AndRespectsTheCutoff));
+        var root = artifacts.RootPath;
+        var start = new DateOnly(2024, 1, 2);
+        var end = DateOnly.FromDateTime(Downloaded.UtcDateTime);
+        MarketEvent Daily(int hour, DateOnly day, string? feed, decimal price)
+        {
+            var bar = new HistoricalBar("AAPL", day, price, price, price, price, 100, "alpaca", PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+            if (feed is not null)
+                bar = bar with
+                {
+                    AggregateWindow = new(bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false)
+                    { Feed = feed, TradeCount = hour, Vwap = price }
+                };
+            return Event(hour, bar);
+        }
+
+        var older = Daily(1, start, "iex", 110m);
+        var later = Daily(1, end, "iex", 120m);
+        var legacy = Daily(1, start, null, 111m);
+        var sip = Daily(1, start, "sip", 112m);
+        var partial = Daily(2, end, "iex", 60m);
+        var split = Daily(3, start, "iex", 55m);
+        var refreshed = Daily(3, end, "iex", 60m);
+        var downloads = new SeriesDownloads(root);
+        await downloads.RecordAsync("partial", end, end, Downloaded.AddHours(2), [partial]);
+        await downloads.RecordAsync("full", start, end, Downloaded.AddHours(3), [split, refreshed]);
+        MarketEvent[] first = [older, later, legacy, sip, partial];
+        var asOf = new SeriesDownloads(root, Downloaded.AddHours(2));
+        Assert.Equal([older, later, legacy, sip], await HistoricalBarVersions.SelectAsync(first, asOf));
+        Assert.Equal([legacy, sip, split, refreshed], await HistoricalBarVersions.SelectAsync([.. first, split, refreshed], downloads));
+    }
+
+    [Fact]
+    public async Task SeriesDownloads_DailyRestatementCannotReplaceIntradayWindows()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_DailyRestatementCannotReplaceIntradayWindows));
+        var downloads = new SeriesDownloads(artifacts.RootPath);
+        var original = Bar("AAPL", 100m, HistoricalPriceBasis.SplitAdjusted, "polygon");
+        var minute = new HistoricalAggregateWindow(original.ToTimestampUtc().AddHours(15), "1min", TimeSpan.FromMinutes(1), "regular", false)
+        { TradeCount = 1 };
+        var first = Event(1, original with { AggregateWindow = minute });
+        var second = Event(1, original with { AggregateWindow = minute with { StartUtc = minute.StartUtc.AddMinutes(1) } });
+        var daily = Event(2, Bar("AAPL", 99m, HistoricalPriceBasis.SplitAdjusted, "polygon"));
+        await downloads.RecordAsync("daily", original.SessionDate, DateOnly.FromDateTime(Downloaded.UtcDateTime), Downloaded.AddHours(2), [daily]);
+        Assert.Equal([first, second, daily], await HistoricalBarVersions.SelectAsync([first, second, daily], downloads));
+    }
+
+    [Fact]
+    public async Task SeriesDownloads_APartitionFromAnotherProviderCannotEstablishAWholeSeries()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_APartitionFromAnotherProviderCannotEstablishAWholeSeries));
+        var today = DateOnly.FromDateTime(Downloaded.UtcDateTime);
+        var first = Event(1, Bar("AAPL", 100m, HistoricalPriceBasis.SplitAdjusted, "alpaca"));
+        var alternate = Event(2, Bar("AAPL", 50m, HistoricalPriceBasis.SplitAdjusted, "polygon"));
+        var next = Event(2, new HistoricalBar("AAPL", today, 51m, 51m, 51m, 51m, 100, "alpaca",
+            PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+        var downloads = new SeriesDownloads(artifacts.RootPath);
+        await downloads.RecordAsync("mixed", new DateOnly(2024, 1, 2), today, Downloaded.AddHours(2), [alternate, next]);
+        Assert.Equal([first, alternate, next], await HistoricalBarVersions.SelectAsync([first, alternate, next], downloads));
+    }
+
+    [Fact]
+    public async Task SeriesDownloads_AnotherFeedBetweenWorkerRequestsCannotBeBridgedAsAHoliday()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_AnotherFeedBetweenWorkerRequestsCannotBeBridgedAsAHoliday));
+        var downloads = new SeriesDownloads(artifacts.RootPath);
+        var monday = new DateOnly(2026, 6, 29);
+        MarketEvent Day(int offset, string feed, decimal close, int hour)
+        {
+            var bar = new HistoricalBar("AAPL", monday.AddDays(offset), close, close, close, close, 100, "alpaca",
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+            return Event(hour, bar with { AggregateWindow = new(bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false) { Feed = feed } });
+        }
+        MarketEvent[] original = [Day(0, "iex", 100m, 1), Day(1, "iex", 101m, 1), Day(2, "iex", 102m, 1)];
+        MarketEvent[] parts = [Day(0, "iex", 50m, 2), Day(1, "sip", 50.5m, 3), Day(2, "iex", 51m, 4)];
+        for (var i = 0; i < parts.Length; i++)
+            await downloads.RecordAsync("worker", monday.AddDays(i), monday.AddDays(i), Downloaded.AddHours(i + 2), [parts[i]]);
+        var chosen = await HistoricalBarVersions.SelectAsync([.. original, .. parts], downloads);
+        Assert.Equal([.. original, parts[1]], chosen);
+    }
+
+    [Fact]
+    public async Task SeriesDownloads_TiedRefreshesMustAgree()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SeriesDownloads_TiedRefreshesMustAgree));
+        var root = artifacts.RootPath;
+        var a = Event(1, Bar("AAPL", 100m, HistoricalPriceBasis.FullyAdjusted));
+        var b = Event(2, Bar("AAPL", 105m, HistoricalPriceBasis.FullyAdjusted));
+        Task Add(string job, MarketEvent row) => new SeriesDownloads(root).RecordAsync(job,
+            new DateOnly(2024, 1, 2), DateOnly.FromDateTime(Downloaded.UtcDateTime), Downloaded.AddHours(3), [row]);
+        await Add("one", b);
+        await Add("two", b);
+        Assert.Equal(b, Assert.Single(await HistoricalBarVersions.SelectAsync([a, b], new SeriesDownloads(root))));
+        await Add("three", a);
+        await Assert.ThrowsAsync<InvalidDataException>(() => HistoricalBarVersions.SelectAsync([a, b], new SeriesDownloads(root)));
     }
 
     [Fact]

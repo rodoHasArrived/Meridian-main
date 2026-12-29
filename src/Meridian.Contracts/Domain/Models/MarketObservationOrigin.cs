@@ -90,6 +90,10 @@ public static class UsEquityTradeDate
     public static DateOnly CalendarDate(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Eastern).Date);
 
+    /// <summary>Alpaca stock daily bars are labelled at New York midnight, independently of the overnight trade date.</summary>
+    public static DateTimeOffset CalendarStartUtc(DateOnly date) =>
+        TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), Eastern);
+
     /// <summary>Massive's consolidated session begins at 21:00 Eastern.</summary>
     public static DateOnly Resolve(DateTimeOffset instant) => Resolve(instant, 21);
 

@@ -152,6 +152,7 @@ public sealed partial class BacktestEngine(
 
         // A run bound to a sealed research working set reads only data the set sealed, unchanged.
         ResearchWorkingSetEvidence? workingSetEvidence = null;
+        ResearchWorkingSetManifest? workingSet = null;
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null;
         // The warm-up reads from this date, so everything the strategy sees is verified, not only the window.
         var warmupStart = request.WarmupFrom;
@@ -174,6 +175,7 @@ public sealed partial class BacktestEngine(
                 throw new InvalidOperationException($"Research working set check failed: {decision.Reason}");
 
             verifiedPartitions = decision.VerifiedPartitions;
+            workingSet = decision.Manifest;
             workingSetEvidence = new ResearchWorkingSetEvidence(
                 decision.Manifest.WorkingSetId,
                 decision.Manifest.Name,
@@ -196,7 +198,7 @@ public sealed partial class BacktestEngine(
         var resolvedIdentities = new Dictionary<string, SecurityDetailDto?>(StringComparer.OrdinalIgnoreCase);
         var scheduleResolver = new HistoricalSessionScheduleResolver(
             _securityIdentity, identityAsOfUtc: replayIdentityAsOf, resolvedIdentities: resolvedIdentities);
-        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc);
+        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc, workingSet);
 
         if (rawCanonical && universe.Count == 0)
             throw new InvalidOperationException("Canonical raw-price replay requires a nonempty historical-bar universe.");
@@ -582,7 +584,7 @@ public sealed partial class BacktestEngine(
             benchmarkOnly ?? resolvedAssetEvents,
             canonicalActions, universe, storedActionSource, canonicalQueries,
             replayIdentityAsOf, new KnownOn(startedUtc));
-        if (await ComputeBenchmarkRelativeAsync(request, allSnapshots, benchmarkBasis, ct).ConfigureAwait(false) is { } benchmarkRelative)
+        if (await ComputeBenchmarkRelativeAsync(request, allSnapshots, benchmarkBasis, inputEvidence.ReplayFrom, ct).ConfigureAwait(false) is { } benchmarkRelative)
             metrics = metrics with { BenchmarkRelative = benchmarkRelative };
         sw.Stop();
 

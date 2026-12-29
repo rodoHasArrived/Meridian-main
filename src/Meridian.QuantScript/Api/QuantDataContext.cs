@@ -44,7 +44,14 @@ public sealed class QuantDataContext(
         var stored = new List<MarketEvent>();
         await foreach (var evt in store.QueryAsync(query, ct))
             stored.Add(evt);
-        foreach (var evt in await HistoricalBarVersions.SelectAsync(stored, downloads, ct))
+        var selected = await HistoricalBarVersions.SelectAsync(stored, downloads, ct);
+        foreach (var source in selected.GroupBy(static evt => evt.Source, StringComparer.OrdinalIgnoreCase))
+        {
+            if (HistoricalBarVersions.ProjectionProblem(source.Select(static evt => evt.Payload).OfType<HistoricalBar>()
+                .Where(bar => bar.SessionDate >= from && bar.SessionDate <= to)) is { } problem)
+                throw new InvalidDataException(problem);
+        }
+        foreach (var evt in selected)
         {
             if (evt.Payload is HistoricalBar bar &&
                 bar.SessionDate >= from && bar.SessionDate <= to)

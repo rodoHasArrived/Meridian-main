@@ -144,6 +144,8 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
         first.Benchmark!.BenchmarkTotalReturn.Should().NotBeNull();
         rerun.Benchmark.Should().BeEquivalentTo(first.Benchmark, "the cutoff applies to the benchmark's bars as it does to the run's");
         latest.Benchmark!.BenchmarkTotalReturn.Should().NotBe(first.Benchmark.BenchmarkTotalReturn);
+        latest.Benchmark.BenchmarkTotalReturn.Should().BeNull("a partial restatement on an unknown scale is not a benchmark return");
+        latest.Benchmark.UnavailableReason.Should().Contain("unknown price basis");
     }
 
     [Fact]
@@ -259,6 +261,25 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
         row.Versions.Select(version => version.Close).Should().Equal(original[0].Close, original[0].Close / 2);
         row.Versions.Select(version => version.Used).Should().Equal(used == 0, used == 1);
         atCutoff.Bars[1].Versions.Select(version => (version.Used, version.AfterCutoff)).Should().Equal((true, false), (false, true));
+    }
+
+    [Fact]
+    public async Task DailyBars_VersionReviewShowsMeasurementChangesWithinTheRightFeed()
+    {
+        var root = Root("feed-versions");
+        var bar = new HistoricalBar("SPY", First, 100m, 101m, 99m, 100m, 1000, "alpaca", PriceBasis: HistoricalPriceBasis.Raw);
+        var window = new HistoricalAggregateWindow(bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false)
+        { Feed = "iex", TradeCount = 20, Vwap = 100m };
+        var writer = new JsonlBackfillBarWriter(root);
+        foreach (var observation in new[] { window, window with { Feed = "sip" }, window with { TradeCount = 21 } })
+            await writer.WriteAsync(DataGranularity.Daily, [bar with { AggregateWindow = observation }], "alpaca");
+
+        var result = await new StrategyBuilderBarVersionService(root).ListAsync(["SPY"], First, First, null);
+        result.Error.Should().BeNull();
+        var versions = result.Bars.Should().ContainSingle().Which.Versions;
+        versions.Select(row => row.AggregateWindow!.TradeCount).Should().Equal(20, 21);
+        versions.Select(row => row.AggregateWindow!.Feed).Should().OnlyContain(feed => feed == "iex");
+        versions.Select(row => row.Used).Should().Equal(false, true);
     }
 
     [Fact]

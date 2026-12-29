@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Storage.Backfill;
 using Meridian.Storage.Replay;
 using Xunit;
@@ -144,6 +145,22 @@ public sealed class HistoricalBarIncrementalImportTests : IDisposable
 
         plan.Blockers.Should().Equal(HistoricalBarImportBlocker.PriceBasisConflict);
         plan.StoredPriceBases.Should().Equal(HistoricalPriceBasis.Raw);
+    }
+
+    [Fact]
+    public async Task RevisedVwapAfterPreview_RequiresANewPreview()
+    {
+        var bar = new HistoricalBar(Symbol, D(5), 10m, 11m, 9m, 10m, 1000, "alpaca", PriceBasis: HistoricalPriceBasis.Raw);
+        var window = new HistoricalAggregateWindow(bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false)
+        { Vwap = 10m, Feed = "iex" };
+        var writer = new JsonlBackfillBarWriter(DataRoot);
+        await writer.WriteAsync(DataGranularity.Daily, [bar with { AggregateWindow = window }], "alpaca");
+        var extension = WriteCsv("date,close\n2024-01-08,11.1\n");
+        var plan = await PlanAsync(extension);
+        await writer.WriteAsync(DataGranularity.Daily,
+            [bar with { AggregateWindow = window with { Vwap = 10.002m } }], "alpaca");
+        var apply = () => ApplyAsync(extension, plan.PlanHash);
+        await apply.Should().ThrowAsync<InvalidOperationException>().WithMessage("*changed since the preview*");
     }
 
     [Fact]

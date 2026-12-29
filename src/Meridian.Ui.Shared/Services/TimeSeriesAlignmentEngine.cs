@@ -11,6 +11,7 @@ using Meridian.DataIntegration.Historical;
 using Meridian.Domain.Events;
 using Meridian.Platform.Scheduling;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Store;
 
 namespace Meridian.Ui.Shared.Services;
@@ -254,6 +255,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         var to = new DateTimeOffset(plan.To.AddDays(2).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var outsideCalendar = 0;
         var archive = new JsonlMarketDataStore(storageOptions.RootPath);
+        var downloads = plan.InputKind == DatasetKind.DailyBars ? new SeriesDownloads(storageOptions.RootPath, DateTimeOffset.UtcNow) : null;
         var candidates = new List<RetainedMarketEvent>();
         var seriesFeeds = new Dictionary<(SeriesKey Series, MarketEventType Type, DateOnly Date), string>();
         var historical = new Dictionary<SeriesKey, HistoricalTradeIndex>();
@@ -264,6 +266,14 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         await foreach (var retained in archive.ReadAlignmentEventsAsync(
             plan.Symbols.ToHashSet(StringComparer.OrdinalIgnoreCase), eventTypes, storageOptions, from, to, inputTimeframe, ct).ConfigureAwait(false))
             candidates.Add(retained);
+
+        if (downloads is not null)
+        {
+            var selected = await HistoricalBarVersions.SelectAsync(candidates.Select(static r => r.Event).ToArray(),
+                downloads, plan.From, null, ct).ConfigureAwait(false);
+            var kept = selected.ToHashSet(ReferenceEqualityComparer.Instance);
+            candidates.RemoveAll(item => !kept.Contains(item.Event));
+        }
 
         // The bounded archive reader retains the original path, line and byte digest. Only
         // selected publications may contribute to financial volume or the transformation hash.
@@ -325,6 +335,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             var feed = evt.Payload switch
             {
                 AggregateBarPayload bar => bar.Feed,
+                HistoricalBar bar => bar.AggregateWindow?.Feed,
                 Trade print => print.Origin?.Feed,
                 _ => null
             };
@@ -366,7 +377,8 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
             HistoricalBar bar when evt.Type == MarketEventType.HistoricalBar => new(
                 id, $"day:{bar.SessionDate.DayNumber}", bar.ToTimestampUtc(), null, bar.SessionDate, evt.Sequence,
                 bar.IsAdjusted is true ? Basis.Adjusted : bar.IsAdjusted is false ? Basis.Raw : Basis.Unknown,
-                bar.Open, bar.High, bar.Low, bar.Close, bar.Volume),
+                bar.Open, bar.High, bar.Low, bar.Close, bar.Quantity)
+            { Measurements = bar.MeasurementIdentitySuffix() },
             AggregateBarPayload bar when evt.Type == MarketEventType.AggregateBar && bar.StartTime != default &&
                 bar.Open > 0 && bar.Close > 0 && bar.High >= Math.Max(bar.Open, bar.Close) &&
                 bar.Low > 0 && bar.Low <= Math.Min(bar.Open, bar.Close) && bar.Volume >= 0 => new(
@@ -459,6 +471,7 @@ internal sealed partial class TimeSeriesAlignmentEngine(StorageOptions storageOp
         public (long Ticks, long Monotonic) Receipt { get; init; }
         public byte NanosecondRemainder { get; init; }
         public int? HistoricalGroup { get; init; }
+        public string? Measurements { get; init; }
     }
     private sealed record AlignedValue(decimal Open, decimal High, decimal Low, decimal Close, decimal? Volume,
         string Status, string[] SourceIds);
