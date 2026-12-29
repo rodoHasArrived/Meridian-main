@@ -8,7 +8,8 @@ using NpgsqlTypes;
 
 namespace Meridian.Storage.SecurityMaster;
 
-public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, ICurrentSecurityBatchReader
+public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, ICurrentSecurityBatchReader,
+    ISecurityProjectionBatchReader
 {
     private const string OptionContractProjectionTable = "option_contract_projection";
     private const string OptionSeriesProjectionTable = "option_series_projection";

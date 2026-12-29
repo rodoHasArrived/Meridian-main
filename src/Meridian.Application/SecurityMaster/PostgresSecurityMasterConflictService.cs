@@ -47,7 +47,11 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         // Load only after taking the conflict-reconciliation lock. An ingest that has persisted a
         // projection but not its conflict row is allowed to finish before this snapshot; an ingest
         // that starts later blocks here and cannot be incorrectly superseded by a stale refresh.
-        var all = await _store.LoadAllAsync(ct).ConfigureAwait(false);
+        // Only securities that may share a claim can conflict, so a store that can find them reads
+        // those instead of the universe. The cutoff precedes detection's own clock reading.
+        var all = _store is ISecurityProjectionBatchReader claimants
+            ? await claimants.LoadPossibleIdentifierClaimantsAsync(DateTimeOffset.UtcNow, ct).ConfigureAwait(false)
+            : await _store.LoadAllAsync(ct).ConfigureAwait(false);
         var detected = SecurityMasterConflictDetection.DetectAll(all, DateTimeOffset.UtcNow);
 
         // Detection emits every claimant pair, so a value shared by N securities yields O(N²)
