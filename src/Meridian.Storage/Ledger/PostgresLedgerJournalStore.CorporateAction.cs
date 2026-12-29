@@ -225,7 +225,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerOpenLotSuccessor
         await LockSuccessorLotLabelsAsync(connection, transaction, command, before.Account, ct).ConfigureAwait(false);
         await CorporateActionSuccessorAncestry.ValidateAsync(before, instruction, async birthBatchId =>
         {
-            var batch = await LoadAtomicTaxLotBatchAsync(connection, transaction, birthBatchId, ct).ConfigureAwait(false);
+            var batch = await _lotReader.LoadBatchAsync(connection, transaction, new LedgerMutationBatchId(birthBatchId), ct).ConfigureAwait(false);
             if (batch is null)
                 return null;
             if (batch.LedgerBookId != command.LedgerBookId)
