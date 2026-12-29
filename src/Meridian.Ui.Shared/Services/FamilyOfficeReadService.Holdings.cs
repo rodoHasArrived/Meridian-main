@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Shared.Contracts;
@@ -29,6 +30,14 @@ public sealed partial class FamilyOfficeReadService
                         line.SecurityName ?? line.Identifier, line.AssetClass, line.Currency, line.Quantity, line.MarketValue,
                         line.CostBasis is { } cost ? line.MarketValue - cost : null))]
                     : [];
+        }
+
+        if (ObservedBalanceSource.IsObserved(snapshot.Source))
+        {
+            var observed = _observedPositions is null ? null : await _observedPositions(account.AccountId, snapshot, ct).ConfigureAwait(false);
+            return observed is null ? [] : [.. observed.Positions.Select(static row => new HeldPosition(
+                row.PositionId ?? row.Symbol, row.Symbol, row.Name ?? row.Symbol, row.AssetClass, row.Currency,
+                row.Quantity, row.MarketValue, row.UnrealizedGain))];
         }
 
         return brokerage.Accounts[account.AccountId].Any(row => ReportedTogether(row, snapshot))

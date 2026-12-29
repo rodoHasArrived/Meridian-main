@@ -58,6 +58,9 @@ public sealed class TenantGuardedLocalFundAccountService(InMemoryFundAccountServ
     public Task<AccountReconciliationRunDto> ReconcileAccountAsync(ReconcileAccountRequest request, CancellationToken ct = default)
         => gate.ExecuteAsync(() => inner.ReconcileAccountAsync(request, ct));
 
+    public Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(RecordStatementTieOutRequest request, CancellationToken ct = default)
+        => gate.ExecuteAsync(() => inner.RecordStatementTieOutAsync(request, ct));
+
     public Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(Guid accountId, CancellationToken ct = default)
         => gate.ExecuteAsync(() => inner.GetReconciliationRunsAsync(accountId, ct));
 

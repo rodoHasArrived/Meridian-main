@@ -101,6 +101,14 @@ public interface IFundAccountService
     Task<AccountReconciliationRunDto> ReconcileAccountAsync(
         ReconcileAccountRequest request, CancellationToken ct = default);
 
+    /// <summary>
+    /// Retains an operator's check of the account against its statement for one date. A difference stays an
+    /// open break until a later check of the same date agrees.
+    /// </summary>
+    Task<AccountReconciliationRunDto> RecordStatementTieOutAsync(
+        RecordStatementTieOutRequest request, CancellationToken ct = default)
+        => Task.FromException<AccountReconciliationRunDto>(new NotSupportedException("Statement checks cannot be recorded by this account authority."));
+
     Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(
         Guid accountId, CancellationToken ct = default);
 

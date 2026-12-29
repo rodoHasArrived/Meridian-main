@@ -4362,7 +4362,7 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 
 ### Current Summary
 
-W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 3 of 8 are implemented: every account shows whether it counts in the total, a complete statement can be accepted as the account balance, and synced and imported accounts list their positions with any unexplained value on its own line. Statement tie-out is next.
+W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 6 of 8 are implemented: account coverage, statement promotion, position detail, statement checks, returns, and accepting single read-only observations. Accounts known only from statements or read-only connections are not measurable for returns yet. Private valuations are next.
 
 ### Status References
 
@@ -4373,6 +4373,10 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/family-office-screen.tsx](../../../src/Meridian.Ui/dashboard/src/screens/family-office-screen.tsx)
 - Evidence: [src/Meridian.Application/Integrations/StatementHoldingPromotionService.cs](../../../src/Meridian.Application/Integrations/StatementHoldingPromotionService.cs)
 - Evidence: [tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs](../../../tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs](../../../tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs](../../../tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs)
+- Evidence: [src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs](../../../src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs)
+- Evidence: [tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs](../../../tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs)
 - Evidence: [tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs](../../../tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs)
 
 

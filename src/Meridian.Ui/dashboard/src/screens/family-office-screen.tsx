@@ -9,6 +9,8 @@ import { EmptyState } from "@/components/data/empty-state";
 import { OperationalTrustSummary } from "@/components/meridian/operational-trust-summary";
 import { FamilyOfficeAccountCoverage } from "@/screens/family-office-account-coverage";
 import { FamilyOfficeHoldings } from "@/screens/family-office-holdings";
+import { FamilyOfficeReturns } from "@/screens/family-office-returns";
+import { FamilyOfficeStatementCheck } from "@/screens/family-office-statement-check";
 import { FamilyOwnershipGraph } from "@/screens/family-ownership-graph";
 import { FamilyOfficeRelationshipTable } from "@/screens/family-office-ownership-graph";
 import { PrivateCapitalLifecyclePanel } from "@/features/private-capital-lifecycle/private-capital-lifecycle-panel";
@@ -152,6 +154,18 @@ export function FamilyOfficeScreen({ entityStructure }: { entityStructure?: Fami
     };
   }, [entityStructure, reloadToken, familyOfficeId, appliedStructureDate, readScopeKey]);
 
+  const currentReadScope = useRef(readScopeKey);
+  useEffect(() => { currentReadScope.current = readScopeKey; }, [readScopeKey]);
+  /** Reads the household again behind the screen, so recording a check does not close what is open. */
+  const refreshAfterCheck = async () => {
+    try {
+      const overview = await getFamilyOfficeOverview({}, familyOfficeId || undefined, appliedStructureDate || undefined);
+      if (currentReadScope.current === readScopeKey) setLoadedStructure(mapFamilyOfficeOverview(overview));
+    } catch {
+      // The check itself was recorded and is shown; the older table stays until the next load.
+    }
+  };
+
   const resolvedStructure = entityStructure === undefined
     ? loadedReadScope === readScopeKey ? loadedStructure : null
     : entityStructure;
@@ -270,6 +284,14 @@ export function FamilyOfficeScreen({ entityStructure }: { entityStructure?: Fami
 
       {resolvedStructure?.accountCoverage ? (
         <FamilyOfficeAccountCoverage coverage={resolvedStructure.accountCoverage} scopeKey={resolvedStructure.familyOfficeId} />
+      ) : null}
+
+      {resolvedStructure?.accountCoverage ? (
+        <FamilyOfficeReturns key={resolvedStructure.familyOfficeId} familyOfficeId={resolvedStructure.familyOfficeId} />
+      ) : null}
+
+      {resolvedStructure?.accountCoverage ? (
+        <FamilyOfficeStatementCheck accounts={resolvedStructure.accountCoverage} onRecorded={refreshAfterCheck} />
       ) : null}
 
       {resolvedStructure?.holdings ? (

@@ -118,6 +118,7 @@
   <ItemGroup Label="Reconciliation">
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/BrokerStatementCashDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/StatementHoldingPromotionDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/ObservedBalanceReviewDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/IReconciliationApiService.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/StatementImportContracts.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Reconciliation/StatementToleranceProfileDtos.cs" />

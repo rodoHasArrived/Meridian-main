@@ -7,6 +7,8 @@ Contracts whose names start with these letters. References to other pages remain
 ```mermaid
 classDiagram
     %% fund-governance-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_FundStructure_ObservedBalanceSource["ObservedBalanceSource"] {
+    }
     class Meridian_Contracts_FundStructure_OrganizationStructureGraphDto["OrganizationStructureGraphDto"] {
         +IReadOnlyList~AccountSummaryDto~ Accounts
         +IReadOnlyList~FundStructureAssignmentDto~ Assignments
@@ -129,6 +131,12 @@ classDiagram
         +decimal? DebitBalance
         +DateTimeOffset EffectiveAt
         +decimal? ExcessLiquidity
+    }
+    class Meridian_Contracts_FundStructure_RecordStatementTieOutRequest["RecordStatementTieOutRequest"] {
+        +Guid AccountId
+        +IReadOnlyList~StatementTieOutCheck~ Checks
+        +string RequestedBy
+        +DateOnly StatementDate
     }
     class Meridian_Contracts_FundStructure_ReplaceOwnershipLinkRequest["ReplaceOwnershipLinkRequest"] {
         +Guid ChildNodeId
@@ -361,6 +369,18 @@ classDiagram
     }
     class Meridian_Contracts_FundStructure_StatementBalanceSource["StatementBalanceSource"] {
     }
+    class Meridian_Contracts_FundStructure_StatementTieOut["StatementTieOut"] {
+    }
+    class Meridian_Contracts_FundStructure_StatementTieOutCheck["StatementTieOutCheck"] {
+        +string Category
+        +string Label
+        +string Reason
+        +decimal? Recorded
+        +decimal? Stated
+        +decimal Tolerance
+    }
+    class Meridian_Contracts_FundStructure_StatementTieOutStatus["StatementTieOutStatus"] {
+    }
     class Meridian_Contracts_FundStructure_TransferMatchDto["TransferMatchDto"] {
         +decimal? AmountVariance
         +string? EvidencePath
@@ -435,6 +455,7 @@ classDiagram
     Meridian_Contracts_FundStructure_OrganizationStructureGraphDto --> Meridian_Contracts_FundStructure_VehicleSummaryDto
     Meridian_Contracts_FundStructure_OwnershipGraphValidationResultDto --> Meridian_Contracts_FundStructure_OwnershipGraphValidationIssueDto
     Meridian_Contracts_FundStructure_OwnershipLinkDto --> Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto
+    Meridian_Contracts_FundStructure_RecordStatementTieOutRequest --> Meridian_Contracts_FundStructure_StatementTieOutCheck
     Meridian_Contracts_FundStructure_ReplaceOwnershipLinkRequest --> Meridian_Contracts_FundStructure_OwnershipRelationshipTypeDto
     Meridian_Contracts_FundStructure_SleeveCapitalReservationDecision --> Meridian_Contracts_FundStructure_SleeveCapitalReservationOutcome
     Meridian_Contracts_FundStructure_SleeveCapitalReservationPlan --> Meridian_Contracts_FundStructure_SleeveCapitalPlanDiagnostic

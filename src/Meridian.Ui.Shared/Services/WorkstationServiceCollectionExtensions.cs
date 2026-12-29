@@ -1167,7 +1167,9 @@ public static partial class WorkstationServiceCollectionExtensions
                     providerId: null,
                     (candidates, _) => Task.FromResult<IReadOnlySet<Guid>>(candidates.Where(accountIds.Contains).ToHashSet()),
                     ct, tenant?.TenantId, tenant?.CompanyId).ConfigureAwait(false);
-            }));
+            },
+            returnHistory: sp.GetService<BrokeragePortfolioSyncService>(),
+            observedPositions: (accountId, balance, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().ReadRecordedPositionsAsync(accountId, balance, ct)));
         services.TryAddSingleton<IOperationsStatusDerivationService, OperationsStatusDerivationService>();
         services.TryAddSingleton<IOperationsContinuityRepository>(sp =>
         {
@@ -1637,6 +1639,12 @@ public static partial class WorkstationServiceCollectionExtensions
             && sp.GetService<IAccountQueryService>() is { } accounts
             && sp.GetService<IAccountManagementService>() is { } management
                 ? new StatementHoldingPromotionService(evidence, accounts, management, sp.GetService<TimeProvider>())
+                : null!);
+        services.TryAddSingleton<StatementTieOutService>(sp =>
+            sp.GetService<Meridian.PortfolioRecords.FundAccounts.IFundAccountService>() is { } accounts
+                ? new StatementTieOutService(accounts,
+                    (accountId, balance, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().ReadRecordedPositionsAsync(accountId, balance, ct),
+                    sp.GetService<TimeProvider>())
                 : null!);
         services.TryAddSingleton<IStatementReconciliationIntakeAuthority>(sp =>
             new StatementReconciliationIntakeAuthority(

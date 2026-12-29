@@ -59,6 +59,7 @@ public sealed partial class ProviderLedgerReconciliationService
         => source is not null
             && (source.StartsWith("brokerage-sync:", StringComparison.OrdinalIgnoreCase)
                 || StatementBalanceSource.IsStatement(source)
+                || ObservedBalanceSource.IsObserved(source)
                 || source.StartsWith("Plaid", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Application.FundStructure;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -12,7 +13,7 @@ namespace Meridian.Tests.Ui;
 /// A household total is only as good as the list of accounts behind it. These scenarios pin that every
 /// account is listed once with its inclusion state, and that nothing drops out or counts twice silently.
 /// </summary>
-public sealed class FamilyOfficeAccountCoverageTests
+public sealed partial class FamilyOfficeAccountCoverageTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly Today = new(2026, 12, 28);
@@ -252,6 +253,35 @@ public sealed class FamilyOfficeAccountCoverageTests
         (await household.ReadAsync()).PublicAssets.Should().ContainSingle().Which.AssetClass.Should().Be("MarketableSecurities");
     }
 
+    [Fact]
+    public async Task ReconciliationStatus_RestsOnTheDeclaredStatementDate()
+    {
+        var household = await Household.CreateAsync();
+        var id = await household.AddAsync("Checked", 100m, 0m);
+        Row((await household.ReadAsync()).AccountCoverage!, id).StatementCheckStatus.Should().BeNull();
+
+        async Task<FamilyAccountCoverageDto> CheckAsync(DateOnly date, decimal? recorded, decimal? stated)
+        {
+            await household.CheckAsync(id, date, recorded, stated);
+            return Row((await household.ReadAsync()).AccountCoverage!, id);
+        }
+
+        var november = new DateOnly(2026, 11, 30);
+        var matched = await CheckAsync(november, 100m, 100m);
+        (matched.StatementCheckDate, matched.StatementCheckStatus, matched.ReconciliationStatus)
+            .Should().Be((november, "Matches", "Reconciled"));
+
+        // The run a sync makes compares nothing with a statement, so it must not hide the check.
+        await household.ReconcileAsync(id, Today);
+        Row((await household.ReadAsync()).AccountCoverage!, id).ReconciliationStatus.Should().Be("Reconciled");
+
+        (await CheckAsync(Today, null, 100m)).ReconciliationStatus.Should().Be("NotReconciled");
+        var october = new DateOnly(2026, 10, 31);
+        (await CheckAsync(october, 100m, 90m)).ReconciliationStatus.Should().Be("OpenBreaks");
+        (await CheckAsync(november, 100m, 100m)).ReconciliationStatus.Should().Be("OpenBreaks", "October still differs");
+        (await CheckAsync(october, 90m, 90m)).ReconciliationStatus.Should().Be("Reconciled");
+    }
+
     private static BrokerageHouseholdPositionDto Position(
         Guid id, string symbol, decimal quantity, decimal? value, decimal? gain = null, string currency = "USD")
         => new(id, "alpaca", "EXT", BrokerageAccountKindDto.Unknown, symbol, quantity, null, null, value, gain, "us_equity", null,
@@ -292,6 +322,11 @@ public sealed class FamilyOfficeAccountCoverageTests
         public Task RecordAsync(Guid id, decimal cash, decimal securities, string source, string reference)
             => accounts.RecordBalanceSnapshotAsync(new(id, Today, "USD", cash, source, SecuritiesMarketValue: securities, ExternalReference: reference));
 
+        public Task CheckAsync(Guid id, DateOnly date, decimal? recorded, decimal? stated)
+            => accounts.RecordStatementTieOutAsync(new(id, date, "test", [new(StatementTieOut.Cash, "Cash", recorded, stated, "Synthetic")]));
+
+        public Task ReconcileAsync(Guid id, DateOnly date) => accounts.ReconcileAccountAsync(new(id, date, "sync"));
+
         public Task IngestAsync(Guid id, string import, params (string Symbol, decimal Quantity, decimal Value)[] lines)
         {
             var batch = Guid.NewGuid();
@@ -309,10 +344,11 @@ public sealed class FamilyOfficeAccountCoverageTests
         }
 
         public async Task<Guid> AddAsync(string name, decimal? cash = null, decimal? securities = null, DateOnly? asOf = null,
-            string currency = "USD", bool linked = true, string source = "custodian")
+            string currency = "USD", bool linked = true, string source = "custodian",
+            AccountTypeDto type = AccountTypeDto.Custody)
         {
             var id = Guid.NewGuid();
-            await accounts.CreateAccountAsync(new(id, AccountTypeDto.Custody, id.ToString("N")[..8], name, currency,
+            await accounts.CreateAccountAsync(new(id, type, id.ToString("N")[..8], name, currency,
                 Now.AddYears(-1), "test", PortfolioId: linked ? portfolio.ToString("D") : null));
             if (cash is { } amount)
                 await accounts.RecordBalanceSnapshotAsync(new(id, asOf ?? Today, currency, amount, source,
@@ -328,6 +364,36 @@ public sealed class FamilyOfficeAccountCoverageTests
 
         public Task<FamilyOfficeOverviewDto> ReadAsync(HouseholdBrokerageAccountReader reader)
             => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(), brokerageAccounts: reader).GetOverviewAsync();
+
+        public Task<FamilyOfficeOverviewDto> ReadObservedAsync(RecordedPositionReader positions, params BrokerageHouseholdAccountDto[] brokerage)
+            => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(),
+                brokerageAccounts: (_, _) => Task.FromResult(Synced(brokerage)), observedPositions: positions).GetOverviewAsync();
+
+        public Task<FamilyReturnsDto?> ReturnsAsync(IAccountReturnHistorySource? history, Func<Guid, bool>? canRead = null)
+            => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(), returnHistory: history)
+                .GetReturnsAsync(id => Task.FromResult(canRead?.Invoke(id) ?? true));
+    }
+
+    [Fact]
+    public async Task AcceptedReadOnlyBalance_CountsWithItsOwnPositions_AndGoesStaleLikeASync()
+    {
+        var household = await Household.CreateAsync();
+        var fresh = await household.AddAsync("Fresh", 40m, 60m, source: ObservedBalanceSource.For("synthetic"));
+        var old = await household.AddAsync("Old", 5m, 0m, Today.AddDays(-3), source: ObservedBalanceSource.For("synthetic"));
+
+        // A later, unaccepted read of the same account is on file and must not supply the detail.
+        var overview = await household.ReadObservedAsync(
+            (id, _, _) => Task.FromResult<RecordedPositions?>(id == fresh
+                ? new([new("ABC", 2m) { Currency = "USD", MarketValue = 50m }, new("XYZ", 1m) { Currency = "USD" }], true, Now) : null),
+            Brokerage(fresh, compared: true), Brokerage(old, compared: true));
+
+        overview.BalanceSheet.NetWorth.Should().Be(105m);
+        var coverage = overview.AccountCoverage!;
+        State(coverage, fresh).Should().Be((FamilyAccountCoverageStates.Included, true, false));
+        State(coverage, old).Should().Be((FamilyAccountCoverageStates.Stale, true, true));
+        Row(coverage, old).NextAction.Should().Contain("accept the new read-only balance");
+        var held = overview.PublicAssets.Where(asset => asset.AccountId == fresh.ToString("D")).ToArray();
+        held.Select(asset => asset.MarketValue).Should().BeEquivalentTo(new decimal?[] { 50m, null, 10m });
     }
 
     private sealed class FixedTime : TimeProvider

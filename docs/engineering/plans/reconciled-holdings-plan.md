@@ -1,6 +1,6 @@
 # Reconciled Holdings Delivery Plan
 
-**Status:** active; slices 1 to 3 implemented, slices 4 to 8 not started
+**Status:** active; slices 1 to 6 implemented, slices 7 and 8 not started
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-28 (source read at `6ec1c0fff`, before slice 1)
 **Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
@@ -72,7 +72,7 @@ The overview has an additive `AccountCoverage` list with one row per account:
 | `Stale` | Balance is older than the declared age | Yes, flagged |
 | `Missing` | No retained balance | No |
 | `OtherCurrency` | Listed in its own currency | No |
-| `ComparisonOnly` | A read-only observation exists and is not promoted | No |
+| `ComparisonOnly` | A read-only observation exists and nobody has accepted it | No |
 | `DuplicateLink` | Shares an external account with another row | Neither, until resolved |
 | `CurrencyUnknown` | The balance declares no currency | No |
 | `Unassigned` | Linked to no client | No |
@@ -118,8 +118,26 @@ the report states an equity, each row may be rounded by up to one cent.
 A statement never replaces a newer balance: the store already orders by as-of date. On the same date the
 later record wins, so preview shows what it would replace. Promotion changes no lot, journal or period.
 
-The same service later accepts a read-only comparison observation in place of a statement. Each
-observation is promoted separately; there is no standing approval in this plan.
+### 3.3c Read-only promotion
+
+A comparison observation can be accepted as the account's balance, one observation at a time. There is no
+standing approval: the next sync is again only a comparison until someone accepts it.
+
+- **Where.** A partial of `BrokeragePortfolioSyncService`, which owns the observation, its tenant scope and
+  the retained read. It is not in `StatementHoldingPromotionService`, because no statement evidence exists.
+- **What is written.** The reviewer's name beside the evidence, then one balance snapshot. Its source is
+  `read-only:<provider>` and its external reference is the checksum of the retained read. If the second write
+  fails nothing is counted, and accepting again completes it. Positions are not copied into statement
+  lines, because that would replace a real statement's lines for the same date; they are read back from the
+  retained read, after its checksum is verified.
+- **Review token.** It binds the read, the figures and the current balance. A newer sync or balance needs a new review.
+- **Refused:** a read that describes a day more than 2 days ago, however recently it was synced; missing
+  cash, total or currency; a currency other than the account's; a bank or paper account; a retained read
+  that no longer verifies. A position without a value is a caution, because the provider's total stands on its own.
+- **Afterwards.** The balance goes stale after 2 days like a synced one. It can serve as the separate balance
+  in a statement check. It never counts as Meridian's own books, and the manual balance form cannot use its source name.
+- **Returns.** A read-only connection reports no deposits, so an account that relies on it is not measurable
+  and the household total is withheld, as with statement-only accounts.
 
 ### 3.3a Position detail
 
@@ -127,6 +145,7 @@ The holdings list shows an account's positions only when they came with the bala
 
 - **Statement balance:** the accepted lines must name the same import and date as the balance.
 - **Synced balance:** the retained sync must have the same external account, currency, cash and equity.
+- **Accepted read-only balance:** the retained read with the balance's checksum must verify and give the same cash and total.
 
 Otherwise the account keeps one summary line, as before. Position detail never changes a total. The
 lines add up to the account's securities value: whatever the positions do not explain is its own line,
@@ -134,12 +153,52 @@ with a cent per position allowed for rounding. A position with no usable value i
 a position in another currency keeps its own currency; neither is added in, so both appear in the
 difference. A statement line has no cost, so its gain is unknown.
 
+### 3.3b Statement check
+
+`StatementTieOutService` compares one account with its accepted statement for a date the operator declares.
+Reading the comparison records nothing. Recording it keeps a reconciliation run under the operator's name.
+
+- The statement is compared with a balance recorded separately for the same date: a synced one first, then
+  an accepted read-only one, then any other that is not a statement. A statement is never compared with itself.
+- Cash and the quantity of every position must agree exactly. The positions come from the snapshot
+  retained by that day's sync, matched to the balance by cash and equity.
+- If quantities were compared, a difference in value alone is a note, because prices were read at different times. If no
+  positions were retained, the total value is compared instead.
+- When the broker did not certify a complete position list, a missing position is not compared.
+
+| Result | Meaning |
+| --- | --- |
+| `Matches` | Everything was compared and agrees |
+| `Differences` | At least one line differs; each is an open break once recorded |
+| `Incomplete` | Nothing differs, but part could not be compared |
+| `NothingToCompare` | The statement is the only record for the date |
+| `StatementMissing` | No statement was accepted for the date |
+| `CheckAgain` | A balance or statement for the date arrived after the check was recorded |
+
+The coverage row shows the last recorded check and its date. From then on that check decides the account's reconciliation status,
+except that an open break from any date still shows as open. The run each sync makes no longer replaces it.
+A break closes only when a later check of the same date agrees.
+
 ### 3.4 Returns above the account
 
-Entity and total figures reuse `ReturnMeasurement`; no second calculator. Valuations are summed only on
-dates where every included account has one. A transfer between two included accounts is not an external
-flow, but only when both sides are found; one side alone makes the figure review-required. Missing
-history is named with its account and dates. No partial figure is presented as the return.
+`HouseholdReturns` measures the total, each owner and each account with `ReturnMeasurement`; no second
+calculator. It covers the investment accounts counted in the total. Bank accounts, private assets and paper accounts
+are left out, and the answer names any investment account that is not counted.
+
+- **Values.** Accounts are added together only on dates when every account in the group has a balance with a
+  securities value. When an account has several balances for a day, the last synced one is used, and a
+  statement only when nothing else exists.
+- **Period.** Without chosen dates, a figure ends at the latest confirmed shared date and starts at the earliest date
+  from which every account's cash activity is confirmed. What prevents an earlier start is named with its account and dates.
+- **Transfers.** Two opposite, equal amounts in different accounts within five days are one transfer. Inside
+  the group it is not money paid in, even while it is in transit on a balance date. If the other side is in a household
+  account outside the group, it is money paid in or taken out.
+- **One side only.** A row the broker calls a transfer, with no other side in any household account, makes the group's
+  figures review-required and is named. A row it calls a deposit or withdrawal needs no other side.
+- **Gaps.** If one account cannot be measured, the group has no figure. It is never measured without that account.
+
+An account whose balances come only from statements is not measurable yet. Statement deposits are not read
+for returns, so they could not be told apart from gains, and the total is withheld while such an account is counted.
 
 ### 3.5 Balances between entities
 
@@ -156,9 +215,9 @@ Each slice is one pull request with synthetic fixtures. Slices 1 to 4 make the f
 | **1. Coverage** | Inclusion states, shared duplicate check, `IndividualInvestor` support, "n of m" beside the total | `FamilyOfficeReadService`, `FamilyOfficeContracts`, `family-office-screen` | A test per state; a duplicate link no longer counts twice; existing totals unchanged otherwise |
 | **2. Statement promotion** | Preview and accept for a statement with positions and cash | New service, endpoint, import screen action | Each refusal; retry after a failure between the two writes; tenant and account scope; file and PostgreSQL stores |
 | **3. Position detail** | Real positions for synced and imported accounts | `FamilyOfficeReadService.BuildPublicAssets` | Positions plus cash equal the account total, or the difference is shown as its own line |
-| **4. Statement tie-out** | A declared statement date per account; differences are open breaks | Reconciliation read, coverage row | Matching, differing and missing statement cases |
-| **5. Returns** | Entity and total returns | `PerformanceReturnFigures`, overview | Worked examples: transfers between accounts, one-sided transfer, missing history |
-| **6. Read-only promotion** | Reviewed promotion of a comparison observation | Promotion service, comparison screen | Unpromoted stays excluded; stale observation refused |
+| **4. Statement tie-out** | A declared statement date per account; differences are open breaks | `StatementTieOutService`, coverage row, statement check panel | Matching, differing and missing statement cases |
+| **5. Returns** | Entity and total returns | `HouseholdReturns`, returns panel | Worked examples: transfers between accounts, one-sided transfer, missing history |
+| **6. Read-only promotion** | Reviewed promotion of a comparison observation | `BrokeragePortfolioSyncService.ObservedBalance`, comparison panel | Unpromoted stays excluded; stale observation refused |
 | **7. Private valuations** | Value, date, method and document per asset; age flag | New store and contract | No value without a document; an aged value is flagged |
 | **8. Options, then bonds** | Contract multiplier, short positions, accrued interest, percent-of-par | Promotion and position detail | Separate acceptance per asset type |
 
@@ -176,6 +235,7 @@ with a tagged counterparty.
 | Real statements reaching the public repository | Synthetic fixtures only (`RISK-PRIVATE-DATA-001`); the data root stays outside the checkout |
 | Read-only connection behavior is unproven against live accounts | Slice 6 comes after statements, which can check it |
 | Paper and live brokerage accounts in one household are summed | Slice 2 lists paper accounts and simulated runs and never counts them. If brokerage links cannot be read, the view says paper accounts may be included |
+| A sync taken before a same-day trade differs from the statement | The comparison is shown before anything is recorded, with the time the broker was read; the operator can choose another date |
 | Overlap with open work on statement files (#5027) | Merged before slice 2, which builds on it |
 
 ## 6. Owner decisions

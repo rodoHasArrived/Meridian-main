@@ -1,5 +1,6 @@
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Application.FundStructure;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
@@ -24,6 +25,8 @@ public sealed partial class FamilyOfficeReadService
     private readonly TimeProvider _timeProvider;
     private readonly IPrivateCapitalLifecycleSource? _privateCapitalSource;
     private readonly HouseholdBrokerageAccountReader? _brokerageAccounts;
+    private readonly IAccountReturnHistorySource? _returnHistory;
+    private readonly RecordedPositionReader? _observedPositions;
 
     public FamilyOfficeReadService(
         IFundStructureService? fundStructureService,
@@ -31,7 +34,9 @@ public sealed partial class FamilyOfficeReadService
         StrategyRunReadService? strategyRunReadService = null,
         TimeProvider? timeProvider = null,
         IPrivateCapitalLifecycleSource? privateCapitalSource = null,
-        HouseholdBrokerageAccountReader? brokerageAccounts = null)
+        HouseholdBrokerageAccountReader? brokerageAccounts = null,
+        IAccountReturnHistorySource? returnHistory = null,
+        RecordedPositionReader? observedPositions = null)
     {
         _fundStructureService = fundStructureService;
         _fundAccountService = fundAccountService;
@@ -39,6 +44,8 @@ public sealed partial class FamilyOfficeReadService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _privateCapitalSource = privateCapitalSource;
         _brokerageAccounts = brokerageAccounts;
+        _returnHistory = returnHistory;
+        _observedPositions = observedPositions;
     }
 
     public async Task<FamilyOfficeOverviewDto> GetOverviewAsync(CancellationToken ct = default, Guid? familyOfficeId = null,
@@ -438,7 +445,8 @@ public sealed partial class FamilyOfficeReadService
                     runDetail = null;
             }
 
-            contexts.Add(BuildAccountContext(account, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail, generatedAt) with
+            var statementCheck = await ReadStatementCheckAsync(account.AccountId, reconciliationRuns, resultsByRun, ct).ConfigureAwait(false);
+            contexts.Add(BuildAccountContext(account, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail, generatedAt, statementCheck) with
             {
                 Holdings = await ReadHeldPositionsAsync(account, snapshot, brokerage, ct).ConfigureAwait(false)
             });
@@ -456,7 +464,8 @@ public sealed partial class FamilyOfficeReadService
         IReadOnlyList<AccountReconciliationResultDto> reconciliationResults,
         AccountReadinessSnapshotDto? readiness,
         StrategyRunDetail? runDetail,
-        DateTimeOffset generatedAt)
+        DateTimeOffset generatedAt,
+        StatementCheck? statementCheck)
     {
         var asOfDate = snapshot?.AsOfDate ?? (runDetail?.Portfolio is not null ? DateOnly.FromDateTime(runDetail.Portfolio.AsOf.UtcDateTime) : DateOnly.FromDateTime(generatedAt.UtcDateTime));
         var runPortfolio = runDetail?.Portfolio;
@@ -477,7 +486,7 @@ public sealed partial class FamilyOfficeReadService
                 + (securitiesFromRun ? runPortfolio!.ShortMarketValue : 0m);
         var lacksBalance = snapshot is null && runPortfolio is null;
         var lacksSecurities = !lacksBalance && reportedSecurities is null && account.AccountType != AccountTypeDto.Bank;
-        var reconciliationStatus = ResolveReconciliationStatus(reconciliationRuns, reconciliationResults);
+        var reconciliationStatus = ResolveReconciliationStatus(reconciliationRuns, reconciliationResults, statementCheck);
         var evidenceCompleteness = ResolveEvidenceCompleteness(snapshot?.ExternalReference, readiness);
         if (lacksSecurities && evidenceCompleteness == "Complete")
         {
@@ -508,7 +517,8 @@ public sealed partial class FamilyOfficeReadService
             LastReviewedAtUtc: null);
 
         return new AccountContext(account, summary, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail,
-            lacksBalance, lacksSecurities, securitiesFromRun, IsPaper: runDetail is not null && IsSimulated(runDetail));
+            lacksBalance, lacksSecurities, securitiesFromRun, IsPaper: runDetail is not null && IsSimulated(runDetail))
+        { StatementCheck = statementCheck };
     }
 
     private static IReadOnlyList<FamilyAssetSummaryDto> BuildPublicAssets(
@@ -914,11 +924,18 @@ public sealed partial class FamilyOfficeReadService
             EvidenceLinks: evidenceLinks);
     }
 
-    private static string ResolveReconciliationStatus(IReadOnlyList<AccountReconciliationRunDto> runs, IReadOnlyList<AccountReconciliationResultDto> results)
+    private static string ResolveReconciliationStatus(
+        IReadOnlyList<AccountReconciliationRunDto> runs, IReadOnlyList<AccountReconciliationResultDto> results, StatementCheck? statementCheck)
     {
         if (results.Any(static result => result.IsOpenBreak))
         {
             return "OpenBreaks";
+        }
+
+        // Once a statement date has been declared, that check decides. A later sync compares nothing with the statement.
+        if (statementCheck is not null)
+        {
+            return statementCheck.Status == StatementTieOutStatus.Matches ? "Reconciled" : "NotReconciled";
         }
 
         var latest = runs.OrderByDescending(static run => run.RequestedAt).FirstOrDefault();
@@ -977,5 +994,7 @@ public sealed partial class FamilyOfficeReadService
 
         /// <summary>Positions reported with the snapshot itself; empty when none can be tied to it.</summary>
         public IReadOnlyList<HeldPosition> Holdings { get; init; } = [];
+
+        public StatementCheck? StatementCheck { get; init; }
     }
 }

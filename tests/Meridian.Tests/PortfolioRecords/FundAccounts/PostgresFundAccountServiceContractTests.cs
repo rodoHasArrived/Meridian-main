@@ -381,6 +381,10 @@ public sealed class PostgresFundAccountServiceContractTests : FundAccountService
         => Reconciliation_BatchedReadsKeepExactAccountScopeAndRetainedHistory_Core();
 
     [FundAccountDatabaseFact]
+    public Task RecordStatementTieOutAsync_KeepsBreaksOpenUntilTheSameDateAgrees()
+        => RecordStatementTieOutAsync_KeepsBreaksOpenUntilTheSameDateAgrees_Core();
+
+    [FundAccountDatabaseFact]
     public Task ReconcileAccountAsync_AcceptedFullRevisionDoesNotUnionRetainedHoldings()
         => ReconcileAccountAsync_AcceptedFullRevisionDoesNotUnionRetainedHoldings_Core();
 

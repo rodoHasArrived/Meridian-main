@@ -5102,7 +5102,7 @@ items:
     health: green
     priority: critical
     evidence_posture: planned_evidence
-    status_note: "Slices 1 to 3 of 8 are implemented: every account shows whether it counts in the total, a complete statement can be accepted as the account balance, and synced and imported accounts list their positions with any unexplained value on its own line. Statement tie-out is next."
+    status_note: "Slices 1 to 6 of 8 are implemented: account coverage, statement promotion, position detail, statement checks, returns, and accepting single read-only observations. Accounts known only from statements or read-only connections are not measurable for returns yet. Private valuations are next."
     decision_ids:
       - DEC-PRINCIPAL-OFFICE-001
     pr_references: []
@@ -5132,6 +5132,14 @@ items:
         path: src/Meridian.Application/Integrations/StatementHoldingPromotionService.cs
       - type: test
         path: tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs
+      - type: source
+        path: src/Meridian.Ui.Shared/Services/BrokeragePortfolioSyncService.ObservedBalance.cs
+      - type: test
+        path: tests/Meridian.Tests/Application/ProviderRouting/HostedSnapshotBrokerageTests.ObservedBalance.cs
       - type: test
         path: tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs
     last_reviewed: 2026-12-29

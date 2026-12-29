@@ -53,7 +53,7 @@ to see which rows are synthetic-verified and which have recorded live evidence.
 
 **Evidence scope.** These readers have tests with synthetic HTTP responses. An authenticated account at the provider has not been verified. They are optional and require no changes to existing Alpaca or TWS connections.
 
-Use a comparison to inspect balances and equity positions at one account. The reader issues GET requests for accounts, balances and positions only. It supplies no activity, entitlements, order gateway, transfers or journal entries. Meridian keeps these figures out of household totals, balance history, collateral, reconciliation, onboarding balances, account close and trading readiness. The dates, identifiers and amounts in a retained comparison are sensitive account data. Apply your usual access and retention rules to the sync directory.
+Use a comparison to inspect balances and equity positions at one account. The reader issues GET requests for accounts, balances and positions only. It supplies no activity, entitlements, order gateway, transfers or journal entries. Meridian keeps these figures out of household totals and balance history until you [accept one read](#accept-a-read-only-balance), and always out of collateral, onboarding balances and trading readiness. The dates, identifiers and amounts in a retained comparison are sensitive account data. Apply your usual access and retention rules to the sync directory.
 
 #### Choose a source
 
@@ -77,6 +77,31 @@ For OAuth readers Meridian accepts only an access token. Keep client secrets, re
 4. For SnapTrade, use **Accounts behind this login** to review the other accounts. Enable only those you intend to read. Discovery still needs the original account. A change to account selection or login during a read can invalidate the response.
 5. Open **Portfolio → Brokerage sync → Link a broker account**. Choose the broker account and a distinct fund account for the comparison, then review the link before running the sync. Replacing a link changes the active account and its history. Keep existing operational links intact.
 6. Use **Review comparison positions** on the result. Verify the source account, currency, quantities, date, and warnings. A provider-reported zero is distinct from an unavailable amount. A stale comparison stays stale after a new pull of the same old evidence.
+
+#### Accept a read-only balance
+
+Accepting makes one read the account's balance for its date, so it counts in **Portfolio → Family office**.
+
+1. Sync the account, then select it in **Portfolio → Brokerage sync** and choose **Review this balance**.
+2. Compare cash, positions and total with the provider's own page. Read the cautions, and the change to the current balance.
+3. Choose **Accept this balance**. If a newer read or balance arrived meanwhile, review again.
+
+Each read is accepted separately. A later sync does not change the total until you accept that read too, and
+an accepted balance is marked out of date after 2 days. The review records nothing.
+
+| Refusal | What to do |
+| --- | --- |
+| The read describes a day more than 2 days ago | Sync again. If the date stays the same, the provider has no newer data; import a statement instead. |
+| Cash, total or currency was not reported | Import a statement instead. Missing amounts are never treated as zero. |
+| The balance is in another currency | Link the provider account to a fund account in that currency. |
+| The retained read could not be verified | Sync again. The stored read is missing or was altered. |
+
+Accepting a balance from an account you linked yourself is labeled self-attested and not independently
+reviewed. It changes no tax lot, journal or accounting period. These connections report no deposits, so
+returns are not measured for the account, and the household return is withheld while it is counted.
+
+GET and POST on `/api/fund-accounts/{accountId}/brokerage-sync/observed-balance` need `ViewTrades` and
+account-scoped `ManageDirectLending`, or administrative authority. Accepting also needs a named session.
 
 #### Assign the IBKR gateway
 

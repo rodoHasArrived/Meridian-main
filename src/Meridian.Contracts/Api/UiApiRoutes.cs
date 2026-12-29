@@ -1681,6 +1681,7 @@ public static class UiApiRoutes
     public const string WorkstationFamilyOfficeOverview = "/api/workstation/family-office/overview";
     public const string WorkstationFamilyOfficeBalanceSheet = "/api/workstation/family-office/balance-sheet";
     public const string WorkstationFamilyOfficeEntities = "/api/workstation/family-office/entities";
+    public const string WorkstationFamilyOfficeReturns = "/api/workstation/family-office/returns";
     public const string WorkstationFamilyOfficeOwnershipGraph = "/api/workstation/family-office/ownership-graph";
     public const string ReconciliationCalibrationSummary = "/api/workstation/reconciliation/calibration-summary";
     public const string ReconciliationBreakQueue = "/api/workstation/reconciliation/break-queue";
@@ -1799,6 +1800,8 @@ public static class UiApiRoutes
     public const string FundAccountBrokerageSyncReconcileLedger = "/api/fund-accounts/{accountId}/brokerage-sync/reconcile-ledger";
     public const string FundAccountBrokerageSyncReconciliationLatest = "/api/fund-accounts/{accountId}/brokerage-sync/reconciliation/latest";
     public const string FundAccountValueBridge = "/api/fund-accounts/{accountId}/value-bridge";
+    public const string FundAccountObservedBalance = "/api/fund-accounts/{accountId:guid}/brokerage-sync/observed-balance";
+    public const string FundAccountStatementTieOut = "/api/fund-accounts/{accountId:guid}/statement-tie-out";
     public const string FundAccountCloseReadiness = "/api/fund-accounts/{accountId}/close-readiness";
     public const string FundAccountBankBalanceReview = "/api/fund-accounts/{accountId}/bank-balance-review";
 

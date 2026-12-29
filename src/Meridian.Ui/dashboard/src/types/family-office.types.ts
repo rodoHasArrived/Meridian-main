@@ -7,6 +7,8 @@
  * inflating the central types file.
  */
 
+import type { PerformanceReturnFigure } from "@/types/private-capital-performance";
+
 /** Source document, packet, or operator route backing a family-office value. */
 export interface FamilyOfficeEvidenceLink {
   evidenceId: string;
@@ -139,6 +141,9 @@ export interface FamilyAccountCoverage {
   reconciliationStatus: string;
   reason?: string | null;
   nextAction?: string | null;
+  /** Date and StatementTieOutStatus of the last recorded statement check; absent when none was recorded. */
+  statementCheckDate?: string | null;
+  statementCheckStatus?: string | null;
 }
 
 export interface FamilyAssetSummary {
@@ -300,4 +305,31 @@ export interface FamilyOfficeEntitiesResponse {
 export interface FamilyOfficeOwnershipGraphResponse {
   ownershipGraph: FamilyOwnershipGraph;
   state: FamilyOfficeEndpointState;
+}
+
+/** Return of one group of accounts. `figures` is empty when no period can be measured. */
+export interface FamilyReturnScope {
+  scopeKind: "Total" | "Entity" | "Account" | string;
+  scopeId: string;
+  displayName: string;
+  accountCount: number;
+  currency: string;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  openingValue?: number | null;
+  closingValue?: number | null;
+  /** Money paid in less money taken out, without transfers inside the group. */
+  netPaidIn?: number | null;
+  figures: PerformanceReturnFigure[];
+  missingHistory: string[];
+  notes: string[];
+}
+
+export interface FamilyReturns {
+  familyOfficeId: string;
+  displayName: string;
+  baseCurrency: string;
+  scopes: FamilyReturnScope[];
+  notes: string[];
+  generatedAtUtc: string;
 }

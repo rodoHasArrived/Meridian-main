@@ -111,7 +111,9 @@ public sealed partial class FamilyOfficeReadService
                 Currency = summary.Currency,
                 SourceSystem = summary.SourceSystem,
                 AsOfDate = summary.AsOfDate,
-                ReconciliationStatus = summary.ReconciliationStatus
+                ReconciliationStatus = summary.ReconciliationStatus,
+                StatementCheckDate = context.StatementCheck?.Date,
+                StatementCheckStatus = context.StatementCheck?.Status.ToString()
             };
         }
 
@@ -122,8 +124,8 @@ public sealed partial class FamilyOfficeReadService
 
             return brokerage.Comparisons.Contains(account.AccountId)
                 ? CoverageRow(graph, account, FamilyAccountCoverageStates.ComparisonOnly,
-                    "Only a read-only comparison is available, and comparisons do not enter totals.",
-                    "Import the account statement and accept its holdings.")
+                    "Only a read-only balance is available, and nobody has accepted it.",
+                    "Review and accept the read-only balance in Portfolio, or import a statement and accept its holdings.")
                 : CoverageRow(graph, account, FamilyAccountCoverageStates.Missing,
                     "No balance has been recorded.", "Sync the account, or import a statement and accept its holdings.");
         }
@@ -141,7 +143,9 @@ public sealed partial class FamilyOfficeReadService
                 "Only cash was reported; the value of any securities is unknown.", "Record a balance that includes securities."),
             _ when stale => (FamilyAccountCoverageStates.Stale, true,
                 $"The balance is more than {StaleAfterDays(summary.SourceSystem)} days old.", StatementBalanceSource.IsStatement(summary.SourceSystem)
-                    ? "Import and accept a newer statement." : "Sync the account or record a newer balance."),
+                    ? "Import and accept a newer statement."
+                    : ObservedBalanceSource.IsObserved(summary.SourceSystem) ? "Sync the account, then review and accept the new read-only balance."
+                    : "Sync the account or record a newer balance."),
             _ => (FamilyAccountCoverageStates.Included, true, (string?)null, (string?)null)
         };
 
@@ -152,9 +156,24 @@ public sealed partial class FamilyOfficeReadService
             IsStale = stale,
             SourceSystem = summary.SourceSystem,
             AsOfDate = summary.AsOfDate,
-            ReconciliationStatus = summary.ReconciliationStatus
+            ReconciliationStatus = summary.ReconciliationStatus,
+            StatementCheckDate = context.StatementCheck?.Date,
+            StatementCheckStatus = context.StatementCheck?.Status.ToString()
         };
     }
+
+    /// <summary>The operator's last statement check, or null when none has been recorded.</summary>
+    private async Task<StatementCheck?> ReadStatementCheckAsync(Guid accountId, IReadOnlyList<AccountReconciliationRunDto> runs,
+        ILookup<Guid, AccountReconciliationResultDto> resultsByRun, CancellationToken ct)
+    {
+        if (StatementTieOut.Latest(runs, resultsByRun) is not { } latest)
+            return null;
+        var date = latest.Run.AsOfDate;
+        var history = await _fundAccountService!.GetBalanceHistoryAsync(accountId, date, date, ct).ConfigureAwait(false);
+        return new StatementCheck(date, StatementTieOut.CurrentStatus(latest.Run, latest.Status, history));
+    }
+
+    private sealed record StatementCheck(DateOnly Date, StatementTieOutStatus Status);
 
     private const string DuplicateReason = "Another account may be linked to the same brokerage account.";
     private const string DuplicateAction = "Correct the brokerage links so each account is linked once.";

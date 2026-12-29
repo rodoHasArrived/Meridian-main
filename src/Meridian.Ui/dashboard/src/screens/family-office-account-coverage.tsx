@@ -2,6 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian/table-workbench";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import { describeAccountCoverage } from "@/screens/family-office-screen.view-model";
+import { describeStatementCheck } from "@/screens/family-office-statement-check";
 import type { FamilyAccountCoverage } from "@/types/family-office.types";
 
 const STATE_LABELS: Record<string, string> = {
@@ -40,6 +41,7 @@ const COLUMNS: TableWorkbenchColumn<FamilyAccountCoverage>[] = [
   { id: "source", label: "Source", priority: "medium", render: row => row.sourceSystem ?? VALUE_STATE_LABELS.unavailable, exportValue: row => row.sourceSystem ?? "" },
   { id: "reconciliation", label: "Reconciliation", render: reconciliationLabel, exportValue: reconciliationLabel, sortValue: reconciliationLabel },
   { id: "next", label: "What to do", wrap: true, render: row => [row.reason, row.nextAction].filter(Boolean).join(" ") || "Nothing needed", exportValue: row => [row.reason, row.nextAction].filter(Boolean).join(" ") },
+  { id: "statement", label: "Statement check", wrap: true, render: describeStatementCheck, exportValue: describeStatementCheck, sortValue: describeStatementCheck },
   { id: "currency", label: "Currency", priority: "low", render: row => row.currency ?? VALUE_STATE_LABELS.unavailable, exportValue: row => row.currency ?? "" }
 ];
 

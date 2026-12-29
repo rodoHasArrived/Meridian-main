@@ -124,6 +124,43 @@ be tied to its current balance shows one summary line instead.
 
 Paper brokerage accounts and simulated strategy runs are listed in account coverage and never counted.
 
+### Check an account against its statement
+
+1. Accept the statement as described above.
+2. Open **Portfolio → Family office → Statement check** and choose the account. The latest accepted
+   statement date is filled in; choose another date if you need one, then **Compare**.
+3. Review cash and each position quantity. A difference in value alone is only a note, because prices are read at
+   different times. The page shows when the broker was read; a trade later that day shows as a difference.
+4. Choose **Record this check**. Each difference becomes an open break. It closes only when a later check
+   of the same date agrees. If a same-day trade explains the difference, choose another date instead of recording.
+
+A match needs a separate record for the same date, normally a completed sync or an [accepted read-only balance](brokerage-account-sync.md#accept-a-read-only-balance). For an account that is only
+imported, the check says there is nothing separate to compare. Account coverage shows the last recorded check and
+its date, and asks for a new check when a balance or statement for that date arrives later.
+
+GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTrades` and account-scoped
+`ManageDirectLending`, or administrative authority. Recording also needs a named session.
+
+### Measure household returns
+
+1. Open **Portfolio → Family office → Returns**. Leave the dates empty for the longest measurable period, or
+   choose two dates on which every account has a balance.
+2. Choose **Measure returns**. Each line shows its own period, opening and closing value, net money paid in and both returns.
+3. Read **What limits these returns** first. It names the account and dates behind a short period or a withheld return.
+
+| Message | What to do |
+| --- | --- |
+| Cash activity is not confirmed for a period | Sync the account, then measure again. |
+| A transfer has no other side | Sync the other account, or choose dates that leave the transfer out. |
+| Balances come from statements | Nothing yet. Statement deposits are not read for returns, so the total stays withheld while this account is counted. |
+| Balances come from a read-only connection | Nothing yet. The connection reports no deposits, so the total stays withheld while this account is counted. |
+| Fewer than two dates are shared | Wait for more synced days, or accept statements for the missing dates. |
+
+`GET /api/workstation/family-office/returns` takes optional `familyOfficeId`, `from` and `to`. It needs a
+family-office read permission plus `ViewTrades` and account access for every investment account in the household.
+
+### Statement holdings API
+
 The workstation exposes GET and POST on
 `/api/workstation/reconciliation/statement-runs/{runId}/holdings`. Reading needs reconciliation
 visibility and `ViewTrades` on the account. Accepting also needs a named session and account-scoped

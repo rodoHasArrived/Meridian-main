@@ -64,6 +64,7 @@ public sealed class StatementHoldingPromotionTests : StatementHoldingHarness
         var balance = history.Single(row => row.AsOfDate == End);
         balance.Should().BeEquivalentTo(new { CashBalance = 1_000.50m, SecuritiesMarketValue = 190m, Source = "statement:csv-mapped", ExternalReference = run });
         ProviderLedgerReconciliationService.IsInstitutionReportedBalance(balance.Source).Should().BeTrue();
+        ProviderLedgerReconciliationService.IsInstitutionReportedBalance(ObservedBalanceSource.For("synthetic")).Should().BeTrue();
         var snapshot = (await reopened.GetCustodianSnapshotAsync(_account, End))!;
         snapshot.Lines.Select(line => (line.Identifier, line.Quantity, line.MarketValue, line.IsShort))
             .Should().BeEquivalentTo([("ABC", -2m, -60m, true), ("XYZ", 10m, 250m, false)]);
