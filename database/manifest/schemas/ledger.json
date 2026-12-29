@@ -52,6 +52,12 @@
       "object_type": "column"
     },
     {
+      "comment": "Canonical effective date, or UTC posting day when absent. Noncanonical data returns NULL for the retained text comparison.",
+      "fingerprint": "59d4b7dff063140c61dd68a43b1ca6b68f7536b39985c9833991e5e5a39cfc67",
+      "object": "ledger.journal_accounting_date(metadata jsonb, occurred_at timestamp with time zone)",
+      "object_type": "function"
+    },
+    {
       "comment": "Single-row head of the accounting-action audit hash chain: the next sequence, the last entry hash, and the declared genesis boundary separating chained events from the pre-chain history that was appended before V_ledger_032 and which nothing ever protected. Locked FOR UPDATE and advanced inside the append transaction so concurrent writers cannot fork the chain.",
       "fingerprint": "2559e9695ea90341f1cd97f7f81d9851a9d587bec525d982fecbe6b33bb2b332",
       "object": "ledger.accounting_action_audit_chain_head",
@@ -4375,6 +4381,18 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "2d5d07a5021d4f0b3f76e3ba80fb010cc68535a57e2d1c744098337e3780765c",
+      "kind": "normal",
+      "source": "ledger.ix_journal_accounting_date",
+      "source_kind": "index",
+      "source_name": "ix_journal_accounting_date",
+      "source_schema": "ledger",
+      "target": "ledger.journal_accounting_date(pg_catalog.jsonb,timestamp with time zone)",
+      "target_kind": "function",
+      "target_name": null,
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "062038d159d8d22adfc6742be200b92c1c4bd0c53e0b74b1664bf5d818b5ab91",
       "kind": "normal",
       "source": "ledger.journal_entry_integrity_seals_journal_entry_id_fkey on ledger.journal_entry_integrity_seals",
@@ -6522,6 +6540,37 @@
       "signature": "initialize_ledger_book_controls()",
       "strict": false,
       "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": "Canonical effective date, or UTC posting day when absent. Noncanonical data returns NULL for the retained text comparison.",
+      "definition_hash": "2194cbc1312371609c1ae4d5ccdb3b78666bf1b25d4a938d9e89379632849f01",
+      "fingerprint": "c5bfdc49bb7961db6cc68937bb40dd47a957d811cb6494fbb06f38862d9a5808",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "journal_accounting_date",
+      "owner": "meridian",
+      "parallel_safety": "safe",
+      "result_type": "date",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "journal_accounting_date(metadata jsonb, occurred_at timestamp with time zone)",
+      "strict": false,
+      "volatility": "immutable"
     },
     {
       "acl": [
@@ -24565,10 +24614,33 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "366f06d79ae1f339faf17c5e13bd2f2fa94e2e04f780e1facf8917cbc0f706ab",
+      "fingerprint": "1418a38e525e2a893de533e02bb6eeceb604c9cdfe6a09baf4a95b4c69868e0f",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_journal_accounting_date ON ledger.journal_entries USING btree (ledger.journal_accounting_date(metadata, occurred_at), period_id)",
+          "expression": "ledger.journal_accounting_date(metadata, occurred_at)",
+          "fingerprint": "af94a36993cd89719c665bb1635925c6ab26a687d921ae64ca53bc04d03700fc",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "ledger.journal_accounting_date(metadata, occurred_at)",
+            "period_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_journal_accounting_date",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE INDEX ix_journal_entries_adjustment_approval_id ON ledger.journal_entries USING btree (((adjustment_approval_metadata ->> 'approvalId'::text))) WHERE (adjustment_approval_metadata IS NOT NULL)",
@@ -60117,10 +60189,33 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "366f06d79ae1f339faf17c5e13bd2f2fa94e2e04f780e1facf8917cbc0f706ab",
+      "fingerprint": "1418a38e525e2a893de533e02bb6eeceb604c9cdfe6a09baf4a95b4c69868e0f",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_journal_accounting_date ON ledger.journal_entries USING btree (ledger.journal_accounting_date(metadata, occurred_at), period_id)",
+          "expression": "ledger.journal_accounting_date(metadata, occurred_at)",
+          "fingerprint": "af94a36993cd89719c665bb1635925c6ab26a687d921ae64ca53bc04d03700fc",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "ledger.journal_accounting_date(metadata, occurred_at)",
+            "period_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_journal_accounting_date",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE INDEX ix_journal_entries_adjustment_approval_id ON ledger.journal_entries USING btree (((adjustment_approval_metadata ->> 'approvalId'::text))) WHERE (adjustment_approval_metadata IS NOT NULL)",

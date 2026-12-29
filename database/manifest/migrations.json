@@ -1837,6 +1837,15 @@
       "sha256": "25f70dd70d14435a47957ac342367e39e6402d7f23a45cb489966d0f2b217632"
     },
     {
+      "filename": "V_ledger_105__journal_accounting_date.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_105__journal_accounting_date.sql",
+      "schema": "ledger",
+      "sha256": "507bc76a1fd66412339e3bcc860c36978f63b2d8e5770dd371a3e701329cf45b"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",

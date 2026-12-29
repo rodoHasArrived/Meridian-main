@@ -87768,6 +87768,12 @@
       "target": "database:ledger.intercompany_settlement_records.version"
     },
     {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ix_journal_accounting_date",
+      "target": "database:ledger.journal_accounting_date(pg_catalog.jsonb,timestamp with time zone)"
+    },
+    {
       "constraint": "journal_entry_integrity_seals_journal_entry_id_fkey",
       "kind": "foreign-key",
       "label": "journal_entry_id",
@@ -134621,6 +134627,16 @@
       "id": "database:ledger.intercompany_settlement_records_version_check on ledger.intercompany_settlement_records",
       "kind": "database-object",
       "label": "ledger.intercompany_settlement_records_version_check on ledger.intercompany_settlement_records"
+    },
+    {
+      "id": "database:ledger.ix_journal_accounting_date",
+      "kind": "database-object",
+      "label": "ledger.ix_journal_accounting_date"
+    },
+    {
+      "id": "database:ledger.journal_accounting_date(pg_catalog.jsonb,timestamp with time zone)",
+      "kind": "database-object",
+      "label": "ledger.journal_accounting_date(pg_catalog.jsonb,timestamp with time zone)"
     },
     {
       "id": "database:ledger.journal_entries",
