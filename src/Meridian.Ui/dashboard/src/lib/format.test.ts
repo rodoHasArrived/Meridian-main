@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   currencyMinorUnitPrecision,
   formatCount,
@@ -129,6 +129,36 @@ describe("formatRatioAsPercent", () => {
 });
 
 describe("formatCurrency", () => {
+  it("reuses formatting rules across amounts and evicts old rules across books", () => {
+    const constructors = vi.spyOn(Intl, "NumberFormat");
+    try {
+      expect(formatCurrency(1, { currency: " NZD " })).toBe("NZ$1.00");
+      constructors.mockClear();
+      expect(formatCurrency(-2, { currency: "NZD" })).toBe("-NZ$2.00");
+      expect(constructors).not.toHaveBeenCalled();
+      for (let digits = 0; digits < 17; digits++) {
+        for (const currency of ["USD", "EUR"]) {
+          formatCurrency(1, { currency, minimumFractionDigits: digits, maximumFractionDigits: digits });
+        }
+      }
+      constructors.mockClear();
+      expect(formatCurrency(0, { currency: "NZD" })).toBe("NZ$0.00");
+      expect(constructors).toHaveBeenCalledTimes(1);
+    } finally {
+      constructors.mockRestore();
+    }
+  });
+
+  it("separates notation, precision and invalid requests when interleaved", () => {
+    expect(formatCurrency(1200)).toBe("$1,200.00");
+    expect(formatCurrency(1200, { notation: "compact", minimumFractionDigits: 2 })).toBe("$1.20K");
+    expect(formatCurrency(1200, { minimumFractionDigits: 0 })).toBe("$1,200");
+    expect(formatCurrency(1.235, { maximumFractionDigits: 3 })).toBe("$1.235");
+    expect(formatCurrency(1200, { minimumFractionDigits: 4 })).toBe("USD 1,200");
+    expect(formatCurrency(null, { fallback: "Pending" })).toBe("Pending");
+    expect(formatCurrency(1200)).toBe("$1,200.00");
+  });
+
   it("formats USD with symbol and cents by default", () => {
     expect(formatCurrency(1234.5)).toBe("$1,234.50");
     expect(formatCurrency(-1234.5)).toBe("-$1,234.50");
