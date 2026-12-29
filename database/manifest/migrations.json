@@ -775,6 +775,15 @@
       "sha256": "e3e3409da9cd53282f344d972d368e215aea5e9292b8f47bb2ffa34b92b83df5"
     },
     {
+      "filename": "089_contract_series_lookup.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 89,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/089_contract_series_lookup.sql",
+      "schema": "security_master",
+      "sha256": "164da760864a021d4af2406d7510fa1cf528f6938398de19c854185b021fb634"
+    },
+    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",
@@ -2170,6 +2179,24 @@
       "sha256": "4ec784987c93c7f4998e0ab6e8a028554bbdca47f10f987e33ef8d23f9c17563"
     },
     {
+      "filename": "023_balance_snapshot_amounts.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/023_balance_snapshot_amounts.sql",
+      "schema": "fund_accounts",
+      "sha256": "7a5c716fdd2d98699220c6d31fedd46a8171e0c060e69fd660adfa90e7c5ce86"
+    },
+    {
+      "filename": "024_exact_balance_reads.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/024_exact_balance_reads.sql",
+      "schema": "fund_accounts",
+      "sha256": "b82c81c08e49b4993d26083a9d6ec2666149473a1f704b1c6cfd3ebbf1c0fa31"
+    },
+    {
       "filename": "001_banking.sql",
       "immutable": true,
       "migration_set_id": "banking",
@@ -2413,6 +2440,15 @@
       "sha256": "debad08ccd3f4a5f3b7ad2bad7f61c3d12873ffd82176cf873ac07158cb52dd0"
     },
     {
+      "filename": "017_reporting_reader_isolation.sql",
+      "immutable": true,
+      "migration_set_id": "reporting",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reporting/Migrations/017_reporting_reader_isolation.sql",
+      "schema": "reporting",
+      "sha256": "8e4b21a68ec1951079866866baef80a7e0d8e5a796f859c30ebc4d2bb8ce77d7"
+    },
+    {
       "filename": "001_user_access_assignment.sql",
       "immutable": true,
       "migration_set_id": "identity-access",
@@ -2420,6 +2456,15 @@
       "path": "src/Meridian.Identity/Migrations/001_user_access_assignment.sql",
       "schema": "identity_access",
       "sha256": "58c0dcf87ba23c702f97f102778f3f8ff09b0e5c910a4e892f46157e43f2ce37"
+    },
+    {
+      "filename": "002_assignment_service_boundary.sql",
+      "immutable": true,
+      "migration_set_id": "identity-access",
+      "ordinal": null,
+      "path": "src/Meridian.Identity/Migrations/002_assignment_service_boundary.sql",
+      "schema": "identity_access",
+      "sha256": "a284808b32e7aa6ecb842e8892e9d6e9d78451702038103d224c7886378333fd"
     },
     {
       "filename": "001_operator_triage.sql",
@@ -2791,6 +2836,13 @@
       "path": "src/Meridian.Storage/DirectLending/Migrations/016_loan_event_guard.sql",
       "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (LoanEventGuardMigrationTests) attempts update, delete and truncate and verifies refusal.",
       "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/023_balance_snapshot_amounts.sql",
+      "reason": "Both TRUNCATE matches declare events for keep_snapshot_amounts and keep_snapshot_precision_exceptions. Their shared function raises SQLSTATE 55000 before any row removal. The migration contains no data removal statement. database/tests/balance_snapshot_upgrade.sql exercises the refusal against populated PostgreSQL.",
+      "review_after": "2027-06-28",
       "rule_id": "migration-truncate"
     },
     {
