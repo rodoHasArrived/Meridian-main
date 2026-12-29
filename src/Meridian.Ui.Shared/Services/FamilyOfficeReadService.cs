@@ -24,6 +24,7 @@ public sealed partial class FamilyOfficeReadService
     private readonly TimeProvider _timeProvider;
     private readonly IPrivateCapitalLifecycleSource? _privateCapitalSource;
     private readonly HouseholdBrokerageAccountReader? _brokerageAccounts;
+    private readonly IAccountReturnHistorySource? _returnHistory;
 
     public FamilyOfficeReadService(
         IFundStructureService? fundStructureService,
@@ -31,7 +32,8 @@ public sealed partial class FamilyOfficeReadService
         StrategyRunReadService? strategyRunReadService = null,
         TimeProvider? timeProvider = null,
         IPrivateCapitalLifecycleSource? privateCapitalSource = null,
-        HouseholdBrokerageAccountReader? brokerageAccounts = null)
+        HouseholdBrokerageAccountReader? brokerageAccounts = null,
+        IAccountReturnHistorySource? returnHistory = null)
     {
         _fundStructureService = fundStructureService;
         _fundAccountService = fundAccountService;
@@ -39,6 +41,7 @@ public sealed partial class FamilyOfficeReadService
         _timeProvider = timeProvider ?? TimeProvider.System;
         _privateCapitalSource = privateCapitalSource;
         _brokerageAccounts = brokerageAccounts;
+        _returnHistory = returnHistory;
     }
 
     public async Task<FamilyOfficeOverviewDto> GetOverviewAsync(CancellationToken ct = default, Guid? familyOfficeId = null,

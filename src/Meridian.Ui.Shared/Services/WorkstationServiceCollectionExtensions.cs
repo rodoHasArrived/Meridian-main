@@ -1167,7 +1167,8 @@ public static partial class WorkstationServiceCollectionExtensions
                     providerId: null,
                     (candidates, _) => Task.FromResult<IReadOnlySet<Guid>>(candidates.Where(accountIds.Contains).ToHashSet()),
                     ct, tenant?.TenantId, tenant?.CompanyId).ConfigureAwait(false);
-            }));
+            },
+            returnHistory: sp.GetService<BrokeragePortfolioSyncService>()));
         services.TryAddSingleton<IOperationsStatusDerivationService, OperationsStatusDerivationService>();
         services.TryAddSingleton<IOperationsContinuityRepository>(sp =>
         {

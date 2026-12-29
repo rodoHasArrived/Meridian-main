@@ -4362,7 +4362,7 @@ W14-ATTEST-001: in_progress; health yellow; evidence in_progress. Default-off pr
 
 ### Current Summary
 
-W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 4 of 8 are implemented: account coverage, statement promotion, position detail with any unexplained value on its own line, and a recorded check of cash and quantities against the statement for a declared date. Entity and total returns are next.
+W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1 to 5 of 8 are implemented: account coverage, statement promotion, position detail, a recorded statement check, and returns per account, owner and in total with missing history named. Accounts known only from statements are not measurable for returns yet. Reviewed promotion of read-only observations is next.
 
 ### Status References
 
@@ -4374,6 +4374,7 @@ W15-HOLDINGS-001: in_progress; health green; evidence planned_evidence. Slices 1
 - Evidence: [src/Meridian.Application/Integrations/StatementHoldingPromotionService.cs](../../../src/Meridian.Application/Integrations/StatementHoldingPromotionService.cs)
 - Evidence: [tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs](../../../tests/Meridian.Tests/Ui/StatementHoldingPromotionTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs](../../../tests/Meridian.Tests/Ui/StatementTieOutServiceTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs](../../../tests/Meridian.Tests/Ui/HouseholdReturnsTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs](../../../tests/Meridian.Tests/Ui/FamilyOfficeAccountCoverageTests.cs)
 
 

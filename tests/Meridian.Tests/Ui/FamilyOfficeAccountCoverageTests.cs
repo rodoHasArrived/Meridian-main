@@ -12,7 +12,7 @@ namespace Meridian.Tests.Ui;
 /// A household total is only as good as the list of accounts behind it. These scenarios pin that every
 /// account is listed once with its inclusion state, and that nothing drops out or counts twice silently.
 /// </summary>
-public sealed class FamilyOfficeAccountCoverageTests
+public sealed partial class FamilyOfficeAccountCoverageTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly Today = new(2026, 12, 28);
@@ -343,10 +343,11 @@ public sealed class FamilyOfficeAccountCoverageTests
         }
 
         public async Task<Guid> AddAsync(string name, decimal? cash = null, decimal? securities = null, DateOnly? asOf = null,
-            string currency = "USD", bool linked = true, string source = "custodian")
+            string currency = "USD", bool linked = true, string source = "custodian",
+            AccountTypeDto type = AccountTypeDto.Custody)
         {
             var id = Guid.NewGuid();
-            await accounts.CreateAccountAsync(new(id, AccountTypeDto.Custody, id.ToString("N")[..8], name, currency,
+            await accounts.CreateAccountAsync(new(id, type, id.ToString("N")[..8], name, currency,
                 Now.AddYears(-1), "test", PortfolioId: linked ? portfolio.ToString("D") : null));
             if (cash is { } amount)
                 await accounts.RecordBalanceSnapshotAsync(new(id, asOf ?? Today, currency, amount, source,
@@ -362,6 +363,10 @@ public sealed class FamilyOfficeAccountCoverageTests
 
         public Task<FamilyOfficeOverviewDto> ReadAsync(HouseholdBrokerageAccountReader reader)
             => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(), brokerageAccounts: reader).GetOverviewAsync();
+
+        public Task<FamilyReturnsDto?> ReturnsAsync(IAccountReturnHistorySource? history, Func<Guid, bool>? canRead = null)
+            => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(), returnHistory: history)
+                .GetReturnsAsync(id => Task.FromResult(canRead?.Invoke(id) ?? true));
     }
 
     private sealed class FixedTime : TimeProvider

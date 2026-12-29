@@ -1,6 +1,6 @@
 # Reconciled Holdings Delivery Plan
 
-**Status:** active; slices 1 to 4 implemented, slices 5 to 8 not started
+**Status:** active; slices 1 to 5 implemented, slices 6 to 8 not started
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-28 (source read at `6ec1c0fff`, before slice 1)
 **Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
@@ -162,10 +162,24 @@ A break closes only when a later check of the same date agrees.
 
 ### 3.4 Returns above the account
 
-Entity and total figures reuse `ReturnMeasurement`; no second calculator. Valuations are summed only on
-dates where every included account has one. A transfer between two included accounts is not an external
-flow, but only when both sides are found; one side alone makes the figure review-required. Missing
-history is named with its account and dates. No partial figure is presented as the return.
+`HouseholdReturns` measures the total, each owner and each account with `ReturnMeasurement`; no second
+calculator. It covers the investment accounts counted in the total. Bank accounts, private assets and paper accounts
+are left out, and the answer names any investment account that is not counted.
+
+- **Values.** Accounts are added together only on dates when every account in the group has a balance with a
+  securities value. When an account has several balances for a day, the last synced one is used, and a
+  statement only when nothing else exists.
+- **Period.** Without chosen dates, a figure ends at the latest confirmed shared date and starts at the earliest date
+  from which every account's cash activity is confirmed. What prevents an earlier start is named with its account and dates.
+- **Transfers.** Two opposite, equal amounts in different accounts within five days are one transfer. Inside
+  the group it is not money paid in, even while it is in transit on a balance date. If the other side is in a household
+  account outside the group, it is money paid in or taken out.
+- **One side only.** A row the broker calls a transfer, with no other side in any household account, makes the group's
+  figures review-required and is named. A row it calls a deposit or withdrawal needs no other side.
+- **Gaps.** If one account cannot be measured, the group has no figure. It is never measured without that account.
+
+An account whose balances come only from statements is not measurable yet. Statement deposits are not read
+for returns, so they could not be told apart from gains, and the total is withheld while such an account is counted.
 
 ### 3.5 Balances between entities
 
@@ -183,7 +197,7 @@ Each slice is one pull request with synthetic fixtures. Slices 1 to 4 make the f
 | **2. Statement promotion** | Preview and accept for a statement with positions and cash | New service, endpoint, import screen action | Each refusal; retry after a failure between the two writes; tenant and account scope; file and PostgreSQL stores |
 | **3. Position detail** | Real positions for synced and imported accounts | `FamilyOfficeReadService.BuildPublicAssets` | Positions plus cash equal the account total, or the difference is shown as its own line |
 | **4. Statement tie-out** | A declared statement date per account; differences are open breaks | `StatementTieOutService`, coverage row, statement check panel | Matching, differing and missing statement cases |
-| **5. Returns** | Entity and total returns | `PerformanceReturnFigures`, overview | Worked examples: transfers between accounts, one-sided transfer, missing history |
+| **5. Returns** | Entity and total returns | `HouseholdReturns`, returns panel | Worked examples: transfers between accounts, one-sided transfer, missing history |
 | **6. Read-only promotion** | Reviewed promotion of a comparison observation | Promotion service, comparison screen | Unpromoted stays excluded; stale observation refused |
 | **7. Private valuations** | Value, date, method and document per asset; age flag | New store and contract | No value without a document; an aged value is flagged |
 | **8. Options, then bonds** | Contract multiplier, short positions, accrued interest, percent-of-par | Promotion and position detail | Separate acceptance per asset type |

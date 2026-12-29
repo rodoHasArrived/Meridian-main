@@ -14,6 +14,7 @@ namespace Meridian.Ui.Shared.Serialization;
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(FamilyOfficeOverviewDto))]
+[JsonSerializable(typeof(FamilyReturnsDto))]
 [JsonSerializable(typeof(FamilyOfficeEndpointStateDto))]
 [JsonSerializable(typeof(FamilyOfficeBalanceSheetResponseDto))]
 [JsonSerializable(typeof(FamilyOfficeEntitiesResponseDto))]

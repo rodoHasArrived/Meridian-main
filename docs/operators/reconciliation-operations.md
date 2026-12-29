@@ -141,6 +141,23 @@ its date, and asks for a new check when a balance or statement for that date arr
 GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTrades` and account-scoped
 `ManageDirectLending`, or administrative authority. Recording also needs a named session.
 
+### Measure household returns
+
+1. Open **Portfolio → Family office → Returns**. Leave the dates empty for the longest measurable period, or
+   choose two dates on which every account has a balance.
+2. Choose **Measure returns**. Each line shows its own period, opening and closing value, net money paid in and both returns.
+3. Read **What limits these returns** first. It names the account and dates behind a short period or a withheld return.
+
+| Message | What to do |
+| --- | --- |
+| Cash activity is not confirmed for a period | Sync the account, then measure again. |
+| A transfer has no other side | Sync the other account, or choose dates that leave the transfer out. |
+| Balances come from statements | Nothing yet. Statement deposits are not read for returns, so the total stays withheld while this account is counted. |
+| Fewer than two dates are shared | Wait for more synced days, or accept statements for the missing dates. |
+
+`GET /api/workstation/family-office/returns` takes optional `familyOfficeId`, `from` and `to`. It needs a
+family-office read permission plus `ViewTrades` and account access for every investment account in the household.
+
 ### Statement holdings API
 
 The workstation exposes GET and POST on

@@ -1,3 +1,5 @@
+using Meridian.Contracts.Workstation;
+
 namespace Meridian.Ui.Shared.Contracts;
 
 /// <summary>
@@ -63,6 +65,40 @@ public static class FamilyAccountCoverageStates
     /// <summary>A paper account or simulated run. Its money is not real, so it is never in the total.</summary>
     public const string Paper = "Paper";
 }
+
+/// <summary>
+/// Investment returns for the accounts counted in the household total: the total first, then each owner,
+/// then each account. <paramref name="Notes"/> says which accounts are outside the measurement.
+/// </summary>
+public sealed record FamilyReturnsDto(
+    string FamilyOfficeId,
+    string DisplayName,
+    string BaseCurrency,
+    IReadOnlyList<FamilyReturnScopeDto> Scopes,
+    IReadOnlyList<string> Notes,
+    DateTimeOffset GeneratedAtUtc);
+
+/// <summary>
+/// The return of one group of accounts over the longest period that all of them support.
+/// <paramref name="Figures"/> is empty when no period can be measured, and
+/// <paramref name="MissingHistory"/> then names the accounts and dates that prevent it.
+/// </summary>
+/// <param name="ScopeKind"><c>Total</c>, <c>Entity</c> or <c>Account</c>.</param>
+/// <param name="NetPaidIn">Money paid in less money taken out, without transfers inside the group.</param>
+public sealed record FamilyReturnScopeDto(
+    string ScopeKind,
+    string ScopeId,
+    string DisplayName,
+    int AccountCount,
+    string Currency,
+    DateOnly? PeriodStart,
+    DateOnly? PeriodEnd,
+    decimal? OpeningValue,
+    decimal? ClosingValue,
+    decimal? NetPaidIn,
+    IReadOnlyList<PerformanceReturnFigureDto> Figures,
+    IReadOnlyList<string> MissingHistory,
+    IReadOnlyList<string> Notes);
 
 public sealed record FamilyOfficeClientOptionDto(string ClientId, string DisplayName);
 

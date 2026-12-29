@@ -1450,7 +1450,7 @@ public static partial class FundAccountEndpoints
             && await registry.IsAccessibleAsync(fund.ToString("D"), tenant.TenantId, tenant.CompanyId, ct).ConfigureAwait(false);
     }
 
-    private static bool TryReadCashWindow(IQueryCollection query, out DateOnly? from, out DateOnly? to)
+    internal static bool TryReadCashWindow(IQueryCollection query, out DateOnly? from, out DateOnly? to)
     {
         static bool Read(IQueryCollection query, string name, out DateOnly? date)
         {
