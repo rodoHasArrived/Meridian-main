@@ -109,7 +109,10 @@ requiring a full portfolio or scorecard.
 
 ## Meridian-Specific Guidance
 
-- Meridian sells proven numbers: every figure carries a reconstructable chain from source evidence
+- Meridian is the operating system for a principal-run investment office (charter Section 0.12). Rank
+  ideas by the four W15 outcomes and name the later stage of any idea that serves only a family
+  office or outside investors.
+- Meridian produces proven numbers: every figure carries a reconstructable chain from source evidence
   through validation, reconciliation, ledger impact, approval, report usage, and delivery. Favor
   ideas that shorten, strengthen, or expose that chain along the operator spine
   (`Import → Validate → Reconcile → Investigate → Approve → Report`).
@@ -117,8 +120,8 @@ requiring a full portfolio or scorecard.
   capability to its intended caller before calling it a quick win; incomplete economics, data,
   persistence, or authority can make wiring substantial work. Use the current charter's activation
   guidance without treating prior baselines as development ceilings.
-- For UI-facing ideas, start from the browser workstation in `src/Meridian.Ui/dashboard/` or the
-  co-equal WPF desktop workstation in `src/Meridian.Wpf/`; both consume the shared
+- For UI-facing ideas, start from the browser workstation in `src/Meridian.Ui/dashboard/`. The WPF
+  desktop in `src/Meridian.Wpf/` is paused; both consume the shared
   `Meridian.Ui.Services` / `Meridian.Ui.Shared` / `Meridian.Contracts` seam and neither may fork
   product state. Describe screen hierarchy and operator flow, not just backend plumbing.
 - For workstation-related ideas, map them to the seven visible operator workspaces: Trading,

@@ -27,7 +27,8 @@ internal static class AccountReconciliationChecks
     /// <summary>Check categories whose variance is a cash amount (as opposed to a count).</summary>
     internal static bool IsMonetaryCategory(string category) =>
         string.Equals(category, "Cash", StringComparison.Ordinal) ||
-        string.Equals(category, "Continuity", StringComparison.Ordinal);
+        string.Equals(category, "Continuity", StringComparison.Ordinal) ||
+        string.Equals(category, "SecuritiesValue", StringComparison.Ordinal);
 
     internal static bool IsBreak(AccountReconciliationResultDto result) =>
         !result.IsMatch && !IsUnverified(result);
@@ -116,7 +117,8 @@ internal static class AccountReconciliationChecks
         IReadOnlyList<AccountBalanceSnapshotDto> snapshots)
     {
         var runDerived = snapshots
-            .Where(static snapshot => !IsBrokerageSync(snapshot))
+            .Where(static snapshot => !IsBrokerageSync(snapshot) && !StatementBalanceSource.IsStatement(snapshot.Source)
+                && !ObservedBalanceSource.IsObserved(snapshot.Source))
             .OrderByDescending(static snapshot => snapshot.RecordedAt)
             .FirstOrDefault();
         var syncedSnapshots = snapshots.Where(IsBrokerageSync).ToArray();
@@ -217,6 +219,28 @@ internal static class AccountReconciliationChecks
             ActualAmount: positionsForDate.Count,
             Variance: null,
             Reason: "No custodian statement batch metadata was available to verify the persisted position line count.");
+    }
+
+    /// <summary>
+    /// Turns an operator's statement comparison into retained checks. The outcome comes from the two values,
+    /// so a caller can neither claim a match nor invent a break.
+    /// </summary>
+    internal static List<AccountReconciliationResultDto> BuildStatementTieOut(Guid runId, RecordStatementTieOutRequest request)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.RequestedBy);
+        if (request.Checks.Count == 0
+            || request.Checks.Any(static check => !StatementTieOut.IsTieOut(check.Label) || check.Tolerance < 0m)
+            || request.Checks.DistinctBy(static check => check.Label, StringComparer.OrdinalIgnoreCase).Count() != request.Checks.Count)
+            throw new ArgumentException("A statement check needs at least one uniquely named comparison.", nameof(request));
+
+        return request.Checks.Select(check =>
+        {
+            var variance = check.Recorded - check.Stated;
+            var matched = variance is { } difference && Math.Abs(difference) <= check.Tolerance;
+            return new AccountReconciliationResultDto(Guid.NewGuid(), runId, check.Label, matched, check.Category,
+                variance is null ? StatusUnverified : matched ? StatusMatched : StatusBreak,
+                check.Stated, check.Recorded, variance, check.Reason);
+        }).ToList();
     }
 
     /// <summary>

@@ -52,7 +52,7 @@ unattempted full gate must be reported as such, not as a pass.
 ### Validate Desktop Locally
 
 Use the maintained Windows commands in Engineering or the hosted Windows/Targeted Test workflow.
-The browser and WPF workstations are both active product surfaces. A portable .NET build or a
+The browser workstation leads and the WPF workstation is paused but still built and tested. A portable .NET build or a
 browser test does not prove native WPF behavior, packaging, or installer operation.
 
 ### Validate Workflow Hygiene

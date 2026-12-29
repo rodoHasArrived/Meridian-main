@@ -1,5 +1,6 @@
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Application.FundStructure;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
@@ -13,7 +14,7 @@ namespace Meridian.Ui.Shared.Services;
 /// Assembles the cross-surface single-family-office read model from existing structure,
 /// account, portfolio, ledger, and reconciliation seams.
 /// </summary>
-public sealed class FamilyOfficeReadService
+public sealed partial class FamilyOfficeReadService
 {
     private const string EmptyStateGuidance = "Configure a FamilyOffice client and link its entities, funds, accounts, ownership percentages, statements, valuations, and evidence before using the family-office workstation.";
     private static readonly DateOnly FallbackAsOfDate = new(1970, 1, 1);
@@ -23,19 +24,28 @@ public sealed class FamilyOfficeReadService
     private readonly StrategyRunReadService? _strategyRunReadService;
     private readonly TimeProvider _timeProvider;
     private readonly IPrivateCapitalLifecycleSource? _privateCapitalSource;
+    private readonly HouseholdBrokerageAccountReader? _brokerageAccounts;
+    private readonly IAccountReturnHistorySource? _returnHistory;
+    private readonly RecordedPositionReader? _observedPositions;
 
     public FamilyOfficeReadService(
         IFundStructureService? fundStructureService,
         IFundAccountService? fundAccountService,
         StrategyRunReadService? strategyRunReadService = null,
         TimeProvider? timeProvider = null,
-        IPrivateCapitalLifecycleSource? privateCapitalSource = null)
+        IPrivateCapitalLifecycleSource? privateCapitalSource = null,
+        HouseholdBrokerageAccountReader? brokerageAccounts = null,
+        IAccountReturnHistorySource? returnHistory = null,
+        RecordedPositionReader? observedPositions = null)
     {
         _fundStructureService = fundStructureService;
         _fundAccountService = fundAccountService;
         _strategyRunReadService = strategyRunReadService;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _privateCapitalSource = privateCapitalSource;
+        _brokerageAccounts = brokerageAccounts;
+        _returnHistory = returnHistory;
+        _observedPositions = observedPositions;
     }
 
     public async Task<FamilyOfficeOverviewDto> GetOverviewAsync(CancellationToken ct = default, Guid? familyOfficeId = null,
@@ -57,18 +67,18 @@ public sealed class FamilyOfficeReadService
             .ConfigureAwait(false);
 
         var familyClients = graph.Clients
-            .Where(static client => client.ClientSegmentKind == ClientSegmentKind.FamilyOffice)
+            .Where(static client => client.ClientSegmentKind is ClientSegmentKind.FamilyOffice or ClientSegmentKind.IndividualInvestor)
             .OrderBy(static client => client.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         if (familyClients.Length == 0)
         {
-            return BuildEmptyOverview(generatedAt, ["No FamilyOffice client segment is configured in the fund-structure graph."]);
+            return BuildEmptyOverview(generatedAt, ["No FamilyOffice or IndividualInvestor client segment is configured in the fund-structure graph."]);
         }
 
         var choices = familyClients.Select(static client => new FamilyOfficeClientOptionDto(client.ClientId.ToString("D"), client.Name)).ToArray();
         var familyClient = familyOfficeId.HasValue
             ? familyClients.FirstOrDefault(client => client.ClientId == familyOfficeId.Value)
-            : familyClients.Length == 1 ? familyClients[0] : null;
+            : SelectDefaultClient(familyClients);
         if (familyClient is null)
             return BuildEmptyOverview(generatedAt, [familyOfficeId.HasValue
                 ? "The selected family office is unavailable in the current authorized scope."
@@ -100,8 +110,15 @@ public sealed class FamilyOfficeReadService
             || !ownershipGraph.Nodes.Any(node => node.NodeId == edge.TargetNodeId)))
             warnings.Add("One or more ownership relationships reach a node outside the available family-office structure; the legal path is incomplete.");
         var evidenceLinks = BuildStructureEvidenceLinks(relevant, asOfDate);
-        var accountContexts = await BuildAccountContextsAsync(relevant.Accounts, generatedAt, ct).ConfigureAwait(false);
-        if (relevant.Accounts.Count > 0 && accountContexts.Count == 0)
+        var brokerage = await ReadBrokerageAccountsAsync(relevant.Accounts, warnings, ct).ConfigureAwait(false);
+        var accountContexts = (await BuildAccountContextsAsync(relevant.Accounts, brokerage, generatedAt, ct).ConfigureAwait(false))
+            .Select(context => context with
+            {
+                HasDuplicateLink = brokerage.Duplicates.Contains(context.Account.AccountId),
+                IsPaper = context.IsPaper || brokerage.Paper.Contains(context.Account.AccountId)
+            })
+            .ToArray();
+        if (relevant.Accounts.Count > 0 && accountContexts.Length == 0)
         {
             warnings.Add("Family-office accounts are linked, but the fund-account read service is unavailable, so balances, cash, liabilities, reconciliation, and evidence completeness cannot be assembled.");
         }
@@ -128,9 +145,17 @@ public sealed class FamilyOfficeReadService
                 }).ConfigureAwait(false);
         warnings.AddRange(source.Warnings);
         var commitments = BuildCommitments(relevant, asOfDate, source.Commitments, warnings);
-        AddEvidenceAndReconciliationWarnings(accounts, publicAssets, privateAssets, commitments, warnings);
+        // Paper accounts need no evidence or reconciliation, so they never hold back the real household.
+        var realAccounts = accountContexts.Where(static context => !context.IsPaper).Select(static context => context.Summary).ToArray();
+        var paperIds = accountContexts.Where(static context => context.IsPaper).Select(static context => context.Summary.AccountId).ToHashSet(StringComparer.Ordinal);
+        AddEvidenceAndReconciliationWarnings(realAccounts,
+            publicAssets.Where(asset => asset.AccountId is null || !paperIds.Contains(asset.AccountId)).ToArray(),
+            privateAssets, commitments, warnings);
         var balanceSheet = BuildBalanceSheet(familyClient, accountContexts, privateAssets, commitments, source.IsAvailable, warnings, generatedAt, asOfDate);
-        var readiness = BuildReadiness(warnings, evidenceLinks, generatedAt, accounts, entities.Count, balanceSheet);
+        if (!brokerage.IsChecked)
+            balanceSheet = balanceSheet with { EvidenceCompleteness = "Partial" };
+        var coverage = BuildAccountCoverage(graph, relevant, accountContexts, brokerage, familyClient.BaseCurrency, today, warnings);
+        var readiness = BuildReadiness(warnings, evidenceLinks, generatedAt, realAccounts, entities.Count, balanceSheet);
 
         return new FamilyOfficeOverviewDto(
             FamilyOfficeId: familyClient.ClientId.ToString("D"),
@@ -147,7 +172,8 @@ public sealed class FamilyOfficeReadService
             RecentCapitalActivity: source.Activities,
             Readiness: readiness,
             EvidenceLinks: evidenceLinks,
-            AvailableClients: choices);
+            AvailableClients: choices,
+            AccountCoverage: coverage);
     }
 
     public async Task<FamilyOfficeBalanceSheetResponseDto> GetBalanceSheetAsync(CancellationToken ct = default, Guid? familyOfficeId = null)
@@ -391,7 +417,8 @@ public sealed class FamilyOfficeReadService
         }
     }
 
-    private async Task<IReadOnlyList<AccountContext>> BuildAccountContextsAsync(IReadOnlyList<AccountSummaryDto> accounts, DateTimeOffset generatedAt, CancellationToken ct)
+    private async Task<IReadOnlyList<AccountContext>> BuildAccountContextsAsync(
+        IReadOnlyList<AccountSummaryDto> accounts, BrokerageCoverage brokerage, DateTimeOffset generatedAt, CancellationToken ct)
     {
         var contexts = new List<AccountContext>(accounts.Count);
         if (_fundAccountService is null)
@@ -413,13 +440,22 @@ public sealed class FamilyOfficeReadService
             if (_strategyRunReadService is not null && !string.IsNullOrWhiteSpace(account.RunId))
             {
                 runDetail = await _strategyRunReadService.GetRunDetailAsync(account.RunId, ct).ConfigureAwait(false);
+                // Simulated positions never complete a real balance.
+                if (snapshot is not null && runDetail is not null && IsSimulated(runDetail))
+                    runDetail = null;
             }
 
-            contexts.Add(BuildAccountContext(account, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail, generatedAt));
+            var statementCheck = await ReadStatementCheckAsync(account.AccountId, reconciliationRuns, resultsByRun, ct).ConfigureAwait(false);
+            contexts.Add(BuildAccountContext(account, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail, generatedAt, statementCheck) with
+            {
+                Holdings = await ReadHeldPositionsAsync(account, snapshot, brokerage, ct).ConfigureAwait(false)
+            });
         }
 
         return contexts;
     }
+
+    private static bool IsSimulated(StrategyRunDetail run) => run.Summary.Mode != StrategyRunMode.Live;
 
     private static AccountContext BuildAccountContext(
         AccountSummaryDto account,
@@ -428,7 +464,8 @@ public sealed class FamilyOfficeReadService
         IReadOnlyList<AccountReconciliationResultDto> reconciliationResults,
         AccountReadinessSnapshotDto? readiness,
         StrategyRunDetail? runDetail,
-        DateTimeOffset generatedAt)
+        DateTimeOffset generatedAt,
+        StatementCheck? statementCheck)
     {
         var asOfDate = snapshot?.AsOfDate ?? (runDetail?.Portfolio is not null ? DateOnly.FromDateTime(runDetail.Portfolio.AsOf.UtcDateTime) : DateOnly.FromDateTime(generatedAt.UtcDateTime));
         var runPortfolio = runDetail?.Portfolio;
@@ -449,7 +486,7 @@ public sealed class FamilyOfficeReadService
                 + (securitiesFromRun ? runPortfolio!.ShortMarketValue : 0m);
         var lacksBalance = snapshot is null && runPortfolio is null;
         var lacksSecurities = !lacksBalance && reportedSecurities is null && account.AccountType != AccountTypeDto.Bank;
-        var reconciliationStatus = ResolveReconciliationStatus(reconciliationRuns, reconciliationResults);
+        var reconciliationStatus = ResolveReconciliationStatus(reconciliationRuns, reconciliationResults, statementCheck);
         var evidenceCompleteness = ResolveEvidenceCompleteness(snapshot?.ExternalReference, readiness);
         if (lacksSecurities && evidenceCompleteness == "Complete")
         {
@@ -480,7 +517,8 @@ public sealed class FamilyOfficeReadService
             LastReviewedAtUtc: null);
 
         return new AccountContext(account, summary, snapshot, reconciliationRuns, reconciliationResults, readiness, runDetail,
-            lacksBalance, lacksSecurities, securitiesFromRun);
+            lacksBalance, lacksSecurities, securitiesFromRun, IsPaper: runDetail is not null && IsSimulated(runDetail))
+        { StatementCheck = statementCheck };
     }
 
     private static IReadOnlyList<FamilyAssetSummaryDto> BuildPublicAssets(
@@ -489,7 +527,7 @@ public sealed class FamilyOfficeReadService
         List<string> warnings)
     {
         var assets = new List<FamilyAssetSummaryDto>();
-        var netWorth = ReportingCurrencyScope.Split(accounts, baseCurrency, static account => account.Summary.Currency)
+        var netWorth = ReportingCurrencyScope.Split(accounts.Where(static account => !account.IsLeftOut), baseCurrency, static account => account.Summary.Currency)
             .Included.Sum(static account => account.Summary.TotalEquity);
         decimal? ShareOfNetWorth(decimal marketValue, string currency)
             => netWorth > 0m && TreasuryCashBasis.NormalizeCurrency(currency) == TreasuryCashBasis.NormalizeCurrency(baseCurrency)
@@ -498,10 +536,21 @@ public sealed class FamilyOfficeReadService
 
         foreach (var account in accounts)
         {
+            // An account left out of the total has no share of it.
+            decimal? Share(decimal marketValue, string currency)
+                => account.IsLeftOut ? null : ShareOfNetWorth(marketValue, currency);
+
+            // What the institution reported beside the balance describes it better than a strategy run does.
+            if (account.Holdings.Count > 0)
+            {
+                assets.AddRange(BuildHeldAssets(account, Share));
+                continue;
+            }
+
             var portfolio = account.RunDetail?.Portfolio;
             if (portfolio is null)
             {
-                if (account.Summary.MarketValue > 0m)
+                if (account.Summary.MarketValue != 0m)
                 {
                     assets.Add(new FamilyAssetSummaryDto(
                         AssetId: $"account-securities:{account.Account.AccountId:D}",
@@ -517,7 +566,7 @@ public sealed class FamilyOfficeReadService
                         // than equal to value.
                         CostBasis: account.Summary.MarketValue - account.Snapshot?.UnrealizedPnl,
                         UnrealizedGainLoss: account.Snapshot?.UnrealizedPnl,
-                        PercentOfNetWorth: ShareOfNetWorth(account.Summary.MarketValue, account.Summary.Currency),
+                        PercentOfNetWorth: Share(account.Summary.MarketValue, account.Summary.Currency),
                         SourceSystem: account.Summary.SourceSystem,
                         SourceDocumentId: account.Summary.SourceDocumentId,
                         AsOfDate: account.Summary.AsOfDate,
@@ -553,7 +602,7 @@ public sealed class FamilyOfficeReadService
                     MarketValue: marketValue,
                     CostBasis: costBasis,
                     UnrealizedGainLoss: position.UnrealizedPnl,
-                    PercentOfNetWorth: ShareOfNetWorth(marketValue, currency),
+                    PercentOfNetWorth: Share(marketValue, currency),
                     SourceSystem: "portfolio-read-service",
                     SourceDocumentId: portfolio.RunId,
                     AsOfDate: DateOnly.FromDateTime(portfolio.AsOf.UtcDateTime),
@@ -569,6 +618,11 @@ public sealed class FamilyOfficeReadService
         {
             warnings.Add("Account market values exist but no portfolio position read model is available for asset-level drilldown.");
         }
+
+        var paper = accounts.Where(static account => account.IsPaper).Select(static account => account.Summary.AccountId).ToHashSet(StringComparer.Ordinal);
+        var unexplained = assets.Count(asset => asset.AssetClass == UnmatchedValueClass && !paper.Contains(asset.AccountId!));
+        if (unexplained > 0)
+            warnings.Add($"{unexplained} account(s) hold a securities value that their listed positions do not add up to; each difference is listed as its own line.");
 
         return assets.OrderByDescending(static asset => asset.MarketValue).ToArray();
     }
@@ -697,14 +751,17 @@ public sealed class FamilyOfficeReadService
         DateTimeOffset generatedAt,
         DateOnly asOfDate)
     {
-        var currencyScope = ReportingCurrencyScope.Split(accounts, familyClient.BaseCurrency, static account => account.Summary.Currency);
+        // Links that may name one external account are counted neither once nor twice until resolved.
+        // Paper money is not part of the household, so leaving it out does not make the total partial.
+        var countable = accounts.Where(static account => !account.IsLeftOut).ToArray();
+        var currencyScope = ReportingCurrencyScope.Split(countable, familyClient.BaseCurrency, static account => account.Summary.Currency);
         var included = currencyScope.Included;
         var cash = included.Sum(static account => account.Summary.CashBalance);
         var securities = included.Sum(static account => account.Summary.MarketValue);
         // Ledger liabilities follow the run's ledger currency, which can differ from the currency of
         // the account's balance snapshot.
         var liabilityScope = ReportingCurrencyScope.Split(
-            accounts.Where(static account => account.RunDetail?.Ledger is not null || account.SecuritiesFromRun),
+            countable.Where(static account => account.RunDetail?.Ledger is not null || account.SecuritiesFromRun),
             familyClient.BaseCurrency,
             static account => string.IsNullOrWhiteSpace(account.RunDetail!.Portfolio?.LedgerCurrency)
                 ? account.Account.BaseCurrency
@@ -744,13 +801,13 @@ public sealed class FamilyOfficeReadService
             warnings.Add($"Household totals cover {familyClient.BaseCurrency} only. Balances held in {string.Join(", ", otherCurrencyBalances.Select(static row => row.Currency))} are not converted and are listed separately.");
         if (currencyScope.Undeclared.Count > 0)
             warnings.Add("One or more account balances declare no currency and are left out of household totals.");
-        var lacksBalance = accounts.Count(static account => account.LacksBalance);
+        var lacksBalance = countable.Count(static account => account.LacksBalance);
         if (lacksBalance > 0)
             warnings.Add($"{lacksBalance} account(s) have no retained balance; their value is unknown and is not included in household totals.");
-        var lacksSecurities = accounts.Count(static account => account.LacksSecuritiesValue);
+        var lacksSecurities = countable.Count(static account => account.LacksSecuritiesValue);
         if (lacksSecurities > 0)
             warnings.Add($"{lacksSecurities} account(s) reported cash without a securities value; household totals include their cash only.");
-        var coversEveryAccount = otherCurrencyBalances.Length == 0 && currencyScope.Undeclared.Count == 0
+        var coversEveryAccount = countable.Length == accounts.Count(static account => !account.IsPaper) && otherCurrencyBalances.Length == 0 && currencyScope.Undeclared.Count == 0
             && liabilityScope.Undeclared.Count == 0 && lacksBalance == 0 && lacksSecurities == 0;
         var hasUnmappedLifecycleBalances = commitments.Any(static commitment => commitment.BalancesAvailable);
         if (commitments.Any(commitment => commitment.BalancesAvailable && !commitment.Currency.Equals(familyClient.BaseCurrency, StringComparison.Ordinal)))
@@ -760,9 +817,8 @@ public sealed class FamilyOfficeReadService
         var privateValue = privateAssets.Sum(static asset => asset.CurrentValue);
         var liabilities = liabilityScope.Included.Sum(Liability);
         var totalAssets = cash + securities + included.Sum(static account => account.Summary.AccruedIncome) + privateValue;
-        var latestAsOf = accounts.Select(static account => account.Summary.AsOfDate).DefaultIfEmpty(asOfDate).Max();
-        var staleCutoff = DateOnly.FromDateTime(generatedAt.UtcDateTime).AddDays(-2);
-        if (accounts.Any(account => account.Summary.AsOfDate < staleCutoff))
+        var latestAsOf = countable.Select(static account => account.Summary.AsOfDate).DefaultIfEmpty(asOfDate).Max();
+        if (countable.Any(account => IsStale(account.Summary, DateOnly.FromDateTime(generatedAt.UtcDateTime))))
         {
             warnings.Add("One or more account or asset values are stale compared with the current workstation date.");
         }
@@ -785,12 +841,12 @@ public sealed class FamilyOfficeReadService
             AsOfDate: latestAsOf,
             ValuationDate: latestAsOf == FallbackAsOfDate ? null : latestAsOf,
             EvidenceCompleteness: coversEveryAccount && privateCapitalSourceAvailable && !hasUnmappedLifecycleBalances
-                && accounts.All(static account => account.Summary.EvidenceCompleteness == "Complete")
+                && accounts.All(static account => account.IsPaper || account.Summary.EvidenceCompleteness == "Complete")
                 && privateAssets.All(static asset => asset.EvidenceCompleteness == "Complete")
                 && commitments.All(commitment => commitment.BalancesAvailable && commitment.EvidenceCompleteness == "Complete"
                     && commitment.Currency.Equals(familyClient.BaseCurrency, StringComparison.Ordinal)) ? "Complete" : "Partial",
             ReconciliationStatus: privateCapitalSourceAvailable && !hasUnmappedLifecycleBalances
-                && accounts.All(static account => account.Summary.ReconciliationStatus == "Reconciled")
+                && accounts.All(static account => account.IsPaper || account.Summary.ReconciliationStatus == "Reconciled")
                 && privateAssets.All(static asset => asset.ReconciliationStatus == "Reconciled")
                 && commitments.All(static commitment => commitment.BalancesAvailable && commitment.ReconciliationStatus == "Reconciled") ? "Reconciled" : "NeedsReview",
             LastReviewedBy: null,
@@ -868,11 +924,18 @@ public sealed class FamilyOfficeReadService
             EvidenceLinks: evidenceLinks);
     }
 
-    private static string ResolveReconciliationStatus(IReadOnlyList<AccountReconciliationRunDto> runs, IReadOnlyList<AccountReconciliationResultDto> results)
+    private static string ResolveReconciliationStatus(
+        IReadOnlyList<AccountReconciliationRunDto> runs, IReadOnlyList<AccountReconciliationResultDto> results, StatementCheck? statementCheck)
     {
         if (results.Any(static result => result.IsOpenBreak))
         {
             return "OpenBreaks";
+        }
+
+        // Once a statement date has been declared, that check decides. A later sync compares nothing with the statement.
+        if (statementCheck is not null)
+        {
+            return statementCheck.Status == StatementTieOutStatus.Matches ? "Reconciled" : "NotReconciled";
         }
 
         var latest = runs.OrderByDescending(static run => run.RequestedAt).FirstOrDefault();
@@ -923,5 +986,15 @@ public sealed class FamilyOfficeReadService
         StrategyRunDetail? RunDetail,
         bool LacksBalance,
         bool LacksSecuritiesValue,
-        bool SecuritiesFromRun);
+        bool SecuritiesFromRun,
+        bool HasDuplicateLink = false,
+        bool IsPaper = false)
+    {
+        public bool IsLeftOut => HasDuplicateLink || IsPaper;
+
+        /// <summary>Positions reported with the snapshot itself; empty when none can be tied to it.</summary>
+        public IReadOnlyList<HeldPosition> Holdings { get; init; } = [];
+
+        public StatementCheck? StatementCheck { get; init; }
+    }
 }

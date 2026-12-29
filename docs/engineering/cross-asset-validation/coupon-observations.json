@@ -1,0 +1,529 @@
+{
+  "candidate": "a07da45b8b4d4babaac63c3110c465c682a16ab1",
+  "description": "Partial test and measurement boundaries only. See coupon-refresh.md for execution conditions.",
+  "financialTrxSha256": "2c886baeacee7e945190a90952df778c88529b8f78655b0ee1676907e395aac9",
+  "passedMethods": {
+    "X04": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.F4_F5_Wave5Lots_SeparateAccruedAndFees"
+    ],
+    "X05": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetRunoffTests.X05_X06_DelayChangesPaymentDateWithoutChangingParOrRepeatingRecovery"
+    ],
+    "X06": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetRunoffTests.X05_X06_DelayChangesPaymentDateWithoutChangingParOrRepeatingRecovery"
+    ],
+    "X07": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.I6_J1_J2_J3_X07_TransferOnlyTheRecoveryFraction"
+    ],
+    "X09": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.P1_P2_P3_X09_SettlementOriginPreservesSignedSpread"
+    ],
+    "X10": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.P4_X10_MissingAccruedCannotFundAPurchase"
+    ],
+    "X11": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.T1_T2_T3_T4_T5_T8_X11_RevisedCallMovesEntitlementWithoutChangingCash"
+    ],
+    "X13": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetDecisionTests.KnowledgeCutoff_ReconcilesAllSizesAndScenarios"
+    ],
+    "X14": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetDecisionTests.KnowledgeCutoff_ReconcilesAllSizesAndScenarios"
+    ],
+    "X15": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetDecisionTests.KnowledgeCutoff_ReconcilesAllSizesAndScenarios"
+    ],
+    "X16": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetDecisionTests.KnowledgeCutoff_ReconcilesAllSizesAndScenarios"
+    ],
+    "X18": [
+      "Meridian.Tests.FixedIncome.AssetLiabilityEngineTests.MissingAssetKeyRate_LeavesTheProfileAndCheckUnavailable"
+    ],
+    "X23": [
+      "Meridian.Tests.FixedIncome.AssetLiabilityAlternativeServiceTests.AlternativeAndContributionLimitsAreIndependent"
+    ],
+    "F4": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.F4_F5_Wave5Lots_SeparateAccruedAndFees"
+    ],
+    "F5": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.F4_F5_Wave5Lots_SeparateAccruedAndFees"
+    ],
+    "I6": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.I6_J1_J2_J3_X07_TransferOnlyTheRecoveryFraction"
+    ],
+    "J1": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.I6_J1_J2_J3_X07_TransferOnlyTheRecoveryFraction"
+    ],
+    "J2": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.I6_J1_J2_J3_X07_TransferOnlyTheRecoveryFraction"
+    ],
+    "J3": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.I6_J1_J2_J3_X07_TransferOnlyTheRecoveryFraction"
+    ],
+    "N1": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetRunoffTests.N1_CprEndpointsAreExact"
+    ],
+    "N3": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetRunoffTests.N3_PsaAnnualRateRampsAndThenLevelsOff"
+    ],
+    "N4": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetRunoffTests.X05_X06_DelayChangesPaymentDateWithoutChangingParOrRepeatingRecovery"
+    ],
+    "N5": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetRunoffTests.X05_X06_DelayChangesPaymentDateWithoutChangingParOrRepeatingRecovery"
+    ],
+    "P1": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.P1_P2_P3_X09_SettlementOriginPreservesSignedSpread"
+    ],
+    "P2": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.P1_P2_P3_X09_SettlementOriginPreservesSignedSpread"
+    ],
+    "P3": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.P1_P2_P3_X09_SettlementOriginPreservesSignedSpread"
+    ],
+    "P4": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.P4_X10_MissingAccruedCannotFundAPurchase"
+    ],
+    "P8": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.P8_NoPositivePriceRootCannotReusePreviousSpread"
+    ],
+    "T1": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.T1_T2_T3_T4_T5_T8_X11_RevisedCallMovesEntitlementWithoutChangingCash"
+    ],
+    "T2": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.T1_T2_T3_T4_T5_T8_X11_RevisedCallMovesEntitlementWithoutChangingCash"
+    ],
+    "T3": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.T1_T2_T3_T4_T5_T8_X11_RevisedCallMovesEntitlementWithoutChangingCash"
+    ],
+    "T4": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.T1_T2_T3_T4_T5_T8_X11_RevisedCallMovesEntitlementWithoutChangingCash"
+    ],
+    "T5": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.T1_T2_T3_T4_T5_T8_X11_RevisedCallMovesEntitlementWithoutChangingCash"
+    ],
+    "T8": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.T1_T2_T3_T4_T5_T8_X11_RevisedCallMovesEntitlementWithoutChangingCash"
+    ],
+    "S5": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.S5_Wave5_OffsettingBucketRiskDoesNotProveImmunization"
+    ],
+    "W5-01": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.F4_F5_Wave5Lots_SeparateAccruedAndFees"
+    ],
+    "W5-02": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.F4_F5_Wave5Lots_SeparateAccruedAndFees"
+    ],
+    "W5-03": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.F4_F5_Wave5Lots_SeparateAccruedAndFees"
+    ],
+    "W5-05": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.P4_X10_MissingAccruedCannotFundAPurchase"
+    ],
+    "W5-11": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.I6_J1_J2_J3_X07_TransferOnlyTheRecoveryFraction"
+    ],
+    "W5-17": [
+      "Meridian.Tests.SyntheticFinance.Treasury.CrossAssetEvidenceTests.S5_Wave5_OffsettingBucketRiskDoesNotProveImmunization"
+    ],
+    "A2": [
+      "Meridian.Tests.FixedIncome.BondMonitoringAndNativeCashTests.A2_GrossCouponClearsOnceWhileOnlyNetCashFundsTheLadder"
+    ],
+    "A3": [
+      "Meridian.Tests.Ui.BookReceiptEvidenceSourceTests.StatementCoverageRetainsInteriorAndTrailingGapsDespiteLaterOverlappingWindows"
+    ],
+    "A4": [
+      "Meridian.Tests.FinancialOperations.Ledger.BondCouponRecognitionServiceTests.DifferentSignedCouponsRemainDistinctAndOutgoingPaymentLeavesPriorReceivable"
+    ],
+    "A5": [
+      "Meridian.Tests.FinancialOperations.Ledger.BondCouponRecognitionServiceTests.ReversalUsesExactInverseAndAllowsCorrectedSameDateRebook"
+    ],
+    "A7": [
+      "Meridian.Tests.Storage.AtomicTaxLotJournalStoreTests.BondCouponSink_TwoPhysicalLotsShareOneReceipt_AndReversalReleasesOnlyItsShare"
+    ],
+    "A8": [
+      "Meridian.Tests.FinancialOperations.Ledger.BondCouponRecognitionServiceTests.ObservedCouponCrossingFinalPrincipalClearsItsFrozenEarnedEntitlement"
+    ],
+    "A10": [
+      "Meridian.Tests.Storage.AtomicTaxLotJournalStoreTests.BondCouponSink_TwoPhysicalLotsShareOneReceipt_AndReversalReleasesOnlyItsShare"
+    ],
+    "A11": [
+      "Meridian.Tests.Ui.BookReceiptQueueServiceTests.Retained_runs_are_isolated_by_tenant_company_and_book"
+    ],
+    "A14": [
+      "Meridian.Tests.FinancialOperations.Ledger.BondCouponRecognitionServiceTests.CashRequiresObservedDateAndDeductionProofAtKnowledgeCutoff"
+    ],
+    "X01": [
+      "Meridian.Tests.FixedIncome.BondMonitoringAndNativeCashTests.X01_DeclaredPreferredAndLenderClaimRemainSeparateThroughNativeCash"
+    ]
+  },
+  "benchmarks": [
+    {
+      "name": "IT5-25-1-False",
+      "count": 25,
+      "first": 62.3345,
+      "median": 4.7479,
+      "p95": 7.1877,
+      "total": 102.59210000000002,
+      "perSecond": 5265.485793719329,
+      "allocated": 555923,
+      "peak": 65716224,
+      "gc": [
+        2,
+        1,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-25-1-True",
+      "count": 25,
+      "first": 10.1465,
+      "median": 1.86245,
+      "p95": 4.8766,
+      "total": 45.9673,
+      "perSecond": 13423.17914574888,
+      "allocated": 389755,
+      "peak": 66473984,
+      "gc": [
+        2,
+        1,
+        1
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-25-4-False",
+      "count": 100,
+      "first": 6.4986,
+      "median": 4.12275,
+      "p95": 9.8262,
+      "total": 97.7081,
+      "perSecond": 24255.654599478505,
+      "allocated": 2213249,
+      "peak": 69648384,
+      "gc": [
+        11,
+        0,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-25-4-True",
+      "count": 100,
+      "first": 2.3228,
+      "median": 4.62195,
+      "p95": 8.1551,
+      "total": 96.6728,
+      "perSecond": 21635.88961369119,
+      "allocated": 1559633,
+      "peak": 71491584,
+      "gc": [
+        7,
+        0,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-25-8-False",
+      "count": 200,
+      "first": 9.4941,
+      "median": 8.8076,
+      "p95": 14.6791,
+      "total": 200.57619999999997,
+      "perSecond": 22707.661565012033,
+      "allocated": 4426327,
+      "peak": 72962048,
+      "gc": [
+        22,
+        8,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-25-8-True",
+      "count": 200,
+      "first": 5.4785,
+      "median": 6.18775,
+      "p95": 7.0507,
+      "total": 127.48700000000001,
+      "perSecond": 32321.92638681265,
+      "allocated": 3116467,
+      "peak": 73322496,
+      "gc": [
+        17,
+        1,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-100-1-False",
+      "count": 100,
+      "first": 23.382,
+      "median": 17.078249999999997,
+      "p95": 26.0632,
+      "total": 341.24119999999994,
+      "perSecond": 5855.400875382432,
+      "allocated": 2161515,
+      "peak": 74059776,
+      "gc": [
+        9,
+        4,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-100-1-True",
+      "count": 100,
+      "first": 9.8457,
+      "median": 11.1356,
+      "p95": 15.0098,
+      "total": 228.7468,
+      "perSecond": 8980.20762240023,
+      "allocated": 1507524,
+      "peak": 74182656,
+      "gc": [
+        7,
+        2,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-100-4-False",
+      "count": 400,
+      "first": 36.6146,
+      "median": 28.412,
+      "p95": 76.2098,
+      "total": 752.2549,
+      "perSecond": 14078.558355624384,
+      "allocated": 8650797,
+      "peak": 81031168,
+      "gc": [
+        35,
+        14,
+        4
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-100-4-True",
+      "count": 400,
+      "first": 17.475,
+      "median": 14.43335,
+      "p95": 20.4127,
+      "total": 310.20230000000004,
+      "perSecond": 27713.593864210317,
+      "allocated": 6030676,
+      "peak": 81031168,
+      "gc": [
+        33,
+        0,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-100-8-False",
+      "count": 800,
+      "first": 40.8893,
+      "median": 39.3143,
+      "p95": 52.3506,
+      "total": 811.7816999999999,
+      "perSecond": 20348.829815105444,
+      "allocated": 17298074,
+      "peak": 89149440,
+      "gc": [
+        70,
+        19,
+        8
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT5-100-8-True",
+      "count": 800,
+      "first": 29.1877,
+      "median": 31.2542,
+      "p95": 77.0259,
+      "total": 735.5030999999999,
+      "perSecond": 25596.559822359875,
+      "allocated": 12062295,
+      "peak": 88825856,
+      "gc": [
+        59,
+        4,
+        1
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT3-False",
+      "count": 10000,
+      "first": 397.2567,
+      "median": 55.20655,
+      "p95": 259.2594,
+      "total": 1730.7852000000003,
+      "perSecond": 181137.92656849595,
+      "allocated": 17760096,
+      "peak": 90275840,
+      "gc": [
+        90,
+        0,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT3-True",
+      "count": 10000,
+      "first": 13.8248,
+      "median": 15.4763,
+      "p95": 23.9095,
+      "total": 323.704,
+      "perSecond": 646149.273405142,
+      "allocated": 96,
+      "peak": 90353664,
+      "gc": [
+        0,
+        0,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT1-ladder",
+      "count": 24000,
+      "first": 3261.4857,
+      "median": 2408.62785,
+      "p95": 3588.7163,
+      "total": 48826.70880000001,
+      "perSecond": 9964.179397826028,
+      "allocated": 1628495625,
+      "peak": 97505280,
+      "gc": [
+        8181,
+        5,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "IT2-principal",
+      "count": 720000,
+      "first": 24.3558,
+      "median": 32.381699999999995,
+      "p95": 52.3854,
+      "total": 679.6666,
+      "perSecond": 22234780.75579726,
+      "allocated": 11968,
+      "peak": 99160064,
+      "gc": [
+        0,
+        0,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "N-principal",
+      "count": 5400000,
+      "first": 214.0597,
+      "median": 213.85735,
+      "p95": 222.4245,
+      "total": 4048.6465000000003,
+      "perSecond": 25250476.544294596,
+      "allocated": 35192,
+      "peak": 101683200,
+      "gc": [
+        1,
+        1,
+        1
+      ],
+      "errors": 0
+    },
+    {
+      "name": "M-principal",
+      "count": 3600000,
+      "first": 148.9546,
+      "median": 113.83805,
+      "p95": 138.3413,
+      "total": 2284.0958,
+      "perSecond": 31623872.685802333,
+      "allocated": 11968,
+      "peak": 101683200,
+      "gc": [
+        0,
+        0,
+        0
+      ],
+      "errors": 0
+    },
+    {
+      "name": "AC-P2-list-baseline",
+      "first": 250.522,
+      "median": 99.36484999999999,
+      "p95": 227.0461,
+      "total": 2491.2932999999994,
+      "meanAllocated": 14780830,
+      "peak": 115265536,
+      "cancellationsIncludingFirst": 0,
+      "gc": [
+        56,
+        40,
+        26
+      ]
+    },
+    {
+      "name": "AC-P2-direct",
+      "first": 41.2604,
+      "median": 36.95925,
+      "p95": 76.9119,
+      "total": 890.5908999999999,
+      "meanAllocated": 7382566,
+      "peak": 115265536,
+      "cancellationsIncludingFirst": 0,
+      "gc": [
+        30,
+        19,
+        12
+      ]
+    },
+    {
+      "name": "AC-P3-four-readers",
+      "first": 266.0938,
+      "median": 255.68670000000003,
+      "p95": 633.5285,
+      "total": 5969.6472,
+      "meanAllocated": 154617021,
+      "peak": 165568512,
+      "cancellationsIncludingFirst": 417,
+      "gc": [
+        406,
+        374,
+        128
+      ]
+    },
+    {
+      "name": "AC-P1",
+      "count": 1000,
+      "first": 3.0021,
+      "median": 1.61387,
+      "p95": 4.93274,
+      "maxRSSKiB": 87792
+    },
+    {
+      "name": "AC-P1",
+      "count": 10000,
+      "first": 28.98055,
+      "median": 10.66099,
+      "p95": 13.72174,
+      "maxRSSKiB": 98288
+    }
+  ]
+}

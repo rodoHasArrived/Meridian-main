@@ -175,4 +175,37 @@ public sealed record HoldingsLossStudyDto(
     HoldingsLossSourceComparisonDto? SourceComparison,
     IReadOnlyList<string> Checks,
     IReadOnlyList<string> Limitations,
-    string? InputDigest);
+    string? InputDigest)
+{
+    /// <summary>Absent in older payloads. The input digest continues to cover only the original inputs.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HoldingsLossDistributionDto? Distribution { get; init; }
+}
+
+/// <summary>A finite estimate or the reason it cannot be shown.</summary>
+public sealed record HoldingsLossStatisticDto(double? Value, string? Unavailable);
+
+/// <summary>Daily monetary mean and deviation, dimensionless skewness and excess kurtosis.</summary>
+public sealed record HoldingsLossShapeDto(
+    HoldingsLossStatisticDto MeanLoss,
+    HoldingsLossStatisticDto StandardDeviation,
+    HoldingsLossStatisticDto Skewness,
+    HoldingsLossStatisticDto ExcessKurtosis);
+
+/// <summary>
+/// Both sides use the parent study's exact Series, Holdings, PriceBasis, exclusions and InputDigest.
+/// Change is proposed minus current, computed before formatting. No tail or notional weights.
+/// </summary>
+public sealed record HoldingsLossDistributionDto(
+    string Method,
+    string Convention,
+    int Sessions,
+    DateOnly From,
+    DateOnly To,
+    string? Currency,
+    double? CoveredGrossShare,
+    int SkippedSessions,
+    HoldingsLossShapeDto Current,
+    HoldingsLossShapeDto? Proposed,
+    HoldingsLossShapeDto? Change,
+    string? ComparisonUnavailable);

@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-23
+**Reviewed:** 2026-12-28
 
 Home for product delivery plans and prioritization inputs: wave close-out plans, priority slates,
 remediation plans, and next-work determinations. This collection is registered in the single
@@ -18,6 +18,11 @@ planning inputs, not status sources: live roadmap status stays in the
 live truth. Do not create a new determination report for a small change; write one only when a
 release or planning decision needs a dated snapshot. Each report's body is preserved unchanged for
 the historical record.
+
+**Direction change, 2026-12-28.** `DEC-PRINCIPAL-OFFICE-001` now ranks product work by the four W15
+outcomes in the [charter](../meridian-design-document.md#012-operating-direction-a-principal-run-investment-office).
+Every determination below predates it. The 2026-12-23 report remains useful release-path background,
+but pursuit of commercial release certification is paused.
 
 This section owns the latest prioritization pointer. Other indexes link here instead of repeating
 which dated determination is latest. A determination ranks work; it does not change roadmap status

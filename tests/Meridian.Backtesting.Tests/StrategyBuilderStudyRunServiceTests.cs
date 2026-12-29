@@ -200,7 +200,7 @@ public sealed class StrategyBuilderStudyRunServiceTests : IDisposable
             await host.DisposeAsync();
         }
 
-        await using var next = Host();
+        await using var next = Host(run: false);
         await using (LockRecord(running.RunId))
         {
             await next.Service.StartAsync(Ct);

@@ -113,6 +113,13 @@ export interface LedgerFileLayout {
   sampleRows: string[][];
   notes: string[];
   problem?: string | null;
+  suggestions?: LedgerColumnSuggestion[];
+}
+
+/** Columns whose headings match a known name for a field. The operator confirms each one. */
+export interface LedgerColumnSuggestion {
+  field: string;
+  columns: string[];
 }
 
 export interface JournalFileImportReceiptRecord {

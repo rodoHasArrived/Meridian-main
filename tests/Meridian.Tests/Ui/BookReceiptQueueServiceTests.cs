@@ -21,6 +21,27 @@ public sealed class BookReceiptQueueServiceTests : IDisposable
     private static readonly BookReceiptQueryDto Query = new(Scope, AsOfDate);
 
     [Fact]
+    public async Task Reopen_reads_only_selected_observation_and_still_checks_its_envelope()
+    {
+        var service = Service(Source());
+        var original = await service.RunAsync(Query);
+        var path = Directory.GetFiles(_root, "*.json", SearchOption.AllDirectories).Single();
+        var corruptId = new string('a', 64);
+        var other = Path.Combine(Path.GetDirectoryName(path)!, corruptId + ".json");
+        File.Copy(path, other);
+        var reopened = await Service(Source()).GetRunAsync(Scope, original.RunId);
+        reopened.Should().BeEquivalentTo(original);
+        (await service.GetRunAsync(Scope, "../" + original.RunId)).Should().BeNull();
+        (await service.GetRunAsync(Scope with { CompanyId = "other" }, original.RunId)).Should().BeNull();
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.GetRunAsync(Scope, corruptId));
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.GetRunsAsync(Scope));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.GetRunAsync(Scope, original.RunId, new CancellationToken(true)));
+        await File.WriteAllTextAsync(path, (await File.ReadAllTextAsync(path)).Replace("100", "101", StringComparison.Ordinal));
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.GetRunAsync(Scope, original.RunId));
+    }
+
+    [Fact]
     public async Task Separate_payments_settle_one_obligation_without_conflating_receipt_and_posting()
     {
         var source = Source(receipts: [Receipt("payment-40", 40m), Receipt("payment-60", 60m)]);
@@ -797,6 +818,7 @@ public sealed class BookReceiptQueueServiceTests : IDisposable
         var item = (await service.RunAsync(Query with { AsOfDate = AsOfDate.AddDays(1) })).Items.Single();
 
         item.ExpectedAmount.Should().Be(100m);
+        source.LastQuery!.RetainedCoverageStart.Should().Be(DueDate);
         item.ExpectationHistory.Should().ContainSingle();
         item.EvidenceComplete.Should().BeFalse();
         item.EvidenceIssues.Should().Contain(issue => issue.Contains("provider unavailable", StringComparison.Ordinal));
@@ -1259,8 +1281,13 @@ public sealed class BookReceiptQueueServiceTests : IDisposable
     {
         public BookReceiptSourceSnapshotDto Snapshot { get; set; } = snapshot;
 
+        public BookReceiptQueryDto? LastQuery { get; private set; }
+
         public Task<BookReceiptSourceSnapshotDto> LoadAsync(BookReceiptQueryDto query, CancellationToken ct = default)
-            => Task.FromResult(Snapshot);
+        {
+            LastQuery = query;
+            return Task.FromResult(Snapshot);
+        }
     }
 
     private sealed class FailNextSaveRunStore(IBookReceiptRunStore inner) : IBookReceiptRunStore

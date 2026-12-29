@@ -8,6 +8,8 @@ namespace Meridian.FinancialOperations.AccountingClassification;
 internal sealed class ClassificationDisposition(ClassificationPopulation population,
     IReadOnlyList<ManualJournalEntryDraftDto> drafts, IReadOnlyList<LedgerJournalEntryRecord> posted)
 {
+    internal ClassificationPopulation Population => population;
+    private readonly ClassificationDuplicates _duplicates = new(population);
     private readonly TransactionClassifier _classifier = population.Classifier;
     private readonly IReadOnlyDictionary<Guid, ManualJournalEntryDraftDto> _drafts = drafts
         .Where(d => d.FundProfileId == population.Subject.FundProfileId && d.LedgerBookId == population.Subject.LedgerBookId &&
@@ -21,7 +23,36 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
     internal ManualJournalEntryDraftDto? Draft(Guid id) => _drafts.GetValueOrDefault(id);
     internal LedgerJournalEntryRecord? Journal(Guid id) => _posted.GetValueOrDefault(id);
 
-    internal ClassificationDecision Evaluate(AcceptedFinancialTransaction source)
+    internal ClassificationDecision Evaluate(AcceptedFinancialTransaction source) => Hold(EvaluateEvent(source));
+
+    /// <summary>Unresolved matches from other imports. An approved copy no longer competes with the activity it repeats.</summary>
+    internal IReadOnlyList<AcceptedFinancialTransaction> Duplicates(AcceptedFinancialTransaction source) =>
+        IsApprovedCopy(source) ? [] : _duplicates.Matches(source).Where(m => !IsApprovedCopy(m)).ToArray();
+
+    /// <summary>Activity that could still reach the ledger waits until every match has a decision.</summary>
+    internal ClassificationDecision Hold(ClassificationDecision decision)
+    {
+        if (decision.Status is not (ClassificationStatus.Unmatched or ClassificationStatus.Ambiguous or ClassificationStatus.Classified
+                or ClassificationStatus.Reserved or ClassificationStatus.AwaitingApproval) ||
+            Duplicates(decision.Source) is not { Count: > 0 } matches)
+            return decision;
+        return decision with { Status = ClassificationStatus.PossibleDuplicate, Explanation = Describe(matches) };
+    }
+
+    internal static string Describe(IReadOnlyList<AcceptedFinancialTransaction> matches) =>
+        $"{matches.Count} accepted activit{(matches.Count == 1 ? "y" : "ies")} from another import " +
+        $"{(matches.Count == 1 ? "has" : "have")} the same amount, currency and date, including {Label(matches[0])}. " +
+        "Exclude the copy or confirm that both occurred.";
+
+    private static string Label(AcceptedFinancialTransaction source) =>
+        $"{source.Institution} {source.Record.ExternalTransactionId ?? source.EconomicId}";
+
+    private bool IsApprovedCopy(AcceptedFinancialTransaction source) =>
+        _reviews[source.EconomicId].LastOrDefault()?.Review is
+        { Action: ClassificationReviewAction.ApproveExclusion, CounterpartyEconomicId: not null } &&
+        EvaluateEvent(source).Status == ClassificationStatus.Excluded;
+
+    private ClassificationDecision EvaluateEvent(AcceptedFinancialTransaction source)
     {
         var decision = _classifier.Evaluate(source);
         var claim = decision.Recognition;
@@ -31,13 +62,22 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
             && TransactionClassifier.SameRevision(review.Source, source) && review.PolicyId == population.Book.AccountingPolicyId
             && CanExclude(claim))
         {
+            var kept = review.CounterpartyEconomicId is null ? null : population.Transactions.FirstOrDefault(t =>
+                t.EconomicId == review.CounterpartyEconomicId && t.RevisionId == review.CounterpartyRevisionId);
+            // Excluding a copy is only sound while the activity it repeats is still accounted for.
+            if (review.CounterpartyEconomicId is not null && kept is null)
+                return new(source, ClassificationStatus.CorrectionRequired,
+                    "The activity this row repeats changed or left the population. Review this activity again.",
+                    Review: last, Recognition: claim);
             var request = reviews.SkipLast(1).LastOrDefault();
             var approved = review.Action == ClassificationReviewAction.ApproveExclusion &&
                 request?.Review is { Action: ClassificationReviewAction.RequestExclusion } pending &&
                 TransactionClassifier.SameRevision(pending.Source, source) && pending.PolicyId == review.PolicyId &&
+                pending.CounterpartyEconomicId == review.CounterpartyEconomicId &&
+                pending.CounterpartyRevisionId == review.CounterpartyRevisionId &&
                 !string.Equals(request.Actor.Trim(), last.Actor.Trim(), StringComparison.OrdinalIgnoreCase);
             return new(source, approved ? ClassificationStatus.Excluded : ClassificationStatus.ExclusionPending,
-                last.Rationale, Review: last, Recognition: claim);
+                kept is null ? last.Rationale : $"Copy of {Label(kept)}. {last.Rationale}", Review: last, Recognition: claim);
         }
         if (claim is null || decision.Status == ClassificationStatus.CorrectionRequired)
             return decision;

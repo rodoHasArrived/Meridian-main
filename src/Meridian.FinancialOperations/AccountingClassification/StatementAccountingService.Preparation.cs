@@ -12,7 +12,7 @@ public sealed partial class StatementAccountingService
             selected.Select(e => e.EconomicId).Distinct(StringComparer.Ordinal).Count() != selected.Count)
             throw new ArgumentException("Select between one and 25 distinct accepted transactions.");
         var current = await projector.ReadAsync(population, ct).ConfigureAwait(false);
-        var disposition = new ClassificationDisposition(population, current.Drafts, current.Posted);
+        var disposition = current.For(population);
         var changes = new List<ClassificationAppend>();
         var versions = new Dictionary<ClassificationSubject, int>();
         var toAdmit = new List<StatementProjection>();

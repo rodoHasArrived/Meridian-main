@@ -135,6 +135,10 @@ and a move counts only when every included holding has both closes. Tried trades
 by name. It retains nothing, and no risk control reads it. See the
 [operator guide](../../docs/operators/holdings-loss-study.md).
 
+The daily distribution uses the same signed changes and common sessions as the chart.
+The [statistical method](../../docs/engineering/distribution-analytics.md) also documents the
+separate synthetic model comparator in `Research/LossModelComparison.cs`.
+
 ## Holdings scenario
 
 `HoldingsRisk/HoldingsScenarioService.cs` reprices the same authorized book under hypothetical prices,

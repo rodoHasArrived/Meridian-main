@@ -246,7 +246,7 @@ public sealed class ForwardCurveCashFlowTests
         var current = await service.EvaluateProjectionAsync(security,
             new(security.SecurityId, StructuredCashFlowSourceKind.CalculatedBullet, asOf, false, null, null),
             StructuredCashFlowScenario.Base, new(asOf));
-        current.ModelVersion.Should().Be("bond-cash-flow-context-v8");
+        current.ModelVersion.Should().Be("bond-cash-flow-context-v10");
         var projection = current.Projection;
         projection.BlockedReason.Should().BeNull();
         projection.Schedule.Take(2).Sum(row => row.InterestAmount).Should().Be(0m);

@@ -71,6 +71,129 @@ public sealed class MarginStressRunStoreConcurrencyTests : IDisposable
     }
 
     [Fact]
+    public async Task Listings_AskWhoMayReadEachRunEveryTimeAndNeverAnswerOneViewerWithAnother()
+    {
+        var store = new MarginStressRunStore(_root);
+        var service = new MarginStressScenarioService(null!, store);
+        await store.SaveAsync(Record("mine"));
+        var other = Record("other").Run with { RunId = new string('b', 32) };
+        await store.SaveAsync(new(other, [new MarginStressRunOwner("other-fund", "provider", "two")]));
+
+        (await service.ListAsync(static owner => owner.FundAccountId == "synthetic-fund")).Should().ContainSingle().Which.Note.Should().Be("mine");
+        (await service.ListAsync(static owner => owner.FundAccountId == "other-fund")).Should().ContainSingle().Which.Note.Should().Be("other");
+
+        // Access withdrawn between two listings by the same store takes effect at once.
+        (await service.ListAsync(static _ => false)).Should().BeEmpty();
+        (await service.ListAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Listings_ReadARunOnceAndFollowFilesAddedReplacedRepairedAndRemoved()
+    {
+        var store = new MarginStressRunStore(_root);
+        var directory = Path.Combine(_root, "risk", "margin-stress-runs");
+        var path = Path.Combine(directory, $"{RunId}.json");
+        await store.SaveAsync(Record("first"));
+        var before = await NotesAsync();
+        before.Should().Equal("first");
+
+        // Same length and time, different content: still the first answer, so the file was not read again.
+        var written = File.GetLastWriteTimeUtc(path);
+        var content = await File.ReadAllTextAsync(path);
+        await File.WriteAllTextAsync(path, content.Replace("\"first\"", "\"FIRST\"", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(path, written);
+        (await NotesAsync()).Should().Equal("first");
+        (await store.GetAsync(RunId))!.Run.Note.Should().Be("FIRST", "opening a run always reads its file");
+
+        // A change of time alone, then of length alone, is read again.
+        File.SetLastWriteTimeUtc(path, written.AddSeconds(1));
+        (await NotesAsync()).Should().Equal("FIRST");
+        await File.WriteAllTextAsync(path, content.Replace("\"first\"", "\"longer\"", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(path, written.AddSeconds(1));
+        (await NotesAsync()).Should().Equal("longer");
+
+        // Damage is counted instead of hidden by the earlier answer, and a repair is picked up.
+        await File.WriteAllTextAsync(path, "{");
+        (await store.ListSummariesAsync(default)).UnreadableCount.Should().Be(1);
+        (await NotesAsync()).Should().BeEmpty();
+        await File.WriteAllTextAsync(path, content);
+        (await NotesAsync()).Should().Equal("first");
+
+        await store.SaveAsync(new(Record("second").Run with { RunId = new string('b', 32) }, Record("second").Owners));
+        (await NotesAsync()).Should().BeEquivalentTo("first", "second");
+        File.Delete(path);
+        (await NotesAsync()).Should().Equal("second");
+
+        async Task<string?[]> NotesAsync()
+        {
+            var kept = await store.ListSummariesAsync(default);
+            var fresh = await new MarginStressRunStore(_root).ListSummariesAsync(default);
+            kept.UnreadableCount.Should().Be(fresh.UnreadableCount);
+            return [.. kept.Runs.Select(static run => run.Summary().Note)];
+        }
+    }
+
+    [Fact]
+    public async Task Listings_StayCompleteWhileRunsAreKeptAndOtherListingsAreCancelled()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var store = new MarginStressRunStore(_root);
+        var service = new MarginStressScenarioService(null!, store);
+        var writer = Task.Run(async () =>
+        {
+            for (var i = 1; i <= 60; i++)
+            {
+                await store.SaveAsync(new(Record($"run {i}").Run with { RunId = i.ToString("x32"), ExecutedAtUtc = DateTimeOffset.UnixEpoch.AddSeconds(i) },
+                    Record("").Owners), timeout.Token);
+                // A listing that starts after a save returned must show that run.
+                (await service.ListAsync(ct: timeout.Token))[0].Note.Should().Be($"run {i}");
+            }
+        }, timeout.Token);
+        var readers = Enumerable.Range(0, 3).Select(_ => Task.Run(async () =>
+        {
+            while (!writer.IsCompleted)
+            {
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                var pending = service.ListAsync(ct: stop.Token);
+                await stop.CancelAsync();
+                try
+                {
+                    await pending;
+                }
+                catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
+                {
+                }
+
+                var seen = await service.ListAsync(ct: timeout.Token);
+                seen.Select(static run => run.RunId).Should().OnlyHaveUniqueItems();
+            }
+        }, timeout.Token)).ToArray();
+        await Task.WhenAll([writer, .. readers]);
+
+        (await service.ListAsync(ct: timeout.Token)).Should().BeEquivalentTo(
+            await new MarginStressScenarioService(null!, new MarginStressRunStore(_root)).ListAsync(ct: timeout.Token), static o => o.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task ProjectionsKeptByAStore_NeverOutnumberTheFilesListed()
+    {
+        var directory = Path.Combine(_root, "bounded");
+        var store = new Meridian.Storage.Store.WriteOnceJsonStore<MarginStressRunOwner>(directory,
+            (System.Text.Json.Serialization.Metadata.JsonTypeInfo<MarginStressRunOwner>)System.Text.Json.JsonSerializerOptions.Web.GetTypeInfo(typeof(MarginStressRunOwner)), "owner");
+        var kept = new Meridian.Storage.Store.WriteOnceProjections<string>();
+        for (var i = 1; i <= 12; i++)
+        {
+            var id = i.ToString("x32");
+            await store.SaveAsync(id, new(null, "provider", id));
+            File.SetLastWriteTimeUtc(Path.Combine(directory, id + ".json"), DateTime.UnixEpoch.AddSeconds(i));
+            var (records, _, total) = await store.ListProjectedAsync(5, static owner => owner.AccountId, kept);
+            records.Should().Equal(Enumerable.Range(1, i).Reverse().Take(5).Select(static n => n.ToString("x32")));
+            total.Should().Be(i);
+            kept.Count.Should().Be(Math.Min(i, 5));
+        }
+    }
+
+    [Fact]
     public async Task SaveAsync_ConcurrentWritersWithTheSameRunIdentity_PublishesExactlyOneCompleteArtifact()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

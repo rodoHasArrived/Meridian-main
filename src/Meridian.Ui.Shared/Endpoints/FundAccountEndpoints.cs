@@ -37,6 +37,8 @@ public static partial class FundAccountEndpoints
         // brokerage mutations stay in the group and keep the management-only gate.
         group.AddEndpointFilter(RequireFundAccountAccess);
         MapTreasuryEvidence(group, jsonOptions);
+        MapStatementTieOut(group, jsonOptions);
+        MapObservedBalance(group, jsonOptions);
         MapExternalLiabilities(app, jsonOptions);
 
         // ── Account CRUD ─────────────────────────────────────────────────────
@@ -767,6 +769,8 @@ public static partial class FundAccountEndpoints
             if (string.Equals(source, BankBalanceEvidence.ValidatedPlaidSource, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(source, BankBalanceEvidence.ValidatedPlaidTestSource, StringComparison.OrdinalIgnoreCase))
                 return Results.Problem("This balance source is reserved for validated provider ingestion.", statusCode: StatusCodes.Status400BadRequest);
+            if (ObservedBalanceSource.IsObserved(source))
+                return Results.Problem("This balance source is reserved for a reviewed read-only balance.", statusCode: StatusCodes.Status400BadRequest);
             // Only provider ingestion can say when an institution updated a balance or when it was read.
             request = request with { ProviderBalanceAt = null, FetchedAt = null };
 
@@ -1449,7 +1453,7 @@ public static partial class FundAccountEndpoints
             && await registry.IsAccessibleAsync(fund.ToString("D"), tenant.TenantId, tenant.CompanyId, ct).ConfigureAwait(false);
     }
 
-    private static bool TryReadCashWindow(IQueryCollection query, out DateOnly? from, out DateOnly? to)
+    internal static bool TryReadCashWindow(IQueryCollection query, out DateOnly? from, out DateOnly? to)
     {
         static bool Read(IQueryCollection query, string name, out DateOnly? date)
         {

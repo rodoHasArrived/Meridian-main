@@ -5,7 +5,8 @@ namespace Meridian.FinancialOperations.Ledger.Exchange;
 
 /// <summary>
 /// Reads the header and first rows of a ledger file so its columns can be matched to a profile. It
-/// proposes a column separator; it never proposes what a column means.
+/// proposes a column separator; it never proposes what a column means. <see cref="LedgerColumnSuggester"/>
+/// does that separately, for an operator to confirm.
 /// </summary>
 public static class LedgerFileInspector
 {
