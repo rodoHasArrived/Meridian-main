@@ -12454,6 +12454,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.RecordStatementTieOutRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.ReplaceOwnershipLinkRequest"
     },
     {
@@ -12653,6 +12659,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.StatementBalanceSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOut"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutCheck"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus"
     },
     {
       "kind": "contract-set-member",
@@ -18923,6 +18947,42 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementRunEvidenceLinkDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutCommand"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRecordDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowResult"
     },
     {
       "kind": "contract-set-member",
@@ -37756,6 +37816,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.RecordStatementTieOutRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.ReplaceOwnershipLinkRequest"
     },
     {
@@ -37955,6 +38021,24 @@
       "label": "",
       "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.StatementBalanceSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOut"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutCheck"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus"
     },
     {
       "kind": "contract-set-member",
@@ -60243,6 +60327,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.RecordStatementTieOutRequest",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutCheck"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FundStructure.ReplaceOwnershipLinkRequest",
       "target": "contract:Meridian.Contracts.FundStructure.OwnershipRelationshipTypeDto"
     },
@@ -67553,6 +67643,42 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.StatementMatchAllocation",
       "target": "contract:Meridian.Contracts.Reconciliation.StatementLedgerOperand"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRecordDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRecordDto",
+      "target": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowResult"
     },
     {
       "kind": "contract-reference",
@@ -109109,6 +109235,12 @@
     },
     {
       "classification": "request",
+      "id": "contract:Meridian.Contracts.FundStructure.RecordStatementTieOutRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.RecordStatementTieOutRequest"
+    },
+    {
+      "classification": "request",
       "id": "contract:Meridian.Contracts.FundStructure.ReplaceOwnershipLinkRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.ReplaceOwnershipLinkRequest"
@@ -109310,6 +109442,24 @@
       "id": "contract:Meridian.Contracts.FundStructure.StatementBalanceSource",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.StatementBalanceSource"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FundStructure.StatementTieOut",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.StatementTieOut"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.FundStructure.StatementTieOutCheck",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.StatementTieOutCheck"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FundStructure.StatementTieOutStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.StatementTieOutStatus"
     },
     {
       "classification": "dto",
@@ -115580,6 +115730,42 @@
       "id": "contract:Meridian.Contracts.Reconciliation.StatementRunEvidenceLinkDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.StatementRunEvidenceLinkDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutCommand",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutCommand"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutDateDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRecordDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutRecordDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutRowDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Reconciliation.StatementTieOutRowResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.StatementTieOutRowResult"
     },
     {
       "classification": "dto",

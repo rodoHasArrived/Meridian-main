@@ -252,6 +252,35 @@ public sealed class FamilyOfficeAccountCoverageTests
         (await household.ReadAsync()).PublicAssets.Should().ContainSingle().Which.AssetClass.Should().Be("MarketableSecurities");
     }
 
+    [Fact]
+    public async Task ReconciliationStatus_RestsOnTheDeclaredStatementDate()
+    {
+        var household = await Household.CreateAsync();
+        var id = await household.AddAsync("Checked", 100m, 0m);
+        Row((await household.ReadAsync()).AccountCoverage!, id).StatementCheckStatus.Should().BeNull();
+
+        async Task<FamilyAccountCoverageDto> CheckAsync(DateOnly date, decimal? recorded, decimal? stated)
+        {
+            await household.CheckAsync(id, date, recorded, stated);
+            return Row((await household.ReadAsync()).AccountCoverage!, id);
+        }
+
+        var november = new DateOnly(2026, 11, 30);
+        var matched = await CheckAsync(november, 100m, 100m);
+        (matched.StatementCheckDate, matched.StatementCheckStatus, matched.ReconciliationStatus)
+            .Should().Be((november, "Matches", "Reconciled"));
+
+        // The run a sync makes compares nothing with a statement, so it must not hide the check.
+        await household.ReconcileAsync(id, Today);
+        Row((await household.ReadAsync()).AccountCoverage!, id).ReconciliationStatus.Should().Be("Reconciled");
+
+        (await CheckAsync(Today, null, 100m)).ReconciliationStatus.Should().Be("NotReconciled");
+        var october = new DateOnly(2026, 10, 31);
+        (await CheckAsync(october, 100m, 90m)).ReconciliationStatus.Should().Be("OpenBreaks");
+        (await CheckAsync(november, 100m, 100m)).ReconciliationStatus.Should().Be("OpenBreaks", "October still differs");
+        (await CheckAsync(october, 90m, 90m)).ReconciliationStatus.Should().Be("Reconciled");
+    }
+
     private static BrokerageHouseholdPositionDto Position(
         Guid id, string symbol, decimal quantity, decimal? value, decimal? gain = null, string currency = "USD")
         => new(id, "alpaca", "EXT", BrokerageAccountKindDto.Unknown, symbol, quantity, null, null, value, gain, "us_equity", null,
@@ -291,6 +320,11 @@ public sealed class FamilyOfficeAccountCoverageTests
 
         public Task RecordAsync(Guid id, decimal cash, decimal securities, string source, string reference)
             => accounts.RecordBalanceSnapshotAsync(new(id, Today, "USD", cash, source, SecuritiesMarketValue: securities, ExternalReference: reference));
+
+        public Task CheckAsync(Guid id, DateOnly date, decimal? recorded, decimal? stated)
+            => accounts.RecordStatementTieOutAsync(new(id, date, "test", [new(StatementTieOut.Cash, "Cash", recorded, stated, "Synthetic")]));
+
+        public Task ReconcileAsync(Guid id, DateOnly date) => accounts.ReconcileAccountAsync(new(id, date, "sync"));
 
         public Task IngestAsync(Guid id, string import, params (string Symbol, decimal Quantity, decimal Value)[] lines)
         {

@@ -111,7 +111,9 @@ public sealed partial class FamilyOfficeReadService
                 Currency = summary.Currency,
                 SourceSystem = summary.SourceSystem,
                 AsOfDate = summary.AsOfDate,
-                ReconciliationStatus = summary.ReconciliationStatus
+                ReconciliationStatus = summary.ReconciliationStatus,
+                StatementCheckDate = context.StatementCheck?.Date,
+                StatementCheckStatus = context.StatementCheck?.Status.ToString()
             };
         }
 
@@ -152,9 +154,24 @@ public sealed partial class FamilyOfficeReadService
             IsStale = stale,
             SourceSystem = summary.SourceSystem,
             AsOfDate = summary.AsOfDate,
-            ReconciliationStatus = summary.ReconciliationStatus
+            ReconciliationStatus = summary.ReconciliationStatus,
+            StatementCheckDate = context.StatementCheck?.Date,
+            StatementCheckStatus = context.StatementCheck?.Status.ToString()
         };
     }
+
+    /// <summary>The operator's last statement check, or null when none has been recorded.</summary>
+    private async Task<StatementCheck?> ReadStatementCheckAsync(Guid accountId, IReadOnlyList<AccountReconciliationRunDto> runs,
+        ILookup<Guid, AccountReconciliationResultDto> resultsByRun, CancellationToken ct)
+    {
+        if (StatementTieOut.Latest(runs, resultsByRun) is not { } latest)
+            return null;
+        var date = latest.Run.AsOfDate;
+        var history = await _fundAccountService!.GetBalanceHistoryAsync(accountId, date, date, ct).ConfigureAwait(false);
+        return new StatementCheck(date, StatementTieOut.CurrentStatus(latest.Run, latest.Status, history));
+    }
+
+    private sealed record StatementCheck(DateOnly Date, StatementTieOutStatus Status);
 
     private const string DuplicateReason = "Another account may be linked to the same brokerage account.";
     private const string DuplicateAction = "Correct the brokerage links so each account is linked once.";

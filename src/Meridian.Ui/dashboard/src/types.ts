@@ -26,6 +26,7 @@ export * from "./types/brokerage-recovery";
 export * from "./types/promotion-readiness";
 export type * from "./types/broker-statement-cash.types";
 export type * from "./types/statement-holdings.types";
+export type * from "./types/statement-tie-out.types";
 export type * from "./types/cancel-incidents.types";
 export * from "./types/close-preparation";
 export type * from "./types/cost-and-fill-presets";

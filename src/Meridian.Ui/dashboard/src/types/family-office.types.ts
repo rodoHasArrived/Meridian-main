@@ -139,6 +139,9 @@ export interface FamilyAccountCoverage {
   reconciliationStatus: string;
   reason?: string | null;
   nextAction?: string | null;
+  /** Date and StatementTieOutStatus of the last recorded statement check; absent when none was recorded. */
+  statementCheckDate?: string | null;
+  statementCheckStatus?: string | null;
 }
 
 export interface FamilyAssetSummary {

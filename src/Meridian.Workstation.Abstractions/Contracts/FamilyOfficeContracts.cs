@@ -26,6 +26,8 @@ public sealed record FamilyOfficeOverviewDto(
 /// selected client has exactly one row; an account linked to no client is listed as unassigned.
 /// <paramref name="State"/> is one of <see cref="FamilyAccountCoverageStates"/>.
 /// <paramref name="AsOfDate"/> is <see langword="null"/> when no balance is retained.
+/// <paramref name="StatementCheckStatus"/> is the outcome of the last recorded statement check for
+/// <paramref name="StatementCheckDate"/>; both are <see langword="null"/> when none was recorded.
 /// </summary>
 public sealed record FamilyAccountCoverageDto(
     string AccountId,
@@ -41,7 +43,9 @@ public sealed record FamilyAccountCoverageDto(
     DateOnly? AsOfDate,
     string ReconciliationStatus,
     string? Reason,
-    string? NextAction);
+    string? NextAction,
+    DateOnly? StatementCheckDate = null,
+    string? StatementCheckStatus = null);
 
 /// <summary>Coverage states for <see cref="FamilyAccountCoverageDto"/>.</summary>
 public static class FamilyAccountCoverageStates

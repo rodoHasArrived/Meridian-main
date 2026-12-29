@@ -55,6 +55,8 @@ dates and a nullable broker-minus-statement difference. Claiming a row preserves
 `Reconciliation/StatementHoldingPromotionDtos.cs` does the same for a statement offered as an account
 balance: an amount the statement does not establish is null, never zero, and refusals say why.
 `FundStructure/StatementBalanceSource.cs` names balances taken from an accepted statement.
+`FundStructure/StatementTieOut.cs` names the retained checks of a statement comparison, whose outcome always
+comes from the two values; `Reconciliation/StatementTieOutDtos.cs` is its exact-decimal view.
 
 In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
 signed decimal strings for the three full-period totals and each retained event. Absent

@@ -1638,6 +1638,12 @@ public static partial class WorkstationServiceCollectionExtensions
             && sp.GetService<IAccountManagementService>() is { } management
                 ? new StatementHoldingPromotionService(evidence, accounts, management, sp.GetService<TimeProvider>())
                 : null!);
+        services.TryAddSingleton<StatementTieOutService>(sp =>
+            sp.GetService<Meridian.PortfolioRecords.FundAccounts.IFundAccountService>() is { } accounts
+                ? new StatementTieOutService(accounts,
+                    (accountId, balance, ct) => sp.GetRequiredService<BrokeragePortfolioSyncService>().ReadRecordedPositionsAsync(accountId, balance, ct),
+                    sp.GetService<TimeProvider>())
+                : null!);
         services.TryAddSingleton<IStatementReconciliationIntakeAuthority>(sp =>
             new StatementReconciliationIntakeAuthority(
                 sp.GetService<IAccountQueryService>(),

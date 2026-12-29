@@ -242,6 +242,10 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
         => Reconciliation_BatchedReadsKeepExactAccountScopeAndRetainedHistory_Core();
 
     [Fact]
+    public Task RecordStatementTieOutAsync_KeepsBreaksOpenUntilTheSameDateAgrees()
+        => RecordStatementTieOutAsync_KeepsBreaksOpenUntilTheSameDateAgrees_Core();
+
+    [Fact]
     public Task ReconcileAccountAsync_AcceptedFullRevisionDoesNotUnionRetainedHoldings()
         => ReconcileAccountAsync_AcceptedFullRevisionDoesNotUnionRetainedHoldings_Core();
 

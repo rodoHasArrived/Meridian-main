@@ -124,6 +124,25 @@ be tied to its current balance shows one summary line instead.
 
 Paper brokerage accounts and simulated strategy runs are listed in account coverage and never counted.
 
+### Check an account against its statement
+
+1. Accept the statement as described above.
+2. Open **Portfolio → Family office → Statement check** and choose the account. The latest accepted
+   statement date is filled in; choose another date if you need one, then **Compare**.
+3. Review cash and each position quantity. A difference in value alone is only a note, because prices are read at
+   different times. The page shows when the broker was read; a trade later that day shows as a difference.
+4. Choose **Record this check**. Each difference becomes an open break. It closes only when a later check
+   of the same date agrees. If a same-day trade explains the difference, choose another date instead of recording.
+
+A match needs a separate record for the same date, normally a completed sync. For an account that is only
+imported, the check says there is nothing separate to compare. Account coverage shows the last recorded check and
+its date, and asks for a new check when a balance or statement for that date arrives later.
+
+GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTrades` and account-scoped
+`ManageDirectLending`, or administrative authority. Recording also needs a named session.
+
+### Statement holdings API
+
 The workstation exposes GET and POST on
 `/api/workstation/reconciliation/statement-runs/{runId}/holdings`. Reading needs reconciliation
 visibility and `ViewTrades` on the account. Accepting also needs a named session and account-scoped

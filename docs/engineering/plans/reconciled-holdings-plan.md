@@ -1,6 +1,6 @@
 # Reconciled Holdings Delivery Plan
 
-**Status:** active; slices 1 to 3 implemented, slices 4 to 8 not started
+**Status:** active; slices 1 to 4 implemented, slices 5 to 8 not started
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-28 (source read at `6ec1c0fff`, before slice 1)
 **Audience:** implementers of the shared read models, statement import and the browser Portfolio workspace
@@ -134,6 +134,32 @@ with a cent per position allowed for rounding. A position with no usable value i
 a position in another currency keeps its own currency; neither is added in, so both appear in the
 difference. A statement line has no cost, so its gain is unknown.
 
+### 3.3b Statement check
+
+`StatementTieOutService` compares one account with its accepted statement for a date the operator declares.
+Reading the comparison records nothing. Recording it keeps a reconciliation run under the operator's name.
+
+- The statement is compared with a balance recorded separately for the same date: a synced one first, then
+  any other that is not a statement. A statement is never compared with itself.
+- Cash and the quantity of every position must agree exactly. The positions come from the snapshot
+  retained by that day's sync, matched to the balance by cash and equity.
+- If quantities were compared, a difference in value alone is a note, because prices were read at different times. If no
+  positions were retained, the total value is compared instead.
+- When the broker did not certify a complete position list, a missing position is not compared.
+
+| Result | Meaning |
+| --- | --- |
+| `Matches` | Everything was compared and agrees |
+| `Differences` | At least one line differs; each is an open break once recorded |
+| `Incomplete` | Nothing differs, but part could not be compared |
+| `NothingToCompare` | The statement is the only record for the date |
+| `StatementMissing` | No statement was accepted for the date |
+| `CheckAgain` | A balance or statement for the date arrived after the check was recorded |
+
+The coverage row shows the last recorded check and its date. From then on that check decides the account's reconciliation status,
+except that an open break from any date still shows as open. The run each sync makes no longer replaces it.
+A break closes only when a later check of the same date agrees.
+
 ### 3.4 Returns above the account
 
 Entity and total figures reuse `ReturnMeasurement`; no second calculator. Valuations are summed only on
@@ -156,7 +182,7 @@ Each slice is one pull request with synthetic fixtures. Slices 1 to 4 make the f
 | **1. Coverage** | Inclusion states, shared duplicate check, `IndividualInvestor` support, "n of m" beside the total | `FamilyOfficeReadService`, `FamilyOfficeContracts`, `family-office-screen` | A test per state; a duplicate link no longer counts twice; existing totals unchanged otherwise |
 | **2. Statement promotion** | Preview and accept for a statement with positions and cash | New service, endpoint, import screen action | Each refusal; retry after a failure between the two writes; tenant and account scope; file and PostgreSQL stores |
 | **3. Position detail** | Real positions for synced and imported accounts | `FamilyOfficeReadService.BuildPublicAssets` | Positions plus cash equal the account total, or the difference is shown as its own line |
-| **4. Statement tie-out** | A declared statement date per account; differences are open breaks | Reconciliation read, coverage row | Matching, differing and missing statement cases |
+| **4. Statement tie-out** | A declared statement date per account; differences are open breaks | `StatementTieOutService`, coverage row, statement check panel | Matching, differing and missing statement cases |
 | **5. Returns** | Entity and total returns | `PerformanceReturnFigures`, overview | Worked examples: transfers between accounts, one-sided transfer, missing history |
 | **6. Read-only promotion** | Reviewed promotion of a comparison observation | Promotion service, comparison screen | Unpromoted stays excluded; stale observation refused |
 | **7. Private valuations** | Value, date, method and document per asset; age flag | New store and contract | No value without a document; an aged value is flagged |
@@ -176,6 +202,7 @@ with a tagged counterparty.
 | Real statements reaching the public repository | Synthetic fixtures only (`RISK-PRIVATE-DATA-001`); the data root stays outside the checkout |
 | Read-only connection behavior is unproven against live accounts | Slice 6 comes after statements, which can check it |
 | Paper and live brokerage accounts in one household are summed | Slice 2 lists paper accounts and simulated runs and never counts them. If brokerage links cannot be read, the view says paper accounts may be included |
+| A sync taken before a same-day trade differs from the statement | The comparison is shown before anything is recorded, with the time the broker was read; the operator can choose another date |
 | Overlap with open work on statement files (#5027) | Merged before slice 2, which builds on it |
 
 ## 6. Owner decisions
