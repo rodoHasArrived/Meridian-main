@@ -10,6 +10,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Operations;
 using Meridian.Core.Config;
 using Meridian.Core.Exceptions;
+using Meridian.Domain.Events;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
 using Meridian.Infrastructure.Contracts;
@@ -17,6 +18,7 @@ using Meridian.Storage;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Backfill;
 using Meridian.Storage.Policies;
+using Meridian.Storage.Replay;
 using Meridian.Storage.Sinks;
 using Microsoft.Extensions.DependencyInjection;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
@@ -303,6 +305,47 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         result.ForTenant("requester").RoutingAttempts.Should().BeSameAs(result.RoutingAttempts);
         result.ForTenant("owner").RoutingAttempts.Should().BeNull();
         runtime.Admission!.GetStatus(restricted.Name)!.RequestsInWindow.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ScheduledRefresh_MissingExpectedSessionRestrictsLaterRowsEvenWithoutAnAttestation(bool tuesdayExpected)
+    {
+        var monday = new DateOnly(2026, 6, 29);
+        var tuesday = monday.AddDays(1);
+        var wednesday = monday.AddDays(2);
+        HistoricalBar Bar(DateOnly session, decimal price) => new("SPY", session, price, price, price, price, 100, "alpaca",
+            PriceBasis: HistoricalPriceBasis.SplitAdjusted);
+        var writer = new JsonlBackfillBarWriter(_directory);
+        await writer.WriteAsync(DataGranularity.Daily, [Bar(monday, 100)], "alpaca");
+        if (tuesdayExpected)
+            await writer.WriteAsync(DataGranularity.Daily, [Bar(tuesday, 102)], "alpaca");
+        var provider = new RecordingProvider("alpaca", _ => [Bar(monday, 50), Bar(wednesday, 52)]);
+        var store = new BackfillStatusStore(_directory);
+        using var service = new HistoricalBackfillService([provider], checkpointStore: store)
+        {
+            ResolveSessionsAsync = (_, _, _, _) => Task.FromResult<HistoricalSessionSchedule?>(new("synthetic",
+                tuesdayExpected ? [monday, tuesday, wednesday] : [monday, wednesday]))
+        };
+        var options = new StorageOptions { RootPath = _directory };
+        await using (var pipeline = new EventPipeline(new JsonlStorageSink(options, new JsonlStoragePolicy(options)),
+            capacity: 100, enablePeriodicFlush: false))
+        {
+            await service.RunAsync(new BackfillRequest("alpaca", ["SPY"], monday, wednesday), pipeline);
+        }
+
+        var recorded = await store.SeriesDownloads.SnapshotAsync(["SPY"], tuesday, wednesday, default);
+        recorded.Should().ContainSingle().Which.IncompleteSinceUtc.HasValue.Should().Be(tuesdayExpected);
+        var narrow = new List<MarketEvent>();
+        await foreach (var item in new JsonlReplayer(_directory).ReadEventsAsync())
+        {
+            if (item.Payload is HistoricalBar bar && bar.SessionDate >= tuesday)
+                narrow.Add(item);
+        }
+        narrow.Should().HaveCount(tuesdayExpected ? 2 : 1, "an unresolved acquisition still preserves every admitted row");
+        var selected = await HistoricalBarVersions.SelectAsync(narrow, new SeriesDownloads(_directory));
+        ((HistoricalBar)selected.Should().ContainSingle().Which.Payload).Close.Should().Be(tuesdayExpected ? 102m : 52m);
     }
 
     [Theory]

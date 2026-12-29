@@ -469,7 +469,10 @@ public sealed class HistoricalBackfillService : IDisposable
                 {
                     var downloadId = Guid.NewGuid().ToString("N");
                     var downloads = _checkpointStore.SeriesDownloads;
-                    if (isStale || incompleteRefresh || !partialAcquisitions.IsEmpty)
+                    // A known exchange schedule can establish a missing session
+                    // even when the provider supplies no acquisition attestation.
+                    var missingSession = schedule is not null && !coversRequestedRange;
+                    if (isStale || incompleteRefresh || !partialAcquisitions.IsEmpty || missingSession)
                     {
                         await downloads.RecordIncompleteAsync(downloadId, symbol, downloadFrom, downloadTo,
                             started, DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);

@@ -534,6 +534,9 @@ Use the provider's daily date convention at receipt, including New York dates
 for Alpaca and the applicable overnight boundary for Massive. An incomplete
 worker request disqualifies that job's refresh for the symbol even if requests
 overlap. Stale or rejected rows cannot authorize an adjusted restatement.
+When a calendar is available, a missing scheduled session also marks a daily
+refresh incomplete even if the provider reported success. A scheduled closure
+does not count as a missing session.
 An omitted start or end date limits coverage to the first or last returned
 session on that side. A known incomplete refresh records its start time,
 series and row hashes. A bounded replay can then set aside newly introduced
