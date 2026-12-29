@@ -44,7 +44,8 @@ internal sealed partial class TimeSeriesAlignmentEngine
             }
 
             values[group.Key] = new(ordered[0].Record.Open, ordered.Max(item => item.Record.High),
-                ordered.Min(item => item.Record.Low), ordered[^1].Record.Close, ordered.Sum(item => (decimal)item.Record.Volume),
+                ordered.Min(item => item.Record.Low), ordered[^1].Record.Close,
+                ordered.Any(item => item.Record.Volume is null) ? null : ordered.Sum(item => item.Record.Volume),
                 "Observed", ordered.SelectMany(item => item.Ids).Order(StringComparer.Ordinal).ToArray());
             observedIntervals++;
         }
@@ -103,8 +104,12 @@ internal sealed partial class TimeSeriesAlignmentEngine
                                 "Interpolated", previous.SourceIds.Concat(next.SourceIds).Distinct().Order(StringComparer.Ordinal).ToArray()),
                         _ => null
                     };
-                    if (values[index] is not null)
+                    if (values[index] is { } fill)
+                    {
+                        if (previous is { Volume: null } || next is { Volume: null })
+                            values[index] = fill with { Volume = null };
                         filled++;
+                    }
                 }
             }
             segmentStart = segmentEnd;

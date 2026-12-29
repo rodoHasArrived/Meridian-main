@@ -33,14 +33,14 @@ export function buildConflictSubjectFields({ conflict, action }: SecurityConflic
 export function buildConflictConsequence({ conflict, action }: SecurityConflictDecision): string[] {
   if (action.resolution === "Dismiss") {
     return [
-      "The conflict is closed without choosing a provider value.",
+      "Only equivalent values can be dismissed. A dismissal records no provider winner.",
       `The retained value for ${conflict.fieldLabel} does not change.`
     ];
   }
   const provider = action.resolution === "AcceptA" ? conflict.providerA : conflict.providerB;
   return [
-    `The ${provider} value becomes the retained value for ${conflict.fieldLabel}. Valuations and reports that read this field use it from then on.`,
-    "The conflict is closed.",
+    `The ${provider} value becomes the retained value for ${conflict.fieldLabel} only after any required draft is approved and published.`,
+    "If the value already matches the record, the conflict closes immediately. Otherwise it stays open for review.",
     "The server refuses a choice that departs from the source-priority policy."
   ];
 }
@@ -54,6 +54,7 @@ export function buildConflictReceiptFields(
     { label: "Decision", value: action.label, kind: "text" },
     { label: "Field", value: conflict.fieldLabel, kind: "text" },
     { label: "Conflict status", value: updated.status, kind: "text" },
+    ...(updated.pendingRevisionId ? [{ label: "Pending revision", value: updated.pendingRevisionId, kind: "id" as const }] : []),
     { label: "Reason sent", value: reason, kind: "text" },
     { label: "Conflict ID", value: updated.conflictId, kind: "id" }
   ];
@@ -98,7 +99,11 @@ export function SecurityConflictReview({
       if ("conflict" in result) {
         setOutcome({
           kind: "recorded",
-          summary: `The conflict on ${decision.conflict.fieldLabel} is now ${result.conflict.status.toLowerCase()}.`,
+          summary: result.conflict.pendingRevisionId
+            ? "A draft was staged. The conflict stays open until an independent reviewer approves it and the change is published."
+            : result.conflict.status === "Open"
+            ? "The conflict remains open. Check the workbench for a pending draft before submitting another decision."
+            : `The conflict on ${decision.conflict.fieldLabel} is now ${result.conflict.status.toLowerCase()}.`,
           receipt: buildConflictReceiptFields(decision, result.conflict, typed)
         });
         return;

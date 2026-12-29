@@ -875,6 +875,7 @@ export function useSecurityMasterViewModel(
     conflictActionErrorText: conflictActionError?.summary ?? null,
     conflictActionErrorDetails: conflictActionError?.details ?? [],
     conflictRefreshCommand,
+    repairFundProfileId: scope.fundProfileId,
     refreshConflicts,
     resolveConflict,
     bulkReview,
@@ -1427,8 +1428,10 @@ export function buildSecurityConflictRows(
     const actionDisabledReason = isResolving
       ? `Resolution is already in progress for identifier conflict ${conflict.conflictId}.`
       : null;
-    const providerASummary = `${conflict.providerA} → security ${formatSecurityReferenceValue(conflict.valueA)}`;
-    const providerBSummary = `${conflict.providerB} → security ${formatSecurityReferenceValue(conflict.valueB)}`;
+    const isField = conflict.conflictKind === "EconomicTermMismatch" || conflict.conflictKind === "CommonTermMismatch";
+    const displayValue = (value: string) => isField ? value : `security ${formatSecurityReferenceValue(value)}`;
+    const providerASummary = `${conflict.providerA} → ${displayValue(conflict.valueA)}`;
+    const providerBSummary = `${conflict.providerB} → ${displayValue(conflict.valueB)}`;
 
     return {
       ...conflict,
@@ -1436,13 +1439,14 @@ export function buildSecurityConflictRows(
       statusTone: isOpen ? "warning" : "neutral",
       isOpen,
       isResolving,
-      fieldLabel: formatSecurityConflictField(conflict.fieldPath),
+      fieldLabel: [formatSecurityConflictField(conflict.fieldPath), conflict.contestedIdentifier].filter(Boolean).join(" · "),
       providerASummary,
       providerBSummary,
       detectedLabel: `Detected ${formatConflictDate(conflict.detectedAt)}`,
       ariaLabel: `Identifier conflict ${conflict.conflictId} on ${conflict.fieldPath}: ${conflict.status}. ${providerASummary}. ${providerBSummary}.`,
-      resolutionStatusText: isResolving ? `Resolving identifier conflict ${conflict.conflictId}.` : null,
-      actions: isOpen
+      resolutionStatusText: conflict.pendingRevisionId ? `Draft ${conflict.pendingRevisionId} awaits approval and publication.`
+        : isResolving ? `Resolving identifier conflict ${conflict.conflictId}.` : null,
+      actions: isOpen && !conflict.pendingRevisionId && conflict.conflictKind !== "IdentifierAmbiguity"
         ? [
             buildSecurityConflictAction(conflict, "AcceptA", `Use ${conflict.providerA}`, canResolve, "outline", actionDisabledReason),
             buildSecurityConflictAction(conflict, "AcceptB", `Use ${conflict.providerB}`, canResolve, "outline", actionDisabledReason),

@@ -29,6 +29,9 @@ fixture, evidence, and output contracts.
 
 ## Quick map
 
+- `tools/providers/FinancialConnectionCheck/`
+  [Verify one authorized bank or broker account read](../docs/operators/verify-financial-connections.md) outside the workstation.
+
 - `tools/roadmap/`  
   Scripts for roadmap governance checks and roadmap-data validation/rendering.
 - `tools/source_docs/`  

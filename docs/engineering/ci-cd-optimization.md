@@ -123,6 +123,20 @@ Neither job is a required check. Administrators may add `package-integrity` as a
 check for design-system paths after human governance review, and `release-governance` once
 it has stayed green on `main`. Rollback is deleting the workflow file.
 
+### Complete CodeQL comparisons
+
+The daily baseline includes both `/language:csharp` and `/language:javascript-typescript`.
+For a pull request that can affect shipped code, `build/scripts/ci/detect-codeql-languages.py`
+requests both reports even when only one language changed. The two jobs can skip together for
+recognized documentation and the excluded `tests/` tree. Unknown paths and empty diffs run both.
+
+Wait for both **Perform CodeQL analysis** steps and GitHub's **CodeQL** comparison to complete
+on the final commit before merging a code change. A green matrix job can have skipped its
+upload. A neutral comparison with a missing configuration is incomplete. Check which report
+was processed and the head SHA. If the pull request is already closed, a manual CodeQL run on
+the same commit can supply both reports for comparison with the scheduled baseline. Preserve
+the links to that run and the original result separately.
+
 ## Local verification execution
 
 The local aggregate `scripts/ci.sh` schedules .NET and browser verification with at most two
@@ -457,6 +471,33 @@ pending request with a newer request in the same concurrency group. For benchmar
 that includes distinct subjects, refs and commits. This is not a durable FIFO queue. Operators
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
+
+### Failed script tests keep their finding — December 28, 2026 (cicd-optimization-029)
+
+**Measured problem.** Every failed `Run repo script test suite (quarantine-aware)` step in
+`verify-workflows` annotated `The step printed nothing before it failed; see the job log.` (all
+12 such jobs among the 282 failed Meridian CI runs from December 14 to 28, for example run
+52350633937, whose log names two `FAIL:` tests and a duplicate migration ordinal). In Actions,
+`scripts/ci.sh` tees the running step into `$RUNNER_TEMP/meridian-ci-<lane>-step.log`.
+`tests/scripts/test_doctor_profiles.py` and `test_documentation_workflow.py` run `scripts/ci.sh`
+with the job's environment, so their `run_step` removed the same fixed-name file while the outer
+step was still writing it, and `report-failed-step.py` (cicd-optimization-021) read nothing. Run
+locally with `GITHUB_ACTIONS=true` and a scratch `RUNNER_TEMP`, the doctor tests alone deleted the
+`verify-dotnet`, `verify-browser`, `verify-docs` and `verify-workflows` capture files.
+
+**Change.** `scripts/ci.sh` takes its capture file from `mktemp`, one per process, and its exit
+trap removes it. Both test modules drop `GITHUB_ACTIONS`, `GITHUB_STEP_SUMMARY` and `RUNNER_TEMP`
+before running `scripts/ci.sh`, so a nested run cannot write into the outer job's summary or temp
+directory either. No workflow, check, test selection or verdict changed; the reporter still
+always exits 0.
+
+**Validated locally.** A new `RunStepCaptureTests` case runs the unchanged `run_step` block inside
+a failing step: it fails against the old `scripts/ci.sh` (the annotation said "printed nothing")
+and passes now. With runner variables set, the doctor, documentation-workflow and report tests
+leave sentinel capture files and the step summary untouched.
+
+**Measure** the next failed script-test step: its annotation should name the failed test.
+**Rollback:** revert the commit.
 
 ### Failed browser assertions show their diff — December 26, 2026 (cicd-optimization-028)
 
@@ -1785,6 +1826,8 @@ merges (three gitleaks passes folded into one SARIF file; cicd-optimization-005)
 evidence is mandatory; unsupported events and empty webhook arrays cannot produce a false pass.
 
 ## Runner-queue findings and docs-only CodeQL skip (2026-11-25)
+
+[Complete CodeQL comparisons](#complete-codeql-comparisons) supersede the per-language skip described below.
 
 **Evidence.** The 60 most recent completed Meridian CI runs at the time of review were 52
 cancelled, 6 successful and 2 failed. The "has job failures" percentage in the Actions usage

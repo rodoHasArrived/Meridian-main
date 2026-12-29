@@ -213,9 +213,25 @@ public sealed class SecurityMasterRebuildOrchestrator
         }
     }
 
-    private async Task<int> RebuildAssetClassCoreAsync(string assetClass, CancellationToken ct)
+    /// <summary>Run the same guarded rebuild, readback and conflict checks for one security only.</summary>
+    internal async Task<bool> RebuildSecurityAsync(Guid securityId, string assetClass, CancellationToken ct)
     {
-        var seeds = await _store.LoadAllAsync(ct).ConfigureAwait(false);
+        await _rebuildGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var seed = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
+            return seed is not null && await RebuildAssetClassCoreAsync(assetClass, ct, [seed]).ConfigureAwait(false) == 1;
+        }
+        finally
+        {
+            _rebuildGate.Release();
+        }
+    }
+
+    private async Task<int> RebuildAssetClassCoreAsync(string assetClass, CancellationToken ct,
+        IReadOnlyList<SecurityProjectionRecord>? seeds = null)
+    {
+        seeds ??= await _store.LoadAllAsync(ct).ConfigureAwait(false);
         var rebuiltRecords = new List<SecurityProjectionRecord>();
         foreach (var seed in seeds)
         {

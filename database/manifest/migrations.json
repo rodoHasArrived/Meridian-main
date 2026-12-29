@@ -739,6 +739,42 @@
       "sha256": "8193e173d4325ee01b686f60c7e28de7cd14c0a8cef0505e8ad1ef9b3cff3f95"
     },
     {
+      "filename": "085_security_identity_claim_lookups.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 85,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/085_security_identity_claim_lookups.sql",
+      "schema": "security_master",
+      "sha256": "5bf0163d8c8eed52e4299f45316c72bdb4ddbf51966d3df4464cdd623e2a2a57"
+    },
+    {
+      "filename": "086_security_revision_candidate_decision.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 86,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/086_security_revision_candidate_decision.sql",
+      "schema": "security_master",
+      "sha256": "b39ce20af657b84952eddf061df0c8a2e26dfa1a1e467ee7144e78dcba42f835"
+    },
+    {
+      "filename": "087_security_import_approvals.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 87,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/087_security_import_approvals.sql",
+      "schema": "security_master",
+      "sha256": "f6d4f9ca36aaae46cc564d6c2bf3d4a1ca27c9f2b1c2de350396fdc2cf0b8067"
+    },
+    {
+      "filename": "088_identifier_change_withdrawal.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 88,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/088_identifier_change_withdrawal.sql",
+      "schema": "security_master",
+      "sha256": "e3e3409da9cd53282f344d972d368e215aea5e9292b8f47bb2ffa34b92b83df5"
+    },
+    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",
@@ -1835,6 +1871,15 @@
       "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_103__book_currency_integrity.sql",
       "schema": "ledger",
       "sha256": "25f70dd70d14435a47957ac342367e39e6402d7f23a45cb489966d0f2b217632"
+    },
+    {
+      "filename": "V_ledger_104__normalized_posting_identity.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_104__normalized_posting_identity.sql",
+      "schema": "ledger",
+      "sha256": "e0ee74ec124f989145e4cf4596feb121e51f9d80dd2e1837f244998abc31f803"
     },
     {
       "filename": "V_ledger_105__journal_accounting_date.sql",

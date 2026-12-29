@@ -2,10 +2,10 @@
 
 **Status:** active
 **Owner:** Core Team
-**Reviewed:** 2026-11-01
+**Reviewed:** 2026-12-28
 
 This document is the executable adaptation contract for the
-[Meridian Design Document, Version 1.7](../product/meridian-design-document.md). It is broader than the physical
+[Meridian Design Document, Version 1.9](../product/meridian-design-document.md). It is broader than the physical
 module list: it covers roadmap/status evidence, bounded contexts, recommended modules, root
 workspaces, MVP screen inventory, expansion lanes, shared UI surfaces, and the modular-monolith rule.
 
@@ -30,9 +30,9 @@ Meridian adapts the design document through these enforceable surfaces:
 | Bounded contexts | Financial MVP and deferred expansion contexts retain their mapped design modules. Adopted strategy and OMS direction maps to existing runtime projects, with planned W13 outcomes and separate acceptance. |
 | Research & Analytics | Section 22.7 and `W13-STRAT-001` adopt strategy formulation, validation, promotion, and execution as planned product direction over existing strategy, backtesting, SDK, and QuantScript projects. |
 | Trading & Execution | Section 22.7 and `W13-OMS-001` adopt governed order management over the existing execution, SDK, risk, strategy, and backtesting seams. `W11-EXEC-001` continues to track ownership enforcement; this mapping does not complete it. |
-| MVP screen inventory | The design-doc screen inventory maps to browser and active WPF workstation evidence paths. |
+| MVP screen inventory | The design-doc screen inventory maps to browser and WPF workstation evidence paths. |
 | Module facets | Each design module declares the required `Domain model`, `Application services`, `Contracts / APIs`, `Infrastructure`, `UI components`, and `Tests` facets. |
-| Shared UI direction | Browser and WPF are two active co-equal shared-first operator surface lanes over `Ui.Shared` and `Ui.Services`; WPF's current focus is web-UI parity (`W8-WPF-PARITY-001`). |
+| Shared UI direction | The browser is the lead operator surface over `Ui.Shared` and `Ui.Services`. The WPF desktop is paused on the same shared contracts (`DEC-UI-LANE-004`). |
 | No mobile lane | Mobile applications and mobile-first workflows remain out of scope. |
 
 ## Relationship To Module Conformance
@@ -95,7 +95,7 @@ The adaptation validator checks that:
 
 - the design document exists and still mentions the expected modules, contexts, root workspaces, and
   screen inventory;
-- the adaptation names Version 1.8 and its Section 22.7 direction;
+- the adaptation names Version 1.9 and its Section 22.7 direction;
 - every recommended module has a physical project and source registry entry;
 - every module descriptor exposes its bounded context and required facets;
 - the financial baseline remains bounded, the two adopted W13 contexts remain planned with exact

@@ -138,9 +138,9 @@ export interface TrialBalanceScope {
 const live = (options: ApiRequestOptions): ApiRequestOptions => ({ ...options, allowDevelopmentFallback: false });
 const scoped = (scope: TrialBalanceScope) => ({ fundProfileId: scope.fundProfileId, ledgerBookId: scope.ledgerBookId });
 
-/** Reads a file's column names on the server, which is needed for a workbook. Nothing is kept. */
-export function inspectTrialBalanceFile(contentBase64: string, options: ApiRequestOptions = {}) {
-  return apiPostJson<LedgerFileLayout>(UI_API_ROUTES.AccountingSystemTrialBalanceFileInspect, { contentBase64, delimiter: null }, live(options));
+/** Reads a file's column names on the server and suggests what they hold. Nothing is kept. */
+export function inspectTrialBalanceFile(contentBase64: string, delimiter: string | null = null, options: ApiRequestOptions = {}) {
+  return apiPostJson<LedgerFileLayout>(UI_API_ROUTES.AccountingSystemTrialBalanceFileInspect, { contentBase64, delimiter }, live(options));
 }
 
 export function previewTrialBalanceFile(request: TrialBalanceFileRequest, options: ApiRequestOptions = {}) {

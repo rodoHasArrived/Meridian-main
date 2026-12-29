@@ -50,6 +50,20 @@ public sealed partial class ExecutionWriteEndpointsTests
     private const string ApprovedLiveRunId = "run-live-approved";
 
     [Fact]
+    public void PaperReceipt_ExposesInterruptionWithoutRequiringTheClientToDecodeAnEnumOrdinal()
+    {
+        var options = UiEndpoints.CreateEndpointJsonOptions();
+        var state = CreateOrderState("simulated", "ABC", 5m);
+        var receipt = new OrderResult { Success = true, OrderId = state.OrderId, OrderState = state };
+        JsonSerializer.SerializeToElement(receipt, options).TryGetProperty("paperOrderInterrupted", out _).Should().BeFalse();
+        var previous = receipt with { OrderState = state with { Status = Meridian.Execution.Sdk.OrderStatus.Interrupted, FilledQuantity = 2m } };
+        var response = JsonSerializer.SerializeToElement(previous, options);
+        response.GetProperty("success").GetBoolean().Should().BeTrue();
+        response.GetProperty("paperOrderInterrupted").GetBoolean().Should().BeTrue();
+        response.GetProperty("orderState").GetProperty("filledQuantity").GetDecimal().Should().Be(2m);
+    }
+
+    [Fact]
     public async Task GetBlotterPositions_WhenServicesNotRegistered_Returns503()
     {
         await using var app = await CreateAppAsync(_ => { });

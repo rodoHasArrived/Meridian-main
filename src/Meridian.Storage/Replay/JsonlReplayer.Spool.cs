@@ -102,8 +102,8 @@ public sealed partial class JsonlReplayer
 
     private static SpoolKey ParseSpoolKey(ReadOnlySpan<byte> line, string path, out int jsonStart)
     {
-        // Five tab-separated key fields, then the event JSON (which never contains a raw tab).
-        Span<Range> fields = stackalloc Range[5];
+        // Seven tab-separated key fields, then the event JSON (which never contains a raw tab).
+        Span<Range> fields = stackalloc Range[7];
         var position = 0;
         for (var field = 0; field < fields.Length; field++)
         {
@@ -116,9 +116,11 @@ public sealed partial class JsonlReplayer
 
         if (!long.TryParse(line[fields[0]], NumberStyles.None, CultureInfo.InvariantCulture, out var utcTicks) ||
             !int.TryParse(line[fields[1]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var rank) ||
-            !long.TryParse(line[fields[2]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var receiptOrder) ||
-            !int.TryParse(line[fields[3]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
-            !long.TryParse(line[fields[4]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
+            !long.TryParse(line[fields[2]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var sequence) ||
+            !long.TryParse(line[fields[3]], NumberStyles.None, CultureInfo.InvariantCulture, out var receiptTicks) ||
+            !long.TryParse(line[fields[4]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var monotonic) ||
+            !int.TryParse(line[fields[5]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
+            !long.TryParse(line[fields[6]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
             fileIndex < 0 ||
             lineNumber <= 0)
         {
@@ -126,7 +128,7 @@ public sealed partial class JsonlReplayer
         }
 
         jsonStart = position;
-        return new SpoolKey(utcTicks, rank, receiptOrder, fileIndex, lineNumber);
+        return new SpoolKey(utcTicks, rank, (sequence, receiptTicks, monotonic), fileIndex, lineNumber);
     }
 
     private static MarketEvent ParseSpoolEvent(ReadOnlySpan<byte> json, string path)
@@ -151,8 +153,9 @@ public sealed partial class JsonlReplayer
 
     private sealed record SpoolFile(string Path, IReadOnlyList<SpoolSegment> Segments, int LongestLine);
 
-    /// <summary>Replay order: UTC timestamp, requested symbol rank, optional receipt order, source file, source line.</summary>
-    private readonly record struct SpoolKey(long UtcTicks, int SymbolRank, long ReceiptOrder, int FileIndex, long LineNumber)
+    /// <summary>Execution ties can span sort runs. Retain their full ordering through every merge pass.</summary>
+    private readonly record struct SpoolKey(long UtcTicks, int SymbolRank,
+        (long Sequence, long ReceiptTicks, long Monotonic) Order, int FileIndex, long LineNumber)
         : IComparable<SpoolKey>
     {
         public int CompareTo(SpoolKey other)
@@ -163,7 +166,7 @@ public sealed partial class JsonlReplayer
             comparison = SymbolRank.CompareTo(other.SymbolRank);
             if (comparison != 0)
                 return comparison;
-            comparison = ReceiptOrder.CompareTo(other.ReceiptOrder);
+            comparison = Order.CompareTo(other.Order);
             if (comparison != 0)
                 return comparison;
             comparison = FileIndex.CompareTo(other.FileIndex);
@@ -256,14 +259,15 @@ public sealed partial class JsonlReplayer
 
         private long Position => _flushed + _written;
 
-        // Spool line: UTC ticks, symbol rank, receipt order, file index, line, then event JSON. The
-        // prefix is the complete sort key, so merges never deserialize the event.
+        // Keep the complete sort key ahead of the JSON so merges never deserialize the event.
         public ValueTask WriteRecordAsync(SpoolKey key, MarketEvent evt, CancellationToken ct)
         {
             var start = BeginLine(key);
             WriteKeyField(key.UtcTicks);
             WriteKeyField(key.SymbolRank);
-            WriteKeyField(key.ReceiptOrder);
+            WriteKeyField(key.Order.Sequence);
+            WriteKeyField(key.Order.ReceiptTicks);
+            WriteKeyField(key.Order.Monotonic);
             WriteKeyField(key.FileIndex);
             WriteKeyField(key.LineNumber);
             JsonSerializer.Serialize(_json, evt, MarketDataJsonContext.HighPerformanceOptions);

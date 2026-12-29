@@ -7,6 +7,21 @@ public sealed class BondCouponRecognitionTests
     private static readonly BondCouponBookAccountsDto Accounts = new("Receivable", "Payable", "Income", "Cash", "Tax", "Fees");
 
     [Fact]
+    public void SplitCouponRequiresConservedSourceAndPriorConsumptionEvenWhenEachShareFits()
+    {
+        var source = new Meridian.Contracts.AssetOperations.AccountCashPaymentAllocationDto(
+            "split", "obligation", "version", 18m, 20m, WithholdingTax: 2m);
+        var second = new BondCouponCashAllocationDto("split", "version", 8m, 8m);
+        var first = new BondCouponAllocationConsumptionDto(10m, 12m, 2m, 0m);
+        Assert.True(BondCouponRecognitionCalculator.IsAvailableShare(second, source, first));
+        Assert.False(BondCouponRecognitionCalculator.IsAvailableShare(second, source with { NetAmount = 19m }, first));
+        Assert.False(BondCouponRecognitionCalculator.IsAvailableShare(second, source, first with { NetAmount = 9m }));
+        Assert.False(BondCouponRecognitionCalculator.IsAvailableShare(second, source with { ExpectedFlowId = "" }, first));
+        Assert.False(BondCouponRecognitionCalculator.IsAvailableShare(second with { PaymentVersionId = "old" }, source, first));
+        Assert.False(BondCouponRecognitionCalculator.IsAvailableShare(second with { NetAmount = 9m, GrossAmount = 9m }, source, first));
+    }
+
+    [Fact]
     public void RepeatedNegativeCouponAccruesOnlyIncrementalPayable()
     {
         // Previous cumulative earning -.5; new cumulative earning -1: only -.5 is new income.

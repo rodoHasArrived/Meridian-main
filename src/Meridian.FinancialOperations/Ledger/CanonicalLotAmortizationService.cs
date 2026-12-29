@@ -111,7 +111,8 @@ public sealed class CanonicalLotAmortizationService(
         if (amortizeRemainingFace || automaticYieldToWorst)
             instruction = instruction with
             {
-                CalculationVersion = OpenLotAmortization.ExtendedModelVersion,
+                CalculationVersion = automaticYieldToWorst
+                    ? OpenLotAmortization.UnitAwareRedemptionVersion : OpenLotAmortization.ExtendedModelVersion,
                 AmortizeRemainingFace = amortizeRemainingFace,
                 YieldToWorst = automaticYieldToWorst ? OpenLotYieldToWorst.Select(retained.ToOpenLot(), security) : null
             };

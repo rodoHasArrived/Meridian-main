@@ -10,6 +10,8 @@ export interface OrderStatusBannerProps {
    * queue entry can still execute it — so this is deliberately not styled as a failure.
    */
   parkedText: string | null;
+  /** The receipt describes a prior local order whose remaining quantity can no longer fill. */
+  interruptedText?: string | null;
   /**
    * Non-blocking warnings the risk rails raised while approving. The order routed, so this
    * is not a failure — but the warnings describe exposure the operator now holds and must
@@ -22,22 +24,23 @@ export interface OrderStatusBannerProps {
  * Post-submission banner for the order ticket. Parked takes precedence over submitted:
  * only one of the two can be live at a time, and a park is the more recent outcome.
  */
-export function OrderStatusBanner({ successText, parkedText, riskWarnings = [] }: OrderStatusBannerProps) {
-  if (!successText && !parkedText) {
+export function OrderStatusBanner({ successText, parkedText, interruptedText, riskWarnings = [] }: OrderStatusBannerProps) {
+  const warning = interruptedText ?? parkedText;
+  if (!successText && !warning) {
     return null;
   }
 
-  const parked = parkedText !== null;
+  const Icon = interruptedText ? AlertTriangle : parkedText ? PauseCircle : CheckCircle;
   return (
     <CardContent className="border-b border-border/60 pb-4 space-y-2">
       <div
         role="status"
-        className={parked
+        className={warning
           ? "rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning flex items-center gap-2"
           : "rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success flex items-center gap-2"}
       >
-        {parked ? <PauseCircle className="h-4 w-4 shrink-0" /> : <CheckCircle className="h-4 w-4 shrink-0" />}
-        {parkedText ?? successText}
+        <Icon className="h-4 w-4 shrink-0" />
+        {warning ?? successText}
       </div>
       {riskWarnings.length > 0 && (
         <div className="rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning flex items-start gap-2">

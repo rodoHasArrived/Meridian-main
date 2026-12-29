@@ -106,6 +106,23 @@ public sealed partial class CorporateActionAdjustmentServiceTests
     }
 
     [Fact]
+    public async Task Apply_AdjustsTheExactVolumeAndBindsItIntoThePlan()
+    {
+        SetBasisActions(splits: true, dividends: false);
+        var whole = BasisBar(HistoricalPriceBasis.Raw, new DateOnly(2024, 1, 2));
+        var exact = whole with { ExactVolume = 1_000.25m };
+
+        var wholePlan = await _service.PrepareAsync([whole], "SPY", BasisCutoff);
+        var exactPlan = await _service.PrepareAsync([exact], "SPY", BasisCutoff);
+
+        wholePlan.Apply(whole).ExactVolume.Should().BeNull();
+        var adjusted = exactPlan.Apply(exact);
+        adjusted.ExactVolume.Should().Be(2_000.5m);
+        adjusted.Volume.Should().Be(wholePlan.Apply(whole).Volume, "the whole-share result is unchanged");
+        exactPlan.ContentVersion.Should().NotBe(wholePlan.ContentVersion);
+    }
+
+    [Fact]
     public void FromAdjustedBars_LegacyUnknownIdentityPreservesItsHistoricalDigest()
     {
         var legacy = BasisBar(HistoricalPriceBasis.Unknown, new DateOnly(2024, 1, 2), legacyAdjusted: false);

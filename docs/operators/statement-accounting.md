@@ -2,7 +2,7 @@
 title: Statement activity through journal approval
 status: active
 owner: core-team
-reviewed: 2026-12-26
+reviewed: 2026-12-28
 ---
 
 # Statement activity through journal approval
@@ -45,6 +45,29 @@ with agreeing evidence across single files contributes once. Conflicting revisio
 within one file require source resolution. Accepted batch corrections take precedence over
 the corresponding earlier files. A single-file row without a reliable identity stays in review.
 A successful parse alone gives no authority to prepare a journal.
+
+## Resolve possible duplicates
+
+One transaction can arrive in an accepted batch and in a separate file, or in two files, under
+different transaction IDs. Activity from different imports is marked **PossibleDuplicate** when
+the signed amount, currency and date agree. A trade date also matches the other row's settlement
+date. Rows with different instruments, and a dividend declaration and its receipt, never match.
+Rows within one import are left to the import workflow's own review.
+
+Neither row can be prepared, submitted or posted until every match is resolved. An existing
+draft is held too if a matching file arrives later. Select the activity, enter a rationale and
+evidence, then choose one:
+
+- **Exclude as a copy** on the row to drop. It names the activity to keep, and a second reviewer
+  must approve it. If the kept activity later changes or disappears, the copy needs a new review.
+- **Both occurred** when the transactions are separate, such as two equal fees on one day. It
+  covers only the matches shown. A later import or a corrected revision asks again.
+
+The ordinary **Request exclusion** does not release a match, because the excluded row may have
+been booked by another workflow. Activity that is already posted keeps its status, but its
+matches stay listed. If both copies were posted, reverse one in the workbench first. The check
+covers one account and accounting period. It does not see copies dated in different periods or
+imports that are outside classification.
 
 ## Review activity
 
@@ -115,4 +138,5 @@ previews with `POST /api/ledger/statement-accounting/simulate` and accepts versi
 at `POST /api/ledger/statement-accounting/commands`. These routes prepare drafts only.
 
 Verify with `StatementAccountingWorkflowTests`, including a disposable PostgreSQL database for
-the restart and posting test, and the browser test `statement-accounting-panel.test.tsx`.
+the restart and posting test, and the browser test `statement-accounting-panel.test.tsx`. `ClassificationDuplicateTests` covers possible
+duplicates.

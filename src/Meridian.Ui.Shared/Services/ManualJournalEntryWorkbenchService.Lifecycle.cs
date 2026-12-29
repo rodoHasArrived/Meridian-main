@@ -721,6 +721,13 @@ public sealed partial class ManualJournalEntryWorkbenchService
                 issues.Add(Issue("manual-je.currency-mismatch", AccountingConfigurationValidationSeverityDto.Critical, "Line currency must match the journal entry currency for approval submission.", normalizedLine.LineId, "Use one currency per manual JE draft."));
             }
 
+            if (normalizedLine.SecurityId is { } selected && lineDimensions?.InstrumentId is { } instrument && selected != instrument)
+            {
+                issues.Add(Issue("manual-je.security-dimension-mismatch", AccountingConfigurationValidationSeverityDto.Critical,
+                    $"Selected security '{selected:D}' differs from the line's instrument dimension '{instrument:D}'.",
+                    normalizedLine.LineId, "Select the security again so the journal line and posting dimensions agree."));
+            }
+
             if (normalizedLine.SecurityId.HasValue && !await SecurityExistsAsync(normalizedLine.SecurityId.Value, ct).ConfigureAwait(false))
             {
                 issues.Add(Issue("manual-je.security-missing", AccountingConfigurationValidationSeverityDto.Critical, $"Security Master id '{normalizedLine.SecurityId:D}' was not found.", normalizedLine.LineId, "Choose a resolved Security Master instrument or clear the line security."));

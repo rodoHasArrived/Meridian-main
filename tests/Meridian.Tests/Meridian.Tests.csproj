@@ -80,6 +80,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\tools\providers\FinancialConnectionCheck\*.cs"
+             Exclude="..\..\tools\providers\FinancialConnectionCheck\Program.cs"
+             Link="Shared\FinancialConnectionCheck\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\Configuration\*.cs" Link="Shared\Configuration\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\CorporateActions\*.cs" Link="Shared\CorporateActions\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\SyntheticFinance\*.cs" Link="Shared\SyntheticFinance\%(Filename)%(Extension)" />

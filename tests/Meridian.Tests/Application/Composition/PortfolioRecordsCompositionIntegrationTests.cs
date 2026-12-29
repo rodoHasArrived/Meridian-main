@@ -38,6 +38,24 @@ public sealed class PortfolioRecordsCompositionIntegrationTests : IDisposable
 
     public PortfolioRecordsCompositionIntegrationTests() => Directory.CreateDirectory(_root);
 
+    [Fact]
+    public void RuntimeGraph_SecurityMasterAloneSuppliesTheTreasuryFundDirectory()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            [SecurityMasterStartup.ConnectionStringVariable] = "Host=localhost;Database=unused;Username=unused"
+        };
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMarketDataServices(CompositionOptions.Minimal with { DataRoot = _root, Configuration = Configuration(settings) });
+        using var provider = services.BuildServiceProvider();
+
+        var funds = provider.GetRequiredService<IMoneyMarketFundService>();
+        funds.Should().BeOfType<PostgresMoneyMarketFundService>();
+        provider.GetRequiredService<IMmfLiquidityService>().Should().BeSameAs(funds);
+        provider.GetService<Meridian.Storage.MoneyMarket.IMoneyMarketFundAuxStore>().Should().BeNull();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -62,12 +62,13 @@ SKILL_REFERENCE_GLOBS = (
     ".agents/skills/*/references/**/*.md",
     ".codex/skills/*/references/**/*.md",
 )
-# As of the v0.25 design-charter reactivation, the WPF desktop workstation is an active co-equal
-# operator UI lane alongside the browser workstation. The now-stale wording is the earlier deferral
-# framing; these patterns flag AI-policy files that still describe WPF product/UI work as deferred.
+# Under DEC-UI-LANE-004 (2026-12-28) the browser workstation leads operator UI work and the WPF
+# desktop workstation is paused with its code, tests and shared contracts maintained. The stale
+# wordings are the co-equal-lane framing before it and the still earlier "deferred" framing.
 STALE_OPERATOR_SURFACE_LANGUAGE = (
     re.compile(r"\bWPF\b[^.\n]{0,80}\b(?:is\s+)?deferred\b", re.IGNORECASE),
     re.compile(r"\bdeferred\b[^.\n]{0,40}\bWPF\b", re.IGNORECASE),
+    re.compile(r"\bco-equal\b", re.IGNORECASE),
 )
 # Agent guidance cited ADR-008, ADR-009, ADR-011 and ADR-012 for years although no such record
 # exists, and gave ADR-017 and ADR-021 invented meanings. A cited number must resolve to a record.
@@ -737,8 +738,8 @@ def check_stale_operator_surface_language(root: Path, inventory: Sequence[Invent
                 expected_doc=AI_CONTRACT,
                 message=(
                     f"{rel_path} still uses stale operator-surface wording ({matched_phrase}); "
-                    "per the v0.25 reactivation, describe both the browser workstation and the WPF "
-                    "desktop workstation as active co-equal UI lanes over shared contracts."
+                    "per DEC-UI-LANE-004, describe the browser workstation as the lead UI lane and "
+                    "the WPF desktop workstation as paused, maintained over shared contracts."
                 ),
             )
         )

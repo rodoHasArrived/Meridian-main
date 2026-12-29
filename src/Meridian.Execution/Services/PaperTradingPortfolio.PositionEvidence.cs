@@ -166,7 +166,13 @@ public sealed partial class PaperTradingPortfolio
                         failure is null ? position.UsesVariationMargin ? 0m : position.OpenCostBasis : null,
                         position.LotUnit.ToString(), position.ContractMultiplier, currency, failure,
                         Array.AsReadOnly(position.AccountingFillIds.Order().Select(static id => $"fill:{id:D}").ToArray()))
-                    { StrategyRunId = position.AccountingRunId });
+                    {
+                        StrategyRunId = position.AccountingRunId,
+                        FaceChanges = failure is null && position.FaceChanges is { } changes
+                            ? Array.AsReadOnly(changes.OrderBy(static row => row.Key)
+                                .Select(static row => new StrategyFaceChange(row.Key, row.Value)).ToArray())
+                            : null
+                    });
                 }
             // An unowned holding could belong to any observed owner. Do not turn filtering that
             // unknown scope into an authoritative empty position partition for another run.

@@ -6,6 +6,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
+using Meridian.Infrastructure.Resilience;
 
 namespace Meridian.Application.ProviderRouting;
 
@@ -24,6 +25,7 @@ public static class InstrumentCapabilityAvailability
     [
         "Availability comes from provider readiness: enablement, credentials and the latest connection evidence. It does not prove a symbol is entitled or that a request will return data.",
         "Streaming and Interactive Brokers backfill require reported connection evidence. The report does not probe individual adapters or verify anonymous vendor access.",
+        "Alpaca and Polygon streams require acknowledged subscriptions on the configured asset feed. An acknowledgment covers only the channels and symbols requested.",
         "A workflow served only by simulation is flagged syntheticOnly. Simulated data is never market evidence.",
         "Backtesting support is by instrument type: it says which backtests can price the type, not that history is stored or that a particular security's terms are accepted.",
         "Order routing is not covered here: read the execution order terms and gateway health. Accounting, pricing and valuation support per asset class is reported by multi-asset coverage."
@@ -103,7 +105,7 @@ public static class InstrumentCapabilityAvailability
             .Select(row =>
             {
                 readinessById.TryGetValue(ProviderCredentialCatalog.NormalizeProviderId(row.ProviderId), out var readinessRow);
-                return DescribeProvider(row.ProviderId, workflow, readinessRow, config);
+                return DescribeProvider(row.ProviderId, workflow, readinessRow, config, instrumentType);
             })
             .OrderBy(provider => ProviderStatePriority(provider.State))
             .ThenBy(provider => provider.ProviderId, StringComparer.OrdinalIgnoreCase)
@@ -158,7 +160,7 @@ public static class InstrumentCapabilityAvailability
     }
 
     internal static InstrumentWorkflowProviderDto DescribeProvider(
-        string providerId, string workflow, ProviderReadinessRowDto? row, AppConfig? config)
+        string providerId, string workflow, ProviderReadinessRowDto? row, AppConfig? config, string? instrumentType = null)
     {
         if (row is null)
         {
@@ -168,10 +170,13 @@ public static class InstrumentCapabilityAvailability
                 "Review the provider in Settings > Providers.", ProvidersHref);
         }
 
-        var (state, detail) = ResolveProviderState(workflow, row, config);
+        var (state, detail) = ResolveProviderState(workflow, row, config, instrumentType);
         var action = state switch
         {
             InstrumentWorkflowProviderStates.Ready => null,
+            InstrumentWorkflowProviderStates.NotConnected or InstrumentWorkflowProviderStates.Degraded
+                when row.IsConnected && workflow == InstrumentWorkflowNames.Streaming && providerId is "alpaca" or "polygon" =>
+                "Check the configured feed and its subscription acknowledgments.",
             InstrumentWorkflowProviderStates.Disabled when row.IsEnabled => $"Enable {Label(workflow)} for this provider.",
             InstrumentWorkflowProviderStates.Blocked when IsIbHistoricalSimulation(providerId, workflow) =>
                 "Use an Interactive Brokers vendor API build for backfill.",
@@ -190,7 +195,8 @@ public static class InstrumentCapabilityAvailability
             href);
     }
 
-    private static (string State, string Detail) ResolveProviderState(string workflow, ProviderReadinessRowDto row, AppConfig? config)
+    private static (string State, string Detail) ResolveProviderState(string workflow, ProviderReadinessRowDto row,
+        AppConfig? config, string? instrumentType)
     {
         if (!row.IsEnabled)
             return (InstrumentWorkflowProviderStates.Disabled, "Disabled in configuration.");
@@ -239,6 +245,9 @@ public static class InstrumentCapabilityAvailability
         if (requiresConnection && !row.IsConnected)
             return (InstrumentWorkflowProviderStates.NotConnected, "Configured, but no live connection is reported.");
 
+        if (workflow == InstrumentWorkflowNames.Streaming && providerId is "alpaca" or "polygon")
+            return StreamAvailability(providerId, instrumentType, config, row.Streams);
+
         if (providerId == "ibkr" && IsSynthetic(providerId, workflow))
             return (InstrumentWorkflowProviderStates.Ready, "Enabled and connected in Interactive Brokers simulation mode.");
 
@@ -250,6 +259,73 @@ public static class InstrumentCapabilityAvailability
             : row.CredentialState == ProviderCredentialStateDto.NotRequired
                 ? "Enabled; no credentials required."
                 : $"Enabled; credentials {row.CredentialState}.");
+    }
+
+    private static (string State, string Detail) StreamAvailability(string providerId, string? instrumentType,
+        AppConfig? config, IReadOnlyList<ProviderStreamStatusResponse>? streams)
+    {
+        var asset = instrumentType switch
+        {
+            nameof(InstrumentType.Equity) => MarketDataAssetClass.Equities,
+            nameof(InstrumentType.EquityOption) or nameof(InstrumentType.IndexOption) => MarketDataAssetClass.Options,
+            nameof(InstrumentType.Crypto) => MarketDataAssetClass.Crypto,
+            nameof(InstrumentType.Forex) => MarketDataAssetClass.Forex,
+            _ => (MarketDataAssetClass?)null
+        };
+        var matching = streams?.Where(s => asset.HasValue && s.AssetClass == asset.Value.ToString()
+            && MatchesConfiguredFeed(providerId, asset.Value, s.Feed, config)).ToArray() ?? [];
+        if (matching.Length == 0)
+            return (InstrumentWorkflowProviderStates.NotConnected, "No matching asset stream is reported for the configured feed.");
+        if (matching.Any(s => s.LastControlRejection is not null))
+            return (InstrumentWorkflowProviderStates.Degraded, "The provider reported a control refusal on this stream.");
+        var acknowledged = matching.FirstOrDefault(s => s.IsConnected && s.RequestedSubscriptions > 0
+            && s.AcknowledgedSubscriptions == s.RequestedSubscriptions);
+        if (acknowledged is null)
+            return (InstrumentWorkflowProviderStates.NotConnected, "No complete subscription acknowledgment is reported on this asset stream.");
+        return (InstrumentWorkflowProviderStates.Ready, $"Requested channels acknowledged on {acknowledged.Feed}.");
+    }
+
+    private static bool MatchesConfiguredFeed(string providerId, MarketDataAssetClass asset, string feed, AppConfig? config)
+    {
+        var sources = (config?.DataSources?.Sources ?? [])
+            .Where(source => source.Enabled && ProviderCredentialCatalog.NormalizeProviderId(source.Provider.ToString()) == providerId)
+            .ToArray();
+        if (providerId == "polygon")
+        {
+            var product = asset switch
+            {
+                MarketDataAssetClass.Equities => "stocks",
+                MarketDataAssetClass.Options => "options",
+                MarketDataAssetClass.Crypto => "crypto",
+                MarketDataAssetClass.Forex => "forex",
+                _ => null
+            };
+            return sources.Select(s => s.Polygon).DefaultIfEmpty().Any(selected =>
+            {
+                var options = selected ?? config?.Polygon ?? new PolygonOptions();
+                return product is not null && product == options.Feed?.Trim().ToLowerInvariant()
+                    && (!options.UseDelayed || product is "stocks" or "options")
+                    && (options.SubscribeQuotes || options.SubscribeAggregates || product != "forex" && options.SubscribeTrades)
+                    && feed == $"{product}:{(options.UseDelayed ? "delayed" : "live")}";
+            });
+        }
+
+        var settings = config?.ProviderModules?.Modules?.LastOrDefault(p =>
+            string.Equals(p.Key, "alpaca", StringComparison.OrdinalIgnoreCase)).Value?.Settings;
+        string? Setting(string name) =>
+            settings?.LastOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+        return sources.Select(s => s.Alpaca).DefaultIfEmpty().Any(selected =>
+        {
+            var options = selected ?? config?.Alpaca ?? new AlpacaOptions();
+            return asset switch
+            {
+                MarketDataAssetClass.Equities => AlpacaOptions.IsEquityMarketFeed(feed) && feed == (Setting("feed") ?? options.Feed),
+                MarketDataAssetClass.Options => feed == "opra" && string.Equals(
+                    (Setting("optionsFeed") ?? options.OptionsFeed)?.Trim(), feed, StringComparison.OrdinalIgnoreCase),
+                MarketDataAssetClass.Crypto => feed is "us" or "us-1" or "eu-1" && feed == (Setting("cryptoFeed") ?? options.CryptoFeed),
+                _ => false
+            };
+        });
     }
 
     private static bool StreamingEnabled(string providerId, AppConfig config)

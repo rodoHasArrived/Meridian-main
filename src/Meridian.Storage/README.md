@@ -55,7 +55,30 @@ legacy flag, while existing v1 files remain unchanged and discoverable. Catalog 
 both filename generations. Structured research exports retain basis companions with exported OHLC;
 legacy data is explicitly Unknown. See the [migration notes](../../docs/development/provider-implementation.md#historical-price-bases).
 
-Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
+Security Master migrations 085 through 088 add indexed identifier lookups, retained conflict
+decisions, file review evidence and withdrawal reasons. Apply the historical cash-flow and
+quote currency migrations (083 and 084) first. Governed creation, identifier replacement
+and restoration take ordered PostgreSQL transaction locks on normalized identifier
+claims. Provider names form part of the key only for provider symbols. The ownership check
+runs again after the locks are acquired and before the event and projection commit together.
+
+For a request naming a particular feed, `FindExactIdentityClaimsAsync` checks the normalized
+provider across identifiers and enabled aliases. Two active owners prevent a match. A missing
+feed stays missing. For a canonical ticker request, `FindIdentityClaimsAsync` considers every
+feed. Both paths use the indexed claim set. The dated compatibility lookup can backfill an
+identifier before its first recorded assignment only when the assignment has begun and the
+entire claim history identifies a single owner. It cannot extend a closed interval or fill
+a gap between assignments.
+
+The storage method `GetByIdentifierAsync` preserves the ranked projection lookup for legacy
+callers. It prefers identifiers over aliases, primary assignments over secondary ones and
+newer start dates over older ones. The lowest security ID breaks ties. Public resolution
+and trading check all eligible owners before accepting an identity.
+
+Retiring a security preserves existing lot keys. A disposal, paydown, capital return or
+predecessor relief can reduce an existing position after the identity, version, book and
+remaining lot checks pass. Purchases and new successor lots still require an active security.
+See [Security Master repairs and evidence](../../docs/operators/security-master-repairs-and-evidence.md).
 
 Security Master migration `070_rate_repair_governance.sql` stores immutable rate-repair batch
 manifests and versioned per-item progress. Triggers reject manifest UPDATE/DELETE/TRUNCATE and
@@ -1579,6 +1602,8 @@ lookup paths, and evidence trails those layers rely on.
   file per id. Of several writers racing for an id exactly one succeeds. Margin stress runs and kept
   holdings scenarios and replays use it. `ListAsync` returns whole records; `ProjectAsync` keeps only what
   its caller makes of each, for records too large to hold together.
+  `ListProjectedAsync` can keep each file's row in a `WriteOnceProjections` between calls and read only files whose
+  length or modification time changed. Do not use that where a list must check file content every time.
 - `Store/`, `Policies/`, and `Replay/` - JSONL market-data storage, rules for using it, and readers
   that can play saved data back. `JsonlReplayer` external-sorts physical partitions by full UTC
   timestamp with ordinal file and physical-line tie-breakers, or explicit symbol ranks for grouped

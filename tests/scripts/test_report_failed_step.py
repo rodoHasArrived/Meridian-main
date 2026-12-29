@@ -276,7 +276,7 @@ class RunStepCaptureTests(unittest.TestCase):
                           result.stdout)
             self.assertIn("Synthetic step\t7\t", (root / "steps.tsv").read_text(encoding="utf-8"))
             self.assertIn("- src/a.cs is wrong", (root / "summary/failed-step.md").read_text(encoding="utf-8"))
-            self.assertFalse((root / "meridian-ci-verify-docs-step.log").exists())
+            self.assertEqual(list(root.glob("meridian-ci-*")), [])
 
     def test_passing_step_in_actions_leaves_no_report_or_log(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -285,7 +285,33 @@ class RunStepCaptureTests(unittest.TestCase):
             self.assertIn("status=0", result.stdout)
             self.assertNotIn("::error", result.stdout)
             self.assertFalse((root / "summary/failed-step.md").exists())
-            self.assertFalse((root / "meridian-ci-verify-docs-step.log").exists())
+            self.assertEqual(list(root.glob("meridian-ci-*")), [])
+
+    def test_nested_ci_run_cannot_delete_the_running_steps_capture(self) -> None:
+        # A script test that runs scripts/ci.sh inherits RUNNER_TEMP. Its run_step used to remove
+        # the same fixed-name capture file mid-step, and the failure was reported as "printed nothing".
+        nested = ('echo "check FAILED:"; echo "- src/a.cs is wrong"; '
+                  'bash -c "$NESTED_HARNESS"; exit 7')
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            inner = textwrap.dedent(f"""\
+                set -Eeuo pipefail
+                selected_lane=verify-docs
+                python_cmd={sys.executable!s}
+                ci_summary_dir={root / "inner-summary"}
+                ci_steps_tsv={root / "inner-steps.tsv"}
+                mkdir -p "$ci_summary_dir"
+                """) + run_step_harness() + 'run_step "Inner step" echo inner\n'
+            os.environ["NESTED_HARNESS"] = inner
+            try:
+                result = self.harness(root, actions=True, command=nested)
+            finally:
+                os.environ.pop("NESTED_HARNESS", None)
+            self.assertIn("status=7", result.stdout, result.stderr)
+            self.assertIn("::error title=verify-docs%3A Synthetic step failed (exit 7)::check FAILED:%0A- src/a.cs is wrong",
+                          result.stdout)
+            self.assertNotIn("printed nothing", result.stdout)
+            self.assertEqual(list(root.glob("meridian-ci-*")), [])
 
     def test_local_runs_do_not_capture_or_annotate(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

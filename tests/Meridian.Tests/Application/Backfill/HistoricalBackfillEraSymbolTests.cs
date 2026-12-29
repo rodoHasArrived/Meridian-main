@@ -57,7 +57,8 @@ public sealed class HistoricalBackfillEraSymbolTests : IAsyncLifetime
             "fetched bars must land under the canonical requested symbol");
         _sink.StoredEvents.Select(evt => (HistoricalBar)evt.Payload).Should()
             .OnlyContain(bar => bar.PriceBasis == HistoricalPriceBasis.DividendAdjusted,
-                "canonical symbol retagging must preserve the provider's price basis");
+                "canonical symbol retagging must preserve the provider's price basis")
+            .And.OnlyContain(bar => bar.ExactVolume == 1_000.5m);
     }
 
     [Fact]
@@ -117,7 +118,8 @@ public sealed class HistoricalBackfillEraSymbolTests : IAsyncLifetime
             var sessionDate = from ?? new DateOnly(2022, 1, 3);
             return Task.FromResult<IReadOnlyList<HistoricalBar>>(
                 [new HistoricalBar(symbol, sessionDate, 100m, 101m, 99m, 100.5m, 1_000, "test",
-                    PriceBasis: HistoricalPriceBasis.DividendAdjusted)]);
+                    PriceBasis: HistoricalPriceBasis.DividendAdjusted)
+                { ExactVolume = 1_000.5m }]);
         });
 
     /// <summary>META traded as FB strictly before the rename date.</summary>

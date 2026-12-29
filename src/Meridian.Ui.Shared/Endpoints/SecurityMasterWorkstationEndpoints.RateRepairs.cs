@@ -112,7 +112,9 @@ internal static partial class SecurityMasterWorkstationEndpoints
         try
         {
             var owner = await registry.BindAsync(fundProfileId, tenant.TenantId!, tenant.CompanyId, context.RequestAborted);
-            return owner?.IsHeldBy(tenant.TenantId) == true ? null : EndpointHelpers.Forbidden();
+            return SecurityMasterReviewOwnership.Matches(
+                new SecurityMasterImpactScope(tenant.TenantId!, tenant.CompanyId), fundProfileId, owner)
+                ? null : EndpointHelpers.Forbidden();
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

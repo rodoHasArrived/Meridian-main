@@ -2,15 +2,18 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-28
 
 Start here for Meridian's product direction, delivery evidence, and release-readiness questions.
 This page routes stakeholders to the owning document; it does not maintain a second status tracker.
 
-Meridian's objectives include financial operations, strategy formulation and validation, order
-management, and governed strategy execution. These outcomes share evidence, scoped authority, and
-financial integrity. The existing close package is a bounded financial workflow, not a prerequisite
-for every strategy or order-management capability.
+Meridian is the operating system for a principal-run investment office
+(`DEC-PRINCIPAL-OFFICE-001`). Work is ranked by four outcomes: reconciled holdings
+(`W15-HOLDINGS-001`), entity books and tax records (`W15-BOOKS-001`), decision records
+(`W15-DECIDE-001`), then a first bounded live strategy (`W15-LIVE-001`). Family-office and
+outside-investor work waits for its stage to open, and selling Meridian is a later option that ranks
+no work now. The [operating direction](meridian-design-document.md#012-operating-direction-a-principal-run-investment-office)
+owns the order and the stages.
 
 ## What a Stakeholder Should Read Here
 
@@ -24,7 +27,7 @@ for every strategy or order-management capability.
 | What has been delivered, accepted, or planned? | [Generated Roadmap Summary](../roadmap/generated/ROADMAP_SUMMARY.md) and [Roadmap Register](../roadmap/generated/roadmap-register.md) |
 | What blocks a production release? | [Implementation and Readiness Tracker](implementation-todo-list.md) |
 | Which financial decisions could Meridian improve? | [Workflow investigation](financial-workflow-investigation.md), [60 opportunities](financial-opportunities.md) and [receipt dependency analysis](receipt-dependency-review.md) |
-| What should we work on next? | [Roadmap registry](../roadmap/README.md) first; the latest [next-work determination](plans/README.md#next-work-determinations) is a dated snapshot only |
+| What should we work on next? | The [operating direction](meridian-design-document.md#012-operating-direction-a-principal-run-investment-office) and the [roadmap registry](../roadmap/README.md). The latest [next-work determination](plans/README.md#next-work-determinations) predates this direction |
 | What work follows from the strategy and OMS scope expansion? | [Expanded strategy and order-management objectives](history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives) |
 | Why was a direction chosen, or what did a review find? | [Product Review and Decision History](review-history.md) |
 | Where is a technical plan or blueprint? | [Plans and Blueprints Register](../engineering/blueprints/README.md) |

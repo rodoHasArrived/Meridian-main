@@ -21,14 +21,13 @@ public sealed class LiveMarketDataCache : ILiveFeedAdapter
     /// pair a pre-update quote with a post-update trade.
     /// </summary>
     private sealed record SymbolMarketState(
-        BboQuotePayload? Quote,
+        QuoteSelection? Book,
         Trade? Trade,
         HistoricalBar? Bar,
         LOBSnapshot? OrderBook)
     {
         public static readonly SymbolMarketState Empty = new(null, null, null, null);
-        public string? QuoteSource { get; init; }
-        public BboQuotePayload? RejectedQuote { get; init; }
+        public BboQuotePayload? Quote => Book is { Admitted: true } ? Book.Payload : null;
         public IReadOnlyList<MarketDataInputEvidence>? QuoteEvidence { get; init; }
         public IReadOnlyList<MarketDataInputEvidence>? TradeEvidence { get; init; }
         public IReadOnlyList<MarketDataInputEvidence>? BarEvidence { get; init; }
@@ -90,24 +89,17 @@ public sealed class LiveMarketDataCache : ILiveFeedAdapter
         while (true)
         {
             var state = _states.GetOrAdd(symbol, SymbolMarketState.Empty);
-            var sameSource = source == state.QuoteSource;
-            // Remember the highest rejected clock privately so a delayed quote cannot
-            // undo a withdrawal. Accept a retry at the same provider sequence.
-            var retry = admitted && sameSource && state.RejectedQuote is { } denied &&
-                quote.Timestamp == denied.Timestamp && quote.Origin?.Feed == denied.Origin?.Feed &&
-                quote.IsProviderSequence && denied.IsProviderSequence && quote.SequenceNumber == denied.SequenceNumber &&
-                (!quote.HasBid || denied.HasBid) && (!quote.HasAsk || denied.HasAsk);
-            if (!retry && (state.Quote ?? state.RejectedQuote) is { } prior && !quote.Supersedes(prior, sameSource))
+            var selected = QuoteSelection.Select(state.Book, quote, source, admitted);
+            if (ReferenceEquals(selected, state.Book))
                 return false;
+            var changed = ReferenceEquals(selected.Payload, quote);
             var next = state with
             {
-                Quote = admitted ? quote : null,
-                RejectedQuote = admitted ? null : quote,
-                QuoteSource = source,
-                QuoteEvidence = frozen
+                Book = selected,
+                QuoteEvidence = changed ? frozen : state.QuoteEvidence
             };
             if (_states.TryUpdate(symbol, next, state))
-                return true;
+                return changed;
         }
     }
 

@@ -153,6 +153,22 @@ public sealed class SecurityCreationGovernanceTests
     }
 
     [Fact]
+    public async Task Creation_ChecksForDuplicateDraftsBeyondTheFirstThousandOpenRevisions()
+    {
+        var harness = new Harness();
+        for (var i = 0; i < 1_000; i++)
+            await harness.Revisions.CreateDraftAsync(Guid.NewGuid(), Proposer);
+
+        var proposal = Proposal();
+        var first = await harness.Workbench.ProposeSecurityCreationAsync(proposal);
+        var other = proposal with { Security = proposal.Security with { SecurityId = Guid.NewGuid() } };
+
+        await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(other))
+            .Should().ThrowAsync<ArgumentException>().WithMessage($"*open creation revision '{first.RevisionId:D}'*");
+        (await harness.Revisions.ListBySecurityAsync(other.Security.SecurityId)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ExistingSecurity_AJustificationlessProposal_AndTheFieldEditRoute_AreRefused()
     {
         var harness = new Harness();
@@ -217,6 +233,7 @@ public sealed class SecurityCreationGovernanceTests
 
         result.CanonicalMerge!.Outcome.Should().Be(SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical);
         result.CanonicalMerge.CanonicalVersion.Should().Be(1);
+        result.NewVersion.Should().Be(1, "the retry publishes the approved creation, even after a later amendment");
         harness.CurrentVersion.Should().Be(2);
         await outbox.Received(2).RecordRestatementDecisionAsync(TheSecurityId, 1,
             Arg.Is<string>(s => s.Contains(proposed.RevisionId.ToString())), Arg.Any<CancellationToken>());
@@ -261,7 +278,7 @@ public sealed class SecurityCreationGovernanceTests
     internal sealed class Harness
     {
         private readonly ISecurityMasterStore _store = Substitute.For<ISecurityMasterStore>();
-        private readonly IOperationsContinuityWorkflowService _workflow = Substitute.For<IOperationsContinuityWorkflowService>();
+        private readonly IOperationsContinuityWorkflowService _workflow = SecurityMasterTestReviewGate.Create();
         private readonly Guid _workflowId = Guid.NewGuid();
 
         public Harness(

@@ -37,5 +37,7 @@ public sealed partial class WorkstationEndpointsTests
         Assert.True(entitiesResponse!.State.IsEmpty);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/workstation/family-office/balance-sheet", CancellationToken.None)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/workstation/family-office/ownership-graph", CancellationToken.None)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/workstation/family-office/returns?from=2026-07-01&to=2026-07-31", CancellationToken.None)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/workstation/family-office/returns?from=2026-07-31&to=2026-07-01", CancellationToken.None)).StatusCode);
     }
 }

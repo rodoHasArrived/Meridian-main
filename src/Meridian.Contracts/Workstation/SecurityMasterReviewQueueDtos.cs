@@ -70,3 +70,6 @@ public sealed record SecurityMasterExceptionSyncResultDto(int Opened, int Refres
 
 /// <summary>Body of <c>POST /api/security-master/exception-cases/{caseId}/assign</c>.</summary>
 public sealed record AssignSecurityMasterExceptionCaseRequest(string Assignee);
+
+/// <summary>Record the operator's disposition of an immutable restatement prompt.</summary>
+public sealed record ReviewSecurityMasterRestatementRequest(string Reason);

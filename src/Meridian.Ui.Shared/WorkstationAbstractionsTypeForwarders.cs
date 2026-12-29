@@ -21,6 +21,8 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(global::Meridian.Ui.Shared.Contracts.CoveredCallRunSummary))]
 [assembly: TypeForwardedTo(typeof(global::Meridian.Ui.Shared.Contracts.CoveredCallTradeDto))]
 [assembly: TypeForwardedTo(typeof(global::Meridian.Ui.Shared.Contracts.ExecutionSimulationSummaryDto))]
+[assembly: TypeForwardedTo(typeof(global::Meridian.Ui.Shared.Contracts.FamilyAccountCoverageDto))]
+[assembly: TypeForwardedTo(typeof(global::Meridian.Ui.Shared.Contracts.FamilyAccountCoverageStates))]
 [assembly: TypeForwardedTo(typeof(global::Meridian.Ui.Shared.Contracts.FamilyAccountSummaryDto))]
 [assembly: TypeForwardedTo(typeof(global::Meridian.Ui.Shared.Contracts.FamilyAssetSummaryDto))]
 [assembly: TypeForwardedTo(typeof(global::Meridian.Ui.Shared.Contracts.FamilyBalanceSheetDto))]

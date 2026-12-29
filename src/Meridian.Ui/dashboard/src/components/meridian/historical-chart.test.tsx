@@ -12,7 +12,7 @@ import * as api from "@/lib/api";
 import type { HistoricalBarPoint, HistoricalBarsResponse } from "@/types";
 
 function bar(start: string, open: number, high: number, low: number, close: number, volume: number, vwap?: number): HistoricalBarPoint {
-  return { start, open, high, low, close, volume, vwap: vwap ?? close, tradeCount: 1 };
+  return { start, open, high, low, close, volume, vwap: vwap ?? close, tradeCount: 1, exactSizeTradeCount: 0 };
 }
 
 function response(bars: HistoricalBarPoint[], intervalMinutes = 5): HistoricalBarsResponse {

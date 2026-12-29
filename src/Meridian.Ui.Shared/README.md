@@ -24,6 +24,18 @@ groups retain their independent `/api/security-master` prefix and tenant filter.
 service parameters. For optional dependencies, check permissions and scope before returning
 the feature’s documented 501 or 503 response. A missing case or security remains a 404.
 
+The instrument terms view verifies the security, version, currency and effective dates
+before showing source evidence. When the economic class is broader than the instrument,
+the recorded type and the taxonomy must agree. A bond and a pool can both be fixed income.
+A shared class alone cannot establish that their source evidence belongs together.
+
+The Security Master review routes validate fund scope and revision evidence before a file
+batch or an individual draft can advance. Apply the tenant and company check before limiting
+the review queue. Individual submission returns the new review workflow ID and its version.
+Use these values for approval. The selected accounting close stays separate. Identity,
+lifecycle and corporate action commands use the authenticated operator. The money market fund rebuild route reports a missing fund as 404 when the
+canonical projection cannot be recovered. See [operator recovery steps](../../docs/operators/security-master-repairs-and-evidence.md).
+
 [WorkstationFeatureRouteContractTests](../../tests/Meridian.Tests/Ui/WorkstationFeatureRouteContractTests.cs)
 compares the mapped application with the [121 route signatures](../../tests/fixtures/http/workstation-feature-routes.txt)
 captured at `b7b3cf0ff7`. Each row contains HTTP methods, path, name, scope, permissions,
@@ -99,6 +111,15 @@ The statement-run broker cash routes require reconciliation visibility and accou
 brokerage access. The host stores immutable comparisons and investigation claims under
 `reconciliation/broker-statement-cash`. An operator can open one ordinary reconciliation case from a
 finding; the case queue owns it from then on, and no journal is created. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
+The statement-run holdings routes preview a statement as an account balance and accept it through
+`StatementHoldingPromotionService`. Household totals exclude paper accounts and simulated runs. See the
+[operator procedure](../../docs/operators/reconciliation-operations.md#use-a-statement-for-the-account-balance).
+
+`BrokeragePortfolioSyncService.ObservedBalance` reviews one read-only observation and, when an operator accepts it,
+records it as the account balance. A later sync is again only a comparison. The balance names the checksum of its retained
+read, which is verified before its positions are shown. See the
+[operator procedure](../../docs/operators/brokerage-account-sync.md#accept-a-read-only-balance).
 
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
@@ -3065,7 +3086,10 @@ that the period exists, remains open, and belongs to the selected ledger book be
 lifecycle promotion can proceed. It also normalizes
 `LedgerDimensionSetDto` on manual journal headers and lines, carrying fund/entity scope and
 external GL dimensions from the header while enriching line dimensions from entity, instrument,
-tax-lot, and cost-center fields. `ManualJournalEntryWorkbenchService` now loads retained manual JE
+tax-lot, and cost-center fields. When a line supplies both a Security Master ID and an instrument
+dimension, the two must agree. A mismatch raises the critical
+`manual-je.security-dimension-mismatch` issue and blocks submission and posting. A dimension
+alone remains valid. `ManualJournalEntryWorkbenchService` now loads retained manual JE
 drafts and, when registered, `ILedgerJournalStore` posted journals plus `ReportPackWorkflowService`
 workflow records, then delegates private-capital activity projection semantics to Financial
 Operations. Posted ledger-backed fund events win over same-id drafts, and the projection keeps
@@ -3557,7 +3581,12 @@ Single-family-office workstation contracts live in `Contracts/FamilyOfficeContra
 matching `Serialization/FamilyOfficeJsonContext.cs` source-generated JSON context. The shared
 `FamilyOfficeReadService` assembles the workstation overview from fund-structure, fund-account,
 portfolio, ledger, and reconciliation read seams and exposes `/api/workstation/family-office/*`
-endpoint reads for overview, balance sheet, entities, and ownership graph. Family-office financial
+endpoint reads for overview, returns, balance sheet, entities, and ownership graph. `PublicAssets` lists an
+account's positions when they were reported with its current balance, and the part they do not explain as
+an `UnmatchedValue` line; a null market value means unknown, not zero. `StatementTieOutService` (Application) compares an
+account with its accepted statement for a declared date and never compares a statement with itself; the last
+recorded check decides the account's reconciliation status in `AccountCoverage`. `/family-office/returns` measures the total, each
+owner and each account through `HouseholdReturns` and the shared return kernel, and withholds a group's figure when any account in it lacks confirmed history. Family-office financial
 summaries must carry source-system, source-document, as-of, valuation, evidence completeness,
 reconciliation, review metadata, empty-state guidance, and degraded-state warnings so browser and
 WPF operators can trace values back to governed evidence without client-local schema forks.

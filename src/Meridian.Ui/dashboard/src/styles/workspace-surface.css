@@ -184,6 +184,11 @@ body {
   border-top-color: var(--ws-border);
 }
 
+/* Leave room for the reviewed scope, reason and action at shorter desktop heights. */
+.security-master-review-rows .dense-data-table-wrap {
+  max-height: min(20rem, 36vh);
+}
+
 .data-grid-surface,
 .security-master-print-preview,
 .security-master-print-sheet,

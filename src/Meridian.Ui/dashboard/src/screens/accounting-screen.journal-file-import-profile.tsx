@@ -13,6 +13,7 @@ import {
   AMOUNT_CONVENTION_LABELS, DELIMITER_LABELS, formToProfile, journalProfileFields, parseProfileText, profileToForm,
   type AmountConvention, type JournalProfileField, type JournalProfileForm
 } from "@/screens/accounting-journal-file-import.view-model";
+import { ColumnSuggestion } from "@/screens/ledger-column-suggestion";
 
 export interface AccountOption { value: string; label: string }
 
@@ -91,6 +92,10 @@ export function JournalImportProfileEditor({ fundProfileId, actor, initial, revi
         ) : (
           <Input id={`journal-column-${field}`} value={value} placeholder="Column name" onChange={(event) => update({ columns: { ...form.columns, [field]: event.target.value } })} />
         )}
+        {field === "currencyColumn" && form.fixedCurrency.trim() ? null : (
+          <ColumnSuggestion field={field} label={label} suggestions={layout?.suggestions} headers={columns} value={value}
+            onUse={(column) => update({ columns: { ...form.columns, [field]: column } })} />
+        )}
       </div>
     );
   };
@@ -165,7 +170,7 @@ export function JournalImportProfileEditor({ fundProfileId, actor, initial, revi
         <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className="mb-1 text-sm font-semibold text-foreground">Columns</legend>
           <p className="text-xs text-muted-foreground">
-            {layout ? "Match each field to a column of the chosen file. The first rows are shown below." : "Choose a journal file above to pick its columns from a list."}
+            {layout ? "Match each field to a column of the chosen file. Suggestions come from the column names only, so check them against the first rows below." : "Choose a journal file above to pick its columns from a list."}
           </p>
           <div className="grid gap-3 sm:grid-cols-3">
             {journalProfileFields(form.amountConvention).map(columnSelect)}

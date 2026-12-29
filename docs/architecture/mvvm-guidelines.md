@@ -10,7 +10,7 @@ posture without forking behavior.
   in `src/Meridian.Wpf/`. Both are active product lanes.
 - Shared workstation endpoint and read-model support belongs in
   `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`.
-- `src/Meridian.Wpf/` is an active co-equal operator UI lane whose current focus is web-UI parity (`W8-WPF-PARITY-001`); use this guidance for all WPF work, including new parity surfaces as well as compatibility, validation, and maintenance.
+- `src/Meridian.Wpf/` is paused and maintained (`DEC-UI-LANE-004`); use this guidance for all WPF work, including new parity surfaces as well as compatibility, validation, and maintenance.
 
 ## View-Model Ownership
 

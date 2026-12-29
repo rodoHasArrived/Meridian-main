@@ -59,7 +59,12 @@ public sealed record ProviderReadinessRowDto(
     IReadOnlyList<ProviderReadinessEvidenceDto> Evidence,
     IReadOnlyList<ProviderRecoveryActionDto> RecoveryActions,
     IReadOnlyList<ProviderCredentialFieldMetadataDto>? CredentialFields = null,
-    IReadOnlyList<ProviderEnvironmentOptionDto>? EnvironmentOptions = null);
+    IReadOnlyList<ProviderEnvironmentOptionDto>? EnvironmentOptions = null)
+{
+    /// <summary>Current channel evidence, when supplied for instrument availability.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ProviderStreamStatusResponse>? Streams { get; init; }
+}
 
 public sealed record ProviderReadinessEvidenceDto(
     ProviderReadinessEvidenceKindDto Kind,

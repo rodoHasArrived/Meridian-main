@@ -185,6 +185,36 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
                 "a failed merge must fail the publish so the revision stays Approved and retryable");
     }
 
+    [Theory]
+    [InlineData("4.5", true)]
+    [InlineData("5", false)]
+    public async Task Adoption_ClosesOnlyTheReviewedCandidateAndKeepsTheOriginalPolicy(string currentCandidate, bool shouldResolve)
+    {
+        const string path = "assetSpecificTerms.couponRate";
+        var decision = new SecurityMasterCandidateDecision(Guid.NewGuid(), "Feed B", "Feed A", "SourcePrecedence",
+            "Feed A ranked above Feed B.", true, "The trustee confirms the correction.");
+        var draft = await _revisions.CreateDraftAsync(SecurityId, "maker", path, DateTimeOffset.UtcNow,
+            decision.Reason, fundProfileId: null, fieldValue: new SecurityMasterRevisionFieldValue("4.5") { CandidateDecision = decision });
+        await _revisions.TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted, "maker");
+        await _revisions.TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Submitted, SecurityMasterRevisionStateDto.Approved, "reviewer");
+        SetProjection("Bond", BondTerms());
+        _amender.AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>()).Returns(Detail());
+        var conflict = new SecurityMasterConflict(decision.ConflictId, SecurityId, "EconomicTermMismatch",
+            "EconomicTerms.couponRate", "Feed A", "4.25", "Feed B", currentCandidate, DateTimeOffset.UtcNow, "Open");
+        var conflicts = Substitute.For<ISecurityMasterConflictService>();
+        conflicts.GetConflictAsync(decision.ConflictId, Arg.Any<CancellationToken>()).Returns(conflict);
+        conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        await CreateHandler(conflicts).HandleAsync(Event(draft.RevisionId, path));
+
+        if (shouldResolve)
+            _ = conflicts.Received(1).ResolveAssessedAsync(conflict, Arg.Is<ResolveConflictRequest>(r =>
+                r.ConflictId == decision.ConflictId && r.ChosenWinnerSource == "Feed B"
+                && r.PolicyWinnerSource == "Feed A" && r.PolicyRule == decision.Rule
+                && r.IsPolicyDeviation == true && r.Reason!.Contains(decision.Reason)), Arg.Any<CancellationToken>());
+        else
+            _ = conflicts.DidNotReceiveWithAnyArgs().ResolveAssessedAsync(default!, default!, default);
+    }
+
     [Fact]
     public async Task FreshWorkbenchChallengerConflict_IsAutoResolvedInOperatorsFavor()
     {

@@ -2,10 +2,10 @@
 
 ## Overview
 
-Meridian uses two active co-equal operator UI lanes — a browser operator workstation and a WPF desktop workstation — plus local API surfaces:
+Meridian has a lead browser operator workstation, a paused WPF desktop workstation, and local API surfaces:
 
 1. **Browser workstation (`src/Meridian.Ui/dashboard`)** for browser operator workflow delivery, with built assets served from `src/Meridian.Ui/wwwroot/workstation/`.
-2. **WPF Desktop (`Meridian.Wpf`)** as an active Windows desktop workstation (co-equal UI lane); current focus is web-UI parity (`W8-WPF-PARITY-001`).
+2. **WPF Desktop (`Meridian.Wpf`)** as the maintained Windows desktop workstation; new work is paused (`DEC-UI-LANE-004`).
 3. **API host (`src/Meridian`)** for workstation APIs, Swagger, and supporting background services.
    `LocalWorkstation` uses loopback bindings; separately configured `ProductionApi` deployments can
    serve remote browser and WPF clients under the transport and authentication rules in the
