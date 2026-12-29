@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { compareFundingStress, fundingPeaks } from "./alm-funding-stress";
+import { compareFundingStress, fullFundingDate, fundingPeaks } from "./alm-funding-stress";
+
+describe("full funding dates", () => {
+  const display = (date?: string, breach: string | null = "2028-02-29") =>
+    fullFundingDate(date, breach, "2028-01-01", "2028-12-31");
+
+  it.each([undefined, "2028-02-28", "2028-02-30", "2029-01-01"])("withholds missing or inconsistent date %s", date => {
+    expect(display(date)).toBe("Date unavailable");
+  });
+
+  it("includes the breach and horizon but never dates a zero requirement", () => {
+    expect(display("2028-02-29")).toBe("2028-02-29");
+    expect(display("2028-12-31")).toBe("2028-12-31");
+    expect(display("2028-12-31", null)).toBe("No top-up");
+    expect(display("2028-12-31", "2027-12-31")).toBe("Date unavailable");
+  });
+});
 
 const pair = {
   methodologyVersion: "alm-funding-stress-v1", definition: { name: "Delay", assetReceiptDelayDays: 10 },
