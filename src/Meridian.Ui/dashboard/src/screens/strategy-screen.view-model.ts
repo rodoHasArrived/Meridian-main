@@ -1,3 +1,4 @@
+import { restoreCandidates } from "./strategy-screen.candidates";
 import { compareExactDecimals, retainedSharpe, runMoney, runReturn, strategyPerformance } from "@/lib/strategy-performance";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isApiError } from "@/lib/api-errors";
@@ -621,7 +622,8 @@ const defaultStrategyServices: StrategyRunLibraryServices = {
 
 export function useStrategyRunLibraryViewModel(
   data: StrategyWorkspaceResponse | null,
-  services: StrategyRunLibraryServices = defaultStrategyServices
+  services: StrategyRunLibraryServices = defaultStrategyServices,
+  sessionKey?: string
 ) {
   const [selection, setSelection] = useState<{ id: string; accountId?: string } | null>(null);
   const selectedRun = data?.runs.find(run => run.id === selection?.id) ?? null;
@@ -641,17 +643,28 @@ export function useStrategyRunLibraryViewModel(
   const selectedRunExecutionAssumptions = selectedReviewPacket?.run.executionAssumptions;
   const selectedRunAcceptanceChecklist = selectedReviewPacket?.run.acceptanceChecklist ?? undefined;
   const [inspectedRunId, setInspectedRunId] = useState<string | null>(null);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [saved] = useState(() => restoreCandidates(sessionKey));
+  const [selectedIds, setSelectedIds] = useState<string[]>(saved.ids);
+  const [preferredBaseline, setPreferredBaseline] = useState(saved.baseline);
+  const [preferredFocus, setPreferredFocus] = useState(saved.focus);
+  const baseline = preferredBaseline && selectedIds.includes(preferredBaseline) ? preferredBaseline : selectedIds[0];
+  const focus = preferredFocus && selectedIds.includes(preferredFocus) ? preferredFocus : selectedIds[0];
+  useEffect(() => {
+    if (!sessionKey) return;
+    try {
+      sessionStorage.setItem(sessionKey, JSON.stringify({ ids: selectedIds, baseline, focus }));
+    } catch { /* Keep the in-memory selection when session storage is unavailable. */ }
+  }, [sessionKey, selectedIds, baseline, focus]);
   // Why the last run was not added to the comparison (the selection is full), until it changes.
   const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
   // True while the selection came from a `?compare=` link: those runs may be older than the recent
   // runs this library loads, so they must not be dropped for being absent from it.
   const linkedSelection = useRef(false);
+  const linkedRows = useRef(new Set<string>());
   // The selected runs' equity curves, loaded after a compare, for the overlay charts (UX Phase E).
   const [comparisonCurves, setComparisonCurves] = useState<RunCurveInput[] | null>(null);
   const [comparisonCurvesLoading, setComparisonCurvesLoading] = useState(false);
   const [comparison, setComparison] = useState<RunComparisonRow[]>([]);
-  const [selectedComparisonRowId, setSelectedComparisonRowId] = useState<string | null>(null);
   const [runDiff, setRunDiff] = useState<RunDiff | null>(null);
   const [selectedDiffPositionKey, setSelectedDiffPositionKey] = useState<string | null>(null);
   const [selectedDiffParameterKey, setSelectedDiffParameterKey] = useState<string | null>(null);
@@ -684,7 +697,7 @@ export function useStrategyRunLibraryViewModel(
       runs,
       plotToolFromApi: data?.plotTool ?? null,
       selectedIds,
-      inspectedRunId,
+      inspectedRunId: inspectedRunId ?? focus,
       selectedRun,
       selectedRunEvidenceLoop,
       selectedRunReplayProvenance,
@@ -692,7 +705,7 @@ export function useStrategyRunLibraryViewModel(
       selectedRunAcceptanceChecklist,
       selectedRunEvidenceStatus,
       comparison,
-      selectedComparisonRowId,
+      selectedComparisonRowId: focus,
       runDiff,
       selectedDiffPositionKey,
       selectedDiffParameterKey,
@@ -715,7 +728,7 @@ export function useStrategyRunLibraryViewModel(
       actionError,
       activeCommand,
       comparison,
-      selectedComparisonRowId,
+      focus,
       comparisonLoaded,
       promotionHistory,
       selectedPromotionHistoryId,
@@ -759,7 +772,6 @@ export function useStrategyRunLibraryViewModel(
     setComparisonCurves(null);
     setComparisonCurvesLoading(false);
     setComparison([]);
-    setSelectedComparisonRowId(null);
     setRunDiff(null);
     setSelectedDiffPositionKey(null);
     setSelectedDiffParameterKey(null);
@@ -795,23 +807,27 @@ export function useStrategyRunLibraryViewModel(
     if (!resetSelectionState()) return;
     setInspectedRunId(runId);
     const next = toggleRunSelection(current, runId);
-    linkedSelection.current = keepingLink && next.length > 0;
+    linkedSelection.current = keepingLink && next.length > 1;
     setSelectedIds(next);
-  }, [runs, selectedIds, resetSelectionState]);
+    if (!next.includes(preferredFocus ?? "")) setPreferredFocus(next[0]);
+    if (!next.includes(preferredBaseline ?? "")) setPreferredBaseline(next[0]);
+  }, [runs, selectedIds, resetSelectionState, preferredFocus, preferredBaseline]);
 
   const clearRunSelection = useCallback(() => {
     if (!resetSelectionState()) return;
     linkedSelection.current = false;
     setSelectedIds([]);
+    setPreferredFocus(undefined);
+    setPreferredBaseline(undefined);
   }, [resetSelectionState]);
 
+  const availability = JSON.stringify(state.selectedRuns.map(run => [run.id, run.mode, run.status]));
+  const previous = useRef({ availability, selectedIds });
   useEffect(() => {
-    if (linkedSelection.current) return;
-    if (selectedIds.some((id) => !runs.some((run) => run.id === id))) {
-      clearRunSelection();
-      setSelectionNotice("A selected run left the current library. Select runs again to compare.");
-    }
-  }, [runs, selectedIds, clearRunSelection]);
+    const refreshed = previous.current.selectedIds === selectedIds && previous.current.availability !== availability;
+    previous.current = { selectedIds, availability };
+    if (refreshed && !linkedSelection.current) resetSelectionState();
+  }, [availability, selectedIds, resetSelectionState]);
 
   useEffect(() => {
     if (!selection || !selectedRun) {
@@ -902,8 +918,8 @@ export function useStrategyRunLibraryViewModel(
       if (rows.some((row) => !requestedRunIds.includes(row.runId)) || new Set(rows.map((row) => row.runId)).size !== rows.length) {
         throw new Error("Comparison returned an unexpected or duplicate run. Refresh the run library and compare again.");
       }
+      if (linkedSelection.current) linkedRows.current = new Set(rows.map(row => row.runId));
       setComparison(rows);
-      setSelectedComparisonRowId(rows[0]?.runId ?? null);
       setComparisonLoaded(true);
       // Overlay charts: each selected run's retained equity curve. A run whose curve fails is named
       // beside the charts; the others still draw.
@@ -929,12 +945,13 @@ export function useStrategyRunLibraryViewModel(
             }
             if (result.value?.runId !== runId) return { ...input, points: null, error: "identity" };
             return Array.isArray(result.value.points)
-              ? { ...input, points: result.value.points, error: null }
+              ? { ...input, initialEquityValue: result.value.initialEquityValue, points: result.value.points, error: null }
               : { ...input, points: null, error: "unavailable" };
           }));
           setComparisonCurvesLoading(false);
         });
       }
+      return rows.length === requestedRunIds.length;
     } catch (err) {
       if (runScopedCommandRequestId.current !== requestId) {
         return;
@@ -998,7 +1015,19 @@ export function useStrategyRunLibraryViewModel(
     }
   }, [services, invalidateRunReads]);
 
-  const diffSelectedRuns = useCallback(() => diffRunIds(selectedIds), [selectedIds, diffRunIds]);
+  const orderedPair = useCallback((ids: string[]) => ids[1] === baseline ? [...ids].reverse() : ids, [baseline]);
+  const diffSelectedRuns = useCallback(() => diffRunIds(orderedPair(selectedIds)), [selectedIds, diffRunIds, orderedPair]);
+
+  const transferCandidates = useCallback(async (ids: string[]) => {
+    if (!ids.length || ids.length > RUN_COMPARE_MAX || new Set(ids).size !== ids.length ||
+        !ids.every(id => runs.some(run => run.id === id)) || !resetSelectionState()) return;
+    linkedSelection.current = false;
+    setSelectedIds(ids);
+    setPreferredFocus(ids[0]);
+    setPreferredBaseline(ids.find(id => id === baseline) ?? ids[0]);
+    setInspectedRunId(ids[0] ?? null);
+    if (ids.length >= 2) await compareRunIds(ids);
+  }, [runs, baseline, resetSelectionState, compareRunIds]);
 
   const compareLinkedRuns = useCallback(async (runIds: readonly string[], restoreDiff = false) => {
     const requested = parseLinkedComparisonRunIds(runIds);
@@ -1010,20 +1039,21 @@ export function useStrategyRunLibraryViewModel(
       return;
     }
     linkedSelection.current = true;
+    linkedRows.current.clear();
     setSelectedIds(requested.runIds);
     setInspectedRunId(null);
     setSelectionNotice(describeLinkedComparison(requested.runIds, runs.map((run) => run.id)));
     const read = compareRunIds(requested.runIds);
     const requestId = runScopedCommandRequestId.current;
-    await read;
-    if (restoreDiff && requested.runIds.length === 2 && requestId === runScopedCommandRequestId.current) {
-      await diffRunIds(requested.runIds);
+    const complete = await read;
+    if (complete && restoreDiff && requested.runIds.length === 2 && requestId === runScopedCommandRequestId.current) {
+      await diffRunIds(orderedPair(requested.runIds));
     }
-  }, [runs, resetSelectionState, compareRunIds, diffRunIds]);
+  }, [runs, resetSelectionState, compareRunIds, diffRunIds, orderedPair]);
 
   const promoteSelectedRun = useCallback(async () => {
     const run = state.selectedRuns[0];
-    if (!run) return;
+    if (!run || !state.canPromote) return;
     const requestId = promotionRequestId.current + 1;
     promotionRequestId.current = requestId;
     setPromoteState("evaluating");
@@ -1049,7 +1079,7 @@ export function useStrategyRunLibraryViewModel(
       setPromoteError(err instanceof Error ? err.message : "Promotion evaluation failed.");
       setPromoteState("idle");
     }
-  }, [services, state.selectedRuns]);
+  }, [services, state.selectedRuns, state.canPromote]);
 
   const confirmPromotion = useCallback(async () => {
     if (promotionApprovalInFlightRef.current || promoteState === "approving") {
@@ -1057,7 +1087,7 @@ export function useStrategyRunLibraryViewModel(
     }
 
     const run = state.selectedRuns[0];
-    if (!run || !promotionEval?.isEligible || promotionEval.runId !== run.id) return;
+    if (!run || !state.canPromote || promoteState !== "evaluated" || !promotionEval?.isEligible || promotionEval.runId !== run.id) return;
     const incomplete = findIncompletePromotionReview(promotionEval, promotionReview);
     if (incomplete) {
       setPromoteError(incomplete);
@@ -1092,7 +1122,7 @@ export function useStrategyRunLibraryViewModel(
     } finally {
       promotionApprovalInFlightRef.current = false;
     }
-  }, [services, state.selectedRuns, promotionEval, promotionReview, promoteState]);
+  }, [services, state.selectedRuns, state.canPromote, promotionEval, promotionReview, promoteState]);
 
   const cancelPromotion = useCallback(() => {
     if (promotionApprovalInFlightRef.current || promoteState === "approving") {
@@ -1117,9 +1147,37 @@ export function useStrategyRunLibraryViewModel(
 
   const comparisonOverlay = useMemo(() => comparisonCurves ? buildRunComparisonOverlay(comparisonCurves) : null, [comparisonCurves]);
 
+  const unavailable = selectedIds.filter(id => !runs.some(run => run.id === id) &&
+    !(linkedSelection.current && linkedRows.current.has(id)));
+  const reason = "Remove unavailable candidates before continuing.";
+  const blocked = (command: StrategyCommandState) => unavailable.length
+    ? { ...command, disabled: true, disabledReason: reason } : command;
+  const focusRun = (id: string) => {
+    setPreferredFocus(id);
+    setInspectedRunId(id);
+  };
   return {
     ...state,
-    selectionNotice: promoteState === "approving" ? "Wait for the Paper promotion decision before changing the selection." : selectionNotice,
+    baseline,
+    focus,
+    unavailable,
+    comparisonCurves,
+    transferCandidates,
+    focusRun,
+    selectComparisonRow: focusRun,
+    setBaseline: (id: string) => {
+      if (activeCommand || !selectedIds.includes(id)) return;
+      setPreferredBaseline(id);
+      setRunDiff(null);
+      setRunDiffLoaded(false);
+    },
+    evidenceAction: focus ? buildStrategyEvidenceAction(runs.find(run => run.id === focus) ?? null) : state.evidenceAction,
+    canCompare: !unavailable.length && state.canCompare,
+    canDiff: !unavailable.length && state.canDiff,
+    compareCommand: blocked(state.compareCommand),
+    diffCommand: blocked(state.diffCommand),
+    promoteCommand: blocked(state.promoteCommand),
+    selectionNotice: unavailable.length && !linkedSelection.current ? "A selected run left the current library. Remove unavailable candidates to continue." : promoteState === "approving" ? "Wait for the Paper promotion decision before changing the selection." : selectionNotice,
     comparisonOverlay,
     comparisonCurvesLoading,
     clearRunSelection,
@@ -1140,7 +1198,6 @@ export function useStrategyRunLibraryViewModel(
     cancelPromotion,
     selectRunDetail,
     openRunDetailById,
-    selectComparisonRow: setSelectedComparisonRowId,
     selectPromotionHistoryRecord: setSelectedPromotionHistoryId,
     selectDiffPositionChange: setSelectedDiffPositionKey,
     selectDiffParameterChange: setSelectedDiffParameterKey,
@@ -1244,7 +1301,9 @@ export function buildStrategyRunLibraryState({
     detailPanelId: STRATEGY_RUN_DETAIL_PANEL_ID
   });
   const runHistorySummary = buildRunHistorySummary(runs);
-  const resolvedComparisonRowId = resolveSelectedComparisonRunId(comparison, selectedComparisonRowId);
+  const resolvedComparisonRowId = selectedComparisonRowId && selectedIds.includes(selectedComparisonRowId)
+    && !comparison.some(row => row.runId === selectedComparisonRowId)
+    ? null : resolveSelectedComparisonRunId(comparison, selectedComparisonRowId);
   const comparisonTable = buildComparisonTable(comparison, resolvedComparisonRowId);
   const selectedComparisonRow = resolvedComparisonRowId
     ? comparisonTable.rows.find((row) => row.runId === resolvedComparisonRowId) ?? null
@@ -1334,7 +1393,7 @@ export function buildStrategyRunLibraryState({
     promotionEval,
     promotionPanel,
     promotionDecision,
-    showPromotePanel: promoteState !== "idle",
+    showPromotePanel: promoteState !== "idle" || !!promoteError,
     promoteError,
     promotionApprovalForm,
     selectionText: buildSelectionText(comparisonSelection),
@@ -1343,8 +1402,8 @@ export function buildStrategyRunLibraryState({
       : canCompareSelection
         ? `Ready to compare ${selectedIds.length} runs. Diff compares exactly two.`
         : hasOneBacktestRun
-          ? "Select Promote to Paper to evaluate this run for paper trading."
-          : `Select two to ${RUN_COMPARE_MAX} runs to compare; diff needs exactly two.`,
+          ? "Select Review for paper to evaluate this run for paper trading."
+          : `Select two to ${RUN_COMPARE_MAX} runs to compare. Inspect differences requires exactly two.`,
     evidenceAction: buildStrategyEvidenceAction(selectedRuns[0] ?? runs[0] ?? null),
     compareButtonLabel: commandStates.compare.label,
     diffButtonLabel: commandStates.diff.label,
@@ -1820,7 +1879,7 @@ export function buildComparisonTable(
     }),
     hasRows: comparison.length > 0,
     caption: "Run comparison evidence returned by the workstation API.",
-    emptyText: "No comparison rows returned for the selected pair."
+    emptyText: "No comparison rows returned for the selected runs."
   };
 }
 

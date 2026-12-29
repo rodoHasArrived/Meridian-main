@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
@@ -99,6 +99,7 @@ describe("StrategyScreen equity paths on one scale", () => {
   let getRunEquityCurve: MockInstance<typeof api.getRunEquityCurve>;
 
   beforeEach(() => {
+    sessionStorage.clear();
     getRunEquityCurve = vi.spyOn(api, "getRunEquityCurve").mockImplementation((runId) => {
       const found = curves[runId];
       return found
@@ -113,13 +114,46 @@ describe("StrategyScreen equity paths on one scale", () => {
     vi.restoreAllMocks();
   });
 
+  it("transfers three of six charted runs, keeps the shared date and restores scoped candidates", async () => {
+    const user = userEvent.setup();
+    const first = renderScreen(sevenRuns);
+    for (let i = 1; i <= 6; i++) await user.click(chartToggle(`Strategy ${i}`));
+    expect(api.compareRuns).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Choose comparison candidates" }));
+    const picker = within(screen.getByRole("region", { name: "Compare charted runs" }));
+    for (const i of [1, 3, 5]) await user.click(picker.getByRole("checkbox", { name: new RegExp(`Strategy ${i}`) }));
+    await user.click(picker.getByRole("button", { name: "Compare these runs" }));
+    expect(api.compareRuns).toHaveBeenCalledWith(["run-1", "run-3", "run-5"]);
+    expect(tray()).toHaveTextContent("6 of 6");
+    const cursor = await screen.findByRole("slider", { name: "Inspect all comparison dates" });
+    fireEvent.change(cursor, { target: { value: "6" } });
+    expect(cursor).toHaveAttribute("aria-valuetext", "2026-05-07");
+    await user.click(screen.getByRole("button", { name: /Use as baseline Strategy 5/ }));
+    expect(cursor).toHaveAttribute("aria-valuetext", "2026-05-07");
+    expect(screen.getByRole("combobox", { name: "Baseline" })).toHaveValue("run-5");
+    await user.click(screen.getByRole("button", { name: /Focus Strategy 3/ }));
+    expect(screen.getByText("Focus · Strategy 3 · run-3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Review for paper/ })).toBeDisabled();
+    first.unmount();
+    renderScreen({ ...sevenRuns, runs: sevenRuns.runs.slice(1) });
+    const candidates = within(screen.getByRole("region", { name: "Runs selected for comparison" }));
+    expect(candidates.getByText("Unavailable")).toBeInTheDocument();
+    expect(candidates.getByText("Strategy 5").closest("li")).toHaveTextContent("Baseline");
+    expect(candidates.getByText("Strategy 3").closest("li")).toHaveTextContent("Focus");
+    await user.click(candidates.getByRole("button", { name: /Remove run-1/ }));
+    await user.click(screen.getByRole("button", { name: /Compare 2 runs/ }));
+    vi.spyOn(api, "diffRuns").mockRejectedValue(new Error("No difference packet"));
+    await user.click(screen.getByRole("button", { name: /Inspect differences/ }));
+    expect(api.diffRuns).toHaveBeenCalledWith("run-5", "run-3");
+  });
+
   it("offers a separate, empty equity-path set above the run library without reading any curve", () => {
     renderScreen(twoRuns);
 
     const region = tray();
     expect(region).toHaveTextContent("0 of 6");
     expect(region).toHaveTextContent("Tick ▢ Chart on two or more runs to compare their equity paths on one scale (up to 6).");
-    expect(region).toHaveTextContent("separate from the two-run selection used by Compare, Diff and Promote");
+    expect(region).toHaveTextContent("Choose two to four candidates to compare");
     const chart = within(region).getByRole("button", { name: "Chart equity paths" });
     expect(chart).toBeDisabled();
     expect(chart).toHaveAttribute("title", "Tick ▢ Chart on at least two runs to chart their equity paths.");
@@ -171,7 +205,7 @@ describe("StrategyScreen equity paths on one scale", () => {
     }
     expect(secondRow).not.toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("No runs selected")).toBeInTheDocument();
-    const disabledCompare = screen.getByRole("button", { name: /compare 2 runs unavailable/i });
+    const disabledCompare = screen.getByRole("button", { name: /compare candidates unavailable/i });
     expect(disabledCompare).toHaveAttribute("title", "Select two to 4 runs before comparing. 0 selected.");
 
     // And the two-run selection does not move the equity-path set.
@@ -199,7 +233,7 @@ describe("StrategyScreen equity paths on one scale", () => {
     await user.click(screen.getByRole("button", { name: "Chart 2 equity paths" }));
     await screen.findByRole("img", { name: /^Index Momentum/ });
 
-    expect(screen.getAllByRole("button", { name: /compare 2 runs/i })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /compare candidates unavailable/i })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: /open/i })[0]).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

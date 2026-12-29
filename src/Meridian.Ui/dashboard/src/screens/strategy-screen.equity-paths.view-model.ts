@@ -18,11 +18,8 @@ const defaultEquityPathServices = { getRunEquityCurve: defaultGetRunEquityCurve 
 
 // --- Equity paths on one scale (SelectionCompare) ---
 //
-// A visual-only set of up to six runs whose published equity curves are drawn on one shared
-// scale. It is deliberately SEPARATE from `selectedIds`, the two-run selection that drives
-// Compare, Diff and Promote: it never reads or changes that selection, and nothing in it is sent
-// to or derived from the comparison API. Curves are read from the existing equity-curve endpoint
-// only when the operator opens the chart.
+// Chart membership is independent of the analytical selection. Only the explicit transfer
+// control passes two to four IDs to comparison. Curves load when the chart opens.
 
 export const STRATEGY_EQUITY_PATH_COMPARE_MAX = 6;
 export const STRATEGY_EQUITY_PATH_POINT_COUNT = 8;

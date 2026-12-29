@@ -18,24 +18,26 @@ const SERIES_COLORS = ["var(--chart-series-1)", "var(--chart-series-2)", "var(--
  * The runs selected for comparison, each removable, with the limit stated. A run past the limit is
  * refused with the message from the view model; nothing is dropped silently.
  */
-export function RunCompareTray({ selectedRuns, notice, onRemove, onClear }: {
+export function RunCompareTray({ selectedRuns, notice, onRemove, onClear, controls }: {
   selectedRuns: readonly { id: string; title: string }[];
   notice: string | null;
   onRemove: (runId: string) => void;
   onClear: () => void;
+  controls?: (id: string) => React.ReactNode;
 }) {
   if (selectedRuns.length === 0 && !notice) return null;
   return (
     <section aria-label="Runs selected for comparison" className="space-y-1.5" data-compare-tray>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">{selectedRuns.length} of {RUN_COMPARE_MAX} selected</span>
-        <ul className="flex flex-wrap gap-1.5" aria-label="Selected runs">
+        <ul className="contents" aria-label="Selected runs">
           {selectedRuns.map((run, index) => {
             const { title } = run;
             return (
-              <li key={run.id} className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-card py-0.5 pl-2 pr-0.5 text-xs">
+              <li key={run.id} className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-md border border-border/70 bg-card py-0.5 pl-2 pr-0.5 text-xs">
                 <span aria-hidden="true" className="size-2 rounded-full" style={{ background: SERIES_COLORS[index % SERIES_COLORS.length] }} />
-                <span className="break-all">{title}</span>
+                <span className="break-all">{title.endsWith(` (${run.id})`) ? title.slice(0, -(run.id.length + 3)) : title}</span>
+                {controls?.(run.id)}
                 <Button type="button" size="sm" variant="ghost" className="h-6 w-6 p-0" aria-label={`Remove ${title} from the comparison`} onClick={() => onRemove(run.id)}>
                   <X className="size-3.5" aria-hidden="true" />
                 </Button>
@@ -54,7 +56,12 @@ const index100 = (value: number) => formatNumber(value, { maximumFractionDigits:
 const percent = (value: number) => `${formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
 /** Overlaid equity (rebased to 100) and drawdown for the compared runs, each with a data table. */
-export function RunComparisonOverlayCharts({ overlay, loading }: {
+interface BaselineControl {
+  baseline?: string;
+  onBaseline?: (id: string) => void;
+}
+
+export function RunComparisonOverlayCharts({ overlay, loading, ...control }: BaselineControl & {
   overlay: RunComparisonOverlay | { unavailable: string; omitted: string[] } | null;
   loading: boolean;
 }) {
@@ -68,17 +75,17 @@ export function RunComparisonOverlayCharts({ overlay, loading }: {
       </div>
     );
   }
-  return <WindowInvestigation key={JSON.stringify([overlay.paths.map(path => path.runId), overlay.window, overlay.days.length])} overlay={overlay} />;
+  return <WindowInvestigation key={JSON.stringify([overlay.paths.map(path => path.runId), overlay.window, overlay.days.length])} overlay={overlay} {...control} />;
 }
 
-function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
+function WindowInvestigation({ overlay, baseline: preferred, onBaseline }: BaselineControl & { overlay: RunComparisonOverlay }) {
   const { days, paths, plotted, labels } = overlay;
   const [selected, setSelected] = useState(days.length - 1);
   const [preview, setPreview] = useState<number | null>(null);
   const dateSlider = useRef<HTMLInputElement>(null);
-  const [baselineId, setBaselineId] = useState(paths[0]!.runId);
+  const [localBaseline, setLocalBaseline] = useState(paths[0]!.runId);
   const [relative, setRelative] = useState(false);
-  const baseline = paths.find(path => path.runId === baselineId)!;
+  const baseline = paths.find(path => path.runId === (preferred ?? localBaseline)) ?? paths[0]!;
   const plots = useMemo(() => relative ? relativePlots(overlay, baseline) : overlay, [overlay, baseline, relative]);
   const gaps = useMemo(() => paths.map(path => path === baseline ? null : widestObservedGap(path, baseline, days)), [paths, baseline, days]);
   const day = days[selected]!;
@@ -135,7 +142,7 @@ function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
   ];
   const series = (entries: RunComparisonOverlay["equity"]) => entries.map((entry) => ({ label: entry.label, color: SERIES_COLORS[entry.slot % SERIES_COLORS.length]!, points: entry.points, area: false }));
   return (
-    <section aria-label="Compared run curves" className="space-y-3" data-chart-table="strategy-run-overlay">
+    <section aria-label="Compared run curves" className="scroll-mt-[35vh] space-y-3" data-chart-table="strategy-run-overlay">
       <div>
         <h3 className="text-sm font-semibold">Shared window · {overlay.window.start} to {overlay.window.end}</h3>
         <p className="text-xs text-muted-foreground">Each index starts at 100 using the last equity observed on or before the start.
@@ -146,9 +153,12 @@ function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
         <strong>Comparison limits</strong>
         <ul>{[...warnings].map(([message, names]) => <li key={message}>{names.join(", ")} · {message}</li>)}</ul>
       </div>}
+      {preferred && preferred !== baseline.runId && <p role="status" className="text-xs text-warning">
+        The selected baseline has no usable curve. These plots use {baseline.label} as their reference.
+      </p>}
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <label className="flex min-w-0 flex-wrap items-center gap-2">Baseline
-          <Select className="max-w-full sm:max-w-xs" value={baselineId} onChange={event => setBaselineId(event.target.value)}>
+          <Select className="max-w-full sm:max-w-xs" value={baseline.runId} onChange={event => (onBaseline ?? setLocalBaseline)(event.target.value)}>
             {paths.map(path => <option key={path.runId} value={path.runId}>{path.label}</option>)}
           </Select>
         </label>

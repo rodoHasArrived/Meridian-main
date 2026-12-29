@@ -248,8 +248,8 @@ describe("strategy-screen view model", () => {
       busy: false
     });
     expect(state.diffCommand).toMatchObject({
-      label: "Diff 2 runs",
-      ariaLabel: "Diff 2 runs: Mean Reversion FX and Index Momentum",
+      label: "Inspect differences",
+      ariaLabel: "Inspect differences: Mean Reversion FX and Index Momentum",
       disabled: false,
       disabledReason: null,
       busy: false
@@ -451,7 +451,7 @@ describe("strategy-screen view model", () => {
     expect(comparisonTable.rows[0].ariaLabel).toContain("Mean Reversion FX: Running; net P&L $3,200.00");
     expect(comparisonTable.rows[0].sharpeRatioText).toBe("Not available");
     expect(comparisonTable.rows[0].fillCountText).toBe("Not available");
-    expect(buildComparisonTable([]).emptyText).toBe("No comparison rows returned for the selected pair.");
+    expect(buildComparisonTable([]).emptyText).toBe("No comparison rows returned for the selected runs.");
 
     const comparisonDetailState = buildStrategyRunLibraryState({
       runs,
@@ -583,7 +583,7 @@ describe("strategy-screen view model", () => {
     expect(compared.promotionHistoryTable.emptyText).toBe("No promotion history records returned.");
     expect(compared.selectedPromotionHistoryId).toBe(null);
     expect(compared.selectedPromotionHistoryDetail).toBe(null);
-    expect(compared.statusAnnouncement).toBe("No comparison rows returned for the selected pair.");
+    expect(compared.statusAnnouncement).toBe("No comparison rows returned for the selected runs.");
   });
 
   it("derives selected promotion-history detail state outside the view", () => {
@@ -975,8 +975,8 @@ describe("strategy-screen view model", () => {
     });
 
     expect(noSelection.compare).toMatchObject({
-      label: "Compare 2 runs",
-      ariaLabel: "Compare 2 runs unavailable",
+      label: "Compare candidates",
+      ariaLabel: "Compare candidates unavailable",
       disabled: true,
       disabledReason: "Select two to 4 runs before comparing. 0 selected."
     });
@@ -994,8 +994,8 @@ describe("strategy-screen view model", () => {
     });
 
     expect(oneCompletedBacktest.promote).toMatchObject({
-      label: "Promote to Paper",
-      ariaLabel: "Promote to Paper: evaluate Index Momentum for paper trading",
+      label: "Review for paper",
+      ariaLabel: "Review for paper: evaluate Index Momentum for paper trading",
       disabled: false,
       disabledReason: null
     });
@@ -1178,7 +1178,7 @@ describe("strategy-screen view model", () => {
     expect(state.showComparisonPanel).toBe(true);
     expect(state.selectedRuns.map((run) => run.id)).toEqual(["run-1", "run-2"]);
     expect(state.selectionText).toBe("Mean Reversion FX vs Index Momentum");
-    expect(state.statusAnnouncement).toBe("No comparison rows returned for the selected pair.");
+    expect(state.statusAnnouncement).toBe("No comparison rows returned for the selected runs.");
   });
 
   it.each(["Unavailable", "Unverified", undefined] as const)("withholds untrusted PlotTool observations (%s)", (status) => {
@@ -1218,8 +1218,10 @@ describe("strategy-screen view model", () => {
     act(() => result.current.updatePromotionReview((draft) => ({ ...draft, rationale: "Reviewed." })));
     expect(result.current.promotionApprovalForm.rationale).toBe("Reviewed.");
     rerender([]);
+    expect(result.current.unavailable).toEqual(["run-2"]);
+    expect(result.current.canPromote).toBe(false);
     rerender(runs);
-    expect(result.current.selectedIds).toEqual([]);
+    expect(result.current.selectedIds).toEqual(["run-2"]);
     expect(result.current.promotionApprovalForm.rationale).toBe("");
     expect(result.current.promotionEval).toBeNull();
     expect(services.approvePromotion).not.toHaveBeenCalled();

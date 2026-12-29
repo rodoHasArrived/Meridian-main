@@ -1,4 +1,5 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   CompareSheet,
   CompareTray,
@@ -26,10 +27,14 @@ function EquityPathCompareRowSync({ runIds }: { runIds: readonly string[] }) {
 /**
  * Equity paths on one scale for the Strategy run library: the design-system SelectionCompare
  * tray and inline sheet, wired the way the package's strategy-runs template wires them. The set
- * (up to six runs) is visual only and independent of the two-run compare / diff / promote
- * selection. Curves are read when the chart is opened, not before.
+ * (up to six runs) stays independent until the operator transfers candidates.
  */
-export function StrategyRunEquityPathCompare({ runs, children }: { runs: StrategyRunRecord[]; children: ReactNode }) {
+export function StrategyRunEquityPathCompare({ runs, children, onCompare, blocked }: {
+  runs: StrategyRunRecord[];
+  children: ReactNode;
+  onCompare?: (ids: string[]) => void;
+  blocked?: boolean;
+}) {
   const equityPaths = useStrategyEquityPathCompare(runs);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   const { viewFor } = equityPaths;
@@ -51,13 +56,14 @@ export function StrategyRunEquityPathCompare({ runs, children }: { runs: Strateg
       <EquityPathCompareRowSync runIds={runIds} />
       <CompareTray
         label="runs to compare"
-        emptyLabel={`Tick ▢ Chart on two or more runs to compare their equity paths on one scale (up to ${equityPaths.maxRuns}). This set only draws a chart; it is separate from the two-run selection used by Compare, Diff and Promote.`}
+        emptyLabel={`Tick ▢ Chart on two or more runs to compare their equity paths on one scale (up to ${equityPaths.maxRuns}). Choose two to four candidates to compare, exactly two to inspect differences, or one completed backtest for paper review.`}
         regionLabel="Equity path comparison set"
         compareLabel={(count) => count >= 2 ? `Chart ${count} equity paths` : "Chart equity paths"}
         compareDisabledReason="Tick ▢ Chart on at least two runs to chart their equity paths."
         removeLabel={(item) => `Remove ${item.title} from the equity path set`}
         fullLabel={(max) => `Set is full (${max}). Remove a run to chart another.`}
       />
+      {onCompare && <ChartTransfer onCompare={onCompare} blocked={blocked} />}
       <CompareSheet
         mode="inline"
         title="Equity paths on one scale"
@@ -81,4 +87,34 @@ export function StrategyRunEquityPathCompare({ runs, children }: { runs: Strateg
       {children}
     </SelectionCompareProvider>
   );
+}
+
+function ChartTransfer({ onCompare, blocked }: { onCompare: (ids: string[]) => void; blocked?: boolean }) {
+  const { items } = useSelectionCompare();
+  const [picks, setPicks] = useState<string[] | null>(null);
+  if (items.length < 2) return null;
+  const choose = items.length > 4;
+  const selected = items.filter(item => !choose || picks?.includes(item.id)).map(item => item.id);
+  const reason = blocked ? "Wait for the current command to finish."
+    : selected.length < 2 ? "Choose two to four runs." : null;
+  return <section aria-label="Compare charted runs" className="space-y-2 text-xs">
+    {choose && !picks ? <Button size="sm" onClick={() => setPicks([])}>Choose comparison candidates</Button> : <>
+      {choose && <fieldset className="grid gap-2 sm:grid-cols-2">
+        <legend className="mb-1">Choose two to four runs · {selected.length} selected{selected.length === 4 && " · Remove one to choose another"}</legend>
+        {items.map(item => <label className="flex items-center gap-2" key={item.id}>
+          <input type="checkbox" checked={selected.includes(item.id)}
+            disabled={selected.length === 4 && !selected.includes(item.id)}
+            onChange={event => setPicks(event.target.checked ? [...selected, item.id] : selected.filter(id => id !== item.id))} />
+          {item.title} · {item.id.slice(-8)}
+        </label>)}
+      </fieldset>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={!!reason} disabledReason={reason} onClick={() => {
+          onCompare(selected);
+          setPicks(null);
+        }}>Compare these runs</Button>
+        <span>{reason ?? "Replaces the analytical selection and clears any paper review. Chart membership stays unchanged."}</span>
+      </div>
+    </>}
+  </section>;
 }
