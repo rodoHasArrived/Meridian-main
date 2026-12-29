@@ -165,17 +165,26 @@ export function ledgerFooter(groups: LedgerGroup[], currency: string | null) {
   const debit = sumSide(totals, "debit");
   const credit = sumSide(totals, "credit");
   const difference = currencyCode(currency) ? subtractExactDecimals(debit, credit) : null;
-  const agrees = groups.every(group => group.isBalanced !== false
-    && equalExactDecimals(group.header.debit, group.totals.debit)
-    && equalExactDecimals(group.header.credit, group.totals.credit));
-  const source = difference === null ? "Balance unavailable"
-    : parseExactDecimal(difference)?.coefficient !== 0n ? `Difference ${ledgerMoney(difference, currency)}`
-    : groups.some(group => !equalExactDecimals(group.totals.debit, group.totals.credit)) ? "Offsetting journal differences"
-    : agrees ? "Balanced" : "Journal totals disagree";
+  function balanceSource() {
+    if (difference === null) return "Balance unavailable";
+    if (parseExactDecimal(difference)?.coefficient !== 0n) return `Difference ${ledgerMoney(difference, currency)}`;
+
+    // Both sums validated every total. Identical text needs no second parse,
+    // but different scales can still represent the same exact amount.
+    const matchesTotal = (value: string | null, total: string | null) =>
+      total !== null && (value === total || equalExactDecimals(value, total));
+    let agrees = true;
+    for (const { header, totals, isBalanced } of groups) {
+      if (!matchesTotal(totals.debit, totals.credit)) return "Offsetting journal differences";
+      agrees = agrees && isBalanced !== false
+        && matchesTotal(header.debit, totals.debit) && matchesTotal(header.credit, totals.credit);
+    }
+    return agrees ? "Balanced" : "Journal totals disagree";
+  }
   return {
     debit: { value: debit, display: ledgerMoney(debit, currency) },
     credit: { value: credit, display: ledgerMoney(credit, currency) },
-    source
+    source: balanceSource()
   };
 }
 
