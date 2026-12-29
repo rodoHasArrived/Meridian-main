@@ -97,6 +97,7 @@ export interface DenseDataTableVirtualization {
 }
 
 export interface DenseDataTableProps<T> {
+  scrollLabel?: string;
   columns: DenseDataTableColumn<T>[];
   rows: T[];
   getRowId: (row: T) => string;
@@ -150,6 +151,7 @@ function DenseDataTableComponent<T>({
   selectedRowId,
   emptyText,
   ariaLabel,
+  scrollLabel,
   tableId,
   caption,
   sort = null,
@@ -478,6 +480,9 @@ function DenseDataTableComponent<T>({
   return (
     <div
       className={cn("dense-data-table-wrap", isVirtual ? "dense-data-table-wrap-virtual" : undefined)}
+      role={scrollLabel ? "region" : undefined}
+      aria-label={scrollLabel}
+      tabIndex={scrollLabel ? 0 : undefined}
       data-empty={rows.length === 0 ? "true" : undefined}
       ref={wrapRef}
       style={isVirtual ? { maxHeight: viewportHeight } : undefined}

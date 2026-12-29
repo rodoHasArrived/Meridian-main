@@ -14,6 +14,8 @@ export interface WorkspaceWorkbenchShellProps {
   inspectorLabel?: string;
   /** Opt in to queue/inspector switching on constrained desktop widths. */
   switchInspector?: boolean;
+  switchHeading?: ReactNode;
+  selectedPanelId?: string;
   inspectorRole?: "complementary" | "region";
   evidenceDrawer?: ReactNode;
   evidenceDrawerLabel?: string;
@@ -31,6 +33,8 @@ export function WorkspaceWorkbenchShell({
   inspector,
   inspectorLabel = "Selected object inspector",
   switchInspector = false,
+  switchHeading,
+  selectedPanelId,
   inspectorRole = "complementary",
   evidenceDrawer,
   evidenceDrawerLabel = "Evidence drawer",
@@ -43,10 +47,14 @@ export function WorkspaceWorkbenchShell({
   const inspectorRef = useRef<HTMLElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const openInspector = () => {
-    returnFocus.current = mainRef.current?.querySelector<HTMLElement>('tr[aria-selected="true"]') ?? null;
+    const selectedRows = mainRef.current?.querySelectorAll<HTMLElement>('tr[aria-selected="true"]');
+    returnFocus.current = Array.from(selectedRows ?? []).find(row =>
+      !selectedPanelId || row.getAttribute("aria-controls") === selectedPanelId
+    ) ?? null;
     setDetailOpen(true);
     requestAnimationFrame(() => {
-      const panel = inspectorRef.current?.querySelector<HTMLElement>('[data-dense-row-detail-panel], [tabindex="-1"]');
+      const selectedPanel = selectedPanelId && document.getElementById(selectedPanelId);
+      const panel = selectedPanel && inspectorRef.current?.contains(selectedPanel) ? selectedPanel : inspectorRef.current?.querySelector<HTMLElement>('[data-dense-row-detail-panel], [tabindex="-1"]');
       (panel ?? inspectorRef.current)?.focus();
     });
   };
@@ -111,7 +119,8 @@ export function WorkspaceWorkbenchShell({
 
       {switchInspector && hasInspector ? (
         <div className="workspace-workbench-inspect-toggle">
-          <Button type="button" size="sm" variant="outline" aria-controls={inspectorId} aria-expanded={detailOpen} onClick={detailOpen ? closeInspector : openInspector}>
+          {!detailOpen && switchHeading}
+          <Button type="button" size="sm" variant="outline" aria-controls={selectedPanelId ?? inspectorId} aria-expanded={detailOpen} onClick={detailOpen ? closeInspector : openInspector}>
             {detailOpen ? "Back to work list" : "Inspect selection"}
           </Button>
         </div>

@@ -22,6 +22,8 @@ export interface OperationalTrustSummaryProps {
   label?: string;
   className?: string;
   disclosure?: boolean;
+  /** Keep non-ready evidence visible when the full fact list is folded. */
+  compactDisclosure?: boolean;
 }
 
 const toneClasses: Record<OperationalTrustTone, string> = {
@@ -55,6 +57,7 @@ export function OperationalTrustSummary({
   action,
   label = "Data confidence",
   className,
+  compactDisclosure = false,
   disclosure = false
 }: OperationalTrustSummaryProps) {
   const facts: Array<{ id: string; label: string; fact: OperationalTrustFact }> = [
@@ -127,11 +130,22 @@ export function OperationalTrustSummary({
                 <span key={id} className="min-w-0 text-xs leading-5">
                   <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="text-muted-foreground">{factLabel}</span>
-                    <span className={cn("inline-flex rounded-full border px-1.5 text-[11px]", toneClasses[fact.tone ?? "unknown"])}>
-                      {toneLabels[fact.tone ?? "unknown"]}
-                    </span>
+                    {(!compactDisclosure || id !== "blocker") && (
+                      <span className={cn("inline-flex rounded-full border px-1.5 text-[11px]", toneClasses[fact.tone ?? "unknown"])}>
+                        {toneLabels[fact.tone ?? "unknown"]}
+                      </span>
+                    )}
                   </span>
-                  <span className="block break-words font-medium text-foreground">{fact.value}</span>
+                  {compactDisclosure && id === "blocker" ? (
+                    <span className={cn("inline-flex rounded-full border px-1.5", toneClasses[fact.tone ?? "unknown"])}>
+                      {fact.value}
+                    </span>
+                  ) : (
+                    <span className="block break-words font-medium text-foreground">{fact.value}</span>
+                  )}
+                  {compactDisclosure && fact.tone !== "ready" && id !== "blocker" && fact.detail && (
+                    <span className="block">{fact.detail}</span>
+                  )}
                 </span>
               ))}
             </span>

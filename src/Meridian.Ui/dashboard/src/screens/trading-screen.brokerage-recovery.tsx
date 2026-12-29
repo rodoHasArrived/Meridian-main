@@ -28,7 +28,8 @@ function timestamp(value: string | null | undefined) {
   return `${new Date(value).toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC")}`;
 }
 
-export function BrokerageRecoveryPanel({ readiness, fundAccountId, busy, error, onRecover }: {
+export function BrokerageRecoveryPanel({ compact = false, readiness, fundAccountId, busy, error, onRecover }: {
+  compact?: boolean;
   readiness: TradingOperatorReadiness | null;
   fundAccountId?: string;
   busy: boolean;
@@ -45,35 +46,48 @@ export function BrokerageRecoveryPanel({ readiness, fundAccountId, busy, error, 
     || reconciliation?.status !== "Ready" || !reconciliation.brokerConnected || !reconciliation.brokerHealthy
     || reconciliation.breakCount !== 0 || reconciliation.breaks.length !== 0 || recovery.blockingReasons.length !== 0;
   const discrepancies = (reconciliation?.breaks ?? []).map((item, index) => ({ ...item, rowId: `${item.kind}:${index}` }));
-  const reasons = [...new Set([...(recovery?.blockingReasons ?? []), ...(portfolio?.warnings ?? [])])];
+  const warnings = compact && (!suppliedRecovery || scopeMatches) ? [
+    ...(readiness?.warnings ?? []),
+    ...(readiness?.liveOperationBlockers ?? []),
+    ...(readiness?.controls?.circuitBreakerOpen ? [readiness.controls.circuitBreakerReason || "Circuit breaker open"] : [])
+  ] : [];
+  const reasons = [...new Set([...(recovery?.blockingReasons ?? []), ...(portfolio?.warnings ?? []), ...warnings])];
   const money = (value: number | null | undefined) => portfolio?.currency
     ? `${formatCurrency(value, { currency: portfolio.currency, fallback: "Unavailable" })} (${portfolio.currency})`
     : "Unavailable — currency unverified";
 
   return (
     <Card id="brokerage-recovery" role="region" aria-label="Brokerage recovery" aria-busy={busy}>
-      <CardHeader>
+      <CardHeader className={compact ? "trading-recovery-heading" : undefined}>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          {!compact && <div>
             <CardTitle>Brokerage recovery</CardTitle>
             <CardDescription className="mt-1">Account portfolio and retained execution evidence from shared reconciliation.</CardDescription>
-          </div>
+          </div>}
           <Button size="sm" variant="outline" disabled={busy || !fundAccountId} onClick={() => void onRecover()}>
             <RotateCcw aria-hidden="true" className="mr-2 h-3.5 w-3.5" />
             {busy ? "Reconciling…" : "Synchronize and reconcile"}
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <StatusBanner tone={blocked ? "danger" : "success"} role="status" aria-live="polite"
-          title={blocked ? "Live trading blocked — recovery required" : "Brokerage evidence reconciled"}
-          detail={error ? `Synchronization unavailable: ${error}` : busy
-            ? "Checking portfolio and broker orders. Trading remains blocked until reconciliation completes."
-            : !fundAccountId ? "Select a fund account to load its brokerage recovery evidence."
-              : !recovery ? "Current account recovery evidence is unavailable. Synchronize and reconcile before trading."
-                : recovery.detail} />
-        {reasons.length > 0 ? <ul aria-label="Recovery blockers" className="list-disc space-y-1 pl-5 text-xs text-danger">{reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
+      <CardContent className={compact ? "trading-recovery-content" : "space-y-4"}>
+        <div className={compact ? "trading-recovery-status" : "space-y-4"}>
+          <StatusBanner className={compact ? "trading-recovery-banner" : undefined} tone={blocked ? "danger" : "success"} role="status" aria-live="polite"
+            title={blocked ? "Live trading blocked — recovery required" : "Brokerage evidence reconciled"}
+            detail={error ? `Synchronization unavailable: ${error}` : busy
+              ? "Checking portfolio and broker orders. Trading remains blocked until reconciliation completes."
+              : !fundAccountId ? "Select a fund account to load its brokerage recovery evidence."
+                : !recovery ? "Current account recovery evidence is unavailable. Synchronize and reconcile before trading."
+                  : recovery.detail} />
+          {reasons.length > 0 ? <ul aria-label="Recovery blockers" className="list-disc space-y-1 pl-5 text-xs text-danger">{reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
+          {compact && discrepancies.length > 0 && (
+            <ul aria-label="Unresolved order discrepancies" className="list-disc pl-5 text-xs text-danger">
+              {discrepancies.map(row => <li key={row.rowId}>{row.symbol ?? "Account"} · {row.description}</li>)}
+            </ul>
+          )}
+        </div>
         <TechnicalDetails label="Brokerage recovery evidence">
+        {compact && <CardDescription>Account portfolio and retained execution evidence from shared reconciliation.</CardDescription>}
         <dl className="grid gap-x-5 gap-y-3 text-xs sm:grid-cols-2 xl:grid-cols-4">
           <RecoveryFact label="Fund account" value={fundAccountId ?? "Not selected"} />
           <RecoveryFact label="Broker account" value={recovery ? `${recovery.providerId ?? "Unknown provider"} · ${recovery.externalAccountId ?? "Unlinked"}` : "Unavailable"} />

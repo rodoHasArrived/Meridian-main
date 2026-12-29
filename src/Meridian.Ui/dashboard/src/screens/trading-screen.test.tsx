@@ -397,6 +397,34 @@ describe("TradingScreen", () => {
     expect(screen.queryByRole("region", { name: "Workflow control strip" })).not.toBeInTheDocument();
   });
 
+  it.each(["positions", "orders"])("keeps one compact %s inspector linked to the active row", async (route) => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    try {
+      const user = userEvent.setup();
+      await renderTradingScreen(data, `/trading/${route}`);
+      const scroll = screen.getByRole("region", { name: `Scroll ${route} columns` });
+      expect(scroll).toHaveAttribute("tabindex", "0");
+      // jsdom does not evaluate the shell’s responsive CSS media query.
+      const inspect = screen.getByText("Inspect selection").closest("button")!;
+      const first = within(scroll).getByRole("row", { selected: true });
+      expect(inspect).toHaveAttribute("aria-controls", first.getAttribute("aria-controls"));
+      const row = route === "orders" ? screen.getByRole("row", { name: /inspect fill fl-1/i }) : first;
+      await user.click(row);
+      const id = row.getAttribute("aria-controls")!;
+      expect(inspect).toHaveAttribute("aria-controls", id);
+      inspect.focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(document.getElementById(id)).toHaveFocus());
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(row).toHaveFocus());
+      await user.click(screen.getByText("About this view"));
+      await user.click(screen.getByText("About this view"));
+      expect(screen.getByText(/Live trading blocked/)).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("links position rows to the detail rail with keyboard selection", async () => {
     const user = userEvent.setup();
     await renderTradingScreen({

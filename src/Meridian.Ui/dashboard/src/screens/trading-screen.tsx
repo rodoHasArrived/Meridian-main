@@ -1,3 +1,4 @@
+import "@/styles/trading-blotter.css";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
 import { Activity, AlertTriangle, Cable, CandlestickChart, CheckCircle, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
 import React from "react";
@@ -434,6 +435,14 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
   const { pathname, search } = useLocation();
   const shellVm = useTradingScreenShellViewModel({ pathname, data });
   const blotterVm = useTradingBlotterViewModel(data);
+  const [inspectFill, setInspectFill] = React.useState(false);
+  const [narrow, setNarrow] = React.useState(() => window.matchMedia?.("(max-width: 1279px)")?.matches ?? false);
+  React.useEffect(() => {
+    const query = window.matchMedia?.("(max-width: 1279px)");
+    const update = () => setNarrow(query.matches);
+    query?.addEventListener("change", update);
+    return () => query?.removeEventListener("change", update);
+  }, []);
   const fundAccountId = normalizeFundAccountGuid(operatingFundAccountId)
     ?? normalizeFundAccountGuid(data?.brokerage?.account);
   const tradingReadiness = useTradingReadinessViewModel({ initialReadiness: data?.readiness ?? null, fundAccountId });
@@ -536,6 +545,7 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
   const showOverview = routeView === "overview";
   const showOrders = routeView === "orders";
   const showPositions = routeView === "positions";
+  const compact = narrow && (showPositions || showOrders);
   const showRisk = routeView === "risk";
   const routeCopy = tradingRouteViewCopy[routeView];
   const readinessStatus = tradingReadiness.readiness?.overallStatus ?? null;
@@ -561,8 +571,48 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
         ? "review"
         : "unknown";
 
+  const recordCounts = ([
+    [data.positions.length, "position"],
+    [data.openOrders.length, "order"],
+    [data.fills.length, "fill"]
+  ] as const).map(([count, name]) => `${count} ${name}${compact && count === 1 ? "" : "s"}`).join(" · ");
+  const orderHeading = showOrders && (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <CardTitle className="flex items-center gap-2 text-base">
+        <ClipboardList className="h-4 w-4 text-primary" />
+        Open orders
+      </CardTitle>
+      <div className="panel-action-zone">
+        <Button
+          size="sm"
+          variant="destructive"
+          onClick={() => confirmVm.openConfirm({ kind: "cancel-all" })}
+          disabled={blotterVm.cancelAllDisabled}
+          disabledReason={blotterVm.cancelAllDisabledReason}
+          aria-label={blotterVm.cancelAllAriaLabel}
+          title="Cancel all open orders"
+        >
+          <Trash2 className="mr-2 h-4 w-4" />
+          Cancel all
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={orderTicket.toggleTicket}
+          aria-expanded={orderTicket.open}
+          aria-controls="trading-order-ticket"
+        >
+          <PlusCircle className="mr-2 h-4 w-4" />
+          {orderTicket.openButtonLabel}
+        </Button>
+      </div>
+    </div>
+  );
+  const orderPanelId = blotterVm.selectedFillRowId && (inspectFill || !blotterVm.selectedOrderRowId)
+    ? blotterVm.fillDetailId : blotterVm.orderDetailId;
+
   return (
-    <div className="space-y-5">
+    <div className={compact ? "trading-blotter" : "space-y-5"}>
       <StatStrip metrics={data.metrics} label="Trading headline metrics" />
 
       <section
@@ -575,9 +625,15 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
           <h2 className="font-display text-lg font-semibold leading-tight text-foreground">
             {routeCopy.title}
           </h2>
-          <p className="mt-0.5 max-w-3xl text-xs leading-5 text-muted-foreground">
-            {routeCopy.description}
-          </p>
+          {compact ? (
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer">About this view</summary>
+              <p>{routeCopy.description}</p>
+              {showPositions && <p>Select a holding to keep risk, exposure, and guardrail context visible.</p>}
+            </details>
+          ) : (
+            <p className="mt-0.5 max-w-3xl text-xs leading-5 text-muted-foreground">{routeCopy.description}</p>
+          )}
         </div>
         <WorkspaceTabStrip
           label="Trading routes"
@@ -595,6 +651,8 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
 
       <OperationalTrustSummary
         label="Trading data confidence"
+        compactDisclosure={compact}
+        className={compact ? "trading-confidence" : undefined}
         disclosure
         source={{
           value: hasRecoveryProjection ? reconciliation?.brokerDisplayName ?? scopedRecovery?.providerId ?? "Broker unavailable" : `${data.brokerage.provider} · ${data.brokerage.environment}`,
@@ -604,21 +662,25 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
           tone: sourceTone
         }}
         scope={{
+          label: compact ? "Account" : undefined,
           value: fundAccountId ?? data.brokerage.account ?? "All loaded accounts",
           detail: fundAccountId ? "Operating fund account" : "Brokerage account scope",
           tone: fundAccountId || data.brokerage.account ? "ready" : "unknown"
         }}
         freshness={{
+          label: compact ? "As of" : undefined,
           value: hasRecoveryProjection ? recoveryPortfolio?.observedAt ?? "Unavailable" : data.brokerage.lastHeartbeat || "Unavailable",
           detail: hasRecoveryProjection ? "Latest broker portfolio observation" : "Latest brokerage heartbeat",
           tone: hasRecoveryProjection ? recoveryPortfolio?.isFresh === false ? "blocked" : recoveryUnavailable ? "unknown" : recoveryPortfolio?.isFresh ? "ready" : "blocked" : sourceTone
         }}
         completeness={{
-          value: hasRecoveryProjection ? recoveryPortfolio ? `${recoveryPortfolio.positionCount} positions · ${reconciliation?.matchedOpenOrderCount ?? "Unknown"} matched open orders` : "Unavailable" : `${data.positions.length} positions · ${data.openOrders.length} orders · ${data.fills.length} fills`,
+          label: compact ? "Records" : undefined,
+          value: hasRecoveryProjection ? recoveryPortfolio ? `${recoveryPortfolio.positionCount} positions · ${reconciliation?.matchedOpenOrderCount ?? "Unknown"} matched open orders` : "Unavailable" : recordCounts,
           detail: hasRecoveryProjection ? recoveryUnavailable ? "Current account evidence unverified" : recoveryPortfolio?.isComplete && recoveryPortfolio.isConsistent ? "Complete and consistent broker evidence" : "Incomplete or inconsistent broker evidence" : `${completenessCount} execution records loaded`,
           tone: hasRecoveryProjection ? recoveryUnavailable ? "unknown" : recoveryPortfolio?.isComplete && recoveryPortfolio.isConsistent ? "ready" : "blocked" : completenessCount > 0 ? "ready" : "review"
         }}
         blocker={readinessStatus ? {
+          label: compact ? "Readiness" : undefined,
           value: formatReadinessStatusValue(readinessStatus),
           detail: "Operator readiness posture",
           tone: readinessTone
@@ -626,6 +688,7 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
       />
 
       <BrokerageRecoveryPanel
+        compact={compact}
         readiness={tradingReadiness.readiness}
         fundAccountId={fundAccountId}
         busy={tradingReadiness.refreshing}
@@ -767,14 +830,17 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
 
       {showPositions ? (
       <section id="trading-actions" className="workspace-section-band" aria-label="Position book and selected detail">
-      <WorkspaceWorkbenchShell label="Trading positions workbench" switchInspector inspectorRole="region" inspector={(
+      <WorkspaceWorkbenchShell label="Trading positions workbench" switchInspector
+        switchHeading={compact ? <CardTitle className="flex items-center gap-2 text-base"><Wallet className="h-4 w-4 text-primary" />Live positions ({blotterVm.positionRows.length})</CardTitle> : undefined}
+        selectedPanelId={blotterVm.positionDetailId}
+        inspectorRole="region" inspector={(
 <div className="min-w-0">
           <TradingBlotterDetailPanel id={blotterVm.positionDetailId} detail={blotterVm.selectedPosition} emptyText={blotterVm.positionEmptyText} selectedSourceLabel="Selected from live positions" />
         </div>
       )}>
 
         <Card className="panel-surface">
-          <CardHeader>
+          {!compact && (<CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <CardTitle className="flex items-center gap-2 text-base">
@@ -787,9 +853,10 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
               </div>
               <CockpitChip label="Rows" value={String(blotterVm.positionRows.length)} />
             </div>
-          </CardHeader>
+          </CardHeader>)}
           <CardContent className="space-y-3">
             <DenseDataTable
+              scrollLabel={compact ? "Scroll positions columns" : undefined}
               ariaLabel={blotterVm.positionsTableLabel}
               caption="Select a position to update the position detail status window."
               columns={positionColumns}
@@ -812,7 +879,10 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
 
       {showOrders ? (
       <section id="trading-actions" className="workspace-section-band" aria-label="Order blotter and selected detail">
-      <WorkspaceWorkbenchShell label="Trading orders workbench" switchInspector inspectorRole="region" inspector={(
+      <WorkspaceWorkbenchShell label="Trading orders workbench" switchInspector
+        switchHeading={compact ? orderHeading : undefined}
+        selectedPanelId={orderPanelId}
+        inspectorRole="region" inspector={(
 <div className="min-w-0 space-y-4">
           <TradingBlotterDetailPanel id={blotterVm.orderDetailId} detail={blotterVm.selectedOrder} emptyText={blotterVm.orderEmptyText} selectedSourceLabel="Selected from open orders" />
           <TradingBlotterDetailPanel id={blotterVm.fillDetailId} detail={blotterVm.selectedFill} emptyText={blotterVm.fillEmptyText} selectedSourceLabel="Selected from recent fills" />
@@ -821,38 +891,9 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
 
         <div className="min-w-0 space-y-4">
         <Card className="panel-surface">
-          <CardHeader>
-            <div className="flex items-center justify-between gap-3">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <ClipboardList className="h-4 w-4 text-primary" />
-                Open orders
-              </CardTitle>
-              <div className="panel-action-zone">
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => confirmVm.openConfirm({ kind: "cancel-all" })}
-                  disabled={blotterVm.cancelAllDisabled}
-                  disabledReason={blotterVm.cancelAllDisabledReason}
-                  aria-label={blotterVm.cancelAllAriaLabel}
-                  title="Cancel all open orders"
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Cancel all
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={orderTicket.toggleTicket}
-                  aria-expanded={orderTicket.open}
-                  aria-controls="trading-order-ticket"
-                >
-                  <PlusCircle className="mr-2 h-4 w-4" />
-                  {orderTicket.openButtonLabel}
-                </Button>
-              </div>
-            </div>
-          </CardHeader>
+          {!compact && (<CardHeader>
+            {orderHeading}
+          </CardHeader>)}
           {orderTicket.open && (
             <CardContent id={orderTicket.formId} className="border-b border-border/60 pb-6">
               <form onSubmit={(event) => { event.preventDefault(); void orderTicket.submitOrder(); }} className="space-y-4" aria-describedby={orderTicket.requirementId}>
@@ -1021,6 +1062,7 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
           )}
           <CardContent className="space-y-3">
             <DenseDataTable
+              scrollLabel={compact ? "Scroll orders columns" : undefined}
               ariaLabel={blotterVm.ordersTableLabel}
               caption="Select an order to update the order detail status window."
               columns={orderColumns}
@@ -1031,7 +1073,7 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
               getRowAriaControls={(order) => order.detailPanelId}
               getRowAriaExpanded={(order) => order.ariaExpanded}
               selectedRowId={blotterVm.selectedOrderRowId}
-              onRowSelect={(order) => blotterVm.selectOrder(order.id)}
+              onRowSelect={(order) => { setInspectFill(false); blotterVm.selectOrder(order.id); }}
               emptyText={blotterVm.orderEmptyText}
             />
           </CardContent>
@@ -1054,6 +1096,7 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
           </CardHeader>
           <CardContent className="space-y-3">
             <DenseDataTable
+              scrollLabel={compact ? "Scroll fills columns" : undefined}
               ariaLabel={blotterVm.fillsTableLabel}
               caption="Select a fill to update the fill detail status window."
               columns={fillColumns}
@@ -1064,7 +1107,7 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
               getRowAriaControls={(fill) => fill.detailPanelId}
               getRowAriaExpanded={(fill) => fill.ariaExpanded}
               selectedRowId={blotterVm.selectedFillRowId}
-              onRowSelect={(fill) => blotterVm.selectFill(fill.id)}
+              onRowSelect={(fill) => { setInspectFill(true); blotterVm.selectFill(fill.id); }}
               emptyText={blotterVm.fillEmptyText}
             />
           </CardContent>
