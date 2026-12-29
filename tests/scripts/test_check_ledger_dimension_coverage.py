@@ -54,6 +54,11 @@ COMPLETE_CONTAINMENT = """
     }
 
     internal static LedgerLineDimensionSet? CanonicalizeLineDimensions(LedgerLineDimensionSet? dimensions)
+        => LedgerPersistenceValues.CanonicalizeLineDimensions(dimensions);
+"""
+
+COMPLETE_CANONICALIZATION = """
+    internal static LedgerLineDimensionSet? CanonicalizeLineDimensions(LedgerLineDimensionSet? dimensions)
     {
         return new LedgerLineDimensionSet(
             FundId: NormalizeOptional(dimensions.FundId),
@@ -95,12 +100,14 @@ def build_tree(
     canonical: str = CANONICAL,
     dto: str = COMPLETE_DTO,
     containment: str = COMPLETE_CONTAINMENT,
+    canonicalization: str = COMPLETE_CANONICALIZATION,
     explorer: str = COMPLETE_EXPLORER,
 ) -> Path:
     files = {
         guard.CANONICAL_SOURCE: canonical,
         Path("src/Meridian.Contracts/Ledger/AccountingConfigurationDtos.cs"): dto,
         Path("src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.Serialization.cs"): containment,
+        Path("src/Meridian.Storage/Ledger/LedgerPersistenceValues.cs"): canonicalization,
         Path("src/Meridian.Ui.Shared/Services/FinancialRecordExplorerReadService.LedgerAndPortfolio.cs"): explorer,
     }
     for relative, content in files.items():
@@ -120,6 +127,20 @@ class CheckLedgerDimensionCoverageTests(unittest.TestCase):
             guard.canonical_dimensions(CANONICAL),
             ["FundId", "EntityId", "CostCenterId", "ExternalGlDimensions", "ProjectId", "PositionId"],
         )
+
+    def test_text_and_version_members_must_reach_every_surface(self) -> None:
+        canonical = CANONICAL.replace(
+            "    public Guid? PositionId",
+            "    public string? IntercompanyTransactionId { get; init; }\n"
+            "    public int? IntercompanyAgreementVersion { get; init; }\n"
+            "    public Guid? PositionId",
+        )
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            gaps = guard.find_gaps(build_tree(Path(temp_dir), canonical=canonical))
+
+        self.assertEqual(len(gaps), len(guard.SURFACES))
+        for _, _, missing, _ in gaps:
+            self.assertEqual(missing, ["IntercompanyTransactionId", "IntercompanyAgreementVersion"])
 
     def test_a_surface_missing_a_dimension_is_flagged(self) -> None:
         explorer = COMPLETE_EXPLORER.replace(
@@ -146,6 +167,17 @@ class CheckLedgerDimensionCoverageTests(unittest.TestCase):
 
         flagged = {(member, tuple(missing)) for _, member, missing, _ in gaps}
         self.assertIn(("BuildLineDimensionContainmentJson", ("CostCenterId",)), flagged)
+
+    def test_missing_persisted_dimension_is_reported_at_the_canonicalizer(self) -> None:
+        canonicalization = COMPLETE_CANONICALIZATION.replace("PositionId = dimensions.PositionId", "")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            gaps = guard.find_gaps(build_tree(Path(temp_dir), canonicalization=canonicalization))
+
+        self.assertEqual(len(gaps), 1)
+        path, member, missing, _ = gaps[0]
+        self.assertEqual(path, "src/Meridian.Storage/Ledger/LedgerPersistenceValues.cs")
+        self.assertEqual(member, "CanonicalizeLineDimensions")
+        self.assertEqual(missing, ["PositionId"])
 
     def test_declaration_is_matched_rather_than_an_earlier_call_site(self) -> None:
         """An earlier version matched the first mention of the member name. Where a file calls a
